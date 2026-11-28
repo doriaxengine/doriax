@@ -109,6 +109,7 @@ bool LuaFunctionBase::can_call(int args){
 void LuaFunctionBase::copy_function(const LuaFunctionBase &other){
     m_vm = other.m_vm;
     m_generation = other.m_generation;
+    m_func = LUA_NOREF;
     m_self = LUA_NOREF;
     if (is_alive()) {
         // copy the registry references
