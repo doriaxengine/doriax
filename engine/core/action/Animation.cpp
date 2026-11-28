@@ -58,6 +58,7 @@ void Animation::fadeIn(float duration){
     action.pauseTrigger = false;
 
     animation.weight = std::clamp(animation.weight, 0.0f, 1.0f);
+    animation.keepWeight = false;
 
     if (duration <= 0.0f){
         animation.weight = 1.0f;
@@ -82,6 +83,8 @@ void Animation::fadeIn(float duration){
 void Animation::fadeOut(float duration){
     AnimationComponent& animation = getComponent<AnimationComponent>();
     ActionComponent& action = getComponent<ActionComponent>();
+
+    animation.keepWeight = false;
 
     // A clip that has not reached the action-system tick yet can still have a
     // pending start. Cancel it directly instead of allowing both clips to start.
@@ -138,6 +141,9 @@ void Animation::setBlendWeight(float weight){
     animation.weight = std::clamp(weight, 0.0f, 1.0f);
     animation.fadeSpeed = 0.0f;
     animation.fadeTarget = animation.weight;
+    if (getComponent<ActionComponent>().state != ActionState::Running){
+        animation.keepWeight = true;
+    }
 }
 
 float Animation::getDefaultFadeTime() const{

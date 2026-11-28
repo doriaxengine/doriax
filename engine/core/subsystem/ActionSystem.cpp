@@ -309,11 +309,12 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
     // (a fade-in sets weight/fadeSpeed before triggering start, so preserve those).
     if (signature.test(scene->getComponentId<AnimationComponent>())){
         AnimationComponent& animcomp = scene->getComponent<AnimationComponent>(entity);
-        if (animcomp.fadeSpeed <= 0.0f){
+        if (animcomp.fadeSpeed <= 0.0f && !animcomp.keepWeight){
             animcomp.weight = 1.0f;
             animcomp.fadeTarget = 1.0f;
             animcomp.stopOnFadeOut = false;
         }
+        animcomp.keepWeight = false;
     }
 
     if (action.target != NULL_ENTITY){
