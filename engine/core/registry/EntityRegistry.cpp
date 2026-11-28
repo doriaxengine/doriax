@@ -254,9 +254,12 @@ Entity EntityRegistry::findEntity(const std::string& name, Entity parent) const 
     Entity found = NULL_ENTITY;
     for (size_t i = start + 1; i < transforms->size(); i++){
         Entity ancestor = transforms->getComponentFromIndex(i).parent;
-        size_t index = (ancestor == parent) ? start : transforms->findIndex(ancestor);
         // a root or a parent before this one ends the branch
-        if (ancestor == NULL_ENTITY || index < start){
+        if (ancestor == NULL_ENTITY){
+            break;
+        }
+        size_t index = (ancestor == parent) ? start : transforms->findIndex(ancestor);
+        if (index < start){
             break;
         }
 
