@@ -8040,6 +8040,7 @@ AnimationComponent editor::Stream::decodeAnimationComponent(const YAML::Node& no
 
     if (oldAnimation) {
         animation = *oldAnimation;
+        animation.keepWeight = false;
     }
 
     if (node["loop"]) animation.loop = node["loop"].as<bool>();

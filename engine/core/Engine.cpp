@@ -12,6 +12,7 @@
 #include "script/LuaBinding.h"
 #include "manager/SceneManager.h"
 #include "networking/Network.h"
+#include "subsystem/ActionSystem.h"
 #include "subsystem/AudioSystem.h"
 #include "subsystem/PhysicsSystem.h"
 #include "subsystem/RenderSystem.h"
@@ -959,6 +960,7 @@ void Engine::clearComponentSubscriptions(Scene* scene) {
     }
 
     scene->getSystem<PhysicsSystem>()->clearSubscriptions();
+    scene->getSystem<ActionSystem>()->onPostAnimation.clear();
 }
 
 void Engine::calculateCanvas(){

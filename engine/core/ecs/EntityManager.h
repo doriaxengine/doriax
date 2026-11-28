@@ -117,7 +117,7 @@ namespace doriax{
             return this->lastUserEntity;
         }
 
-        // System entity in range [1,100], first free slot
+        // System entity in range [1,1000], first free slot
         Entity createSystemEntity() {
             for (Entity e = FIRST_SYSTEM_ENTITY; e <= LAST_SYSTEM_ENTITY; ++e){
                 if (!rows.contains(e)){
@@ -129,7 +129,7 @@ namespace doriax{
             return NULL_ENTITY;
         }
 
-        // User entity in range [101..max], monotonically increasing, skipping used ids
+        // User entity in range [1001..max], monotonically increasing, skipping used ids
         Entity createUserEntity() {
             if (lastUserEntity < LAST_SYSTEM_ENTITY){
                 lastUserEntity = LAST_SYSTEM_ENTITY;

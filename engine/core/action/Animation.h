@@ -31,7 +31,7 @@ namespace doriax{
         void start(float fadeInDuration);
 
         float getBlendWeight() const;
-        // set while stopped, the next start keeps it
+        // set while not running or stopping, the next start keeps it
         void setBlendWeight(float weight);
 
         float getDefaultFadeTime() const;

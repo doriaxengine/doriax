@@ -1124,6 +1124,7 @@ void editor::AnimationWindow::seekPreview(Scene* scene, SceneProject* sceneProje
                 ac->fadeTarget = 1.0f;
                 ac->fadeSpeed = 0.0f;
                 ac->stopOnFadeOut = false;
+                ac->keepWeight = false;
             }
         }
     }
@@ -1318,6 +1319,7 @@ void editor::AnimationWindow::stopPreview(Scene* scene, SceneProject* sceneProje
                 animComp->fadeTarget = 1.0f;
                 animComp->fadeSpeed = 0.0f;
                 animComp->stopOnFadeOut = false;
+                animComp->keepWeight = false;
             }
         }
     }

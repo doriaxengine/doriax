@@ -123,6 +123,7 @@ void Scene::removeSubscriptionsByTag(const std::string& substring) {
     });
 
     getSystem<PhysicsSystem>()->removeSubscriptionsByTag(substring);
+    getSystem<ActionSystem>()->onPostAnimation.removeByTagSubstring(substring);
 }
 
 void Scene::setCamera(Camera* camera){

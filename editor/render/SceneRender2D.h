@@ -48,7 +48,7 @@ namespace doriax::editor{
         void createOrUpdateLinePointLines(Entity entity, const Transform& transform, const LinesComponent& lines, bool visible);
         void createOrUpdatePolygonPointLines(Entity entity, const Transform& transform, const std::vector<PolygonPoint>& points, bool isMesh, bool visible);
         bool instanciateTrackLines(Entity entity);
-        void createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks, bool visible);
+        void createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks);
 
     protected:
         void hideAllGizmos() override;

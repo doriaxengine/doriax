@@ -319,15 +319,11 @@ bool editor::SceneRender2D::instanciateTrackLines(Entity entity){
 // path of a selected TranslateTracks entity: a polyline through its keyframe
 // values (in the action target's parent space) with square point handles; the
 // sub-selected point is drawn bigger and in the selection color
-void editor::SceneRender2D::createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks, bool visible){
+void editor::SceneRender2D::createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks){
     Lines* trackObj = trackLines[entity];
 
     trackObj->clearLines();
-    trackObj->setVisible(visible);
-
-    if (!visible){
-        return;
-    }
+    trackObj->setVisible(true);
 
     const Vector4 pathColor(0.4f, 0.75f, 1.0f, 1.0f);
     const Vector4 handleColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1123,15 +1119,13 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
             createOrUpdatePolygonPointLines(entity, transform, polygon.points, true, highlighted);
         }
 
-        if (signature.test(scene->getComponentId<TranslateTracksComponent>())){
+        // only a selected track has a path, clips import one track a bone
+        if (signature.test(scene->getComponentId<TranslateTracksComponent>()) && selectedEntities.find(entity) != selectedEntities.end()){
             TranslateTracksComponent& tracks = scene->getComponent<TranslateTracksComponent>(entity);
 
             currentTrackLines.insert(entity);
             instanciateTrackLines(entity);
-            // the tracks entity has no Transform, so gate on direct selection
-            bool isSelected = selectedEntities.find(entity) != selectedEntities.end();
-
-            createOrUpdateTrackLines(entity, tracks, isSelected);
+            createOrUpdateTrackLines(entity, tracks);
         }
 
         if (signature.test(scene->getComponentId<Joint2DComponent>())){

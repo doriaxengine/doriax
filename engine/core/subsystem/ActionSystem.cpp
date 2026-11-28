@@ -304,19 +304,20 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
 
     const bool resume = action.state == ActionState::Paused;
 
-    actionComponentStart(action);
-
     // Reset blend weight to full when an animation starts without a pending fade
     // (a fade-in sets weight/fadeSpeed before triggering start, so preserve those).
     if (signature.test(scene->getComponentId<AnimationComponent>())){
         AnimationComponent& animcomp = scene->getComponent<AnimationComponent>(entity);
-        if (animcomp.fadeSpeed <= 0.0f && !animcomp.keepWeight){
+        // a resume keeps its weight, and onStart can still set one
+        if (!resume && animcomp.fadeSpeed <= 0.0f && !animcomp.keepWeight){
             animcomp.weight = 1.0f;
             animcomp.fadeTarget = 1.0f;
             animcomp.stopOnFadeOut = false;
         }
         animcomp.keepWeight = false;
     }
+
+    actionComponentStart(action);
 
     if (action.target != NULL_ENTITY){
         Signature targetSignature = scene->getSignature(action.target);
@@ -391,10 +392,13 @@ void ActionSystem::actionStop(Entity entity){
 
         // Reset runtime fade state before callbacks. A callback may deliberately
         // start/fade the animation again, in which case its newer state is kept.
-        animcomp->weight = 0.0f;
-        animcomp->fadeTarget = 0.0f;
         animcomp->fadeSpeed = 0.0f;
         animcomp->stopOnFadeOut = false;
+        // a weight set for the next start stays
+        if (!animcomp->keepWeight){
+            animcomp->weight = 0.0f;
+            animcomp->fadeTarget = 0.0f;
+        }
     }
 
     // Also before callbacks, so a restart from onStop keeps its start offset

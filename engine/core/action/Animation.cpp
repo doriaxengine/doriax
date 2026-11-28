@@ -141,7 +141,8 @@ void Animation::setBlendWeight(float weight){
     animation.weight = std::clamp(weight, 0.0f, 1.0f);
     animation.fadeSpeed = 0.0f;
     animation.fadeTarget = animation.weight;
-    if (getComponent<ActionComponent>().state != ActionState::Running){
+    const ActionComponent& action = getComponent<ActionComponent>();
+    if (action.state != ActionState::Running || action.stopTrigger){
         animation.keepWeight = true;
     }
 }
