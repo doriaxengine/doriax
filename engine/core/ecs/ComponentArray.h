@@ -117,7 +117,7 @@ namespace doriax {
             }
 
             std::vector<Entity> tmp(length);
-            for (int i = 0; i < length; i++){
+            for (size_t i = 0; i < length; i++){
                 tmp[i] = indexToEntityMap[oldIndex+i];
             }
 
@@ -135,7 +135,7 @@ namespace doriax {
                 }
             }
 
-            for (int i = 0; i < tmp.size(); i++){
+            for (size_t i = 0; i < tmp.size(); i++){
                 entityToIndexMap.set(tmp[i], newIndex+i);
                 indexToEntityMap[newIndex+i] = tmp[i];
             }
@@ -286,7 +286,7 @@ namespace doriax {
         }
 
         void iterateAll(std::function<void(T component)> lambda){
-              for(int i=0;i<componentArray.size();i++){
+              for(size_t i=0;i<componentArray.size();i++){
                 lambda(componentArray[i]);
               }
         }
