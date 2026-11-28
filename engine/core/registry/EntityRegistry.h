@@ -82,12 +82,12 @@ namespace doriax {
         EntityPool defaultPool = EntityPool::User;
 
         void sortComponentsByTransform(Signature entitySignature);
+        void moveChildAux(Entity entity, bool increase, bool stopIfFound);
+        void changeTransformChildren(Entity entity);
 
         // entities created in between, for bundle builds
         size_t beginEntityRecord();
         std::vector<Entity> endEntityRecord(size_t mark);
-        void moveChildAux(Entity entity, bool increase, bool stopIfFound);
-        void changeTransformChildren(Entity entity);
 
     protected:
         virtual void onComponentAdded(Entity entity, ComponentId componentId) { (void)entity; (void)componentId; }

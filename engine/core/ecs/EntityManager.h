@@ -220,7 +220,6 @@ namespace doriax{
             }
             return names[row];
         }
-
     };
 
 }
