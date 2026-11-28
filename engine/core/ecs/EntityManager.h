@@ -125,7 +125,7 @@ namespace doriax{
                     return e;
                 }
             }
-            Log::error("No free system entity slot available in range [1..100]");
+            Log::error("No free system entity slot available in range [%u..%u]", FIRST_SYSTEM_ENTITY, LAST_SYSTEM_ENTITY);
             return NULL_ENTITY;
         }
 

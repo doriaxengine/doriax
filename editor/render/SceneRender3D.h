@@ -96,7 +96,7 @@ namespace doriax::editor{
         bool instanciatePolygonPointLines(Entity entity);
         void createOrUpdatePolygonPointLines(Entity entity, const Transform& transform, const std::vector<PolygonPoint>& points, bool isMesh, bool visible);
         bool instanciateTrackLines(Entity entity);
-        void createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks, bool visible);
+        void createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks);
         bool instanciateReflectionProbeLines(Entity entity);
         void createOrUpdateReflectionProbeLines(Entity entity, const Transform& transform, const ReflectionProbeComponent& probe, bool visible);
         bool instanciateWaterExclusionLines(Entity entity);
