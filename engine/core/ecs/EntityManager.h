@@ -75,6 +75,22 @@ namespace doriax{
             return created;
         }
 
+        bool hasName(Entity entity, const std::string& name) const{
+            size_t row = rows.find(entity);
+            return row != SparseArray::NONE && names[row] == name;
+        }
+
+        // lowest id with this name
+        Entity findEntity(const std::string& name) const{
+            Entity found = NULL_ENTITY;
+            for (size_t row = 0; row < names.size(); row++){
+                if (names[row] == name && (found == NULL_ENTITY || rowEntities[row] < found)){
+                    found = rowEntities[row];
+                }
+            }
+            return found;
+        }
+
     public:
 
         static constexpr Entity firstSystemEntity() { return FIRST_SYSTEM_ENTITY; }
@@ -205,21 +221,6 @@ namespace doriax{
             return names[row];
         }
 
-        bool hasName(Entity entity, const std::string& name) const{
-            size_t row = rows.find(entity);
-            return row != SparseArray::NONE && names[row] == name;
-        }
-
-        // lowest id with this name
-        Entity findEntity(const std::string& name) const{
-            Entity found = NULL_ENTITY;
-            for (size_t row = 0; row < names.size(); row++){
-                if (names[row] == name && (found == NULL_ENTITY || rowEntities[row] < found)){
-                    found = rowEntities[row];
-                }
-            }
-            return found;
-        }
     };
 
 }
