@@ -17,6 +17,7 @@ namespace doriax::editor {
         Panel,
         TextEdit,
         Action,
+        Animation,
         Sound,
         Physics2D,
         Physics3D,

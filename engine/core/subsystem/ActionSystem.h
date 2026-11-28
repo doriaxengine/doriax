@@ -161,6 +161,9 @@ namespace doriax{
 	public:
 		ActionSystem(Scene* scene);
 
+		// after the clips pose, transforms updated: bones set here are drawn
+		FunctionSubscribe<void()> onPostAnimation;
+
 		void actionStart(Entity entity, bool newRun = true);
 		void actionStop(Entity entity);
 		void actionPause(Entity entity);

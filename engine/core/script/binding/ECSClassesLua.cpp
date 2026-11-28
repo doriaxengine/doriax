@@ -174,6 +174,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addFunction("particleActionReset", &ActionSystem::particleActionReset)
         .addFunction("getDuration", luabridge::overload<Entity>(&ActionSystem::getDuration))
         .addFunction("getFrameDuration", &ActionSystem::getFrameDuration)
+        .addProperty("onPostAnimation", [] (ActionSystem* self, lua_State* L) { return &self->onPostAnimation; }, [] (ActionSystem* self, lua_State* L) { self->onPostAnimation = L; })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

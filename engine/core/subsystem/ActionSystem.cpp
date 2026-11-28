@@ -8,6 +8,7 @@
 #include "util/Angle.h"
 #include "math/Interpolation.h"
 #include "subsystem/MeshSystem.h"
+#include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
 
 #include <algorithm>
@@ -2121,6 +2122,11 @@ void ActionSystem::update(double dt){
 
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
+
+    if (!onPostAnimation.empty()){
+        scene->getSystem<RenderSystem>()->updateTransforms();
+        onPostAnimation.call();
+    }
 }
 
 void ActionSystem::onComponentAdded(Entity entity, ComponentId componentId) {

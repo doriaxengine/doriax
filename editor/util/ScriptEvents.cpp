@@ -31,6 +31,7 @@ const std::vector<ScriptEventSourceInfo>& sourceList() {
         {S::Panel, "Panel", ICON_FA_WINDOW_MAXIMIZE, "PanelComponent.h", "PanelComponent", "REGISTER_PANEL_EVENT", "Panel"},
         {S::TextEdit, "Text Edit", ICON_FA_KEYBOARD, "TextEditComponent.h", "TextEditComponent", "REGISTER_COMPONENT_EVENT", "TextEdit"},
         {S::Action, "Action", ICON_FA_PLAY, "ActionComponent.h", "ActionComponent", "REGISTER_COMPONENT_EVENT", "Action"},
+        {S::Animation, "Animation", ICON_FA_PERSON_RUNNING, "ActionSystem.h", "", "REGISTER_EVENT", ""},
         {S::Sound, "Sound", ICON_FA_VOLUME_HIGH, "SoundComponent.h", "SoundComponent", "REGISTER_COMPONENT_EVENT", "Sound"},
         {S::Physics2D, "Physics 2D", ICON_FA_CIRCLE, "PhysicsSystem.h", "", "REGISTER_EVENT", ""},
         {S::Physics3D, "Physics 3D", ICON_FA_CUBE, "PhysicsSystem.h", "", "REGISTER_EVENT", ""},
@@ -118,6 +119,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Action, "onStop", nullptr, "The action stops", {}},
         {S::Action, "onStep", nullptr, "Every update while the action runs", {}},
 
+        {S::Animation, "onPostAnimation", nullptr, "Every frame once the clips posed the scene, to pose bones over them", {}},
+
         {S::Sound, "onStart", nullptr, "The sound starts playing", {}},
         {S::Sound, "onPause", nullptr, "The sound is paused", {}},
         {S::Sound, "onStop", nullptr, "The sound stops", {}},
@@ -199,8 +202,11 @@ bool isEngineSource(ScriptEventSource source) {
     return source == S::Engine || source == S::Input;
 }
 
-bool isPhysicsSource(ScriptEventSource source) {
-    return source == S::Physics2D || source == S::Physics3D;
+// events of a scene system, reached through the scene
+const char* systemClass(ScriptEventSource source) {
+    if (source == S::Physics2D || source == S::Physics3D) return "PhysicsSystem";
+    if (source == S::Animation) return "ActionSystem";
+    return nullptr;
 }
 
 bool isClassSource(ScriptEventSource source) {
@@ -996,8 +1002,8 @@ std::string cppRegistration(const ScriptEvent& event, const std::string& method,
     if (isEngineSource(event.source)) {
         return macro + "(" + event.name + ");";
     }
-    if (isPhysicsSource(event.source)) {
-        return macro + "(getScene()->getSystem<" + ns + "PhysicsSystem>()->" + event.name + ", " + method + ");";
+    if (const char* system = systemClass(event.source)) {
+        return macro + "(getScene()->getSystem<" + ns + system + ">()->" + event.name + ", " + method + ");";
     }
     if (isClassSource(event.source)) {
         return macro + "(" + ns + source.eventClass + "::" + event.name + ", " + method + ");";
@@ -1236,8 +1242,8 @@ std::string luaRegistration(const ScriptEvent& event, const std::string& method)
     if (isEngineSource(event.source)) {
         return "RegisterEngineEvent(self, \"" + field + "\")";
     }
-    if (isPhysicsSource(event.source)) {
-        return "RegisterEvent(self, self.scene:getPhysicsSystem()." + field + ", \"" + method + "\")";
+    if (const char* system = systemClass(event.source)) {
+        return "RegisterEvent(self, self.scene:get" + std::string(system) + "()." + field + ", \"" + method + "\")";
     }
     if (isClassSource(event.source)) {
         return std::string("RegisterEvent(self, ") + source.eventClass + "." + field + ", \"" + method + "\")";
@@ -1378,7 +1384,7 @@ ScriptEventChange ScriptEvents::addCpp(const std::vector<std::string>& documents
     // Physics, AdMob and purchase types are used in the declaration, the other headers only by the macros
     size_t includeAt = includeOffset(classDoc, source.include);
     for (const Document& doc : script.docs) {
-        if (!isPhysicsSource(event.source) && !isClassSource(event.source) && includeOffset(doc, source.include) == npos) includeAt = npos;
+        if (!systemClass(event.source) && !isClassSource(event.source) && includeOffset(doc, source.include) == npos) includeAt = npos;
     }
     if (includeAt != npos) {
         edits.push_back({classDoc.index, includeAt, 0, "#include \"" + std::string(source.include) + "\"\n"});
