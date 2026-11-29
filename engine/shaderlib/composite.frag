@@ -137,7 +137,10 @@ void main(){
     vec2 c = v_texcoord;
     if (comp.params.w > 0.5) c.y = 1.0 - c.y;
 
-    vec3 scene = texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), c).rgb;
+    // fetched, not filtered, so a broken pixel stays one pixel
+    ivec2 sceneSize = textureSize(sampler2D(u_sceneColorTexture, u_sceneColor_smp), 0);
+    ivec2 scenePixel = min(ivec2(c * vec2(sceneSize)), sceneSize - 1);
+    vec3 scene = texelFetch(sampler2D(u_sceneColorTexture, u_sceneColor_smp), scenePixel, 0).rgb;
     vec4 refl  = texture(sampler2D(u_ssrTexture, u_ssr_smp), c);
 
     int mode = int(comp.params.z + 0.5);   // debug mode (0 = off)

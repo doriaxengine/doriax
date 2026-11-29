@@ -3212,7 +3212,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v99: GTAO blur depths are signed and clamped at both edges.
     // v100: skies get the sun's intensity.
     // v101: water's ambient takes Sky Lighting.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v101";
+    // v102: SSR and bloom keep broken pixels from spreading.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v102";
 }
 
 void editor::App::pushTabNotificationStyle(){

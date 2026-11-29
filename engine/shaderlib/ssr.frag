@@ -41,6 +41,7 @@ uniform u_fs_ssrParams {
 
 #include "includes/depth_util.glsl"
 #include "includes/octahedral.glsl"
+#include "includes/finite.glsl"
 
 float sampleDepth(vec2 uv){
     // Explicit LOD keeps the D3D11 ray-march loop dynamic.
@@ -162,7 +163,8 @@ void main(){
     // sample the scene color in composite (scene-color) space
     vec2 cuv = hitUV;
     if (flip) cuv.y = 1.0 - cuv.y;
-    vec3 reflColor = texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), cuv).rgb;
+    // a broken pixel reflects black instead of spreading through the blur
+    vec3 reflColor = finiteOrZero(texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), cuv).rgb);
 
     // --- confidence / coverage mask ---
     // The mask is COVERAGE only (no Fresnel): the composite applies the physically

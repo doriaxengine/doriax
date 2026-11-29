@@ -23,13 +23,17 @@ vec3 readSmaller(vec2 uv){
 void main(){
     vec2 texel = bloom.params.xy;
     vec2 uv = v_texcoord;
-    vec4 base = texture(sampler2D(u_bloomTexture, u_bloom_smp), uv);
 
     // the glow is blurred already, so one filtered read brings it to the full size
     if (bloom.params.w > 0.5){
-        frag_color = vec4(linearTosRGB(sRGBToLinear(base.rgb) + readSmaller(uv) * bloom.params.z), base.a);
+        // the scene is fetched, not filtered, so a broken pixel stays one pixel
+        ivec2 sceneSize = textureSize(sampler2D(u_bloomTexture, u_bloom_smp), 0);
+        vec4 scene = texelFetch(sampler2D(u_bloomTexture, u_bloom_smp), min(ivec2(uv * vec2(sceneSize)), sceneSize - 1), 0);
+        frag_color = vec4(linearTosRGB(sRGBToLinear(scene.rgb) + readSmaller(uv) * bloom.params.z), scene.a);
         return;
     }
+
+    vec4 base = texture(sampler2D(u_bloomTexture, u_bloom_smp), uv);
 
     // 3x3 tent
     vec3 spread = readSmaller(uv) * 4.0;
