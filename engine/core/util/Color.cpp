@@ -4,6 +4,7 @@
 
 #include "Color.h"
 
+#include <algorithm>
 #include <math.h>
 
 using namespace doriax;
@@ -11,12 +12,17 @@ using namespace doriax;
 float Color::GAMMA = 2.2;
 float Color::INV_GAMMA = 1.0 / GAMMA;
 
+// pow has no real result below zero, so a negative channel is black
+static float powChannel(float channel, float exponent){
+    return pow(std::max(0.0f, channel), exponent);
+}
+
 Vector3 Color::linearTosRGB(const float r, const float g, const float b){
     return linearTosRGB(Vector3(r, g, b));
 }
 
 Vector3 Color::linearTosRGB(Vector3 color){
-    return Vector3(pow(color.x, INV_GAMMA), pow(color.y, INV_GAMMA), pow(color.z, INV_GAMMA));
+    return Vector3(powChannel(color.x, INV_GAMMA), powChannel(color.y, INV_GAMMA), powChannel(color.z, INV_GAMMA));
 }
 
 Vector4 Color::linearTosRGB(const float r, const float g, const float b, const float a){
@@ -32,7 +38,7 @@ Vector3 Color::sRGBToLinear(const float r, const float g, const float b){
 }
 
 Vector3 Color::sRGBToLinear(Vector3 srgbIn){
-    return Vector3(pow(srgbIn.x, GAMMA), pow(srgbIn.y, GAMMA), pow(srgbIn.z, GAMMA));
+    return Vector3(powChannel(srgbIn.x, GAMMA), powChannel(srgbIn.y, GAMMA), powChannel(srgbIn.z, GAMMA));
 }
 
 Vector4 Color::sRGBToLinear(const float r, const float g, const float b, const float a){
