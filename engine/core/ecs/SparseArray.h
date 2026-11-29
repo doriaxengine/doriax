@@ -20,7 +20,7 @@ namespace doriax {
     class SparseArray {
     private:
         static constexpr size_t PAGE_BITS = 10;
-        static constexpr size_t PAGE_SIZE = size_t(1) << PAGE_BITS;
+        static constexpr size_t PAGE_SLOTS = size_t(1) << PAGE_BITS;
         // ids from 2^24 on are kept in a map, not in pages
         static constexpr size_t MAX_PAGES = size_t(1) << (24 - PAGE_BITS);
         static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
@@ -43,7 +43,7 @@ namespace doriax {
             size_t page = entity >> PAGE_BITS;
             if (page < pages.size()){
                 if (const uint32_t* slots = pages[page].get()){
-                    uint32_t index = slots[entity & (PAGE_SIZE - 1)];
+                    uint32_t index = slots[entity & (PAGE_SLOTS - 1)];
                     if (index != EMPTY){
                         return index;
                     }
@@ -75,11 +75,11 @@ namespace doriax {
                 pageCount.resize(page + 1, 0);
             }
             if (!pages[page]){
-                pages[page].reset(new uint32_t[PAGE_SIZE]);
-                std::fill_n(pages[page].get(), PAGE_SIZE, EMPTY);
+                pages[page].reset(new uint32_t[PAGE_SLOTS]);
+                std::fill_n(pages[page].get(), PAGE_SLOTS, EMPTY);
             }
 
-            uint32_t& slot = pages[page][entity & (PAGE_SIZE - 1)];
+            uint32_t& slot = pages[page][entity & (PAGE_SLOTS - 1)];
             if (slot == EMPTY){
                 pageCount[page]++;
             }
@@ -96,7 +96,7 @@ namespace doriax {
                 return;
             }
 
-            uint32_t& slot = pages[page][entity & (PAGE_SIZE - 1)];
+            uint32_t& slot = pages[page][entity & (PAGE_SLOTS - 1)];
             if (slot != EMPTY){
                 slot = EMPTY;
                 if (--pageCount[page] == 0){
