@@ -109,7 +109,7 @@ namespace {
             const YAML::Node value = node[key];
             return (value && value.IsScalar()) ? value.Scalar() : std::string();
         };
-        for (const char* key : {"customShader", "customDepthShader"}) {
+        for (const char* key : {"customShader", "customDepthShader", "customUnderwaterShader"}) {
             const std::string fork = path(key);
             if (!fork.empty()) {
                 editor::Out::warning("Entity '%s': %s shader fork '%s' is from v0.8.5 and no longer read; port it to a shader file",
@@ -123,13 +123,14 @@ namespace {
             editor::Out::warning("Entity '%s': mesh effects '%s' and '%s' are from v0.8.5 and no longer read; give its materials a shader file with both hooks",
                 entity.c_str(), offset.c_str(), coverage.c_str());
         } else if (!offset.empty() || !coverage.empty()) {
-            const fs::path effect(offset.empty() ? coverage : offset);
-            // the engine's effects moved from offsets/ and coverage/ to shaders/
-            const std::string folder = effect.parent_path().generic_string();
-            const std::string shader = (folder == "offsets" || folder == "coverage")
-                ? "the shader 'shaders/" + effect.filename().generic_string() + "'" : "a shader file with its hook";
+            const std::string effect = offset.empty() ? coverage : offset;
+            // the engine's own effects moved to shaders/ by name
+            static const std::set<std::string> engineEffects = {"offsets/wind.glsl", "offsets/interaction.glsl",
+                "coverage/dissolve.glsl", "coverage/height_clip.glsl", "coverage/see_through.glsl"};
+            const std::string shader = engineEffects.count(effect)
+                ? "the shader 'shaders/" + effect.substr(effect.find('/') + 1) + "'" : "a shader file with its hook";
             editor::Out::warning("Entity '%s': mesh effect '%s' is from v0.8.5 and no longer read; give its materials %s",
-                entity.c_str(), effect.generic_string().c_str(), shader.c_str());
+                entity.c_str(), effect.c_str(), shader.c_str());
         }
     }
 
@@ -3284,21 +3285,22 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
         scene->setEnableUIEvents(stringToUIEventState(node["enableUIEvents"].as<std::string>()));
     }
 
-    // absent key clears the default so decoding into a reused scene (play restore) is exact
     // a v0.8.5 fork names no file, warned about until a later version
-    auto defaultShader = [&node](const char* key, const char* type) {
-        const std::string path = (node[key] && node[key].IsScalar()) ? node[key].Scalar() : std::string();
+    auto shaderFile = [](const YAML::Node& value, const char* owner) {
+        const std::string path = (value && value.IsScalar()) ? value.Scalar() : std::string();
         if (path.empty() || Util::isShaderFile(path))
             return path;
-        Out::warning("Scene default %s shader fork '%s' is from v0.8.5 and no longer read; port it to a shader file", type, path.c_str());
+        Out::warning("%s shader fork '%s' is from v0.8.5 and no longer read; port it to a shader file", owner, path.c_str());
         return std::string();
     };
-    scene->setDefaultMeshShader(defaultShader("defaultMeshShader", "mesh"));
-    scene->setDefaultUIShader(defaultShader("defaultUIShader", "UI"));
-    scene->setDefaultSkyShader(defaultShader("defaultSkyShader", "sky"));
-    scene->setDefaultPointsShader(defaultShader("defaultPointsShader", "points"));
-    scene->setDefaultLinesShader(defaultShader("defaultLinesShader", "lines"));
-    scene->setDefaultWaterShader(defaultShader("defaultWaterShader", "water"));
+
+    // absent key clears the default so decoding into a reused scene (play restore) is exact
+    scene->setDefaultMeshShader(shaderFile(node["defaultMeshShader"], "Scene default mesh"));
+    scene->setDefaultUIShader(shaderFile(node["defaultUIShader"], "Scene default UI"));
+    scene->setDefaultSkyShader(shaderFile(node["defaultSkyShader"], "Scene default sky"));
+    scene->setDefaultPointsShader(shaderFile(node["defaultPointsShader"], "Scene default points"));
+    scene->setDefaultLinesShader(shaderFile(node["defaultLinesShader"], "Scene default lines"));
+    scene->setDefaultWaterShader(shaderFile(node["defaultWaterShader"], "Scene default water"));
     for (const auto& [type, key] : defaultShaderUniformKeys) {
         scene->setDefaultShaderUniforms(type, decodeShaderUniforms(node[key]));
     }
@@ -3308,7 +3310,7 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     if (node["postProcess"]) {
         for (const auto& passNode : node["postProcess"]) {
             PostProcessPass pass;
-            pass.shader = passNode["shader"] ? passNode["shader"].as<std::string>() : "";
+            pass.shader = shaderFile(passNode["shader"], "Post-process pass");
             pass.enabled = passNode["enabled"] ? passNode["enabled"].as<bool>() : true;
             pass.uniforms = decodeShaderUniforms(passNode["uniforms"]);
             pass.textures = decodeShaderTextures(passNode["textures"]);
