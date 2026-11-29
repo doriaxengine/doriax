@@ -17,6 +17,7 @@
 #include "util/ProjectUtils.h"
 #include "util/SHA1.h"
 #include "util/StringUtils.h"
+#include "util/Util.h"
 #include "render/SceneRender2D.h"
 #include "render/SceneRender3D.h"
 #include "window/TerrainEditWindow.h"
@@ -100,6 +101,36 @@ namespace {
             shaderKeys.push_back(ShaderPool::normalizeKey(ShaderPool::getShaderKey(shaderType, properties, customId)));
         }
         return shaderKeys;
+    }
+
+    // v0.8.5 shader keys nothing reads, named until a later version
+    void warnRetiredShaderKeys(const YAML::Node& node, const char* component, const std::string& entity) {
+        auto path = [&node](const char* key) {
+            const YAML::Node value = node[key];
+            return (value && value.IsScalar()) ? value.Scalar() : std::string();
+        };
+        for (const char* key : {"customShader", "customDepthShader"}) {
+            const std::string fork = path(key);
+            if (!fork.empty()) {
+                editor::Out::warning("Entity '%s': %s shader fork '%s' is from v0.8.5 and no longer read; port it to a shader file",
+                    entity.c_str(), component, fork.c_str());
+            }
+        }
+        const std::string offset = path("vertexOffsetShader");
+        const std::string coverage = path("coverageShader");
+        if (!offset.empty() && !coverage.empty()) {
+            // a material has one shader, so both hooks go in one file
+            editor::Out::warning("Entity '%s': mesh effects '%s' and '%s' are from v0.8.5 and no longer read; give its materials a shader file with both hooks",
+                entity.c_str(), offset.c_str(), coverage.c_str());
+        } else if (!offset.empty() || !coverage.empty()) {
+            const fs::path effect(offset.empty() ? coverage : offset);
+            // the engine's effects moved from offsets/ and coverage/ to shaders/
+            const std::string folder = effect.parent_path().generic_string();
+            const std::string shader = (folder == "offsets" || folder == "coverage")
+                ? "the shader 'shaders/" + effect.filename().generic_string() + "'" : "a shader file with its hook";
+            editor::Out::warning("Entity '%s': mesh effect '%s' is from v0.8.5 and no longer read; give its materials %s",
+                entity.c_str(), effect.generic_string().c_str(), shader.c_str());
+        }
     }
 
     YAML::Node encodeExportBackendSet(const std::set<ShaderBackend>& backends) {
@@ -3245,12 +3276,20 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     }
 
     // absent key clears the default so decoding into a reused scene (play restore) is exact
-    scene->setDefaultMeshShader(node["defaultMeshShader"] ? node["defaultMeshShader"].as<std::string>() : "");
-    scene->setDefaultUIShader(node["defaultUIShader"] ? node["defaultUIShader"].as<std::string>() : "");
-    scene->setDefaultSkyShader(node["defaultSkyShader"] ? node["defaultSkyShader"].as<std::string>() : "");
-    scene->setDefaultPointsShader(node["defaultPointsShader"] ? node["defaultPointsShader"].as<std::string>() : "");
-    scene->setDefaultLinesShader(node["defaultLinesShader"] ? node["defaultLinesShader"].as<std::string>() : "");
-    scene->setDefaultWaterShader(node["defaultWaterShader"] ? node["defaultWaterShader"].as<std::string>() : "");
+    // a v0.8.5 fork names no file, warned about until a later version
+    auto defaultShader = [&node](const char* key, const char* type) {
+        const std::string path = (node[key] && node[key].IsScalar()) ? node[key].Scalar() : std::string();
+        if (path.empty() || Util::isShaderFile(path))
+            return path;
+        Out::warning("Scene default %s shader fork '%s' is from v0.8.5 and no longer read; port it to a shader file", type, path.c_str());
+        return std::string();
+    };
+    scene->setDefaultMeshShader(defaultShader("defaultMeshShader", "mesh"));
+    scene->setDefaultUIShader(defaultShader("defaultUIShader", "UI"));
+    scene->setDefaultSkyShader(defaultShader("defaultSkyShader", "sky"));
+    scene->setDefaultPointsShader(defaultShader("defaultPointsShader", "points"));
+    scene->setDefaultLinesShader(defaultShader("defaultLinesShader", "lines"));
+    scene->setDefaultWaterShader(defaultShader("defaultWaterShader", "water"));
     for (const auto& [type, key] : defaultShaderUniformKeys) {
         scene->setDefaultShaderUniforms(type, decodeShaderUniforms(node[key]));
     }
@@ -4441,6 +4480,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::MeshComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "mesh", registry->getEntityName(entity));
         MeshComponent* existing = registry->findComponent<MeshComponent>(entity);
         MeshComponent mesh = decodeMeshComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<MeshComponent>())){
@@ -4454,6 +4494,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::UIComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "UI", registry->getEntityName(entity));
         UIComponent* existing = registry->findComponent<UIComponent>(entity);
         UIComponent ui = decodeUIComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<UIComponent>())){
@@ -4757,6 +4798,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::SkyComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "sky", registry->getEntityName(entity));
         SkyComponent* existing = registry->findComponent<SkyComponent>(entity);
         SkyComponent sky = decodeSkyComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<SkyComponent>())){
@@ -4770,6 +4812,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::WaterComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "water", registry->getEntityName(entity));
         WaterComponent* existing = registry->findComponent<WaterComponent>(entity);
         WaterComponent water = decodeWaterComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<WaterComponent>())){
@@ -5099,6 +5142,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::PointsComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "points", registry->getEntityName(entity));
         PointsComponent* existing = registry->findComponent<PointsComponent>(entity);
         PointsComponent pts = decodePointsComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<PointsComponent>())) {
@@ -5110,6 +5154,7 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
 
     compName = Catalog::getComponentName(ComponentType::LinesComponent, true);
     if (compNode[compName]) {
+        warnRetiredShaderKeys(compNode[compName], "lines", registry->getEntityName(entity));
         LinesComponent* existing = registry->findComponent<LinesComponent>(entity);
         LinesComponent lines = decodeLinesComponent(compNode[compName], existing);
         if (!signature.test(registry->getComponentId<LinesComponent>())) {
