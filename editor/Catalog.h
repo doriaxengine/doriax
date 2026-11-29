@@ -263,6 +263,16 @@ namespace doriax::editor{
                     return scene->getGlobalIlluminationIntensity();
                 }
             }
+            else if (propertyName == "sky_lighting_color") {
+                if constexpr (std::is_same_v<T, Vector3>) {
+                    return scene->getSkyLightingColor();
+                }
+            }
+            else if (propertyName == "sky_lighting_intensity") {
+                if constexpr (std::is_same_v<T, float>) {
+                    return scene->getSkyLightingIntensity();
+                }
+            }
             else if (propertyName == "ambient_light_2d_color") {
                 if constexpr (std::is_same_v<T, Vector3>) {
                     return scene->getAmbientLight2DColor();
@@ -517,6 +527,12 @@ namespace doriax::editor{
             else if (propertyName == "global_illumination_intensity") {
                 if constexpr (std::is_same_v<T, float>) return d.globalIllumIntensity;
             }
+            else if (propertyName == "sky_lighting_color") {
+                if constexpr (std::is_same_v<T, Vector3>) return Color::linearTosRGB(d.skyLightingColor);
+            }
+            else if (propertyName == "sky_lighting_intensity") {
+                if constexpr (std::is_same_v<T, float>) return d.skyLightingIntensity;
+            }
             else if (propertyName == "ambient_light_2d_color") {
                 if constexpr (std::is_same_v<T, Vector3>) return Color::linearTosRGB(d.ambientLight2DColor);
             }
@@ -670,6 +686,16 @@ namespace doriax::editor{
             else if (propertyName == "global_illumination_intensity") {
                 if constexpr (std::is_same_v<T, float>) {
                     scene->setGlobalIllumination(value);
+                }
+            }
+            else if (propertyName == "sky_lighting_color") {
+                if constexpr (std::is_same_v<T, Vector3>) {
+                    scene->setSkyLighting(value);
+                }
+            }
+            else if (propertyName == "sky_lighting_intensity") {
+                if constexpr (std::is_same_v<T, float>) {
+                    scene->setSkyLighting(value);
                 }
             }
             else if (propertyName == "ambient_light_2d_color") {

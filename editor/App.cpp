@@ -3211,7 +3211,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v98: GTAO slices are even in view, for stretched texels.
     // v99: GTAO blur depths are signed and clamped at both edges.
     // v100: skies get the sun's intensity.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v100";
+    // v101: water's ambient takes Sky Lighting.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v101";
 }
 
 void editor::App::pushTabNotificationStyle(){

@@ -266,6 +266,14 @@ namespace doriax{
         Vector3 getGlobalIlluminationColor() const;
         Vector3 getGlobalIlluminationColorLinear() const;
 
+        void setSkyLighting(float intensity, Vector3 color);
+        void setSkyLighting(float intensity);
+        void setSkyLighting(Vector3 color);
+
+        float getSkyLightingIntensity() const;
+        Vector3 getSkyLightingColor() const;
+        Vector3 getSkyLightingColorLinear() const;
+
         void setAmbientLight2D(float intensity, Vector3 color);
         void setAmbientLight2D(float intensity);
         void setAmbientLight2D(Vector3 color);

@@ -14406,6 +14406,20 @@ void editor::Properties::show(){
                     ImGui::EndTable();
                 }
 
+                ImGui::SeparatorText("Sky Lighting");
+
+                if (ImGui::BeginTable("scene_sky_lighting_table", 2, tableFlags)) {
+                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Intensity"));
+                    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+
+                    drawScenePropertyRow<Vector3>(sceneProject, "sky_lighting_color", "Color", ScenePropertyInputType::ColorRGB, -1.0f, 0.0f, 1.0f,
+                        "Tints the ambient light and reflections the sky gives. The sky as drawn, its mirror in water and the fog's Sky Blend keep its own color.");
+                    drawScenePropertyRow<float>(sceneProject, "sky_lighting_intensity", "Intensity", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 4.0f,
+                        "Scales the ambient light and reflections the sky gives, without changing the sky as drawn, its mirror in water or the fog.");
+
+                    ImGui::EndTable();
+                }
+
                 ImGui::SeparatorText("Shadows");
 
                 if (ImGui::BeginTable("scene_shadow_settings_table", 2, tableFlags)) {

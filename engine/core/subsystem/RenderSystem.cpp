@@ -1343,7 +1343,7 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
     if (hasIBL){
         auto skys = scene->getComponentArray<SkyComponent>();
         if (skys->size() > 0){
-            fs_lighting.envColor = getSkyEnvironment(skys->getComponentFromIndex(0));
+            fs_lighting.envColor = getSkyLighting(skys->getComponentFromIndex(0));
         }
     }
 
@@ -1548,6 +1548,13 @@ bool RenderSystem::isSkyCaptured(const SkyComponent& sky) const{
 Vector4 RenderSystem::getSkyEnvironment(const SkyComponent& sky) const{
     const Vector3 tint = isSkyCaptured(sky) ? Vector3(1.0f, 1.0f, 1.0f) : Color::sRGBToLinear(Vector3(sky.color.x, sky.color.y, sky.color.z));
     return Vector4(tint.x, tint.y, tint.z, Angle::defaultToRad(sky.rotation));
+}
+
+// the sky's tint times Sky Lighting, which the fog leaves out
+Vector4 RenderSystem::getSkyLighting(const SkyComponent& sky) const{
+    const Vector4 environment = getSkyEnvironment(sky);
+    const Vector3 lighting = scene->getSkyLightingColorLinear() * std::max(0.0f, scene->getSkyLightingIntensity());
+    return Vector4(environment.x * lighting.x, environment.y * lighting.y, environment.z * lighting.z, environment.w);
 }
 
 // the sky's color, and the strongest directional light as its sun
@@ -6343,7 +6350,7 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
             SkyComponent& sky = skys->getComponentFromIndex(0);
             if (sky.prefilteredMap){
                 prefilteredTexture = sky.prefilteredMap.get();
-                fs_composite.envColor = getSkyEnvironment(sky);
+                fs_composite.envColor = getSkyLighting(sky);
             }
         }
     }
@@ -9198,7 +9205,7 @@ void RenderSystem::drawUnderwater(WaterComponent& water, CameraComponent& camera
         if (hasIBL && skys->size() > 0 && skys->getComponentFromIndex(0).irradianceMap){
             SkyComponent& sky = skys->getComponentFromIndex(0);
             irradiance = sky.irradianceMap.get();
-            const Vector4 environment = getSkyEnvironment(sky);
+            const Vector4 environment = getSkyLighting(sky);
             skyColor = Vector3(environment.x, environment.y, environment.z);
             light = Vector3(0.0f, 0.0f, 0.0f);
         }else{

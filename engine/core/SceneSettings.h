@@ -79,6 +79,10 @@ namespace doriax{
         Vector3 globalIllumColor = Vector3(1.0, 1.0, 1.0);    // stored linear
         float globalIllumIntensity = 0.1f;
 
+        // the ambient and reflections a sky gives, not the sky drawn or the fog
+        Vector3 skyLightingColor = Vector3(1.0, 1.0, 1.0);    // stored linear
+        float skyLightingIntensity = 1.0f;
+
         // default 1.0 keeps 2D scenes visually unchanged until the user dims it
         Vector3 ambientLight2DColor = Vector3(1.0, 1.0, 1.0); // stored linear
         float ambientLight2DIntensity = 1.0f;

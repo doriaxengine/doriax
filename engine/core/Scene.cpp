@@ -636,6 +636,31 @@ Vector3 Scene::getGlobalIlluminationColorLinear() const{
     return settings.globalIllumColor;
 }
 
+void Scene::setSkyLighting(float intensity, Vector3 color){
+    settings.skyLightingIntensity = intensity;
+    settings.skyLightingColor = Color::sRGBToLinear(color);
+}
+
+void Scene::setSkyLighting(float intensity){
+    settings.skyLightingIntensity = intensity;
+}
+
+void Scene::setSkyLighting(Vector3 color){
+    settings.skyLightingColor = Color::sRGBToLinear(color);
+}
+
+float Scene::getSkyLightingIntensity() const{
+    return settings.skyLightingIntensity;
+}
+
+Vector3 Scene::getSkyLightingColor() const{
+    return Color::linearTosRGB(settings.skyLightingColor);
+}
+
+Vector3 Scene::getSkyLightingColorLinear() const{
+    return settings.skyLightingColor;
+}
+
 void Scene::setAmbientLight2D(float intensity, Vector3 color){
     settings.ambientLight2DIntensity = intensity;
     settings.ambientLight2DColor = Color::sRGBToLinear(color);

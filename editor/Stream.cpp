@@ -3075,6 +3075,8 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
     sceneNode["lightState"] = lightStateToString(scene->getLightState());
     sceneNode["globalIlluminationIntensity"] = scene->getGlobalIlluminationIntensity();
     sceneNode["globalIlluminationColor"] = encodeVector3(scene->getGlobalIlluminationColor());
+    sceneNode["skyLightingIntensity"] = scene->getSkyLightingIntensity();
+    sceneNode["skyLightingColor"] = encodeVector3(scene->getSkyLightingColor());
     sceneNode["ambientLight2DIntensity"] = scene->getAmbientLight2DIntensity();
     sceneNode["ambientLight2DColor"] = encodeVector3(scene->getAmbientLight2DColor());
     sceneNode["shadow2DQuality"] = shadowQualityToString(scene->getShadow2DQuality());
@@ -3174,6 +3176,13 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
         scene->setGlobalIllumination(node["globalIlluminationIntensity"].as<float>());
     } else if (node["globalIlluminationColor"]) {
         scene->setGlobalIllumination(decodeVector3(node["globalIlluminationColor"]));
+    }
+
+    if (node["skyLightingIntensity"]) {
+        scene->setSkyLighting(decodeFinite(node["skyLightingIntensity"], scene->getSkyLightingIntensity()));
+    }
+    if (node["skyLightingColor"]) {
+        scene->setSkyLighting(decodeFiniteVector3(node["skyLightingColor"], scene->getSkyLightingColor()));
     }
 
     if (node["ambientLight2DIntensity"] && node["ambientLight2DColor"]) {

@@ -1275,6 +1275,13 @@ void LuaBinding::registerCoreClasses(lua_State *L){
             luabridge::overload<float, Vector3>(&Scene::setGlobalIllumination),
             luabridge::overload<float>(&Scene::setGlobalIllumination),
             luabridge::overload<Vector3>(&Scene::setGlobalIllumination))
+        .addProperty("skyLightingColor", &Scene::getSkyLightingColor, (void (Scene::*)(Vector3))&Scene::setSkyLighting)
+        .addProperty("skyLightingIntensity", &Scene::getSkyLightingIntensity, (void (Scene::*)(float))&Scene::setSkyLighting)
+        .addFunction("getSkyLightingColorLinear", &Scene::getSkyLightingColorLinear)
+        .addFunction("setSkyLighting",
+            luabridge::overload<float, Vector3>(&Scene::setSkyLighting),
+            luabridge::overload<float>(&Scene::setSkyLighting),
+            luabridge::overload<Vector3>(&Scene::setSkyLighting))
         .addProperty("ambientLight2DColor", &Scene::getAmbientLight2DColor, (void (Scene::*)(Vector3))&Scene::setAmbientLight2D)
         .addProperty("ambientLight2DIntensity", &Scene::getAmbientLight2DIntensity, (void (Scene::*)(float))&Scene::setAmbientLight2D)
         .addFunction("getAmbientLight2DColorLinear", &Scene::getAmbientLight2DColorLinear)

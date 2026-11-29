@@ -821,6 +821,7 @@ namespace doriax{
 		bool isSkyCaptured(const SkyComponent& sky) const;
 		// the tint and rotation, in radians, the sky's lighting maps take
 		Vector4 getSkyEnvironment(const SkyComponent& sky) const;
+		Vector4 getSkyLighting(const SkyComponent& sky) const;
 		void updateSkyParams(const SkyComponent& sky);
 		void captureSky(SkyComponent& sky);
 		// the sky's lighting maps, black until it has them

@@ -410,7 +410,7 @@ void main(){
     // light reaching the water body, without ripples so they do not speckle it
     vec3 ambient;
     if (water.flags.y > 0.5){
-        ambient = sRGBToLinear(texture(samplerCube(u_lambertianEnvTexture, u_lambertianEnv_smp), rotateEnv(vec3(0.0, 1.0, 0.0)))).rgb * water.envColor.rgb;
+        ambient = sRGBToLinear(texture(samplerCube(u_lambertianEnvTexture, u_lambertianEnv_smp), rotateEnv(vec3(0.0, 1.0, 0.0)))).rgb * lighting.envColor.rgb;
     }else{
         ambient = lighting.globalIllum.rgb * lighting.globalIllum.w;
     }

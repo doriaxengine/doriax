@@ -2156,6 +2156,8 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["background_color"] = {{"type", "vector4"}, {"value", vector4Json(Catalog::getSceneProperty<Vector4>(scene, "background_color"))}};
     props["global_illumination_color"] = {{"type", "vector3"}, {"value", vector3Json(Catalog::getSceneProperty<Vector3>(scene, "global_illumination_color"))}};
     props["global_illumination_intensity"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "global_illumination_intensity")}};
+    props["sky_lighting_color"] = {{"type", "vector3"}, {"value", vector3Json(Catalog::getSceneProperty<Vector3>(scene, "sky_lighting_color"))}};
+    props["sky_lighting_intensity"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "sky_lighting_intensity")}};
     props["light_state"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<LightState>(scene, "light_state"))}};
     props["ambient_light_2d_color"] = {{"type", "vector3"}, {"value", vector3Json(Catalog::getSceneProperty<Vector3>(scene, "ambient_light_2d_color"))}};
     props["ambient_light_2d_intensity"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "ambient_light_2d_intensity")}};
@@ -3549,7 +3551,7 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
             return failResult("background_color requires vector4_value.");
         }
         cmd = new ScenePropertyCmd<Vector4>(project, sceneId, property, value);
-    } else if (property == "global_illumination_color" || property == "ambient_light_2d_color") {
+    } else if (property == "global_illumination_color" || property == "sky_lighting_color" || property == "ambient_light_2d_color") {
         Vector3 value = Catalog::getSceneProperty<Vector3>(sceneProject->scene, property);
         if (!parseVector3(arguments.value("vector3_value", Json::object()), value)) {
             return failResult(property + " requires vector3_value.");
@@ -3579,7 +3581,7 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
             return failResult(property + " requires bool_value.");
         }
         cmd = new ScenePropertyCmd<bool>(project, sceneId, property, arguments["bool_value"].get<bool>());
-    } else if (property == "global_illumination_intensity" || property == "ambient_light_2d_intensity" ||
+    } else if (property == "global_illumination_intensity" || property == "sky_lighting_intensity" || property == "ambient_light_2d_intensity" ||
                property == "gtao_radius" || property == "mesh_lod_threshold" ||
                property == "gtao_intensity" || property == "gtao_thin_occluders" ||
                property == "ssr_max_distance" || property == "ssr_thickness" ||
