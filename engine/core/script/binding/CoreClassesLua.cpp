@@ -1285,7 +1285,10 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addProperty("ambientLight2DColor", &Scene::getAmbientLight2DColor, (void (Scene::*)(Vector3))&Scene::setAmbientLight2D)
         .addProperty("ambientLight2DIntensity", &Scene::getAmbientLight2DIntensity, (void (Scene::*)(float))&Scene::setAmbientLight2D)
         .addFunction("getAmbientLight2DColorLinear", &Scene::getAmbientLight2DColorLinear)
-        .addFunction("setAmbientLight2D", (void (Scene::*)(float, Vector3))&Scene::setAmbientLight2D)
+        .addFunction("setAmbientLight2D",
+            luabridge::overload<float, Vector3>(&Scene::setAmbientLight2D),
+            luabridge::overload<float>(&Scene::setAmbientLight2D),
+            luabridge::overload<Vector3>(&Scene::setAmbientLight2D))
         .addProperty("shadow2DQuality", &Scene::getShadow2DQuality, &Scene::setShadow2DQuality)
         .addProperty("gravity2D", &Scene::getGravity2D, (void (Scene::*)(Vector2))&Scene::setGravity2D)
         .addFunction("setGravity2D",
