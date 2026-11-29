@@ -124,7 +124,8 @@ namespace doriax {
         ShaderFlag_ObjectSpace = 1 << 4,     // reads the local position, the object's position or scale, or the normal
         ShaderFlag_VertexUV = 1 << 5,        // a hook reads uv1 as the mesh stores it
         ShaderFlag_VertexColor = 1 << 6,     // reads the vertex color
-        ShaderFlag_SkySun = 1 << 7           // a sky that reads the sun
+        ShaderFlag_SkySun = 1 << 7,          // a sky that reads the sun
+        ShaderFlag_SkySunColor = 1 << 8      // and its color
     };
 
     struct ShaderBinSource{

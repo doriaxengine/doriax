@@ -3210,7 +3210,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v97: GTAO taps stay on screen, lighting has the pass origin.
     // v98: GTAO slices are even in view, for stretched texels.
     // v99: GTAO blur depths are signed and clamped at both edges.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v99";
+    // v100: skies get the sun's intensity.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v100";
 }
 
 void editor::App::pushTabNotificationStyle(){

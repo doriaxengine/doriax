@@ -1568,7 +1568,7 @@ void RenderSystem::updateSkyParams(const SkyComponent& sky){
         strongest = light.intensity;
         const Vector3 toSun = worldToSky * (-light.worldDirection.normalized());
         fs_sky.sunDirection = Vector4(toSun.x, toSun.y, toSun.z, 1.0f);
-        fs_sky.sunColor = Vector4(light.color.x * light.intensity, light.color.y * light.intensity, light.color.z * light.intensity, 0.0f);
+        fs_sky.sunColor = Vector4(light.color.x * light.intensity, light.color.y * light.intensity, light.color.z * light.intensity, light.intensity);
     }
 }
 
@@ -1592,9 +1592,12 @@ void RenderSystem::captureSky(SkyComponent& sky){
     writeComponentParameters(sky, scene, ShaderType::SKYBOX);
     sky.paramsFS.writeFrame(effectView, resolution);
     fs_sky_t read = fs_sky;
-    if (!(sky.shaderRender->shaderData.flags & ShaderFlag_SkySun)){
+    const uint32_t flags = sky.shaderRender->shaderData.flags;
+    if (!(flags & ShaderFlag_SkySun)){
         read.sunDirection = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
         read.sunColor = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+    }else if (!(flags & ShaderFlag_SkySunColor)){
+        read.sunColor = Vector4(0.0f, 0.0f, 0.0f, read.sunColor.w);
     }
     // the background shows where the sky is transparent
     const Vector4 background = scene->getBackgroundColor();

@@ -86,7 +86,7 @@ namespace doriax{
 	typedef struct fs_sky_t {
 		Vector4 color;        // sRGB
 		Vector4 sunDirection; // toward the strongest directional light, in the sky's space; w = 1 with one
-		Vector4 sunColor;     // its color times intensity, linear
+		Vector4 sunColor;     // its color times intensity, linear; w = intensity
 	} fs_sky_t;
 
 	typedef struct vs_shadow2d_t {

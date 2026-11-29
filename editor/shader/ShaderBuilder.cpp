@@ -711,8 +711,12 @@ void setupShaderParameters(shadercompiler::args_t& args, const std::string& shad
             declared.flags |= ShaderFlag_VertexColor;
     }
     // a sky's lighting is captured again for the sun only when it reads it
-    if (passType == ShaderType::SKYBOX && useFragmentHooks && (fragmentReads.count("sunDirection") || fragmentReads.count("sunColor")))
-        declared.flags |= ShaderFlag_SkySun;
+    if (passType == ShaderType::SKYBOX && useFragmentHooks) {
+        if (fragmentReads.count("sunDirection") || fragmentReads.count("sunColor") || fragmentReads.count("sunIntensity"))
+            declared.flags |= ShaderFlag_SkySun;
+        if (fragmentReads.count("sunColor"))
+            declared.flags |= ShaderFlag_SkySunColor;
+    }
 
     // the model matrix of the types whose own blocks lack it
     const bool modelMatrix = primitive && (useVertexHooks || defined("HOOK_FRAGMENT_POSITION"));
