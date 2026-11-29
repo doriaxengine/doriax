@@ -13,6 +13,7 @@ uniform u_fs_toneMappingParams {
 } toneMapping;
 
 #include "includes/srgb.glsl"
+#include "includes/valid_color.glsl"
 
 // Stephen Hill's fit of the ACES reference and output transforms
 vec3 acesFitted(vec3 color){
@@ -46,8 +47,11 @@ vec3 agx(vec3 color){
 }
 
 void main(){
-    vec4 scene = texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), v_texcoord);
-    vec3 color = sRGBToLinear(scene.rgb) * toneMapping.params.x;
+    // fetched, not filtered, so a broken pixel stays one black pixel
+    ivec2 size = textureSize(sampler2D(u_sceneColorTexture, u_sceneColor_smp), 0);
+    ivec2 pixel = clamp(ivec2(v_texcoord * vec2(size)), ivec2(0), size - 1);
+    vec4 scene = texelFetch(sampler2D(u_sceneColorTexture, u_sceneColor_smp), pixel, 0);
+    vec3 color = sRGBToLinear(validColor(scene.rgb)) * toneMapping.params.x;
 
     int curve = int(toneMapping.params.y + 0.5);
     if (curve == 1){

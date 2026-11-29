@@ -28,7 +28,7 @@ void main(){
     if (bloom.params.w > 0.5){
         // the scene is fetched, not filtered, so a broken pixel stays one pixel
         ivec2 sceneSize = textureSize(sampler2D(u_bloomTexture, u_bloom_smp), 0);
-        vec4 scene = texelFetch(sampler2D(u_bloomTexture, u_bloom_smp), min(ivec2(uv * vec2(sceneSize)), sceneSize - 1), 0);
+        vec4 scene = texelFetch(sampler2D(u_bloomTexture, u_bloom_smp), clamp(ivec2(uv * vec2(sceneSize)), ivec2(0), sceneSize - 1), 0);
         frag_color = vec4(linearTosRGB(sRGBToLinear(scene.rgb) + readSmaller(uv) * bloom.params.z), scene.a);
         return;
     }

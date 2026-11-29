@@ -14,11 +14,11 @@ uniform u_fs_bloomDownParams {
 } bloom;
 
 #include "includes/srgb.glsl"
-#include "includes/finite.glsl"
+#include "includes/valid_color.glsl"
 
 // a broken pixel adds nothing instead of spreading through the chain
 vec3 readSource(vec2 uv){
-    return finiteOrZero(sRGBToLinear(texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), uv).rgb));
+    return sRGBToLinear(validColor(texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), uv).rgb));
 }
 
 // weights a bright box down, so single bright pixels do not flicker

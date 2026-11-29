@@ -139,7 +139,7 @@ void main(){
 
     // fetched, not filtered, so a broken pixel stays one pixel
     ivec2 sceneSize = textureSize(sampler2D(u_sceneColorTexture, u_sceneColor_smp), 0);
-    ivec2 scenePixel = min(ivec2(c * vec2(sceneSize)), sceneSize - 1);
+    ivec2 scenePixel = clamp(ivec2(c * vec2(sceneSize)), ivec2(0), sceneSize - 1);
     vec3 scene = texelFetch(sampler2D(u_sceneColorTexture, u_sceneColor_smp), scenePixel, 0).rgb;
     vec4 refl  = texture(sampler2D(u_ssrTexture, u_ssr_smp), c);
 

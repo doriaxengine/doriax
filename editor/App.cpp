@@ -3213,7 +3213,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v100: skies get the sun's intensity.
     // v101: water's ambient takes Sky Lighting.
     // v102: SSR and bloom keep broken pixels from spreading.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v102";
+    // v103: tone mapping fetches by texel and drops broken pixels.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v103";
 }
 
 void editor::App::pushTabNotificationStyle(){
