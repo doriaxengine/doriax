@@ -2185,11 +2185,9 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
 
         // only a selected track has a path, clips import one track a bone
         if (signature.test(scene->getComponentId<TranslateTracksComponent>()) && selectedEntities.find(entity) != selectedEntities.end()) {
-            TranslateTracksComponent& tracks = scene->getComponent<TranslateTracksComponent>(entity);
-
             currentTrackLines.insert(entity);
             instanciateTrackLines(entity);
-            createOrUpdateTrackLines(entity, tracks);
+            createOrUpdateTrackLines(entity, scene->getComponent<TranslateTracksComponent>(entity));
         }
 
         if (signature.test(scene->getComponentId<ReflectionProbeComponent>()) && signature.test(scene->getComponentId<Transform>())) {

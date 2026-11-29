@@ -31,10 +31,10 @@ const std::vector<ScriptEventSourceInfo>& sourceList() {
         {S::Panel, "Panel", ICON_FA_WINDOW_MAXIMIZE, "PanelComponent.h", "PanelComponent", "REGISTER_PANEL_EVENT", "Panel"},
         {S::TextEdit, "Text Edit", ICON_FA_KEYBOARD, "TextEditComponent.h", "TextEditComponent", "REGISTER_COMPONENT_EVENT", "TextEdit"},
         {S::Action, "Action", ICON_FA_PLAY, "ActionComponent.h", "ActionComponent", "REGISTER_COMPONENT_EVENT", "Action"},
-        {S::Animation, "Animation", ICON_FA_PERSON_RUNNING, "ActionSystem.h", "", "REGISTER_EVENT", ""},
         {S::Sound, "Sound", ICON_FA_VOLUME_HIGH, "SoundComponent.h", "SoundComponent", "REGISTER_COMPONENT_EVENT", "Sound"},
         {S::Physics2D, "Physics 2D", ICON_FA_CIRCLE, "PhysicsSystem.h", "", "REGISTER_EVENT", ""},
         {S::Physics3D, "Physics 3D", ICON_FA_CUBE, "PhysicsSystem.h", "", "REGISTER_EVENT", ""},
+        {S::Animation, "Animation", ICON_FA_PERSON_RUNNING, "ActionSystem.h", "", "REGISTER_EVENT", ""},
         {S::AdMob, "AdMob", ICON_FA_RECTANGLE_AD, "AdMob.h", "", "REGISTER_EVENT", "", "AdMob"},
         {S::InAppPurchase, "In-App Purchase", ICON_FA_CART_SHOPPING, "InAppPurchase.h", "", "REGISTER_EVENT", "", "InAppPurchase"},
         {S::WebPortal, "Web Portal", ICON_FA_GLOBE, "WebPortal.h", "", "REGISTER_EVENT", "", "WebPortal"},
@@ -119,8 +119,6 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Action, "onStop", nullptr, "The action stops", {}},
         {S::Action, "onStep", nullptr, "Every update while the action runs", {}},
 
-        {S::Animation, "onPostAnimation", nullptr, "Every frame once the clips posed the scene, to pose bones over them", {}},
-
         {S::Sound, "onStart", nullptr, "The sound starts playing", {}},
         {S::Sound, "onPause", nullptr, "The sound is paused", {}},
         {S::Sound, "onStop", nullptr, "The sound stops", {}},
@@ -145,6 +143,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Physics3D, "onBodyDeactivated3D", "Bodies", "Any body goes to sleep", {{"Body3D", "body"}}},
         {S::Physics3D, "shouldCollide3D", "Filters", "Whether any two bodies or characters collide, return false to skip them",
          {{"Collider3D", "bodyA"}, {"Collider3D", "bodyB"}, {"Vector3", "baseOffset"}, {"CollideShapeResult3D", "result"}}, true},
+
+        {S::Animation, "onPostAnimation", nullptr, "Every frame once the clips posed the scene, to pose bones over them", {}},
 
         {S::AdMob, "onInitialized", "Setup", "Google Mobile Ads is ready to load ads", {}},
         {S::AdMob, "onConsentUpdated", "Setup", "The consent request or privacy options form finished, errorCode is 0 on success", errorMessage},
@@ -1382,9 +1382,10 @@ ScriptEventChange ScriptEvents::addCpp(const std::vector<std::string>& documents
     std::vector<TextEdit> edits;
 
     // Physics, AdMob and purchase types are used in the declaration, the other headers only by the macros
+    const bool typesDeclared = isClassSource(event.source) || (systemClass(event.source) && !event.params.empty());
     size_t includeAt = includeOffset(classDoc, source.include);
     for (const Document& doc : script.docs) {
-        if (!systemClass(event.source) && !isClassSource(event.source) && includeOffset(doc, source.include) == npos) includeAt = npos;
+        if (!typesDeclared && includeOffset(doc, source.include) == npos) includeAt = npos;
     }
     if (includeAt != npos) {
         edits.push_back({classDoc.index, includeAt, 0, "#include \"" + std::string(source.include) + "\"\n"});

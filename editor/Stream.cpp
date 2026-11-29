@@ -8094,6 +8094,11 @@ AnimationComponent editor::Stream::decodeAnimationComponent(const YAML::Node& no
 
     if (oldAnimation) {
         animation = *oldAnimation;
+        // the runtime blend state starts over
+        animation.weight = 1.0f;
+        animation.fadeTarget = 1.0f;
+        animation.fadeSpeed = 0.0f;
+        animation.stopOnFadeOut = false;
         animation.keepWeight = false;
     }
 

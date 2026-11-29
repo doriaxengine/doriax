@@ -460,6 +460,11 @@ void ActionSystem::actionUpdate(double dt, ActionComponent& action){
 }
 
 void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& action, AnimationComponent& animcomp){
+    // a stop cancelled by a start leaves no weight for a later one
+    if (!action.stopTrigger){
+        animcomp.keepWeight = false;
+    }
+
     int totalActionsPassed = 0;
     float actionsEnd = 0; // last frame end, used to wrap a loop
 
@@ -2127,7 +2132,7 @@ void ActionSystem::update(double dt){
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
 
-    if (!onPostAnimation.empty()){
+    if (onPostAnimation.isEnabled() && !onPostAnimation.empty()){
         scene->getSystem<RenderSystem>()->updateTransforms();
         onPostAnimation.call();
     }
