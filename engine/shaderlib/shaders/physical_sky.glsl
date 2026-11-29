@@ -18,7 +18,7 @@ vec4 getColor(FragmentContext context, vec4 color){
     Atmosphere air = earthAtmosphere(sRGBToLinear(params.airColor), params.airDensity, params.haze, params.hazeGlow,
         params.ozone, sRGBToLinear(params.groundColor));
     // the air colors the sun itself: only the light's intensity
-    vec3 light = vec3(context.sunIntensity * params.intensity);
+    float light = context.sunIntensity * params.intensity;
     vec3 sun = physicalSun(air, context.direction, context.sunDirection, params.sunSize, params.altitude);
     // the air is marched only into the capture that lights the scene; the view reads it back and adds the sun
     if (Engine.pass == PASS_SKY_CAPTURE)
