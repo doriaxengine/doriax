@@ -891,7 +891,7 @@ std::string editor::Exporter::getEffectiveGenerator() const {
 
 bool editor::Exporter::shouldSkipExportSupportFile(const fs::path& relativePath) {
     return relativePath == "CMakeLists.txt" || relativePath == "ProjectBuild.cmake"
-        || relativePath.filename() == "AGENTS.md";
+        || relativePath == "CMakeUserPresets.json" || relativePath.filename() == "AGENTS.md";
 }
 
 bool editor::Exporter::isCppHeaderFile(const fs::path& path) {
