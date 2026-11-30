@@ -24,20 +24,6 @@ std::vector<std::pair<Scene*, Entity>> BundleManager::stoppingEntities;
 
 namespace {
 
-void rollbackSpawnedEntities(Scene* scene, const std::vector<Entity>& created, Entity root) {
-    if (!scene)
-        return;
-
-    for (auto it = created.rbegin(); it != created.rend(); ++it) {
-        Entity e = *it;
-        if (e != root && scene->isEntityCreated(e))
-            scene->destroyEntity(e);
-    }
-
-    if (root != NULL_ENTITY && scene->isEntityCreated(root))
-        scene->destroyEntity(root);
-}
-
 // a branch is contiguous in the Transform array, up to findBranchLastIndex
 std::vector<Entity> withDescendants(Scene* scene, const std::vector<Entity>& entities) {
     std::vector<Entity> result;
@@ -178,11 +164,11 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
     const uint32_t id = entry.id;
     const bool ownsRoot = root == NULL_ENTITY;
 
-    // ended after the factory, which cannot throw out
-    size_t record = scene->beginEntityRecord();
-
+    size_t record = 0;
     bool ok = false;
     try {
+        // ended after the factory, which cannot throw out
+        record = scene->beginEntityRecord();
         if (ownsRoot)
             root = scene->createEntity();
         ok = entry.factory && entry.factory(scene, root);
@@ -194,18 +180,9 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
 
     std::vector<Entity> created = scene->endEntityRecord(record);
 
-    // nothing is left of a failed build, nested instances it made included
-    auto rollback = [&]() {
-        rollbackSpawnedEntities(scene, created, ownsRoot ? root : NULL_ENTITY);
-        auto& instances = getInstances();
-        instances.erase(std::remove_if(instances.begin(), instances.end(), [&](const BundleInstance& instance) {
-            return instance.scene == scene && std::binary_search(created.begin(), created.end(), instance.rootEntity);
-        }), instances.end());
-    };
-
     if (!ok) {
         Log::error("BundleManager: factory failed for bundle id %u", id);
-        rollback();
+        rollbackBuild(scene, created);
         return NULL_ENTITY;
     }
 
@@ -226,14 +203,14 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
         }
 
         getInstances().push_back(std::move(instance));
+
+        // before init(), which may ask for the owner
+        scene->getSystem<NetworkSystem>()->bundleCreated(root, id, ownsRoot, getInstances().back().entities);
     } catch (...) {
         Log::error("BundleManager: bundle id %u could not be registered", id);
-        rollback();
+        rollbackBuild(scene, created);
         return NULL_ENTITY;
     }
-
-    // before init(), which may ask for the owner
-    scene->getSystem<NetworkSystem>()->bundleCreated(root, id, ownsRoot, getInstances().back().entities);
 
     // tracked first, init() can destroy it
     scriptStarter(scene);
@@ -241,6 +218,43 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
     if (!scene->isEntityCreated(root))
         return NULL_ENTITY;
     return root;
+}
+
+// A failed build leaves nothing: nested instances released, scripts stopped
+void BundleManager::rollbackBuild(Scene* scene, const std::vector<Entity>& created) {
+    auto& instances = getInstances();
+    auto isCreated = [&](Entity entity) {
+        return std::binary_search(created.begin(), created.end(), entity);
+    };
+    auto madeByBuild = [&](const BundleInstance& instance) {
+        return instance.scene == scene && std::any_of(instance.entities.begin(), instance.entities.end(), isCreated);
+    };
+
+    const size_t stoppingCount = stoppingEntities.size();
+    try {
+        // one loaded on a root the scene made keeps that root
+        for (auto it = std::find_if(instances.begin(), instances.end(), madeByBuild); it != instances.end();
+                it = std::find_if(instances.begin(), instances.end(), madeByBuild)) {
+            const Entity nestedRoot = it->rootEntity;
+            release(scene, nestedRoot, !isCreated(nestedRoot));
+        }
+
+        for (Entity entity : created) {
+            if (scene->isEntityCreated(entity)) {
+                stoppingEntities.push_back({scene, entity});
+                scriptStopper(scene, entity);
+            }
+        }
+    } catch (...) {
+        Log::error("BundleManager: a failed build could not stop all its scripts");
+    }
+    stoppingEntities.resize(std::min(stoppingEntities.size(), stoppingCount));
+    instances.erase(std::remove_if(instances.begin(), instances.end(), madeByBuild), instances.end());
+
+    for (auto it = created.rbegin(); it != created.rend(); ++it) {
+        if (scene->isEntityCreated(*it))
+            scene->destroyEntity(*it);
+    }
 }
 
 bool BundleManager::destroyBundle(Scene* scene, Entity rootEntity) {

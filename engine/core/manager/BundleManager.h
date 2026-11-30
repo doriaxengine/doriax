@@ -71,6 +71,7 @@ namespace doriax {
         static std::vector<BundleInstance>::iterator findInstance(Scene* scene, Entity rootEntity);
         static Entity instantiate(uint32_t id, Scene* scene, Entity parent);
         static Entity build(BundleEntry& entry, Scene* scene, Entity root, Entity parent);
+        static void rollbackBuild(Scene* scene, const std::vector<Entity>& created);
         static bool release(Scene* scene, Entity rootEntity, bool keepRoot);
 
     public:
