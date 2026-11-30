@@ -95,9 +95,15 @@ static float* vectorField(T* v, lua_State* L, int keyArg){
     return nullptr;
 }
 
+// a direct call can pass anything, only values of this metatable are read
 template <class T>
 static T* vectorSelf(lua_State* L){
-    if (lua_type(L, 1) != LUA_TUSERDATA)
+    if (lua_type(L, 1) != LUA_TUSERDATA || !lua_getmetatable(L, 1))
+        return nullptr;
+
+    bool own = lua_rawequal(L, -1, lua_upvalueindex(2));
+    lua_pop(L, 1);
+    if (!own)
         return nullptr;
 
     return static_cast<T*>(static_cast<luabridge::detail::Userdata*>(lua_touserdata(L, 1))->getPointer());
@@ -137,11 +143,13 @@ static int vectorNewIndex(lua_State* L){
     return 0;
 }
 
+// the original metamethod and the metatable it is in are the upvalues
 static void wrapMetamethod(lua_State* L, const char* name, lua_CFunction function){
     lua_pushstring(L, name);
     lua_pushstring(L, name);
     lua_rawget(L, -3);
-    lua_pushcclosure(L, function, 1);
+    lua_pushvalue(L, -3);
+    lua_pushcclosure(L, function, 2);
     lua_rawset(L, -3);
 }
 
