@@ -92,6 +92,9 @@ namespace doriax{
         float motorMaxTorque = 0.0f; // 0 is no limit
         // 1 shows the physics pose, 0 the animation
         float influence = 1.0f;
+        // what its parts are and what they collide with
+        uint16_t categoryBits = 1;
+        uint16_t maskBits = 0xFFFF;
 
         bool needReloadRagdoll = true;
         bool needUpdateMode = false;

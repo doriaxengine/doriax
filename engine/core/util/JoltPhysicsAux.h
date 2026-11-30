@@ -384,7 +384,7 @@ namespace doriax{
 		}
 	};
 
-	// a character's inner body leaves the cloth it wears alone
+	// cloth on a model against that model's character and ragdoll
 	class JoltSoftBodyContactListener : public JPH::SoftBodyContactListener{
 	private:
 		Scene* scene;
@@ -395,9 +395,16 @@ namespace doriax{
 		}
 
 		virtual JPH::SoftBodyValidateResult OnSoftBodyContactValidate(const JPH::Body &inSoftBody, const JPH::Body &inOtherBody, JPH::SoftBodyContactSettings &ioSettings) override{
+			const Entity cloth = static_cast<Entity>(inSoftBody.GetUserData());
 			const Entity character = innerBodyCharacter3D(scene, inOtherBody);
-			if (character != NULL_ENTITY && isEntityOrChild3D(scene, static_cast<Entity>(inSoftBody.GetUserData()), character)){
+			if (character != NULL_ENTITY && isEntityOrChild3D(scene, cloth, character)){
 				return JPH::SoftBodyValidateResult::RejectContact;
+			}
+			// the ragdoll of its model pushes it, never the reverse
+			BoneComponent* bone = scene->findComponent<BoneComponent>(static_cast<Entity>(inOtherBody.GetUserData()));
+			if (bone && isEntityOrChild3D(scene, cloth, bone->model)){
+				ioSettings.mInvMassScale2 = 0.0f;
+				ioSettings.mInvInertiaScale2 = 0.0f;
 			}
 			return JPH::SoftBodyValidateResult::AcceptContact;
 		}

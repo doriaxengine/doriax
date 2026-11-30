@@ -230,6 +230,32 @@ void SoftBody3D::setGravityFactor(float gravityFactor){
     getComponent<SoftBody3DComponent>().gravityFactor = gravityFactor;
 }
 
+void SoftBody3D::setBitsFilter(uint16_t category, uint16_t mask){
+    SoftBody3DComponent& softBody = getComponent<SoftBody3DComponent>();
+    softBody.categoryBits = category;
+    softBody.maskBits = mask;
+
+    if (!softBody.body.IsInvalid()){
+        scene->getSystem<PhysicsSystem>()->getBodyInterface3D().SetObjectLayer(softBody.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
+    }
+}
+
+uint16_t SoftBody3D::getCategoryBitsFilter() const{
+    return getComponent<SoftBody3DComponent>().categoryBits;
+}
+
+void SoftBody3D::setCategoryBitsFilter(uint16_t category){
+    setBitsFilter(category, getComponent<SoftBody3DComponent>().maskBits);
+}
+
+uint16_t SoftBody3D::getMaskBitsFilter() const{
+    return getComponent<SoftBody3DComponent>().maskBits;
+}
+
+void SoftBody3D::setMaskBitsFilter(uint16_t mask){
+    setBitsFilter(getComponent<SoftBody3DComponent>().categoryBits, mask);
+}
+
 float SoftBody3D::getVertexRadius() const{
     return getComponent<SoftBody3DComponent>().vertexRadius;
 }

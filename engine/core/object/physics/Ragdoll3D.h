@@ -73,6 +73,14 @@ namespace doriax{
         float getGravityFactor() const;
         void setGravityFactor(float gravityFactor);
 
+        void setBitsFilter(uint16_t category, uint16_t mask);
+
+        uint16_t getCategoryBitsFilter() const;
+        void setCategoryBitsFilter(uint16_t category);
+
+        uint16_t getMaskBitsFilter() const;
+        void setMaskBitsFilter(uint16_t mask);
+
         float getMotorFrequency() const;
         void setMotorFrequency(float motorFrequency);
 

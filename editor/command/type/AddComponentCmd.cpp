@@ -6,6 +6,7 @@
 #include "Out.h"
 #include "util/CameraTextureLink.h"
 #include "util/ProjectUtils.h"
+#include "subsystem/PhysicsSystem.h"
 
 using namespace doriax;
 
@@ -32,6 +33,12 @@ bool editor::AddComponentCmd::execute() {
                     "Instanced Mesh on '%s' will not render: this model stores its geometry in child mesh entities. "
                     "Right-click the model in Structure and choose 'Merge static model'.",
                     scene->getEntityName(entity).c_str());
+            }
+
+            // a ragdoll comes with the parts of its skeleton
+            ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+            if (componentType == ComponentType::Ragdoll3DComponent && model && !model->bonesNameMapping.empty()){
+                scene->getComponent<Ragdoll3DComponent>(entity).parts = PhysicsSystem::generateRagdoll3DParts(scene, entity, 0.15f);
             }
 
             if (project->isEntityInBundle(sceneId, entity)){

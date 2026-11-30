@@ -7847,6 +7847,8 @@ YAML::Node editor::Stream::encodeSoftBody3DComponent(const SoftBody3DComponent& 
     node["friction"] = softBody.friction;
     node["restitution"] = softBody.restitution;
     node["gravityFactor"] = softBody.gravityFactor;
+    node["categoryBits"] = softBody.categoryBits;
+    node["maskBits"] = softBody.maskBits;
     node["vertexRadius"] = softBody.vertexRadius;
     node["iterations"] = softBody.iterations;
     node["tethers"] = softBody.tethers;
@@ -7878,6 +7880,8 @@ SoftBody3DComponent editor::Stream::decodeSoftBody3DComponent(const YAML::Node& 
     if (node["friction"]) softBody.friction = node["friction"].as<float>();
     if (node["restitution"]) softBody.restitution = node["restitution"].as<float>();
     if (node["gravityFactor"]) softBody.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["categoryBits"]) softBody.categoryBits = node["categoryBits"].as<uint16_t>();
+    if (node["maskBits"]) softBody.maskBits = node["maskBits"].as<uint16_t>();
     if (node["vertexRadius"]) softBody.vertexRadius = node["vertexRadius"].as<float>();
     if (node["iterations"]) softBody.iterations = node["iterations"].as<unsigned int>();
     if (node["tethers"]) softBody.tethers = node["tethers"].as<bool>();
@@ -7942,6 +7946,8 @@ YAML::Node editor::Stream::encodeRagdoll3DComponent(const Ragdoll3DComponent& ra
     node["linearDamping"] = ragdoll.linearDamping;
     node["angularDamping"] = ragdoll.angularDamping;
     node["gravityFactor"] = ragdoll.gravityFactor;
+    node["categoryBits"] = ragdoll.categoryBits;
+    node["maskBits"] = ragdoll.maskBits;
     node["motorFrequency"] = ragdoll.motorFrequency;
     node["motorDamping"] = ragdoll.motorDamping;
     node["motorMaxTorque"] = ragdoll.motorMaxTorque;
@@ -7985,6 +7991,8 @@ Ragdoll3DComponent editor::Stream::decodeRagdoll3DComponent(const YAML::Node& no
     if (node["linearDamping"]) ragdoll.linearDamping = node["linearDamping"].as<float>();
     if (node["angularDamping"]) ragdoll.angularDamping = node["angularDamping"].as<float>();
     if (node["gravityFactor"]) ragdoll.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["categoryBits"]) ragdoll.categoryBits = node["categoryBits"].as<uint16_t>();
+    if (node["maskBits"]) ragdoll.maskBits = node["maskBits"].as<uint16_t>();
     if (node["motorFrequency"]) ragdoll.motorFrequency = node["motorFrequency"].as<float>();
     if (node["motorDamping"]) ragdoll.motorDamping = node["motorDamping"].as<float>();
     if (node["motorMaxTorque"]) ragdoll.motorMaxTorque = node["motorMaxTorque"].as<float>();

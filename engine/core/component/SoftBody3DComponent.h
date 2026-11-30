@@ -66,6 +66,9 @@ namespace doriax{
         float maxDistance = 0.0f;
         // how far behind the skin a vertex can go, 0 is off
         float backstopDistance = 0.0f;
+        // what it is and what it collides with
+        uint16_t categoryBits = 1;
+        uint16_t maskBits = 0xFFFF;
 
         std::vector<uint32_t> pinnedVertices; // welded vertices, see getVertices
 

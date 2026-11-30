@@ -3016,7 +3016,7 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     }
     shared->Optimize();
 
-    JPH::SoftBodyCreationSettings settings(shared, JPH::RVec3(origin.x, origin.y, origin.z), JPH::Quat::sIdentity(), JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1));
+    JPH::SoftBodyCreationSettings settings(shared, JPH::RVec3(origin.x, origin.y, origin.z), JPH::Quat::sIdentity(), JPH::ObjectLayerPairFilterMask::sGetObjectLayer(softBody.categoryBits, softBody.maskBits));
     settings.mUserData = entity;
     settings.mNumIterations = std::max(softBody.iterations, 1u);
     settings.mLinearDamping = std::max(softBody.damping, 0.0f);
@@ -3457,7 +3457,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         body.mRotation = toJoltQuat(rotation);
         body.mMotionType = (ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
         body.mAllowDynamicOrKinematic = true;
-        body.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+        body.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(ragdoll.categoryBits, ragdoll.maskBits);
         body.mFriction = ragdoll.friction;
         body.mRestitution = ragdoll.restitution;
         body.mLinearDamping = std::max(ragdoll.linearDamping, 0.0f);

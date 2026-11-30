@@ -297,6 +297,35 @@ void Ragdoll3D::setGravityFactor(float gravityFactor){
     }
 }
 
+void Ragdoll3D::setBitsFilter(uint16_t category, uint16_t mask){
+    Ragdoll3DComponent& ragdoll = getComponent<Ragdoll3DComponent>();
+    ragdoll.categoryBits = category;
+    ragdoll.maskBits = mask;
+
+    if (ragdoll.ragdoll){
+        JPH::BodyInterface& body_interface = scene->getSystem<PhysicsSystem>()->getBodyInterface3D();
+        for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
+            body_interface.SetObjectLayer(id, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
+        }
+    }
+}
+
+uint16_t Ragdoll3D::getCategoryBitsFilter() const{
+    return getComponent<Ragdoll3DComponent>().categoryBits;
+}
+
+void Ragdoll3D::setCategoryBitsFilter(uint16_t category){
+    setBitsFilter(category, getComponent<Ragdoll3DComponent>().maskBits);
+}
+
+uint16_t Ragdoll3D::getMaskBitsFilter() const{
+    return getComponent<Ragdoll3DComponent>().maskBits;
+}
+
+void Ragdoll3D::setMaskBitsFilter(uint16_t mask){
+    setBitsFilter(getComponent<Ragdoll3DComponent>().categoryBits, mask);
+}
+
 float Ragdoll3D::getMotorFrequency() const{
     return getComponent<Ragdoll3DComponent>().motorFrequency;
 }

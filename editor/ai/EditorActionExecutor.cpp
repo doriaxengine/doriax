@@ -2516,6 +2516,8 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "add_component") return addComponent(arguments);
     if (name == "remove_component") return removeComponent(arguments);
     if (name == "add_body3d_shape") return addBody3DShape(arguments);
+    if (name == "generate_ragdoll_parts") return generateRagdollParts(arguments);
+    if (name == "pin_soft_body_vertices") return pinSoftBodyVertices(arguments);
     if (name == "add_body2d_shape") return addBody2DShape(arguments);
     if (name == "set_component_property") return setComponentProperty(arguments);
     if (name == "set_texture_settings") return setTextureSettings(arguments);
@@ -2822,7 +2824,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
 
 ActionResult EditorActionExecutor::listComponentTypes() {
     Json components = Json::array();
-    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::NetworkComponent); ++i) {
+    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Ragdoll3DComponent); ++i) {
         ComponentType type = static_cast<ComponentType>(i);
         std::string name = Catalog::getComponentName(type);
         if (!name.empty()) {
@@ -3186,6 +3188,108 @@ ActionResult EditorActionExecutor::addBody3DShape(const Json& arguments) {
                          {"body_added", body == nullptr}, {"shape_index", shapeIndex},
                          {"shape_type", arguments.value("shape_type", "")},
                          {"fitted_to_mesh", fitted}});
+}
+
+ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY) return failResult("Entity not found.");
+
+    ModelComponent* model = sceneProject->scene->findComponent<ModelComponent>(entity);
+    if (!model || model->bonesNameMapping.empty()) {
+        return failResult("A ragdoll needs a model entity with a skeleton.");
+    }
+
+    float minBoneSize = 0.15f;
+    std::string error;
+    if (!readNonNegativeFloat(arguments, "min_bone_size", minBoneSize, error)) {
+        return failResult(error);
+    }
+
+    std::vector<Ragdoll3DPart> parts = PhysicsSystem::generateRagdoll3DParts(sceneProject->scene, entity, minBoneSize);
+    if (parts.empty()) {
+        return failResult("No part could be fitted: the model's mesh has no vertices weighted to its bones.");
+    }
+
+    const bool added = !sceneProject->scene->findComponent<Ragdoll3DComponent>(entity);
+    auto* multiCmd = new MultiPropertyCmd();
+    if (added) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Ragdoll3DComponent));
+    }
+    multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneId, entity, ComponentType::Ragdoll3DComponent, "parts", parts);
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+
+    Json bones = Json::array();
+    for (const Ragdoll3DPart& part : parts) {
+        bones.push_back(part.bone);
+    }
+    return okResult("Generated ragdoll parts through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added}, {"parts", bones}});
+}
+
+ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY) return failResult("Entity not found.");
+
+    SoftBody3DComponent* softBody = sceneProject->scene->findComponent<SoftBody3DComponent>(entity);
+    Transform* transform = sceneProject->scene->findComponent<Transform>(entity);
+    if (!softBody || !transform) {
+        return failResult("The entity has no SoftBody3DComponent. Add one to the mesh entity first.");
+    }
+
+    Vector3 boxMin, boxMax;
+    if (!parseVector3(arguments["min"], boxMin) || !parseVector3(arguments["max"], boxMax)) {
+        return failResult("min and max must be Vector3 objects.");
+    }
+
+    std::vector<Vector3> vertices;
+    if (!PhysicsSystem::getSoftBody3DVertices(sceneProject->scene, entity, vertices) || vertices.empty()) {
+        return failResult("The entity's mesh has no vertices to pin.");
+    }
+
+    // the same welded vertices Paint Pins shows, in local space
+    const bool pin = arguments.value("pinned", true);
+    const Matrix4 toLocal = transform->modelMatrix.inverse();
+    const float margin = 1e-4f;
+    std::set<uint32_t> pins;
+    if (!arguments.value("replace", false)) {
+        pins.insert(softBody->pinnedVertices.begin(), softBody->pinnedVertices.end());
+    }
+    AABB bounds;
+    bounds.setNull();
+    size_t inside = 0;
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const Vector3 local = toLocal * vertices[i];
+        bounds.merge(local);
+        if (local.x < boxMin.x - margin || local.y < boxMin.y - margin || local.z < boxMin.z - margin ||
+            local.x > boxMax.x + margin || local.y > boxMax.y + margin || local.z > boxMax.z + margin) {
+            continue;
+        }
+        inside++;
+        if (pin) {
+            pins.insert((uint32_t)i);
+        } else {
+            pins.erase((uint32_t)i);
+        }
+    }
+
+    std::vector<uint32_t> pinned(pins.begin(), pins.end());
+    if (pinned != softBody->pinnedVertices) {
+        CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::vector<uint32_t>>(
+            project, sceneId, entity, ComponentType::SoftBody3DComponent, "pinnedVertices", pinned));
+    }
+
+    return okResult(inside > 0 ? "Updated soft body pins through the command history." : "No vertex lies inside the box; see bounds_min and bounds_max.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"vertices_in_box", inside},
+                         {"pinned_count", pinned.size()}, {"total_vertices", vertices.size()},
+                         {"bounds_min", vector3Json(bounds.getMinimum())}, {"bounds_max", vector3Json(bounds.getMaximum())}});
 }
 
 ActionResult EditorActionExecutor::addBody2DShape(const Json& arguments) {
