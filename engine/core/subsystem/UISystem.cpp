@@ -2099,6 +2099,8 @@ void UISystem::update(double dt){
 
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
+    // detached after the loop, a detach reorders the layouts
+    std::vector<Entity> overflowed;
 
     for (int i = 0; i < layouts->size(); i++){
         UILayoutComponent& layout = layouts->getComponentFromIndex(i);
@@ -2133,7 +2135,7 @@ void UISystem::update(double dt){
 
                         parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
                     }else{
-                        transform.parent = NULL_ENTITY;
+                        overflowed.push_back(entity);
                         Log::error("The UI container has exceeded the maximum allowed of %i children. Please, increase MAX_CONTAINER_BOXES value.", MAX_CONTAINER_BOXES);
                     }
                 }
@@ -2148,6 +2150,10 @@ void UISystem::update(double dt){
                 }
             }
         }
+    }
+
+    for (Entity entity : overflowed){
+        scene->addEntityChild(NULL_ENTITY, entity, false);
     }
 
     // reverse Transform order to get sizes
