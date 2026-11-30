@@ -1714,7 +1714,8 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             if (!project->isPhysics3DEnabled()) {
                 warnDroppedPhysics("3D", [](Scene* scene) {
                     return scene->getComponentArray<Body3DComponent>()->size() > 0 || scene->getComponentArray<Joint3DComponent>()->size() > 0
-                        || scene->getComponentArray<Character3DComponent>()->size() > 0;
+                        || scene->getComponentArray<Character3DComponent>()->size() > 0 || scene->getComponentArray<SoftBody3DComponent>()->size() > 0
+                        || scene->getComponentArray<Ragdoll3DComponent>()->size() > 0;
                 });
             }
 
@@ -3198,7 +3199,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
     if (!project->isPhysics3DEnabled()) {
         removeProjectLinesContaining("DORIAX_PHYSICS_3D,");
         excludedPhysicsSources.insert(excludedPhysicsSources.end(), {
-            "Body3D.cpp", "Character3D.cpp", "Collider3D.cpp", "CollideShapeResult3D.cpp", "Contact3D.cpp", "Joint3D.cpp"
+            "Body3D.cpp", "Character3D.cpp", "Collider3D.cpp", "CollideShapeResult3D.cpp", "Contact3D.cpp", "Joint3D.cpp", "Ragdoll3D.cpp", "SoftBody3D.cpp"
         });
         if (!unlinkBackend("joltphysics")) return false;
     }

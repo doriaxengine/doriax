@@ -24,6 +24,10 @@ void Shape::createPlane(float width, float depth, unsigned int tiles){
     scene->getSystem<MeshSystem>()->createPlane(getComponent<MeshComponent>(), width, depth, tiles);
 }
 
+void Shape::createPlane(float width, float depth, unsigned int tiles, unsigned int segments){
+    scene->getSystem<MeshSystem>()->createPlane(getComponent<MeshComponent>(), width, depth, tiles, segments);
+}
+
 void Shape::createWall(float width, float height){
     scene->getSystem<MeshSystem>()->createWall(getComponent<MeshComponent>(), width, height);
 }

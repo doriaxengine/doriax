@@ -1780,6 +1780,24 @@ std::string editor::Factory::formatBody3DMotionQuality(Body3DMotionQuality motio
     }
 }
 
+std::string editor::Factory::formatRagdoll3DMode(Ragdoll3DMode mode) {
+    switch (mode) {
+        case Ragdoll3DMode::KINEMATIC: return "Ragdoll3DMode::KINEMATIC";
+        case Ragdoll3DMode::POWERED: return "Ragdoll3DMode::POWERED";
+        case Ragdoll3DMode::DYNAMIC:
+        default: return "Ragdoll3DMode::DYNAMIC";
+    }
+}
+
+std::string editor::Factory::formatRagdoll3DShape(Ragdoll3DShape shape) {
+    switch (shape) {
+        case Ragdoll3DShape::BOX: return "Ragdoll3DShape::BOX";
+        case Ragdoll3DShape::SPHERE: return "Ragdoll3DShape::SPHERE";
+        case Ragdoll3DShape::CAPSULE:
+        default: return "Ragdoll3DShape::CAPSULE";
+    }
+}
+
 std::string editor::Factory::formatShape3DType(Shape3DType type) {
     switch (type) {
         case Shape3DType::SPHERE: return "Shape3DType::SPHERE";
@@ -2078,6 +2096,77 @@ std::string editor::Factory::createCharacter3DComponent(int indentSpaces, Entity
     code << ind << "character3d.airControl = " << formatFloat(character.airControl) << ";\n";
     code << ind << "character3d.innerBody = " << formatBool(character.innerBody) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "Character3DComponent", "character3d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createSoftBody3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting) {
+    if (!scene->findComponent<SoftBody3DComponent>(entity)) return "";
+    SoftBody3DComponent& softBody = scene->getComponent<SoftBody3DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "SoftBody3DComponent softbody3d;\n";
+    code << ind << "softbody3d.mass = " << formatFloat(softBody.mass) << ";\n";
+    code << ind << "softbody3d.stiffness = " << formatFloat(softBody.stiffness) << ";\n";
+    code << ind << "softbody3d.bendStiffness = " << formatFloat(softBody.bendStiffness) << ";\n";
+    code << ind << "softbody3d.pressure = " << formatFloat(softBody.pressure) << ";\n";
+    code << ind << "softbody3d.damping = " << formatFloat(softBody.damping) << ";\n";
+    code << ind << "softbody3d.friction = " << formatFloat(softBody.friction) << ";\n";
+    code << ind << "softbody3d.restitution = " << formatFloat(softBody.restitution) << ";\n";
+    code << ind << "softbody3d.gravityFactor = " << formatFloat(softBody.gravityFactor) << ";\n";
+    code << ind << "softbody3d.vertexRadius = " << formatFloat(softBody.vertexRadius) << ";\n";
+    code << ind << "softbody3d.iterations = " << softBody.iterations << ";\n";
+    code << ind << "softbody3d.tethers = " << formatBool(softBody.tethers) << ";\n";
+    code << ind << "softbody3d.maxDistance = " << formatFloat(softBody.maxDistance) << ";\n";
+    code << ind << "softbody3d.backstopDistance = " << formatFloat(softBody.backstopDistance) << ";\n";
+    if (!softBody.pinnedVertices.empty()) {
+        code << ind << "softbody3d.pinnedVertices = {";
+        for (size_t i = 0; i < softBody.pinnedVertices.size(); i++) {
+            code << (i > 0 ? ", " : "") << softBody.pinnedVertices[i];
+        }
+        code << "};\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "SoftBody3DComponent", "softbody3d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createRagdoll3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting) {
+    if (!scene->findComponent<Ragdoll3DComponent>(entity)) return "";
+    Ragdoll3DComponent& ragdoll = scene->getComponent<Ragdoll3DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Ragdoll3DComponent ragdoll3d;\n";
+    code << ind << "ragdoll3d.mode = " << formatRagdoll3DMode(ragdoll.mode) << ";\n";
+    code << ind << "ragdoll3d.mass = " << formatFloat(ragdoll.mass) << ";\n";
+    code << ind << "ragdoll3d.friction = " << formatFloat(ragdoll.friction) << ";\n";
+    code << ind << "ragdoll3d.restitution = " << formatFloat(ragdoll.restitution) << ";\n";
+    code << ind << "ragdoll3d.linearDamping = " << formatFloat(ragdoll.linearDamping) << ";\n";
+    code << ind << "ragdoll3d.angularDamping = " << formatFloat(ragdoll.angularDamping) << ";\n";
+    code << ind << "ragdoll3d.gravityFactor = " << formatFloat(ragdoll.gravityFactor) << ";\n";
+    code << ind << "ragdoll3d.motorFrequency = " << formatFloat(ragdoll.motorFrequency) << ";\n";
+    code << ind << "ragdoll3d.motorDamping = " << formatFloat(ragdoll.motorDamping) << ";\n";
+    code << ind << "ragdoll3d.motorMaxTorque = " << formatFloat(ragdoll.motorMaxTorque) << ";\n";
+    code << ind << "ragdoll3d.influence = " << formatFloat(ragdoll.influence) << ";\n";
+    for (const Ragdoll3DPart& part : ragdoll.parts) {
+        code << ind << "{\n";
+        code << ind << "    Ragdoll3DPart part;\n";
+        code << ind << "    part.bone = " << formatString(part.bone) << ";\n";
+        code << ind << "    part.shape = " << formatRagdoll3DShape(part.shape) << ";\n";
+        code << ind << "    part.position = " << formatVector3(part.position) << ";\n";
+        code << ind << "    part.rotation = " << formatQuaternion(part.rotation) << ";\n";
+        code << ind << "    part.radius = " << formatFloat(part.radius) << ";\n";
+        code << ind << "    part.halfHeight = " << formatFloat(part.halfHeight) << ";\n";
+        code << ind << "    part.size = " << formatVector3(part.size) << ";\n";
+        code << ind << "    part.twistAxis = " << formatVector3(part.twistAxis) << ";\n";
+        code << ind << "    part.planeAxis = " << formatVector3(part.planeAxis) << ";\n";
+        code << ind << "    part.normalHalfConeAngle = " << formatFloat(part.normalHalfConeAngle) << ";\n";
+        code << ind << "    part.planeHalfConeAngle = " << formatFloat(part.planeHalfConeAngle) << ";\n";
+        code << ind << "    part.twistMinAngle = " << formatFloat(part.twistMinAngle) << ";\n";
+        code << ind << "    part.twistMaxAngle = " << formatFloat(part.twistMaxAngle) << ";\n";
+        code << ind << "    part.kinematic = " << formatBool(part.kinematic) << ";\n";
+        code << ind << "    ragdoll3d.parts.push_back(part);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "Ragdoll3DComponent", "ragdoll3d", assignExisting);
     return code.str();
 }
 
@@ -2489,6 +2578,8 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::Joint2DComponent: return guardPhysicsCode(createJoint2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_2D");
         case ComponentType::Joint3DComponent: return guardPhysicsCode(createJoint3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_3D");
         case ComponentType::Character3DComponent: return guardPhysicsCode(createCharacter3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::SoftBody3DComponent: return guardPhysicsCode(createSoftBody3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::Ragdoll3DComponent: return guardPhysicsCode(createRagdoll3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::ActionComponent: return createActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::TimedActionComponent: return createTimedActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::PositionActionComponent: return createPositionActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);

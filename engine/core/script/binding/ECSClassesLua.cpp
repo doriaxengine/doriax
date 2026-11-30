@@ -69,6 +69,8 @@
 #include "component/Body3DComponent.h"
 #include "component/Joint3DComponent.h"
 #include "component/Character3DComponent.h"
+#include "component/Ragdoll3DComponent.h"
+#include "component/SoftBody3DComponent.h"
 
 using namespace doriax;
 
@@ -189,7 +191,9 @@ void LuaBinding::registerECSClasses(lua_State *L){
 
     luabridge::getGlobalNamespace(L)
         .deriveClass<MeshSystem, SubSystem>("MeshSystem")
-        .addFunction("createPlane", &MeshSystem::createPlane)
+        .addFunction("createPlane",
+            [](MeshSystem* self, MeshComponent& mesh, float width, float depth, unsigned int tiles){ self->createPlane(mesh, width, depth, tiles); },
+            [](MeshSystem* self, MeshComponent& mesh, float width, float depth, unsigned int tiles, unsigned int segments){ self->createPlane(mesh, width, depth, tiles, segments); })
         .addFunction("createWall", &MeshSystem::createWall)
         .addFunction("createBox", &MeshSystem::createBox)
         .addFunction("createSphere", &MeshSystem::createSphere)
@@ -1446,6 +1450,62 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("kinematic", &Character3DComponent::kinematic, &Character3DComponent::kinematic)
         .addProperty("moveVelocity", &Character3DComponent::moveVelocity, &Character3DComponent::moveVelocity)
         .addProperty("needReloadCharacter", &Character3DComponent::needReloadCharacter, &Character3DComponent::needReloadCharacter)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<SoftBody3DComponent>("SoftBody3DComponent")
+        .addProperty("mass", &SoftBody3DComponent::mass, &SoftBody3DComponent::mass)
+        .addProperty("stiffness", &SoftBody3DComponent::stiffness, &SoftBody3DComponent::stiffness)
+        .addProperty("bendStiffness", &SoftBody3DComponent::bendStiffness, &SoftBody3DComponent::bendStiffness)
+        .addProperty("pressure", &SoftBody3DComponent::pressure, &SoftBody3DComponent::pressure)
+        .addProperty("damping", &SoftBody3DComponent::damping, &SoftBody3DComponent::damping)
+        .addProperty("friction", &SoftBody3DComponent::friction, &SoftBody3DComponent::friction)
+        .addProperty("restitution", &SoftBody3DComponent::restitution, &SoftBody3DComponent::restitution)
+        .addProperty("gravityFactor", &SoftBody3DComponent::gravityFactor, &SoftBody3DComponent::gravityFactor)
+        .addProperty("vertexRadius", &SoftBody3DComponent::vertexRadius, &SoftBody3DComponent::vertexRadius)
+        .addProperty("iterations", &SoftBody3DComponent::iterations, &SoftBody3DComponent::iterations)
+        .addProperty("tethers", &SoftBody3DComponent::tethers, &SoftBody3DComponent::tethers)
+        .addProperty("maxDistance", &SoftBody3DComponent::maxDistance, &SoftBody3DComponent::maxDistance)
+        .addProperty("backstopDistance", &SoftBody3DComponent::backstopDistance, &SoftBody3DComponent::backstopDistance)
+        .addProperty("pinnedVertices", &SoftBody3DComponent::pinnedVertices, &SoftBody3DComponent::pinnedVertices)
+        .addProperty("needReloadSoftBody", &SoftBody3DComponent::needReloadSoftBody, &SoftBody3DComponent::needReloadSoftBody)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Ragdoll3DPart>("Ragdoll3DPart")
+        .addConstructor <void (*) ()> ()
+        .addProperty("bone", &Ragdoll3DPart::bone, &Ragdoll3DPart::bone)
+        .addProperty("shape", &Ragdoll3DPart::shape, &Ragdoll3DPart::shape)
+        .addProperty("position", &Ragdoll3DPart::position, &Ragdoll3DPart::position)
+        .addProperty("rotation", &Ragdoll3DPart::rotation, &Ragdoll3DPart::rotation)
+        .addProperty("radius", &Ragdoll3DPart::radius, &Ragdoll3DPart::radius)
+        .addProperty("halfHeight", &Ragdoll3DPart::halfHeight, &Ragdoll3DPart::halfHeight)
+        .addProperty("size", &Ragdoll3DPart::size, &Ragdoll3DPart::size)
+        .addProperty("twistAxis", &Ragdoll3DPart::twistAxis, &Ragdoll3DPart::twistAxis)
+        .addProperty("planeAxis", &Ragdoll3DPart::planeAxis, &Ragdoll3DPart::planeAxis)
+        .addProperty("normalHalfConeAngle", &Ragdoll3DPart::normalHalfConeAngle, &Ragdoll3DPart::normalHalfConeAngle)
+        .addProperty("planeHalfConeAngle", &Ragdoll3DPart::planeHalfConeAngle, &Ragdoll3DPart::planeHalfConeAngle)
+        .addProperty("twistMinAngle", &Ragdoll3DPart::twistMinAngle, &Ragdoll3DPart::twistMinAngle)
+        .addProperty("twistMaxAngle", &Ragdoll3DPart::twistMaxAngle, &Ragdoll3DPart::twistMaxAngle)
+        .addProperty("kinematic", &Ragdoll3DPart::kinematic, &Ragdoll3DPart::kinematic)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Ragdoll3DComponent>("Ragdoll3DComponent")
+        .addProperty("parts", &Ragdoll3DComponent::parts, &Ragdoll3DComponent::parts)
+        .addProperty("mode", &Ragdoll3DComponent::mode, &Ragdoll3DComponent::mode)
+        .addProperty("mass", &Ragdoll3DComponent::mass, &Ragdoll3DComponent::mass)
+        .addProperty("friction", &Ragdoll3DComponent::friction, &Ragdoll3DComponent::friction)
+        .addProperty("restitution", &Ragdoll3DComponent::restitution, &Ragdoll3DComponent::restitution)
+        .addProperty("linearDamping", &Ragdoll3DComponent::linearDamping, &Ragdoll3DComponent::linearDamping)
+        .addProperty("angularDamping", &Ragdoll3DComponent::angularDamping, &Ragdoll3DComponent::angularDamping)
+        .addProperty("gravityFactor", &Ragdoll3DComponent::gravityFactor, &Ragdoll3DComponent::gravityFactor)
+        .addProperty("motorFrequency", &Ragdoll3DComponent::motorFrequency, &Ragdoll3DComponent::motorFrequency)
+        .addProperty("motorDamping", &Ragdoll3DComponent::motorDamping, &Ragdoll3DComponent::motorDamping)
+        .addProperty("motorMaxTorque", &Ragdoll3DComponent::motorMaxTorque, &Ragdoll3DComponent::motorMaxTorque)
+        .addProperty("influence", &Ragdoll3DComponent::influence, &Ragdoll3DComponent::influence)
+        .addProperty("needReloadRagdoll", &Ragdoll3DComponent::needReloadRagdoll, &Ragdoll3DComponent::needReloadRagdoll)
+        .addProperty("needUpdateMode", &Ragdoll3DComponent::needUpdateMode, &Ragdoll3DComponent::needUpdateMode)
         .endClass();
 #endif
 

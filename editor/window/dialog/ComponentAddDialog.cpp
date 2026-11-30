@@ -64,7 +64,9 @@ void ComponentAddDialog::initializeCategories() {
             {ComponentType::Body3DComponent, ICON_FA_CUBE, "3D Physics Body", "3D rigid body", ImVec4(0.9f, 0.4f, 0.4f, 1.0f)},
             {ComponentType::Joint2DComponent, ICON_FA_LINK, "2D Joint", "2D physics joint", ImVec4(0.7f, 0.5f, 0.3f, 1.0f)},
             {ComponentType::Joint3DComponent, ICON_FA_LINK, "3D Joint", "3D physics joint", ImVec4(0.8f, 0.6f, 0.4f, 1.0f)},
-            {ComponentType::Character3DComponent, ICON_FA_PERSON_WALKING, "3D Character", "Walks on ground, ramps and steps", ImVec4(0.9f, 0.55f, 0.35f, 1.0f)}
+            {ComponentType::Character3DComponent, ICON_FA_PERSON_WALKING, "3D Character", "Walks on ground, ramps and steps", ImVec4(0.9f, 0.55f, 0.35f, 1.0f)},
+            {ComponentType::SoftBody3DComponent, ICON_FA_SHIRT, "3D Soft Body", "Cloth or squishy body from the mesh", ImVec4(0.85f, 0.45f, 0.6f, 1.0f)},
+            {ComponentType::Ragdoll3DComponent, ICON_FA_PERSON_FALLING, "3D Ragdoll", "Bodies on the bones of a model", ImVec4(0.9f, 0.5f, 0.3f, 1.0f)}
         }},
         {"Animation", ICON_FA_PLAY, ImVec4(0.9f, 0.6f, 0.2f, 1.0f), {
             {ComponentType::AnimationComponent, ICON_FA_FILM, "Animation", "Animation player", ImVec4(0.9f, 0.6f, 0.2f, 1.0f)},

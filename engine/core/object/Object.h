@@ -11,6 +11,8 @@
 #ifdef DORIAX_PHYSICS_3D
 #include "Body3D.h"
 #include "Character3D.h"
+#include "Ragdoll3D.h"
+#include "SoftBody3D.h"
 #endif
 #include "math/Ray.h"
 
@@ -88,6 +90,12 @@ namespace doriax{
         void removeBody3D();
         Character3D getCharacter3D();
         void removeCharacter3D();
+
+        SoftBody3D getSoftBody3D();
+        void removeSoftBody3D();
+
+        Ragdoll3D getRagdoll3D();
+        void removeRagdoll3D();
 #endif
 
         Ray getRay(Vector3 direction);

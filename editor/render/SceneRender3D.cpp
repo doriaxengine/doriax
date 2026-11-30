@@ -9,6 +9,9 @@
 
 #include "Project.h"
 #include "LineDrawUtils.h"
+#include "command/CommandHandle.h"
+#include "command/type/PropertyCmd.h"
+#include "imgui.h"
 
 #include <algorithm>
 #include <cmath>
@@ -351,6 +354,18 @@ void editor::SceneRender3D::clearEntityOverlays(){
         delete pair.second;
     }
     characterLines.clear();
+
+    for (auto& pair : ragdollLines) {
+        delete pair.second;
+    }
+    ragdollLines.clear();
+
+    for (auto& pair : softBodyLines) {
+        delete pair.second;
+    }
+    softBodyLines.clear();
+    softBodyGizmos.clear();
+    pinPaintEntity = NULL_ENTITY;
 }
 
 void editor::SceneRender3D::createLines(){
@@ -627,6 +642,208 @@ void editor::SceneRender3D::createOrUpdateCharacterLines(Entity entity, const Tr
             lines->addLine(top + p0 + up0, top + p1 + up1, color);
             lines->addLine(bottom + p0 - up0, bottom + p1 - up1, color);
         }
+    }
+}
+
+bool editor::SceneRender3D::instanciateRagdollLines(Entity entity){
+    if (ragdollLines.find(entity) == ragdollLines.end()) {
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        ragdollLines[entity] = new Lines(scene);
+        return true;
+    }
+    return false;
+}
+
+// part shapes on their bones, kinematic ones in amber
+void editor::SceneRender3D::createOrUpdateRagdollLines(Entity entity, const Transform& transform, const Ragdoll3DComponent& ragdoll, bool visible, bool highlighted){
+    Lines* lines = ragdollLines[entity];
+    lines->clearLines();
+    lines->setVisible(transform.visibleInHierarchy && visible);
+    ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+    if (!transform.visibleInHierarchy || !visible || !model) return;
+
+    const float alpha = highlighted ? 1.0f : 0.35f;
+    const Vector4 color(0.2f, 0.95f, 0.95f, alpha);
+    const Vector4 kinematicColor(1.0f, 0.75f, 0.2f, alpha);
+    const float scale = std::max(std::fabs(transform.worldScale.x), std::max(std::fabs(transform.worldScale.y), std::fabs(transform.worldScale.z)));
+
+    for (const Ragdoll3DPart& part : ragdoll.parts) {
+        auto bone = model->bonesNameMapping.find(part.bone);
+        Transform* boneTransform = bone != model->bonesNameMapping.end() ? scene->findComponent<Transform>(bone->second) : NULL;
+        if (!boneTransform) continue;
+
+        const Matrix4 frame = Matrix4::translateMatrix(boneTransform->worldPosition) * boneTransform->worldRotation.getRotationMatrix() *
+            Matrix4::translateMatrix(part.position * scale) * part.rotation.getRotationMatrix();
+        const Vector4& lineColor = part.kinematic ? kinematicColor : color;
+        auto line = [&](const Vector3& a, const Vector3& b) {
+            lines->addLine(frame * a, frame * b, lineColor);
+        };
+        // from angle a0 to a1 in the plane of u and v
+        auto arc = [&](const Vector3& center, const Vector3& u, const Vector3& v, float radius, float a0, float a1, int segments) {
+            for (int i = 0; i < segments; i++) {
+                const float t0 = a0 + (a1 - a0) * i / segments;
+                const float t1 = a0 + (a1 - a0) * (i + 1) / segments;
+                line(center + u * (std::cos(t0) * radius) + v * (std::sin(t0) * radius), center + u * (std::cos(t1) * radius) + v * (std::sin(t1) * radius));
+            }
+        };
+
+        const Vector3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
+        if (part.shape == Ragdoll3DShape::BOX) {
+            const Vector3 h = Vector3(std::fabs(part.size.x), std::fabs(part.size.y), std::fabs(part.size.z)) * (0.5f * scale);
+            for (int i = 0; i < 4; i++) {
+                const float sa = (i & 1) ? 1.0f : -1.0f;
+                const float sb = (i & 2) ? 1.0f : -1.0f;
+                line(Vector3(-h.x, sa * h.y, sb * h.z), Vector3(h.x, sa * h.y, sb * h.z));
+                line(Vector3(sa * h.x, -h.y, sb * h.z), Vector3(sa * h.x, h.y, sb * h.z));
+                line(Vector3(sa * h.x, sb * h.y, -h.z), Vector3(sa * h.x, sb * h.y, h.z));
+            }
+        } else if (part.shape == Ragdoll3DShape::SPHERE || part.halfHeight <= 0.0f) {
+            const float r = part.radius * scale;
+            arc(Vector3::ZERO, x, y, r, 0.0f, 2.0f * M_PI, 16);
+            arc(Vector3::ZERO, x, z, r, 0.0f, 2.0f * M_PI, 16);
+            arc(Vector3::ZERO, y, z, r, 0.0f, 2.0f * M_PI, 16);
+        } else {
+            const float r = part.radius * scale;
+            const Vector3 top(0, part.halfHeight * scale, 0);
+            arc(top, x, z, r, 0.0f, 2.0f * M_PI, 16);
+            arc(-top, x, z, r, 0.0f, 2.0f * M_PI, 16);
+            arc(top, x, y, r, 0.0f, M_PI, 8);
+            arc(top, z, y, r, 0.0f, M_PI, 8);
+            arc(-top, x, y, r, M_PI, 2.0f * M_PI, 8);
+            arc(-top, z, y, r, M_PI, 2.0f * M_PI, 8);
+            line(top + x * r, -top + x * r);
+            line(top - x * r, -top - x * r);
+            line(top + z * r, -top + z * r);
+            line(top - z * r, -top - z * r);
+        }
+    }
+}
+
+bool editor::SceneRender3D::instanciateSoftBodyLines(Entity entity){
+    if (softBodyLines.find(entity) == softBodyLines.end()) {
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        softBodyLines[entity] = new Lines(scene);
+        return true;
+    }
+    return false;
+}
+
+// pinned vertices as crosses, free ones too while painting
+void editor::SceneRender3D::createOrUpdateSoftBodyLines(Entity entity, const Transform& transform, const SoftBody3DComponent& softBody, bool visible){
+    Lines* lines = softBodyLines[entity];
+    const bool painting = pinPaintEntity == entity;
+    lines->setVisible(transform.visibleInHierarchy && (visible || painting));
+    if (!transform.visibleInHierarchy || !(visible || painting)) return;
+
+    SoftBodyGizmo& gizmo = softBodyGizmos[entity];
+    const uint64_t signature = PhysicsSystem::getMeshSignature(scene, entity);
+    const bool simulated = !softBody.positions.empty();
+    const bool moved = !gizmo.built || gizmo.signature != signature || gizmo.matrix != transform.modelMatrix || simulated || gizmo.simulated;
+    if (moved) {
+        PhysicsSystem::getSoftBody3DVertices(scene, entity, gizmo.positions, &gizmo.normals);
+        gizmo.signature = signature;
+        gizmo.matrix = transform.modelMatrix;
+        gizmo.simulated = simulated;
+        gizmo.built = true;
+    }
+
+    const Vector3 cameraPosition = camera->getWorldPosition();
+    if (!moved && gizmo.pinned == softBody.pinnedVertices && gizmo.painting == painting && gizmo.cameraPosition == cameraPosition) return;
+    gizmo.pinned = softBody.pinnedVertices;
+    gizmo.painting = painting;
+    gizmo.cameraPosition = cameraPosition;
+
+    lines->clearLines();
+    std::vector<bool> pinned(gizmo.positions.size(), false);
+    for (uint32_t vertex : softBody.pinnedVertices) {
+        if (vertex < pinned.size()) pinned[vertex] = true;
+    }
+    const Vector4 pinColor(1.0f, 0.45f, 0.1f, 1.0f);
+    const Vector4 freeColor(1.0f, 1.0f, 1.0f, 0.5f);
+    for (size_t i = 0; i < gizmo.positions.size(); i++) {
+        if (!painting && !pinned[i]) continue;
+        const Vector3& point = gizmo.positions[i];
+        const float halfSize = getPointHandleHalfSize(point) * (pinned[i] ? 0.5f : 0.25f);
+        const Vector4& color = pinned[i] ? pinColor : freeColor;
+        lines->addLine(point - Vector3(halfSize, 0, 0), point + Vector3(halfSize, 0, 0), color);
+        lines->addLine(point - Vector3(0, halfSize, 0), point + Vector3(0, halfSize, 0), color);
+        lines->addLine(point - Vector3(0, 0, halfSize), point + Vector3(0, 0, halfSize), color);
+    }
+}
+
+void editor::SceneRender3D::setPinPaintEntity(Entity entity, Project* project, uint32_t sceneId){
+    endPinStroke();
+    pinPaintEntity = entity;
+    pinPaintProject = project;
+    pinPaintSceneId = sceneId;
+}
+
+// the stroke goes to the undo history as one change
+void editor::SceneRender3D::endPinStroke(){
+    if (!pinStroke) {
+        return;
+    }
+    pinStroke = false;
+    SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(pinPaintEntity);
+    if (softBody && pinPaintProject && softBody->pinnedVertices != pinStrokeStart) {
+        std::vector<uint32_t> painted = softBody->pinnedVertices;
+        softBody->pinnedVertices = pinStrokeStart;
+        PropertyCmd<std::vector<uint32_t>>* cmd = new PropertyCmd<std::vector<uint32_t>>(pinPaintProject, pinPaintSceneId, pinPaintEntity, ComponentType::SoftBody3DComponent, "pinnedVertices", painted);
+        CommandHandle::get(pinPaintSceneId)->addCommandNoMerge(cmd);
+    }
+}
+
+Entity editor::SceneRender3D::getPinPaintEntity() const{
+    return pinPaintEntity;
+}
+
+bool editor::SceneRender3D::isPinPainting() const{
+    return pinPaintEntity != NULL_ENTITY;
+}
+
+float editor::SceneRender3D::getPinBrushRadius() const{
+    return pinBrushRadius;
+}
+
+void editor::SceneRender3D::setPinBrushRadius(float radius){
+    pinBrushRadius = radius;
+}
+
+void editor::SceneRender3D::setPinBrushScale(float scale){
+    pinBrushScale = scale;
+}
+
+bool editor::SceneRender3D::isPinBackfaces() const{
+    return pinBackfaces;
+}
+
+void editor::SceneRender3D::setPinBackfaces(bool backfaces){
+    pinBackfaces = backfaces;
+}
+
+// vertices under the brush, backfaces only when enabled
+void editor::SceneRender3D::paintPins(float x, float y){
+    SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(pinPaintEntity);
+    auto gizmo = softBodyGizmos.find(pinPaintEntity);
+    if (!softBody || gizmo == softBodyGizmos.end()) return;
+
+    const Matrix4 viewProjection = camera->getViewProjectionMatrix();
+    const Vector3 eye = camera->getWorldPosition();
+    const float radius = pinBrushRadius * pinBrushScale;
+    std::set<uint32_t> pins(softBody->pinnedVertices.begin(), softBody->pinnedVertices.end());
+    bool changed = false;
+    for (size_t i = 0; i < gizmo->second.positions.size(); i++) {
+        const Vector3& point = gizmo->second.positions[i];
+        if (!pinBackfaces && i < gizmo->second.normals.size() && gizmo->second.normals[i].dotProduct(point - eye) > 0.0f) continue;
+        const Vector4 clip = viewProjection * Vector4(point.x, point.y, point.z, 1.0f);
+        if (clip.w <= 0.0f) continue;
+        const float sx = (clip.x / clip.w + 1.0f) * 0.5f * Engine::getCanvasWidth();
+        const float sy = (1.0f - clip.y / clip.w) * 0.5f * Engine::getCanvasHeight();
+        if ((sx - x) * (sx - x) + (sy - y) * (sy - y) > radius * radius) continue;
+        changed = (pinErase ? pins.erase((uint32_t)i) > 0 : pins.insert((uint32_t)i).second) || changed;
+    }
+    if (changed) {
+        softBody->pinnedVertices.assign(pins.begin(), pins.end());
     }
 }
 
@@ -1938,6 +2155,12 @@ void editor::SceneRender3D::hideAllGizmos(){
     for (auto& pair : characterLines) {
         pair.second->setVisible(false);
     }
+    for (auto& pair : ragdollLines) {
+        pair.second->setVisible(false);
+    }
+    for (auto& pair : softBodyLines) {
+        pair.second->setVisible(false);
+    }
 }
 
 void editor::SceneRender3D::activate(){
@@ -2072,6 +2295,8 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
     std::set<Entity> currentReflectionProbes;
     std::set<Entity> currentWaterExclusions;
     std::set<Entity> currentCharacters;
+    std::set<Entity> currentRagdolls;
+    std::set<Entity> currentSoftBodies;
 
     // each block creates its lines first, a new lines entity can move the components
     for (Entity& entity: entities){
@@ -2150,6 +2375,25 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
 
             bool highlighted = isDescendantSelected(entity);
             createOrUpdateCharacterLines(entity, transform, character, displaySettings.showAllBodies || highlighted, highlighted);
+        }
+
+        if (signature.test(scene->getComponentId<Ragdoll3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
+            currentRagdolls.insert(entity);
+            instanciateRagdollLines(entity);
+            Transform& transform = scene->getComponent<Transform>(entity);
+            Ragdoll3DComponent& ragdoll = scene->getComponent<Ragdoll3DComponent>(entity);
+
+            bool highlighted = isDescendantSelected(entity);
+            createOrUpdateRagdollLines(entity, transform, ragdoll, displaySettings.showAllBodies || highlighted, highlighted);
+        }
+
+        if (signature.test(scene->getComponentId<SoftBody3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
+            currentSoftBodies.insert(entity);
+            instanciateSoftBodyLines(entity);
+            Transform& transform = scene->getComponent<Transform>(entity);
+            SoftBody3DComponent& softBody = scene->getComponent<SoftBody3DComponent>(entity);
+
+            createOrUpdateSoftBodyLines(entity, transform, softBody, selectedEntities.count(entity) > 0);
         }
 
         if (signature.test(scene->getComponentId<LinesComponent>()) && signature.test(scene->getComponentId<Transform>())) {
@@ -2359,6 +2603,40 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
             ++itCharacterLines;
         }
     }
+
+    auto itRagdollLines = ragdollLines.begin();
+    while (itRagdollLines != ragdollLines.end()) {
+        if (currentRagdolls.find(itRagdollLines->first) == currentRagdolls.end()) {
+            delete itRagdollLines->second;
+            itRagdollLines = ragdollLines.erase(itRagdollLines);
+        } else {
+            ++itRagdollLines;
+        }
+    }
+
+    auto itSoftBodyLines = softBodyLines.begin();
+    while (itSoftBodyLines != softBodyLines.end()) {
+        if (currentSoftBodies.find(itSoftBodyLines->first) == currentSoftBodies.end()) {
+            softBodyGizmos.erase(itSoftBodyLines->first);
+            delete itSoftBodyLines->second;
+            itSoftBodyLines = softBodyLines.erase(itSoftBodyLines);
+        } else {
+            ++itSoftBodyLines;
+        }
+    }
+
+    // a release lost with the window focus ends the stroke too
+    if (pinStroke && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        endPinStroke();
+    }
+    // painting stops with the selection, the component or the play
+    if (pinPaintEntity != NULL_ENTITY && (isPlaying || !selectedEntities.count(pinPaintEntity) || !currentSoftBodies.count(pinPaintEntity))) {
+        endPinStroke();
+        pinPaintEntity = NULL_ENTITY;
+    }
+    if (isPinPainting()) {
+        toolslayer.setGizmoVisible(false);
+    }
 }
 
 void editor::SceneRender3D::mouseHoverEvent(float x, float y){
@@ -2366,14 +2644,30 @@ void editor::SceneRender3D::mouseHoverEvent(float x, float y){
 }
 
 void editor::SceneRender3D::mouseClickEvent(float x, float y, std::vector<Entity> selEntities){
+    if (isPinPainting()) {
+        if (SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(pinPaintEntity)) {
+            pinStroke = true;
+            pinErase = ImGui::GetIO().KeyShift;
+            pinStrokeStart = softBody->pinnedVertices;
+            paintPins(x, y);
+        }
+        return;
+    }
     SceneRender::mouseClickEvent(x, y, selEntities);
 }
 
 void editor::SceneRender3D::mouseReleaseEvent(float x, float y){
+    endPinStroke();
     SceneRender::mouseReleaseEvent(x, y);
 }
 
 void editor::SceneRender3D::mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio){
+    if (isPinPainting()) {
+        if (pinStroke) {
+            paintPins(x, y);
+        }
+        return;
+    }
     SceneRender::mouseDragEvent(x, y, origX, origY, project, sceneId, selEntities, disableSelection, invertRotationSnap, preserveAspectRatio);
 }
 

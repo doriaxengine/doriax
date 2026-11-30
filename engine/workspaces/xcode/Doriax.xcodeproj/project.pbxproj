@@ -112,12 +112,20 @@
 		7105CAB52AD61CB6007C91BA /* Body3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7105CAB02AD61CB6007C91BA /* Body3D.cpp */; };
 		7105CAB62AD61CB6007C91BA /* Body3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7105CAB02AD61CB6007C91BA /* Body3D.cpp */; };
 		16419F828B9D2434E465E150 /* Character3D.h in Headers */ = {isa = PBXBuildFile; fileRef = BC8960A923B8C1E9392456DE /* Character3D.h */; };
+		F0D5ACB395561690BD31FCAA /* SoftBody3D.h in Headers */ = {isa = PBXBuildFile; fileRef = 41AB92590637AC82026CA652 /* SoftBody3D.h */; };
+		809CF274B0C8F56958296786 /* Ragdoll3D.h in Headers */ = {isa = PBXBuildFile; fileRef = 7202CF486EA62965174B7B0D /* Ragdoll3D.h */; };
 		45664BF8BA47FD0FCC0190FE /* Collider3D.h in Headers */ = {isa = PBXBuildFile; fileRef = 79E73AB984C09818BFBFC845 /* Collider3D.h */; };
 		0822E8F36C031199972A8469 /* Character3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BD9C66B3AD3C2D6D1A3D1FA7 /* Character3D.cpp */; };
+		7F154411EEE52E4A08199472 /* SoftBody3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 66B2898428EA491B1E6D543D /* SoftBody3D.cpp */; };
+		9CCFA031770D50970C03490B /* Ragdoll3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8087FDEDEFBFC2F9DDCAD0EA /* Ragdoll3D.cpp */; };
 		783C968201B3F626AC0ED070 /* Collider3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D096F60042459159C2894B15 /* Collider3D.cpp */; };
 		37F8A88B17FC695A07A0CA6E /* Character3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BD9C66B3AD3C2D6D1A3D1FA7 /* Character3D.cpp */; };
+		A324909FFC5BE3A2827C1AC9 /* SoftBody3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 66B2898428EA491B1E6D543D /* SoftBody3D.cpp */; };
+		E37AAAADFBAD7024E78151B0 /* Ragdoll3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8087FDEDEFBFC2F9DDCAD0EA /* Ragdoll3D.cpp */; };
 		D92317751956F4FEBE5EDE11 /* Collider3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D096F60042459159C2894B15 /* Collider3D.cpp */; };
 		3EB13B9046685257BDD640FB /* Character3DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 06671AD11C80317FA3B1799D /* Character3DComponent.h */; };
+		D833609480C6F3DE6CF8D08A /* SoftBody3DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 9FA2FB4B6EB619A9482666F1 /* SoftBody3DComponent.h */; };
+		F921EBAE797A6124068D650E /* Ragdoll3DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A2E60571F6DFD8FD7C17CA9 /* Ragdoll3DComponent.h */; };
 		7105CAB72AD61CB6007C91BA /* Joint3D.h in Headers */ = {isa = PBXBuildFile; fileRef = 7105CAB12AD61CB6007C91BA /* Joint3D.h */; };
 		7105CC9D2AD61DA5007C91BA /* DebugRendererPlayback.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7105CAED2AD61DA4007C91BA /* DebugRendererPlayback.cpp */; };
 		7105CC9E2AD61DA5007C91BA /* DebugRendererPlayback.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7105CAED2AD61DA4007C91BA /* DebugRendererPlayback.cpp */; };
@@ -1576,10 +1584,16 @@
 		7105CAAF2AD61CB5007C91BA /* Body3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Body3D.h; sourceTree = "<group>"; };
 		7105CAB02AD61CB6007C91BA /* Body3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Body3D.cpp; sourceTree = "<group>"; };
 		BC8960A923B8C1E9392456DE /* Character3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Character3D.h; sourceTree = "<group>"; };
+		41AB92590637AC82026CA652 /* SoftBody3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SoftBody3D.h; sourceTree = "<group>"; };
+		7202CF486EA62965174B7B0D /* Ragdoll3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Ragdoll3D.h; sourceTree = "<group>"; };
 		79E73AB984C09818BFBFC845 /* Collider3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Collider3D.h; sourceTree = "<group>"; };
 		BD9C66B3AD3C2D6D1A3D1FA7 /* Character3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Character3D.cpp; sourceTree = "<group>"; };
+		66B2898428EA491B1E6D543D /* SoftBody3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SoftBody3D.cpp; sourceTree = "<group>"; };
+		8087FDEDEFBFC2F9DDCAD0EA /* Ragdoll3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Ragdoll3D.cpp; sourceTree = "<group>"; };
 		D096F60042459159C2894B15 /* Collider3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Collider3D.cpp; sourceTree = "<group>"; };
 		06671AD11C80317FA3B1799D /* Character3DComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Character3DComponent.h; sourceTree = "<group>"; };
+		9FA2FB4B6EB619A9482666F1 /* SoftBody3DComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SoftBody3DComponent.h; sourceTree = "<group>"; };
+		6A2E60571F6DFD8FD7C17CA9 /* Ragdoll3DComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Ragdoll3DComponent.h; sourceTree = "<group>"; };
 		7105CAB12AD61CB6007C91BA /* Joint3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Joint3D.h; sourceTree = "<group>"; };
 		7105CACB2AD61D1F007C91BA /* libjoltphysics-macos.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libjoltphysics-macos.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7105CADA2AD61D35007C91BA /* libjoltphysics-ios.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libjoltphysics-ios.a"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -4293,6 +4307,8 @@
 				71E824832A9C238800C8E6F2 /* Body2DComponent.h */,
 				7105CAAA2AD61C7A007C91BA /* Body3DComponent.h */,
 				06671AD11C80317FA3B1799D /* Character3DComponent.h */,
+				9FA2FB4B6EB619A9482666F1 /* SoftBody3DComponent.h */,
+				6A2E60571F6DFD8FD7C17CA9 /* Ragdoll3DComponent.h */,
 				7170A3C92818A87E0003E965 /* BoneComponent.h */,
 				1787AD8D2F673CE000DB1D75 /* BundleComponent.h */,
 				71ABBD3F27A879B9001CE3AF /* ButtonComponent.h */,
@@ -5780,8 +5796,12 @@
 				7105CAB02AD61CB6007C91BA /* Body3D.cpp */,
 				7105CAAF2AD61CB5007C91BA /* Body3D.h */,
 				BD9C66B3AD3C2D6D1A3D1FA7 /* Character3D.cpp */,
+				66B2898428EA491B1E6D543D /* SoftBody3D.cpp */,
+				8087FDEDEFBFC2F9DDCAD0EA /* Ragdoll3D.cpp */,
 				D096F60042459159C2894B15 /* Collider3D.cpp */,
 				BC8960A923B8C1E9392456DE /* Character3D.h */,
+				41AB92590637AC82026CA652 /* SoftBody3D.h */,
+				7202CF486EA62965174B7B0D /* Ragdoll3D.h */,
 				79E73AB984C09818BFBFC845 /* Collider3D.h */,
 				71EA6DA32AE20B8C00CA9A75 /* CollideShapeResult3D.cpp */,
 				71EA6DA22AE20B8C00CA9A75 /* CollideShapeResult3D.h */,
@@ -6035,6 +6055,8 @@
 				71BE624525B1DB9E006D6E02 /* TexturePool.h in Headers */,
 				7105CAAC2AD61C7A007C91BA /* Body3DComponent.h in Headers */,
 				3EB13B9046685257BDD640FB /* Character3DComponent.h in Headers */,
+				F921EBAE797A6124068D650E /* Ragdoll3DComponent.h in Headers */,
+				D833609480C6F3DE6CF8D08A /* SoftBody3DComponent.h in Headers */,
 				713E581227BA9CE400376680 /* Polygon.h in Headers */,
 				1789660D2F1D764600E89E52 /* ShaderDataSerializer.h in Headers */,
 				71393EE928F8EF9F0074442E /* XMLUtils.h in Headers */,
@@ -6111,6 +6133,8 @@
 				714741FB2B029F7D00C891FF /* TextureDataPool.h in Headers */,
 				7105CAB42AD61CB6007C91BA /* Body3D.h in Headers */,
 				16419F828B9D2434E465E150 /* Character3D.h in Headers */,
+				809CF274B0C8F56958296786 /* Ragdoll3D.h in Headers */,
+				F0D5ACB395561690BD31FCAA /* SoftBody3D.h in Headers */,
 				45664BF8BA47FD0FCC0190FE /* Collider3D.h in Headers */,
 				1787AD8E2F673CE000DB1D75 /* BundleComponent.h in Headers */,
 				71E824862A9C238900C8E6F2 /* Joint2DComponent.h in Headers */,
@@ -7502,6 +7526,8 @@
 				710506AF297F4483002DD23C /* Shape.cpp in Sources */,
 				7105CAB62AD61CB6007C91BA /* Body3D.cpp in Sources */,
 				37F8A88B17FC695A07A0CA6E /* Character3D.cpp in Sources */,
+				E37AAAADFBAD7024E78151B0 /* Ragdoll3D.cpp in Sources */,
+				A324909FFC5BE3A2827C1AC9 /* SoftBody3D.cpp in Sources */,
 				D92317751956F4FEBE5EDE11 /* Collider3D.cpp in Sources */,
 				7105CAB32AD61CB6007C91BA /* Joint3D.cpp in Sources */,
 				713D82B3259D307F00567F9F /* SokolObject.cpp in Sources */,
@@ -7709,6 +7735,8 @@
 				710506AE297F4483002DD23C /* Shape.cpp in Sources */,
 				7105CAB52AD61CB6007C91BA /* Body3D.cpp in Sources */,
 				0822E8F36C031199972A8469 /* Character3D.cpp in Sources */,
+				9CCFA031770D50970C03490B /* Ragdoll3D.cpp in Sources */,
+				7F154411EEE52E4A08199472 /* SoftBody3D.cpp in Sources */,
 				783C968201B3F626AC0ED070 /* Collider3D.cpp in Sources */,
 				7105CAB22AD61CB6007C91BA /* Joint3D.cpp in Sources */,
 				7162FD5825963AE00075B97D /* InterleavedBuffer.cpp in Sources */,

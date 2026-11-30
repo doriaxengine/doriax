@@ -66,6 +66,10 @@ namespace doriax::editor{
         // applies a 3D joint's motor without rebuilding the joint
         UpdateFlags_Joint3D_Motor       = (uint64_t)1 << 41,
         UpdateFlags_Character3D         = (uint64_t)1 << 42,
+        UpdateFlags_SoftBody3D          = (uint64_t)1 << 43,
+        UpdateFlags_Ragdoll3D           = (uint64_t)1 << 44,
+        // switches a built ragdoll's motion without rebuilding it
+        UpdateFlags_Ragdoll3D_Mode      = (uint64_t)1 << 45,
         // handlers that touch the whole scene, must be masked out when applying all flags
         UpdateFlags_SceneWide = UpdateFlags_Scene_Mesh_Reload | UpdateFlags_Reflection_Probe_Recapture_All
     };
@@ -130,7 +134,9 @@ namespace doriax::editor{
         WaterExclusionComponent,
         SkinComponent,
         Character3DComponent,
-        NetworkComponent
+        NetworkComponent,
+        SoftBody3DComponent,
+        Ragdoll3DComponent
     };
 
     enum class PropertyType{

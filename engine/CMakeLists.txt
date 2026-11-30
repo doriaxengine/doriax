@@ -1033,6 +1033,8 @@ if(DORIAX_PHYSICS_3D)
         core/object/physics/CollideShapeResult3D.cpp
         core/object/physics/Contact3D.cpp
         core/object/physics/Joint3D.cpp
+        core/object/physics/Ragdoll3D.cpp
+        core/object/physics/SoftBody3D.cpp
     )
 endif()
 

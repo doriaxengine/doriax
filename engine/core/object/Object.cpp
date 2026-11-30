@@ -277,6 +277,24 @@ Character3D Object::getCharacter3D(){
 void Object::removeCharacter3D(){
     scene->getSystem<PhysicsSystem>()->removeCharacter3D(entity);
 }
+
+SoftBody3D Object::getSoftBody3D(){
+    scene->getSystem<PhysicsSystem>()->createSoftBody3D(entity);
+    return SoftBody3D(scene, entity);
+}
+
+void Object::removeSoftBody3D(){
+    scene->getSystem<PhysicsSystem>()->removeSoftBody3D(entity);
+}
+
+Ragdoll3D Object::getRagdoll3D(){
+    scene->getSystem<PhysicsSystem>()->createRagdoll3D(entity);
+    return Ragdoll3D(scene, entity);
+}
+
+void Object::removeRagdoll3D(){
+    scene->getSystem<PhysicsSystem>()->removeRagdoll3D(entity);
+}
 #endif
 
 Ray Object::getRay(Vector3 direction){

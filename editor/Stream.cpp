@@ -4326,6 +4326,14 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Character3DComponent, true)] = encodeCharacter3DComponent(registry->getComponent<Character3DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<SoftBody3DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::SoftBody3DComponent, true)] = encodeSoftBody3DComponent(registry->getComponent<SoftBody3DComponent>(entity));
+    }
+
+    if (signature.test(registry->getComponentId<Ragdoll3DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Ragdoll3DComponent, true)] = encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<ActionComponent>())) {
         ActionComponent action = registry->getComponent<ActionComponent>(entity);
         compNode[Catalog::getComponentName(ComponentType::ActionComponent, true)] = encodeActionComponent(action);
@@ -4924,6 +4932,32 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
         }else{
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Character3DComponent, existing, &character);
             registry->getComponent<Character3DComponent>(entity) = character;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::SoftBody3DComponent, true);
+    if (compNode[compName]) {
+        SoftBody3DComponent* existing = registry->findComponent<SoftBody3DComponent>(entity);
+        SoftBody3DComponent softBody = decodeSoftBody3DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<SoftBody3DComponent>())){
+            registry->addComponent<SoftBody3DComponent>(entity, softBody);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::SoftBody3DComponent, existing, &softBody);
+            registry->getComponent<SoftBody3DComponent>(entity) = softBody;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Ragdoll3DComponent, true);
+    if (compNode[compName]) {
+        Ragdoll3DComponent* existing = registry->findComponent<Ragdoll3DComponent>(entity);
+        Ragdoll3DComponent ragdoll = decodeRagdoll3DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Ragdoll3DComponent>())){
+            registry->addComponent<Ragdoll3DComponent>(entity, ragdoll);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Ragdoll3DComponent, existing, &ragdoll);
+            registry->getComponent<Ragdoll3DComponent>(entity) = ragdoll;
             Catalog::updateEntity(registry, entity, flags);
         }
     }
@@ -7796,6 +7830,195 @@ Character3DComponent editor::Stream::decodeCharacter3DComponent(const YAML::Node
     }
 
     return character;
+}
+
+// ==============================
+// SoftBody3DComponent encode/decode
+// ==============================
+
+YAML::Node editor::Stream::encodeSoftBody3DComponent(const SoftBody3DComponent& softBody) {
+    YAML::Node node;
+
+    node["mass"] = softBody.mass;
+    node["stiffness"] = softBody.stiffness;
+    node["bendStiffness"] = softBody.bendStiffness;
+    node["pressure"] = softBody.pressure;
+    node["damping"] = softBody.damping;
+    node["friction"] = softBody.friction;
+    node["restitution"] = softBody.restitution;
+    node["gravityFactor"] = softBody.gravityFactor;
+    node["vertexRadius"] = softBody.vertexRadius;
+    node["iterations"] = softBody.iterations;
+    node["tethers"] = softBody.tethers;
+    node["maxDistance"] = softBody.maxDistance;
+    node["backstopDistance"] = softBody.backstopDistance;
+
+    YAML::Node pinnedNode = YAML::Node(YAML::NodeType::Sequence);
+    pinnedNode.SetStyle(YAML::EmitterStyle::Flow);
+    for (uint32_t vertex : softBody.pinnedVertices) {
+        pinnedNode.push_back(vertex);
+    }
+    node["pinnedVertices"] = pinnedNode;
+
+    return node;
+}
+
+SoftBody3DComponent editor::Stream::decodeSoftBody3DComponent(const YAML::Node& node, const SoftBody3DComponent* oldSoftBody) {
+    SoftBody3DComponent softBody;
+
+    if (oldSoftBody) {
+        softBody = *oldSoftBody;
+    }
+
+    if (node["mass"]) softBody.mass = node["mass"].as<float>();
+    if (node["stiffness"]) softBody.stiffness = node["stiffness"].as<float>();
+    if (node["bendStiffness"]) softBody.bendStiffness = node["bendStiffness"].as<float>();
+    if (node["pressure"]) softBody.pressure = node["pressure"].as<float>();
+    if (node["damping"]) softBody.damping = node["damping"].as<float>();
+    if (node["friction"]) softBody.friction = node["friction"].as<float>();
+    if (node["restitution"]) softBody.restitution = node["restitution"].as<float>();
+    if (node["gravityFactor"]) softBody.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["vertexRadius"]) softBody.vertexRadius = node["vertexRadius"].as<float>();
+    if (node["iterations"]) softBody.iterations = node["iterations"].as<unsigned int>();
+    if (node["tethers"]) softBody.tethers = node["tethers"].as<bool>();
+    if (node["maxDistance"]) softBody.maxDistance = node["maxDistance"].as<float>();
+    if (node["backstopDistance"]) softBody.backstopDistance = node["backstopDistance"].as<float>();
+    if (node["pinnedVertices"]) {
+        softBody.pinnedVertices.clear();
+        for (const auto& vertex : node["pinnedVertices"]) {
+            softBody.pinnedVertices.push_back(vertex.as<uint32_t>());
+        }
+    }
+
+    // a restored scene starts it again from the rest shape
+    if (oldSoftBody) {
+        softBody.needReloadSoftBody = true;
+    }
+
+    return softBody;
+}
+
+// ==============================
+// Ragdoll3DComponent encode/decode
+// ==============================
+
+std::string editor::Stream::ragdoll3DModeToString(Ragdoll3DMode mode) {
+    switch (mode) {
+        case Ragdoll3DMode::KINEMATIC: return "kinematic";
+        case Ragdoll3DMode::POWERED: return "powered";
+        case Ragdoll3DMode::DYNAMIC:
+        default: return "dynamic";
+    }
+}
+
+Ragdoll3DMode editor::Stream::stringToRagdoll3DMode(const std::string& str) {
+    if (str == "kinematic") return Ragdoll3DMode::KINEMATIC;
+    if (str == "powered") return Ragdoll3DMode::POWERED;
+    return Ragdoll3DMode::DYNAMIC;
+}
+
+std::string editor::Stream::ragdoll3DShapeToString(Ragdoll3DShape shape) {
+    switch (shape) {
+        case Ragdoll3DShape::BOX: return "box";
+        case Ragdoll3DShape::SPHERE: return "sphere";
+        case Ragdoll3DShape::CAPSULE:
+        default: return "capsule";
+    }
+}
+
+Ragdoll3DShape editor::Stream::stringToRagdoll3DShape(const std::string& str) {
+    if (str == "box") return Ragdoll3DShape::BOX;
+    if (str == "sphere") return Ragdoll3DShape::SPHERE;
+    return Ragdoll3DShape::CAPSULE;
+}
+
+YAML::Node editor::Stream::encodeRagdoll3DComponent(const Ragdoll3DComponent& ragdoll) {
+    YAML::Node node;
+
+    node["mode"] = ragdoll3DModeToString(ragdoll.mode);
+    node["mass"] = ragdoll.mass;
+    node["friction"] = ragdoll.friction;
+    node["restitution"] = ragdoll.restitution;
+    node["linearDamping"] = ragdoll.linearDamping;
+    node["angularDamping"] = ragdoll.angularDamping;
+    node["gravityFactor"] = ragdoll.gravityFactor;
+    node["motorFrequency"] = ragdoll.motorFrequency;
+    node["motorDamping"] = ragdoll.motorDamping;
+    node["motorMaxTorque"] = ragdoll.motorMaxTorque;
+    node["influence"] = ragdoll.influence;
+
+    YAML::Node partsNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const Ragdoll3DPart& part : ragdoll.parts) {
+        YAML::Node partNode;
+        partNode["bone"] = part.bone;
+        partNode["shape"] = ragdoll3DShapeToString(part.shape);
+        partNode["position"] = encodeVector3(part.position);
+        partNode["rotation"] = encodeQuaternion(part.rotation);
+        partNode["radius"] = part.radius;
+        partNode["halfHeight"] = part.halfHeight;
+        partNode["size"] = encodeVector3(part.size);
+        partNode["twistAxis"] = encodeVector3(part.twistAxis);
+        partNode["planeAxis"] = encodeVector3(part.planeAxis);
+        partNode["normalHalfConeAngle"] = part.normalHalfConeAngle;
+        partNode["planeHalfConeAngle"] = part.planeHalfConeAngle;
+        partNode["twistMinAngle"] = part.twistMinAngle;
+        partNode["twistMaxAngle"] = part.twistMaxAngle;
+        partNode["kinematic"] = part.kinematic;
+        partsNode.push_back(partNode);
+    }
+    node["parts"] = partsNode;
+
+    return node;
+}
+
+Ragdoll3DComponent editor::Stream::decodeRagdoll3DComponent(const YAML::Node& node, const Ragdoll3DComponent* oldRagdoll) {
+    Ragdoll3DComponent ragdoll;
+
+    if (oldRagdoll) {
+        ragdoll = *oldRagdoll;
+    }
+
+    if (node["mode"]) ragdoll.mode = stringToRagdoll3DMode(node["mode"].as<std::string>());
+    if (node["mass"]) ragdoll.mass = node["mass"].as<float>();
+    if (node["friction"]) ragdoll.friction = node["friction"].as<float>();
+    if (node["restitution"]) ragdoll.restitution = node["restitution"].as<float>();
+    if (node["linearDamping"]) ragdoll.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) ragdoll.angularDamping = node["angularDamping"].as<float>();
+    if (node["gravityFactor"]) ragdoll.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["motorFrequency"]) ragdoll.motorFrequency = node["motorFrequency"].as<float>();
+    if (node["motorDamping"]) ragdoll.motorDamping = node["motorDamping"].as<float>();
+    if (node["motorMaxTorque"]) ragdoll.motorMaxTorque = node["motorMaxTorque"].as<float>();
+    if (node["influence"]) ragdoll.influence = node["influence"].as<float>();
+    if (node["parts"]) {
+        std::vector<Ragdoll3DPart> parts;
+        for (const auto& partNode : node["parts"]) {
+            // a live ragdoll keeps the runtime state of its parts
+            Ragdoll3DPart part = parts.size() < ragdoll.parts.size() ? ragdoll.parts[parts.size()] : Ragdoll3DPart();
+            if (partNode["bone"]) part.bone = partNode["bone"].as<std::string>();
+            if (partNode["shape"]) part.shape = stringToRagdoll3DShape(partNode["shape"].as<std::string>());
+            if (partNode["position"]) part.position = decodeVector3(partNode["position"]);
+            if (partNode["rotation"]) part.rotation = decodeQuaternion(partNode["rotation"]);
+            if (partNode["radius"]) part.radius = partNode["radius"].as<float>();
+            if (partNode["halfHeight"]) part.halfHeight = partNode["halfHeight"].as<float>();
+            if (partNode["size"]) part.size = decodeVector3(partNode["size"]);
+            if (partNode["twistAxis"]) part.twistAxis = decodeVector3(partNode["twistAxis"]);
+            if (partNode["planeAxis"]) part.planeAxis = decodeVector3(partNode["planeAxis"]);
+            if (partNode["normalHalfConeAngle"]) part.normalHalfConeAngle = partNode["normalHalfConeAngle"].as<float>();
+            if (partNode["planeHalfConeAngle"]) part.planeHalfConeAngle = partNode["planeHalfConeAngle"].as<float>();
+            if (partNode["twistMinAngle"]) part.twistMinAngle = partNode["twistMinAngle"].as<float>();
+            if (partNode["twistMaxAngle"]) part.twistMaxAngle = partNode["twistMaxAngle"].as<float>();
+            if (partNode["kinematic"]) part.kinematic = partNode["kinematic"].as<bool>();
+            parts.push_back(part);
+        }
+        ragdoll.parts = parts;
+    }
+
+    // a restored scene starts it again on its bones
+    if (oldRagdoll) {
+        ragdoll.needReloadRagdoll = true;
+    }
+
+    return ragdoll;
 }
 
 // ── ActionComponent ──

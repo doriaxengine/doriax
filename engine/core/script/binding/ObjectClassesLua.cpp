@@ -49,6 +49,8 @@
 #ifdef DORIAX_PHYSICS_3D
 #include "Body3D.h"
 #include "Character3D.h"
+#include "Ragdoll3D.h"
+#include "SoftBody3D.h"
 #include "Joint3D.h"
 #include "Contact3D.h"
 #include "CollideShapeResult3D.h"
@@ -143,6 +145,20 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addVariable("ON_STEEP_GROUND", Character3DGroundState::ON_STEEP_GROUND)
         .addVariable("NOT_SUPPORTED", Character3DGroundState::NOT_SUPPORTED)
         .addVariable("IN_AIR", Character3DGroundState::IN_AIR)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("Ragdoll3DMode")
+        .addVariable("KINEMATIC", Ragdoll3DMode::KINEMATIC)
+        .addVariable("DYNAMIC", Ragdoll3DMode::DYNAMIC)
+        .addVariable("POWERED", Ragdoll3DMode::POWERED)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("Ragdoll3DShape")
+        .addVariable("CAPSULE", Ragdoll3DShape::CAPSULE)
+        .addVariable("BOX", Ragdoll3DShape::BOX)
+        .addVariable("SPHERE", Ragdoll3DShape::SPHERE)
         .endNamespace();
 #endif
 
@@ -280,6 +296,10 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("removeBody3D", &Object::removeBody3D)
         .addFunction("getCharacter3D", &Object::getCharacter3D)
         .addFunction("removeCharacter3D", &Object::removeCharacter3D)
+        .addFunction("getSoftBody3D", &Object::getSoftBody3D)
+        .addFunction("removeSoftBody3D", &Object::removeSoftBody3D)
+        .addFunction("getRagdoll3D", &Object::getRagdoll3D)
+        .addFunction("removeRagdoll3D", &Object::removeRagdoll3D)
 #endif
         .addFunction("getRay", &Object::getRay)
         .addFunction("getTransform", &Object::getComponent<Transform>)
@@ -674,7 +694,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("createPlane", 
             luabridge::overload<float, float>(&Shape::createPlane),
-            luabridge::overload<float, float, unsigned int>(&Shape::createPlane))
+            luabridge::overload<float, float, unsigned int>(&Shape::createPlane),
+            luabridge::overload<float, float, unsigned int, unsigned int>(&Shape::createPlane))
         .addFunction("createWall", 
             luabridge::overload<float, float>(&Shape::createWall),
             luabridge::overload<float, float, unsigned int>(&Shape::createWall))
@@ -1506,8 +1527,10 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getAttachedObject", &Collider3D::getAttachedObject)
         .addFunction("isBody3D", &Collider3D::isBody3D)
         .addFunction("isCharacter3D", &Collider3D::isCharacter3D)
+        .addFunction("isRagdoll3D", &Collider3D::isRagdoll3D)
         .addFunction("getBody3D", &Collider3D::getBody3D)
         .addFunction("getCharacter3D", &Collider3D::getCharacter3D)
+        .addFunction("getRagdoll3D", &Collider3D::getRagdoll3D)
         .addProperty("position", &Collider3D::getPosition)
         .addProperty("linearVelocity", &Collider3D::getLinearVelocity)
         .endClass();
@@ -1640,6 +1663,69 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("airControl", &Character3D::getAirControl, &Character3D::setAirControl)
         .addProperty("kinematic", &Character3D::isKinematic, &Character3D::setKinematic)
         .addFunction("getCharacter3DComponent", [] (Character3D* self) -> Character3DComponent& { return self->getComponent<Character3DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<SoftBody3D, EntityHandle>("SoftBody3D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("load", &SoftBody3D::load)
+        .addFunction("getNumVertices", &SoftBody3D::getNumVertices)
+        .addFunction("getVertexPosition", &SoftBody3D::getVertexPosition)
+        .addFunction("getVertexVelocity", &SoftBody3D::getVertexVelocity)
+        .addFunction("isVertexPinned", &SoftBody3D::isVertexPinned)
+        .addFunction("setVertexPinned", &SoftBody3D::setVertexPinned)
+        .addFunction("applyImpulse",
+            luabridge::overload<const Vector3&>(&SoftBody3D::applyImpulse),
+            luabridge::overload<size_t, const Vector3&>(&SoftBody3D::applyImpulse))
+        .addFunction("isActive", &SoftBody3D::isActive)
+        .addFunction("activate", &SoftBody3D::activate)
+        .addProperty("mass", &SoftBody3D::getMass, &SoftBody3D::setMass)
+        .addProperty("stiffness", &SoftBody3D::getStiffness, &SoftBody3D::setStiffness)
+        .addProperty("bendStiffness", &SoftBody3D::getBendStiffness, &SoftBody3D::setBendStiffness)
+        .addProperty("pressure", &SoftBody3D::getPressure, &SoftBody3D::setPressure)
+        .addProperty("damping", &SoftBody3D::getDamping, &SoftBody3D::setDamping)
+        .addProperty("friction", &SoftBody3D::getFriction, &SoftBody3D::setFriction)
+        .addProperty("restitution", &SoftBody3D::getRestitution, &SoftBody3D::setRestitution)
+        .addProperty("gravityFactor", &SoftBody3D::getGravityFactor, &SoftBody3D::setGravityFactor)
+        .addProperty("vertexRadius", &SoftBody3D::getVertexRadius, &SoftBody3D::setVertexRadius)
+        .addProperty("iterations", &SoftBody3D::getIterations, &SoftBody3D::setIterations)
+        .addProperty("tethers", &SoftBody3D::isTethers, &SoftBody3D::setTethers)
+        .addProperty("maxDistance", &SoftBody3D::getMaxDistance, &SoftBody3D::setMaxDistance)
+        .addProperty("backstopDistance", &SoftBody3D::getBackstopDistance, &SoftBody3D::setBackstopDistance)
+        .addFunction("getSoftBody3DComponent", [] (SoftBody3D* self) -> SoftBody3DComponent& { return self->getComponent<SoftBody3DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<Ragdoll3D, EntityHandle>("Ragdoll3D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("load", &Ragdoll3D::load)
+        .addFunction("generateParts",
+            luabridge::overload<>(&Ragdoll3D::generateParts),
+            luabridge::overload<float>(&Ragdoll3D::generateParts))
+        .addFunction("getNumParts", &Ragdoll3D::getNumParts)
+        .addFunction("getPartBone", &Ragdoll3D::getPartBone)
+        .addProperty("mode", &Ragdoll3D::getMode, &Ragdoll3D::setMode)
+        .addFunction("isPartKinematic", &Ragdoll3D::isPartKinematic)
+        .addFunction("setPartKinematic", &Ragdoll3D::setPartKinematic)
+        .addProperty("influence", &Ragdoll3D::getInfluence, &Ragdoll3D::setInfluence)
+        .addFunction("applyImpulse",
+            luabridge::overload<const Vector3&>(&Ragdoll3D::applyImpulse),
+            luabridge::overload<Entity, const Vector3&>(&Ragdoll3D::applyImpulse),
+            luabridge::overload<Entity, const Vector3&, const Vector3&>(&Ragdoll3D::applyImpulse))
+        .addFunction("setLinearVelocity", &Ragdoll3D::setLinearVelocity)
+        .addFunction("getLinearVelocity", &Ragdoll3D::getLinearVelocity)
+        .addFunction("getPosition", &Ragdoll3D::getPosition)
+        .addFunction("getRootPosition", &Ragdoll3D::getRootPosition)
+        .addFunction("isActive", &Ragdoll3D::isActive)
+        .addFunction("activate", &Ragdoll3D::activate)
+        .addProperty("mass", &Ragdoll3D::getMass, &Ragdoll3D::setMass)
+        .addProperty("friction", &Ragdoll3D::getFriction, &Ragdoll3D::setFriction)
+        .addProperty("restitution", &Ragdoll3D::getRestitution, &Ragdoll3D::setRestitution)
+        .addProperty("gravityFactor", &Ragdoll3D::getGravityFactor, &Ragdoll3D::setGravityFactor)
+        .addProperty("motorFrequency", &Ragdoll3D::getMotorFrequency, &Ragdoll3D::setMotorFrequency)
+        .addProperty("motorDamping", &Ragdoll3D::getMotorDamping, &Ragdoll3D::setMotorDamping)
+        .addProperty("motorMaxTorque", &Ragdoll3D::getMotorMaxTorque, &Ragdoll3D::setMotorMaxTorque)
+        .addFunction("getRagdoll3DComponent", [] (Ragdoll3D* self) -> Ragdoll3DComponent& { return self->getComponent<Ragdoll3DComponent>(); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

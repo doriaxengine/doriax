@@ -576,6 +576,10 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Character3D", EntityCreationType::CHARACTER3D, parent, addToBundle));
             openParent = parent;
         }
+        if (ImGui::MenuItem(ICON_FA_SHIRT"  Cloth 3D")){
+            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Cloth3D", EntityCreationType::CLOTH3D, parent, addToBundle));
+            openParent = parent;
+        }
         ImGui::EndMenu();
     }
 
@@ -1782,6 +1786,19 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                         bool hasCharacter = signature.test(selectedScene->scene->getComponentId<Character3DComponent>());
                         if (ImGui::MenuItem(ICON_FA_PERSON_WALKING "  Add 3D Character", nullptr, false, !node.isLocked && !hasCharacter)) {
                             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Character3DComponent));
+                        }
+
+                        bool canAddSoftBody = signature.test(selectedScene->scene->getComponentId<MeshComponent>())
+                            && !signature.test(selectedScene->scene->getComponentId<SoftBody3DComponent>());
+                        if (ImGui::MenuItem(ICON_FA_SHIRT "  Add 3D Soft Body", nullptr, false, !node.isLocked && canAddSoftBody)) {
+                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::SoftBody3DComponent));
+                        }
+
+                        ModelComponent* ragdollModel = selectedScene->scene->findComponent<ModelComponent>(node.id);
+                        bool canAddRagdoll = ragdollModel && !ragdollModel->bonesNameMapping.empty()
+                            && !signature.test(selectedScene->scene->getComponentId<Ragdoll3DComponent>());
+                        if (ImGui::MenuItem(ICON_FA_PERSON_FALLING "  Add 3D Ragdoll", nullptr, false, !node.isLocked && canAddRagdoll)) {
+                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Ragdoll3DComponent));
                         }
                     }
 

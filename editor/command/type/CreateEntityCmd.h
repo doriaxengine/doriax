@@ -69,7 +69,8 @@ namespace doriax::editor{
         REFLECTION_PROBE,
         WATER,
         WATER_EXCLUSION,
-        CHARACTER3D
+        CHARACTER3D,
+        CLOTH3D
     };
 
     class CreateEntityCmd: public Command{

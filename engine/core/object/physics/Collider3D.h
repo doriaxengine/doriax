@@ -12,8 +12,9 @@ namespace doriax{
     class Object;
     class Body3D;
     class Character3D;
+    class Ragdoll3D;
 
-    // what an entity is in the 3D physics world: a Body3D or a Character3D
+    // a Body3D, a Character3D or a ragdoll part in the 3D world
     class DORIAX_API Collider3D: public EntityHandle{
     public:
         Collider3D(Scene* scene, Entity entity);
@@ -23,9 +24,12 @@ namespace doriax{
         // an entity with both is its body
         bool isBody3D() const;
         bool isCharacter3D() const;
+        // a bone with a body of its model's ragdoll
+        bool isRagdoll3D() const;
 
         Body3D getBody3D() const;
         Character3D getCharacter3D() const;
+        Ragdoll3D getRagdoll3D() const;
 
         Vector3 getPosition() const;
         Vector3 getLinearVelocity() const;

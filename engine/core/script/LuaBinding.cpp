@@ -56,6 +56,8 @@
 #include "object/physics/Body3D.h"
 #include "object/physics/Character3D.h"
 #include "object/physics/Joint3D.h"
+#include "object/physics/Ragdoll3D.h"
+#include "object/physics/SoftBody3D.h"
 #endif
 #include "action/Action.h"
 #include "action/TimedAction.h"
@@ -637,6 +639,8 @@ bool LuaBinding::pushEntityHandleByType(lua_State* L, doriax::Scene* scene, dori
     DISPATCH_TYPE(Body3D, "body3d");
     DISPATCH_TYPE(Character3D, "character3d");
     DISPATCH_TYPE(Joint3D, "joint3d");
+    DISPATCH_TYPE(SoftBody3D, "softbody3d");
+    DISPATCH_TYPE(Ragdoll3D, "ragdoll3d");
 #endif
     DISPATCH_TYPE(Action, "action");
     DISPATCH_TYPE(TimedAction, "timedaction");

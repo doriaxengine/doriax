@@ -16,6 +16,7 @@ namespace doriax{
 
         void createPlane(float width, float depth);
         void createPlane(float width, float depth, unsigned int tiles);
+        void createPlane(float width, float depth, unsigned int tiles, unsigned int segments);
 
         void createWall(float width, float height);
         void createWall(float width, float height, unsigned int tiles);

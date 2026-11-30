@@ -1186,6 +1186,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
     const bool terrainEditing = sceneProject->sceneRender->isTerrainEditing();
     const bool tilemapEditing = sceneProject->sceneRender->isTilemapEditing();
+    SceneRender3D* pinRender = sceneProject->sceneType == SceneType::SCENE_3D ? static_cast<SceneRender3D*>(sceneProject->sceneRender) : nullptr;
+    const bool pinPainting = pinRender && pinRender->isPinPainting();
     const bool spacePan = sceneProject->sceneType != SceneType::SCENE_3D && ImGui::IsKeyDown(ImGuiKey_Space);
     // Right-click erases tiles in 2D and UI scenes, unless the view is being panned
     const bool tilemapRightErase = tilemapEditing && sceneProject->sceneType != SceneType::SCENE_3D && !handPanEnabled && !spacePan;
@@ -1195,6 +1197,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         handPanEnabled || 
         terrainEditing ||
         tilemapEditing ||
+        pinPainting ||
         gizmoSideActive ||
         spacePan;
 
@@ -1205,6 +1208,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         float x = logicalX;
         float y = logicalY;
         toEditorCanvas(sceneProject, x, y);
+
+        // the pin brush, drawn in window pixels
+        if (pinPainting){
+            pinRender->setPinBrushScale(canvasEngineScale(sceneId).x);
+            ImGui::GetWindowDrawList()->AddCircle(mousePos, pinRender->getPinBrushRadius(), ImGui::GetColorU32(ImVec4(1.0f, 0.55f, 0.15f, 1.0f)), 32, 1.5f);
+        }
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(tilemapEditing && spacePan)){
             subSelectionClickConsumesRelease[sceneId] = false;
@@ -1231,7 +1240,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 }
             }
 
-            const bool allowSubSelection = !terrainEditing && !tilemapEditing;
+            const bool allowSubSelection = !terrainEditing && !tilemapEditing && !pinPainting;
 
             // Occluder polygon point sub-selection within a selected occluder entity
             // (mirrors the tile sub-selection flow below)
@@ -1535,7 +1544,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             mouseLeftDragPos = Vector2(logicalX, logicalY);
             // Brush strokes skip the drag threshold: holding the button keeps
             // painting and tiny precise drags still register.
-            if (mouseLeftStartPos.distance(mouseLeftDragPos) > 5 || terrainEditing || tilemapEditing){
+            if (mouseLeftStartPos.distance(mouseLeftDragPos) > 5 || terrainEditing || tilemapEditing || pinPainting){
                 mouseLeftDraggedInside = true;
             }
             if (mouseLeftDraggedInside){

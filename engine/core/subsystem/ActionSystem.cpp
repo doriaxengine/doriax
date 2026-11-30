@@ -8,6 +8,7 @@
 #include "util/Angle.h"
 #include "math/Interpolation.h"
 #include "subsystem/MeshSystem.h"
+#include "subsystem/PhysicsSystem.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
 
@@ -2131,6 +2132,11 @@ void ActionSystem::update(double dt){
 
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
+
+#ifdef DORIAX_PHYSICS_3D
+    // ragdolls draw their bodies over the animated pose
+    scene->getSystem<PhysicsSystem>()->updateRagdolls3D();
+#endif
 
     if (onPostAnimation.isEnabled() && !onPostAnimation.empty()){
         scene->getSystem<RenderSystem>()->updateTransforms();

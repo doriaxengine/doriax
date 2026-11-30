@@ -1446,6 +1446,20 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<Character3DComponent>(entity, Stream::decodeCharacter3DComponent(componentNode));
             }
             break;
+        case ComponentType::SoftBody3DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<SoftBody3DComponent>(entity, {});
+            }else{
+                registry->addComponent<SoftBody3DComponent>(entity, Stream::decodeSoftBody3DComponent(componentNode));
+            }
+            break;
+        case ComponentType::Ragdoll3DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Ragdoll3DComponent>(entity, {});
+            }else{
+                registry->addComponent<Ragdoll3DComponent>(entity, Stream::decodeRagdoll3DComponent(componentNode));
+            }
+            break;
         case ComponentType::KeyframeTracksComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<KeyframeTracksComponent>(entity, {});
@@ -1919,6 +1933,18 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeCharacter3DComponent(registry->getComponent<Character3DComponent>(entity));
             }
             registry->removeComponent<Character3DComponent>(entity);
+            break;
+        case ComponentType::SoftBody3DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeSoftBody3DComponent(registry->getComponent<SoftBody3DComponent>(entity));
+            }
+            registry->removeComponent<SoftBody3DComponent>(entity);
+            break;
+        case ComponentType::Ragdoll3DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
+            }
+            registry->removeComponent<Ragdoll3DComponent>(entity);
             break;
         case ComponentType::KeyframeTracksComponent:
             if (encodeComponent){
@@ -2540,6 +2566,8 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<Body2DComponent>()))      return handleClass("Body2D");
     if (signature.test(scene->getComponentId<Body3DComponent>()))      return handleClass("Body3D");
     if (signature.test(scene->getComponentId<Character3DComponent>())) return handleClass("Character3D");
+    if (signature.test(scene->getComponentId<SoftBody3DComponent>())) return handleClass("SoftBody3D");
+    if (signature.test(scene->getComponentId<Ragdoll3DComponent>())) return handleClass("Ragdoll3D");
     if (signature.test(scene->getComponentId<Joint2DComponent>()))     return handleClass("Joint2D");
     if (signature.test(scene->getComponentId<Joint3DComponent>()))     return handleClass("Joint3D");
     if (signature.test(scene->getComponentId<AlphaActionComponent>())) return handleClass("AlphaAction");

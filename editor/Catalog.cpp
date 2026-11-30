@@ -702,6 +702,38 @@ namespace {
         makeFastProperty<Character3DComponent, bool, &Character3DComponent::innerBody>("innerBody", PropertyType::Bool, UpdateFlags_Character3D),
     };
 
+    static const FastPropertyDescriptor kSoftBody3DProperties[] = {
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::mass>("mass", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::stiffness>("stiffness", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::bendStiffness>("bendStiffness", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::pressure>("pressure", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::damping>("damping", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::friction>("friction", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::restitution>("restitution", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::gravityFactor>("gravityFactor", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::vertexRadius>("vertexRadius", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, unsigned int, &SoftBody3DComponent::iterations>("iterations", PropertyType::UInt, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, bool, &SoftBody3DComponent::tethers>("tethers", PropertyType::Bool, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::maxDistance>("maxDistance", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::backstopDistance>("backstopDistance", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, std::vector<uint32_t>, &SoftBody3DComponent::pinnedVertices>("pinnedVertices", PropertyType::Custom, UpdateFlags_SoftBody3D),
+    };
+
+    static const FastPropertyDescriptor kRagdoll3DProperties[] = {
+        makeFastProperty<Ragdoll3DComponent, Ragdoll3DMode, &Ragdoll3DComponent::mode>("mode", PropertyType::Enum, UpdateFlags_Ragdoll3D_Mode),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::mass>("mass", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::friction>("friction", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::restitution>("restitution", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::linearDamping>("linearDamping", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::angularDamping>("angularDamping", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::gravityFactor>("gravityFactor", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::motorFrequency>("motorFrequency", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::motorDamping>("motorDamping", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::motorMaxTorque>("motorMaxTorque", PropertyType::Float, UpdateFlags_Ragdoll3D),
+        makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::influence>("influence", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Ragdoll3DComponent, std::vector<Ragdoll3DPart>, &Ragdoll3DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll3D),
+    };
+
     static const FastPropertyDescriptor kMeshTopProperties[] = {
         makeFastProperty<MeshComponent, bool, &MeshComponent::receiveLights>("receiveLights", PropertyType::Bool, UpdateFlags_Mesh_Reload),
         makeFastProperty<MeshComponent, bool, &MeshComponent::receiveIBL>("receiveIBL", PropertyType::Bool, UpdateFlags_Mesh_Reload),
@@ -2060,6 +2092,55 @@ namespace {
         return resolveDirectProperties(static_cast<Character3DComponent*>(comp), propertyName, kCharacter3DProperties);
     }
 
+    PropertyData resolveSoftBody3DPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<SoftBody3DComponent*>(comp), propertyName, kSoftBody3DProperties);
+    }
+
+    // a field of one part, as "parts[2].radius"
+    PropertyData resolveRagdoll3DPartProperty(Ragdoll3DPart& part, const std::string& field) {
+        static Ragdoll3DPart def;
+        if (field == "bone") return {PropertyType::String, UpdateFlags_Ragdoll3D, (void*)&def.bone, (void*)&part.bone};
+        if (field == "shape") return {PropertyType::Enum, UpdateFlags_Ragdoll3D, (void*)&def.shape, (void*)&part.shape};
+        if (field == "position") return {PropertyType::Vector3, UpdateFlags_Ragdoll3D, (void*)&def.position, (void*)&part.position};
+        if (field == "rotation") return {PropertyType::Quat, UpdateFlags_Ragdoll3D, (void*)&def.rotation, (void*)&part.rotation};
+        if (field == "radius") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.radius, (void*)&part.radius};
+        if (field == "halfHeight") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.halfHeight, (void*)&part.halfHeight};
+        if (field == "size") return {PropertyType::Vector3, UpdateFlags_Ragdoll3D, (void*)&def.size, (void*)&part.size};
+        if (field == "twistAxis") return {PropertyType::Vector3, UpdateFlags_Ragdoll3D, (void*)&def.twistAxis, (void*)&part.twistAxis};
+        if (field == "planeAxis") return {PropertyType::Vector3, UpdateFlags_Ragdoll3D, (void*)&def.planeAxis, (void*)&part.planeAxis};
+        if (field == "normalHalfConeAngle") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.normalHalfConeAngle, (void*)&part.normalHalfConeAngle};
+        if (field == "planeHalfConeAngle") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.planeHalfConeAngle, (void*)&part.planeHalfConeAngle};
+        if (field == "twistMinAngle") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.twistMinAngle, (void*)&part.twistMinAngle};
+        if (field == "twistMaxAngle") return {PropertyType::Float, UpdateFlags_Ragdoll3D, (void*)&def.twistMaxAngle, (void*)&part.twistMaxAngle};
+        if (field == "kinematic") return {PropertyType::Bool, UpdateFlags_Ragdoll3D_Mode, (void*)&def.kinematic, (void*)&part.kinematic};
+        return PropertyData();
+    }
+
+    PropertyData resolveRagdoll3DPropertyFast(void* compRef, const std::string& propertyName) {
+        Ragdoll3DComponent* comp = static_cast<Ragdoll3DComponent*>(compRef);
+        if (!comp) {
+            return PropertyData();
+        }
+
+        constexpr const char* partPrefix = "parts[";
+        if (propertyName.compare(0, 6, partPrefix) != 0) {
+            return resolveDirectProperties(comp, propertyName, kRagdoll3DProperties);
+        }
+
+        size_t pos = 6;
+        size_t partIndex = 0;
+        if (!parseIndex(propertyName, pos, partIndex) || pos >= propertyName.size() || propertyName[pos] != ']' || partIndex >= comp->parts.size()) {
+            return PropertyData();
+        }
+
+        pos++;
+        if (pos >= propertyName.size() || propertyName[pos] != '.') {
+            return PropertyData();
+        }
+
+        return resolveRagdoll3DPartProperty(comp->parts[partIndex], propertyName.substr(pos + 1));
+    }
+
     PropertyData resolveKeyframeTracksPropertyFast(void* comp, const std::string& propertyName) {
         KeyframeTracksComponent* trackComp = static_cast<KeyframeTracksComponent*>(comp);
         if (!trackComp) return PropertyData();
@@ -2667,6 +2748,30 @@ namespace {
 
     void enumerateCharacter3DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
         enumerateFromDescriptors(comp, ps, kCharacter3DProperties);
+    }
+
+    void enumerateSoftBody3DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kSoftBody3DProperties);
+    }
+
+    void enumerateRagdoll3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(compRef, ps, kRagdoll3DProperties);
+
+        Ragdoll3DComponent* comp = static_cast<Ragdoll3DComponent*>(compRef);
+        static Ragdoll3DPart def;
+        const char* fields[] = {"bone", "shape", "position", "rotation", "radius", "halfHeight", "size", "twistAxis", "planeAxis",
+            "normalHalfConeAngle", "planeHalfConeAngle", "twistMinAngle", "twistMaxAngle", "kinematic"};
+        for (size_t p = 0; p < (comp ? comp->parts.size() : 1); p++) {
+            const std::string prefix = "parts[" + (comp ? std::to_string(p) : std::string()) + "]";
+            Ragdoll3DPart& part = comp ? comp->parts[p] : def;
+            for (const char* field : fields) {
+                PropertyData data = resolveRagdoll3DPartProperty(part, field);
+                if (!comp) {
+                    data.ref = nullptr;
+                }
+                ps[prefix + "." + field] = data;
+            }
+        }
     }
 
     void enumerateJoint3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
@@ -3343,6 +3448,8 @@ namespace {
         {ComponentType::Joint2DComponent, &findComponentPtr<Joint2DComponent>, &resolveJoint2DPropertyFast, &enumerateJoint2DProperties},
         {ComponentType::Joint3DComponent, &findComponentPtr<Joint3DComponent>, &resolveJoint3DPropertyFast, &enumerateJoint3DProperties},
         {ComponentType::Character3DComponent, &findComponentPtr<Character3DComponent>, &resolveCharacter3DPropertyFast, &enumerateCharacter3DProperties},
+        {ComponentType::SoftBody3DComponent, &findComponentPtr<SoftBody3DComponent>, &resolveSoftBody3DPropertyFast, &enumerateSoftBody3DProperties},
+        {ComponentType::Ragdoll3DComponent, &findComponentPtr<Ragdoll3DComponent>, &resolveRagdoll3DPropertyFast, &enumerateRagdoll3DProperties},
         {ComponentType::Body2DComponent, &findComponentPtr<Body2DComponent>, &resolveBody2DPropertyFast, &enumerateBody2DProperties},
         {ComponentType::Body3DComponent, &findComponentPtr<Body3DComponent>, &resolveBody3DPropertyFast, &enumerateBody3DProperties},
         {ComponentType::InstancedMeshComponent, &findComponentPtr<InstancedMeshComponent>, &resolveInstancedMeshPropertyFast, &enumerateInstancedMeshProperties},
@@ -3483,6 +3590,10 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "Joint3DComponent";
     }else if(component == ComponentType::Character3DComponent){
         name = "Character3DComponent";
+    }else if(component == ComponentType::SoftBody3DComponent){
+        name = "SoftBody3DComponent";
+    }else if(component == ComponentType::Ragdoll3DComponent){
+        name = "Ragdoll3DComponent";
     }else if(component == ComponentType::KeyframeTracksComponent){
         name = "KeyframeTracksComponent";
     }else if(component == ComponentType::LightComponent){
@@ -3620,6 +3731,10 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<Joint3DComponent>();
         case ComponentType::Character3DComponent:
             return registry->getComponentId<Character3DComponent>();
+        case ComponentType::SoftBody3DComponent:
+            return registry->getComponentId<SoftBody3DComponent>();
+        case ComponentType::Ragdoll3DComponent:
+            return registry->getComponentId<Ragdoll3DComponent>();
         case ComponentType::KeyframeTracksComponent:
             return registry->getComponentId<KeyframeTracksComponent>();
         case ComponentType::LightComponent:
@@ -3734,6 +3849,10 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::Joint3DComponent;
     }else if(normalizedName == "character3d"){
         return ComponentType::Character3DComponent;
+    }else if(normalizedName == "softbody3d"){
+        return ComponentType::SoftBody3DComponent;
+    }else if(normalizedName == "ragdoll3d"){
+        return ComponentType::Ragdoll3DComponent;
     }else if(normalizedName == "keyframetracks"){
         return ComponentType::KeyframeTracksComponent;
     }else if(normalizedName == "light"){
@@ -3918,6 +4037,12 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Character3DComponent>(entity)){
         ret.push_back(ComponentType::Character3DComponent);
+    }
+    if (registry->findComponent<SoftBody3DComponent>(entity)){
+        ret.push_back(ComponentType::SoftBody3DComponent);
+    }
+    if (registry->findComponent<Ragdoll3DComponent>(entity)){
+        ret.push_back(ComponentType::Ragdoll3DComponent);
     }
     if (registry->findComponent<KeyframeTracksComponent>(entity)){
         ret.push_back(ComponentType::KeyframeTracksComponent);
@@ -4423,6 +4548,19 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
             character->needReloadCharacter = true;
         }
     }
+    if (updateFlags & UpdateFlags_SoftBody3D){
+        if (SoftBody3DComponent* softBody = registry->findComponent<SoftBody3DComponent>(entity)){
+            softBody->needReloadSoftBody = true;
+        }
+    }
+    if (updateFlags & (UpdateFlags_Ragdoll3D | UpdateFlags_Ragdoll3D_Mode)){
+        if (Ragdoll3DComponent* ragdoll = registry->findComponent<Ragdoll3DComponent>(entity)){
+            if (updateFlags & UpdateFlags_Ragdoll3D)
+                ragdoll->needReloadRagdoll = true;
+            if (updateFlags & UpdateFlags_Ragdoll3D_Mode)
+                ragdoll->needUpdateMode = true;
+        }
+    }
     if (updateFlags & UpdateFlags_Model){
         if (ModelComponent* model = registry->findComponent<ModelComponent>(entity)){
             model->needUpdateModel = true;
@@ -4708,6 +4846,16 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
                 Stream::encodeCharacter3DComponent(sourceRegistry->getComponent<Character3DComponent>(sourceEntity)));
             break;
 
+        case ComponentType::SoftBody3DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeSoftBody3DComponent,
+                Stream::encodeSoftBody3DComponent(sourceRegistry->getComponent<SoftBody3DComponent>(sourceEntity)));
+            break;
+
+        case ComponentType::Ragdoll3DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeRagdoll3DComponent,
+                Stream::encodeRagdoll3DComponent(sourceRegistry->getComponent<Ragdoll3DComponent>(sourceEntity)));
+            break;
+
         case ComponentType::BoneComponent: {
             YAML::Node encoded = Stream::encodeBoneComponent(sourceRegistry->getComponent<BoneComponent>(sourceEntity));
             targetRegistry->getComponent<BoneComponent>(targetEntity) = Stream::decodeBoneComponent(encoded);
@@ -4989,6 +5137,9 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<uint8_t>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<uint8_t>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
+            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent) {
+                // pins and parts, decoded so a live target rebuilds
+                copyComponent(sourceRegistry, sourceEntity, targetRegistry, targetEntity, compType);
             }
             break;
         default:

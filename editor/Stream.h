@@ -402,6 +402,18 @@ namespace doriax::editor {
         static YAML::Node encodeCharacter3DComponent(const Character3DComponent& character);
         static Character3DComponent decodeCharacter3DComponent(const YAML::Node& node, const Character3DComponent* oldCharacter = nullptr);
 
+        static YAML::Node encodeSoftBody3DComponent(const SoftBody3DComponent& softBody);
+        static SoftBody3DComponent decodeSoftBody3DComponent(const YAML::Node& node, const SoftBody3DComponent* oldSoftBody = nullptr);
+
+        static std::string ragdoll3DModeToString(Ragdoll3DMode mode);
+        static Ragdoll3DMode stringToRagdoll3DMode(const std::string& str);
+
+        static std::string ragdoll3DShapeToString(Ragdoll3DShape shape);
+        static Ragdoll3DShape stringToRagdoll3DShape(const std::string& str);
+
+        static YAML::Node encodeRagdoll3DComponent(const Ragdoll3DComponent& ragdoll);
+        static Ragdoll3DComponent decodeRagdoll3DComponent(const YAML::Node& node, const Ragdoll3DComponent* oldRagdoll = nullptr);
+
         static std::string actionStateToString(ActionState state);
         static ActionState stringToActionState(const std::string& str);
 

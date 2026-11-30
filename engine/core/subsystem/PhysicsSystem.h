@@ -24,6 +24,8 @@
 #include "object/physics/CollideShapeResult3D.h"
 #include "object/physics/Contact3D.h"
 #include "component/Character3DComponent.h"
+#include "component/Ragdoll3DComponent.h"
+#include "component/SoftBody3DComponent.h"
 #include "Jolt/Jolt.h"
 #include "Jolt/Core/JobSystemThreadPool.h"
 #include "Jolt/Physics/Body/MotionQuality.h"
@@ -95,6 +97,10 @@ namespace doriax{
 		std::vector<JPH::BodyID> pendingBodyDestroy3D;
 		std::vector<JPH::Ref<JPH::TwoBodyConstraint>> pendingJointDestroy3D;
 		std::vector<JPH::CharacterVirtual*> pendingCharacterDestroy3D;
+		std::vector<JPH::Ragdoll*> pendingRagdollDestroy3D;
+		std::vector<JPH::Ragdoll*> ragdolls3D;
+		JPH::CollisionGroup::GroupID nextRagdollGroup3D = 1;
+		float interpolationAlpha3D = 1.0f;
 
 		JPH::CharacterVsCharacterCollisionSimple characterCollision3D;
 
@@ -131,6 +137,15 @@ namespace doriax{
 		void updateCharacter3D(Entity entity, float stepTime);
 		// not built yet, asked again, or failed at another scale
 		bool needsCharacterLoad3D(Entity entity, const Character3DComponent& character);
+
+		bool needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody);
+		void updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
+		void readSoftBody3D(SoftBody3DComponent& softBody);
+		void updateSoftBody3DMesh(Entity entity, SoftBody3DComponent& softBody, float alpha);
+
+		void updateRagdoll3D(Entity entity, Ragdoll3DComponent& ragdoll, float stepTime);
+		void readRagdoll3D(Ragdoll3DComponent& ragdoll);
+		void applyRagdoll3DMode(Ragdoll3DComponent& ragdoll);
 
 		static Vector3 absScale(const Vector3& scale);
 		static float maxScaleXZ(const Vector3& scale);
@@ -227,6 +242,10 @@ namespace doriax{
 		void removeBody3D(Entity entity);
 		void createCharacter3D(Entity entity);
 		void removeCharacter3D(Entity entity);
+		void createSoftBody3D(Entity entity);
+		void removeSoftBody3D(Entity entity);
+		void createRagdoll3D(Entity entity);
+		void removeRagdoll3D(Entity entity);
 #endif
 
 #ifdef DORIAX_PHYSICS_2D
@@ -252,6 +271,21 @@ namespace doriax{
 		bool setCharacter3DShape(Entity entity, Character3DComponent& character, float height, float radius, bool checkFit);
 		// applies maxSlopeAngle and supportAngle to a built character
 		void updateCharacter3DSupport(Character3DComponent& character);
+
+		bool loadSoftBody3D(Entity entity);
+		// gives the mesh its rest shape back
+		void destroySoftBody3D(Entity entity, SoftBody3DComponent& softBody);
+		// welded mesh vertices in world space, as pins count them
+		static bool getSoftBody3DVertices(Scene* scene, Entity entity, std::vector<Vector3>& positions, std::vector<Vector3>* normals = nullptr);
+
+		bool loadRagdoll3D(Entity entity);
+		void destroyRagdoll3D(Ragdoll3DComponent& ragdoll);
+		// switches a built ragdoll, after the step if one runs
+		void setRagdoll3DMode(Ragdoll3DComponent& ragdoll, Ragdoll3DMode mode);
+		// writes the ragdoll pose over the animated bones
+		void updateRagdolls3D();
+		// parts fitted to each bone's skin, small bones join parents
+		static std::vector<Ragdoll3DPart> generateRagdoll3DParts(Scene* scene, Entity entity, float minBoneSize);
 #endif
 
 		// Draws the body in its entity, alpha of the way from its pose before the last step.

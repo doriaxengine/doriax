@@ -440,6 +440,23 @@ bool editor::CreateEntityCmd::execute(){
         scene->addComponent<Transform>(entity, {});
         scene->addComponent<Character3DComponent>(entity, {});
 
+    }else if (type == EntityCreationType::CLOTH3D){
+
+        // a 2 m sheet seen from both sides, hanging from one edge
+        scene->addComponent<Transform>(entity, {});
+        scene->addComponent<MeshComponent>(entity, {});
+
+        const unsigned int segments = 20;
+        MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+        scene->getSystem<MeshSystem>()->createPlane(mesh, 2.0f, 2.0f, 1, segments);
+        mesh.submeshes[0].faceCulling = false;
+
+        SoftBody3DComponent softBody;
+        for (uint32_t i = 0; i <= segments; i++){
+            softBody.pinnedVertices.push_back(i);
+        }
+        scene->addComponent<SoftBody3DComponent>(entity, softBody);
+
     }else if (type == EntityCreationType::SKY){
 
         scene->addComponent<SkyComponent>(entity, {});

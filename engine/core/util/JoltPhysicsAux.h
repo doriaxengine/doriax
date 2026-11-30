@@ -59,6 +59,13 @@
 #include "Jolt/Physics/Constraints/RackAndPinionConstraint.h"
 #include "Jolt/Physics/Constraints/PulleyConstraint.h"
 
+#include "Jolt/Physics/SoftBody/SoftBodyCreationSettings.h"
+#include "Jolt/Physics/SoftBody/SoftBodyMotionProperties.h"
+#include "Jolt/Physics/SoftBody/SoftBodySharedSettings.h"
+#include "Jolt/Physics/Ragdoll/Ragdoll.h"
+#include "Jolt/Skeleton/Skeleton.h"
+#include "Jolt/Skeleton/SkeletonPose.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -124,6 +131,55 @@ namespace doriax{
 	inline bool isCharacterBody3D(Scene* scene, const JPH::BodyID& id, Entity entity){
 		Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
 		return character && character->character && character->character->GetInnerBodyID() == id && !scene->findComponent<Body3DComponent>(entity);
+	}
+
+	// the entity itself or one under it
+	inline bool isEntityOrChild3D(Scene* scene, Entity entity, Entity owner){
+		while (entity != NULL_ENTITY){
+			if (entity == owner){
+				return true;
+			}
+			Transform* transform = scene->findComponent<Transform>(entity);
+			entity = transform ? transform->parent : NULL_ENTITY;
+		}
+		return false;
+	}
+
+	// a character's inner body and a part of its own ragdoll
+	inline bool isOwnRagdollContact3D(Scene* scene, const JPH::Body& inner, const JPH::Body& other){
+		if (!inner.IsKinematic()){
+			return false;
+		}
+		const Entity entity = static_cast<Entity>(inner.GetUserData());
+		Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
+		if (!character || !character->character || character->character->GetInnerBodyID() != inner.GetID()){
+			return false;
+		}
+		BoneComponent* bone = scene->findComponent<BoneComponent>(static_cast<Entity>(other.GetUserData()));
+		return bone && isEntityOrChild3D(scene, bone->model, entity);
+	}
+
+	// the body of a part, invalid for parts changed since the build
+	inline JPH::BodyID ragdollPartBodyID3D(const Ragdoll3DComponent& ragdoll, const Ragdoll3DPart& part){
+		if (!ragdoll.ragdoll || part.body < 0 || part.body >= (int)ragdoll.ragdoll->GetBodyCount()){
+			return JPH::BodyID();
+		}
+		return ragdoll.ragdoll->GetBodyID(part.body);
+	}
+
+	// a part of a ragdoll, on the entity of its bone
+	inline bool isRagdollBody3D(Scene* scene, const JPH::BodyID& id, Entity entity){
+		BoneComponent* bone = scene->findComponent<BoneComponent>(entity);
+		Ragdoll3DComponent* ragdoll = bone ? scene->findComponent<Ragdoll3DComponent>(bone->model) : NULL;
+		if (!ragdoll || !ragdoll->ragdoll){
+			return false;
+		}
+		for (const Ragdoll3DPart& part : ragdoll->parts){
+			if (part.entity == entity && part.body >= 0){
+				return ragdollPartBodyID3D(*ragdoll, part) == id;
+			}
+		}
+		return false;
 	}
 
 	class JoltActivationListener : public JPH::BodyActivationListener{
@@ -322,14 +378,17 @@ namespace doriax{
         Scene* scene;
         PhysicsSystem* physicsSystem;
 
-        // a body, or the inner body of a character
+        // a body, a ragdoll part, or the inner body of a character
         bool isCollider3D(const JPH::BodyID& id, Entity entity) const{
-            return isBody3D(scene, id, entity) || isCharacterBody3D(scene, id, entity);
+            return isBody3D(scene, id, entity) || isRagdollBody3D(scene, id, entity) || isCharacterBody3D(scene, id, entity);
         }
 
-        // two bodies, or a character in a sensor; the rest a character touches it reports itself
+        // two bodies or parts, or a character in a sensor; the rest a character touches it reports itself
         bool isReported(const JPH::BodyID& id1, Entity entity1, const JPH::BodyID& id2, Entity entity2) const{
-            if (isBody3D(scene, id1, entity1) && isBody3D(scene, id2, entity2)){
+            auto isPart = [&](const JPH::BodyID& id, Entity entity){
+                return isBody3D(scene, id, entity) || isRagdollBody3D(scene, id, entity);
+            };
+            if (isPart(id1, entity1) && isPart(id2, entity2)){
                 return true;
             }
             auto sensor = [&](const JPH::BodyID& id, Entity entity){
@@ -365,6 +424,11 @@ namespace doriax{
 
 		// See: ContactListener
 		virtual JPH::ValidateResult	OnContactValidate(const JPH::Body &inBody1, const JPH::Body &inBody2, JPH::RVec3Arg inBaseOffset, const JPH::CollideShapeResult &inCollisionResult) override{
+			// a character's inner body lets its own ragdoll fall
+			if (isOwnRagdollContact3D(scene, inBody1, inBody2) || isOwnRagdollContact3D(scene, inBody2, inBody1)){
+				return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+			}
+
 			if (physicsSystem->shouldCollide3D.empty()){
 				return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
 			}

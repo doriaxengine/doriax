@@ -282,8 +282,13 @@ void LuaFunctionBase::push_value(lua_State *vm, Body3D o){
         throw luabridge::makeErrorCode(luabridge::ErrorCode::LuaStackOverflow);
 }
 
-// Lua gets the body or the character itself
+// bodies and characters as themselves, parts as colliders
 void LuaFunctionBase::push_value(lua_State *vm, Collider3D o){
+    if (o.isRagdoll3D()){
+        if (!luabridge::push<Collider3D>(vm, o))
+            throw luabridge::makeErrorCode(luabridge::ErrorCode::LuaStackOverflow);
+        return;
+    }
     if (!(o.isCharacter3D() ? luabridge::push<Character3D>(vm, o.getCharacter3D()) : luabridge::push<Body3D>(vm, o.getBody3D())))
         throw luabridge::makeErrorCode(luabridge::ErrorCode::LuaStackOverflow);
 }

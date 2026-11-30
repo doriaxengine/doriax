@@ -9430,6 +9430,16 @@ static float meshOffsetReach(const MeshComponent& mesh){
     return 0.0f;
 }
 
+bool RenderSystem::isSoftBodyMesh(Entity entity){
+#ifdef DORIAX_PHYSICS_3D
+    // the skin draws it until its first step
+    SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(entity);
+    return softBody && !softBody->body.IsInvalid() && !softBody->hardSkin;
+#else
+    return false;
+#endif
+}
+
 void RenderSystem::updateMeshBounds(Entity entity, Signature signature, MeshComponent& mesh, const Transform& transform, bool instanced){
     // Bones cancel out this mesh's model matrix, so the shader draws at
     // modelMatrix * bonesMatrix[b] * vertex and modelMatrix * aabb mis-sizes the box
@@ -9443,6 +9453,7 @@ void RenderSystem::updateMeshBounds(Entity entity, Signature signature, MeshComp
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
         skinned = skinned || mesh.submeshes[s].hasSkinning;
     }
+    skinned = skinned && !isSoftBodyMesh(entity);
     if (!instanced && skin && skinned){
         const size_t boneBounds = std::min(skin->bonesAABB.size(), skin->bonesMatrix.size());
         for (size_t b = 0; b < boneBounds; b++){
@@ -11154,6 +11165,16 @@ void RenderSystem::update(double dt){
             Transform* meshTransform = scene->findComponent<Transform>(binding.mesh);
             if (!mesh || !skin || !meshTransform)
                 continue;
+
+            // a soft body writes the posed vertices itself
+            if (isSoftBodyMesh(binding.mesh)) {
+                if (meshTransform->needUpdate) {
+                    for (size_t b = 0; b < skin->bonesMatrix.size(); b++)
+                        skin->bonesMatrix[b].identity();
+                    skin->needUpdateBones = true;
+                }
+                continue;
+            }
 
             bool dirty = meshTransform->needUpdate;
             for (Entity joint : binding.joints) {

@@ -9,6 +9,7 @@ namespace doriax::editor{
         int geometryType = 0;
         float planeWidth = 10.0f, planeDepth = 10.0f;
         unsigned int planeTiles = 1;
+        unsigned int planeSegments = 1;
         float wallWidth = 10.0f, wallHeight = 10.0f;
         unsigned int wallTiles = 1;
         float boxWidth = 1.0f, boxHeight = 1.0f, boxDepth = 1.0f;

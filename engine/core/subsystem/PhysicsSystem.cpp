@@ -3,6 +3,7 @@
 
 #include "PhysicsSystem.h"
 #include "Scene.h"
+#include "subsystem/MeshSystem.h"
 #include "subsystem/RenderSystem.h"
 #include "util/Angle.h"
 
@@ -284,16 +285,404 @@ namespace {
     class CharacterBodyFilter3D : public JPH::BodyFilter{
     private:
         Scene* scene;
+        Entity entity;
 
     public:
-        explicit CharacterBodyFilter3D(Scene* scene): scene(scene){
+        CharacterBodyFilter3D(Scene* scene, Entity entity): scene(scene), entity(entity){
         }
 
         virtual bool ShouldCollideLocked(const JPH::Body &inBody) const override{
-            Character3DComponent* character = scene->findComponent<Character3DComponent>(static_cast<Entity>(inBody.GetUserData()));
+            const Entity bodyEntity = static_cast<Entity>(inBody.GetUserData());
+            // nor with the parts of their own ragdoll
+            BoneComponent* bone = scene->findComponent<BoneComponent>(bodyEntity);
+            if (bone && isEntityOrChild3D(scene, bone->model, entity)){
+                return false;
+            }
+            Character3DComponent* character = scene->findComponent<Character3DComponent>(bodyEntity);
             return !character || !character->character || character->character->GetInnerBodyID() != inBody.GetID();
         }
     };
+
+    JPH::Vec3 toJoltVector(const Vector3& vector){
+        return JPH::Vec3(vector.x, vector.y, vector.z);
+    }
+
+    JPH::Quat toJoltQuat(const Quaternion& rotation){
+        return JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w).Normalized();
+    }
+
+    JPH::Mat44 toJoltMatrix(const Matrix4& matrix){
+        return JPH::Mat44(JPH::Vec4(matrix[0][0], matrix[0][1], matrix[0][2], matrix[0][3]),
+                          JPH::Vec4(matrix[1][0], matrix[1][1], matrix[1][2], matrix[1][3]),
+                          JPH::Vec4(matrix[2][0], matrix[2][1], matrix[2][2], matrix[2][3]),
+                          JPH::Vec4(matrix[3][0], matrix[3][1], matrix[3][2], matrix[3][3]));
+    }
+
+    // turns direction from onto direction to
+    Quaternion rotationBetween(const Vector3& from, const Vector3& to){
+        const float cosine = from.dotProduct(to);
+        if (cosine < -0.9999f){
+            const Vector3 axis = (std::fabs(from.x) < 0.9f ? Vector3(1, 0, 0) : Vector3(0, 1, 0)).crossProduct(from).normalized();
+            return Quaternion(0.0f, axis.x, axis.y, axis.z);
+        }
+        const Vector3 axis = from.crossProduct(to);
+        return Quaternion(1.0f + cosine, axis.x, axis.y, axis.z).normalized();
+    }
+
+    // a buffer a soft body reads: -1 mesh buffer, -2 indices
+    Buffer* softBodyBuffer(MeshComponent& mesh, int index){
+        if (index == -1){
+            return &mesh.buffer;
+        }
+        if (index == -2){
+            return &mesh.indices;
+        }
+        return (index >= 0 && index < (int)mesh.numExternalBuffers) ? &mesh.eBuffers[index] : NULL;
+    }
+
+    // a vertex attribute element of any type, as bone ids are
+    float softBodyElement(Buffer* buffer, const Attribute& attribute, unsigned int index, unsigned int element){
+        size_t size = 4;
+        if (attribute.getDataType() == AttributeDataType::BYTE || attribute.getDataType() == AttributeDataType::UNSIGNED_BYTE){
+            size = 1;
+        }else if (attribute.getDataType() == AttributeDataType::SHORT || attribute.getDataType() == AttributeDataType::UNSIGNED_SHORT){
+            size = 2;
+        }
+
+        const size_t pos = ((size_t)index * buffer->getStride()) + attribute.getOffset() + (element * size);
+        if (element >= attribute.getElements() || pos + size > buffer->getSize()){
+            return 0.0f;
+        }
+
+        const unsigned char* data = buffer->getData() + pos;
+        if (attribute.getDataType() == AttributeDataType::UNSIGNED_BYTE){
+            return (float)data[0];
+        }else if (attribute.getDataType() == AttributeDataType::UNSIGNED_SHORT){
+            uint16_t value; std::memcpy(&value, data, size); return (float)value;
+        }else if (attribute.getDataType() == AttributeDataType::UNSIGNED_INT){
+            uint32_t value; std::memcpy(&value, data, size); return (float)value;
+        }else if (attribute.getDataType() == AttributeDataType::FLOAT){
+            float value; std::memcpy(&value, data, size); return value;
+        }
+
+        return 0.0f;
+    }
+
+    // a mesh as a soft body sees it, seams and submeshes welded
+    struct SoftBodyMesh{
+        std::vector<SoftBody3DRange> ranges;
+        std::vector<SoftBody3DAttribute> boneIds; // per range
+        std::vector<SoftBody3DAttribute> boneWeights;
+        std::vector<uint32_t> vertexMap;
+        std::vector<uint32_t> faces;
+        std::vector<Vector3> vertices; // welded, in mesh space
+        std::vector<uint32_t> firstVertex; // a mesh vertex of each welded one
+        std::vector<Vector3> normals; // per mesh vertex
+        std::vector<Vector4> tangents;
+    };
+
+    bool buildSoftBodyMesh(MeshComponent& mesh, SoftBodyMesh& out){
+        std::map<std::string, int> buffers;
+        if (mesh.buffer.getSize() > 0) buffers["vertices"] = -1;
+        if (mesh.indices.getSize() > 0) buffers["indices"] = -2;
+        for (int i = 0; i < (int)mesh.numExternalBuffers; i++){
+            buffers[mesh.eBuffers[i].getName()] = i;
+        }
+
+        // the submesh's own attribute, or the one of the mesh buffers
+        auto findAttribute = [&](const Submesh& submesh, AttributeType type, SoftBody3DAttribute& attribute){
+            attribute.used = false;
+            for (auto const& buf : buffers){
+                if (Attribute* meshAttribute = softBodyBuffer(mesh, buf.second)->getAttribute(type)){
+                    attribute.buffer = buf.second;
+                    attribute.attribute = *meshAttribute;
+                    attribute.used = true;
+                }
+            }
+            auto own = submesh.attributes.find(type);
+            if (own != submesh.attributes.end()){
+                const std::string& name = own->second.getBufferName();
+                if (!name.empty()){
+                    auto named = buffers.find(name);
+                    attribute.used = named != buffers.end();
+                    if (attribute.used){
+                        attribute.buffer = named->second;
+                    }
+                }
+                attribute.attribute = own->second;
+            }
+            return attribute.used;
+        };
+
+        // generated seams and poles are a rounding apart
+        const Vector3 extent = mesh.verticesAABB.isNull() ? Vector3::ZERO : mesh.verticesAABB.getMaximum() - mesh.verticesAABB.getMinimum();
+        const float tolerance = std::max(std::max(extent.x, std::max(extent.y, extent.z)) * 1.0e-5f, 1.0e-7f);
+        std::map<std::tuple<int64_t, int64_t, int64_t>, std::vector<uint32_t>> cells;
+        auto weld = [&](const Vector3& vertex, uint32_t meshVertex){
+            const int64_t cx = (int64_t)std::floor(vertex.x / tolerance);
+            const int64_t cy = (int64_t)std::floor(vertex.y / tolerance);
+            const int64_t cz = (int64_t)std::floor(vertex.z / tolerance);
+            for (int64_t x = cx - 1; x <= cx + 1; x++){
+                for (int64_t y = cy - 1; y <= cy + 1; y++){
+                    for (int64_t z = cz - 1; z <= cz + 1; z++){
+                        auto cell = cells.find(std::make_tuple(x, y, z));
+                        if (cell == cells.end()){
+                            continue;
+                        }
+                        for (uint32_t welded : cell->second){
+                            if ((out.vertices[welded] - vertex).squaredLength() <= tolerance * tolerance){
+                                return welded;
+                            }
+                        }
+                    }
+                }
+            }
+            const uint32_t welded = (uint32_t)out.vertices.size();
+            cells[std::make_tuple(cx, cy, cz)].push_back(welded);
+            out.vertices.push_back(vertex);
+            out.firstVertex.push_back(meshVertex);
+            return welded;
+        };
+
+        std::map<std::tuple<int, size_t, unsigned int>, size_t> rangeIds;
+
+        for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
+            const Submesh& submesh = mesh.submeshes[s];
+            SoftBody3DAttribute position;
+            if (submesh.primitiveType != PrimitiveType::TRIANGLES || !findAttribute(submesh, AttributeType::POSITION, position) ||
+                    position.attribute.getDataType() != AttributeDataType::FLOAT){
+                continue;
+            }
+
+            const auto rangeKey = std::make_tuple(position.buffer, position.attribute.getOffset(), position.attribute.getCount());
+            auto rangeId = rangeIds.find(rangeKey);
+            if (rangeId == rangeIds.end()){
+                SoftBody3DRange range;
+                range.position = position;
+                range.first = (uint32_t)out.vertexMap.size();
+                range.count = position.attribute.getCount();
+                if (findAttribute(submesh, AttributeType::NORMAL, range.normal) && range.normal.attribute.getDataType() != AttributeDataType::FLOAT){
+                    range.normal.used = false;
+                }
+                if (findAttribute(submesh, AttributeType::TANGENT, range.tangent) &&
+                        (range.tangent.attribute.getDataType() != AttributeDataType::FLOAT || range.tangent.attribute.getElements() < 4)){
+                    range.tangent.used = false;
+                }
+
+                Buffer* positions = softBodyBuffer(mesh, range.position.buffer);
+                Buffer* normals = range.normal.used ? softBodyBuffer(mesh, range.normal.buffer) : NULL;
+                Buffer* tangents = range.tangent.used ? softBodyBuffer(mesh, range.tangent.buffer) : NULL;
+                for (uint32_t v = 0; v < range.count; v++){
+                    out.vertexMap.push_back(weld(positions->getVector3(&range.position.attribute, v), range.first + v));
+                    out.normals.push_back(normals ? normals->getVector3(&range.normal.attribute, v) : Vector3::ZERO);
+                    out.tangents.push_back(tangents ? tangents->getVector4(&range.tangent.attribute, v) : Vector4(0.0f, 0.0f, 0.0f, 0.0f));
+                }
+
+                SoftBody3DAttribute boneIds;
+                SoftBody3DAttribute boneWeights;
+                findAttribute(submesh, AttributeType::BONEIDS, boneIds);
+                findAttribute(submesh, AttributeType::BONEWEIGHTS, boneWeights);
+                out.boneIds.push_back(boneIds);
+                out.boneWeights.push_back(boneWeights);
+
+                rangeId = rangeIds.emplace(rangeKey, out.ranges.size()).first;
+                out.ranges.push_back(range);
+            }
+            const SoftBody3DRange& range = out.ranges[rangeId->second];
+
+            // a plain triangle list without indices
+            std::vector<uint32_t> corners;
+            SoftBody3DAttribute index;
+            if (findAttribute(submesh, AttributeType::INDEX, index)){
+                Buffer* indices = softBodyBuffer(mesh, index.buffer);
+                const AttributeDataType type = index.attribute.getDataType();
+                if (type != AttributeDataType::UNSIGNED_INT && type != AttributeDataType::UNSIGNED_SHORT){
+                    continue;
+                }
+                for (unsigned int i = 0; i < index.attribute.getCount(); i++){
+                    corners.push_back(type == AttributeDataType::UNSIGNED_INT ? indices->getUInt32(&index.attribute, i) : indices->getUInt16(&index.attribute, i));
+                }
+            }else{
+                for (uint32_t i = 0; i < range.count; i++){
+                    corners.push_back(i);
+                }
+            }
+
+            for (size_t c = 0; c + 2 < corners.size(); c += 3){
+                if (corners[c] >= range.count || corners[c + 1] >= range.count || corners[c + 2] >= range.count){
+                    continue;
+                }
+                const uint32_t a = out.vertexMap[range.first + corners[c]];
+                const uint32_t b = out.vertexMap[range.first + corners[c + 1]];
+                const uint32_t d = out.vertexMap[range.first + corners[c + 2]];
+                if (a != b && b != d && a != d){
+                    out.faces.push_back(a);
+                    out.faces.push_back(b);
+                    out.faces.push_back(d);
+                }
+            }
+        }
+
+        return !out.faces.empty();
+    }
+
+    // area weighted, of welded vertices
+    void softBodyNormals(const std::vector<Vector3>& positions, const std::vector<uint32_t>& faces, std::vector<Vector3>& normals){
+        normals.assign(positions.size(), Vector3::ZERO);
+        for (size_t f = 0; f + 2 < faces.size(); f += 3){
+            const Vector3& a = positions[faces[f]];
+            const Vector3 normal = (positions[faces[f + 1]] - a).crossProduct(positions[faces[f + 2]] - a);
+            normals[faces[f]] += normal;
+            normals[faces[f + 1]] += normal;
+            normals[faces[f + 2]] += normal;
+        }
+        for (Vector3& normal : normals){
+            if (normal.squaredLength() > 0.0f){
+                normal.normalize();
+            }
+        }
+    }
+
+    // the skin a mesh is drawn with, kept by the model above it
+    const ModelSkinBinding* findSkinBinding(Scene* scene, Entity entity){
+        if (!scene->findComponent<SkinComponent>(entity)){
+            return NULL;
+        }
+        Entity current = entity;
+        for (int hops = 0; current != NULL_ENTITY && hops < 64; hops++){
+            if (ModelComponent* model = scene->findComponent<ModelComponent>(current)){
+                for (const ModelSkinBinding& binding : model->skinBindings){
+                    if (binding.mesh == entity){
+                        return &binding;
+                    }
+                }
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+        return NULL;
+    }
+
+    // welded vertices of a soft body mesh where they are drawn
+    bool softBodyWorldVertices(Scene* scene, Entity entity, const SoftBodyMesh& data, std::vector<Vector3>& positions){
+        Transform* transform = scene->findComponent<Transform>(entity);
+        MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+        if (!transform || !mesh){
+            return false;
+        }
+
+        SkinComponent* skin = findSkinBinding(scene, entity) ? scene->findComponent<SkinComponent>(entity) : NULL;
+        positions.resize(data.vertices.size());
+        for (size_t i = 0; i < data.vertices.size(); i++){
+            Vector3 vertex = data.vertices[i];
+            const uint32_t first = data.firstVertex[i];
+            for (size_t r = 0; skin && r < data.ranges.size(); r++){
+                const SoftBody3DRange& range = data.ranges[r];
+                if (first < range.first || first >= range.first + range.count || !data.boneIds[r].used || !data.boneWeights[r].used){
+                    continue;
+                }
+                Buffer* ids = softBodyBuffer(*mesh, data.boneIds[r].buffer);
+                Buffer* weights = softBodyBuffer(*mesh, data.boneWeights[r].buffer);
+                Vector3 skinned = Vector3::ZERO;
+                float total = 0.0f;
+                for (unsigned int e = 0; e < 4; e++){
+                    const float weight = softBodyElement(weights, data.boneWeights[r].attribute, first - range.first, e);
+                    const int bone = (int)softBodyElement(ids, data.boneIds[r].attribute, first - range.first, e);
+                    if (weight > 0.0f && skin->bonesMatrix.validIndex(bone)){
+                        skinned += (skin->bonesMatrix[bone] * vertex) * weight;
+                        total += weight;
+                    }
+                }
+                if (total > 0.0f){
+                    vertex = skinned / total;
+                }
+            }
+            positions[i] = transform->modelMatrix * vertex;
+        }
+
+        return true;
+    }
+
+    // world pose of a bone in the pose its skin was bound in
+    Matrix4 ragdollBindMatrix(Scene* scene, Entity model, Entity bone){
+        if (ModelComponent* modelComponent = scene->findComponent<ModelComponent>(model)){
+            for (const ModelSkinBinding& binding : modelComponent->skinBindings){
+                Transform* meshTransform = scene->findComponent<Transform>(binding.mesh);
+                for (size_t j = 0; meshTransform && j < binding.joints.size() && j < binding.inverseBindMatrices.size(); j++){
+                    if (binding.joints[j] == bone){
+                        return meshTransform->modelMatrix * binding.inverseBindMatrices[j].inverse();
+                    }
+                }
+            }
+        }
+        Transform* transform = scene->findComponent<Transform>(bone);
+        return transform ? transform->modelMatrix : Matrix4();
+    }
+
+    // world pose of a bone in the rest pose, without animation
+    Matrix4 ragdollRestMatrix(Scene* scene, Entity model, Entity bone){
+        Matrix4 matrix;
+        Entity current = bone;
+        for (int hops = 0; current != NULL_ENTITY && current != model && hops < 64; hops++){
+            Transform* transform = scene->findComponent<Transform>(current);
+            if (!transform){
+                break;
+            }
+            if (BoneComponent* rest = scene->findComponent<BoneComponent>(current)){
+                matrix = Matrix4::translateMatrix(rest->bindPosition) * rest->bindRotation.getRotationMatrix() * Matrix4::scaleMatrix(rest->bindScale) * matrix;
+            }else{
+                matrix = transform->localMatrix * matrix;
+            }
+            current = transform->parent;
+        }
+
+        Transform* modelTransform = scene->findComponent<Transform>(model);
+        return modelTransform ? modelTransform->modelMatrix * matrix : matrix;
+    }
+
+    // the directions points spread along the most, longest first
+    void principalAxes(const std::vector<Vector3>& points, const Vector3& center, Vector3 axes[3]){
+        float covariance[3][3] = {};
+        for (const Vector3& point : points){
+            const Vector3 offset = point - center;
+            for (int i = 0; i < 3; i++){
+                for (int j = 0; j < 3; j++){
+                    covariance[i][j] += offset[i] * offset[j];
+                }
+            }
+        }
+        auto spread = [&](const Vector3& v){
+            return Vector3(covariance[0][0] * v.x + covariance[0][1] * v.y + covariance[0][2] * v.z,
+                           covariance[1][0] * v.x + covariance[1][1] * v.y + covariance[1][2] * v.z,
+                           covariance[2][0] * v.x + covariance[2][1] * v.y + covariance[2][2] * v.z);
+        };
+
+        axes[0] = Vector3(0.6f, 0.7f, 0.4f).normalized();
+        axes[1] = Vector3(0.7f, -0.6f, 0.2f);
+        for (int i = 0; i < 32; i++){
+            const Vector3 first = spread(axes[0]);
+            if (first.squaredLength() > 0.0f){
+                axes[0] = first.normalized();
+            }
+            Vector3 second = spread(axes[1]);
+            second = second - axes[0] * second.dotProduct(axes[0]);
+            if (second.squaredLength() > 0.0f){
+                axes[1] = second.normalized();
+            }
+        }
+        axes[1] = (axes[1] - axes[0] * axes[1].dotProduct(axes[0])).normalized();
+        axes[2] = axes[0].crossProduct(axes[1]);
+    }
+
+    // hops from a bone up to its model
+    int boneDepth(Scene* scene, Entity model, Entity bone){
+        int depth = 0;
+        for (Entity current = bone; current != NULL_ENTITY && current != model && depth < 64; depth++){
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+        return depth;
+    }
 #endif
 
     // joins rects in a line along the axis (0 = x, 1 = y) that share the other axis span
@@ -628,6 +1017,10 @@ PhysicsSystem::~PhysicsSystem(){
     for (JPH::CharacterVirtual* character : characterCollision3D.mCharacters){
         delete character;
     }
+    for (JPH::Ragdoll* ragdoll : ragdolls3D){
+        ragdoll->RemoveFromPhysicsSystem();
+        delete ragdoll;
+    }
 #endif
 #ifdef DORIAX_PHYSICS_2D
     if (b2World_IsValid(world2D)){
@@ -838,6 +1231,12 @@ void PhysicsSystem::flushPendingDestroys3D(){
         delete character;
     }
     pendingCharacterDestroy3D.clear();
+
+    for (JPH::Ragdoll* ragdoll : pendingRagdollDestroy3D){
+        ragdoll->RemoveFromPhysicsSystem();
+        delete ragdoll;
+    }
+    pendingRagdollDestroy3D.clear();
 }
 #endif
 
@@ -1921,6 +2320,40 @@ void PhysicsSystem::removeCharacter3D(Entity entity){
         scene->removeComponent<Character3DComponent>(entity);
     }
 }
+
+void PhysicsSystem::createSoftBody3D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (!signature.test(scene->getComponentId<SoftBody3DComponent>())){
+        scene->addComponent<SoftBody3DComponent>(entity);
+    }
+}
+
+void PhysicsSystem::removeSoftBody3D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (signature.test(scene->getComponentId<SoftBody3DComponent>())){
+        destroySoftBody3D(entity, scene->getComponent<SoftBody3DComponent>(entity));
+        scene->removeComponent<SoftBody3DComponent>(entity);
+    }
+}
+
+void PhysicsSystem::createRagdoll3D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (!signature.test(scene->getComponentId<Ragdoll3DComponent>())){
+        scene->addComponent<Ragdoll3DComponent>(entity);
+    }
+}
+
+void PhysicsSystem::removeRagdoll3D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (signature.test(scene->getComponentId<Ragdoll3DComponent>())){
+        destroyRagdoll3D(scene->getComponent<Ragdoll3DComponent>(entity));
+        scene->removeComponent<Ragdoll3DComponent>(entity);
+    }
+}
 #endif
 
 #ifdef DORIAX_PHYSICS_2D
@@ -2133,7 +2566,7 @@ JPH::ShapeRefC PhysicsSystem::createCharacterShape3D(Entity entity, float height
 void PhysicsSystem::refreshCharacter3DContacts(JPH::CharacterVirtual* character){
     const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
     character->RefreshContacts(world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
-        CharacterBodyFilter3D(scene), JPH::ShapeFilter(), *temp_allocator);
+        CharacterBodyFilter3D(scene, static_cast<Entity>(character->GetUserData())), JPH::ShapeFilter(), *temp_allocator);
 }
 
 bool PhysicsSystem::needsCharacterLoad3D(Entity entity, const Character3DComponent& character){
@@ -2261,7 +2694,7 @@ bool PhysicsSystem::setCharacter3DShape(Entity entity, Character3DComponent& cha
     jcharacter->SetSupportingVolume(getCharacter3DSupportingVolume(character, radius, entityWorldScale(scene, entity), jcharacter->GetCharacterPadding()));
     if (!jcharacter->SetShape(shape, maxPenetration,
             world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
-            CharacterBodyFilter3D(scene), JPH::ShapeFilter(), *temp_allocator)){
+            CharacterBodyFilter3D(scene, entity), JPH::ShapeFilter(), *temp_allocator)){
         jcharacter->SetSupportingVolume(previousSupport);
         return false;
     }
@@ -2386,7 +2819,7 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
 
     const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
     jcharacter->ExtendedUpdate(stepTime, gravity, settings, world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
-        CharacterBodyFilter3D(scene), JPH::ShapeFilter(), *temp_allocator);
+        CharacterBodyFilter3D(scene, entity), JPH::ShapeFilter(), *temp_allocator);
 
     // a ceiling stops the rise
     const float rise = jcharacter->GetLinearVelocity().Dot(up);
@@ -2405,6 +2838,1039 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
 
     // last, as their scripts can remove the character
     characterListener3D->dispatchContacts();
+}
+
+bool PhysicsSystem::needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody){
+    if (softBody.needReloadSoftBody){
+        return true;
+    }
+    resolveWorldPose(scene, entity);
+    return entityWorldScale(scene, entity) != softBody.loadedScale || getMeshSignature(scene, entity) != softBody.loadedSignature;
+}
+
+bool PhysicsSystem::loadSoftBody3D(Entity entity){
+    // the body needs the locks the step holds
+    if (steppingWorld3D || insideCallback3D){
+        Log::error("Cannot load a 3D soft body during a physics step or callback, retrying next update");
+        return false;
+    }
+
+    resolveWorldPose(scene, entity);
+
+    SoftBody3DComponent& softBody = scene->getComponent<SoftBody3DComponent>(entity);
+    destroySoftBody3D(entity, softBody);
+
+    MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!mesh || !transform || !MeshSystem::hasGeometry(*mesh)){
+        logJointWait(softBody.loggedWait, "3D soft body is waiting for the mesh of its entity");
+        return false;
+    }
+    // a zero scale has no inverse to bind the vertices with
+    if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f){
+        logJointWait(softBody.loggedWait, "3D soft body is waiting for a scale that is not zero");
+        softBody.needReloadSoftBody = true;
+        return false;
+    }
+    softBody.loggedWait = false;
+
+    // one that fails is tried again when its mesh or scale changes
+    softBody.needReloadSoftBody = false;
+    softBody.loadedScale = transform->worldScale;
+    softBody.loadedSignature = getMeshSignature(scene, entity);
+
+    SoftBodyMesh data;
+    if (!buildSoftBodyMesh(*mesh, data)){
+        Log::error("Cannot create 3D soft body without triangles for entity: %u", entity);
+        return false;
+    }
+
+    const size_t numVertices = data.vertices.size();
+    std::vector<bool> pinned(numVertices, false);
+    size_t numPinned = 0;
+    for (uint32_t vertex : softBody.pinnedVertices){
+        if (vertex < numVertices && !pinned[vertex]){
+            pinned[vertex] = true;
+            numPinned++;
+        }
+    }
+
+    const ModelSkinBinding* skin = findSkinBinding(scene, entity);
+    const bool following = skin || numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
+
+    // world space without the translation
+    const Vector3 origin = transform->worldPosition;
+    const Matrix4 toBody = Matrix4::translateMatrix(-origin) * transform->modelMatrix;
+
+    JPH::Ref<JPH::SoftBodySharedSettings> shared = new JPH::SoftBodySharedSettings();
+    const float invMass = (float)(numVertices - numPinned) / std::max(softBody.mass, 0.001f);
+    shared->mVertices.resize(numVertices);
+    for (size_t i = 0; i < numVertices; i++){
+        const Vector3 vertex = toBody * data.vertices[i];
+        shared->mVertices[i].mPosition = JPH::Float3(vertex.x, vertex.y, vertex.z);
+        shared->mVertices[i].mInvMass = pinned[i] ? 0.0f : invMass;
+    }
+    // a mirrored entity turns its faces inside out for pressure
+    const bool mirrored = transform->modelMatrix.determinant() < 0.0f;
+    for (size_t f = 0; f + 2 < data.faces.size(); f += 3){
+        shared->AddFace(JPH::SoftBodySharedSettings::Face(data.faces[f], data.faces[f + (mirrored ? 2 : 1)], data.faces[f + (mirrored ? 1 : 2)]));
+    }
+
+    // the same stretch at any mass and detail
+    const float subStep = Engine::getUpdateTime() / std::max(softBody.iterations, 1u);
+    auto compliance = [&](float stiffness){
+        if (stiffness >= 1.0f){
+            return 0.0f;
+        }
+        if (stiffness <= 0.0f){
+            return FLT_MAX;
+        }
+        return subStep * subStep * (1.0f / stiffness - 1.0f) * 2.0f * invMass;
+    };
+
+    JPH::SoftBodySharedSettings::VertexAttributes attributes;
+    attributes.mCompliance = compliance(softBody.stiffness);
+    attributes.mShearCompliance = attributes.mCompliance;
+    attributes.mBendCompliance = compliance(softBody.bendStiffness);
+    if (softBody.tethers && numPinned > 0){
+        attributes.mLRAType = JPH::SoftBodySharedSettings::ELRAType::GeodesicDistance;
+    }
+    shared->CreateConstraints(&attributes, 1, softBody.bendStiffness > 0.0f ? JPH::SoftBodySharedSettings::EBendType::Distance : JPH::SoftBodySharedSettings::EBendType::None);
+
+    // pins and skinned vertices follow their joints
+    softBody.joints.clear();
+    if (following){
+        std::vector<Matrix4> inverseBinds;
+        if (skin){
+            softBody.joints = skin->joints;
+            inverseBinds = skin->inverseBindMatrices;
+        }else{
+            softBody.joints.push_back(entity);
+            inverseBinds.push_back(Matrix4());
+        }
+        softBody.joints.resize(std::min(softBody.joints.size(), inverseBinds.size()));
+
+        const Matrix4 fromBody = transform->modelMatrix.inverse() * Matrix4::translateMatrix(origin);
+        for (size_t j = 0; j < softBody.joints.size(); j++){
+            shared->mInvBindMatrices.push_back(JPH::SoftBodySharedSettings::InvBind((JPH::uint32)j, toJoltMatrix(inverseBinds[j] * fromBody)));
+        }
+
+        for (uint32_t i = 0; i < numVertices; i++){
+            JPH::SoftBodySharedSettings::Skinned skinned;
+            skinned.mVertex = i;
+            skinned.mMaxDistance = pinned[i] ? 0.0f : (softBody.maxDistance > 0.0f ? softBody.maxDistance : FLT_MAX);
+            if (softBody.backstopDistance > 0.0f){
+                skinned.mBackStopDistance = softBody.backstopDistance;
+            }
+
+            int weights = 0;
+            const uint32_t first = data.firstVertex[i];
+            for (size_t r = 0; skin && r < data.ranges.size(); r++){
+                const SoftBody3DRange& range = data.ranges[r];
+                if (first < range.first || first >= range.first + range.count || !data.boneIds[r].used || !data.boneWeights[r].used){
+                    continue;
+                }
+                Buffer* ids = softBodyBuffer(*mesh, data.boneIds[r].buffer);
+                Buffer* values = softBodyBuffer(*mesh, data.boneWeights[r].buffer);
+                for (unsigned int e = 0; e < JPH::SoftBodySharedSettings::Skinned::cMaxSkinWeights; e++){
+                    const float weight = softBodyElement(values, data.boneWeights[r].attribute, first - range.first, e);
+                    const uint32_t joint = (uint32_t)softBodyElement(ids, data.boneIds[r].attribute, first - range.first, e);
+                    if (weight > 0.0f && joint < softBody.joints.size()){
+                        skinned.mWeights[weights++] = JPH::SoftBodySharedSettings::SkinWeight(joint, weight);
+                    }
+                }
+            }
+            if (weights == 0){
+                skinned.mWeights[0] = JPH::SoftBodySharedSettings::SkinWeight(0, 1.0f);
+            }
+            skinned.NormalizeWeights();
+            shared->mSkinnedConstraints.push_back(skinned);
+        }
+        shared->CalculateSkinnedConstraintNormals();
+    }
+    shared->Optimize();
+
+    JPH::SoftBodyCreationSettings settings(shared, JPH::RVec3(origin.x, origin.y, origin.z), JPH::Quat::sIdentity(), JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1));
+    settings.mUserData = entity;
+    settings.mNumIterations = std::max(softBody.iterations, 1u);
+    settings.mLinearDamping = std::max(softBody.damping, 0.0f);
+    settings.mFriction = softBody.friction;
+    settings.mRestitution = softBody.restitution;
+    settings.mPressure = softBody.pressure;
+    settings.mGravityFactor = softBody.gravityFactor;
+    settings.mVertexRadius = std::max(softBody.vertexRadius, 0.0f);
+    // cloth is hit from both sides
+    settings.mFacesDoubleSided = softBody.pressure <= 0.0f;
+
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    JPH::Body* jbody = body_interface.CreateSoftBody(settings);
+    if (!jbody){
+        Log::error("Cannot create 3D soft body for entity %u: body limit reached", entity);
+        return false;
+    }
+    softBody.body = jbody->GetID();
+    body_interface.AddBody(softBody.body, JPH::EActivation::Activate);
+
+    // models share their file's buffers, so write to copies
+    bool reload = false;
+    auto prepare = [&](const SoftBody3DAttribute& attribute){
+        if (!attribute.used){
+            return;
+        }
+        if (attribute.buffer == -1){
+            if (softBody.restBuffer.empty()){
+                softBody.restBuffer.assign(mesh->buffer.getData(), mesh->buffer.getData() + mesh->buffer.getSize());
+            }
+            if (mesh->buffer.getUsage() == BufferUsage::IMMUTABLE){
+                mesh->buffer.setUsage(BufferUsage::STREAM);
+                reload = true;
+            }
+            return;
+        }
+        for (const SoftBody3DBufferCopy& copy : softBody.bufferCopies){
+            if (copy.buffer == attribute.buffer){
+                return;
+            }
+        }
+        ExternalBuffer& buffer = mesh->eBuffers[attribute.buffer];
+        SoftBody3DBufferCopy copy;
+        copy.buffer = attribute.buffer;
+        copy.original = buffer.getData();
+        copy.usage = buffer.getUsage();
+        copy.data = std::make_shared<std::vector<unsigned char>>(buffer.getData(), buffer.getData() + buffer.getSize());
+        buffer.setData(copy.data->data(), copy.data->size());
+        buffer.setUsage(BufferUsage::STREAM);
+        softBody.bufferCopies.push_back(copy);
+        reload = true;
+    };
+    for (const SoftBody3DRange& range : data.ranges){
+        prepare(range.position);
+        prepare(range.normal);
+        prepare(range.tangent);
+    }
+    if (reload){
+        mesh->needReload = true;
+    }
+    // a skinned mesh drawn by the soft body
+    transform->needUpdate = true;
+
+    softBody.ranges = data.ranges;
+    softBody.vertexMap = data.vertexMap;
+    softBody.faces = data.faces;
+    softBody.restNormals = data.normals;
+    softBody.restTangents = data.tangents;
+    softBodyNormals(data.vertices, data.faces, softBody.restFaceNormals);
+    softBody.positions.resize(numVertices);
+    for (size_t i = 0; i < numVertices; i++){
+        softBody.positions[i] = transform->modelMatrix * data.vertices[i];
+    }
+    softBody.previousPositions = softBody.positions;
+    softBody.jointMatrices.clear();
+    softBody.loadedTransform = transform->modelMatrix;
+    softBody.hardSkin = following;
+    // its buffers moved
+    softBody.loadedSignature = getMeshSignature(scene, entity);
+
+    return true;
+}
+
+void PhysicsSystem::destroySoftBody3D(Entity entity, SoftBody3DComponent& softBody){
+    if (!softBody.body.IsInvalid()){
+        if (steppingWorld3D || insideCallback3D){
+            pendingBodyDestroy3D.push_back(softBody.body);
+        }else{
+            JPH::BodyInterface& body_interface = getBodyInterface3D();
+            body_interface.RemoveBody(softBody.body);
+            body_interface.DestroyBody(softBody.body);
+        }
+        softBody.body = JPH::BodyID();
+    }
+
+    if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
+        // a mesh built again while running keeps its new vertices
+        const bool restore = paused || getMeshSignature(scene, entity) == softBody.loadedSignature;
+        bool reload = false;
+        for (const SoftBody3DBufferCopy& copy : softBody.bufferCopies){
+            if (copy.buffer < (int)mesh->numExternalBuffers && mesh->eBuffers[copy.buffer].getData() == copy.data->data()){
+                mesh->eBuffers[copy.buffer].setData(copy.original, copy.data->size());
+                mesh->eBuffers[copy.buffer].setUsage(copy.usage);
+                reload = true;
+            }
+        }
+        if (restore && !softBody.restBuffer.empty() && mesh->buffer.getSize() == softBody.restBuffer.size()){
+            std::memcpy(mesh->buffer.getData(), softBody.restBuffer.data(), softBody.restBuffer.size());
+            mesh->needUpdateBuffer = true;
+        }
+        if (!softBody.ranges.empty()){
+            mesh->aabb = mesh->verticesAABB;
+            mesh->needUpdateAABB = true;
+        }
+        if (reload){
+            mesh->needReload = true;
+        }
+        if (Transform* transform = scene->findComponent<Transform>(entity)){
+            transform->needUpdate = true;
+        }
+    }
+
+    softBody.ranges.clear();
+    softBody.vertexMap.clear();
+    softBody.faces.clear();
+    softBody.restNormals.clear();
+    softBody.restTangents.clear();
+    softBody.restFaceNormals.clear();
+    softBody.bufferCopies.clear();
+    softBody.restBuffer.clear();
+    softBody.joints.clear();
+    softBody.jointMatrices.clear();
+    softBody.previousPositions.clear();
+    softBody.positions.clear();
+}
+
+bool PhysicsSystem::getSoftBody3DVertices(Scene* scene, Entity entity, std::vector<Vector3>& positions, std::vector<Vector3>* normals){
+    positions.clear();
+    MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(entity);
+    if (softBody && !softBody->positions.empty()){
+        positions = softBody->positions;
+        if (normals){
+            softBodyNormals(positions, softBody->faces, *normals);
+        }
+        return true;
+    }
+
+    SoftBodyMesh data;
+    if (!mesh || !buildSoftBodyMesh(*mesh, data) || !softBodyWorldVertices(scene, entity, data, positions)){
+        return false;
+    }
+    if (normals){
+        softBodyNormals(positions, data.faces, *normals);
+    }
+
+    return true;
+}
+
+void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform){
+        return;
+    }
+    for (Entity joint : softBody.joints){
+        resolveWorldPose(scene, joint);
+    }
+
+    softBody.previousPositions = softBody.positions;
+
+    // its pressure and surface follow the component at once
+    bool wake = false;
+    {
+        JPH::BodyLockWrite lock(getBodyLockInterface3D(), softBody.body);
+        if (!lock.Succeeded()){
+            return;
+        }
+        JPH::Body& body = lock.GetBody();
+        JPH::SoftBodyMotionProperties* motion = static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
+        motion->SetPressure(softBody.pressure);
+        motion->SetLinearDamping(std::max(softBody.damping, 0.0f));
+        motion->SetGravityFactor(softBody.gravityFactor);
+        motion->SetVertexRadius(std::max(softBody.vertexRadius, 0.0f));
+        body.SetFriction(softBody.friction);
+        body.SetRestitution(softBody.restitution);
+
+        const JPH::RMat44 center = body.GetCenterOfMassTransform();
+        if (!softBody.joints.empty()){
+            std::vector<JPH::Mat44> joints(softBody.joints.size());
+            wake = softBody.jointMatrices.size() != softBody.joints.size();
+            softBody.jointMatrices.resize(softBody.joints.size());
+            const JPH::RMat44 toCenter = center.InversedRotationTranslation();
+            for (size_t j = 0; j < softBody.joints.size(); j++){
+                Transform* joint = scene->findComponent<Transform>(softBody.joints[j]);
+                const Matrix4 matrix = joint ? joint->modelMatrix : softBody.jointMatrices[j];
+                wake = wake || matrix != softBody.jointMatrices[j];
+                softBody.jointMatrices[j] = matrix;
+                joints[j] = toCenter * toJoltMatrix(matrix);
+            }
+            motion->SkinVertices(center, joints.data(), (JPH::uint)joints.size(), softBody.hardSkin, *temp_allocator);
+        }else if (transform->modelMatrix != softBody.loadedTransform){
+            // a free one moved by its transform jumps with it
+            const JPH::Mat44 move = toJoltMatrix(transform->modelMatrix * softBody.loadedTransform.inverse());
+            const JPH::RMat44 toCenter = center.InversedRotationTranslation();
+            for (JPH::SoftBodyVertex& vertex : motion->GetVertices()){
+                vertex.mPosition = toCenter * (move * (center * vertex.mPosition));
+            }
+            wake = true;
+        }
+    }
+    if (wake){
+        getBodyInterface3D().ActivateBody(softBody.body);
+    }
+
+    softBody.loadedTransform = transform->modelMatrix;
+}
+
+void PhysicsSystem::readSoftBody3D(SoftBody3DComponent& softBody){
+    JPH::BodyLockRead lock(getBodyLockInterface3D(), softBody.body);
+    if (!lock.Succeeded()){
+        return;
+    }
+
+    const JPH::Body& body = lock.GetBody();
+    const JPH::SoftBodyMotionProperties* motion = static_cast<const JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
+    const JPH::RMat44 center = body.GetCenterOfMassTransform();
+    const JPH::Array<JPH::SoftBodyVertex>& vertices = motion->GetVertices();
+    softBody.positions.resize(vertices.size());
+    for (size_t i = 0; i < vertices.size(); i++){
+        const JPH::RVec3 position = center * vertices[i].mPosition;
+        softBody.positions[i] = Vector3(position.GetX(), position.GetY(), position.GetZ());
+    }
+}
+
+// draws vertices alpha of the way from their previous pose
+void PhysicsSystem::updateSoftBody3DMesh(Entity entity, SoftBody3DComponent& softBody, float alpha){
+    MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    // before its first step it has only the bind pose
+    if (!mesh || !transform || softBody.hardSkin || softBody.positions.empty() || softBody.positions.size() != softBody.previousPositions.size()){
+        return;
+    }
+
+    // a reloaded model, or a buffer still on the GPU as immutable
+    for (const SoftBody3DBufferCopy& copy : softBody.bufferCopies){
+        if (copy.buffer >= (int)mesh->numExternalBuffers || mesh->eBuffers[copy.buffer].getData() != copy.data->data()){
+            softBody.needReloadSoftBody = true;
+            return;
+        }
+    }
+    // a mesh built again, as a resized plane, waits for the reload
+    if (getMeshSignature(scene, entity) != softBody.loadedSignature){
+        softBody.needReloadSoftBody = true;
+        return;
+    }
+    for (const SoftBody3DRange& range : softBody.ranges){
+        for (const SoftBody3DAttribute* attribute : {&range.position, &range.normal, &range.tangent}){
+            Buffer* buffer = attribute->used ? softBodyBuffer(*mesh, attribute->buffer) : NULL;
+            if (buffer && buffer->getRender()->isCreated() && buffer->getRender()->getCreatedUsage() == BufferUsage::IMMUTABLE){
+                return;
+            }
+        }
+    }
+
+    // a zero scale waits for the reload too
+    if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f){
+        return;
+    }
+    const Matrix4 toLocal = transform->modelMatrix.inverse();
+    std::vector<Vector3> positions(softBody.positions.size());
+    AABB aabb;
+    aabb.setNull();
+    for (size_t i = 0; i < positions.size(); i++){
+        positions[i] = toLocal * softBody.previousPositions[i].lerp(softBody.positions[i], alpha);
+        aabb.merge(positions[i]);
+    }
+    // one blown up by too much pressure stays out of the mesh
+    if (!aabb.isFinite()){
+        return;
+    }
+
+    // normals and tangents turn with the surface
+    std::vector<Vector3> normals;
+    softBodyNormals(positions, softBody.faces, normals);
+    std::vector<Quaternion> turns(normals.size());
+    for (size_t i = 0; i < normals.size() && i < softBody.restFaceNormals.size(); i++){
+        turns[i] = rotationBetween(softBody.restFaceNormals[i], normals[i]);
+    }
+
+    for (const SoftBody3DRange& range : softBody.ranges){
+        Buffer* positionBuffer = softBodyBuffer(*mesh, range.position.buffer);
+        Buffer* normalBuffer = range.normal.used ? softBodyBuffer(*mesh, range.normal.buffer) : NULL;
+        Buffer* tangentBuffer = range.tangent.used ? softBodyBuffer(*mesh, range.tangent.buffer) : NULL;
+        Attribute positionAttribute = range.position.attribute;
+        Attribute normalAttribute = range.normal.attribute;
+        Attribute tangentAttribute = range.tangent.attribute;
+        for (uint32_t v = 0; v < range.count; v++){
+            const uint32_t vertex = range.first + v;
+            const uint32_t welded = softBody.vertexMap[vertex];
+            positionBuffer->setVector3(v, &positionAttribute, positions[welded]);
+            if (normalBuffer){
+                normalBuffer->setVector3(v, &normalAttribute, turns[welded] * softBody.restNormals[vertex]);
+            }
+            if (tangentBuffer){
+                const Vector4& tangent = softBody.restTangents[vertex];
+                const Vector3 direction = turns[welded] * Vector3(tangent.x, tangent.y, tangent.z);
+                tangentBuffer->setVector4(v, &tangentAttribute, Vector4(direction.x, direction.y, direction.z, tangent.w));
+            }
+        }
+    }
+
+    mesh->aabb = aabb;
+    mesh->needUpdateAABB = true;
+    mesh->needUpdateBuffer = true;
+}
+
+bool PhysicsSystem::loadRagdoll3D(Entity entity){
+    // its bodies need the locks the step holds
+    if (steppingWorld3D || insideCallback3D){
+        Log::error("Cannot load a 3D ragdoll during a physics step or callback, retrying next update");
+        return false;
+    }
+
+    resolveWorldPose(scene, entity);
+
+    Ragdoll3DComponent& ragdoll = scene->getComponent<Ragdoll3DComponent>(entity);
+    destroyRagdoll3D(ragdoll);
+
+    ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!model || !transform || model->bonesNameMapping.empty()){
+        logJointWait(ragdoll.loggedWait, "3D ragdoll is waiting for the bones of its model");
+        return false;
+    }
+    ragdoll.loggedWait = false;
+
+    // one that fails is tried again when a setting or its scale changes
+    ragdoll.needReloadRagdoll = false;
+    ragdoll.needUpdateMode = false;
+    ragdoll.loadedScale = transform->worldScale;
+
+    std::vector<int> order;
+    for (size_t p = 0; p < ragdoll.parts.size(); p++){
+        Ragdoll3DPart& part = ragdoll.parts[p];
+        auto bone = model->bonesNameMapping.find(part.bone);
+        if (bone == model->bonesNameMapping.end() || !scene->findComponent<Transform>(bone->second)){
+            Log::warn("3D ragdoll of entity %u has no bone named '%s'", entity, part.bone.c_str());
+            continue;
+        }
+        bool repeated = false;
+        for (int other : order){
+            repeated = repeated || ragdoll.parts[other].entity == bone->second;
+        }
+        if (repeated){
+            Log::warn("3D ragdoll of entity %u has more than one part on bone '%s'", entity, part.bone.c_str());
+            continue;
+        }
+        part.entity = bone->second;
+        order.push_back((int)p);
+    }
+    if (order.empty()){
+        Log::error("Cannot create 3D ragdoll without parts for entity: %u", entity);
+        return false;
+    }
+
+    // parents first, as Jolt needs them
+    std::vector<int> depths(ragdoll.parts.size(), 0);
+    for (int p : order){
+        depths[p] = boneDepth(scene, entity, ragdoll.parts[p].entity);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b){ return depths[a] < depths[b]; });
+
+    for (size_t i = 0; i < order.size(); i++){
+        Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        part.body = (int)i;
+        Transform* boneTransform = scene->findComponent<Transform>(part.entity);
+        Entity current = boneTransform ? boneTransform->parent : NULL_ENTITY;
+        for (int hops = 0; current != NULL_ENTITY && current != entity && part.parent < 0 && hops < 64; hops++){
+            for (size_t j = 0; j < i; j++){
+                if (ragdoll.parts[order[j]].entity == current){
+                    part.parent = order[j];
+                }
+            }
+            Transform* currentTransform = scene->findComponent<Transform>(current);
+            current = currentTransform ? currentTransform->parent : NULL_ENTITY;
+        }
+    }
+
+    // shapes in the model's units, posed in the rest pose
+    const float scale = maxScaleXYZ(absScale(transform->worldScale));
+    JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
+    settings->mSkeleton = new JPH::Skeleton();
+    settings->mParts.resize(order.size());
+    std::vector<JPH::Mat44> restPose(order.size());
+    float volume = 0.0f;
+    for (size_t i = 0; i < order.size(); i++){
+        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        settings->mSkeleton->AddJoint(part.bone, part.parent >= 0 ? ragdoll.parts[part.parent].body : -1);
+
+        JPH::ShapeSettings::ShapeResult result;
+        if (part.shape == Ragdoll3DShape::BOX){
+            // a flat box still needs a volume for its mass
+            const JPH::Vec3 halfSize = JPH::Vec3::sMax((toJoltVector(part.size) * (0.5f * scale)).Abs(), JPH::Vec3::sReplicate(0.001f));
+            result = JPH::BoxShapeSettings(halfSize, std::min(JPH::cDefaultConvexRadius, 0.5f * halfSize.ReduceMin())).Create();
+        }else if (part.shape == Ragdoll3DShape::SPHERE || part.halfHeight <= 0.0f){
+            result = JPH::SphereShapeSettings(part.radius * scale).Create();
+        }else{
+            result = JPH::CapsuleShapeSettings(part.halfHeight * scale, part.radius * scale).Create();
+        }
+        if (result.IsValid()){
+            result = JPH::RotatedTranslatedShapeSettings(toJoltVector(part.position * scale), toJoltQuat(part.rotation), result.Get()).Create();
+        }
+        if (!result.IsValid()){
+            Log::error("Cannot create the shape of 3D ragdoll part '%s': %s", part.bone.c_str(), result.GetError().c_str());
+            return false;
+        }
+
+        Vector3 position;
+        Vector3 boneScale;
+        Quaternion rotation;
+        ragdollRestMatrix(scene, entity, part.entity).decompose(position, boneScale, rotation);
+        restPose[i] = JPH::Mat44::sRotationTranslation(toJoltQuat(rotation), toJoltVector(position));
+
+        JPH::RagdollSettings::Part& body = settings->mParts[i];
+        body.SetShape(result.Get());
+        body.mPosition = JPH::RVec3(position.x, position.y, position.z);
+        body.mRotation = toJoltQuat(rotation);
+        body.mMotionType = (ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+        body.mAllowDynamicOrKinematic = true;
+        body.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+        body.mFriction = ragdoll.friction;
+        body.mRestitution = ragdoll.restitution;
+        body.mLinearDamping = std::max(ragdoll.linearDamping, 0.0f);
+        body.mAngularDamping = std::max(ragdoll.angularDamping, 0.0f);
+        body.mGravityFactor = ragdoll.gravityFactor;
+        volume += result.Get()->GetVolume();
+    }
+
+    const float torque = ragdoll.motorMaxTorque > 0.0f ? ragdoll.motorMaxTorque : FLT_MAX;
+    const JPH::MotorSettings motor(std::max(ragdoll.motorFrequency, 0.0f), std::max(ragdoll.motorDamping, 0.0f), FLT_MAX, torque);
+    for (size_t i = 0; i < order.size(); i++){
+        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        JPH::RagdollSettings::Part& body = settings->mParts[i];
+        // the mass shared by volume, no part near weightless
+        const float share = volume > 0.0f ? body.GetShape()->GetVolume() / volume : 1.0f / order.size();
+        body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        body.mMassPropertiesOverride.mMass = std::max(ragdoll.mass, 0.001f) * std::max(share, 0.01f / order.size());
+        if (part.parent < 0){
+            continue;
+        }
+
+        const JPH::Vec3 twist = restPose[i].Multiply3x3(toJoltVector(part.twistAxis).NormalizedOr(JPH::Vec3::sAxisY()));
+        JPH::Vec3 plane = restPose[i].Multiply3x3(toJoltVector(part.planeAxis));
+        plane = (plane - twist * plane.Dot(twist)).NormalizedOr(twist.GetNormalizedPerpendicular());
+
+        JPH::Ref<JPH::SwingTwistConstraintSettings> joint = new JPH::SwingTwistConstraintSettings();
+        joint->mPosition1 = joint->mPosition2 = JPH::RVec3(restPose[i].GetTranslation());
+        joint->mTwistAxis1 = joint->mTwistAxis2 = twist;
+        joint->mPlaneAxis1 = joint->mPlaneAxis2 = plane;
+        joint->mNormalHalfConeAngle = Angle::degToRad(std::clamp(part.normalHalfConeAngle, 0.0f, 179.9f));
+        joint->mPlaneHalfConeAngle = Angle::degToRad(std::clamp(part.planeHalfConeAngle, 0.0f, 179.9f));
+        joint->mTwistMinAngle = Angle::degToRad(std::clamp(std::min(part.twistMinAngle, part.twistMaxAngle), -179.9f, 179.9f));
+        joint->mTwistMaxAngle = Angle::degToRad(std::clamp(std::max(part.twistMinAngle, part.twistMaxAngle), -179.9f, 179.9f));
+        joint->mSwingMotorSettings = motor;
+        joint->mTwistMotorSettings = motor;
+        body.mToParent = joint;
+    }
+
+    settings->Stabilize();
+    settings->DisableParentChildCollisions(restPose.data());
+    settings->CalculateBodyIndexToConstraintIndex();
+    settings->CalculateConstraintIndexToBodyIdxPair();
+
+    JPH::Ragdoll* instance = settings->CreateRagdoll(nextRagdollGroup3D++, entity, &world3D);
+    if (!instance){
+        Log::error("Cannot create 3D ragdoll for entity %u: body limit reached", entity);
+        return false;
+    }
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    for (size_t i = 0; i < order.size(); i++){
+        body_interface.SetUserData(instance->GetBodyID((int)i), ragdoll.parts[order[i]].entity);
+    }
+    instance->AddToPhysicsSystem(JPH::EActivation::Activate);
+    ragdoll.ragdoll = instance;
+    ragdoll.loadedMode = ragdoll.mode;
+    ragdolls3D.push_back(instance);
+
+    // the bones from the model down to the parts
+    std::set<Entity> chained;
+    for (int p : order){
+        for (Entity current = ragdoll.parts[p].entity; current != NULL_ENTITY && current != entity && chained.insert(current).second; ){
+            ragdoll.chain.push_back(current);
+            Transform* currentTransform = scene->findComponent<Transform>(current);
+            current = currentTransform ? currentTransform->parent : NULL_ENTITY;
+        }
+    }
+    std::vector<int> chainDepths;
+    for (Entity bone : ragdoll.chain){
+        chainDepths.push_back(boneDepth(scene, entity, bone));
+    }
+    std::vector<size_t> sorted(ragdoll.chain.size());
+    for (size_t c = 0; c < sorted.size(); c++){
+        sorted[c] = c;
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [&](size_t a, size_t b){ return chainDepths[a] < chainDepths[b]; });
+    std::vector<Entity> chain;
+    for (size_t c : sorted){
+        chain.push_back(ragdoll.chain[c]);
+        int partIndex = -1;
+        for (int p : order){
+            if (ragdoll.parts[p].entity == ragdoll.chain[c]){
+                partIndex = p;
+            }
+        }
+        ragdoll.chainParts.push_back(partIndex);
+    }
+    ragdoll.chain = chain;
+
+    // from the rest pose to the pose it has now
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    for (Entity bone : ragdoll.chain){
+        if (Transform* boneTransform = scene->findComponent<Transform>(bone)){
+            render->updateTransform(*boneTransform, bone);
+        }
+    }
+    std::vector<JPH::Mat44> pose(order.size());
+    for (size_t i = 0; i < order.size(); i++){
+        Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        Transform& boneTransform = scene->getComponent<Transform>(part.entity);
+        part.previousPosition = part.currentPosition = part.targetPosition = boneTransform.worldPosition;
+        part.previousRotation = part.currentRotation = part.targetRotation = boneTransform.worldRotation;
+        part.syncedPosition = boneTransform.position;
+        part.syncedRotation = boneTransform.rotation;
+        pose[i] = JPH::Mat44::sRotationTranslation(toJoltQuat(part.currentRotation), toJoltVector(part.currentPosition));
+    }
+    instance->SetPose(JPH::RVec3::sZero(), pose.data());
+
+    return true;
+}
+
+std::vector<Ragdoll3DPart> PhysicsSystem::generateRagdoll3DParts(Scene* scene, Entity entity, float minBoneSize){
+    std::vector<Ragdoll3DPart> parts;
+
+    ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!model || !transform || model->skinBindings.empty()){
+        Log::error("Cannot generate 3D ragdoll parts for entity %u without a skinned model", entity);
+        return parts;
+    }
+    const float scale = maxScaleXYZ(absScale(transform->worldScale));
+    if (scale <= 0.0f){
+        return parts;
+    }
+
+    // each vertex goes to the bone that moves it the most, at rest
+    std::map<Entity, std::vector<Vector3>> boneVertices;
+    for (const ModelSkinBinding& binding : model->skinBindings){
+        MeshComponent* mesh = scene->findComponent<MeshComponent>(binding.mesh);
+        Transform* meshTransform = scene->findComponent<Transform>(binding.mesh);
+        SoftBodyMesh data;
+        if (!mesh || !meshTransform || !buildSoftBodyMesh(*mesh, data)){
+            continue;
+        }
+        for (size_t i = 0; i < data.vertices.size(); i++){
+            const uint32_t first = data.firstVertex[i];
+            for (size_t r = 0; r < data.ranges.size(); r++){
+                const SoftBody3DRange& range = data.ranges[r];
+                if (first < range.first || first >= range.first + range.count || !data.boneIds[r].used || !data.boneWeights[r].used){
+                    continue;
+                }
+                Buffer* ids = softBodyBuffer(*mesh, data.boneIds[r].buffer);
+                Buffer* weights = softBodyBuffer(*mesh, data.boneWeights[r].buffer);
+                float heaviest = 0.0f;
+                size_t joint = binding.joints.size();
+                for (unsigned int e = 0; e < 4; e++){
+                    const float weight = softBodyElement(weights, data.boneWeights[r].attribute, first - range.first, e);
+                    if (weight > heaviest){
+                        heaviest = weight;
+                        joint = (size_t)softBodyElement(ids, data.boneIds[r].attribute, first - range.first, e);
+                    }
+                }
+                if (joint < binding.joints.size() && binding.joints[joint] != NULL_ENTITY){
+                    boneVertices[binding.joints[joint]].push_back(meshTransform->modelMatrix * data.vertices[i]);
+                }
+            }
+        }
+    }
+
+    std::map<Entity, std::string> boneNames;
+    for (auto const& bone : model->bonesNameMapping){
+        boneNames[bone.second] = bone.first;
+    }
+
+    // the longest spread of its vertices, in the model's units
+    auto boneSize = [&](const std::vector<Vector3>& points){
+        Vector3 center = Vector3::ZERO;
+        for (const Vector3& point : points){
+            center += point;
+        }
+        center = center / (float)points.size();
+        Vector3 axes[3];
+        principalAxes(points, center, axes);
+        float size = 0.0f;
+        for (int a = 0; a < 3; a++){
+            float minimum = FLT_MAX;
+            float maximum = -FLT_MAX;
+            for (const Vector3& point : points){
+                minimum = std::min(minimum, (point - center).dotProduct(axes[a]));
+                maximum = std::max(maximum, (point - center).dotProduct(axes[a]));
+            }
+            size = std::max(size, maximum - minimum);
+        }
+        return size / scale;
+    };
+
+    // small or empty bones, as fingers, join the nearest parent
+    std::vector<Entity> bones;
+    std::vector<bool> small;
+    std::vector<int> depths;
+    for (auto const& bone : boneNames){
+        const std::vector<Vector3>& own = boneVertices[bone.first];
+        bones.push_back(bone.first);
+        small.push_back(own.size() < 4 || boneSize(own) < minBoneSize / scale);
+        depths.push_back(boneDepth(scene, entity, bone.first));
+    }
+    std::vector<size_t> deepest(bones.size());
+    for (size_t b = 0; b < deepest.size(); b++){
+        deepest[b] = b;
+    }
+    std::stable_sort(deepest.begin(), deepest.end(), [&](size_t a, size_t b){ return depths[a] > depths[b]; });
+    for (size_t b : deepest){
+        std::vector<Vector3>& points = boneVertices[bones[b]];
+        if (!small[b]){
+            continue;
+        }
+        Transform* boneTransform = scene->findComponent<Transform>(bones[b]);
+        Entity parent = boneTransform ? boneTransform->parent : NULL_ENTITY;
+        for (int hops = 0; parent != NULL_ENTITY && parent != entity && !boneNames.count(parent) && hops < 64; hops++){
+            Transform* parentTransform = scene->findComponent<Transform>(parent);
+            parent = parentTransform ? parentTransform->parent : NULL_ENTITY;
+        }
+        if (parent != NULL_ENTITY && boneNames.count(parent)){
+            std::vector<Vector3>& parentPoints = boneVertices[parent];
+            parentPoints.insert(parentPoints.end(), points.begin(), points.end());
+        }
+        points.clear();
+    }
+
+    // a capsule along the spread of each bone's vertices
+    std::vector<std::pair<int, Ragdoll3DPart>> sorted;
+    for (size_t b = 0; b < bones.size(); b++){
+        const std::vector<Vector3>& points = boneVertices[bones[b]];
+        if (points.size() < 4){
+            continue;
+        }
+
+        Vector3 bonePosition;
+        Vector3 boneScale;
+        Quaternion boneRotation;
+        ragdollBindMatrix(scene, entity, bones[b]).decompose(bonePosition, boneScale, boneRotation);
+        const Quaternion toBone = boneRotation.inverse();
+
+        Vector3 mean = Vector3::ZERO;
+        for (const Vector3& point : points){
+            mean += point;
+        }
+        mean = mean / (float)points.size();
+        Vector3 axes[3];
+        principalAxes(points, mean, axes);
+        float extents[3];
+        Vector3 center = mean;
+        for (int a = 0; a < 3; a++){
+            float minimum = FLT_MAX;
+            float maximum = -FLT_MAX;
+            for (const Vector3& point : points){
+                minimum = std::min(minimum, (point - mean).dotProduct(axes[a]));
+                maximum = std::max(maximum, (point - mean).dotProduct(axes[a]));
+            }
+            extents[a] = (maximum - minimum) / scale;
+            center += axes[a] * (0.5f * (minimum + maximum));
+        }
+
+        Ragdoll3DPart part;
+        part.bone = boneNames[bones[b]];
+        part.radius = std::max(0.25f * (extents[1] + extents[2]), 0.001f);
+        part.halfHeight = std::max(0.5f * extents[0] - part.radius, 0.0f);
+        part.shape = part.halfHeight > 0.0f ? Ragdoll3DShape::CAPSULE : Ragdoll3DShape::SPHERE;
+        part.size = Vector3(extents[1], extents[0], extents[2]);
+        part.position = (toBone * (center - bonePosition)) / scale;
+        part.rotation = toBone * rotationBetween(Vector3(0, 1, 0), axes[0]);
+
+        // the joint turns about the line from the bone to its part
+        Vector3 twist = center - bonePosition;
+        twist = twist.squaredLength() > 1.0e-8f ? twist.normalized() : axes[0];
+        Vector3 plane = axes[1] - twist * axes[1].dotProduct(twist);
+        plane = plane.squaredLength() > 1.0e-8f ? plane.normalized() : axes[2];
+        part.twistAxis = toBone * twist;
+        part.planeAxis = toBone * plane;
+
+        sorted.push_back({depths[b], part});
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const std::pair<int, Ragdoll3DPart>& a, const std::pair<int, Ragdoll3DPart>& b){ return a.first < b.first; });
+    for (const auto& part : sorted){
+        parts.push_back(part.second);
+    }
+
+    return parts;
+}
+
+void PhysicsSystem::destroyRagdoll3D(Ragdoll3DComponent& ragdoll){
+    for (Ragdoll3DPart& part : ragdoll.parts){
+        part.entity = NULL_ENTITY;
+        part.parent = -1;
+        part.body = -1;
+    }
+    ragdoll.chain.clear();
+    ragdoll.chainParts.clear();
+
+    if (!ragdoll.ragdoll){
+        return;
+    }
+
+    JPH::Ragdoll* instance = ragdoll.ragdoll;
+    ragdoll.ragdoll = NULL;
+    ragdolls3D.erase(std::remove(ragdolls3D.begin(), ragdolls3D.end(), instance), ragdolls3D.end());
+    // its bodies need the locks the step holds
+    if (steppingWorld3D || insideCallback3D){
+        pendingRagdollDestroy3D.push_back(instance);
+    }else{
+        instance->RemoveFromPhysicsSystem();
+        delete instance;
+    }
+}
+
+void PhysicsSystem::setRagdoll3DMode(Ragdoll3DComponent& ragdoll, Ragdoll3DMode mode){
+    ragdoll.mode = mode;
+    // motion types need the locks the step holds
+    if (steppingWorld3D || insideCallback3D){
+        ragdoll.needUpdateMode = true;
+        return;
+    }
+    applyRagdoll3DMode(ragdoll);
+}
+
+void PhysicsSystem::applyRagdoll3DMode(Ragdoll3DComponent& ragdoll){
+    ragdoll.needUpdateMode = false;
+    if (!ragdoll.ragdoll){
+        return;
+    }
+
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    for (const Ragdoll3DPart& part : ragdoll.parts){
+        if (part.body >= 0){
+            const bool kinematic = ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic;
+            body_interface.SetMotionType(ragdollPartBodyID3D(ragdoll, part), kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+        }
+    }
+    if (ragdoll.mode != Ragdoll3DMode::POWERED){
+        for (size_t c = 0; c < ragdoll.ragdoll->GetConstraintCount(); c++){
+            JPH::TwoBodyConstraint* constraint = ragdoll.ragdoll->GetConstraint((int)c);
+            if (constraint->GetSubType() == JPH::EConstraintSubType::SwingTwist){
+                ((JPH::SwingTwistConstraint*)constraint)->SetSwingMotorState(JPH::EMotorState::Off);
+                ((JPH::SwingTwistConstraint*)constraint)->SetTwistMotorState(JPH::EMotorState::Off);
+            }
+        }
+    }
+    ragdoll.loadedMode = ragdoll.mode;
+}
+
+void PhysicsSystem::updateRagdoll3D(Entity entity, Ragdoll3DComponent& ragdoll, float stepTime){
+    if (ragdoll.needUpdateMode){
+        applyRagdoll3DMode(ragdoll);
+    }
+
+    // kinematic parts follow the animation, motors drive to it
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    const bool powered = ragdoll.loadedMode == Ragdoll3DMode::POWERED;
+    JPH::SkeletonPose pose;
+    if (powered){
+        pose.SetSkeleton(ragdoll.ragdoll->GetRagdollSettings()->GetSkeleton());
+    }
+    for (Ragdoll3DPart& part : ragdoll.parts){
+        const JPH::BodyID id = ragdollPartBodyID3D(ragdoll, part);
+        if (id.IsInvalid()){
+            continue;
+        }
+        part.previousPosition = part.currentPosition;
+        part.previousRotation = part.currentRotation;
+        if (ragdoll.loadedMode == Ragdoll3DMode::KINEMATIC || part.kinematic){
+            body_interface.MoveKinematic(id, JPH::RVec3(toJoltVector(part.targetPosition)), toJoltQuat(part.targetRotation), stepTime);
+        }
+        if (powered){
+            const bool hasParent = part.parent >= 0 && part.parent < (int)ragdoll.parts.size();
+            const Quaternion parent = hasParent ? ragdoll.parts[part.parent].targetRotation : Quaternion::IDENTITY;
+            pose.GetJoint(part.body).mRotation = toJoltQuat(parent.inverse() * part.targetRotation);
+        }
+    }
+    if (powered){
+        ragdoll.ragdoll->DriveToPoseUsingMotors(pose);
+    }
+}
+
+void PhysicsSystem::readRagdoll3D(Ragdoll3DComponent& ragdoll){
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    for (Ragdoll3DPart& part : ragdoll.parts){
+        const JPH::BodyID id = ragdollPartBodyID3D(ragdoll, part);
+        if (!id.IsInvalid()){
+            JPH::RVec3 position;
+            JPH::Quat rotation;
+            body_interface.GetPositionAndRotation(id, position, rotation);
+            part.currentPosition = Vector3(position.GetX(), position.GetY(), position.GetZ());
+            part.currentRotation = Quaternion(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
+        }
+    }
+}
+
+void PhysicsSystem::updateRagdolls3D(){
+    if (paused){
+        return;
+    }
+
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    const float alpha = interpolation ? interpolationAlpha3D : 1.0f;
+    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+    for (size_t i = 0; i < ragdolls3d->size(); i++){
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        if (!ragdoll.ragdoll){
+            continue;
+        }
+        resolveWorldPose(scene, ragdolls3d->getEntity(i));
+
+        // the pose the animation left, or the one from before
+        for (Entity bone : ragdoll.chain){
+            if (Transform* transform = scene->findComponent<Transform>(bone)){
+                render->updateTransform(*transform, bone);
+            }
+        }
+        const bool simulated = ragdoll.loadedMode != Ragdoll3DMode::KINEMATIC;
+        for (Ragdoll3DPart& part : ragdoll.parts){
+            Transform* transform = part.body >= 0 ? scene->findComponent<Transform>(part.entity) : NULL;
+            if (transform && (!simulated || part.kinematic || transform->position != part.syncedPosition || transform->rotation != part.syncedRotation)){
+                part.targetPosition = transform->worldPosition;
+                part.targetRotation = transform->worldRotation;
+            }
+        }
+        if (!simulated){
+            continue;
+        }
+
+        // the bodies drawn over it, parents first
+        for (size_t c = 0; c < ragdoll.chain.size(); c++){
+            Transform* transform = scene->findComponent<Transform>(ragdoll.chain[c]);
+            if (!transform){
+                continue;
+            }
+            // parts changed since the build wait for the next step
+            const int partIndex = ragdoll.chainParts[c];
+            const bool built = partIndex >= 0 && partIndex < (int)ragdoll.parts.size() && ragdoll.parts[partIndex].entity == ragdoll.chain[c];
+            if (built && !ragdoll.parts[partIndex].kinematic){
+                Ragdoll3DPart& part = ragdoll.parts[partIndex];
+                Vector3 position = part.previousPosition.lerp(part.currentPosition, alpha);
+                Quaternion rotation = Quaternion::slerp(alpha, part.previousRotation, part.currentRotation);
+                if (ragdoll.influence < 1.0f){
+                    position = part.targetPosition.lerp(position, std::max(ragdoll.influence, 0.0f));
+                    rotation = Quaternion::slerp(std::max(ragdoll.influence, 0.0f), part.targetRotation, rotation);
+                }
+                Transform* parent = transform->parent != NULL_ENTITY ? scene->findComponent<Transform>(transform->parent) : NULL;
+                if (parent){
+                    position = parent->modelMatrix.inverse() * position;
+                    rotation = parent->worldRotation.inverse() * rotation;
+                }
+                transform->position = position;
+                transform->rotation = rotation;
+                transform->needUpdate = true;
+                part.syncedPosition = position;
+                part.syncedRotation = rotation;
+            }
+            render->updateTransform(*transform, ragdoll.chain[c]);
+        }
+    }
 }
 #endif
 
@@ -3892,6 +5358,27 @@ void PhysicsSystem::update(double dt){
     // Variable-timestep update: physics intentionally does no work here.
     // All deterministic stepping happens in fixedUpdate(), driven by Engine's accumulator.
     (void)dt;
+
+#ifdef DORIAX_PHYSICS_3D
+    // a paused scene being restored gets its meshes back
+    if (paused){
+        auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
+        for (int i = 0; i < softBodies3d->size(); i++){
+            SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+            if (softBody.needReloadSoftBody && !softBody.body.IsInvalid()){
+                destroySoftBody3D(softBodies3d->getEntity(i), softBody);
+            }
+        }
+
+        auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+        for (int i = 0; i < ragdolls3d->size(); i++){
+            Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+            if (ragdoll.needReloadRagdoll && ragdoll.ragdoll){
+                destroyRagdoll3D(ragdoll);
+            }
+        }
+    }
+#endif
 }
 
 void PhysicsSystem::fixedUpdate(double dt){
@@ -4029,7 +5516,35 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
-    if (bodies3d->size() > 0){
+    auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
+    for (int i = 0; i < softBodies3d->size(); i++){
+        Entity entity = softBodies3d->getEntity(i);
+
+        if (needsSoftBodyLoad3D(entity, softBodies3d->getComponentFromIndex(i))){
+            loadSoftBody3D(entity);
+        }
+
+        SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        if (!softBody.body.IsInvalid()){
+            updateSoftBody3D(entity, softBody, fixedStep);
+        }
+    }
+
+    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+    for (int i = 0; i < ragdolls3d->size(); i++){
+        Entity entity = ragdolls3d->getEntity(i);
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+
+        if (ragdoll.needReloadRagdoll || (ragdoll.ragdoll && entityWorldScale(scene, entity) != ragdoll.loadedScale)){
+            loadRagdoll3D(entity);
+        }
+
+        if (ragdoll.ragdoll){
+            updateRagdoll3D(entity, ragdoll, fixedStep);
+        }
+    }
+
+    if (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0){
 		applyBuoyancy3D(fixedStep);
 
 		const int cCollisionSteps = 1;
@@ -4063,6 +5578,30 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
 
         updateTransformFromBody3D(entity, body, 1.0f);
+    }
+
+    for (int i = 0; i < softBodies3d->size(); i++){
+        SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        if (softBody.body.IsInvalid()){
+            continue;
+        }
+
+        readSoftBody3D(softBody);
+        // one put on its skin starts there
+        if (softBody.hardSkin){
+            softBody.previousPositions = softBody.positions;
+            softBody.hardSkin = false;
+        }
+        if (!interpolation && Engine::getFixedStepsLeft() == 1){
+            updateSoftBody3DMesh(softBodies3d->getEntity(i), softBody, 1.0f);
+        }
+    }
+
+    for (int i = 0; i < ragdolls3d->size(); i++){
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        if (ragdoll.ragdoll){
+            readRagdoll3D(ragdoll);
+        }
     }
 #endif
 }
@@ -4107,6 +5646,17 @@ void PhysicsSystem::interpolate(double alpha){
             updateTransformFromCharacter3D(entity, character, (float)alpha);
         }
     }
+
+    // ragdolls draw their bones after the animation
+    interpolationAlpha3D = (float)alpha;
+
+    auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
+    for (size_t i = 0; i < softBodies3d->size(); i++){
+        SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        if (!softBody.body.IsInvalid()){
+            updateSoftBody3DMesh(softBodies3d->getEntity(i), softBody, (float)alpha);
+        }
+    }
 #endif
 }
 
@@ -4145,6 +5695,12 @@ void PhysicsSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
 	} else if (componentId == scene->getComponentId<Character3DComponent>()) {
 		Character3DComponent& character3d = scene->getComponent<Character3DComponent>(entity);
 		destroyCharacter3D(character3d);
+	} else if (componentId == scene->getComponentId<SoftBody3DComponent>()) {
+		SoftBody3DComponent& softBody3d = scene->getComponent<SoftBody3DComponent>(entity);
+		destroySoftBody3D(entity, softBody3d);
+	} else if (componentId == scene->getComponentId<Ragdoll3DComponent>()) {
+		Ragdoll3DComponent& ragdoll3d = scene->getComponent<Ragdoll3DComponent>(entity);
+		destroyRagdoll3D(ragdoll3d);
 	}
 #endif
 }

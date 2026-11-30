@@ -59,6 +59,8 @@ EntityRegistry::EntityRegistry() {
     registerComponent<Body3DComponent>();
     registerComponent<Joint3DComponent>();
     registerComponent<Character3DComponent>();
+    registerComponent<SoftBody3DComponent>();
+    registerComponent<Ragdoll3DComponent>();
 #endif
     registerComponent<InstancedMeshComponent>();
     registerComponent<BundleComponent>();

@@ -901,6 +901,8 @@ namespace doriax{
 		void flushSpriteBatch();
 		void prepareSpriteBatchBuffers();
 		void settleSprite(Entity entity, Signature signature, MeshComponent& mesh, const Transform& transform);
+		// drawn from the vertices its soft body writes, not by its skin
+		bool isSoftBodyMesh(Entity entity);
 		void updateMeshBounds(Entity entity, Signature signature, MeshComponent& mesh, const Transform& transform, bool instanced);
 		void unsettleSprite(Entity entity);
 		void unsettleSprites();

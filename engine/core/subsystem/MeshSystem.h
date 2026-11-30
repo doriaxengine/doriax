@@ -192,7 +192,7 @@ namespace doriax{
         // Retries the failed loads of a file that appeared or changed on disk
         void retryFailedModelLoads(const std::string& filename);
 
-        void createPlane(MeshComponent& mesh, float width=1, float depth=1, unsigned int tiles=1);
+        void createPlane(MeshComponent& mesh, float width=1, float depth=1, unsigned int tiles=1, unsigned int segments=1);
         void createWall(MeshComponent& mesh, float width=1, float height=1, unsigned int tiles=1);
         void createBox(MeshComponent& mesh, float width=1, float height=1, float depth=1, unsigned int tiles=1);
         void createSphere(MeshComponent& mesh, float radius=1, unsigned int slices=36, unsigned int stacks=18);

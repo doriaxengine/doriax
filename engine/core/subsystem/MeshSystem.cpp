@@ -3929,7 +3929,8 @@ void MeshSystem::updateTerrainAutoRanges(TerrainComponent& terrain){
     terrain.ranges[terrain.levels - 1] = lastLevel;
 }
 
-void MeshSystem::createPlane(MeshComponent& mesh, float width, float depth, unsigned int tiles){
+// a grid of quads, so a cloth has vertices to bend at
+void MeshSystem::createPlane(MeshComponent& mesh, float width, float depth, unsigned int tiles, unsigned int segments){
     mesh.submeshes[0].primitiveType = PrimitiveType::TRIANGLES;
     mesh.numSubmeshes = 1;
 
@@ -3939,43 +3940,42 @@ void MeshSystem::createPlane(MeshComponent& mesh, float width, float depth, unsi
     mesh.buffer.addAttribute(AttributeType::NORMAL, 3);
     mesh.buffer.addAttribute(AttributeType::COLOR, 4);
 
+    // the vertices fit 16-bit indices
+    segments = std::clamp(segments, 1u, 255u);
+
     float halfWidth = width / 2.0;
     float halfDepth = depth / 2.0;
 
     Attribute* attVertex = mesh.buffer.getAttribute(AttributeType::POSITION);
-    mesh.buffer.addVector3(attVertex, Vector3(-halfWidth, 0, -halfDepth));
-    mesh.buffer.addVector3(attVertex, Vector3(-halfWidth, 0, halfDepth));
-    mesh.buffer.addVector3(attVertex, Vector3(halfWidth, 0, halfDepth));
-    mesh.buffer.addVector3(attVertex, Vector3(halfWidth, 0, -halfDepth));
-
     Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
-    mesh.buffer.addVector2(attTexcoord, Vector2(0.0f, 0.0f));
-    mesh.buffer.addVector2(attTexcoord, Vector2(0.0f, 1.0f * tiles));
-    mesh.buffer.addVector2(attTexcoord, Vector2(1.0f * tiles, 1.0f * tiles));
-    mesh.buffer.addVector2(attTexcoord, Vector2(1.0f * tiles, 0.0f));
-
     Attribute* attNormal = mesh.buffer.getAttribute(AttributeType::NORMAL);
-    mesh.buffer.addVector3(attNormal, Vector3(0.0f, 1.0f, 0.0f));
-    mesh.buffer.addVector3(attNormal, Vector3(0.0f, 1.0f, 0.0f));
-    mesh.buffer.addVector3(attNormal, Vector3(0.0f, 1.0f, 0.0f));
-    mesh.buffer.addVector3(attNormal, Vector3(0.0f, 1.0f, 0.0f));
-
     Attribute* attColor = mesh.buffer.getAttribute(AttributeType::COLOR);
-    mesh.buffer.addVector4(attColor, Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-    mesh.buffer.addVector4(attColor, Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-    mesh.buffer.addVector4(attColor, Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-    mesh.buffer.addVector4(attColor, Vector4(1.0f, 1.0f, 1.0f, 1.0f));
+    for (unsigned int x = 0; x <= segments; x++){
+        for (unsigned int z = 0; z <= segments; z++){
+            const float u = (float)x / segments;
+            const float v = (float)z / segments;
+            mesh.buffer.addVector3(attVertex, Vector3(-halfWidth + u * width, 0, -halfDepth + v * depth));
+            mesh.buffer.addVector2(attTexcoord, Vector2(u * tiles, v * tiles));
+            mesh.buffer.addVector3(attNormal, Vector3(0.0f, 1.0f, 0.0f));
+            mesh.buffer.addVector4(attColor, Vector4(1.0f, 1.0f, 1.0f, 1.0f));
+        }
+    }
 
-    static const uint16_t indices_array[] = {
-        0,  1,  2,
-        0,  2,  3,
-    };
+    std::vector<uint16_t> indices;
+    const unsigned int row = segments + 1;
+    for (unsigned int x = 0; x < segments; x++){
+        for (unsigned int z = 0; z < segments; z++){
+            const uint16_t corner = (uint16_t)(x * row + z);
+            const uint16_t next = (uint16_t)(corner + row);
+            indices.insert(indices.end(), {corner, (uint16_t)(corner + 1), (uint16_t)(next + 1), corner, (uint16_t)(next + 1), next});
+        }
+    }
 
     mesh.indices.clear();
 
     mesh.indices.setValues(
         0, mesh.indices.getAttribute(AttributeType::INDEX),
-        6, (char*)&indices_array[0], sizeof(uint16_t));
+        (unsigned int)indices.size(), (char*)&indices[0], sizeof(uint16_t));
 
     calculateMeshAABB(mesh);
 

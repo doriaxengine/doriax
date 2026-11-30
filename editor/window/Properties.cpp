@@ -66,6 +66,7 @@
 #include "subsystem/ActionSystem.h"
 #include "subsystem/PhysicsSystem.h"
 #include "subsystem/AudioSystem.h"
+#include "render/SceneRender3D.h"
 #include "action/Action.h"
 #include "pool/TexturePool.h"
 #include "yaml-cpp/yaml.h"
@@ -347,6 +348,18 @@ static std::vector<editor::EnumEntry> entriesShape3DSourceHeightfield = {
 static std::vector<editor::EnumEntry> entriesShape3DBuildQuality = {
     { (int)Shape3DBuildQuality::FAVOR_RUNTIME_PERFORMANCE, "Favor Runtime" },
     { (int)Shape3DBuildQuality::FAVOR_BUILD_SPEED, "Favor Build Speed" }
+};
+
+static std::vector<editor::EnumEntry> entriesRagdoll3DMode = {
+    { (int)Ragdoll3DMode::KINEMATIC, "Kinematic" },
+    { (int)Ragdoll3DMode::DYNAMIC, "Dynamic" },
+    { (int)Ragdoll3DMode::POWERED, "Powered" }
+};
+
+static std::vector<editor::EnumEntry> entriesRagdoll3DShape = {
+    { (int)Ragdoll3DShape::CAPSULE, "Capsule" },
+    { (int)Ragdoll3DShape::BOX, "Box" },
+    { (int)Ragdoll3DShape::SPHERE, "Sphere" }
 };
 
 static std::vector<editor::EnumEntry> entriesJoint3DMotorState = {
@@ -2087,7 +2100,7 @@ void editor::Properties::updateShapePreview(const ShapeParameters& shapeParams){
 void editor::Properties::updateMeshShape(MeshComponent& meshComp, MeshSystem* meshSys, const ShapeParameters& shapeParams){
     switch (shapeParams.geometryType) {
         case 0: // Plane
-            meshSys->createPlane(meshComp, shapeParams.planeWidth, shapeParams.planeDepth, shapeParams.planeTiles);
+            meshSys->createPlane(meshComp, shapeParams.planeWidth, shapeParams.planeDepth, shapeParams.planeTiles, shapeParams.planeSegments);
             break;
         case 1: // Box
             meshSys->createBox(meshComp, shapeParams.boxWidth, shapeParams.boxHeight, shapeParams.boxDepth, shapeParams.boxTiles);
@@ -6022,6 +6035,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
                 propertyHeader("Tiles", secondColSize);
                 if (UIUtils::dragInt("##plane_tiles", (int*)&shapeParams.planeTiles, 1, 1, 100)) {
+                    updatedPreview = true;
+                }
+
+                // a cloth bends at the segments
+                propertyHeader("Segments", secondColSize);
+                if (UIUtils::dragInt("##plane_segments", (int*)&shapeParams.planeSegments, 1, 1, 255)) {
                     updatedPreview = true;
                 }
                 break;
@@ -11829,6 +11848,310 @@ void editor::Properties::drawCharacter3DComponent(ComponentType cpType, ScenePro
     endTable();
 }
 
+void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    SoftBody3DComponent& softBody = sceneProject->scene->getComponent<SoftBody3DComponent>(entities[0]);
+
+    RowSettings settingsMass;
+    settingsMass.help = "In kg, shared by the vertices that are not pinned.";
+
+    RowSettings settingsStiffness;
+    settingsStiffness.stepSize = 0.01f;
+    settingsStiffness.help = "1 keeps the edges at their length, lower stretches. 0 leaves no edges.";
+
+    RowSettings settingsBend;
+    settingsBend.stepSize = 0.01f;
+    settingsBend.help = "How much it resists folding, 0 folds freely.";
+
+    RowSettings settingsPressure;
+    settingsPressure.stepSize = 1.0f;
+    settingsPressure.format = "%.1f";
+    settingsPressure.help = "Pushes a closed mesh outwards, like the air in a ball. About 100 keeps a 1 kg ball round.";
+
+    RowSettings settingsValue;
+    settingsValue.stepSize = 0.01f;
+
+    RowSettings settingsRadius;
+    settingsRadius.stepSize = 0.001f;
+    settingsRadius.format = "%.3f";
+    settingsRadius.help = "Keeps the vertices this far from what they touch.";
+
+    RowSettings settingsIterations;
+    settingsIterations.help = "Solver passes per physics step, more is stiffer and slower.";
+
+    beginTable(cpType, getLabelSize("Gravity Factor"));
+    propertyRow(RowPropertyType::FloatPositive, cpType, "mass", "Mass", sceneProject, entities, settingsMass);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "stiffness", "Stiffness", sceneProject, entities, settingsStiffness);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "bendStiffness", "Bending", sceneProject, entities, settingsBend);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "pressure", "Pressure", sceneProject, entities, settingsPressure);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "damping", "Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "friction", "Friction", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "restitution", "Restitution", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "vertexRadius", "Vertex Radius", sceneProject, entities, settingsRadius);
+    propertyRow(RowPropertyType::UInt, cpType, "iterations", "Iterations", sceneProject, entities, settingsIterations);
+    endTable();
+
+    ImGui::SeparatorText("Pins");
+    std::vector<Vector3> vertices;
+    PhysicsSystem::getSoftBody3DVertices(sceneProject->scene, entities[0], vertices);
+    ImGui::Text("Pinned: %zu of %zu vertices", softBody.pinnedVertices.size(), vertices.size());
+
+    SceneRender3D* render3D = sceneProject->sceneType == SceneType::SCENE_3D ? static_cast<SceneRender3D*>(sceneProject->sceneRender) : nullptr;
+    if (render3D && entities.size() == 1){
+        const bool painting = render3D->getPinPaintEntity() == entities[0];
+        ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
+        if (painting) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
+        if (ImGui::Button(ICON_FA_PAINTBRUSH " Paint Pins")){
+            render3D->setPinPaintEntity(painting ? NULL_ENTITY : entities[0], project, sceneProject->id);
+        }
+        if (painting) ImGui::PopStyleColor();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(softBody.pinnedVertices.empty());
+        if (ImGui::Button(ICON_FA_ERASER " Clear Pins")){
+            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new PropertyCmd<std::vector<uint32_t>>(project, sceneProject->id, entities[0], cpType, "pinnedVertices", std::vector<uint32_t>()));
+        }
+        ImGui::EndDisabled();
+
+        if (painting){
+            beginTable(cpType, getLabelSize("Backfaces"), "softbody3d_brush");
+            propertyHeader("Brush Size");
+            float radius = render3D->getPinBrushRadius();
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::SliderFloat("##pin_brush_size", &radius, 2.0f, 200.0f, "%.0f px")){
+                render3D->setPinBrushRadius(radius);
+            }
+            propertyHeader("Backfaces");
+            bool backfaces = render3D->isPinBackfaces();
+            if (ImGui::Checkbox("##pin_backfaces", &backfaces)){
+                render3D->setPinBackfaces(backfaces);
+            }
+            ImGui::SameLine(); helpMarker("Also paints the vertices facing away from the camera.");
+            endTable();
+            ImGui::TextDisabled("Drag over the mesh to pin, hold Shift to unpin");
+        }
+    }
+
+    RowSettings settingsTethers;
+    settingsTethers.help = "Keeps each vertex within its rest distance of the nearest pin, so the cloth does not stretch.";
+
+    RowSettings settingsMaxDistance;
+    settingsMaxDistance.stepSize = 0.01f;
+    settingsMaxDistance.help = "How far a vertex can move from where its pins or skin hold it. 0 is no limit.";
+
+    RowSettings settingsBackstop;
+    settingsBackstop.stepSize = 0.01f;
+    settingsBackstop.help = "How far a vertex can go behind its skinned surface, so a cape stays off the body. 0 is off.";
+
+    beginTable(cpType, getLabelSize("Max Distance"), "softbody3d_follow");
+    propertyRow(RowPropertyType::Bool, cpType, "tethers", "Tethers", sceneProject, entities, settingsTethers);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "maxDistance", "Max Distance", sceneProject, entities, settingsMaxDistance);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "backstopDistance", "Backstop", sceneProject, entities, settingsBackstop);
+    endTable();
+}
+
+void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Ragdoll3DComponent& ragdoll = sceneProject->scene->getComponent<Ragdoll3DComponent>(entities[0]);
+
+    RowSettings settingsMode;
+    settingsMode.enumEntries = &entriesRagdoll3DMode;
+    settingsMode.help = "Kinematic follows the animation and pushes bodies, Dynamic falls limp, Powered falls while its joints turn to the animation.";
+
+    RowSettings settingsMass;
+    settingsMass.stepSize = 1.0f;
+    settingsMass.help = "In kg, shared by the parts by their size.";
+
+    RowSettings settingsInfluence;
+    settingsInfluence.stepSize = 0.01f;
+    settingsInfluence.help = "1 shows the physics pose, 0 the animation.";
+
+    RowSettings settingsValue;
+    settingsValue.stepSize = 0.01f;
+
+    beginTable(cpType, getLabelSize("Angular Damping"));
+    propertyRow(RowPropertyType::Enum, cpType, "mode", "Mode", sceneProject, entities, settingsMode);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "mass", "Mass", sceneProject, entities, settingsMass);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "influence", "Influence", sceneProject, entities, settingsInfluence);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "friction", "Friction", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "restitution", "Restitution", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsValue);
+    endTable();
+
+    RowSettings settingsFrequency;
+    settingsFrequency.stepSize = 0.1f;
+    settingsFrequency.help = "How fast the joints turn to the animation in Powered mode, higher follows it closer.";
+
+    RowSettings settingsTorque;
+    settingsTorque.stepSize = 1.0f;
+    settingsTorque.help = "Strongest twist of a joint, in N m. 0 is no limit.";
+
+    ImGui::SeparatorText("Motors");
+    beginTable(cpType, getLabelSize("Max Torque"), "ragdoll3d_motors");
+    propertyRow(RowPropertyType::FloatPositive, cpType, "motorFrequency", "Frequency", sceneProject, entities, settingsFrequency);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "motorDamping", "Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "motorMaxTorque", "Max Torque", sceneProject, entities, settingsTorque);
+    endTable();
+
+    ImGui::SeparatorText("Parts");
+    ImGui::Text("Parts: %zu", ragdoll.parts.size());
+
+    // like the Physics Asset tools, smaller bones join their parent
+    static float minBoneSize = 0.15f;
+    ImGui::SetNextItemWidth(6 * ImGui::GetFontSize());
+    ImGui::DragFloat("##ragdoll_min_bone", &minBoneSize, 0.005f, 0.0f, 2.0f, "%.2f m");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bones smaller than this join their parent's part");
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Generate Parts")){
+        MultiPropertyCmd* multiCmd = nullptr;
+        for (Entity entity : entities){
+            std::vector<Ragdoll3DPart> parts = PhysicsSystem::generateRagdoll3DParts(sceneProject->scene, entity, minBoneSize);
+            if (!parts.empty()){
+                if (!multiCmd) multiCmd = new MultiPropertyCmd();
+                multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+            }
+        }
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
+    }
+
+    ModelComponent* model = sceneProject->scene->findComponent<ModelComponent>(entities[0]);
+    if (!model || model->bonesNameMapping.empty()){
+        ImGui::TextDisabled("Needs a skinned model on this entity");
+        return;
+    }
+
+    if (ImGui::Button(ICON_FA_PLUS " Add Part")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            ModelComponent* entityModel = sceneProject->scene->findComponent<ModelComponent>(entity);
+            if (!entityModel || entityModel->bonesNameMapping.empty()){
+                continue;
+            }
+            std::vector<Ragdoll3DPart> parts = sceneProject->scene->getComponent<Ragdoll3DComponent>(entity).parts;
+            Ragdoll3DPart part;
+            part.bone = entityModel->bonesNameMapping.begin()->first;
+            parts.push_back(part);
+            multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+
+    size_t numParts = ragdoll.parts.size();
+    for (Entity entity : entities){
+        numParts = std::min(numParts, sceneProject->scene->getComponent<Ragdoll3DComponent>(entity).parts.size());
+    }
+
+    RowSettings settingsShape;
+    settingsShape.enumEntries = &entriesRagdoll3DShape;
+
+    RowSettings settingsAngle;
+    settingsAngle.stepSize = 1.0f;
+    settingsAngle.format = "%.1f";
+
+    RowSettings settingsCone = settingsAngle;
+    settingsCone.floatMax = 179.0f;
+
+    RowSettings settingsKinematic;
+    settingsKinematic.help = "Follows the animation in every mode, as a pelvis keeping a hit character up.";
+
+    for (size_t p = 0; p < numParts; p++){
+        Ragdoll3DPart& part = sceneProject->scene->getComponent<Ragdoll3DComponent>(entities[0]).parts[p];
+        const std::string key = "parts[" + std::to_string(p) + "]";
+
+        ImGui::PushID((int)p);
+        // AllowOverlap so the trailing trash button can receive clicks
+        const bool open = ImGui::TreeNodeEx("##ragdoll_part",
+            ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_AllowOverlap,
+            "%s", part.bone.c_str());
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+
+        // as tall as the header, so the next row starts below both
+        const float framePadX = ImGui::GetStyle().FramePadding.x / 4.0f;
+        const ImVec2 deleteButtonSize(ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + framePadX * 2.0f, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(
+            headerMax.x - deleteButtonSize.x,
+            headerMin.y + (headerMax.y - headerMin.y - ImGui::GetFrameHeight()) * 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadX, ImGui::GetStyle().FramePadding.y));
+        const bool removeClicked = ImGui::Button(ICON_FA_TRASH_CAN "##remove_part", deleteButtonSize);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove part");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+
+        if (removeClicked){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                std::vector<Ragdoll3DPart> parts = sceneProject->scene->getComponent<Ragdoll3DComponent>(entity).parts;
+                if (p < parts.size()){
+                    parts.erase(parts.begin() + p);
+                    multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+                }
+            }
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+            if (open) ImGui::TreePop();
+            ImGui::PopID();
+            break;
+        }
+
+        if (open){
+            beginTable(cpType, getLabelSize("Plane Half Cone"), "ragdoll3d_part");
+
+            propertyHeader("Bone");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##ragdoll_bone", part.bone.c_str())){
+                for (auto const& bone : model->bonesNameMapping){
+                    if (ImGui::Selectable(bone.first.c_str(), bone.first == part.bone)){
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                        for (Entity entity : entities){
+                            multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", bone.first);
+                        }
+                        multiCmd->setNoMerge();
+                        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            propertyRow(RowPropertyType::Enum, cpType, key + ".shape", "Shape", sceneProject, entities, settingsShape);
+            propertyRow(RowPropertyType::Vector3, cpType, key + ".position", "Position", sceneProject, entities, settingsValue);
+            propertyRow(RowPropertyType::Quat, cpType, key + ".rotation", "Rotation", sceneProject, entities);
+            if (part.shape == Ragdoll3DShape::BOX){
+                propertyRow(RowPropertyType::Vector3, cpType, key + ".size", "Size", sceneProject, entities, settingsValue);
+            }else{
+                propertyRow(RowPropertyType::FloatPositive, cpType, key + ".radius", "Radius", sceneProject, entities, settingsValue);
+                if (part.shape == Ragdoll3DShape::CAPSULE){
+                    propertyRow(RowPropertyType::FloatPositive, cpType, key + ".halfHeight", "Half Height", sceneProject, entities, settingsValue);
+                }
+            }
+            propertyRow(RowPropertyType::Bool, cpType, key + ".kinematic", "Kinematic", sceneProject, entities, settingsKinematic);
+            endTable();
+
+            ImGui::SeparatorText("Joint");
+            beginTable(cpType, getLabelSize("Plane Half Cone"), "ragdoll3d_joint");
+            propertyRow(RowPropertyType::Vector3, cpType, key + ".twistAxis", "Twist Axis", sceneProject, entities, settingsValue);
+            propertyRow(RowPropertyType::Vector3, cpType, key + ".planeAxis", "Plane Axis", sceneProject, entities, settingsValue);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".normalHalfConeAngle", "Normal Half Cone", sceneProject, entities, settingsCone);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".planeHalfConeAngle", "Plane Half Cone", sceneProject, entities, settingsCone);
+            propertyRow(RowPropertyType::Float, cpType, key + ".twistMinAngle", "Twist Min", sceneProject, entities, settingsAngle);
+            propertyRow(RowPropertyType::Float, cpType, key + ".twistMaxAngle", "Twist Max", sceneProject, entities, settingsAngle);
+            endTable();
+
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
 void editor::Properties::drawJoint3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     Joint3DComponent& joint = sceneProject->scene->getComponent<Joint3DComponent>(entities[0]);
 
@@ -14246,6 +14569,10 @@ void editor::Properties::show(){
                     drawJoint3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Character3DComponent){
                     drawCharacter3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::SoftBody3DComponent){
+                    drawSoftBody3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Ragdoll3DComponent){
+                    drawRagdoll3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::ActionComponent){
                     drawActionComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::TimedActionComponent){

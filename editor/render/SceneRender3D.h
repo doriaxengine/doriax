@@ -65,6 +65,36 @@ namespace doriax::editor{
         std::map<Entity, Lines*> reflectionProbeLines;
         std::map<Entity, Lines*> waterExclusionLines;
         std::map<Entity, Lines*> characterLines;
+        std::map<Entity, Lines*> ragdollLines;
+        std::map<Entity, Lines*> softBodyLines;
+
+        // welded vertices drawn and painted, rebuilt as they move
+        struct SoftBodyGizmo{
+            std::vector<Vector3> positions;
+            std::vector<Vector3> normals;
+            std::vector<uint32_t> pinned;
+            Matrix4 matrix;
+            uint64_t signature = 0;
+            Vector3 cameraPosition;
+            bool painting = false;
+            bool simulated = false;
+            bool built = false;
+        };
+        std::map<Entity, SoftBodyGizmo> softBodyGizmos;
+
+        // soft body pins painted with a brush in the view
+        Entity pinPaintEntity = NULL_ENTITY;
+        Project* pinPaintProject = nullptr;
+        uint32_t pinPaintSceneId = 0;
+        float pinBrushRadius = 24.0f; // window pixels
+        float pinBrushScale = 1.0f; // to canvas pixels
+        bool pinBackfaces = false;
+        bool pinStroke = false;
+        bool pinErase = false;
+        std::vector<uint32_t> pinStrokeStart;
+
+        void paintPins(float x, float y);
+        void endPinStroke();
 
         ViewportGizmo viewgizmo;
 
@@ -103,6 +133,10 @@ namespace doriax::editor{
         void createOrUpdateWaterExclusionLines(Entity entity, const Transform& transform, const WaterExclusionComponent& exclusion, bool visible);
         bool instanciateCharacterLines(Entity entity);
         void createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character3DComponent& character, bool visible, bool highlighted);
+        bool instanciateRagdollLines(Entity entity);
+        void createOrUpdateRagdollLines(Entity entity, const Transform& transform, const Ragdoll3DComponent& ragdoll, bool visible, bool highlighted);
+        bool instanciateSoftBodyLines(Entity entity);
+        void createOrUpdateSoftBodyLines(Entity entity, const Transform& transform, const SoftBody3DComponent& softBody, bool visible);
         void createCameraFrustum(Entity entity, const Transform& transform, const CameraComponent& cameraComponent, bool fixedSizeFrustum, bool isMainCamera);
         void createDirectionalLightArrow(Entity entity, const Transform& transform, const LightComponent& light, bool isSelected);
         void createPointLightSphere(Entity entity, const Transform& transform, const LightComponent& light, bool isSelected);
@@ -124,6 +158,16 @@ namespace doriax::editor{
 
         float getWalkSpeedOffset() const;
         void setWalkSpeedOffset(float offset);
+
+        // click or drag over a soft body to pin, Shift unpins
+        void setPinPaintEntity(Entity entity, Project* project, uint32_t sceneId);
+        Entity getPinPaintEntity() const;
+        bool isPinPainting() const;
+        float getPinBrushRadius() const;
+        void setPinBrushRadius(float radius);
+        void setPinBrushScale(float scale);
+        bool isPinBackfaces() const;
+        void setPinBackfaces(bool backfaces);
 
         void update(std::vector<Entity> selEntities, std::vector<Entity> entities, Entity mainCamera, const SceneDisplaySettings& settings = SceneDisplaySettings{}) override;
         void mouseHoverEvent(float x, float y) override;

@@ -859,6 +859,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"body2d", EntityCreationType::BODY2D},
         {"body3d", EntityCreationType::BODY3D},
         {"character3d", EntityCreationType::CHARACTER3D},
+        {"cloth3d", EntityCreationType::CLOTH3D},
         {"sky", EntityCreationType::SKY},
         {"fog", EntityCreationType::FOG},
         {"sound", EntityCreationType::SOUND},
@@ -1433,6 +1434,9 @@ Json propertyValueToJson(Project* project, const std::string& propertyName, cons
                             {"rotationX", (dofs & Body3DAllowedDOF_RotationX) != 0},
                             {"rotationY", (dofs & Body3DAllowedDOF_RotationY) != 0},
                             {"rotationZ", (dofs & Body3DAllowedDOF_RotationZ) != 0}};
+            }
+            if (propertyName == "pinnedVertices") {
+                return Json(*static_cast<std::vector<uint32_t>*>(property.ref));
             }
             return Json{{"unsupported", "custom"}};
     }
@@ -2086,6 +2090,7 @@ void applyShapeParameters(const Json& args, ShapeParameters& shape) {
     shape.planeWidth = clampedFloatArg(args, "plane_width", shape.planeWidth, kMinSize, kMaxSize);
     shape.planeDepth = clampedFloatArg(args, "plane_depth", shape.planeDepth, kMinSize, kMaxSize);
     shape.planeTiles = clampedUIntArg(args, "plane_tiles", shape.planeTiles, 1, kMaxSegments);
+    shape.planeSegments = clampedUIntArg(args, "plane_segments", shape.planeSegments, 1, 255);
     shape.wallWidth = clampedFloatArg(args, "wall_width", shape.wallWidth, kMinSize, kMaxSize);
     shape.wallHeight = clampedFloatArg(args, "wall_height", shape.wallHeight, kMinSize, kMaxSize);
     shape.wallTiles = clampedUIntArg(args, "wall_tiles", shape.wallTiles, 1, kMaxSegments);
@@ -2115,7 +2120,7 @@ void applyShapeParameters(const Json& args, ShapeParameters& shape) {
 void updateMeshShape(MeshComponent& meshComp, MeshSystem* meshSys, const ShapeParameters& shapeParams) {
     switch (shapeParams.geometryType) {
         case 0:
-            meshSys->createPlane(meshComp, shapeParams.planeWidth, shapeParams.planeDepth, shapeParams.planeTiles);
+            meshSys->createPlane(meshComp, shapeParams.planeWidth, shapeParams.planeDepth, shapeParams.planeTiles, shapeParams.planeSegments);
             break;
         case 1:
             meshSys->createBox(meshComp, shapeParams.boxWidth, shapeParams.boxHeight, shapeParams.boxDepth, shapeParams.boxTiles);
