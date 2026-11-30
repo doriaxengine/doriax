@@ -2137,6 +2137,9 @@ void UISystem::update(double dt){
                     }else{
                         overflowed.push_back(entity);
                         Log::error("The UI container has exceeded the maximum allowed of %i children. Please, increase MAX_CONTAINER_BOXES value.", MAX_CONTAINER_BOXES);
+                        // it leaves the panel of the parent it loses too
+                        layout.panel = NULL_ENTITY;
+                        continue;
                     }
                 }
 
