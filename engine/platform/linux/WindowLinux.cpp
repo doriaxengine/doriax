@@ -156,12 +156,7 @@ namespace {
 }
 
 bool WindowLinux::openDisplay() {
-    // The engine touches the display from the async loading thread (framebuffer
-    // creation and window size queries) while the main thread polls for events,
-    // so Xlib has to be told the connection is shared. Without this the client
-    // aborts with "Unknown sequence number while processing queue" the first
-    // time two threads interleave a request. The editor does the same before it
-    // opens its own connection.
+    // Mesa Vulkan WSI threads share this connection; libX11 < 1.8 needs it
     XInitThreads();
 
     gDisplay = XOpenDisplay(nullptr);
