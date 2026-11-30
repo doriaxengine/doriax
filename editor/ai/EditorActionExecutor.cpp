@@ -3259,6 +3259,8 @@ ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {
             return failResult(std::string(flag) + " must be a boolean.");
         }
     }
+    // a scale just set has not reached the matrix yet
+    sceneProject->scene->getSystem<RenderSystem>()->updateTransform(*transform, entity);
     if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f) {
         return failResult("The entity has a zero scale, its vertices have no local position.");
     }

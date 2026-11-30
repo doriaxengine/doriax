@@ -305,7 +305,7 @@ namespace {
             const Entity bodyEntity = static_cast<Entity>(inBody.GetUserData());
             // nor with the parts of their own ragdoll
             BoneComponent* bone = scene->findComponent<BoneComponent>(bodyEntity);
-            if (bone && isEntityOrChild3D(scene, bone->model, entity)){
+            if (bone && isRagdollBody3D(scene, inBody.GetID(), bodyEntity) && isEntityOrChild3D(scene, bone->model, entity)){
                 return false;
             }
             Character3DComponent* character = scene->findComponent<Character3DComponent>(bodyEntity);
@@ -3425,6 +3425,10 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
     ragdoll.needReloadRagdoll = false;
     ragdoll.needUpdateMode = false;
     ragdoll.loadedScale = transform->worldScale;
+    // a zero scale leaves the parts no size, tried again at another
+    if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f){
+        return false;
+    }
 
     std::vector<int> order;
     for (size_t p = 0; p < ragdoll.parts.size(); p++){
@@ -3866,11 +3870,14 @@ void PhysicsSystem::applyRagdoll3DMode(Ragdoll3DComponent& ragdoll){
     // pushes given while the switch waited for the step
     for (const Ragdoll3DImpulse& push : ragdoll.pendingImpulses){
         // no bone is the whole ragdoll, its parts that fall
-        for (const Ragdoll3DPart& part : ragdoll.parts){
-            const JPH::BodyID id = ragdollPartBodyID3D(ragdoll, part);
-            if (push.bone == NULL_ENTITY && !id.IsInvalid() && body_interface.GetMotionType(id) == JPH::EMotionType::Dynamic){
-                body_interface.AddLinearVelocity(id, toJoltVector(push.impulse) / std::max(ragdoll.mass, 0.001f));
+        if (push.bone == NULL_ENTITY){
+            for (const Ragdoll3DPart& part : ragdoll.parts){
+                const JPH::BodyID id = ragdollPartBodyID3D(ragdoll, part);
+                if (!id.IsInvalid() && body_interface.GetMotionType(id) == JPH::EMotionType::Dynamic){
+                    body_interface.AddLinearVelocity(id, toJoltVector(push.impulse) / std::max(ragdoll.mass, 0.001f));
+                }
             }
+            continue;
         }
         for (const Ragdoll3DPart& part : ragdoll.parts){
             if (part.entity == push.bone && part.body >= 0){
@@ -3998,6 +4005,10 @@ void PhysicsSystem::updateRagdolls3D(){
                     rotation = Quaternion::slerp(std::max(ragdoll.influence, 0.0f), part.targetRotation, rotation);
                 }
                 Transform* parent = transform->parent != NULL_ENTITY ? scene->findComponent<Transform>(transform->parent) : NULL;
+                // a parent scaled to zero has no local space to write
+                if (parent && std::fabs(parent->modelMatrix.determinant()) < 1e-12f){
+                    continue;
+                }
                 if (parent){
                     position = parent->modelMatrix.inverse() * position;
                     rotation = parent->worldRotation.inverse() * rotation;
