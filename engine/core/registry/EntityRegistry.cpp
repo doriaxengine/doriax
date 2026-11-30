@@ -181,24 +181,20 @@ void EntityRegistry::moveChildAux(Entity entity, bool increase, bool stopIfFound
 }
 
 void EntityRegistry::changeTransformChildren(Entity entity){
-    // Get the parent of the entity being removed before it's deleted
-    Transform* removedTransform = findComponent<Transform>(entity);
-    Entity newParent = NULL_ENTITY;
-    if (removedTransform) {
-        newParent = removedTransform->parent;
+    auto transforms = componentManager.getComponentArray<Transform>();
+    size_t index = transforms->findIndex(entity);
+    if (index == SparseArray::NONE){
+        return;
     }
 
-    // Find all entities with Transform components that have this entity as parent
-    auto transformArray = getComponentArray<Transform>();
-    if (transformArray) {
-        for (size_t i = 0; i < transformArray->size(); i++) {
-            Transform* childTransform = transformArray->findComponentFromIndex(i);
-            if (childTransform && childTransform->parent == entity) {
-                // Set the parent to the grandparent (parent of removed entity)
-                childTransform->parent = newParent;
-                // Mark for update since hierarchy changed
-                childTransform->needUpdate = true;
-            }
+    // its children, all in its branch, go up to its parent
+    Entity newParent = transforms->getComponentFromIndex(index).parent;
+    size_t last = findBranchLastIndex(entity);
+    for (size_t i = index + 1; i <= last; i++){
+        Transform& child = transforms->getComponentFromIndex(i);
+        if (child.parent == entity){
+            child.parent = newParent;
+            child.needUpdate = true;
         }
     }
 }
@@ -227,6 +223,9 @@ bool EntityRegistry::recreateEntity(Entity entity) {
 
 void EntityRegistry::destroyEntity(Entity entity) {
     onEntityDestroyed(entity, entityManager.getSignature(entity));
+
+    // a dead parent id would be adopted when the id is reused
+    changeTransformChildren(entity);
 
     componentManager.entityDestroyed(entity);
     entityManager.destroy(entity);
@@ -341,31 +340,19 @@ size_t EntityRegistry::findBranchLastIndex(Entity entity){
     auto transforms = componentManager.getComponentArray<Transform>();
 
     // will throw error if entity has not Transform
-    size_t index = transforms->getIndex(entity);
+    size_t start = transforms->getIndex(entity);
 
-    size_t currentIndex = index + 1;
-    std::vector<Entity> entityList;
-    entityList.push_back(entity);
-
-    bool found = true;
-    while (found){
-        if (currentIndex < transforms->size()){
-            Transform& transform = componentManager.getComponentFromIndex<Transform>(currentIndex);
-            //if not in list
-            if (std::find(entityList.begin(), entityList.end(),transform.parent)==entityList.end()) {
-                found = false;
-            }else{
-                entityList.push_back(transforms->getEntity(currentIndex));
-                currentIndex++;
-            }
-        } else {
-            found = false;
+    // its descendants follow it, each after its parent
+    size_t last = start;
+    for (size_t i = start + 1; i < transforms->size(); i++){
+        size_t parentIndex = transforms->findIndex(transforms->getComponentFromIndex(i).parent);
+        if (parentIndex == SparseArray::NONE || parentIndex < start || parentIndex >= i){
+            break;
         }
+        last = i;
     }
 
-    currentIndex--;
-
-    return currentIndex;
+    return last;
 }
 
 Entity EntityRegistry::getLastEntity() const{
@@ -448,6 +435,18 @@ void EntityRegistry::addEntityChild(Entity parent, Entity child, bool changeTran
         }else{
             Signature parentSignature = entityManager.getSignature(parent);
             if (parentSignature.test(getComponentId<Transform>())){
+                // under itself or a descendant the hierarchy would loop
+                auto transforms = componentManager.getComponentArray<Transform>();
+                Entity ancestor = parent;
+                for (size_t steps = 0; ancestor != NULL_ENTITY && steps <= transforms->size(); steps++){
+                    if (ancestor == child){
+                        Log::error("Cannot add entity %u as child of entity %u: it would create a hierarchy cycle", child, parent);
+                        return;
+                    }
+                    Transform* transform = transforms->findComponent(ancestor);
+                    ancestor = transform ? transform->parent : NULL_ENTITY;
+                }
+
                 size_t newIndex = findBranchLastIndex(parent) + 1;
                 moveChildToIndex(child, newIndex);
 
