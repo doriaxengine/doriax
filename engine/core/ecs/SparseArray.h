@@ -25,8 +25,12 @@ namespace doriax {
         static constexpr size_t MAX_PAGES = size_t(1) << (24 - PAGE_BITS);
         static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
 
-        std::vector<std::unique_ptr<uint32_t[]>> pages;
-        std::vector<uint32_t> pageCount;
+        struct Page {
+            std::unique_ptr<uint32_t[]> slots;
+            uint32_t count = 0;
+        };
+
+        std::vector<Page> pages;
         std::unordered_map<Entity, uint32_t> farIndices;
 
     public:
@@ -42,7 +46,7 @@ namespace doriax {
         size_t find(Entity entity) const {
             size_t page = entity >> PAGE_BITS;
             if (page < pages.size()){
-                if (const uint32_t* slots = pages[page].get()){
+                if (const uint32_t* slots = pages[page].slots.get()){
                     uint32_t index = slots[entity & (PAGE_SLOTS - 1)];
                     if (index != EMPTY){
                         return index;
@@ -70,18 +74,20 @@ namespace doriax {
                 farIndices[entity] = (uint32_t)index;
                 return;
             }
-            if (page >= pages.size()){
-                pages.resize(page + 1);
-                pageCount.resize(page + 1, 0);
-            }
-            if (!pages[page]){
-                pages[page].reset(new uint32_t[PAGE_SLOTS]);
-                std::fill_n(pages[page].get(), PAGE_SLOTS, EMPTY);
+            if (page >= pages.size() || !pages[page].slots){
+                // allocated before the vector grows, so a failure changes nothing
+                std::unique_ptr<uint32_t[]> slots(new uint32_t[PAGE_SLOTS]);
+                std::fill_n(slots.get(), PAGE_SLOTS, EMPTY);
+                if (page >= pages.size()){
+                    pages.resize(page + 1);
+                }
+                pages[page].slots = std::move(slots);
             }
 
-            uint32_t& slot = pages[page][entity & (PAGE_SLOTS - 1)];
+            Page& current = pages[page];
+            uint32_t& slot = current.slots[entity & (PAGE_SLOTS - 1)];
             if (slot == EMPTY){
-                pageCount[page]++;
+                current.count++;
             }
             slot = (uint32_t)index;
         }
@@ -92,18 +98,18 @@ namespace doriax {
                 farIndices.erase(entity);
                 return;
             }
-            if (page >= pages.size() || !pages[page]){
+            if (page >= pages.size() || !pages[page].slots){
                 return;
             }
 
-            uint32_t& slot = pages[page][entity & (PAGE_SLOTS - 1)];
+            Page& current = pages[page];
+            uint32_t& slot = current.slots[entity & (PAGE_SLOTS - 1)];
             if (slot != EMPTY){
                 slot = EMPTY;
-                if (--pageCount[page] == 0){
-                    pages[page].reset();
-                    while (!pages.empty() && !pages.back()){
+                if (--current.count == 0){
+                    current.slots.reset();
+                    while (!pages.empty() && !pages.back().slots){
                         pages.pop_back();
-                        pageCount.pop_back();
                     }
                 }
             }

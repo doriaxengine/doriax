@@ -42,8 +42,15 @@ namespace doriax {
 
             size_t newIndex = componentArray.size();
             componentArray.emplace_back(std::forward<Args>(args)...);
-            entityToIndexMap.set(entity, newIndex);
-            indexToEntityMap.push_back(entity);
+            try{
+                indexToEntityMap.push_back(entity);
+                entityToIndexMap.set(entity, newIndex);
+            }catch (...){
+                // a failed allocation leaves no half-added component
+                indexToEntityMap.resize(newIndex);
+                componentArray.pop_back();
+                throw;
+            }
         }
 
         void removeAt(size_t index) {
