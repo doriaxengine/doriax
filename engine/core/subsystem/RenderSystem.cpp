@@ -9691,6 +9691,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
     const float mNear = mainCameraPtr->nearClip, mFar = mainCameraPtr->farClip;
     const float mLeft = mainCameraPtr->leftClip, mRight = mainCameraPtr->rightClip;
     const float mBottom = mainCameraPtr->bottomClip, mTop = mainCameraPtr->topClip;
+    const uint32_t mCullMask = mainCameraPtr->cullMask;
     // mainCameraPtr must not be used past here (may dangle after camera creation)
 
     // Creating a reflection camera appends to the camera/transform arrays but never
@@ -9700,10 +9701,10 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         Entity camEntity = getMirrorCamera(owner);
         if (camEntity == NULL_ENTITY || !scene->isEntityCreated(camEntity)){
             camEntity = createMirrorCamera(owner);
-            // the loop counting render-to-texture cameras has run, but draw() still
-            // renders this one in the same frame
-            hasMultipleCameras = true;
         }
+        // the loop counting render-to-texture cameras has run, but draw() still
+        // renders this one in the same frame, new or idle until now
+        hasMultipleCameras = true;
 
         CameraComponent* refCam = scene->findComponent<CameraComponent>(camEntity);
         Transform* refCamTransform = scene->findComponent<Transform>(camEntity);
@@ -9758,11 +9759,22 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         return refCam;
     };
 
+    // not drawn by the main camera: its camera waits with the last image
+    auto idleUnseen = [&](Entity owner, const Transform& transform){
+        if (transform.visibleInHierarchy && (transform.layersInHierarchy & mCullMask))
+            return false;
+        const Entity camEntity = getMirrorCamera(owner);
+        if (camEntity != NULL_ENTITY && scene->isEntityCreated(camEntity)){
+            scene->getComponent<CameraComponent>(camEntity).renderToTexture = false;
+        }
+        return true;
+    };
+
     for (size_t i = 0; i < mirrors->size(); i++){
         Entity entity = mirrors->getEntity(i);
 
         Transform* mirrorTransform = scene->findComponent<Transform>(entity);
-        if (!mirrorTransform)
+        if (!mirrorTransform || idleUnseen(entity, *mirrorTransform))
             continue;
 
         // mirror plane in world space (entity position, world-rotated normal)
@@ -9796,7 +9808,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
 
         Entity entity = waters->getEntity(i);
         Transform* waterTransform = scene->findComponent<Transform>(entity);
-        if (!waterTransform)
+        if (!waterTransform || idleUnseen(entity, *waterTransform))
             continue;
 
         // mirrored across the water level
