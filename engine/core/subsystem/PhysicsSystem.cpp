@@ -3716,12 +3716,12 @@ std::vector<Ragdoll3DPart> PhysicsSystem::generateRagdoll3DParts(Scene* scene, E
 
     // small or empty bones, as fingers, join the nearest parent
     std::vector<Entity> bones;
-    std::vector<bool> small;
+    std::vector<bool> tooSmall;
     std::vector<int> depths;
     for (auto const& bone : boneNames){
         const std::vector<Vector3>& own = boneVertices[bone.first];
         bones.push_back(bone.first);
-        small.push_back(own.size() < 4 || boneSize(own) < minBoneSize / scale);
+        tooSmall.push_back(own.size() < 4 || boneSize(own) < minBoneSize / scale);
         depths.push_back(boneDepth(scene, entity, bone.first));
     }
     std::vector<size_t> deepest(bones.size());
@@ -3731,7 +3731,7 @@ std::vector<Ragdoll3DPart> PhysicsSystem::generateRagdoll3DParts(Scene* scene, E
     std::stable_sort(deepest.begin(), deepest.end(), [&](size_t a, size_t b){ return depths[a] > depths[b]; });
     for (size_t b : deepest){
         std::vector<Vector3>& points = boneVertices[bones[b]];
-        if (!small[b]){
+        if (!tooSmall[b]){
             continue;
         }
         Transform* boneTransform = scene->findComponent<Transform>(bones[b]);
