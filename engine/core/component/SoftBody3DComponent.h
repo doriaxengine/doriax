@@ -88,6 +88,7 @@ namespace doriax{
         Vector3 loadedScale = Vector3::UNIT_SCALE;
         uint64_t loadedSignature = 0;
         bool hardSkin = false;
+        bool written = false; // the mesh holds simulated vertices
         bool loggedWait = false;
     };
 

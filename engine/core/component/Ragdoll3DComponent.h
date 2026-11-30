@@ -65,6 +65,14 @@ namespace doriax{
         Quaternion syncedRotation;
     };
 
+    // a push on a bone that waits for a mode switch
+    struct DORIAX_API Ragdoll3DImpulse{
+        Entity bone = NULL_ENTITY;
+        Vector3 impulse;
+        Vector3 point;
+        bool atPoint = false;
+    };
+
     struct DORIAX_API Ragdoll3DComponent{
 #ifdef DORIAX_PHYSICS_3D
         JPH::Ragdoll* ragdoll = NULL;
@@ -92,6 +100,7 @@ namespace doriax{
         // runtime
         std::vector<Entity> chain; // bones from the model down to the parts, parents first
         std::vector<int> chainParts; // part of each chain bone, or -1
+        std::vector<Ragdoll3DImpulse> pendingImpulses;
         Ragdoll3DMode loadedMode = Ragdoll3DMode::DYNAMIC;
         Vector3 loadedScale = Vector3::UNIT_SCALE;
     };

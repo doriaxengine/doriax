@@ -46,6 +46,7 @@ namespace doriax{
 	class JoltActivationListener;
 	class JoltCharacterListener;
 	class JoltContactListener;
+	class JoltSoftBodyContactListener;
 	
 
 	class DORIAX_API PhysicsSystem : public SubSystem {
@@ -85,6 +86,7 @@ namespace doriax{
 		JoltActivationListener* activationListener3D;
 		JoltCharacterListener* characterListener3D;
 		JoltContactListener* contactListener3D;
+		JoltSoftBodyContactListener* softBodyListener3D;
 
         // Process-wide singletons shared by every scene; not owned here.
         JPH::TempAllocatorImpl* temp_allocator;

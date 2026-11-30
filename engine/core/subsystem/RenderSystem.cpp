@@ -9432,9 +9432,9 @@ static float meshOffsetReach(const MeshComponent& mesh){
 
 bool RenderSystem::isSoftBodyMesh(Entity entity){
 #ifdef DORIAX_PHYSICS_3D
-    // the skin draws it until its first step
+    // the skin draws it until its first simulated vertices
     SoftBody3DComponent* softBody = scene->findComponent<SoftBody3DComponent>(entity);
-    return softBody && !softBody->body.IsInvalid() && !softBody->hardSkin;
+    return softBody && !softBody->body.IsInvalid() && softBody->written;
 #else
     return false;
 #endif

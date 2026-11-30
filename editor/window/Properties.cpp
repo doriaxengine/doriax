@@ -11892,9 +11892,21 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     endTable();
 
     ImGui::SeparatorText("Pins");
-    std::vector<Vector3> vertices;
-    PhysicsSystem::getSoftBody3DVertices(sceneProject->scene, entities[0], vertices);
-    ImGui::Text("Pinned: %zu of %zu vertices", softBody.pinnedVertices.size(), vertices.size());
+    // welding the mesh is slow, counted again only when it changes
+    static Scene* countedScene = nullptr;
+    static Entity countedEntity = NULL_ENTITY;
+    static uint64_t countedSignature = 0;
+    static size_t numVertices = 0;
+    const uint64_t signature = PhysicsSystem::getMeshSignature(sceneProject->scene, entities[0]);
+    if (countedScene != sceneProject->scene || countedEntity != entities[0] || countedSignature != signature){
+        std::vector<Vector3> vertices;
+        PhysicsSystem::getSoftBody3DVertices(sceneProject->scene, entities[0], vertices);
+        countedScene = sceneProject->scene;
+        countedEntity = entities[0];
+        countedSignature = signature;
+        numVertices = vertices.size();
+    }
+    ImGui::Text("Pinned: %zu of %zu vertices", softBody.pinnedVertices.size(), numVertices);
 
     SceneRender3D* render3D = sceneProject->sceneType == SceneType::SCENE_3D ? static_cast<SceneRender3D*>(sceneProject->sceneRender) : nullptr;
     if (render3D && entities.size() == 1){

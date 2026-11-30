@@ -292,6 +292,10 @@ namespace {
         }
 
         virtual bool ShouldCollideLocked(const JPH::Body &inBody) const override{
+            // cloth gives way, the inner body pushes it
+            if (inBody.IsSoftBody()){
+                return false;
+            }
             const Entity bodyEntity = static_cast<Entity>(inBody.GetUserData());
             // nor with the parts of their own ragdoll
             BoneComponent* bone = scene->findComponent<BoneComponent>(bodyEntity);
@@ -302,6 +306,24 @@ namespace {
             return !character || !character->character || character->character->GetInnerBodyID() != inBody.GetID();
         }
     };
+
+    // a model loaded again has other bones under the same names
+    bool ragdollBonesChanged(Scene* scene, Entity entity, const Ragdoll3DComponent& ragdoll){
+        ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+        for (const Ragdoll3DPart& part : ragdoll.parts){
+            if (part.body < 0){
+                continue;
+            }
+            if (!model){
+                return true;
+            }
+            auto bone = model->bonesNameMapping.find(part.bone);
+            if (bone == model->bonesNameMapping.end() || bone->second != part.entity){
+                return true;
+            }
+        }
+        return false;
+    }
 
     JPH::Vec3 toJoltVector(const Vector3& vector){
         return JPH::Vec3(vector.x, vector.y, vector.z);
@@ -962,6 +984,9 @@ PhysicsSystem::PhysicsSystem(Scene* scene): SubSystem(scene){
     contactListener3D = new JoltContactListener(scene, this);
     world3D.SetContactListener(contactListener3D);
 
+    softBodyListener3D = new JoltSoftBodyContactListener(scene);
+    world3D.SetSoftBodyContactListener(softBodyListener3D);
+
     characterListener3D = new JoltCharacterListener(scene, this);
 
     lock3DBodies = true;
@@ -1032,6 +1057,7 @@ PhysicsSystem::~PhysicsSystem(){
 #ifdef DORIAX_PHYSICS_3D
     delete activationListener3D;
     delete contactListener3D;
+    delete softBodyListener3D;
     delete characterListener3D;
 
     //delete world3D;
@@ -3125,6 +3151,7 @@ void PhysicsSystem::destroySoftBody3D(Entity entity, SoftBody3DComponent& softBo
     softBody.jointMatrices.clear();
     softBody.previousPositions.clear();
     softBody.positions.clear();
+    softBody.written = false;
 }
 
 bool PhysicsSystem::getSoftBody3DVertices(Scene* scene, Entity entity, std::vector<Vector3>& positions, std::vector<Vector3>* normals){
@@ -3193,10 +3220,14 @@ void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBod
             motion->SkinVertices(center, joints.data(), (JPH::uint)joints.size(), softBody.hardSkin, *temp_allocator);
         }else if (transform->modelMatrix != softBody.loadedTransform){
             // a free one moved by its transform jumps with it
-            const JPH::Mat44 move = toJoltMatrix(transform->modelMatrix * softBody.loadedTransform.inverse());
+            const Matrix4 moved = transform->modelMatrix * softBody.loadedTransform.inverse();
+            const JPH::Mat44 move = toJoltMatrix(moved);
             const JPH::RMat44 toCenter = center.InversedRotationTranslation();
             for (JPH::SoftBodyVertex& vertex : motion->GetVertices()){
                 vertex.mPosition = toCenter * (move * (center * vertex.mPosition));
+            }
+            for (Vector3& previous : softBody.previousPositions){
+                previous = moved * previous;
             }
             wake = true;
         }
@@ -3305,6 +3336,11 @@ void PhysicsSystem::updateSoftBody3DMesh(Entity entity, SoftBody3DComponent& sof
     mesh->aabb = aabb;
     mesh->needUpdateAABB = true;
     mesh->needUpdateBuffer = true;
+    // from now on the skin leaves the mesh to the soft body
+    if (!softBody.written){
+        softBody.written = true;
+        transform->needUpdate = true;
+    }
 }
 
 bool PhysicsSystem::loadRagdoll3D(Entity entity){
@@ -3323,6 +3359,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
     Transform* transform = scene->findComponent<Transform>(entity);
     if (!model || !transform || model->bonesNameMapping.empty()){
         logJointWait(ragdoll.loggedWait, "3D ragdoll is waiting for the bones of its model");
+        ragdoll.needReloadRagdoll = true;
         return false;
     }
     ragdoll.loggedWait = false;
@@ -3708,6 +3745,7 @@ void PhysicsSystem::destroyRagdoll3D(Ragdoll3DComponent& ragdoll){
     }
     ragdoll.chain.clear();
     ragdoll.chainParts.clear();
+    ragdoll.pendingImpulses.clear();
 
     if (!ragdoll.ragdoll){
         return;
@@ -3742,12 +3780,37 @@ void PhysicsSystem::applyRagdoll3DMode(Ragdoll3DComponent& ragdoll){
     }
 
     JPH::BodyInterface& body_interface = getBodyInterface3D();
-    for (const Ragdoll3DPart& part : ragdoll.parts){
-        if (part.body >= 0){
-            const bool kinematic = ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic;
-            body_interface.SetMotionType(ragdollPartBodyID3D(ragdoll, part), kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+    for (Ragdoll3DPart& part : ragdoll.parts){
+        const JPH::BodyID id = ragdollPartBodyID3D(ragdoll, part);
+        if (id.IsInvalid()){
+            continue;
+        }
+        const bool kinematic = ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic;
+        // a part taken from the simulation holds where it is
+        if (kinematic && body_interface.GetMotionType(id) == JPH::EMotionType::Dynamic){
+            JPH::RVec3 position;
+            JPH::Quat rotation;
+            body_interface.GetPositionAndRotation(id, position, rotation);
+            part.targetPosition = Vector3(position.GetX(), position.GetY(), position.GetZ());
+            part.targetRotation = Quaternion(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
+        }
+        body_interface.SetMotionType(id, kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+    }
+    // pushes given while the switch waited for the step
+    for (const Ragdoll3DImpulse& push : ragdoll.pendingImpulses){
+        for (const Ragdoll3DPart& part : ragdoll.parts){
+            if (part.entity == push.bone && part.body >= 0){
+                const JPH::Vec3 impulse = toJoltVector(push.impulse);
+                if (push.atPoint){
+                    body_interface.AddImpulse(ragdollPartBodyID3D(ragdoll, part), impulse, JPH::RVec3(toJoltVector(push.point)));
+                }else{
+                    body_interface.AddImpulse(ragdollPartBodyID3D(ragdoll, part), impulse);
+                }
+                break;
+            }
         }
     }
+    ragdoll.pendingImpulses.clear();
     if (ragdoll.mode != Ragdoll3DMode::POWERED){
         for (size_t c = 0; c < ragdoll.ragdoll->GetConstraintCount(); c++){
             JPH::TwoBodyConstraint* constraint = ragdoll.ragdoll->GetConstraint((int)c);
@@ -5535,7 +5598,7 @@ void PhysicsSystem::fixedUpdate(double dt){
         Entity entity = ragdolls3d->getEntity(i);
         Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
 
-        if (ragdoll.needReloadRagdoll || (ragdoll.ragdoll && entityWorldScale(scene, entity) != ragdoll.loadedScale)){
+        if (ragdoll.needReloadRagdoll || (ragdoll.ragdoll && (entityWorldScale(scene, entity) != ragdoll.loadedScale || ragdollBonesChanged(scene, entity, ragdoll)))){
             loadRagdoll3D(entity);
         }
 

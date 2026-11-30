@@ -59,6 +59,7 @@
 #include "Jolt/Physics/Constraints/RackAndPinionConstraint.h"
 #include "Jolt/Physics/Constraints/PulleyConstraint.h"
 
+#include "Jolt/Physics/SoftBody/SoftBodyContactListener.h"
 #include "Jolt/Physics/SoftBody/SoftBodyCreationSettings.h"
 #include "Jolt/Physics/SoftBody/SoftBodyMotionProperties.h"
 #include "Jolt/Physics/SoftBody/SoftBodySharedSettings.h"
@@ -145,14 +146,21 @@ namespace doriax{
 		return false;
 	}
 
+	// the character a body is the inner body of, if any
+	inline Entity innerBodyCharacter3D(Scene* scene, const JPH::Body& body){
+		if (!body.IsKinematic()){
+			return NULL_ENTITY;
+		}
+		const Entity entity = static_cast<Entity>(body.GetUserData());
+		Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
+		const bool inner = character && character->character && character->character->GetInnerBodyID() == body.GetID();
+		return inner ? entity : NULL_ENTITY;
+	}
+
 	// a character's inner body and a part of its own ragdoll
 	inline bool isOwnRagdollContact3D(Scene* scene, const JPH::Body& inner, const JPH::Body& other){
-		if (!inner.IsKinematic()){
-			return false;
-		}
-		const Entity entity = static_cast<Entity>(inner.GetUserData());
-		Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
-		if (!character || !character->character || character->character->GetInnerBodyID() != inner.GetID()){
+		const Entity entity = innerBodyCharacter3D(scene, inner);
+		if (entity == NULL_ENTITY){
 			return false;
 		}
 		BoneComponent* bone = scene->findComponent<BoneComponent>(static_cast<Entity>(other.GetUserData()));
@@ -268,7 +276,8 @@ namespace doriax{
 
 		virtual bool OnContactValidate(const JPH::CharacterVirtual *inCharacter, const JPH::CharacterContact &inContact) override{
 			const Entity body = static_cast<Entity>(inContact.mUserData);
-			if (physicsSystem->shouldCollide3D.empty() || inContact.mIsSensorB || !isBody3D(scene, inContact.mBodyB, body) || !reports(inCharacter)){
+			const bool collider = isBody3D(scene, inContact.mBodyB, body) || isRagdollBody3D(scene, inContact.mBodyB, body);
+			if (physicsSystem->shouldCollide3D.empty() || inContact.mIsSensorB || !collider || !reports(inCharacter)){
 				return true;
 			}
 
@@ -344,8 +353,10 @@ namespace doriax{
 					settings.mCombinedFriction = body.GetFriction();
 					settings.mCombinedRestitution = body.GetRestitution();
 				}
+				// a body, or a part of a ragdoll
 				Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
-				if (!body || body->body != event.body || body->sensor){
+				const bool reported = body && body->body == event.body && !body->sensor;
+				if (!reported && !isRagdollBody3D(scene, event.body, entity)){
 					continue;
 				}
 
@@ -370,6 +381,25 @@ namespace doriax{
 					physicsSystem->onContactPersisted3D(Collider3D(scene, event.character), Collider3D(scene, entity), contact);
 				}
 			}
+		}
+	};
+
+	// a character's inner body leaves the cloth it wears alone
+	class JoltSoftBodyContactListener : public JPH::SoftBodyContactListener{
+	private:
+		Scene* scene;
+
+	public:
+		JoltSoftBodyContactListener(Scene* scene){
+			this->scene = scene;
+		}
+
+		virtual JPH::SoftBodyValidateResult OnSoftBodyContactValidate(const JPH::Body &inSoftBody, const JPH::Body &inOtherBody, JPH::SoftBodyContactSettings &ioSettings) override{
+			const Entity character = innerBodyCharacter3D(scene, inOtherBody);
+			if (character != NULL_ENTITY && isEntityOrChild3D(scene, static_cast<Entity>(inSoftBody.GetUserData()), character)){
+				return JPH::SoftBodyValidateResult::RejectContact;
+			}
+			return JPH::SoftBodyValidateResult::AcceptContact;
 		}
 	};
 

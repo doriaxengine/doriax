@@ -174,11 +174,24 @@ void Ragdoll3D::applyImpulse(const Vector3& impulse){
 }
 
 void Ragdoll3D::applyImpulse(Entity bone, const Vector3& impulse){
-    scene->getSystem<PhysicsSystem>()->getBodyInterface3D().AddImpulse(getPartBodyID(bone), JPH::Vec3(impulse.x, impulse.y, impulse.z));
+    Ragdoll3DComponent& ragdoll = getComponent<Ragdoll3DComponent>();
+    const JPH::BodyID id = getPartBodyID(bone);
+    // a part still kinematic takes it once the switch is done
+    if (ragdoll.needUpdateMode){
+        ragdoll.pendingImpulses.push_back({bone, impulse, Vector3::ZERO, false});
+        return;
+    }
+    scene->getSystem<PhysicsSystem>()->getBodyInterface3D().AddImpulse(id, JPH::Vec3(impulse.x, impulse.y, impulse.z));
 }
 
 void Ragdoll3D::applyImpulse(Entity bone, const Vector3& impulse, const Vector3& point){
-    scene->getSystem<PhysicsSystem>()->getBodyInterface3D().AddImpulse(getPartBodyID(bone), JPH::Vec3(impulse.x, impulse.y, impulse.z), JPH::RVec3(point.x, point.y, point.z));
+    Ragdoll3DComponent& ragdoll = getComponent<Ragdoll3DComponent>();
+    const JPH::BodyID id = getPartBodyID(bone);
+    if (ragdoll.needUpdateMode){
+        ragdoll.pendingImpulses.push_back({bone, impulse, point, true});
+        return;
+    }
+    scene->getSystem<PhysicsSystem>()->getBodyInterface3D().AddImpulse(id, JPH::Vec3(impulse.x, impulse.y, impulse.z), JPH::RVec3(point.x, point.y, point.z));
 }
 
 void Ragdoll3D::setLinearVelocity(const Vector3& linearVelocity){
