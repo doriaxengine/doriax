@@ -237,6 +237,7 @@ namespace doriax{
             bool lodEnabled;
             float lodBias;
             float vertexOffsetMax;
+            float sortOffset;
             // what setShader and its values gave each material, in their order
             struct MaterialShader{
                 std::string shader;

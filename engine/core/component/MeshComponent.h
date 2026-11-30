@@ -215,6 +215,7 @@ namespace doriax{
 
         bool transparent = false;
         bool autoTransparency = true;
+        float sortOffset = 0.0f; // nearer in the transparent sort
         // the shader samples the scene, so the mesh draws after it
         bool readsSceneColor = false;
         bool readsSceneDepth = false;

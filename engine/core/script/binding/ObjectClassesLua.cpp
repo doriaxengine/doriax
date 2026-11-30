@@ -619,6 +619,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("shadowsBillboard", &Mesh::isShadowsBillboard, &Mesh::setShadowsBillboard)
         .addProperty("transparent", &Mesh::isTransparent, &Mesh::setTransparent)
         .addProperty("autoTransparency", &Mesh::isAutoTransparency, &Mesh::setAutoTransparency)
+        .addProperty("sortOffset", &Mesh::getSortOffset, &Mesh::setSortOffset)
         .addProperty("shader", (std::string(Mesh::*)()const)&Mesh::getShader, (void(Mesh::*)(const std::string&))&Mesh::setShader)
         .addFunction("setShader",
             luabridge::overload<const std::string&>(&Mesh::setShader),

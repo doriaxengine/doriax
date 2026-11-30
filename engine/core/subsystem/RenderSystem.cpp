@@ -390,6 +390,11 @@ namespace {
         return camera.depthTest && camera.transparentSort;
     }
 
+    // along the view axis, farther draws first
+    float viewDepth(const CameraComponent& camera, const Vector3& point){
+        return -(camera.viewMatrix * point).z;
+    }
+
     float readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
         x = std::clamp(x, 0, source.getWidth() - 1);
         y = std::clamp(y, 0, source.getHeight() - 1);
@@ -12444,7 +12449,10 @@ void RenderSystem::draw(){
                     opaqueRenders.push_back({entity, &mesh, instmesh, terrain, tilemap, &transform, distance, opaqueSortKey(mesh, distance, colorPip)});
                 }else if (distanceSort){
                     auto& renders = isBehindWater(passWaters, mesh.worldAABB) ? behindWaterRenders : transparentRenders;
-                    renders.push({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, transform.distanceToCamera});
+                    // the bounds center, a pivot can be far from the mesh
+                    const AABB& box = mesh.worldAABB;
+                    const Vector3 center = (box.isNull() || box.isInfinite()) ? transform.worldPosition : box.getCenter();
+                    renders.push({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, viewDepth(camera, center) - mesh.sortOffset, i});
                 }
             }
 
@@ -12669,7 +12677,7 @@ void RenderSystem::draw(){
 
                     // a transparency on the eye's side of a water waits for it
                     if (mesh.transparent && !passWaters.empty() && !isBehindWater(passWaters, mesh.worldAABB)){
-                        afterWaterRenders.push_back({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, transform.distanceToCamera});
+                        afterWaterRenders.push_back({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, 0.0f, i});
                     }else{
                         if (mesh.readsSceneColor && copyScene && !sceneCopied){
                             takeSceneCopy();
@@ -12700,7 +12708,9 @@ void RenderSystem::draw(){
                         drawPoints(points, transform, camera, cameraTransform, colorPip);
                     }else{
                         const bool behindWater = !passWaters.empty() && isBehindWater(passWaters, transform.modelMatrix * points.aabb);
-                        const TransparentRenderData renderData = {TransparentRenderType::POINTS, entity, nullptr, &points, nullptr, nullptr, nullptr, &transform, transform.distanceToCamera};
+                        // the emitter, as the bounds of live points move every frame
+                        const float depth = viewDepth(camera, transform.worldPosition);
+                        const TransparentRenderData renderData = {TransparentRenderType::POINTS, entity, nullptr, &points, nullptr, nullptr, nullptr, &transform, depth, i};
                         if (distanceSort){
                             auto& renders = behindWater ? behindWaterRenders : transparentRenders;
                             renders.push(renderData);

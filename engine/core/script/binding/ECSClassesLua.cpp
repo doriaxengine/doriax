@@ -990,6 +990,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("renderInReflectionProbes", &MeshComponent::renderInReflectionProbes, &MeshComponent::renderInReflectionProbes)
         .addProperty("transparent", &MeshComponent::transparent, &MeshComponent::transparent)
         .addProperty("autoTransparency", &MeshComponent::autoTransparency, &MeshComponent::autoTransparency)
+        .addProperty("sortOffset", &MeshComponent::sortOffset, &MeshComponent::sortOffset)
         .addProperty("lodEnabled", &MeshComponent::lodEnabled, &MeshComponent::lodEnabled)
         .addProperty("lodBias", &MeshComponent::lodBias, &MeshComponent::lodBias)
         .addProperty("cullingMode", &MeshComponent::cullingMode, &MeshComponent::cullingMode)

@@ -516,6 +516,16 @@ bool Mesh::isAutoTransparency() const{
     return getMesh().autoTransparency;
 }
 
+void Mesh::setSortOffset(float sortOffset){
+    for (MeshComponent* mesh : getMeshes()){
+        mesh->sortOffset = sortOffset;
+    }
+}
+
+float Mesh::getSortOffset() const{
+    return getMesh().sortOffset;
+}
+
 void Mesh::setShader(const std::string& path){
     for (MeshComponent* mesh : getMeshes()){
         // a mesh not built yet keeps it in its first material

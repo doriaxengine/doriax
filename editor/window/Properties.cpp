@@ -6231,6 +6231,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
     RowSettings transparencySettings;
     transparencySettings.help = "Just for render ordering";
     propertyRowWithAutoButton(RowPropertyType::Bool, cpType, "transparent", "Transparent", "autoTransparency", "Auto Transparency", sceneProject, entities, transparencySettings);
+    if (sceneProject->scene->getComponent<MeshComponent>(entities[0]).transparent) {
+        RowSettings sortOffsetSettings;
+        sortOffsetSettings.help = "Brings this mesh nearer in the transparent draw order, in world units. Transparent meshes draw farthest first, so a higher value draws it over the others.";
+        sortOffsetSettings.secondColSize = 6 * ImGui::GetFontSize();
+        propertyRow(RowPropertyType::Float, cpType, "sortOffset", "Sort Offset", sceneProject, entities, sortOffsetSettings);
+    }
 
     endTable();
 

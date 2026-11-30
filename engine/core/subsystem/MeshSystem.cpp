@@ -300,7 +300,7 @@ void MeshSystem::applySubmeshOverride(const Submesh& saved, Submesh& submesh) {
 static MeshSystem::MeshSettings getMeshSettings(const MeshComponent& mesh) {
     MeshSystem::MeshSettings settings = {mesh.receiveLights, mesh.receiveIBL, mesh.castShadows, mesh.receiveShadows, mesh.shadowsBillboard,
             mesh.renderInReflectionProbes, mesh.transparent, mesh.autoTransparency, mesh.lodEnabled, mesh.lodBias,
-            mesh.vertexOffsetMax, {}};
+            mesh.vertexOffsetMax, mesh.sortOffset, {}};
     // a mesh not built yet holds what it was given in its first material
     for (unsigned int i = 0; i < std::max(mesh.numSubmeshes, 1u); i++){
         const Material& material = mesh.submeshes[i].material;
@@ -321,6 +321,7 @@ static void setMeshSettings(const MeshSystem::MeshSettings& settings, MeshCompon
     mesh.lodEnabled = settings.lodEnabled;
     mesh.lodBias = settings.lodBias;
     mesh.vertexOffsetMax = settings.vertexOffsetMax;
+    mesh.sortOffset = settings.sortOffset;
     // shader settings given before loading, per material
     const bool each = settings.shaders.size() == mesh.numSubmeshes;
     bool shared = !settings.shaders.empty();

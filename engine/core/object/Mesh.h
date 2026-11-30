@@ -111,6 +111,9 @@ namespace doriax{
         void setAutoTransparency(bool autoTransparency);
         bool isAutoTransparency() const;
 
+        void setSortOffset(float sortOffset);
+        float getSortOffset() const;
+
         // shader file of the materials
         void setShader(const std::string& path);
         void setShader(unsigned int submesh, const std::string& path);

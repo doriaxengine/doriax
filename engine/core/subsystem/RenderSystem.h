@@ -256,7 +256,8 @@ namespace doriax{
 			TerrainComponent* terrain;
 			TilemapComponent* tilemap;
 			Transform* transform;
-			float distanceToCamera;
+			float depth;
+			int order;
 		};
 
 		// opaque mesh of a 3D pass, drawn front to back so early depth rejects covered fragments
@@ -288,7 +289,10 @@ namespace doriax{
 
 		struct TransparentRenderComparison{
 			bool operator()(const TransparentRenderData& lhs, const TransparentRenderData& rhs) const{
-				return lhs.distanceToCamera < rhs.distanceToCamera;
+				// the same depth keeps the scene order
+				if (lhs.depth != rhs.depth)
+					return lhs.depth < rhs.depth;
+				return lhs.order > rhs.order;
 			}
 		};
 
