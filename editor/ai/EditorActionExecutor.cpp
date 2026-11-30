@@ -3249,6 +3249,9 @@ ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {
         return failResult("min and max must be Vector3 objects.");
     }
 
+    // a pose just set, on it or a parent, has not reached the matrix yet
+    sceneProject->scene->getSystem<RenderSystem>()->updateTransforms();
+
     std::vector<Vector3> vertices;
     if (!PhysicsSystem::getSoftBody3DVertices(sceneProject->scene, entity, vertices) || vertices.empty()) {
         return failResult("The entity's mesh has no vertices to pin.");
@@ -3259,8 +3262,6 @@ ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {
             return failResult(std::string(flag) + " must be a boolean.");
         }
     }
-    // a scale just set has not reached the matrix yet
-    sceneProject->scene->getSystem<RenderSystem>()->updateTransform(*transform, entity);
     if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f) {
         return failResult("The entity has a zero scale, its vertices have no local position.");
     }
