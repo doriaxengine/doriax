@@ -4,6 +4,7 @@
 #ifndef CAMERA_COMPONENT_H
 #define CAMERA_COMPONENT_H
 
+#include "math/Vector2.h"
 #include "math/Vector3.h"
 #include "math/Matrix4.h"
 #include "math/Plane.h"
@@ -84,6 +85,13 @@ namespace doriax{
 
         // the entity layers it draws
         uint32_t cullMask = DEFAULT_CULL_MASK;
+
+        // drawn on whole pixels of its target
+        bool snapToPixel = false;           // its view
+        bool snapTransformsToPixel = false; // entity positions
+        bool snapVerticesToPixel = false;   // every vertex
+
+        Vector2 snapTarget = Vector2(0, 0); // set by RenderSystem: the size snapped to
 
         // false makes the camera ignore the depth buffer and composite in submission
         // order, like a 2D canvas. Instance and point batches follow the main camera

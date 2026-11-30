@@ -7519,6 +7519,7 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
 
     layerMaskRow(cpType, "cullMask", "Cull Mask", sceneProject, entities, DEFAULT_CULL_MASK, "The entity layers this camera draws. Shadows still come from every layer.");
 
+
     if (entities.size() == 1 && sceneProject->sceneRender && sceneWindow) {
         Entity cameraEntity = entities[0];
         bool previewingThisCamera = sceneProject->sceneRender->isPreviewCameraActive()
@@ -7546,6 +7547,22 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
         }
     }
 
+    endTable();
+
+    ImGui::SeparatorText("Pixel Snap");
+    beginTable(cpType, getLabelSize("Transforms"), "camera_pixel_snap");
+    if (camera.type != CameraType::CAMERA_PERSPECTIVE) {
+        RowSettings viewSnapSettings;
+        viewSnapSettings.help = "Moves the view in whole pixels of what the camera draws into, so the world scrolls without crawling texels. The camera keeps its exact position.";
+        propertyRow(RowPropertyType::Bool, cpType, "snapToPixel", "View", sceneProject, entities, viewSnapSettings);
+
+        RowSettings transformSnapSettings;
+        transformSnapSettings.help = "Draws each entity on whole pixels, a child at a whole number of pixels from its parent. Positions keep their fraction for scripts and physics.";
+        propertyRow(RowPropertyType::Bool, cpType, "snapTransformsToPixel", "Transforms", sceneProject, entities, transformSnapSettings);
+    }
+    RowSettings vertexSnapSettings;
+    vertexSnapSettings.help = "Rounds every vertex to a pixel: no seams between tiles and sharp edges when rotated or scaled. On a perspective camera it gives the wobbly look of early 3D consoles.";
+    propertyRow(RowPropertyType::Bool, cpType, "snapVerticesToPixel", "Vertices", sceneProject, entities, vertexSnapSettings);
     endTable();
 
     // framebuffer settings only matter when the camera renders into a texture

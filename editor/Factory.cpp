@@ -1567,6 +1567,12 @@ std::string editor::Factory::createCameraComponent(int indentSpaces, EntityRegis
     code << ind << "camera.depthTest = " << formatBool(camera.depthTest) << ";\n";
     if (camera.cullMask != DEFAULT_CULL_MASK)
         code << ind << "camera.cullMask = " << formatUInt(camera.cullMask) << ";\n";
+    if (camera.snapToPixel)
+        code << ind << "camera.snapToPixel = true;\n";
+    if (camera.snapTransformsToPixel)
+        code << ind << "camera.snapTransformsToPixel = true;\n";
+    if (camera.snapVerticesToPixel)
+        code << ind << "camera.snapVerticesToPixel = true;\n";
     code << ind << "camera.useTarget = " << formatBool(camera.useTarget) << ";\n";
     code << ind << "camera.autoResize = " << formatBool(camera.autoResize) << ";\n";
     code << ind << "camera.framebufferWidth = " << formatUInt(camera.framebufferWidth) << ";\n";

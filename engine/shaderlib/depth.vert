@@ -8,6 +8,7 @@ uniform u_vs_depthParams {
     mat4 modelMatrix;
     mat4 lightVPMatrix;
     mat4 mvpMatrix;
+    vec4 pixelSnap;
     #ifdef HOOK_NORMAL
         mat4 normalMatrix;
     #endif
@@ -95,6 +96,7 @@ out vec2 v_projZW;
 #endif
 
 #include "includes/parameters_vs.glsl"
+#include "includes/pixel_snap.glsl"
 #include "includes/skinning.glsl"
 #include "includes/morphtarget.glsl"
 #ifdef HAS_TERRAIN
@@ -169,6 +171,7 @@ void main() {
         if (Engine.pass != PASS_SHADOW)
             gl_Position = getHookClipPosition(context, gl_Position);
     #endif
+    gl_Position = snapToPixel(gl_Position, depthParams.pixelSnap);
 
     v_projZW = gl_Position.zw;
     #ifdef USE_FRAGMENT_HOOKS
