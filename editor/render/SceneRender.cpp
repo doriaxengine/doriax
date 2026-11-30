@@ -46,7 +46,7 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     this->scene = scene;
     this->camera = new Camera(scene);
-    // the editor shows every layer, reserved ones too
+    // every layer, with the reserved one of its own gizmos
     this->camera->setCullMask(0xFFFFFFFF);
     this->previewCameraEntity = NULL_ENTITY;
 
@@ -57,6 +57,9 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     // 2D has no depth test, overlay keeps it above sprites
     selLines = new Lines(use2DGizmos ? toolslayer.getScene() : scene);
+    if (!use2DGizmos){
+        selLines->setLayers(EDITOR_LAYER);
+    }
     selLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     selLines->setVisible(false);
 
@@ -66,6 +69,7 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
     childSelLines->setVisible(false);
 
     terrainBrushLines = new Lines(scene);
+    terrainBrushLines->setLayers(EDITOR_LAYER);
     terrainBrushLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     terrainBrushLines->setVisible(false);
 

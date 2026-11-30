@@ -171,6 +171,9 @@ namespace doriax::editor{
         void releaseRuntimeViewCamera();
 
     protected:
+        // reserved layer of the gizmos kept in the scene
+        static constexpr uint32_t EDITOR_LAYER = 1u << 31;
+
         void updateCameraFrustum(CameraObjects& co, const CameraComponent& cameraComponent, bool isMainCamera, bool fixedSizeFrustum = true);
         void drawCameraFrustumLines(Lines* lines, const CameraComponent& cameraComponent, bool isMainCamera, bool fixedSizeFrustum = true);
         void setupCameraIcon(CameraObjects& co);

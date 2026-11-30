@@ -300,7 +300,7 @@ namespace doriax::editor{
         void beginTable(ComponentType cpType, float firstColSize, std::string nameAddon = "");
         void endTable();
         bool propertyHeader(std::string label, float secondColSize = -1, bool defChanged = false, bool child = false);
-        int layerGridRow(const std::string& label, uint32_t mask, uint32_t defaultMask, const std::string& help);
+        void layerMaskRow(ComponentType cpType, const std::string& id, const std::string& label, SceneProject* sceneProject, const std::vector<Entity>& entities, uint32_t defaultMask, const std::string& help);
         bool propertyRow(RowPropertyType type, ComponentType cpType, std::string id, std::string label, SceneProject* sceneProject, std::vector<Entity> entities, RowSettings settings = RowSettings());
         bool propertyRowWithAutoButton(RowPropertyType propType, ComponentType cpType, std::string id, std::string label, std::string autoId, std::string autoLabel, SceneProject* sceneProject, std::vector<Entity> entities, RowSettings settings = RowSettings());
         void setParticleFrames(ComponentType cpType, const std::string& propertyId, SceneProject* sceneProject, Entity entity, const std::vector<int>& frames);

@@ -498,6 +498,7 @@ namespace {
 
     static const FastPropertyDescriptor kMirrorProperties[] = {
         makeFastProperty<MirrorComponent, Vector3, &MirrorComponent::normal>("normal", PropertyType::Vector3, UpdateFlags_None),
+        makeFastProperty<MirrorComponent, uint32_t, &MirrorComponent::cullMask>("cullMask", PropertyType::UInt, UpdateFlags_None),
     };
 
     static const FastPropertyDescriptor kNetworkProperties[] = {
@@ -593,6 +594,7 @@ namespace {
         makeFastProperty<WaterComponent, bool, &WaterComponent::receiveShadows>("receiveShadows", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<WaterComponent, bool, &WaterComponent::depthEffects>("depthEffects", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<WaterComponent, bool, &WaterComponent::planarReflection>("planarReflection", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<WaterComponent, uint32_t, &WaterComponent::reflectionCullMask>("reflectionCullMask", PropertyType::UInt, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::reflectionDistortion>("reflectionDistortion", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, bool, &WaterComponent::refraction>("refraction", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::refractionDistortion>("refractionDistortion", PropertyType::Float, UpdateFlags_None),

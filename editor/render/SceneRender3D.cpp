@@ -252,6 +252,7 @@ editor::SceneRender3D::SceneRender3D(Scene* scene): SceneRender(scene, false, tr
     lastGridSpacing = 1.0f;
 
     lines = new Lines(scene);
+    lines->setLayers(EDITOR_LAYER);
 
     lightObjects.clear();
     cameraObjects.clear();
@@ -421,7 +422,9 @@ bool editor::SceneRender3D::instanciateLightObject(Entity entity){
     if (lightObjects.find(entity) == lightObjects.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         lightObjects[entity].icon = new Sprite(scene);
+        lightObjects[entity].icon->setLayers(EDITOR_LAYER);
         lightObjects[entity].lines = new Lines(scene);
+        lightObjects[entity].lines->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -433,7 +436,9 @@ bool editor::SceneRender3D::instanciateCameraObject(Entity entity){
     if (cameraObjects.find(entity) == cameraObjects.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         cameraObjects[entity].icon = new Sprite(scene);
+        cameraObjects[entity].icon->setLayers(EDITOR_LAYER);
         cameraObjects[entity].lines = new Lines(scene);
+        cameraObjects[entity].lines->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -445,6 +450,7 @@ bool editor::SceneRender3D::instanciateSoundObject(Entity entity){
     if (soundObjects.find(entity) == soundObjects.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         soundObjects[entity].icon = new Sprite(scene);
+        soundObjects[entity].icon->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -456,6 +462,7 @@ bool editor::SceneRender3D::instanciateBodyObject(Entity entity){
     if (bodyObjects.find(entity) == bodyObjects.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         bodyObjects[entity].lines = new Lines(scene);
+        bodyObjects[entity].lines->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -467,6 +474,7 @@ bool editor::SceneRender3D::instanciateJointObject(Entity entity){
     if (jointLines.find(entity) == jointLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         jointLines[entity] = new Lines(scene);
+        jointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -478,6 +486,7 @@ bool editor::SceneRender3D::instanciateLinePointLines(Entity entity){
     if (linePointLines.find(entity) == linePointLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         linePointLines[entity] = new Lines(scene);
+        linePointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -489,6 +498,7 @@ bool editor::SceneRender3D::instanciateReflectionProbeLines(Entity entity){
     if (reflectionProbeLines.find(entity) == reflectionProbeLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         reflectionProbeLines[entity] = new Lines(scene);
+        reflectionProbeLines[entity]->setLayers(EDITOR_LAYER);
         return true;
     }
     return false;
@@ -541,6 +551,7 @@ bool editor::SceneRender3D::instanciateWaterExclusionLines(Entity entity){
     if (waterExclusionLines.find(entity) == waterExclusionLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         waterExclusionLines[entity] = new Lines(scene);
+        waterExclusionLines[entity]->setLayers(EDITOR_LAYER);
         return true;
     }
     return false;
@@ -591,6 +602,7 @@ bool editor::SceneRender3D::instanciateCharacterLines(Entity entity){
     if (characterLines.find(entity) == characterLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         characterLines[entity] = new Lines(scene);
+        characterLines[entity]->setLayers(EDITOR_LAYER);
         return true;
     }
     return false;
@@ -651,6 +663,7 @@ bool editor::SceneRender3D::instanciateRagdollLines(Entity entity){
     if (ragdollLines.find(entity) == ragdollLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         ragdollLines[entity] = new Lines(scene);
+        ragdollLines[entity]->setLayers(EDITOR_LAYER);
         return true;
     }
     return false;
@@ -725,6 +738,7 @@ bool editor::SceneRender3D::instanciateSoftBodyLines(Entity entity){
     if (softBodyLines.find(entity) == softBodyLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         softBodyLines[entity] = new Lines(scene);
+        softBodyLines[entity]->setLayers(EDITOR_LAYER);
         return true;
     }
     return false;
@@ -886,6 +900,7 @@ bool editor::SceneRender3D::instanciatePolygonPointLines(Entity entity){
     if (polygonPointLines.find(entity) == polygonPointLines.end()) {
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         polygonPointLines[entity] = new Lines(scene);
+        polygonPointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }

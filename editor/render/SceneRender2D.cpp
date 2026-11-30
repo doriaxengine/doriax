@@ -30,10 +30,13 @@ editor::SceneRender2D::SceneRender2D(Scene* scene, unsigned int width, unsigned 
 
     scene->setDefaultEntityPool(EntityPool::System);
     lines = new Lines(scene);
+    lines->setLayers(EDITOR_LAYER);
     gridLines = new Lines(scene);
+    gridLines->setLayers(EDITOR_LAYER);
     gridLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     gridLines->setVisible(false);
     tileLines = new Lines(scene);
+    tileLines->setLayers(EDITOR_LAYER);
     tileLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     tileLines->setVisible(false);
     scene->setDefaultEntityPool(EntityPool::User);
@@ -117,6 +120,7 @@ bool editor::SceneRender2D::instanciateBodyLines(Entity entity){
     if (bodyLines.find(entity) == bodyLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         bodyLines[entity] = new Lines(scene);
+        bodyLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -128,6 +132,7 @@ bool editor::SceneRender2D::instanciateJointLines(Entity entity){
     if (jointLines.find(entity) == jointLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         jointLines[entity] = new Lines(scene);
+        jointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -139,6 +144,7 @@ bool editor::SceneRender2D::instanciateLight2DLines(Entity entity){
     if (light2DLines.find(entity) == light2DLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         light2DLines[entity] = new Lines(scene);
+        light2DLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -150,6 +156,7 @@ bool editor::SceneRender2D::instanciateOccluder2DLines(Entity entity){
     if (occluder2DLines.find(entity) == occluder2DLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         occluder2DLines[entity] = new Lines(scene);
+        occluder2DLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -161,6 +168,7 @@ bool editor::SceneRender2D::instanciateLinePointLines(Entity entity){
     if (linePointLines.find(entity) == linePointLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         linePointLines[entity] = new Lines(scene);
+        linePointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -172,6 +180,7 @@ bool editor::SceneRender2D::instanciatePolygonPointLines(Entity entity){
     if (polygonPointLines.find(entity) == polygonPointLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         polygonPointLines[entity] = new Lines(scene);
+        polygonPointLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -309,6 +318,7 @@ bool editor::SceneRender2D::instanciateTrackLines(Entity entity){
     if (trackLines.find(entity) == trackLines.end()){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         trackLines[entity] = new Lines(scene);
+        trackLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -989,6 +999,7 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
             if (containerLines.find(entity) == containerLines.end()){
                 ScopedDefaultEntityPool sys(*scene, EntityPool::System);
                 containerLines[entity] = new Lines(scene);
+                containerLines[entity]->setLayers(EDITOR_LAYER);
             }
 
             Lines* containerLinesObj = containerLines[entity];

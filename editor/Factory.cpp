@@ -822,7 +822,7 @@ std::string editor::Factory::createTransform(int indentSpaces, EntityRegistry* s
     code << ind << "transform.rotation = " << formatQuaternion(transform.rotation) << ";\n";
     code << ind << "transform.scale = " << formatVector3(transform.scale) << ";\n";
     code << ind << "transform.visible = " << formatBool(transform.visible) << ";\n";
-    if (transform.layers != 1)
+    if (transform.layers != 0)
         code << ind << "transform.layers = " << formatUInt(transform.layers) << ";\n";
     code << ind << "transform.billboard = " << formatBool(transform.billboard) << ";\n";
     code << ind << "transform.fakeBillboard = " << formatBool(transform.fakeBillboard) << ";\n";
@@ -1499,6 +1499,8 @@ std::string editor::Factory::createMirrorComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "MirrorComponent mirror;\n";
     code << ind << "mirror.normal = " << formatVector3(mirror.normal) << ";\n";
+    if (mirror.cullMask != DEFAULT_CULL_MASK)
+        code << ind << "mirror.cullMask = " << formatUInt(mirror.cullMask) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "MirrorComponent", "mirror", assignExisting);
     return code.str();
 }
@@ -1717,6 +1719,8 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.receiveShadows = " << formatBool(water.receiveShadows) << ";\n";
     code << ind << "water.depthEffects = " << formatBool(water.depthEffects) << ";\n";
     code << ind << "water.planarReflection = " << formatBool(water.planarReflection) << ";\n";
+    if (water.reflectionCullMask != DEFAULT_CULL_MASK)
+        code << ind << "water.reflectionCullMask = " << formatUInt(water.reflectionCullMask) << ";\n";
     code << ind << "water.reflectionDistortion = " << formatFloat(water.reflectionDistortion) << ";\n";
     code << ind << "water.refraction = " << formatBool(water.refraction) << ";\n";
     code << ind << "water.refractionDistortion = " << formatFloat(water.refractionDistortion) << ";\n";

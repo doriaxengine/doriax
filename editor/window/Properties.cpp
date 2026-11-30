@@ -2386,9 +2386,27 @@ bool editor::Properties::propertyHeader(std::string label, float secondColSize, 
     return button;
 }
 
-// the 20 user layers; returns the one clicked, -1 for none or -2 to revert
-int editor::Properties::layerGridRow(const std::string& label, uint32_t mask, uint32_t defaultMask, const std::string& help){
-    int clicked = propertyHeader(label, -1, mask != defaultMask) ? -2 : -1;
+// a grid of the 20 user layers for a mask property
+void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& id, const std::string& label, SceneProject* sceneProject, const std::vector<Entity>& entities, uint32_t defaultMask, const std::string& help){
+    Scene* scene = sceneProject->scene;
+    // a Transform with no layers shows the ones it follows
+    auto shownMask = [&](Entity entity){
+        const uint32_t mask = *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id);
+        return (mask || cpType != ComponentType::Transform) ? mask : scene->getComponent<Transform>(entity).layersInHierarchy;
+    };
+
+    uint32_t all = ~0u;
+    uint32_t any = 0;
+    bool changed = false;
+    for (Entity entity : entities){
+        all &= shownMask(entity);
+        any |= shownMask(entity);
+        changed = changed || *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id) != defaultMask;
+    }
+    // followed or mixed layers are dimmed
+    const uint32_t lit = (changed || cpType != ComponentType::Transform) ? all : 0;
+
+    int clicked = propertyHeader(label, -1, changed) ? -2 : -1;
     int hovered = -1;
 
     ImGui::PushFont(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f);
@@ -2396,18 +2414,19 @@ int editor::Properties::layerGridRow(const std::string& label, uint32_t mask, ui
     const ImVec2 size(ImGui::CalcTextSize("20").x + 4.0f, ImGui::GetFontSize() + 4.0f);
     // ten a row when they fit, else five
     const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * 10.0f + spacing * 9.0f) ? 10 : 5;
+    const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
     for (int layer = 0; layer < 20; layer++){
         if (layer % perRow != 0)
             ImGui::SameLine();
-        const bool on = (mask >> layer) & 1;
-        if (on)
-            ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
-        if (ImGui::Button((std::to_string(layer + 1) + "##" + label).c_str(), size))
+        const bool colored = (any >> layer) & 1;
+        if (colored)
+            ImGui::PushStyleColor(ImGuiCol_Button, ((lit >> layer) & 1) ? Theme::Colors::ButtonActivated : dimmed);
+        if (ImGui::Button((std::to_string(layer + 1) + "##" + id).c_str(), size))
             clicked = layer;
-        if (on)
+        if (colored)
             ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
             hovered = layer;
@@ -2423,15 +2442,17 @@ int editor::Properties::layerGridRow(const std::string& label, uint32_t mask, ui
         ImGui::EndTooltip();
     }
 
-    return clicked;
-}
-
-// the mask after a click on a layer grid
-static uint32_t clickedLayerMask(uint32_t mask, int clicked, bool add, uint32_t defaultMask){
-    if (clicked < 0)
-        return defaultMask;
-
-    return add ? (mask | (1u << clicked)) : (mask & ~(1u << clicked));
+    if (clicked != -1){
+        const uint32_t bit = (clicked >= 0) ? (1u << clicked) : 0;
+        const bool add = !(all & bit);
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            const uint32_t value = (clicked < 0) ? defaultMask : (add ? (shownMask(entity) | bit) : (shownMask(entity) & ~bit));
+            multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, entity, cpType, id, value);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
 }
 
 bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType, std::string id, std::string label, SceneProject* sceneProject, std::vector<Entity> entities, RowSettings settings){
@@ -5195,22 +5216,18 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
         ImGui::EndPopup();
     }
 
+    // only on what draws, or has children to follow it
     Scene* scene = sceneProject->scene;
-    const uint32_t layers = scene->getComponent<Transform>(entities[0]).layers;
-    const int layer = layerGridRow("Layers", layers, 1, "Cameras draw it when their Cull Mask shares a layer. Sets the children too.");
-    if (layer != -1){
-        const bool add = layer >= 0 && !((layers >> layer) & 1);
-        auto transforms = scene->getComponentArray<Transform>();
-        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
-        for (Entity entity : entities){
-            const size_t last = scene->findBranchLastIndex(entity);
-            for (size_t i = transforms->getIndex(entity); i <= last; i++){
-                const uint32_t value = clickedLayerMask(transforms->getComponentFromIndex(i).layers, layer, add, 1);
-                multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, transforms->getEntity(i), cpType, "layers", value);
-            }
-        }
-        multiCmd->setNoMerge();
-        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    auto transforms = scene->getComponentArray<Transform>();
+    bool hasLayers = false;
+    for (Entity entity : entities){
+        const Signature signature = scene->getSignature(entity);
+        hasLayers = hasLayers || signature.test(scene->getComponentId<MeshComponent>()) || signature.test(scene->getComponentId<UIComponent>()) ||
+            signature.test(scene->getComponentId<PointsComponent>()) || signature.test(scene->getComponentId<LinesComponent>()) ||
+            signature.test(scene->getComponentId<WaterComponent>()) || scene->findBranchLastIndex(entity) > transforms->getIndex(entity);
+    }
+    if (hasLayers){
+        layerMaskRow(cpType, "layers", "Layers", sceneProject, entities, 0, "Cameras draw it when their Cull Mask shares a layer. With none set it follows its parent, and layer 1 at the root.");
     }
 
     endTable();
@@ -7497,17 +7514,7 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
     propertyRow(RowPropertyType::Bool, cpType, "depthTest", "Depth Test", sceneProject, entities, defaultSettings);
     propertyRow(RowPropertyType::Bool, cpType, "autoResize", "Auto Resize", sceneProject, entities, defaultSettings);
 
-    const int cullLayer = layerGridRow("Cull Mask", camera.cullMask, DEFAULT_CULL_MASK, "The entity layers this camera draws. Shadows still come from every layer.");
-    if (cullLayer != -1){
-        const bool add = cullLayer >= 0 && !((camera.cullMask >> cullLayer) & 1);
-        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
-        for (Entity entity : entities){
-            const uint32_t value = clickedLayerMask(scene->getComponent<CameraComponent>(entity).cullMask, cullLayer, add, DEFAULT_CULL_MASK);
-            multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, entity, cpType, "cullMask", value);
-        }
-        multiCmd->setNoMerge();
-        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
-    }
+    layerMaskRow(cpType, "cullMask", "Cull Mask", sceneProject, entities, DEFAULT_CULL_MASK, "The entity layers this camera draws. Shadows still come from every layer.");
 
     if (entities.size() == 1 && sceneProject->sceneRender && sceneWindow) {
         Entity cameraEntity = entities[0];
@@ -8670,8 +8677,9 @@ void editor::Properties::drawMirrorComponent(ComponentType cpType, SceneProject*
     RowSettings normalSettings;
     normalSettings.help = "Reflecting surface normal in local space (the mirror plane is this normal at the entity's position). Flip its sign if the reflection clips the wrong side. The reflection camera is created automatically.";
 
-    beginTable(cpType, getLabelSize("Normal"));
+    beginTable(cpType, getLabelSize("Cull Mask"));
     propertyRow(RowPropertyType::Direction, cpType, "normal", "Normal", sceneProject, entities, normalSettings);
+    layerMaskRow(cpType, "cullMask", "Cull Mask", sceneProject, entities, DEFAULT_CULL_MASK, "The entity layers the mirror reflects, whatever the camera looking at it draws.");
     endTable();
 }
 
@@ -8836,6 +8844,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     propertyRow(RowPropertyType::Bool, cpType, "planarReflection", "Planar Reflection", sceneProject, entities, planarSettings);
     if (water.planarReflection){
         propertyRow(RowPropertyType::FloatPositive, cpType, "reflectionDistortion", "Distortion", sceneProject, entities, distortionSettings);
+        layerMaskRow(cpType, "reflectionCullMask", "Cull Mask", sceneProject, entities, DEFAULT_CULL_MASK, "The entity layers the planar reflection draws. Fewer layers make it cheaper.");
     }
     endTable();
 

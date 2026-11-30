@@ -5275,7 +5275,7 @@ YAML::Node editor::Stream::encodeTransform(const Transform& transform) {
     transformNode["normalMatrix"] = encodeMatrix4(transform.normalMatrix);
     //transformNode["modelViewProjectionMatrix"] = encodeMatrix4(transform.modelViewProjectionMatrix);
     transformNode["visible"] = transform.visible;
-    if (transform.layers != 1)
+    if (transform.layers != 0)
         transformNode["layers"] = transform.layers;
     //transformNode["parent"] = transform.parent;
     //transformNode["distanceToCamera"] = transform.distanceToCamera;
@@ -5307,7 +5307,7 @@ Transform editor::Stream::decodeTransform(const YAML::Node& node, const Transfor
     if (node["normalMatrix"]) transform.normalMatrix = decodeMatrix4(node["normalMatrix"]);
     //if (node["modelViewProjectionMatrix"]) transform.modelViewProjectionMatrix = decodeMatrix4(node["modelViewProjectionMatrix"]);
     if (node["visible"]) transform.visible = node["visible"].as<bool>();
-    transform.layers = node["layers"] ? node["layers"].as<uint32_t>() : 1;
+    transform.layers = node["layers"] ? node["layers"].as<uint32_t>() : 0;
     //transform.parent = node["parent"].as<Entity>();
     //if (node["distanceToCamera"]) transform.distanceToCamera = node["distanceToCamera"].as<float>();
     if (node["billboardRotation"]) transform.billboardRotation = decodeQuaternion(node["billboardRotation"]);
@@ -6643,6 +6643,8 @@ YAML::Node editor::Stream::encodeMirrorComponent(const MirrorComponent& mirror) 
     YAML::Node node;
 
     node["normal"] = encodeVector3(mirror.normal);
+    if (mirror.cullMask != DEFAULT_CULL_MASK)
+        node["cullMask"] = mirror.cullMask;
 
     return node;
 }
@@ -6655,6 +6657,7 @@ MirrorComponent editor::Stream::decodeMirrorComponent(const YAML::Node& node, co
     }
 
     if (node["normal"]) mirror.normal = decodeVector3(node["normal"]);
+    mirror.cullMask = node["cullMask"] ? node["cullMask"].as<uint32_t>() : DEFAULT_CULL_MASK;
 
     return mirror;
 }
@@ -7030,6 +7033,8 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["receiveShadows"] = water.receiveShadows;
     node["depthEffects"] = water.depthEffects;
     node["planarReflection"] = water.planarReflection;
+    if (water.reflectionCullMask != DEFAULT_CULL_MASK)
+        node["reflectionCullMask"] = water.reflectionCullMask;
     node["reflectionDistortion"] = water.reflectionDistortion;
     node["refraction"] = water.refraction;
     node["refractionDistortion"] = water.refractionDistortion;
@@ -7080,6 +7085,7 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["receiveShadows"]) water.receiveShadows = node["receiveShadows"].as<bool>();
     if (node["depthEffects"]) water.depthEffects = node["depthEffects"].as<bool>();
     if (node["planarReflection"]) water.planarReflection = node["planarReflection"].as<bool>();
+    water.reflectionCullMask = node["reflectionCullMask"] ? node["reflectionCullMask"].as<uint32_t>() : DEFAULT_CULL_MASK;
     if (node["reflectionDistortion"]) water.reflectionDistortion = node["reflectionDistortion"].as<float>();
     if (node["refraction"]) water.refraction = node["refraction"].as<bool>();
     if (node["refractionDistortion"]) water.refractionDistortion = node["refractionDistortion"].as<float>();
