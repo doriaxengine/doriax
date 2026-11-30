@@ -12441,6 +12441,13 @@ void RenderSystem::draw(){
 
         const bool depthPrepass = isMainCamera && camera.depthTest && scene->isDepthPrepassEnabled();
 
+        // left out by another camera: no MVP, unless children need it
+        auto updatePassMVP = [&](int index, Transform& transform, bool uiLayout){
+            if ((hasMultipleCameras || hasReflectionProbes) && (isMainCamera || transform.billboard || uiLayout || isVisibleTo(transform, camera))){
+                updateMVP(index, transform, camera, cameraTransform);
+            }
+        };
+
         // a 3D pass draws opaque meshes nearest first so early depth rejects what nearer
         // surfaces cover; a 2D pass keeps the transform order, which is its layering, and
         // only lists them for the depth prepass
@@ -12455,9 +12462,7 @@ void RenderSystem::draw(){
                     continue;
                 }
 
-                if (hasMultipleCameras || hasReflectionProbes){
-                    updateMVP(i, transform, camera, cameraTransform);
-                }
+                updatePassMVP(i, transform, false);
 
                 MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
                 if (!isVisibleTo(transform, camera)){
@@ -12618,12 +12623,11 @@ void RenderSystem::draw(){
                 continue; // drawn above
             }
 
-            if (hasMultipleCameras || hasReflectionProbes){
-                updateMVP(i, transform, camera, cameraTransform);
-            }
+            const bool uiLayout = signature.test(scene->getComponentId<UILayoutComponent>());
+            updatePassMVP(i, transform, uiLayout);
 
             // apply scissor on UI
-            if (signature.test(scene->getComponentId<UILayoutComponent>())){
+            if (uiLayout){
                 UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
 
                 Rect parentScissor;
