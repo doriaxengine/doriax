@@ -822,6 +822,8 @@ std::string editor::Factory::createTransform(int indentSpaces, EntityRegistry* s
     code << ind << "transform.rotation = " << formatQuaternion(transform.rotation) << ";\n";
     code << ind << "transform.scale = " << formatVector3(transform.scale) << ";\n";
     code << ind << "transform.visible = " << formatBool(transform.visible) << ";\n";
+    if (transform.layers != 1)
+        code << ind << "transform.layers = " << formatUInt(transform.layers) << ";\n";
     code << ind << "transform.billboard = " << formatBool(transform.billboard) << ";\n";
     code << ind << "transform.fakeBillboard = " << formatBool(transform.fakeBillboard) << ";\n";
     code << ind << "transform.cylindricalBillboard = " << formatBool(transform.cylindricalBillboard) << ";\n";
@@ -1561,6 +1563,8 @@ std::string editor::Factory::createCameraComponent(int indentSpaces, EntityRegis
     code << ind << "camera.renderToTexture = " << formatBool(camera.renderToTexture) << ";\n";
     code << ind << "camera.transparentSort = " << formatBool(camera.transparentSort) << ";\n";
     code << ind << "camera.depthTest = " << formatBool(camera.depthTest) << ";\n";
+    if (camera.cullMask != DEFAULT_CULL_MASK)
+        code << ind << "camera.cullMask = " << formatUInt(camera.cullMask) << ";\n";
     code << ind << "camera.useTarget = " << formatBool(camera.useTarget) << ";\n";
     code << ind << "camera.autoResize = " << formatBool(camera.autoResize) << ";\n";
     code << ind << "camera.framebufferWidth = " << formatUInt(camera.framebufferWidth) << ";\n";

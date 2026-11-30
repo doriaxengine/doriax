@@ -211,6 +211,7 @@ namespace {
         makeFastProperty<Transform, Quaternion, &Transform::rotation>("rotation", PropertyType::Quat, UpdateFlags_Transform),
         makeFastProperty<Transform, Vector3, &Transform::scale>("scale", PropertyType::Vector3, UpdateFlags_Transform | UpdateFlags_Body2D | UpdateFlags_Body3D),
         makeFastProperty<Transform, bool, &Transform::visible>("visible", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<Transform, uint32_t, &Transform::layers>("layers", PropertyType::UInt, UpdateFlags_None),
         makeFastProperty<Transform, bool, &Transform::billboard>("billboard", PropertyType::Bool, UpdateFlags_Transform),
         makeFastProperty<Transform, bool, &Transform::fakeBillboard>("fakeBillboard", PropertyType::Bool, UpdateFlags_Transform),
         makeFastProperty<Transform, bool, &Transform::cylindricalBillboard>("cylindricalBillboard", PropertyType::Bool, UpdateFlags_Transform),
@@ -536,6 +537,7 @@ namespace {
         makeFastProperty<CameraComponent, bool, &CameraComponent::renderToTexture>("renderToTexture", PropertyType::Bool, UpdateFlags_Camera),
         makeFastProperty<CameraComponent, bool, &CameraComponent::transparentSort>("transparentSort", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<CameraComponent, bool, &CameraComponent::depthTest>("depthTest", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<CameraComponent, uint32_t, &CameraComponent::cullMask>("cullMask", PropertyType::UInt, UpdateFlags_None),
         makeFastProperty<CameraComponent, bool, &CameraComponent::useTarget>("useTarget", PropertyType::Bool, UpdateFlags_Camera),
         makeFastProperty<CameraComponent, bool, &CameraComponent::autoResize>("autoResize", PropertyType::Bool, UpdateFlags_Camera),
         // framebuffer settings are applied by RenderSystem::update (no update flag needed)

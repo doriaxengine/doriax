@@ -46,6 +46,8 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     this->scene = scene;
     this->camera = new Camera(scene);
+    // the editor shows every layer, reserved ones too
+    this->camera->setCullMask(0xFFFFFFFF);
     this->previewCameraEntity = NULL_ENTITY;
 
     this->multipleEntitiesSelected = false;
@@ -581,7 +583,7 @@ static void copyViewCamera(Scene* scene, Entity viewCamera, const CameraComponen
             to.yfov != from.yfov || to.aspect != from.aspect || to.nearClip != from.nearClip || to.farClip != from.farClip ||
             to.leftClip != from.leftClip || to.rightClip != from.rightClip ||
             to.bottomClip != from.bottomClip || to.topClip != from.topClip || to.autoResize != from.autoResize ||
-            to.depthTest != from.depthTest || to.transparentSort != from.transparentSort){
+            to.depthTest != from.depthTest || to.transparentSort != from.transparentSort || to.cullMask != from.cullMask){
         to.type = type;
         to.target = target;
         to.up = up;
@@ -597,6 +599,7 @@ static void copyViewCamera(Scene* scene, Entity viewCamera, const CameraComponen
         to.autoResize = from.autoResize;
         to.depthTest = from.depthTest;
         to.transparentSort = from.transparentSort;
+        to.cullMask = from.cullMask;
         to.needUpdate = true;
     }
 
