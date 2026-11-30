@@ -62,5 +62,5 @@ void main(){
         color = agx(color);
     }
 
-    frag_color = vec4(linearTosRGB(clamp(color, 0.0, 1.0)), scene.a);
+    frag_color = vec4(linearTosRGB(clamp(color, 0.0, 1.0)), validAlpha(scene.a));
 }

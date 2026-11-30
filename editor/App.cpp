@@ -3174,47 +3174,12 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on any shader source change: the .sdat cache is keyed by shaderType and
     // properties, not by source. Older entries are in git history.
-    // v61: hooks in shader files with stages, on the material.
-    // v62: varyings, clip position and depth offset hooks.
-    // v63: shader files on every type, post-process scene inputs.
-    // v67: one fragment shadow block, one terrain blend sampler.
-    // v68: object, camera planes and view matrix for hooks.
-    // v69: flags for what the hooks read, which sprite batching asks.
-    // v70: varyings type where unread, getLight shadows on any side.
-    // v71: fragment uv1 reads flagged for sprite batching.
-    // v72: depth surface hooks start from material factors.
-    // v73: G-buffer surface hooks get the emissive factor.
-    // v74: depth reads the surface normal, unlit hooks match.
-    // v75: vertex color in hook surfaces, flat normals fixed.
-    // v76: morphed hook normals, flat normals without lights.
-    // v77: bloom passes.
-    // v78: tone mapping.
-    // v79: sky sun, irradiance filter.
-    // v80: sky shaders flag the sun they read.
-    // v81: the sun flag from any expression reading it.
-    // v82: the sun flag through macros, not from parameters.
-    // v83: the sun flag for a context named params.
-    // v84: and for a macro argument named params; a normal map needs UVs.
-    // v85: skies know when they are captured, and can read the capture back.
-    // v86: fog takes the sky's color.
-    // v87: as a variant of its own; skies are told of their capture by Engine.pass.
-    // v88: meshes the sky lights take its color in the fog without the variant.
-    // v89: as unlit files do.
-    // v90: what hooks use is read from the parsed shader.
-    // v91: the pass constants in every shader file.
-    // v92: depth and G-buffer sample the sprite frame and instance texture rects.
-    // v93: SSAO is GTAO.
-    // v94: its thin occluders come from the scene.
-    // v95: its taps never land on the center texel.
-    // v96: GTAO shader names, Gao for its mesh variant.
-    // v97: GTAO taps stay on screen, lighting has the pass origin.
-    // v98: GTAO slices are even in view, for stretched texels.
-    // v99: GTAO blur depths are signed and clamped at both edges.
     // v100: skies get the sun's intensity.
     // v101: water's ambient takes Sky Lighting.
     // v102: SSR and bloom keep broken pixels from spreading.
     // v103: tone mapping fetches by texel and drops broken pixels.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v103";
+    // v104: and keeps alpha in 0..1.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v104";
 }
 
 void editor::App::pushTabNotificationStyle(){
