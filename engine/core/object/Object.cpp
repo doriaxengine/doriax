@@ -110,16 +110,18 @@ bool Object::isVisibleInHierarchy() const{
 }
 
 void Object::setLayers(uint32_t layers){
-    auto transforms = scene->getComponentArray<Transform>();
-    const size_t last = scene->findBranchLastIndex(entity);
-    for (size_t i = transforms->getIndex(entity); i <= last; i++){
-        transforms->getComponentFromIndex(i).layers = layers;
-    }
+    Transform& transform = getComponent<Transform>();
+    transform.layers = layers;
 }
 
 uint32_t Object::getLayers() const{
     Transform& transform = getComponent<Transform>();
     return transform.layers;
+}
+
+uint32_t Object::getLayersInHierarchy() const{
+    Transform& transform = getComponent<Transform>();
+    return transform.layersInHierarchy;
 }
 
 void Object::setBillboard(bool billboard, bool fake, bool cylindrical){

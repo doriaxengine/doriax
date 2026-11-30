@@ -30,3 +30,15 @@ Vector3 Mirror::getNormal() const{
 
     return mirror.normal;
 }
+
+void Mirror::setCullMask(uint32_t cullMask){
+    MirrorComponent& mirror = getComponent<MirrorComponent>();
+
+    mirror.cullMask = cullMask;
+}
+
+uint32_t Mirror::getCullMask() const{
+    MirrorComponent& mirror = getComponent<MirrorComponent>();
+
+    return mirror.cullMask;
+}

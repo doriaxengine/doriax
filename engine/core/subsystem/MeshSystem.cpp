@@ -3883,6 +3883,8 @@ void MeshSystem::updateTerrainFoliage(Entity entity, TerrainComponent& terrain, 
                 continue;
             }
             Transform& chunkTransform = scene->getComponent<Transform>(chunk.entity);
+            // not a child of the terrain
+            chunkTransform.layers = transform.layersInHierarchy;
             if (chunkTransform.position != terrainPosition ||
                 chunkTransform.rotation != terrainRotation ||
                 chunkTransform.scale != terrainScale){

@@ -278,6 +278,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("visible", &Object::isVisible, &Object::setVisible)
         .addProperty("visibleInHierarchy", &Object::isVisibleInHierarchy)
         .addProperty("layers", &Object::getLayers, &Object::setLayers)
+        .addProperty("layersInHierarchy", &Object::getLayersInHierarchy)
         .addFunction("setBillboard", (void(Object::*)(bool, bool, bool))&Object::setBillboard)
         .addProperty("billboard", &Object::isBillboard, (void(Object::*)(bool))&Object::setBillboard)
         .addProperty("billboardRotation", &Object::getBillboardRotation, (void(Object::*)(Quaternion))&Object::setBillboardRotation)
@@ -518,6 +519,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("receiveShadows", &Water::isReceiveShadows, &Water::setReceiveShadows)
         .addProperty("depthEffects", &Water::isDepthEffects, &Water::setDepthEffects)
         .addProperty("planarReflection", &Water::isPlanarReflection, &Water::setPlanarReflection)
+        .addProperty("reflectionCullMask", &Water::getReflectionCullMask, &Water::setReflectionCullMask)
         .addProperty("reflectionDistortion", &Water::getReflectionDistortion, &Water::setReflectionDistortion)
         .addProperty("refraction", &Water::isRefraction, &Water::setRefraction)
         .addProperty("refractionDistortion", &Water::getRefractionDistortion, &Water::setRefractionDistortion)
@@ -727,6 +729,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .deriveClass<Mirror, Shape>("Mirror")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addProperty("normal", &Mirror::getNormal, (void(Mirror::*)(Vector3))&Mirror::setNormal)
+        .addProperty("cullMask", &Mirror::getCullMask, &Mirror::setCullMask)
         .addFunction("setNormal", (void(Mirror::*)(const float, const float, const float))&Mirror::setNormal)
         .addFunction("getMirrorComponent", &Mirror::getComponent<MirrorComponent>)
         .endClass();

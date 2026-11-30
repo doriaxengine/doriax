@@ -857,6 +857,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("visible", &Transform::visible, &Transform::visible)
         .addProperty("visibleInHierarchy", &Transform::visibleInHierarchy)
         .addProperty("layers", &Transform::layers, &Transform::layers)
+        .addProperty("layersInHierarchy", &Transform::layersInHierarchy)
         // reparent with addChild
         .addProperty("parent", &Transform::parent)
         .addProperty("distanceToCamera", &Transform::distanceToCamera)
@@ -1181,6 +1182,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("receiveShadows", &WaterComponent::receiveShadows, &WaterComponent::receiveShadows)
         .addProperty("depthEffects", &WaterComponent::depthEffects, &WaterComponent::depthEffects)
         .addProperty("planarReflection", &WaterComponent::planarReflection, &WaterComponent::planarReflection)
+        .addProperty("reflectionCullMask", &WaterComponent::reflectionCullMask, &WaterComponent::reflectionCullMask)
         .addProperty("reflectionDistortion", &WaterComponent::reflectionDistortion, &WaterComponent::reflectionDistortion)
         .addProperty("refraction", &WaterComponent::refraction, &WaterComponent::refraction)
         .addProperty("refractionDistortion", &WaterComponent::refractionDistortion, &WaterComponent::refractionDistortion)
@@ -1209,6 +1211,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
     luabridge::getGlobalNamespace(L)
         .beginClass<MirrorComponent>("MirrorComponent")
         .addProperty("normal", &MirrorComponent::normal, &MirrorComponent::normal)
+        .addProperty("cullMask", &MirrorComponent::cullMask, &MirrorComponent::cullMask)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

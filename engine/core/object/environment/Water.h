@@ -91,6 +91,9 @@ namespace doriax{
         void setPlanarReflection(bool planarReflection);
         bool isPlanarReflection() const;
 
+        void setReflectionCullMask(uint32_t cullMask);
+        uint32_t getReflectionCullMask() const;
+
         void setReflectionDistortion(float reflectionDistortion);
         float getReflectionDistortion() const;
 

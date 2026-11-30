@@ -392,7 +392,7 @@ namespace {
 
     // visible and on one of the camera's layers
     bool isVisibleTo(const Transform& transform, const CameraComponent& camera){
-        return transform.visibleInHierarchy && (transform.layers & camera.cullMask);
+        return transform.visibleInHierarchy && (transform.layersInHierarchy & camera.cullMask);
     }
 
     // along the view axis, farther draws first
@@ -8860,7 +8860,7 @@ WaterComponent* RenderSystem::findUnderwater(const Vector3& eye, uint32_t cullMa
     for (int i = 0; i < waters->size(); i++){
         WaterComponent& water = waters->getComponentFromIndex(i);
         Transform* transform = scene->findComponent<Transform>(waters->getEntity(i));
-        if (!water.underwater || !water.loaded || water.needReload || !transform || !transform->visibleInHierarchy || !(transform->layers & cullMask))
+        if (!water.underwater || !water.loaded || water.needReload || !transform || !transform->visibleInHierarchy || !(transform->layersInHierarchy & cullMask))
             continue;
 
         const AABB& area = water.worldAABB;
@@ -9411,6 +9411,7 @@ void RenderSystem::updateTransforms(){
         Transform& transform = transforms->getComponentFromIndex(i);
 
         bool visibleInHierarchy = transform.visible;
+        uint32_t layersInHierarchy = transform.layers ? transform.layers : 1;
         if (transform.parent != NULL_ENTITY){
             Transform* transformParent = scene->findComponent<Transform>(transform.parent);
             if (transformParent){
@@ -9419,11 +9420,17 @@ void RenderSystem::updateTransforms(){
                 }
 
                 visibleInHierarchy = transform.visible && transformParent->visibleInHierarchy;
+                if (!transform.layers){
+                    layersInHierarchy = transformParent->layersInHierarchy;
+                }
             }
         }
         // a write only on change keeps the cache line clean
         if (transform.visibleInHierarchy != visibleInHierarchy){
             transform.visibleInHierarchy = visibleInHierarchy;
+        }
+        if (transform.layersInHierarchy != layersInHierarchy){
+            transform.layersInHierarchy = layersInHierarchy;
         }
 
         if (transform.needUpdate){
@@ -9684,13 +9691,12 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
     const float mNear = mainCameraPtr->nearClip, mFar = mainCameraPtr->farClip;
     const float mLeft = mainCameraPtr->leftClip, mRight = mainCameraPtr->rightClip;
     const float mBottom = mainCameraPtr->bottomClip, mTop = mainCameraPtr->topClip;
-    const uint32_t mCullMask = mainCameraPtr->cullMask;
     // mainCameraPtr must not be used past here (may dangle after camera creation)
 
     // Creating a reflection camera appends to the camera/transform arrays but never
     // the mirror or water arrays, so indexed iteration over them stays valid. The plane
     // is copied, as the owner's transform may move.
-    auto driveReflectionCamera = [&](Entity owner, Vector3 worldNormal, Vector3 worldPoint) -> CameraComponent* {
+    auto driveReflectionCamera = [&](Entity owner, Vector3 worldNormal, Vector3 worldPoint, uint32_t cullMask) -> CameraComponent* {
         Entity camEntity = getMirrorCamera(owner);
         if (camEntity == NULL_ENTITY || !scene->isEntityCreated(camEntity)){
             camEntity = createMirrorCamera(owner);
@@ -9731,7 +9737,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         refCam->rightClip = mRight;
         refCam->bottomClip = mBottom;
         refCam->topClip = mTop;
-        refCam->cullMask = mCullMask;
+        refCam->cullMask = cullMask;
 
         // recompute the reflection camera matrices with the override applied
         updateCamera(*refCam, *refCamTransform);
@@ -9762,7 +9768,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         // mirror plane in world space (entity position, world-rotated normal)
         Vector3 worldNormal = (mirrorTransform->worldRotation * mirrors->getComponentFromIndex(i).normal).normalize();
 
-        CameraComponent* refCam = driveReflectionCamera(entity, worldNormal, mirrorTransform->worldPosition);
+        CameraComponent* refCam = driveReflectionCamera(entity, worldNormal, mirrorTransform->worldPosition, mirrors->getComponentFromIndex(i).cullMask);
         if (!refCam)
             continue;
 
@@ -9794,7 +9800,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
             continue;
 
         // mirrored across the water level
-        CameraComponent* refCam = driveReflectionCamera(entity, Vector3(0.0f, 1.0f, 0.0f), waterTransform->worldPosition);
+        CameraComponent* refCam = driveReflectionCamera(entity, Vector3(0.0f, 1.0f, 0.0f), waterTransform->worldPosition, waters->getComponentFromIndex(i).reflectionCullMask);
         if (!refCam)
             continue;
 

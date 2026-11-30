@@ -320,6 +320,18 @@ bool Water::isPlanarReflection() const{
     return water.planarReflection;
 }
 
+void Water::setReflectionCullMask(uint32_t cullMask){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.reflectionCullMask = cullMask;
+}
+
+uint32_t Water::getReflectionCullMask() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.reflectionCullMask;
+}
+
 void Water::setReflectionDistortion(float reflectionDistortion){
     WaterComponent& water = getComponent<WaterComponent>();
 

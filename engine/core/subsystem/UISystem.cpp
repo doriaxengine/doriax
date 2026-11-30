@@ -3077,6 +3077,11 @@ bool UISystem::isLiveUIEntity(Entity entity, Signature signature) const {
 }
 
 bool UISystem::isVisibleInHierarchy(const Transform& transform) const {
+    // not drawn by the scene's camera
+    const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
+    if (camera && !(transform.layersInHierarchy & camera->cullMask))
+        return false;
+
     const Transform* current = &transform;
     while (current){
         if (!current->visible)

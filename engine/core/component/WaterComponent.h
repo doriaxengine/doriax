@@ -17,6 +17,7 @@
 #include "shader/ShaderTextures.h"
 #include "texture/Texture.h"
 #include "util/Color.h"
+#include "component/Transform.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -100,6 +101,7 @@ namespace doriax{
         bool depthEffects = true; // shore foam and depth tint from the scene depth
         bool planarReflection = false;
         float reflectionDistortion = 0.04f;
+        uint32_t reflectionCullMask = DEFAULT_CULL_MASK; // layers the reflection draws
         bool refraction = true; // the scene behind is seen through, bent and absorbed
         float refractionDistortion = 0.03f;
         float caustics = 0.5f; // sunlight patterns on the floor seen through, 0 = off

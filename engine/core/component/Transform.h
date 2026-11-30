@@ -10,6 +10,8 @@
 #include "ecs/Entity.h"
 #include <cstdint>
 
+#define DEFAULT_CULL_MASK 0xFFFFF // the 20 user layers
+
 namespace doriax{
 
     struct DORIAX_API Transform{
@@ -32,8 +34,10 @@ namespace doriax{
         bool visible = true;
         // visible and every ancestor visible, set by RenderSystem
         bool visibleInHierarchy = true;
-        // drawn by the cameras whose cullMask shares one
-        uint32_t layers = 1;
+        // cameras sharing one draw it; 0 follows the parent
+        uint32_t layers = 0;
+        // layers once followed, set by RenderSystem
+        uint32_t layersInHierarchy = 1;
 
         Entity parent = NULL_ENTITY;
 
