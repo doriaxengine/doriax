@@ -653,6 +653,10 @@ Ray Camera::screenToRay(float x, float y){
     float normalized_x = ((2.0f * x) / Engine::getCanvasWidth()) - 1.0f;
     float normalized_y = -(((2.0f * y) / Engine::getCanvasHeight()) - 1.0f);
 
+    // a smooth scroll render is larger and shifted
+    normalized_x = normalized_x * camera.shownView.x + camera.shownView.z;
+    normalized_y = normalized_y * camera.shownView.y + camera.shownView.w;
+
     // Points in NDC space
     Vector4 near_point_ndc = {normalized_x, normalized_y, -1.0f, 1.0f};
     Vector4 far_point_ndc = {normalized_x, normalized_y, 1.0f, 1.0f};

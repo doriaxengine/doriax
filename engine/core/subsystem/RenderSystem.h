@@ -186,6 +186,7 @@ namespace doriax{
 
 	typedef struct fs_blit_t {
 		Vector4 params; // x = flip source Y on sample (GL swapchain destination), yzw unused
+		Vector4 rect;   // the source part drawn: xy = uv scale, zw = uv offset
 	} fs_blit_t;
 
 	typedef struct fs_bloom_down_t {
@@ -749,6 +750,7 @@ namespace doriax{
 		bool fixedResolutionActive;        // decided by update for its frame, with its target ready
 		unsigned int fixedResWidth;
 		unsigned int fixedResHeight;
+		unsigned int fixedResBorder;       // a pixel around the view for smooth scroll
 		Framebuffer fixedResFramebuffer;   // offscreen scene color at the fixed size
 		CameraRender blitPassRender;       // drives the fullscreen blit passes
 		ObjectRender blitRender;           // fullscreen blit.frag draw
@@ -1030,9 +1032,9 @@ namespace doriax{
 		// cleared to the background; the engine framebuffer keeps the scene in its view rect
 		void startFullscreenPass(CameraRender& passRender, FramebufferRender* target);
 		// copies source into destination (the swapchain when null), in viewport or the whole target
-		void renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport);
+		void renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport, const Vector4& rect = Vector4(1, 1, 0, 0));
 		// the fullscreen blit draw alone, in the pass already started
-		void drawBlit(TextureRender* source, PipelineType pipeline, bool flipY);
+		void drawBlit(TextureRender* source, PipelineType pipeline, bool flipY, const Vector4& rect = Vector4(1, 1, 0, 0));
 		bool ensureSceneCopyFramebuffer(unsigned int width, unsigned int height);
 		void renderSceneCopy(Framebuffer* source);
 		// upscales fixedResFramebuffer to the view rect
@@ -1207,6 +1209,7 @@ namespace doriax{
 		// editor always renders through Engine::getFramebuffer(), so PIP_RTT is
 		// already baked either way.
 		void setDisableFixedResolution(bool disableFixedResolution);
+		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
 		// restarts the clock of the effect functions, the editor calls it on Stop

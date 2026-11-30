@@ -67,6 +67,7 @@ int Engine::preferredCanvasWidth;
 int Engine::preferredCanvasHeight;
 
 Rect Engine::viewRect;
+Vector2 Engine::integerScaleSize;
 
 Scaling Engine::scalingMode = Scaling::FITWIDTH;
 TextureStrategy Engine::textureStrategy = TextureStrategy::NONE;
@@ -1095,7 +1096,21 @@ void Engine::systemViewChanged(){
     }
     
     // S_SCALING_STRETCH do not need nothing
-    
+
+    // whole multiples of a pixel-art scene's resolution
+    integerScaleSize = getIntegerScaleSize();
+    if (integerScaleSize.x > 0 && integerScaleSize.y > 0){
+        int scale = (int)std::min(viewWidth / integerScaleSize.x, viewHeight / integerScaleSize.y);
+        if (scale >= 1){
+            int width = scale * (int)integerScaleSize.x;
+            int height = scale * (int)integerScaleSize.y;
+            viewX += (viewWidth - width) / 2;
+            viewY += (viewHeight - height) / 2;
+            viewWidth = width;
+            viewHeight = height;
+        }
+    }
+
     viewRect.setRect(viewX, viewY, viewWidth, viewHeight);
 
     if (framebuffer){
@@ -1119,6 +1134,14 @@ void Engine::systemViewChanged(){
     updateCameraSizes();
 
     onViewChanged.call();
+}
+
+Vector2 Engine::getIntegerScaleSize(){
+    if (!mainScene || !mainScene->isFixedResolutionEnabled() || !mainScene->isFixedResolutionIntegerScale() ||
+            mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
+        return Vector2(0, 0);
+
+    return Vector2((float)mainScene->getFixedResolutionWidth(), (float)mainScene->getFixedResolutionHeight());
 }
 
 void Engine::updateCameraSizes(){
@@ -1165,6 +1188,11 @@ void Engine::runFrame(bool draw){
 
     // a transition requested during the last frame; one requested by its factory waits again
     SceneManager::applyPendingLoad();
+
+    // the main scene changed what its view fits to
+    if (viewLoaded && getIntegerScaleSize() != integerScaleSize){
+        systemViewChanged();
+    }
 
     // before the update, which bakes the PIP_RTT pipelines from the target in use
     if (draw)

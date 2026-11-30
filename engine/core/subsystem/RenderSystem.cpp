@@ -536,6 +536,7 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     fixedResolutionActive = false;
     fixedResWidth = 0;
     fixedResHeight = 0;
+    fixedResBorder = 0;
     blitSlotParams = -1;
 
     probeFilterLoaded = false;
@@ -3324,6 +3325,10 @@ void RenderSystem::setDisableFixedResolution(bool disableFixedResolution){
     // No reload needed: the editor always renders through Engine::getFramebuffer(),
     // so the PIP_RTT pipeline is already baked whether fixed resolution is on or off.
     this->disableFixedResolution = disableFixedResolution;
+}
+
+bool RenderSystem::isDisableFixedResolution() const{
+    return disableFixedResolution;
 }
 
 void RenderSystem::setAnimationPaused(bool animationPaused){
@@ -6505,7 +6510,7 @@ void RenderSystem::startFullscreenPass(CameraRender& passRender, FramebufferRend
     }
 }
 
-void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport){
+void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport, const Vector4& rect){
     // bars outside the viewport keep the background color (same as the direct
     // path, which clears the whole destination before applying the viewport)
     blitPassRender.setClearColor(scene->getBackgroundColor());
@@ -6521,15 +6526,16 @@ void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destinat
     }
 
     // the source was rendered flipped (PIP_RTT) but the GL swapchain is not
-    drawBlit(source, destination ? PIP_RTT_NOBLEND : PIP_DEFAULT_NOBLEND, !destination && Engine::isOpenGL());
+    drawBlit(source, destination ? PIP_RTT_NOBLEND : PIP_DEFAULT_NOBLEND, !destination && Engine::isOpenGL(), rect);
     blitPassRender.endRenderPass();
 }
 
-void RenderSystem::drawBlit(TextureRender* source, PipelineType pipeline, bool flipY){
+void RenderSystem::drawBlit(TextureRender* source, PipelineType pipeline, bool flipY, const Vector4& rect){
     if (blitRender.beginDraw(pipeline)){
         ShaderData& bd = blitShader.get()->shaderData;
         blitRender.addTexture(bd.getTextureIndex(TextureShaderType::SCENECOLORTEXTURE), ShaderStageType::FRAGMENT, source);
         fs_blit.params = Vector4(flipY ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+        fs_blit.rect = rect;
         blitRender.applyUniformBlock(blitSlotParams, sizeof(fs_blit_t), &fs_blit);
         blitRender.draw(0, 3, 1);
     }
@@ -6544,7 +6550,14 @@ void RenderSystem::renderFixedResolutionBlit(){
         destination = &Engine::getFramebuffer()->getRender();
     }
     const Rect viewport = Engine::getViewRect();
-    renderBlit(&fixedResFramebuffer.getRender().getColorTexture(), destination, &viewport);
+
+    // smooth scroll shows the view inside the border
+    Vector4 rect(1, 1, 0, 0);
+    if (const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera())){
+        const Vector4& shown = camera->shownView;
+        rect = Vector4(shown.x, shown.y, (shown.z - shown.x + 1.0f) * 0.5f, (1.0f - shown.y - shown.w) * 0.5f);
+    }
+    renderBlit(&fixedResFramebuffer.getRender().getColorTexture(), destination, &viewport, rect);
 }
 
 bool RenderSystem::ensureSceneCopyFramebuffer(unsigned int width, unsigned int height){
@@ -9622,15 +9635,29 @@ void RenderSystem::updateCamera(CameraComponent& camera, Transform& transform){
     camera.worldDirection = Vector3(camera.viewMatrix[0][2], camera.viewMatrix[1][2], camera.viewMatrix[2][2]);
 
     // the world origin on a pixel corner
+    camera.shownView = Vector4(1, 1, 0, 0);
+    const bool smoothScroll = fixedResBorder > 0 && &camera == scene->findComponent<CameraComponent>(scene->getRenderCamera());
     const float width = camera.snapTarget.x;
     const float height = camera.snapTarget.y;
-    if (camera.snapToPixel && camera.type != CameraType::CAMERA_PERSPECTIVE && width > 0 && height > 0){
+    if ((camera.snapToPixel || smoothScroll) && camera.type != CameraType::CAMERA_PERSPECTIVE && width > 0 && height > 0){
         const Vector4 origin = camera.projectionMatrix * camera.viewMatrix * Vector4(0, 0, 0, 1);
         const float x = (origin.x * 0.5f + 0.5f) * width;
         const float y = (origin.y * 0.5f + 0.5f) * height;
         const float dx = std::floor(x + 0.5f) - x;
         const float dy = std::floor(y + 0.5f) - y;
-        camera.projectionMatrix = Matrix4::translateMatrix(2.0f * dx / width, 2.0f * dy / height, 0.0f) * camera.projectionMatrix;
+        Matrix4 snap = Matrix4::translateMatrix(2.0f * dx / width, 2.0f * dy / height, 0.0f);
+        if (smoothScroll){
+            // a pixel larger each side, the blit shifts it back
+            const Vector2 scale(width / (width + 2.0f), height / (height + 2.0f));
+            snap = Matrix4::scaleMatrix(Vector3(scale.x, scale.y, 1.0f)) * snap;
+            // in whole screen pixels, no texel edge on a pixel center
+            const float screenX = std::max(Engine::getViewRect().getWidth() / width, 1.0f);
+            const float screenY = std::max(Engine::getViewRect().getHeight() / height, 1.0f);
+            const float shownX = std::floor(dx * screenX + 0.5f) / screenX;
+            const float shownY = std::floor(dy * screenY + 0.5f) / screenY;
+            camera.shownView = Vector4(scale.x, scale.y, 2.0f * shownX / (width + 2.0f), 2.0f * shownY / (height + 2.0f));
+        }
+        camera.projectionMatrix = snap * camera.projectionMatrix;
     }
 
     //Update ViewProjectionMatrix
@@ -11003,11 +11030,16 @@ void RenderSystem::updateFixedResolution(){
     CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
     bool active = !disableFixedResolution && scene->isFixedResolutionEnabled() && Engine::getMainScene() == scene &&
         camera && !camera->renderToTexture && Engine::isViewLoaded();
+    // smooth scroll draws a pixel around the view
+    unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
     if (active){
         loadBlit();
-        active = blitLoaded && ensureFixedResFramebuffer(scene->getFixedResolutionWidth(),
-            scene->getFixedResolutionHeight(), scene->getFixedResolutionFilter());
+        active = blitLoaded && ensureFixedResFramebuffer(scene->getFixedResolutionWidth() + 2 * border,
+            scene->getFixedResolutionHeight() + 2 * border, scene->getFixedResolutionFilter());
+    }
+    if (!active){
+        border = 0;
     }
     // the blit pipeline is kept, it is cheap and may be turned on again
     if (!active && fixedResFramebuffer.isCreated()){
@@ -11016,9 +11048,10 @@ void RenderSystem::updateFixedResolution(){
         fixedResHeight = 0;
     }
 
-    if (active != fixedResolutionActive){
+    if (active != fixedResolutionActive || border != fixedResBorder){
         fixedResolutionActive = active;
-        // the flip is baked in the MVP matrices
+        fixedResBorder = border;
+        // the flip and the border are baked in the matrices
         if (camera){
             camera->needUpdate = true;
         }
@@ -11086,7 +11119,7 @@ Vector2 RenderSystem::getCameraTarget(const CameraComponent& camera, bool isMain
     if (camera.renderToTexture)
         return Vector2((float)camera.framebuffer->getWidth(), (float)camera.framebuffer->getHeight());
     if (isMain && isFixedResolutionActive())
-        return Vector2((float)fixedResWidth, (float)fixedResHeight);
+        return Vector2((float)(fixedResWidth - 2 * fixedResBorder), (float)(fixedResHeight - 2 * fixedResBorder));
 
     return Vector2(Engine::getViewRect().getWidth(), Engine::getViewRect().getHeight());
 }
@@ -11412,8 +11445,9 @@ void RenderSystem::update(double dt){
         }
 
         // the pixels it snaps to move with the target size
-        if (camera.snapToPixel || camera.snapTransformsToPixel){
-            const Vector2 target = getCameraTarget(camera, cameraEntity == mainCameraEntity);
+        const bool isMain = (cameraEntity == mainCameraEntity);
+        if (camera.snapToPixel || camera.snapTransformsToPixel || (isMain && fixedResBorder > 0)){
+            const Vector2 target = getCameraTarget(camera, isMain);
             if (target != camera.snapTarget){
                 camera.snapTarget = target;
                 camera.needUpdate = true;

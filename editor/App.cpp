@@ -3174,12 +3174,12 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on any shader source change: the .sdat cache is keyed by shaderType and
     // properties, not by source. Older entries are in git history.
-    // v101: water's ambient takes Sky Lighting.
     // v102: SSR and bloom keep broken pixels from spreading.
     // v103: tone mapping fetches by texel and drops broken pixels.
     // v104: and keeps alpha in 0..1.
     // v105: vertices snap to pixels.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v105";
+    // v106: the blit takes a source rect.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v106";
 }
 
 void editor::App::pushTabNotificationStyle(){

@@ -255,6 +255,12 @@ namespace doriax{
         void setFixedResolutionFilter(TextureFilter filter);
         TextureFilter getFixedResolutionFilter() const;
 
+        void setFixedResolutionIntegerScale(bool integerScale);
+        bool isFixedResolutionIntegerScale() const;
+
+        void setFixedResolutionSmoothScroll(bool smoothScroll);
+        bool isFixedResolutionSmoothScroll() const;
+
         void setLightState(LightState state);
         LightState getLightState() const;
 

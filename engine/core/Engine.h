@@ -233,6 +233,7 @@ namespace doriax {
         static int preferredCanvasHeight;
         
         static Rect viewRect;
+        static Vector2 integerScaleSize; // fixed resolution the view fits
 
         static Scaling scalingMode;
         static TextureStrategy textureStrategy;
@@ -304,6 +305,7 @@ namespace doriax {
 
         static bool transformCoordPos(float& x, float& y);
         static void calculateCanvas();
+        static Vector2 getIntegerScaleSize();
         static void updateCameraSizes();
         static void includeScene(size_t index, Scene* scene);
         // Copy for iteration outside sceneListMutex: callbacks invoked while iterating are

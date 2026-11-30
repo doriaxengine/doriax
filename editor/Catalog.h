@@ -449,6 +449,16 @@ namespace doriax::editor{
                     return scene->getFixedResolutionFilter();
                 }
             }
+            else if (propertyName == "fixed_resolution_integer_scale") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    return scene->isFixedResolutionIntegerScale();
+                }
+            }
+            else if (propertyName == "fixed_resolution_smooth_scroll") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    return scene->isFixedResolutionSmoothScroll();
+                }
+            }
             else if (propertyName == "default_mesh_shader") {
                 if constexpr (std::is_same_v<T, std::string>) {
                     return scene->getDefaultMeshShader();
@@ -640,6 +650,12 @@ namespace doriax::editor{
             }
             else if (propertyName == "fixed_resolution_filter") {
                 if constexpr (std::is_same_v<T, TextureFilter>) return d.fixedResolutionFilter;
+            }
+            else if (propertyName == "fixed_resolution_integer_scale") {
+                if constexpr (std::is_same_v<T, bool>) return d.fixedResolutionIntegerScale;
+            }
+            else if (propertyName == "fixed_resolution_smooth_scroll") {
+                if constexpr (std::is_same_v<T, bool>) return d.fixedResolutionSmoothScroll;
             }
             else if (propertyName == "default_mesh_shader") {
                 if constexpr (std::is_same_v<T, std::string>) return d.defaultMeshShader;
@@ -872,6 +888,16 @@ namespace doriax::editor{
             else if (propertyName == "fixed_resolution_filter") {
                 if constexpr (std::is_same_v<T, TextureFilter>) {
                     scene->setFixedResolutionFilter(value);
+                }
+            }
+            else if (propertyName == "fixed_resolution_integer_scale") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    scene->setFixedResolutionIntegerScale(value);
+                }
+            }
+            else if (propertyName == "fixed_resolution_smooth_scroll") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    scene->setFixedResolutionSmoothScroll(value);
                 }
             }
             else if (propertyName == "default_mesh_shader") {

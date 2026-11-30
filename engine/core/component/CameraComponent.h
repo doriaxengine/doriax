@@ -91,7 +91,8 @@ namespace doriax{
         bool snapTransformsToPixel = false; // entity positions
         bool snapVerticesToPixel = false;   // every vertex
 
-        Vector2 snapTarget = Vector2(0, 0); // set by RenderSystem: the size snapped to
+        Vector2 snapTarget = Vector2(0, 0);      // set by RenderSystem: the size snapped to
+        Vector4 shownView = Vector4(1, 1, 0, 0); // and the shown part of the render
 
         // false makes the camera ignore the depth buffer and composite in submission
         // order, like a 2D canvas. Instance and point batches follow the main camera

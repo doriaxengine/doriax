@@ -15015,7 +15015,7 @@ void editor::Properties::show(){
             ImGui::SeparatorText("Fixed Resolution");
 
             if (ImGui::BeginTable("scene_fixed_resolution_table", 2, tableFlags)) {
-                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Enabled"));
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Smooth Scroll"));
                 ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
                 drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_enabled", "Enabled", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
@@ -15031,6 +15031,12 @@ void editor::Properties::show(){
                         "How the low-resolution image is sampled when upscaled:\n"
                         "- Nearest: crisp pixels (pixel-art look)\n"
                         "- Linear: smooth interpolation");
+                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "Upscales by whole multiples only, so every pixel has the same size.\n"
+                        "The rest of the window gets bars in the background color.");
+                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "A 2D camera draws on whole pixels and the upscale shifts the\n"
+                        "image by what is left, so scrolling stays smooth on screen.");
                 }
 
                 ImGui::EndTable();

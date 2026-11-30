@@ -3108,6 +3108,10 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
     sceneNode["fixedResolutionWidth"] = scene->getFixedResolutionWidth();
     sceneNode["fixedResolutionHeight"] = scene->getFixedResolutionHeight();
     sceneNode["fixedResolutionFilter"] = textureFilterToString(scene->getFixedResolutionFilter());
+    if (scene->isFixedResolutionIntegerScale())
+        sceneNode["fixedResolutionIntegerScale"] = true;
+    if (scene->isFixedResolutionSmoothScroll())
+        sceneNode["fixedResolutionSmoothScroll"] = true;
     sceneNode["enableUIEvents"] = uiEventStateToString(scene->getEnableUIEvents());
 
     if (!scene->getDefaultMeshShader().empty())
@@ -3280,6 +3284,8 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     if (node["fixedResolutionFilter"]) {
         scene->setFixedResolutionFilter(stringToTextureFilter(node["fixedResolutionFilter"].as<std::string>()));
     }
+    scene->setFixedResolutionIntegerScale(node["fixedResolutionIntegerScale"] && node["fixedResolutionIntegerScale"].as<bool>());
+    scene->setFixedResolutionSmoothScroll(node["fixedResolutionSmoothScroll"] && node["fixedResolutionSmoothScroll"].as<bool>());
 
     if (node["enableUIEvents"]) {
         scene->setEnableUIEvents(stringToUIEventState(node["enableUIEvents"].as<std::string>()));
