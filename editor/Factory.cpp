@@ -2845,11 +2845,24 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
         cameraCode << ind2 << "scene->setCamera(cameraEntity);\n";
     }
 
-    std::ostringstream hierarchy;
+    // deepest first, a root left inside a branch cuts it when the branch moves
+    std::vector<std::pair<int, Entity>> underMembers;
     for (Entity entity : entities) {
         if (bundleMemberEntities.count(entity) || !parentIsMember(entity)) continue;
-        Entity parent = scene->getComponent<Transform>(entity).parent;
-        hierarchy << ind2 << "scene->addEntityChild(" << formatEntity(parent, &memberVarNames) << ", " << entity << ", false);\n";
+        int depth = 0;
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        while (transform && transform->parent != NULL_ENTITY) {
+            transform = scene->findComponent<Transform>(transform->parent);
+            depth++;
+        }
+        underMembers.push_back({depth, entity});
+    }
+    std::stable_sort(underMembers.begin(), underMembers.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    std::ostringstream hierarchy;
+    for (const auto& item : underMembers) {
+        Entity parent = scene->getComponent<Transform>(item.second).parent;
+        hierarchy << ind2 << "scene->addEntityChild(" << formatEntity(parent, &memberVarNames) << ", " << item.second << ", false);\n";
     }
 
     const std::string deferredStr = deferred.str();
