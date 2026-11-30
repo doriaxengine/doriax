@@ -10,6 +10,7 @@
 #include "texture/Framebuffer.h"
 #include "render/CameraRender.h"
 #include "shader/ShaderUniforms.h"
+#include "component/Transform.h"
 
 #define DEFAULT_ORTHO_NEAR          -10
 #define DEFAULT_ORTHO_FAR           10
@@ -80,6 +81,9 @@ namespace doriax{
 
         // draw transparent renderables back to front (needs depthTest)
         bool transparentSort = true;
+
+        // the entity layers it draws
+        uint32_t cullMask = DEFAULT_CULL_MASK;
 
         // false makes the camera ignore the depth buffer and composite in submission
         // order, like a 2D canvas. Instance and point batches follow the main camera

@@ -19,6 +19,9 @@ namespace doriax{
         void setNormal(Vector3 normal);
         void setNormal(const float x, const float y, const float z);
         Vector3 getNormal() const;
+
+        void setCullMask(uint32_t cullMask);
+        uint32_t getCullMask() const;
     };
 
 }

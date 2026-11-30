@@ -8,6 +8,9 @@
 #include "math/Quaternion.h"
 #include "math/Matrix4.h"
 #include "ecs/Entity.h"
+#include <cstdint>
+
+#define DEFAULT_CULL_MASK 0xFFFFF // the 20 user layers
 
 namespace doriax{
 
@@ -31,6 +34,10 @@ namespace doriax{
         bool visible = true;
         // visible and every ancestor visible, set by RenderSystem
         bool visibleInHierarchy = true;
+        // cameras sharing one draw it; 0 follows the parent
+        uint32_t layers = 0;
+        // layers once followed, set by RenderSystem
+        uint32_t layersInHierarchy = 1;
 
         Entity parent = NULL_ENTITY;
 

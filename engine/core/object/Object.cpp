@@ -109,6 +109,21 @@ bool Object::isVisibleInHierarchy() const{
     return transform.visibleInHierarchy;
 }
 
+void Object::setLayers(uint32_t layers){
+    Transform& transform = getComponent<Transform>();
+    transform.layers = layers;
+}
+
+uint32_t Object::getLayers() const{
+    Transform& transform = getComponent<Transform>();
+    return transform.layers;
+}
+
+uint32_t Object::getLayersInHierarchy() const{
+    Transform& transform = getComponent<Transform>();
+    return transform.layersInHierarchy;
+}
+
 void Object::setBillboard(bool billboard, bool fake, bool cylindrical){
     Transform& transform = getComponent<Transform>();
 

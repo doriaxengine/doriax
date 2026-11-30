@@ -46,6 +46,8 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     this->scene = scene;
     this->camera = new Camera(scene);
+    // every layer, with the reserved one of its own gizmos
+    this->camera->setCullMask(0xFFFFFFFF);
     this->previewCameraEntity = NULL_ENTITY;
 
     this->multipleEntitiesSelected = false;
@@ -55,6 +57,9 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     // 2D has no depth test, overlay keeps it above sprites
     selLines = new Lines(use2DGizmos ? toolslayer.getScene() : scene);
+    if (!use2DGizmos){
+        selLines->setLayers(EDITOR_LAYER);
+    }
     selLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     selLines->setVisible(false);
 
@@ -64,6 +69,7 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
     childSelLines->setVisible(false);
 
     terrainBrushLines = new Lines(scene);
+    terrainBrushLines->setLayers(EDITOR_LAYER);
     terrainBrushLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     terrainBrushLines->setVisible(false);
 
@@ -581,7 +587,7 @@ static void copyViewCamera(Scene* scene, Entity viewCamera, const CameraComponen
             to.yfov != from.yfov || to.aspect != from.aspect || to.nearClip != from.nearClip || to.farClip != from.farClip ||
             to.leftClip != from.leftClip || to.rightClip != from.rightClip ||
             to.bottomClip != from.bottomClip || to.topClip != from.topClip || to.autoResize != from.autoResize ||
-            to.depthTest != from.depthTest || to.transparentSort != from.transparentSort){
+            to.depthTest != from.depthTest || to.transparentSort != from.transparentSort || to.cullMask != from.cullMask){
         to.type = type;
         to.target = target;
         to.up = up;
@@ -597,6 +603,7 @@ static void copyViewCamera(Scene* scene, Entity viewCamera, const CameraComponen
         to.autoResize = from.autoResize;
         to.depthTest = from.depthTest;
         to.transparentSort = from.transparentSort;
+        to.cullMask = from.cullMask;
         to.needUpdate = true;
     }
 

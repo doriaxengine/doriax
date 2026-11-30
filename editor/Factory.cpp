@@ -822,6 +822,8 @@ std::string editor::Factory::createTransform(int indentSpaces, EntityRegistry* s
     code << ind << "transform.rotation = " << formatQuaternion(transform.rotation) << ";\n";
     code << ind << "transform.scale = " << formatVector3(transform.scale) << ";\n";
     code << ind << "transform.visible = " << formatBool(transform.visible) << ";\n";
+    if (transform.layers != 0)
+        code << ind << "transform.layers = " << formatUInt(transform.layers) << ";\n";
     code << ind << "transform.billboard = " << formatBool(transform.billboard) << ";\n";
     code << ind << "transform.fakeBillboard = " << formatBool(transform.fakeBillboard) << ";\n";
     code << ind << "transform.cylindricalBillboard = " << formatBool(transform.cylindricalBillboard) << ";\n";
@@ -1497,6 +1499,8 @@ std::string editor::Factory::createMirrorComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "MirrorComponent mirror;\n";
     code << ind << "mirror.normal = " << formatVector3(mirror.normal) << ";\n";
+    if (mirror.cullMask != DEFAULT_CULL_MASK)
+        code << ind << "mirror.cullMask = " << formatUInt(mirror.cullMask) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "MirrorComponent", "mirror", assignExisting);
     return code.str();
 }
@@ -1561,6 +1565,8 @@ std::string editor::Factory::createCameraComponent(int indentSpaces, EntityRegis
     code << ind << "camera.renderToTexture = " << formatBool(camera.renderToTexture) << ";\n";
     code << ind << "camera.transparentSort = " << formatBool(camera.transparentSort) << ";\n";
     code << ind << "camera.depthTest = " << formatBool(camera.depthTest) << ";\n";
+    if (camera.cullMask != DEFAULT_CULL_MASK)
+        code << ind << "camera.cullMask = " << formatUInt(camera.cullMask) << ";\n";
     code << ind << "camera.useTarget = " << formatBool(camera.useTarget) << ";\n";
     code << ind << "camera.autoResize = " << formatBool(camera.autoResize) << ";\n";
     code << ind << "camera.framebufferWidth = " << formatUInt(camera.framebufferWidth) << ";\n";
@@ -1713,6 +1719,8 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.receiveShadows = " << formatBool(water.receiveShadows) << ";\n";
     code << ind << "water.depthEffects = " << formatBool(water.depthEffects) << ";\n";
     code << ind << "water.planarReflection = " << formatBool(water.planarReflection) << ";\n";
+    if (water.reflectionCullMask != DEFAULT_CULL_MASK)
+        code << ind << "water.reflectionCullMask = " << formatUInt(water.reflectionCullMask) << ";\n";
     code << ind << "water.reflectionDistortion = " << formatFloat(water.reflectionDistortion) << ";\n";
     code << ind << "water.refraction = " << formatBool(water.refraction) << ";\n";
     code << ind << "water.refractionDistortion = " << formatFloat(water.refractionDistortion) << ";\n";
