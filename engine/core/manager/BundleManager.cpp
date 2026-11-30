@@ -178,14 +178,13 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
     const uint32_t id = entry.id;
     const bool ownsRoot = root == NULL_ENTITY;
 
-    if (ownsRoot)
-        root = scene->createEntity();
-
     // ended after the factory, which cannot throw out
     size_t record = scene->beginEntityRecord();
 
     bool ok = false;
     try {
+        if (ownsRoot)
+            root = scene->createEntity();
         ok = entry.factory && entry.factory(scene, root);
     } catch (const std::exception& e) {
         Log::error("BundleManager: factory for bundle id %u threw an exception: %s", id, e.what());
@@ -195,28 +194,43 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
 
     std::vector<Entity> created = scene->endEntityRecord(record);
 
+    // nothing is left of a failed build, nested instances it made included
+    auto rollback = [&]() {
+        rollbackSpawnedEntities(scene, created, ownsRoot ? root : NULL_ENTITY);
+        auto& instances = getInstances();
+        instances.erase(std::remove_if(instances.begin(), instances.end(), [&](const BundleInstance& instance) {
+            return instance.scene == scene && std::binary_search(created.begin(), created.end(), instance.rootEntity);
+        }), instances.end());
+    };
+
     if (!ok) {
         Log::error("BundleManager: factory failed for bundle id %u", id);
-        rollbackSpawnedEntities(scene, created, ownsRoot ? root : NULL_ENTITY);
+        rollback();
         return NULL_ENTITY;
     }
 
-    // after the factory, which is what gives the root its Transform
-    if (parent != NULL_ENTITY)
-        scene->addEntityChild(parent, root, false);
+    try {
+        // after the factory, which is what gives the root its Transform
+        if (parent != NULL_ENTITY)
+            scene->addEntityChild(parent, root, false);
 
-    BundleInstance instance;
-    instance.rootEntity = root;
-    instance.scene = scene;
-    instance.bundleId = id;
-    instance.ownsRoot = ownsRoot;
-    instance.entities.push_back(root);
-    for (Entity e : created) {
-        if (e != root)
-            instance.entities.push_back(e);
+        BundleInstance instance;
+        instance.rootEntity = root;
+        instance.scene = scene;
+        instance.bundleId = id;
+        instance.ownsRoot = ownsRoot;
+        instance.entities.push_back(root);
+        for (Entity e : created) {
+            if (e != root)
+                instance.entities.push_back(e);
+        }
+
+        getInstances().push_back(std::move(instance));
+    } catch (...) {
+        Log::error("BundleManager: bundle id %u could not be registered", id);
+        rollback();
+        return NULL_ENTITY;
     }
-
-    getInstances().push_back(std::move(instance));
 
     // before init(), which may ask for the owner
     scene->getSystem<NetworkSystem>()->bundleCreated(root, id, ownsRoot, getInstances().back().entities);

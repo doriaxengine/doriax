@@ -33,45 +33,63 @@ namespace doriax{
         std::vector<std::string> names;
         std::set<Entity> entities; // the same ids in order, as getEntityList returns them
 
-        // created while a record is open
-        std::vector<Entity> recorded;
-        int openRecords = 0;
+        // one list per open record, each gets what is created while it is open
+        std::vector<std::vector<Entity>> records;
 
         size_t getRow(Entity entity){
             size_t row = rows.find(entity);
             if (row == SparseArray::NONE){
                 row = rowEntities.size();
-                rows.set(entity, row);
-                rowEntities.push_back(entity);
-                signatures.emplace_back();
-                names.emplace_back();
-                entities.insert(entity);
-                if (openRecords > 0){
-                    recorded.push_back(entity);
+                size_t recordedIn = 0;
+                try{
+                    rowEntities.push_back(entity);
+                    signatures.emplace_back();
+                    names.emplace_back();
+                    for (std::vector<Entity>& record : records){
+                        record.push_back(entity);
+                        recordedIn++;
+                    }
+                    entities.insert(entity);
+                    // the id exists only once its row is complete
+                    rows.set(entity, row);
+                }catch (...){
+                    // a failed allocation creates nothing
+                    entities.erase(entity);
+                    for (size_t i = 0; i < recordedIn; i++){
+                        records[i].pop_back();
+                    }
+                    rowEntities.resize(row);
+                    signatures.resize(row);
+                    names.resize(row);
+                    throw;
                 }
             }
             return row;
         }
 
         size_t beginRecord(){
-            openRecords++;
-            return recorded.size();
+            records.emplace_back();
+            return records.size();
         }
 
-        // created since the mark and still alive, in id order
-        std::vector<Entity> endRecord(size_t mark){
+        // created while the record was open and still alive, in id order
+        std::vector<Entity> endRecord(size_t record){
             std::vector<Entity> created;
-            for (size_t i = mark; i < recorded.size(); i++){
-                if (rows.contains(recorded[i])){
-                    created.push_back(recorded[i]);
+            // its own list is taken, so closing never allocates
+            if (record > 0 && record <= records.size()){
+                created.swap(records[record - 1]);
+                records.resize(record - 1);
+            }
+
+            size_t alive = 0;
+            for (size_t i = 0; i < created.size(); i++){
+                if (rows.contains(created[i])){
+                    created[alive++] = created[i];
                 }
             }
+            created.resize(alive);
             std::sort(created.begin(), created.end());
             created.erase(std::unique(created.begin(), created.end()), created.end());
-
-            if (openRecords > 0 && --openRecords == 0){
-                recorded.clear();
-            }
             return created;
         }
 
@@ -153,8 +171,8 @@ namespace doriax{
                 }
             }
 
-            lastUserEntity = candidate;
             getRow(candidate);
+            lastUserEntity = candidate;
             return candidate;
         }
 
