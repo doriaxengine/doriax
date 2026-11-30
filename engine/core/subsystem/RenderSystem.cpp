@@ -11143,7 +11143,8 @@ uint16_t RenderSystem::getScenePipelines() const{
             pipelines |= camera.depthTest ? PIP_DEFAULT : PIP_DEFAULT_NODEPTH;
         }
 
-        if (camera.renderToTexture || Engine::getFramebuffer() || isFixedResolutionActive() || swapchainRedirect){
+        // a reflection camera, waiting or not, takes only PIP_RTT_INVERT below
+        if ((camera.renderToTexture && !camera.invertCulling) || Engine::getFramebuffer() || isFixedResolutionActive() || swapchainRedirect){
             pipelines |= camera.depthTest ? PIP_RTT : PIP_RTT_NODEPTH;
         }
     }
