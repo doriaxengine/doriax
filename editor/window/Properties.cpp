@@ -2395,16 +2395,16 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
         return (mask || cpType != ComponentType::Transform) ? mask : scene->getComponent<Transform>(entity).layersInHierarchy;
     };
 
-    uint32_t all = ~0u;
+    // set on all selected; followed or mixed ones are dimmed
+    uint32_t lit = ~0u;
     uint32_t any = 0;
     bool changed = false;
     for (Entity entity : entities){
-        all &= shownMask(entity);
+        const uint32_t mask = *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id);
+        lit &= mask;
         any |= shownMask(entity);
-        changed = changed || *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id) != defaultMask;
+        changed = changed || mask != defaultMask;
     }
-    // followed or mixed layers are dimmed
-    const uint32_t lit = (changed || cpType != ComponentType::Transform) ? all : 0;
 
     int clicked = propertyHeader(label, -1, changed) ? -2 : -1;
     int hovered = -1;
@@ -2444,7 +2444,7 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
 
     if (clicked != -1){
         const uint32_t bit = (clicked >= 0) ? (1u << clicked) : 0;
-        const bool add = !(all & bit);
+        const bool add = !(lit & bit);
         MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
         for (Entity entity : entities){
             const uint32_t value = (clicked < 0) ? defaultMask : (add ? (shownMask(entity) | bit) : (shownMask(entity) & ~bit));
@@ -5216,7 +5216,7 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
         ImGui::EndPopup();
     }
 
-    // only on what draws, or has children to follow it
+    // on what draws, has children, or has layers set
     Scene* scene = sceneProject->scene;
     auto transforms = scene->getComponentArray<Transform>();
     bool hasLayers = false;
@@ -5224,7 +5224,8 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
         const Signature signature = scene->getSignature(entity);
         hasLayers = hasLayers || signature.test(scene->getComponentId<MeshComponent>()) || signature.test(scene->getComponentId<UIComponent>()) ||
             signature.test(scene->getComponentId<PointsComponent>()) || signature.test(scene->getComponentId<LinesComponent>()) ||
-            signature.test(scene->getComponentId<WaterComponent>()) || scene->findBranchLastIndex(entity) > transforms->getIndex(entity);
+            signature.test(scene->getComponentId<WaterComponent>()) || scene->findBranchLastIndex(entity) > transforms->getIndex(entity) ||
+            scene->getComponent<Transform>(entity).layers != 0;
     }
     if (hasLayers){
         layerMaskRow(cpType, "layers", "Layers", sceneProject, entities, 0, "Cameras draw it when their Cull Mask shares a layer. With none set it follows its parent, and layer 1 at the root.");
