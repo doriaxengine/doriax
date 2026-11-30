@@ -5,6 +5,7 @@
 
 #include "object/Object.h"
 #include "subsystem/PhysicsSystem.h"
+#include "util/Angle.h"
 
 using namespace doriax;
 
@@ -145,23 +146,23 @@ float Character3D::getRadius() const{
 }
 
 float Character3D::getMaxSlopeAngle() const{
-    return getComponent<Character3DComponent>().maxSlopeAngle;
+    return Angle::degToDefault(getComponent<Character3DComponent>().maxSlopeAngle);
 }
 
 void Character3D::setMaxSlopeAngle(float maxSlopeAngle){
     Character3DComponent& character = getComponent<Character3DComponent>();
-    character.maxSlopeAngle = maxSlopeAngle;
+    character.maxSlopeAngle = Angle::defaultToDeg(maxSlopeAngle);
 
     scene->getSystem<PhysicsSystem>()->updateCharacter3DSupport(character);
 }
 
 float Character3D::getSupportAngle() const{
-    return getComponent<Character3DComponent>().supportAngle;
+    return Angle::degToDefault(getComponent<Character3DComponent>().supportAngle);
 }
 
 void Character3D::setSupportAngle(float supportAngle){
     Character3DComponent& character = getComponent<Character3DComponent>();
-    character.supportAngle = supportAngle;
+    character.supportAngle = Angle::defaultToDeg(supportAngle);
 
     scene->getSystem<PhysicsSystem>()->updateCharacter3DSupport(character);
 }

@@ -2171,7 +2171,7 @@ bool PhysicsSystem::loadCharacter3D(Entity entity){
         Log::error("Cannot create the capsule of 3D Character entity: %u", entity);
         return false;
     }
-    settings->mMaxSlopeAngle = Angle::defaultToRad(character.maxSlopeAngle);
+    settings->mMaxSlopeAngle = Angle::degToRad(character.maxSlopeAngle);
     settings->mMass = character.mass;
     settings->mMaxStrength = character.maxStrength;
     settings->mCharacterPadding = character.padding;
@@ -2282,7 +2282,7 @@ bool PhysicsSystem::setCharacter3DShape(Entity entity, Character3DComponent& cha
 // the capsule sits padding above the feet, and contacts on its sides never hold it up
 JPH::Plane PhysicsSystem::getCharacter3DSupportingVolume(const Character3DComponent& character, float radius, const Vector3& scale, float padding){
     radius *= maxScaleXZ(absScale(scale));
-    const float angle = std::clamp(Angle::defaultToRad(std::max(character.supportAngle, character.maxSlopeAngle)), 0.0f, Angle::degToRad(90.0f));
+    const float angle = std::clamp(Angle::degToRad(std::max(character.supportAngle, character.maxSlopeAngle)), 0.0f, Angle::degToRad(90.0f));
     const float tolerance = 1.0e-3f; // Jolt's collision tolerance
     const float height = std::min((radius + padding) * (1.0f - std::cos(angle)) + tolerance, radius + padding - tolerance);
 
@@ -2294,7 +2294,7 @@ void PhysicsSystem::updateCharacter3DSupport(Character3DComponent& character){
         return;
     }
 
-    character.character->SetMaxSlopeAngle(Angle::defaultToRad(character.maxSlopeAngle));
+    character.character->SetMaxSlopeAngle(Angle::degToRad(character.maxSlopeAngle));
     character.character->SetSupportingVolume(getCharacter3DSupportingVolume(character, character.radius, character.loadedScale, character.character->GetCharacterPadding()));
 }
 
