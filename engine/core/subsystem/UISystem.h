@@ -114,6 +114,8 @@ namespace doriax{
         bool isLiveUIEntity(Entity entity, Signature signature) const;
         // Reads the current flags, visibleInHierarchy is only refreshed by RenderSystem::update
         bool isVisibleInHierarchy(const Transform& transform) const;
+        // and on a layer of the scene's camera, for input
+        bool isVisibleToCamera(const Transform& transform) const;
 
         void setNavigating(bool navigating);
         void changeFocus(Entity entity, bool focused);

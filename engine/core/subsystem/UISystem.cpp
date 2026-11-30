@@ -2727,7 +2727,7 @@ bool UISystem::isTextEditTyping(){
         Entity entity = textedits->getEntity(i);
         UIComponent* ui = scene->findComponent<UIComponent>(entity);
         Transform* transform = scene->findComponent<Transform>(entity);
-        if (ui && ui->focused && transform && isVisibleInHierarchy(*transform) && !textedits->getComponentFromIndex(i).disabled){
+        if (ui && ui->focused && transform && isVisibleToCamera(*transform) && !textedits->getComponentFromIndex(i).disabled){
             return true;
         }
     }
@@ -2834,7 +2834,7 @@ Rect UISystem::getButtonVisibleRect(Entity entity){
         return Rect(0, 0, 0, 0);
 
     Transform& transform = scene->getComponent<Transform>(entity);
-    if (!isVisibleInHierarchy(transform))
+    if (!isVisibleToCamera(transform))
         return Rect(0, 0, 0, 0);
 
     // bounds of the drawn corners, so rotation and pivot count as in RenderSystem
@@ -2908,7 +2908,7 @@ bool UISystem::hasNavigationTargets(){
 bool UISystem::hasNavigationFocus() const {
     const ButtonComponent* button = scene->findComponent<ButtonComponent>(navigationFocus);
     const Transform* transform = scene->findComponent<Transform>(navigationFocus);
-    return button && button->focusable && transform && isVisibleInHierarchy(*transform);
+    return button && button->focusable && transform && isVisibleToCamera(*transform);
 }
 
 bool UISystem::eventOnCharInput(wchar_t input){
@@ -3077,11 +3077,6 @@ bool UISystem::isLiveUIEntity(Entity entity, Signature signature) const {
 }
 
 bool UISystem::isVisibleInHierarchy(const Transform& transform) const {
-    // not drawn by the scene's camera
-    const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
-    if (camera && !(transform.layersInHierarchy & camera->cullMask))
-        return false;
-
     const Transform* current = &transform;
     while (current){
         if (!current->visible)
@@ -3089,6 +3084,21 @@ bool UISystem::isVisibleInHierarchy(const Transform& transform) const {
         current = (current->parent != NULL_ENTITY) ? scene->findComponent<Transform>(current->parent) : nullptr;
     }
     return true;
+}
+
+bool UISystem::isVisibleToCamera(const Transform& transform) const {
+    uint32_t layers = 0;
+    const Transform* current = &transform;
+    while (current){
+        if (!current->visible)
+            return false;
+        if (!layers)
+            layers = current->layers;
+        current = (current->parent != NULL_ENTITY) ? scene->findComponent<Transform>(current->parent) : nullptr;
+    }
+    const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
+
+    return !camera || ((layers ? layers : 1) & camera->cullMask);
 }
 
 // Entity must be a live UI entity. Every user callback here can create or destroy
@@ -3292,7 +3302,7 @@ bool UISystem::eventOnPointerDown(float x, float y){
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
 
-            if (isVisibleInHierarchy(transform)){
+            if (isVisibleToCamera(transform)){
                 if (signature.test(scene->getComponentId<ImageComponent>())){
                     Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout->width * transform.worldScale.x, layout->height * transform.worldScale.y);
 
@@ -3383,7 +3393,7 @@ bool UISystem::eventOnPointerUp(float x, float y){
         Transform* transform = scene->findComponent<Transform>(entity);
         UIComponent* ui = scene->findComponent<UIComponent>(entity);
 
-        if (isVisibleInHierarchy(*transform) && signature.test(scene->getComponentId<ImageComponent>())){
+        if (isVisibleToCamera(*transform) && signature.test(scene->getComponentId<ImageComponent>())){
             Rect uirect(transform->worldPosition.x, transform->worldPosition.y, layout->width * transform->worldScale.x, layout->height * transform->worldScale.y);
 
             if (layout->panel != NULL_ENTITY){
@@ -3666,7 +3676,7 @@ bool UISystem::eventOnPointerMove(float x, float y){
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
 
-            if (isVisibleInHierarchy(transform)){
+            if (isVisibleToCamera(transform)){
                 if (signature.test(scene->getComponentId<ImageComponent>())){
                     Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
 

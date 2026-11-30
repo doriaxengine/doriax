@@ -2126,7 +2126,7 @@ void RenderSystem::renderReflectionProbeCapture(){
             continue;
         Transform& transform = transforms->getComponentFromIndex(i);
         MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
-        if (!mesh || !transform.visibleInHierarchy || mesh->transparent || !mesh->renderInReflectionProbes)
+        if (!mesh || !transform.visibleInHierarchy || mesh->transparent || !mesh->renderInReflectionProbes || !(transform.layersInHierarchy & DEFAULT_CULL_MASK))
             continue;
 
         updateMVP(i, transform, captureCamera, captureTransform);
@@ -11916,7 +11916,8 @@ void RenderSystem::draw(){
                 Signature signature = scene->getSignature(entity);
                 Transform* transform = findComponent<Transform>(scene, entity, signature);
 
-                if (!transform || !transform->visibleInHierarchy){
+                // engine-only layers, such as editor gizmos, cast none
+                if (!transform || !transform->visibleInHierarchy || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)){
                     continue;
                 }
 

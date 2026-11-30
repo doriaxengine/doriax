@@ -3828,6 +3828,14 @@ void MeshSystem::updateTerrainFoliage(Entity entity, TerrainComponent& terrain, 
     const Vector3 terrainPosition = transform.worldPosition;
     const Quaternion terrainRotation = transform.worldRotation;
     const Vector3 terrainScale = transform.worldScale;
+    // chunks are not children, and layersInHierarchy lags here
+    uint32_t terrainLayers = transform.layers;
+    for (const Transform* ancestor = &transform; !terrainLayers && ancestor->parent != NULL_ENTITY;){
+        ancestor = scene->findComponent<Transform>(ancestor->parent);
+        if (!ancestor)
+            break;
+        terrainLayers = ancestor->layers;
+    }
 
     if (terrain.foliageLayers.empty()){
         destroyTerrainFoliage(entity);
@@ -3883,8 +3891,7 @@ void MeshSystem::updateTerrainFoliage(Entity entity, TerrainComponent& terrain, 
                 continue;
             }
             Transform& chunkTransform = scene->getComponent<Transform>(chunk.entity);
-            // not a child of the terrain
-            chunkTransform.layers = transform.layersInHierarchy;
+            chunkTransform.layers = terrainLayers;
             if (chunkTransform.position != terrainPosition ||
                 chunkTransform.rotation != terrainRotation ||
                 chunkTransform.scale != terrainScale){
