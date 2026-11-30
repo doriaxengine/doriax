@@ -87,7 +87,7 @@ namespace doriax {
 
         // entities created in between, for bundle builds
         size_t beginEntityRecord();
-        std::vector<Entity> endEntityRecord(size_t mark);
+        std::vector<Entity> endEntityRecord(size_t record);
 
     protected:
         virtual void onComponentAdded(Entity entity, ComponentId componentId) { (void)entity; (void)componentId; }

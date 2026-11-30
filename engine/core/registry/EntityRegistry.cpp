@@ -373,8 +373,8 @@ size_t EntityRegistry::beginEntityRecord(){
     return entityManager.beginRecord();
 }
 
-std::vector<Entity> EntityRegistry::endEntityRecord(size_t mark){
-    return entityManager.endRecord(mark);
+std::vector<Entity> EntityRegistry::endEntityRecord(size_t record){
+    return entityManager.endRecord(record);
 }
 
 void EntityRegistry::setDefaultEntityPool(EntityPool pool) { 
@@ -415,14 +415,13 @@ void EntityRegistry::addEntityChild(Entity parent, Entity child, bool changeTran
             return;
         }
 
-        transformChild.needUpdate = true;
-
         if (parent == NULL_ENTITY){
             size_t newIndex = findBranchLastIndex(findOldestParent(child)) + 1;
             moveChildToIndex(child, newIndex);
 
             Transform& transformChild = componentManager.getComponent<Transform>(child);
 
+            transformChild.needUpdate = true;
             transformChild.parent = NULL_ENTITY;
             if (changeTransform){
                 // set local position to be the same of world position
@@ -435,16 +434,16 @@ void EntityRegistry::addEntityChild(Entity parent, Entity child, bool changeTran
         }else{
             Signature parentSignature = entityManager.getSignature(parent);
             if (parentSignature.test(getComponentId<Transform>())){
-                // under itself or a descendant the hierarchy would loop
+                // under itself, a descendant or a looped parent the hierarchy would loop
                 auto transforms = componentManager.getComponentArray<Transform>();
                 Entity ancestor = parent;
-                for (size_t steps = 0; ancestor != NULL_ENTITY && steps <= transforms->size(); steps++){
-                    if (ancestor == child){
-                        Log::error("Cannot add entity %u as child of entity %u: it would create a hierarchy cycle", child, parent);
-                        return;
-                    }
+                for (size_t steps = 0; ancestor != NULL_ENTITY && ancestor != child && steps <= transforms->size(); steps++){
                     Transform* transform = transforms->findComponent(ancestor);
                     ancestor = transform ? transform->parent : NULL_ENTITY;
+                }
+                if (ancestor != NULL_ENTITY){
+                    Log::error("Cannot add entity %u as child of entity %u: it would create a hierarchy cycle", child, parent);
+                    return;
                 }
 
                 size_t newIndex = findBranchLastIndex(parent) + 1;
@@ -453,6 +452,7 @@ void EntityRegistry::addEntityChild(Entity parent, Entity child, bool changeTran
                 Transform& transformParent = componentManager.getComponent<Transform>(parent);
                 Transform& transformChild = componentManager.getComponent<Transform>(child);
 
+                transformChild.needUpdate = true;
                 if (transformChild.parent != parent) {
                     transformChild.parent = parent;
 
@@ -490,6 +490,12 @@ void EntityRegistry::moveChildToIndex(Entity entity, size_t index){
             size_t lastChildIndex = findBranchLastIndex(entity);
             size_t length = lastChildIndex - entityIndex + 1;
 
+            // the sort covers every component type in the branch
+            Signature moved;
+            for (size_t i = entityIndex; i <= lastChildIndex; i++){
+                moved |= entityManager.getSignature(transforms->getEntity(i));
+            }
+
             if (index > entityIndex){
                 if (index > 0){ // Prevent underflow
                     index--;
@@ -511,7 +517,7 @@ void EntityRegistry::moveChildToIndex(Entity entity, size_t index){
                 transforms->moveEntityRangeToIndex(entity, transforms->getEntity(lastChildIndex), index);
             }
 
-            sortComponentsByTransform(entityManager.getSignature(entity));
+            sortComponentsByTransform(moved);
         }
     }
 }
