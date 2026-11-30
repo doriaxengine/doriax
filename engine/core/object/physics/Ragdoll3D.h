@@ -17,6 +17,7 @@ namespace doriax{
     protected:
         void checkRagdoll(const Ragdoll3DComponent& ragdoll) const;
         JPH::BodyID getPartBodyID(Entity bone) const;
+        std::string getBoneName(Entity bone) const;
 
     public:
         Ragdoll3D(Scene* scene, Entity entity);

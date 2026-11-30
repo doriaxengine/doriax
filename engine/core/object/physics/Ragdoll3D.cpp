@@ -126,10 +126,24 @@ void Ragdoll3D::setMode(Ragdoll3DMode mode){
     scene->getSystem<PhysicsSystem>()->setRagdoll3DMode(getComponent<Ragdoll3DComponent>(), mode);
 }
 
+// a bone of this model, another one's of the same name is not
+std::string Ragdoll3D::getBoneName(Entity bone) const{
+    ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+    if (model){
+        for (auto const& mapped : model->bonesNameMapping){
+            if (mapped.second == bone){
+                return mapped.first;
+            }
+        }
+    }
+
+    return std::string();
+}
+
 bool Ragdoll3D::isPartKinematic(Entity bone) const{
-    const std::string name = scene->getEntityName(bone);
+    const std::string name = getBoneName(bone);
     for (const Ragdoll3DPart& part : getComponent<Ragdoll3DComponent>().parts){
-        if (part.bone == name){
+        if (!name.empty() && part.bone == name){
             return part.kinematic;
         }
     }
@@ -140,16 +154,16 @@ bool Ragdoll3D::isPartKinematic(Entity bone) const{
 void Ragdoll3D::setPartKinematic(Entity bone, bool kinematic){
     Ragdoll3DComponent& ragdoll = getComponent<Ragdoll3DComponent>();
 
-    const std::string name = scene->getEntityName(bone);
+    const std::string name = getBoneName(bone);
     for (Ragdoll3DPart& part : ragdoll.parts){
-        if (part.bone == name){
+        if (!name.empty() && part.bone == name){
             part.kinematic = kinematic;
             scene->getSystem<PhysicsSystem>()->setRagdoll3DMode(ragdoll, ragdoll.mode);
             return;
         }
     }
 
-    Log::error("Ragdoll3D has no part on bone %s", name.c_str());
+    Log::error("Ragdoll3D has no part on bone %u", bone);
 }
 
 float Ragdoll3D::getInfluence() const{
@@ -165,11 +179,18 @@ void Ragdoll3D::applyImpulse(const Vector3& impulse){
     Ragdoll3DComponent& ragdoll = getComponent<Ragdoll3DComponent>();
 
     checkRagdoll(ragdoll);
+    // parts still kinematic take it once the switch is done
+    if (ragdoll.needUpdateMode){
+        ragdoll.pendingImpulses.push_back({NULL_ENTITY, impulse, Vector3::ZERO, false});
+        return;
+    }
     // the body interface skips the locks a callback holds
     JPH::BodyInterface& bodyInterface = scene->getSystem<PhysicsSystem>()->getBodyInterface3D();
     const JPH::Vec3 velocity = JPH::Vec3(impulse.x, impulse.y, impulse.z) / std::max(ragdoll.mass, 0.001f);
     for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
-        bodyInterface.AddLinearVelocity(id, velocity);
+        if (bodyInterface.GetMotionType(id) == JPH::EMotionType::Dynamic){
+            bodyInterface.AddLinearVelocity(id, velocity);
+        }
     }
 }
 
@@ -302,12 +323,7 @@ void Ragdoll3D::setBitsFilter(uint16_t category, uint16_t mask){
     ragdoll.categoryBits = category;
     ragdoll.maskBits = mask;
 
-    if (ragdoll.ragdoll){
-        JPH::BodyInterface& body_interface = scene->getSystem<PhysicsSystem>()->getBodyInterface3D();
-        for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
-            body_interface.SetObjectLayer(id, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
-        }
-    }
+    scene->getSystem<PhysicsSystem>()->applyRagdoll3DFilter(ragdoll);
 }
 
 uint16_t Ragdoll3D::getCategoryBitsFilter() const{

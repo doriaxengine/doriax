@@ -2113,6 +2113,8 @@ std::string editor::Factory::createSoftBody3DComponent(int indentSpaces, EntityR
     code << ind << "softbody3d.friction = " << formatFloat(softBody.friction) << ";\n";
     code << ind << "softbody3d.restitution = " << formatFloat(softBody.restitution) << ";\n";
     code << ind << "softbody3d.gravityFactor = " << formatFloat(softBody.gravityFactor) << ";\n";
+    code << ind << "softbody3d.categoryBits = " << softBody.categoryBits << ";\n";
+    code << ind << "softbody3d.maskBits = " << softBody.maskBits << ";\n";
     code << ind << "softbody3d.vertexRadius = " << formatFloat(softBody.vertexRadius) << ";\n";
     code << ind << "softbody3d.iterations = " << softBody.iterations << ";\n";
     code << ind << "softbody3d.tethers = " << formatBool(softBody.tethers) << ";\n";
@@ -2142,6 +2144,8 @@ std::string editor::Factory::createRagdoll3DComponent(int indentSpaces, EntityRe
     code << ind << "ragdoll3d.linearDamping = " << formatFloat(ragdoll.linearDamping) << ";\n";
     code << ind << "ragdoll3d.angularDamping = " << formatFloat(ragdoll.angularDamping) << ";\n";
     code << ind << "ragdoll3d.gravityFactor = " << formatFloat(ragdoll.gravityFactor) << ";\n";
+    code << ind << "ragdoll3d.categoryBits = " << ragdoll.categoryBits << ";\n";
+    code << ind << "ragdoll3d.maskBits = " << ragdoll.maskBits << ";\n";
     code << ind << "ragdoll3d.motorFrequency = " << formatFloat(ragdoll.motorFrequency) << ";\n";
     code << ind << "ragdoll3d.motorDamping = " << formatFloat(ragdoll.motorDamping) << ";\n";
     code << ind << "ragdoll3d.motorMaxTorque = " << formatFloat(ragdoll.motorMaxTorque) << ";\n";

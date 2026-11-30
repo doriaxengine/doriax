@@ -90,6 +90,8 @@ namespace doriax{
         Matrix4 loadedTransform;
         Vector3 loadedScale = Vector3::UNIT_SCALE;
         uint64_t loadedSignature = 0;
+        uint16_t loadedCategoryBits = 1;
+        uint16_t loadedMaskBits = 0xFFFF;
         bool hardSkin = false;
         bool written = false; // the mesh holds simulated vertices
         bool loggedWait = false;

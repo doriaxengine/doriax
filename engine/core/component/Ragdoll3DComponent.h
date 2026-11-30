@@ -106,6 +106,8 @@ namespace doriax{
         std::vector<Ragdoll3DImpulse> pendingImpulses;
         Ragdoll3DMode loadedMode = Ragdoll3DMode::DYNAMIC;
         Vector3 loadedScale = Vector3::UNIT_SCALE;
+        uint16_t loadedCategoryBits = 1;
+        uint16_t loadedMaskBits = 0xFFFF;
     };
 
 }

@@ -3254,6 +3254,15 @@ ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {
         return failResult("The entity's mesh has no vertices to pin.");
     }
 
+    for (const char* flag : {"pinned", "replace"}) {
+        if (arguments.contains(flag) && !arguments[flag].is_boolean()) {
+            return failResult(std::string(flag) + " must be a boolean.");
+        }
+    }
+    if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f) {
+        return failResult("The entity has a zero scale, its vertices have no local position.");
+    }
+
     // the same welded vertices Paint Pins shows, in local space
     const bool pin = arguments.value("pinned", true);
     const Matrix4 toLocal = transform->modelMatrix.inverse();

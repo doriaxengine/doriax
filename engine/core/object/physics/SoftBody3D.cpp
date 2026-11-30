@@ -235,9 +235,7 @@ void SoftBody3D::setBitsFilter(uint16_t category, uint16_t mask){
     softBody.categoryBits = category;
     softBody.maskBits = mask;
 
-    if (!softBody.body.IsInvalid()){
-        scene->getSystem<PhysicsSystem>()->getBodyInterface3D().SetObjectLayer(softBody.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
-    }
+    scene->getSystem<PhysicsSystem>()->applySoftBody3DFilter(softBody);
 }
 
 uint16_t SoftBody3D::getCategoryBitsFilter() const{

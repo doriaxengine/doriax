@@ -365,6 +365,7 @@ void editor::SceneRender3D::clearEntityOverlays(){
     }
     softBodyLines.clear();
     softBodyGizmos.clear();
+    endPinStroke();
     pinPaintEntity = NULL_ENTITY;
 }
 

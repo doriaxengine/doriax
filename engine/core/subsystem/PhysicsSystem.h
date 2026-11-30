@@ -284,6 +284,9 @@ namespace doriax{
 		void destroyRagdoll3D(Ragdoll3DComponent& ragdoll);
 		// switches a built ragdoll, after the step if one runs
 		void setRagdoll3DMode(Ragdoll3DComponent& ragdoll, Ragdoll3DMode mode);
+		// filter bits of a built one, after the step if one runs
+		void applySoftBody3DFilter(SoftBody3DComponent& softBody);
+		void applyRagdoll3DFilter(Ragdoll3DComponent& ragdoll);
 		// writes the ragdoll pose over the animated bones
 		void updateRagdolls3D();
 		// parts fitted to each bone's skin, small bones join parents

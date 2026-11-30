@@ -146,6 +146,8 @@ namespace doriax{
 		return false;
 	}
 
+	inline bool isRagdollBody3D(Scene* scene, const JPH::BodyID& id, Entity entity);
+
 	// the character a body is the inner body of, if any
 	inline Entity innerBodyCharacter3D(Scene* scene, const JPH::Body& body){
 		if (!body.IsKinematic()){
@@ -163,8 +165,9 @@ namespace doriax{
 		if (entity == NULL_ENTITY){
 			return false;
 		}
-		BoneComponent* bone = scene->findComponent<BoneComponent>(static_cast<Entity>(other.GetUserData()));
-		return bone && isEntityOrChild3D(scene, bone->model, entity);
+		const Entity part = static_cast<Entity>(other.GetUserData());
+		BoneComponent* bone = scene->findComponent<BoneComponent>(part);
+		return bone && isRagdollBody3D(scene, other.GetID(), part) && isEntityOrChild3D(scene, bone->model, entity);
 	}
 
 	// the body of a part, invalid for parts changed since the build
@@ -395,14 +398,17 @@ namespace doriax{
 		}
 
 		virtual JPH::SoftBodyValidateResult OnSoftBodyContactValidate(const JPH::Body &inSoftBody, const JPH::Body &inOtherBody, JPH::SoftBodyContactSettings &ioSettings) override{
+			// callbacks on other threads may change the scene
+			std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
 			const Entity cloth = static_cast<Entity>(inSoftBody.GetUserData());
 			const Entity character = innerBodyCharacter3D(scene, inOtherBody);
 			if (character != NULL_ENTITY && isEntityOrChild3D(scene, cloth, character)){
 				return JPH::SoftBodyValidateResult::RejectContact;
 			}
 			// the ragdoll of its model pushes it, never the reverse
-			BoneComponent* bone = scene->findComponent<BoneComponent>(static_cast<Entity>(inOtherBody.GetUserData()));
-			if (bone && isEntityOrChild3D(scene, cloth, bone->model)){
+			const Entity part = static_cast<Entity>(inOtherBody.GetUserData());
+			BoneComponent* bone = scene->findComponent<BoneComponent>(part);
+			if (bone && isRagdollBody3D(scene, inOtherBody.GetID(), part) && isEntityOrChild3D(scene, cloth, bone->model)){
 				ioSettings.mInvMassScale2 = 0.0f;
 				ioSettings.mInvInertiaScale2 = 0.0f;
 			}
@@ -462,8 +468,11 @@ namespace doriax{
 		// See: ContactListener
 		virtual JPH::ValidateResult	OnContactValidate(const JPH::Body &inBody1, const JPH::Body &inBody2, JPH::RVec3Arg inBaseOffset, const JPH::CollideShapeResult &inCollisionResult) override{
 			// a character's inner body lets its own ragdoll fall
-			if (isOwnRagdollContact3D(scene, inBody1, inBody2) || isOwnRagdollContact3D(scene, inBody2, inBody1)){
-				return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+			if (inBody1.IsKinematic() || inBody2.IsKinematic()){
+				std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
+				if (isOwnRagdollContact3D(scene, inBody1, inBody2) || isOwnRagdollContact3D(scene, inBody2, inBody1)){
+					return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+				}
 			}
 
 			if (physicsSystem->shouldCollide3D.empty()){

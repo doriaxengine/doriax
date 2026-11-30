@@ -11906,7 +11906,10 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
         countedSignature = signature;
         numVertices = vertices.size();
     }
-    ImGui::Text("Pinned: %zu of %zu vertices", softBody.pinnedVertices.size(), numVertices);
+    // pins beyond a mesh made smaller do not count
+    size_t numPinned = 0;
+    for (uint32_t pin : softBody.pinnedVertices) numPinned += pin < numVertices ? 1 : 0;
+    ImGui::Text("Pinned: %zu of %zu vertices", numPinned, numVertices);
 
     SceneRender3D* render3D = sceneProject->sceneType == SceneType::SCENE_3D ? static_cast<SceneRender3D*>(sceneProject->sceneRender) : nullptr;
     if (render3D && entities.size() == 1){
@@ -12009,6 +12012,12 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
     ImGui::SeparatorText("Parts");
     ImGui::Text("Parts: %zu", ragdoll.parts.size());
 
+    ModelComponent* model = sceneProject->scene->findComponent<ModelComponent>(entities[0]);
+    if (!model || model->bonesNameMapping.empty()){
+        ImGui::TextDisabled("Needs a skinned model on this entity");
+        return;
+    }
+
     // like the Physics Asset tools, smaller bones join their parent
     static float minBoneSize = 0.15f;
     ImGui::SetNextItemWidth(6 * ImGui::GetFontSize());
@@ -12028,12 +12037,6 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
             multiCmd->setNoMerge();
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
-    }
-
-    ModelComponent* model = sceneProject->scene->findComponent<ModelComponent>(entities[0]);
-    if (!model || model->bonesNameMapping.empty()){
-        ImGui::TextDisabled("Needs a skinned model on this entity");
-        return;
     }
 
     if (ImGui::Button(ICON_FA_PLUS " Add Part")){
