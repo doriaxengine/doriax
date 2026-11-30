@@ -5224,8 +5224,10 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
         const Signature signature = scene->getSignature(entity);
         hasLayers = hasLayers || signature.test(scene->getComponentId<MeshComponent>()) || signature.test(scene->getComponentId<UIComponent>()) ||
             signature.test(scene->getComponentId<PointsComponent>()) || signature.test(scene->getComponentId<LinesComponent>()) ||
-            signature.test(scene->getComponentId<WaterComponent>()) || scene->findBranchLastIndex(entity) > transforms->getIndex(entity) ||
-            scene->getComponent<Transform>(entity).layers != 0;
+            signature.test(scene->getComponentId<WaterComponent>()) || scene->getComponent<Transform>(entity).layers != 0;
+        // children follow their parent in the array
+        const size_t next = transforms->getIndex(entity) + 1;
+        hasLayers = hasLayers || (next < transforms->size() && transforms->getComponentFromIndex(next).parent == entity);
     }
     if (hasLayers){
         layerMaskRow(cpType, "layers", "Layers", sceneProject, entities, 0, "Cameras draw it when their Cull Mask shares a layer. With none set it follows its parent, and layer 1 at the root.");

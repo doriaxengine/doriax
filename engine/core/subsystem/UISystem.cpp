@@ -2931,7 +2931,8 @@ bool UISystem::eventOnCharInput(wchar_t input){
             TextEditComponent& textedit = scene->getComponent<TextEditComponent>(entity);
             UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-            if (ui.focused){
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (ui.focused && transform && isVisibleToCamera(*transform)){
                 TextComponent* text = scene->findComponent<TextComponent>(textedit.text);
                 if (text && handleTextEditCharInput(textedit, *text, ui, codepoint)){
                     return true;
@@ -2952,7 +2953,8 @@ bool UISystem::eventOnKeyDown(int key, bool repeat, int mods){
             TextEditComponent& textedit = scene->getComponent<TextEditComponent>(entity);
             UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-            if (ui.focused){
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (ui.focused && transform && isVisibleToCamera(*transform)){
                 TextComponent* text = scene->findComponent<TextComponent>(textedit.text);
                 if (text && handleTextEditKeyDown(textedit, *text, ui, key, repeat, mods)){
                     return true;
