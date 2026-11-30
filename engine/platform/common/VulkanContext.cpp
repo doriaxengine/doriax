@@ -47,6 +47,8 @@ namespace {
     VkSwapchainKHR gSwapchain = VK_NULL_HANDLE;
     bool gSwapchainValid = false;
     bool gImageAcquired = false;
+    bool gFrameStarted = false;    // beginFrame has an image for this frame
+    bool gSwapchainDrawn = false;  // sokol got the swapchain this frame
     uint32_t gImageCount = 0;
     uint32_t gImageIndex = 0;
     uint32_t gSyncSlot = 0;
@@ -512,7 +514,22 @@ namespace {
         return true;
     }
 
+    // Waits out the acquire of an unused image before it is torn down
+    void releaseAcquiredImage() {
+        if (!gImageAcquired) return;
+        gImageAcquired = false;
+
+        const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        VkSubmitInfo submitInfo{};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submitInfo.waitSemaphoreCount = 1;
+        submitInfo.pWaitSemaphores = &gSync[gSyncSlot].presentComplete;
+        submitInfo.pWaitDstStageMask = &waitStage;
+        vkQueueSubmit(gQueue, 1, &submitInfo, VK_NULL_HANDLE);
+    }
+
     bool recreateSwapchain() {
+        releaseAcquiredImage();
         vkDeviceWaitIdle(gDevice);
         return createSwapchain();
     }
@@ -541,6 +558,7 @@ bool VulkanContext::create(const VulkanContextConfig& config) {
 
 void VulkanContext::destroy() {
     if (gDevice != VK_NULL_HANDLE) {
+        releaseAcquiredImage();
         vkDeviceWaitIdle(gDevice);
         destroySwapchain();
         vkDestroyDevice(gDevice, nullptr);
@@ -563,6 +581,8 @@ void VulkanContext::destroy() {
 }
 
 void VulkanContext::beginFrame() {
+    gFrameStarted = false;
+    gSwapchainDrawn = false;
     if (gDevice == VK_NULL_HANDLE) return;
 
     VkSurfaceCapabilitiesKHR capabilities{};
@@ -583,23 +603,32 @@ void VulkanContext::beginFrame() {
 
     if (!gSwapchainValid && !recreateSwapchain()) return;
 
-    const VkResult result = vkAcquireNextImageKHR(
-        gDevice, gSwapchain, UINT64_MAX, gSync[gSyncSlot].presentComplete,
-        VK_NULL_HANDLE, &gImageIndex);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-        gSwapchainValid = false;
-        return;
-    }
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        std::fprintf(stderr, "Error: Could not acquire a swapchain image (%d).\n", result);
-        return;
+    // An image kept by a frame that drew nothing is still ours to draw to
+    if (!gImageAcquired) {
+        const VkResult result = vkAcquireNextImageKHR(
+            gDevice, gSwapchain, UINT64_MAX, gSync[gSyncSlot].presentComplete,
+            VK_NULL_HANDLE, &gImageIndex);
+        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+            gSwapchainValid = false;
+            return;
+        }
+        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+            std::fprintf(stderr, "Error: Could not acquire a swapchain image (%d).\n", result);
+            return;
+        }
+        gImageAcquired = true;
     }
 
-    gImageAcquired = true;
+    gFrameStarted = true;
 }
 
 void VulkanContext::endFrame() {
-    if (!gImageAcquired) return;
+    const bool drawn = gSwapchainDrawn;
+    gFrameStarted = false;
+    gSwapchainDrawn = false;
+
+    // No swapchain pass means nothing signals renderFinished: keep the image
+    if (!gImageAcquired || !drawn) return;
     gImageAcquired = false;
 
     // Waits on the acquired image's semaphore, not the slot's: a swapchain is
@@ -642,7 +671,7 @@ sg_environment VulkanContext::environment() {
 
 sg_swapchain VulkanContext::swapchain() {
     sg_swapchain swapchain{};
-    swapchain.invalid = !gSwapchainValid || !gImageAcquired;
+    swapchain.invalid = !gSwapchainValid || !gImageAcquired || !gFrameStarted;
     swapchain.width = gWidth;
     swapchain.height = gHeight;
     swapchain.sample_count = 1;
@@ -658,5 +687,7 @@ sg_swapchain VulkanContext::swapchain() {
     swapchain.vulkan.depth_stencil_view = gDepthView;
     swapchain.vulkan.render_finished_semaphore = gSync[gImageIndex].renderFinished;
     swapchain.vulkan.present_complete_semaphore = gSync[gSyncSlot].presentComplete;
+    // sokol now waits on presentComplete and signals renderFinished
+    gSwapchainDrawn = true;
     return swapchain;
 }
