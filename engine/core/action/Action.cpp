@@ -18,6 +18,13 @@ Action::~Action(){
 void Action::start(){
     ActionComponent& action = getComponent<ActionComponent>();
 
+    // a stop cancelled here keeps no weight for a later start
+    if (action.stopTrigger && action.state != ActionState::Stopped){
+        if (AnimationComponent* animation = scene->findComponent<AnimationComponent>(entity)){
+            animation->keepWeight = false;
+        }
+    }
+
     // start() means "ensure running". Repeated calls while already running are
     // idempotent and must not leave a trigger that can resurrect the action after
     // a later stop. setTarget() sets stop/start directly when a restart is needed.
