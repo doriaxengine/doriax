@@ -5377,6 +5377,8 @@ YAML::Node editor::Stream::encodeMeshComponent(const MeshComponent& mesh, bool e
         node["vertexOffsetMax"] = mesh.vertexOffsetMax;
     if (mesh.sortOffset != 0.0f)
         node["sortOffset"] = mesh.sortOffset;
+    if (!mesh.autoTransparency)
+        node["autoTransparency"] = false;
 
     //node["needUpdateBuffer"] = mesh.needUpdateBuffer;
     //node["needReload"] = mesh.needReload;
@@ -5448,6 +5450,7 @@ MeshComponent editor::Stream::decodeMeshComponent(const YAML::Node& node, const 
     // Written only when set
     mesh.vertexOffsetMax = decodeFinite(node["vertexOffsetMax"], 0.0f);
     mesh.sortOffset = decodeFinite(node["sortOffset"], 0.0f);
+    mesh.autoTransparency = node["autoTransparency"] ? node["autoTransparency"].as<bool>() : true;
     mesh.needUpdateShaderUniforms = true;
 
     //mesh.needUpdateBuffer = node["needUpdateBuffer"].as<bool>();

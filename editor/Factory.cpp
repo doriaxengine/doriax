@@ -858,6 +858,10 @@ std::string editor::Factory::createMeshComponent(int indentSpaces, EntityRegistr
         code << ind << "mesh.vertexOffsetMax = " << formatFloat(mesh.vertexOffsetMax) << ";\n";
     if (mesh.sortOffset != 0.0f)
         code << ind << "mesh.sortOffset = " << formatFloat(mesh.sortOffset) << ";\n";
+    if (!mesh.autoTransparency){
+        code << ind << "mesh.autoTransparency = false;\n";
+        code << ind << "mesh.transparent = " << formatBool(mesh.transparent) << ";\n";
+    }
     code << ind << "mesh.vertexCount = " << formatUInt(mesh.vertexCount) << ";\n";
     //code << ind << "mesh.submeshes.resize(" << formatUInt(mesh.numSubmeshes) << ");\n";
     // Kept for a model too: its load reads the count to find the edited submeshes.
