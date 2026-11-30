@@ -390,6 +390,11 @@ namespace {
         return camera.depthTest && camera.transparentSort;
     }
 
+    // visible and on one of the camera's layers
+    bool isVisibleTo(const Transform& transform, const CameraComponent& camera){
+        return transform.visibleInHierarchy && (transform.layers & camera.cullMask);
+    }
+
     // along the view axis, farther draws first
     float viewDepth(const CameraComponent& camera, const Vector3& point, float offset){
         const Matrix4& view = camera.viewMatrix;
@@ -5898,7 +5903,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
             continue;
 
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-        if (!transform.visibleInHierarchy || mesh.transparent || mesh.readsSceneColor || mesh.readsSceneDepth)
+        if (!isVisibleTo(transform, camera) || mesh.transparent || mesh.readsSceneColor || mesh.readsSceneDepth)
             continue;
 
         InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
@@ -6081,7 +6086,7 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
             continue;
 
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-        if (!transform.visibleInHierarchy || mesh.transparent || mesh.readsSceneColor || mesh.readsSceneDepth)
+        if (!isVisibleTo(transform, camera) || mesh.transparent || mesh.readsSceneColor || mesh.readsSceneDepth)
             continue;
 
         InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
@@ -8842,7 +8847,7 @@ bool RenderSystem::isBehindWater(const std::vector<WaterRenderData>& waters, con
 }
 
 // the water with the eye below its surface and within its area, if it shows the view from inside
-WaterComponent* RenderSystem::findUnderwater(const Vector3& eye){
+WaterComponent* RenderSystem::findUnderwater(const Vector3& eye, uint32_t cullMask){
     // a dry volume, like a cabin below the waterline, keeps the view clear
     auto exclusions = scene->getComponentArray<WaterExclusionComponent>();
     for (int i = 0; i < exclusions->size(); i++){
@@ -8855,7 +8860,7 @@ WaterComponent* RenderSystem::findUnderwater(const Vector3& eye){
     for (int i = 0; i < waters->size(); i++){
         WaterComponent& water = waters->getComponentFromIndex(i);
         Transform* transform = scene->findComponent<Transform>(waters->getEntity(i));
-        if (!water.underwater || !water.loaded || water.needReload || !transform || !transform->visibleInHierarchy)
+        if (!water.underwater || !water.loaded || water.needReload || !transform || !transform->visibleInHierarchy || !(transform->layers & cullMask))
             continue;
 
         const AABB& area = water.worldAABB;
@@ -9679,6 +9684,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
     const float mNear = mainCameraPtr->nearClip, mFar = mainCameraPtr->farClip;
     const float mLeft = mainCameraPtr->leftClip, mRight = mainCameraPtr->rightClip;
     const float mBottom = mainCameraPtr->bottomClip, mTop = mainCameraPtr->topClip;
+    const uint32_t mCullMask = mainCameraPtr->cullMask;
     // mainCameraPtr must not be used past here (may dangle after camera creation)
 
     // Creating a reflection camera appends to the camera/transform arrays but never
@@ -9725,6 +9731,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         refCam->rightClip = mRight;
         refCam->bottomClip = mBottom;
         refCam->topClip = mTop;
+        refCam->cullMask = mCullMask;
 
         // recompute the reflection camera matrices with the override applied
         updateCamera(*refCam, *refCamTransform);
@@ -12263,7 +12270,7 @@ void RenderSystem::draw(){
             WaterComponent& water = waters->getComponentFromIndex(w);
             Transform* waterTransform = scene->findComponent<Transform>(waterEntity);
             // a water cannot sample its own reflection while rendering it
-            if (!water.loaded || water.needReload || !waterTransform || !waterTransform->visibleInHierarchy ||
+            if (!water.loaded || water.needReload || !waterTransform || !isVisibleTo(*waterTransform, camera) ||
                     getMirrorCamera(waterEntity) == cameraEntity || !isInsideCamera(camera, water.worldAABB) ||
                     samplesTarget(currentTarget, water.normalTexture) || samplesTarget(currentTarget, water.shaderTextures, water.shaderRender.get()))
                 continue;
@@ -12275,7 +12282,7 @@ void RenderSystem::draw(){
         }
 
         // the water the main camera is inside of, even with its surface out of view
-        WaterComponent* underwater = (isMainCamera && !disableUnderwater) ? findUnderwater(cameraTransform.worldPosition) : NULL;
+        WaterComponent* underwater = (isMainCamera && !disableUnderwater) ? findUnderwater(cameraTransform.worldPosition, camera.cullMask) : NULL;
         // not through a fade that samples what the pass draws into
         const bool fades = underwater && loadUnderwater(*underwater) &&
             !samplesTarget(currentTarget, underwater->shaderTextures, underwater->underwaterShader.get());
@@ -12296,7 +12303,7 @@ void RenderSystem::draw(){
         for (Entity reader : sceneColorReaders){
             const Transform* readerTransform = scene->findComponent<Transform>(reader);
             const MeshComponent* readerMesh = scene->findComponent<MeshComponent>(reader);
-            if (!readerTransform || !readerMesh || !readerTransform->visibleInHierarchy)
+            if (!readerTransform || !readerMesh || !isVisibleTo(*readerTransform, camera))
                 continue;
             const InstancedMeshComponent* readerInstances = scene->findComponent<InstancedMeshComponent>(reader);
             sceneColorMeshes = sceneColorMeshes || !cullsBatch(*readerMesh, readerInstances) || isInsideCamera(camera, readerMesh->worldAABB);
@@ -12434,7 +12441,7 @@ void RenderSystem::draw(){
                 }
 
                 MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-                if (!transform.visibleInHierarchy){
+                if (!isVisibleTo(transform, camera)){
                     continue;
                 }
 
@@ -12576,7 +12583,7 @@ void RenderSystem::draw(){
 
             const int settled = drawSettled ? settledIndex(entity) : -1;
             if (settled >= 0){
-                if (transform.visibleInHierarchy){
+                if (isVisibleTo(transform, camera)){
                     drawSettledSprite(settled, i);
                 }
                 continue;
@@ -12654,7 +12661,7 @@ void RenderSystem::draw(){
             if (signature.test(scene->getComponentId<MeshComponent>())){
                 MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
 
-                if (transform.visibleInHierarchy){
+                if (isVisibleTo(transform, camera)){
 
                     // Per-camera transparent-instance sorting is intentionally NOT done
                     // here: the instance buffer is shared across all cameras and sokol
@@ -12696,7 +12703,7 @@ void RenderSystem::draw(){
                 if (signature.test(scene->getComponentId<TextComponent>())){
                     isText = true;
                 }
-                if (transform.visibleInHierarchy && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
                     drawUI(ui, transform, colorPip);
 
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
@@ -12706,7 +12713,7 @@ void RenderSystem::draw(){
                 // shared across all cameras and sokol only allows one sg_update_buffer per
                 // buffer per frame (VALIDATE_UPDATEBUF_ONCE). Every camera reuses the main
                 // camera's ordering computed in update().
-                if (transform.visibleInHierarchy && !samplesTarget(currentTarget, points.texture) && !samplesTarget(currentTarget, points.shaderTextures, points.shaderRender.get())){
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, points.texture) && !samplesTarget(currentTarget, points.shaderTextures, points.shaderRender.get())){
                     if (!points.transparent){
                         drawPoints(points, transform, camera, cameraTransform, colorPip);
                     }else{
@@ -12728,7 +12735,7 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<LinesComponent>())){
                 LinesComponent& lines = scene->getComponent<LinesComponent>(entity);
 
-                if (transform.visibleInHierarchy && !samplesTarget(currentTarget, lines.shaderTextures, lines.shaderRender.get()))
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, lines.shaderTextures, lines.shaderRender.get()))
                     drawLines(lines, transform, cameraTransform, colorPip);
 
             }

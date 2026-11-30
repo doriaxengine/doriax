@@ -58,6 +58,10 @@ namespace doriax{
         // as of the last render update
         bool isVisibleInHierarchy() const;
 
+        // sets the children too, such as a model's parts
+        void setLayers(uint32_t layers);
+        uint32_t getLayers() const;
+
         void setBillboard(bool billboard, bool fake, bool cylindrical);
 
         void setBillboard(bool billboard);

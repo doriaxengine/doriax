@@ -1060,7 +1060,7 @@ namespace doriax{
 		bool drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera);
 		void destroyWater(Entity entity, WaterComponent& water);
 		static bool isBehindWater(const std::vector<WaterRenderData>& waters, const AABB& box);
-		WaterComponent* findUnderwater(const Vector3& eye);
+		WaterComponent* findUnderwater(const Vector3& eye, uint32_t cullMask);
 		bool loadUnderwater(WaterComponent& water);
 		void updateWaterExclusions();
 		void setWaterExclusionParams(const WaterComponent& water, const Vector3& eye, fs_water_t& params);

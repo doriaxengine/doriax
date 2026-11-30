@@ -114,6 +114,9 @@ namespace doriax{
         void setDepthTest(bool depthTest);
         bool isDepthTest() const;
 
+        void setCullMask(uint32_t cullMask);
+        uint32_t getCullMask() const;
+
         Ray screenToRay(float x, float y);
 
         float getDistanceFromTarget() const;

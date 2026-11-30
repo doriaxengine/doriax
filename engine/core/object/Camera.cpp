@@ -596,6 +596,18 @@ bool Camera::isDepthTest() const{
     return camera.depthTest;
 }
 
+void Camera::setCullMask(uint32_t cullMask){
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    camera.cullMask = cullMask;
+}
+
+uint32_t Camera::getCullMask() const{
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    return camera.cullMask;
+}
+
 Ray Camera::screenToRay(float x, float y){
     CameraComponent& camera = getComponent<CameraComponent>();
 

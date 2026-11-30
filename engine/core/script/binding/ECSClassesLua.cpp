@@ -856,6 +856,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("modelMatrix", &Transform::modelMatrix)
         .addProperty("visible", &Transform::visible, &Transform::visible)
         .addProperty("visibleInHierarchy", &Transform::visibleInHierarchy)
+        .addProperty("layers", &Transform::layers, &Transform::layers)
         // reparent with addChild
         .addProperty("parent", &Transform::parent)
         .addProperty("distanceToCamera", &Transform::distanceToCamera)
@@ -894,6 +895,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("framebufferHeight", &CameraComponent::framebufferHeight, &CameraComponent::framebufferHeight)
         .addProperty("framebufferFilter", &CameraComponent::framebufferFilter, &CameraComponent::framebufferFilter)
         .addProperty("transparentSort", &CameraComponent::transparentSort, &CameraComponent::transparentSort)
+        .addProperty("cullMask", &CameraComponent::cullMask, &CameraComponent::cullMask)
         .addProperty("depthTest", &CameraComponent::depthTest, &CameraComponent::depthTest)
         .addProperty("useTarget", &CameraComponent::useTarget, &CameraComponent::useTarget)
         .addProperty("autoResize", &CameraComponent::autoResize, &CameraComponent::autoResize)

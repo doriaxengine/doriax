@@ -8,6 +8,7 @@
 #include "math/Quaternion.h"
 #include "math/Matrix4.h"
 #include "ecs/Entity.h"
+#include <cstdint>
 
 namespace doriax{
 
@@ -31,6 +32,8 @@ namespace doriax{
         bool visible = true;
         // visible and every ancestor visible, set by RenderSystem
         bool visibleInHierarchy = true;
+        // drawn by the cameras whose cullMask shares one
+        uint32_t layers = 1;
 
         Entity parent = NULL_ENTITY;
 

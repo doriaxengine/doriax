@@ -15,6 +15,7 @@
 #define DEFAULT_ORTHO_FAR           10
 #define DEFAULT_PERSPECTIVE_NEAR    0.2
 #define DEFAULT_PERSPECTIVE_FAR     200
+#define DEFAULT_CULL_MASK           0xFFFFF // the 20 user layers
 
 namespace doriax{
 
@@ -80,6 +81,9 @@ namespace doriax{
 
         // draw transparent renderables back to front (needs depthTest)
         bool transparentSort = true;
+
+        // the entity layers it draws
+        uint32_t cullMask = DEFAULT_CULL_MASK;
 
         // false makes the camera ignore the depth buffer and composite in submission
         // order, like a 2D canvas. Instance and point batches follow the main camera
