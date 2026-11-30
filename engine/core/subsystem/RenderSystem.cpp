@@ -223,7 +223,7 @@ namespace {
     // getCenter() asserts on null/infinite boxes. New foliage (and any empty
     // instanced mesh) leaves worldAABB null; AABB::ZERO is the unloaded default
     // and is not a useful sample point.
-    Vector3 meshProbeSamplePosition(const MeshComponent& mesh, const Transform& transform){
+    Vector3 meshBoundsCenter(const MeshComponent& mesh, const Transform& transform){
         if (mesh.worldAABB.isFinite() && mesh.worldAABB != AABB::ZERO){
             return mesh.worldAABB.getCenter();
         }
@@ -391,8 +391,12 @@ namespace {
     }
 
     // along the view axis, farther draws first
-    float viewDepth(const CameraComponent& camera, const Vector3& point){
-        return -(camera.viewMatrix * point).z;
+    float viewDepth(const CameraComponent& camera, const Vector3& point, float offset){
+        const Matrix4& view = camera.viewMatrix;
+        const float depth = -(view[0][2] * point.x + view[1][2] * point.y + view[2][2] * point.z + view[3][2]) - offset;
+
+        // a NaN would break the heap order
+        return std::isnan(depth) ? 0.0f : depth;
     }
 
     float readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
@@ -5435,7 +5439,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 // Probe assignment is per renderable. Its bounds center is a
                 // better representative point than the entity origin for meshes
                 // whose geometry is offset in local space.
-                Vector3 probeSamplePosition = meshProbeSamplePosition(mesh, transform);
+                Vector3 probeSamplePosition = meshBoundsCenter(mesh, transform);
                 selectReflectionProbe(probeSamplePosition, fs_reflection_probe, probeTexture);
                 ShaderData& probeShaderData = mesh.submeshes[i].shader.get()->shaderData;
                 addSkyEnvironment(render, probeShaderData);
@@ -6099,7 +6103,7 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
         // the IBL source the composite reads back, coded as in composite.frag
         fs_reflection_probe_t probeParams;
         TextureRender* probeTexture = nullptr;
-        Vector3 probeSamplePosition = meshProbeSamplePosition(mesh, transform);
+        Vector3 probeSamplePosition = meshBoundsCenter(mesh, transform);
         int iblCode = 1;
         if (meshIBL && selectReflectionProbe(probeSamplePosition, probeParams, probeTexture) && probeParams.position_weight.w > 0.001f){
             // probes can share an authored cubemap, so a slot matches all it holds
@@ -12449,10 +12453,9 @@ void RenderSystem::draw(){
                     opaqueRenders.push_back({entity, &mesh, instmesh, terrain, tilemap, &transform, distance, opaqueSortKey(mesh, distance, colorPip)});
                 }else if (distanceSort){
                     auto& renders = isBehindWater(passWaters, mesh.worldAABB) ? behindWaterRenders : transparentRenders;
-                    // the bounds center, a pivot can be far from the mesh
-                    const AABB& box = mesh.worldAABB;
-                    const Vector3 center = (box.isNull() || box.isInfinite()) ? transform.worldPosition : box.getCenter();
-                    renders.push({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, viewDepth(camera, center) - mesh.sortOffset, i});
+                    // bounds center; a billboard's bounds don't turn with it
+                    const Vector3 center = transform.billboard ? transform.worldPosition : meshBoundsCenter(mesh, transform);
+                    renders.push({TransparentRenderType::MESH, entity, &mesh, nullptr, instmesh, terrain, tilemap, &transform, viewDepth(camera, center, mesh.sortOffset), i});
                 }
             }
 
@@ -12709,7 +12712,7 @@ void RenderSystem::draw(){
                     }else{
                         const bool behindWater = !passWaters.empty() && isBehindWater(passWaters, transform.modelMatrix * points.aabb);
                         // the emitter, as the bounds of live points move every frame
-                        const float depth = viewDepth(camera, transform.worldPosition);
+                        const float depth = distanceSort ? viewDepth(camera, transform.worldPosition, 0.0f) : 0.0f;
                         const TransparentRenderData renderData = {TransparentRenderType::POINTS, entity, nullptr, &points, nullptr, nullptr, nullptr, &transform, depth, i};
                         if (distanceSort){
                             auto& renders = behindWater ? behindWaterRenders : transparentRenders;
