@@ -6566,6 +6566,8 @@ void PhysicsSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
 					ragdoll.needReloadRagdoll = true;
 				}
 			}
+			std::vector<Ragdoll2DImpulse>& pushes = ragdoll.pendingImpulses;
+			pushes.erase(std::remove_if(pushes.begin(), pushes.end(), [entity](const Ragdoll2DImpulse& push){ return push.bone == entity; }), pushes.end());
 		}
 	} else if (componentId == scene->getComponentId<TilemapComponent>()) {
 		// boxes built from these tiles go with them

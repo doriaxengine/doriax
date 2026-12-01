@@ -5918,6 +5918,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         // Drop the wakes left during play, and start the effect clock over
         sceneProject->scene->getSystem<RenderSystem>()->clearWaterWakes();
         sceneProject->scene->getSystem<RenderSystem>()->resetAnimationTime();
+        sceneProject->scene->getSystem<RenderSystem>()->clearIK2D();
 
         // Restore snapshot if present
         if (sceneProject->playStateSnapshot && !sceneProject->playStateSnapshot.IsNull()) {

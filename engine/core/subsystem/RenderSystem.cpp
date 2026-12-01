@@ -631,6 +631,8 @@ void RenderSystem::destroy(){
     // View teardown keeps the scene alive; retain CPU assets for its next load.
     const bool reloadView = !Engine::isViewLoaded();
 
+    clearIK2D();
+
     unsettleSprites();
 
     for (auto& copy : shaderLevelTextures){
@@ -9576,28 +9578,21 @@ namespace{
 
 }
 
-namespace{
+void RenderSystem::restoreIK2D(){
     // in reverse, so a bone two chains share gets its own pose,
     // unless something else moved it since
-    void restoreIK2DPoses(Scene* scene, std::vector<IK2DPose>& poses){
-        for (auto pose = poses.rbegin(); pose != poses.rend(); ++pose){
-            Transform* transform = scene->findComponent<Transform>(pose->bone);
-            if (transform && transform->rotation == pose->solved){
-                transform->rotation = pose->base;
-                transform->needUpdate = true;
-            }
+    for (auto pose = ik2DPoses.rbegin(); pose != ik2DPoses.rend(); ++pose){
+        Transform* transform = scene->findComponent<Transform>(pose->bone);
+        if (transform && transform->rotation == pose->solved){
+            transform->rotation = pose->base;
+            transform->needUpdate = true;
         }
-        poses.clear();
     }
+    ik2DPoses.clear();
 }
 
-void RenderSystem::restoreIK2D(){
-    auto iks = scene->getComponentArray<IK2DComponent>();
-    for (int i = (int)iks->size() - 1; i >= 0; i--){
-        restoreIK2DPoses(scene, iks->getComponentFromIndex(i).poses);
-    }
-    // the chains of IKs removed since
-    restoreIK2DPoses(scene, releasedIK2DPoses);
+void RenderSystem::clearIK2D(){
+    ik2DPoses.clear();
 }
 
 // each frame starts from the pose under the IK, see restoreIK2D
@@ -9629,10 +9624,9 @@ void RenderSystem::updateIK2D(){
         if (count == 0){
             continue;
         }
-        ik.poses.resize(count);
+        const size_t first = ik2DPoses.size();
         for (int k = 0; k < count; k++){
-            ik.poses[k].bone = chainBones[k];
-            ik.poses[k].base = chain[k]->rotation;
+            ik2DPoses.push_back({chainBones[k], chain[k]->rotation, chain[k]->rotation});
         }
         updateTransformChain(tipEntity);
         updateTransformChain(ik.target);
@@ -9660,9 +9654,6 @@ void RenderSystem::updateIK2D(){
             const Vector2 toTarget = target - joints[0];
             float d = toTarget.length();
             if (l1 < 1e-4f || l2 < 1e-4f || d < 1e-4f){
-                for (int k = 0; k < count; k++){
-                    ik.poses[k].solved = chain[k]->rotation;
-                }
                 continue;
             }
             const float base = std::atan2(toTarget.y, toTarget.x);
@@ -9708,7 +9699,7 @@ void RenderSystem::updateIK2D(){
             transform->needUpdate = true;
         }
         for (int k = 0; k < count; k++){
-            ik.poses[k].solved = chain[k]->rotation;
+            ik2DPoses[first + k].solved = chain[k]->rotation;
         }
     }
 }
@@ -13372,15 +13363,15 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     unsettleSprite(entity);
-    if (componentId == scene->getComponentId<IK2DComponent>()) {
-        // its chain gets its pose back as the next frame unwinds
-        const std::vector<IK2DPose>& poses = scene->getComponent<IK2DComponent>(entity).poses;
-        releasedIK2DPoses.insert(releasedIK2DPoses.end(), poses.begin(), poses.end());
-    } else if (componentId == scene->getComponentId<Transform>()) {
-        // a bone gone, its id may be reused by an entity that is not one
+    if (componentId == scene->getComponentId<Transform>()) {
+        // an entity gone, its id may be reused by one that is not it
         auto skins = scene->getComponentArray<Skin2DComponent>();
         for (int i = 0; i < skins->size(); i++){
             Skin2DComponent& skin = skins->getComponentFromIndex(i);
+            if (skin.skeleton == entity){
+                skin.skeleton = NULL_ENTITY;
+                skin.needUpdateSkin = true;
+            }
             for (Skin2DBone& bone : skin.bones){
                 if (bone.entity == entity){
                     bone.entity = NULL_ENTITY;
@@ -13390,11 +13381,10 @@ void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         }
         auto iks = scene->getComponentArray<IK2DComponent>();
         for (int i = 0; i < iks->size(); i++){
-            for (IK2DPose& pose : iks->getComponentFromIndex(i).poses){
-                if (pose.bone == entity) pose.bone = NULL_ENTITY;
-            }
+            IK2DComponent& ik = iks->getComponentFromIndex(i);
+            if (ik.target == entity) ik.target = NULL_ENTITY;
         }
-        for (IK2DPose& pose : releasedIK2DPoses){
+        for (IK2DPose& pose : ik2DPoses){
             if (pose.bone == entity) pose.bone = NULL_ENTITY;
         }
     } else if (componentId == scene->getComponentId<LightComponent>()) {

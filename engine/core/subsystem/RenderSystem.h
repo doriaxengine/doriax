@@ -22,7 +22,6 @@
 #include "component/TerrainComponent.h"
 #include "component/TilemapComponent.h"
 #include "component/SpriteComponent.h"
-#include "component/IK2DComponent.h"
 #include "component/Transform.h"
 #include "render/ObjectRender.h"
 #include "render/CameraRender.h"
@@ -930,8 +929,14 @@ namespace doriax{
 		void updateSkins2D();
 		// a 2D bone moved this frame, so the skinned polygons follow
 		bool bones2DMoved = true;
-		// poses of removed IKs, restored at the next restoreIK2D
-		std::vector<IK2DPose> releasedIK2DPoses;
+		// a bone's rotation under an IK and what the IK wrote over it
+		struct IK2DPose{
+			Entity bone;
+			Quaternion base;
+			Quaternion solved;
+		};
+		// in solve order, unwound in reverse, removed IKs included
+		std::vector<IK2DPose> ik2DPoses;
 		bool canBatchSprite(const MeshComponent& mesh) const;
 		bool batchSprite(Entity entity, MeshComponent& mesh, Transform& transform, CameraComponent& camera, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap);
 		bool getSpriteLayout(MeshComponent& mesh, SpriteLayout& layout) const;
@@ -1260,6 +1265,8 @@ namespace doriax{
 		void updateTransformChain(Entity entity);
 		// gives every IK chain its pose back, before the animation
 		void restoreIK2D();
+		// forgets what the IKs wrote, the editor calls it on Stop
+		void clearIK2D();
 		// turns the 2D bone chains to their targets, after the animation
 		void updateIK2D();
 		// rest poses for 2D bones with none, before the animation
