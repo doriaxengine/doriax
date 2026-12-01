@@ -631,7 +631,10 @@ void RenderSystem::destroy(){
     // View teardown keeps the scene alive; retain CPU assets for its next load.
     const bool reloadView = !Engine::isViewLoaded();
 
-    clearIK2D();
+    // a scene that stays unwinds its IKs next frame
+    if (!reloadView){
+        clearIK2D();
+    }
 
     unsettleSprites();
 
@@ -13358,17 +13361,24 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
                 mesh->needReload = true;
             mesh->needUpdateAABB = true;
         }
+    } else if (componentId == scene->getComponentId<Bone2DComponent>()) {
+        // skins find bones by name, a new or undeleted one may be theirs
+        auto skins = scene->getComponentArray<Skin2DComponent>();
+        for (int i = 0; i < skins->size(); i++){
+            skins->getComponentFromIndex(i).needUpdateSkin = true;
+        }
     }
 }
 
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<Transform>()) {
-        // an entity gone, its id may be reused by one that is not it
+        // an entity gone, its id may be reused by one that is not it;
+        // a stopped scene keeps its references, the editor's undo brings it back
         auto skins = scene->getComponentArray<Skin2DComponent>();
         for (int i = 0; i < skins->size(); i++){
             Skin2DComponent& skin = skins->getComponentFromIndex(i);
-            if (skin.skeleton == entity){
+            if (skin.skeleton == entity && !animationPaused){
                 skin.skeleton = NULL_ENTITY;
                 skin.needUpdateSkin = true;
             }
@@ -13382,7 +13392,7 @@ void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         auto iks = scene->getComponentArray<IK2DComponent>();
         for (int i = 0; i < iks->size(); i++){
             IK2DComponent& ik = iks->getComponentFromIndex(i);
-            if (ik.target == entity) ik.target = NULL_ENTITY;
+            if (ik.target == entity && !animationPaused) ik.target = NULL_ENTITY;
         }
         for (IK2DPose& pose : ik2DPoses){
             if (pose.bone == entity) pose.bone = NULL_ENTITY;
