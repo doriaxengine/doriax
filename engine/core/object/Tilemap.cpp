@@ -106,6 +106,9 @@ void Tilemap::addRect(int id, const std::string& name, const std::string& textur
             }
 
             submeshId = mesh.numSubmeshes;
+            // as the first atlas, its border tiles would bleed the opposite edge
+            mesh.submeshes[submeshId].material.baseColorTexture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+            mesh.submeshes[submeshId].material.baseColorTexture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
             mesh.submeshes[submeshId].material.baseColorTexture.setPath(texture);
             mesh.submeshes[submeshId].material.baseColorTexture.setMinFilter(texFilter);
             mesh.submeshes[submeshId].material.baseColorTexture.setMagFilter(texFilter);

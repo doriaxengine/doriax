@@ -140,7 +140,13 @@ bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, Compon
 }
 
 Texture editor::ProjectUtils::slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path) {
-    return isEdgeClampedSlot(scene, entity, component, property) ? edgeClampedTexture(path) : Texture(path);
+    // no path clears the slot, keeping its clamp
+    Texture texture = path.empty() ? Texture() : Texture(path);
+    if (isEdgeClampedSlot(scene, entity, component, property)) {
+        texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+    }
+    return texture;
 }
 
 void editor::ProjectUtils::setDefaultSkyTexture(Texture& outTexture) {

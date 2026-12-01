@@ -1892,7 +1892,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             }
             // empty clears it
             if (args["texture_path"].get<std::string>().empty())
-                return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, Texture(), onChanged);
+                return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, ""), onChanged);
             std::vector<std::string> paths;
             std::istringstream texturePath(args["texture_path"].get<std::string>());
             for (std::string path; std::getline(texturePath, path, '|');) {

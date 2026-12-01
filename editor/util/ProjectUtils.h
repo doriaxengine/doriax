@@ -110,7 +110,7 @@ public:
     static Texture edgeClampedTexture(const std::string& path);
     // sprites, tilemaps, polygons and UI default to clamped textures
     static bool isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property);
-    // A new image for a texture property, see isEdgeClampedSlot
+    // A new image for a texture property, see isEdgeClampedSlot; "" clears it
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
     // The 2D bones under the roots, roots included, parents first
