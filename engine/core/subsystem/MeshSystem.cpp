@@ -915,8 +915,8 @@ std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity ent
             const float dx = point.x - (segments[b].start.x + axis.x * t);
             const float dy = point.y - (segments[b].start.y + axis.y * t);
             // falls off fast, so a point belongs to the bones right by it
-            const float near = 1.0f / (dx * dx + dy * dy + soft);
-            weights[b] = near * near;
+            const float closeness = 1.0f / (dx * dx + dy * dy + soft);
+            weights[b] = closeness * closeness;
             strongest = std::max(strongest, weights[b]);
         }
         float total = 0.0f;
