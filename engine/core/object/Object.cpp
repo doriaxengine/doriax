@@ -272,6 +272,15 @@ Body2D Object::getBody2D(){
 void Object::removeBody2D(){
     scene->getSystem<PhysicsSystem>()->removeBody2D(entity);
 }
+
+Ragdoll2D Object::getRagdoll2D(){
+    scene->getSystem<PhysicsSystem>()->createRagdoll2D(entity);
+    return Ragdoll2D(scene, entity);
+}
+
+void Object::removeRagdoll2D(){
+    scene->getSystem<PhysicsSystem>()->removeRagdoll2D(entity);
+}
 #endif
 
 #ifdef DORIAX_PHYSICS_3D

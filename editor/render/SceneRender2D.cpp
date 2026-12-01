@@ -7,7 +7,8 @@
 #include "LineDrawUtils.h"
 #include "command/CommandHandle.h"
 #include "command/type/PropertyCmd.h"
-#include "util/Angle.h"
+#include "subsystem/MeshSystem.h"
+#include "subsystem/PhysicsSystem.h"
 #include "imgui.h"
 
 #include <algorithm>
@@ -1498,13 +1499,17 @@ Vector3 editor::SceneRender2D::skinnedPointWorld(Entity entity, size_t point) co
     if (!skin2d || !skin){
         return transform.modelMatrix * local;
     }
+    // the four bones the shader takes, weighed as it does
+    float ids[4];
+    float weights[4];
+    MeshSystem::getSkin2DInfluences(*skin2d, point, ids, weights);
     Vector3 moved = Vector3::ZERO;
     float total = 0.0f;
-    for (size_t b = 0; b < skin2d->bones.size() && b < (size_t)(MAX_BONES - 1); b++){
-        const float weight = point < skin2d->bones[b].weights.size() ? skin2d->bones[b].weights[point] : 0.0f;
-        if (weight > 0.0f){
-            moved += (skin->bonesMatrix[b] * local) * weight;
-            total += weight;
+    for (int k = 0; k < 4; k++){
+        const size_t id = (size_t)ids[k];
+        if (weights[k] > 0.0f && id < skin->bonesMatrix.size()){
+            moved += (skin->bonesMatrix[id] * local) * weights[k];
+            total += weights[k];
         }
     }
     return transform.modelMatrix * (total > 0.0f ? moved / total : local);
@@ -1518,6 +1523,7 @@ void editor::SceneRender2D::paintWeights(float x, float y){
 
     const Vector3 at = camera->screenToRay(x, y).getOrigin();
     const float radius = weightBrushRadius * weightBrushScale * zoom;
+    if (!(radius > 0.0f)) return;
     for (Skin2DBone& bone : skin->bones) {
         bone.weights.resize(polygon->points.size(), 0.0f);
     }
@@ -1597,31 +1603,13 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
                 Transform* boneTransform = scene->findComponent<Transform>(bone);
                 if (!boneTransform) continue;
 
-                // the shape in the bone's frame, drawn where the bone is
-                const float turn = Angle::degToRad(part.rotation);
-                const float c = std::cos(turn);
-                const float s = std::sin(turn);
-                auto place = [&](float px, float py) {
-                    return boneTransform->modelMatrix * Vector3(part.position.x + px * c - py * s, part.position.y + px * s + py * c, 0.0f);
-                };
-                std::vector<Vector3> outline;
-                if (part.shape == Ragdoll2DShape::BOX) {
-                    outline = {place(-part.size.x * 0.5f, -part.size.y * 0.5f), place(part.size.x * 0.5f, -part.size.y * 0.5f),
-                               place(part.size.x * 0.5f, part.size.y * 0.5f), place(-part.size.x * 0.5f, part.size.y * 0.5f)};
-                } else {
-                    const float half = part.shape == Ragdoll2DShape::CAPSULE ? part.halfLength : 0.0f;
-                    const int steps = 10;
-                    for (int k = 0; k <= steps; k++) {
-                        const float a = -1.5707963f + 3.1415927f * k / steps;
-                        outline.push_back(place(half + part.radius * std::cos(a), part.radius * std::sin(a)));
-                    }
-                    for (int k = 0; k <= steps; k++) {
-                        const float a = 1.5707963f + 3.1415927f * k / steps;
-                        outline.push_back(place(-half + part.radius * std::cos(a), part.radius * std::sin(a)));
-                    }
-                }
+                // the shape as Box2D gets it, where the bone is
+                const std::vector<Vector2> outline = PhysicsSystem::getRagdoll2DPartOutline(scene, bone, part);
+                const float depth = boneTransform->worldPosition.z;
                 for (size_t k = 0; k < outline.size(); k++) {
-                    boneLines->addLine(outline[k], outline[(k + 1) % outline.size()], partColor);
+                    const Vector2& from = outline[k];
+                    const Vector2& to = outline[(k + 1) % outline.size()];
+                    boneLines->addLine(Vector3(from.x, from.y, depth), Vector3(to.x, to.y, depth), partColor);
                 }
                 any = true;
             }

@@ -94,7 +94,7 @@ namespace doriax{
         static std::shared_ptr<std::array<TextureData,6>> buildGLTFTextureFaces(tinygltf::Model& model, int textureIndex);
 
         bool createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera);
-        bool createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL);
+        bool createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL, SkinComponent* palette = NULL);
         bool createTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
 
         void changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent& mesh);
@@ -176,6 +176,13 @@ namespace doriax{
     public:
         // each polygon point weighed by the 2D bones near it at rest
         static std::vector<Skin2DBone> generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton);
+        static std::vector<Skin2DBone> generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton, const std::vector<PolygonPoint>& points);
+        // a skin's frame: its skeleton, or the parent of a bone one
+        static Entity getSkin2DFrame(Scene* scene, Entity skeleton);
+        // a bone's rest in the frame, entities with no rest as they are
+        static Matrix4 getBone2DRestMatrix(Scene* scene, Entity bone, Entity frame);
+        // the four bones that move a point and their share, as drawn
+        static void getSkin2DInfluences(const Skin2DComponent& skin, size_t point, float ids[4], float weights[4]);
         // polygon points as a grid, so bones have points to bend
         static std::vector<PolygonPoint> generatePolygonGrid(float width, float height, unsigned int columns, unsigned int rows);
 
@@ -307,7 +314,7 @@ namespace doriax{
         // vertex data on the CPU, so not still waiting to be built or loaded
         static bool hasGeometry(const MeshComponent& mesh);
         bool createOrUpdateTerrain(TerrainComponent& terrain, MeshComponent& mesh, Transform& transform);
-        bool createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL);
+        bool createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL, SkinComponent* palette = NULL);
         bool createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
         bool createOrUpdateModel(Entity entity, ModelComponent& model);
 

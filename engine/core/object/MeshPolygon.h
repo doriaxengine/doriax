@@ -26,6 +26,10 @@ namespace doriax{
 
         void setFlipY(bool flipY);
         bool isFlipY() const;
+
+        // bends it with the 2D bones under skeleton, by nearness
+        void bindSkin2D(Entity skeleton);
+        void removeSkin2D();
     };
 }
 

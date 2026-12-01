@@ -12,8 +12,10 @@ namespace doriax{
     class DORIAX_API Ragdoll2D: public EntityHandle{
     protected:
         void checkRagdoll(const Ragdoll2DComponent& ragdoll) const;
+        Ragdoll2DBody* findBody(Entity bone) const;
         Ragdoll2DPart* findPart(Entity bone) const;
         float getPointsToMeterScale() const;
+        bool refuseChange() const;
 
     public:
         Ragdoll2D(Scene* scene, Entity entity);

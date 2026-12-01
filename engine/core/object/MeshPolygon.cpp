@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "component/MeshPolygonComponent.h"
+#include "component/Skin2DComponent.h"
 #include "subsystem/MeshSystem.h"
 
 using namespace doriax;
@@ -48,6 +49,25 @@ void MeshPolygon::clearVertices(){
     pcomp.points.clear();
 
     pcomp.needUpdatePolygon = true;
+}
+
+void MeshPolygon::bindSkin2D(Entity skeleton){
+    if (!scene->findComponent<Skin2DComponent>(entity)){
+        scene->addComponent<Skin2DComponent>(entity, {});
+    }
+    Skin2DComponent& skin = getComponent<Skin2DComponent>();
+
+    skin.skeleton = skeleton;
+    skin.bones = MeshSystem::generateSkin2DBones(scene, entity, skeleton);
+    skin.needUpdateSkin = true;
+}
+
+void MeshPolygon::removeSkin2D(){
+    if (scene->findComponent<Skin2DComponent>(entity)){
+        scene->removeComponent<Skin2DComponent>(entity);
+    }
+    // drawn again without the bone weights
+    getComponent<MeshPolygonComponent>().needUpdatePolygon = true;
 }
 
 unsigned int MeshPolygon::getWidth(){

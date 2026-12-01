@@ -2094,6 +2094,9 @@ void ActionSystem::update(double dt){
         return;
     }
 
+    // rest poses before the animation moves the bones
+    scene->getSystem<RenderSystem>()->updateBones2D();
+
     clearPoseBlend();
 
     //Animations actions

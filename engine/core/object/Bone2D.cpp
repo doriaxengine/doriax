@@ -4,6 +4,7 @@
 #include "Bone2D.h"
 
 #include "component/Bone2DComponent.h"
+#include "component/IK2DComponent.h"
 
 using namespace doriax;
 
@@ -61,6 +62,19 @@ Quaternion Bone2D::getRestRotation() const{
 
 Vector3 Bone2D::getRestScale() const{
     return getComponent<Bone2DComponent>().restScale;
+}
+
+IK2D Bone2D::getIK2D(){
+    if (!scene->findComponent<IK2DComponent>(entity)){
+        scene->addComponent<IK2DComponent>(entity, {});
+    }
+    return IK2D(scene, entity);
+}
+
+void Bone2D::removeIK2D(){
+    if (scene->findComponent<IK2DComponent>(entity)){
+        scene->removeComponent<IK2DComponent>(entity);
+    }
 }
 
 Vector3 Bone2D::getWorldTip() const{

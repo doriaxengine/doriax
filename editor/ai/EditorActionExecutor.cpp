@@ -3286,30 +3286,28 @@ ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {
     }
 
     // a grid over its bounds first, for points to bend
-    if (arguments.contains("grid_columns") || arguments.contains("grid_rows")) {
-        const int columns = arguments.value("grid_columns", 8);
-        const int rows = arguments.value("grid_rows", 2);
+    const MeshPolygonComponent& polygon = scene->getComponent<MeshPolygonComponent>(entity);
+    const bool grid = arguments.contains("grid_columns") || arguments.contains("grid_rows");
+    std::vector<PolygonPoint> points = polygon.points;
+    if (grid) {
+        const Json columnsValue = arguments.value("grid_columns", Json(8));
+        const Json rowsValue = arguments.value("grid_rows", Json(2));
+        if (!columnsValue.is_number_integer() || !rowsValue.is_number_integer()) {
+            return failResult("grid_columns and grid_rows must be integers.");
+        }
+        const int columns = columnsValue.get<int>();
+        const int rows = rowsValue.get<int>();
         if (columns < 1 || rows < 1 || columns > 64 || rows > 64) {
             return failResult("grid_columns and grid_rows go from 1 to 64.");
         }
-        MeshPolygonComponent& polygon = scene->getComponent<MeshPolygonComponent>(entity);
         if (polygon.points.empty()) {
             return failResult("The polygon has no points to take the bounds of.");
         }
-        Vector3 low = polygon.points[0].position;
-        Vector3 high = low;
-        for (const PolygonPoint& point : polygon.points) {
-            low = Vector3(std::min(low.x, point.position.x), std::min(low.y, point.position.y), 0.0f);
-            high = Vector3(std::max(high.x, point.position.x), std::max(high.y, point.position.y), 0.0f);
-        }
-        std::vector<PolygonPoint> points = MeshSystem::generatePolygonGrid(high.x - low.x, high.y - low.y, (unsigned int)columns, (unsigned int)rows);
-        for (PolygonPoint& point : points) {
-            point.position += low;
-        }
-        CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::vector<PolygonPoint>>(project, sceneId, entity, ComponentType::MeshPolygonComponent, "points", points));
+        points = ProjectUtils::getPolygonGrid(polygon.points, (unsigned int)columns, (unsigned int)rows);
     }
 
-    std::vector<Skin2DBone> bones = MeshSystem::generateSkin2DBones(scene, entity, skeleton);
+    // checked first, a failure leaves the polygon as it was
+    std::vector<Skin2DBone> bones = MeshSystem::generateSkin2DBones(scene, entity, skeleton, points);
     if (bones.empty()) {
         return failResult("No named 2D bone under the skeleton entity.");
     }
@@ -3319,8 +3317,12 @@ ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {
     if (added) {
         multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Skin2DComponent));
     }
+    if (grid) {
+        multiCmd->addPropertyCmd<std::vector<PolygonPoint>>(project, sceneId, entity, ComponentType::MeshPolygonComponent, "points", points);
+    }
     multiCmd->addPropertyCmd<Entity>(project, sceneId, entity, ComponentType::Skin2DComponent, "skeleton", skeleton);
     multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneId, entity, ComponentType::Skin2DComponent, "bones", bones);
+    ProjectUtils::addMissingBone2DRests(project, sceneId, skeleton, multiCmd);
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
 
     Json names = Json::array();

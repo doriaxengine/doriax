@@ -368,27 +368,6 @@ static std::vector<editor::EnumEntry> entriesRagdoll2DShape = {
     { (int)Ragdoll2DShape::CIRCLE, "Circle" }
 };
 
-// the 2D bones under an entity, itself included, parents first
-static std::vector<Entity> bones2DUnder(Scene* scene, const std::vector<Entity>& roots){
-    std::vector<Entity> bones;
-    auto transforms = scene->getComponentArray<Transform>();
-    for (int i = 0; i < transforms->size(); i++){
-        Entity entity = transforms->getEntity(i);
-        if (!scene->findComponent<Bone2DComponent>(entity)){
-            continue;
-        }
-        for (Entity current = entity; current != NULL_ENTITY; ){
-            if (std::find(roots.begin(), roots.end(), current) != roots.end()){
-                bones.push_back(entity);
-                break;
-            }
-            Transform* transform = scene->findComponent<Transform>(current);
-            current = transform ? transform->parent : NULL_ENTITY;
-        }
-    }
-    return bones;
-}
-
 // a texture slot's reset value, clamped if all slots are
 static Texture textureSlotDefault(Scene* scene, const std::vector<Entity>& entities, editor::ComponentType cpType, const std::string& id, const Texture* def){
     Texture texture = def ? *def : Texture();
@@ -12141,7 +12120,14 @@ void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject*
     endTable();
 
     // skinned polygons and ragdoll joints measure from the rest pose
-    const std::vector<Entity> bones = bones2DUnder(sceneProject->scene, entities);
+    const std::vector<Entity> bones = ProjectUtils::getBones2DUnder(sceneProject->scene, entities);
+    bool missingRest = false;
+    for (Entity entity : entities){
+        missingRest = missingRest || !sceneProject->scene->getComponent<Bone2DComponent>(entity).hasRest;
+    }
+    if (missingRest){
+        ImGui::TextDisabled("No rest pose yet, it takes the pose it starts with");
+    }
     ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
     if (ImGui::Button(ICON_FA_THUMBTACK " Set Rest Pose")){
         MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
@@ -12158,18 +12144,21 @@ void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject*
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the pose of this bone and the ones under it as their rest pose");
     ImGui::SameLine();
     if (ImGui::Button(ICON_FA_ROTATE_LEFT " Reset to Rest Pose")){
-        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        MultiPropertyCmd* multiCmd = nullptr;
         for (Entity bone : bones){
             const Bone2DComponent& bone2d = sceneProject->scene->getComponent<Bone2DComponent>(bone);
             if (!bone2d.hasRest){
                 continue;
             }
+            if (!multiCmd) multiCmd = new MultiPropertyCmd();
             multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, ComponentType::Transform, "position", bone2d.restPosition);
             multiCmd->addPropertyCmd<Quaternion>(project, sceneProject->id, bone, ComponentType::Transform, "rotation", bone2d.restRotation);
             multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, ComponentType::Transform, "scale", bone2d.restScale);
         }
-        multiCmd->setNoMerge();
-        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts this bone and the ones under it back in their rest pose");
     ImGui::EndDisabled();
@@ -12251,7 +12240,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
     ImGui::SeparatorText("Parts");
     ImGui::Text("Parts: %zu", ragdoll.parts.size());
 
-    const std::vector<Entity> bones = bones2DUnder(sceneProject->scene, {entities[0]});
+    const std::vector<Entity> bones = ProjectUtils::getBones2DUnder(sceneProject->scene, {entities[0]});
     if (bones.empty()){
         ImGui::TextDisabled("Needs 2D bones under this entity");
         return;
@@ -12279,16 +12268,24 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
     }
 
     if (ImGui::Button(ICON_FA_PLUS " Add Part")){
-        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        MultiPropertyCmd* multiCmd = nullptr;
         for (Entity entity : entities){
+            // on a bone of its own skeleton
+            const std::vector<Entity> entityBones = ProjectUtils::getBones2DUnder(sceneProject->scene, {entity});
+            if (entityBones.empty()){
+                continue;
+            }
             std::vector<Ragdoll2DPart> parts = sceneProject->scene->getComponent<Ragdoll2DComponent>(entity).parts;
             Ragdoll2DPart part;
-            part.bone = sceneProject->scene->getEntityName(bones[0]);
+            part.bone = sceneProject->scene->getEntityName(entityBones[0]);
             parts.push_back(part);
+            if (!multiCmd) multiCmd = new MultiPropertyCmd();
             multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
         }
-        multiCmd->setNoMerge();
-        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
     }
 
     size_t numParts = ragdoll.parts.size();
@@ -12364,7 +12361,10 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
             if (ImGui::BeginCombo("##ragdoll2d_bone", part.bone.c_str())){
                 for (Entity bone : bones){
                     const std::string name = sceneProject->scene->getEntityName(bone);
-                    if (ImGui::Selectable(name.c_str(), name == part.bone)){
+                    ImGui::PushID((int)bone);
+                    const bool selected = ImGui::Selectable(name.c_str(), name == part.bone);
+                    ImGui::PopID();
+                    if (selected){
                         MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                         for (Entity entity : entities){
                             multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", name);
@@ -12431,28 +12431,22 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     ImGui::SameLine();
     ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
     if (ImGui::Button(ICON_FA_BORDER_ALL " Make Grid")){
-        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        MultiPropertyCmd* multiCmd = nullptr;
         for (Entity entity : entities){
             MeshPolygonComponent* entityPolygon = scene->findComponent<MeshPolygonComponent>(entity);
             if (!entityPolygon || entityPolygon->points.empty()){
                 continue;
             }
-            Vector3 low = entityPolygon->points[0].position;
-            Vector3 high = low;
-            for (const PolygonPoint& point : entityPolygon->points){
-                low = Vector3(std::min(low.x, point.position.x), std::min(low.y, point.position.y), 0.0f);
-                high = Vector3(std::max(high.x, point.position.x), std::max(high.y, point.position.y), 0.0f);
-            }
-            std::vector<PolygonPoint> points = MeshSystem::generatePolygonGrid(high.x - low.x, high.y - low.y, (unsigned int)gridCells[0], (unsigned int)gridCells[1]);
-            for (PolygonPoint& point : points){
-                point.position += low;
-            }
+            std::vector<PolygonPoint> points = ProjectUtils::getPolygonGrid(entityPolygon->points, (unsigned int)gridCells[0], (unsigned int)gridCells[1]);
+            if (!multiCmd) multiCmd = new MultiPropertyCmd();
             multiCmd->addPropertyCmd<std::vector<PolygonPoint>>(project, sceneProject->id, entity, ComponentType::MeshPolygonComponent, "points", points);
             // weights were per point, so they go with the old ones
             multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneProject->id, entity, cpType, "bones", std::vector<Skin2DBone>());
         }
-        multiCmd->setNoMerge();
-        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the polygon's points with a grid over its bounds, then bind the bones again");
     ImGui::EndDisabled();
@@ -12460,12 +12454,17 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED || skin.skeleton == NULL_ENTITY);
     if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Bind Bones")){
         MultiPropertyCmd* multiCmd = nullptr;
+        std::vector<Entity> skeletons;
         for (Entity entity : entities){
             Skin2DComponent& entitySkin = scene->getComponent<Skin2DComponent>(entity);
             std::vector<Skin2DBone> bones = MeshSystem::generateSkin2DBones(scene, entity, entitySkin.skeleton);
             if (!bones.empty()){
                 if (!multiCmd) multiCmd = new MultiPropertyCmd();
                 multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneProject->id, entity, cpType, "bones", bones);
+                if (std::find(skeletons.begin(), skeletons.end(), entitySkin.skeleton) == skeletons.end()){
+                    skeletons.push_back(entitySkin.skeleton);
+                    ProjectUtils::addMissingBone2DRests(project, sceneProject->id, entitySkin.skeleton, multiCmd);
+                }
             }
         }
         if (multiCmd){
@@ -12473,7 +12472,7 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Weighs every point by the bones near it in the rest pose, replacing painted weights");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Weighs every point by the bones near it in the rest pose, replacing painted weights. A bone with no rest pose takes the one it has.");
     ImGui::EndDisabled();
 
     SceneRender2D* render2D = sceneProject->sceneType != SceneType::SCENE_3D ? static_cast<SceneRender2D*>(sceneProject->sceneRender) : nullptr;
@@ -12500,9 +12499,11 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##skin2d_bone", skin.bones[paintBone].bone.c_str())){
         for (int b = 0; b < (int)skin.bones.size(); b++){
+            ImGui::PushID(b);
             if (ImGui::Selectable(skin.bones[b].bone.c_str(), b == paintBone)){
                 paintBone = b;
             }
+            ImGui::PopID();
         }
         ImGui::EndCombo();
     }

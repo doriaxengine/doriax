@@ -18,7 +18,7 @@ namespace doriax{
         Vector3 restPosition = Vector3::ZERO;
         Quaternion restRotation = Quaternion::IDENTITY;
         Vector3 restScale = Vector3::UNIT_SCALE;
-        // a bone without one takes its first pose
+        // a bone without one takes the pose it starts with
         bool hasRest = false;
     };
 

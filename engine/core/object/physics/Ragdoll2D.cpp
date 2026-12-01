@@ -7,6 +7,15 @@
 
 using namespace doriax;
 
+// pushes wait for a mode that simulates, the latest kept
+static void queueImpulse(Ragdoll2DComponent& ragdoll, const Ragdoll2DImpulse& push){
+    const size_t keep = 64;
+    if (ragdoll.pendingImpulses.size() >= keep){
+        ragdoll.pendingImpulses.erase(ragdoll.pendingImpulses.begin());
+    }
+    ragdoll.pendingImpulses.push_back(push);
+}
+
 Ragdoll2D::Ragdoll2D(Scene* scene, Entity entity): EntityHandle(scene, entity){
 }
 
@@ -34,14 +43,32 @@ void Ragdoll2D::checkRagdoll(const Ragdoll2DComponent& ragdoll) const{
     }
 }
 
+Ragdoll2DBody* Ragdoll2D::findBody(Entity bone) const{
+    for (Ragdoll2DBody& body : getComponent<Ragdoll2DComponent>().bodies){
+        if (body.entity == bone && b2Body_IsValid(body.body)){
+            return &body;
+        }
+    }
+    return NULL;
+}
+
+// by its bone's name, so it is found before the ragdoll is built
 Ragdoll2DPart* Ragdoll2D::findPart(Entity bone) const{
-    Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
-    for (Ragdoll2DPart& part : ragdoll.parts){
-        if (part.entity == bone && b2Body_IsValid(part.body)){
+    const std::string name = scene->getEntityName(bone);
+    for (Ragdoll2DPart& part : getComponent<Ragdoll2DComponent>().parts){
+        if (!name.empty() && part.bone == name){
             return &part;
         }
     }
     return NULL;
+}
+
+bool Ragdoll2D::refuseChange() const{
+    if (scene->getSystem<PhysicsSystem>()->isSteppingWorld2D()){
+        Log::error("Cannot change a 2D ragdoll while the physics world is stepping");
+        return true;
+    }
+    return false;
 }
 
 float Ragdoll2D::getPointsToMeterScale() const{
@@ -72,7 +99,12 @@ Entity Ragdoll2D::getPartBone(size_t part) const{
     Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
 
     checkRagdoll(ragdoll);
-    return part < ragdoll.parts.size() ? ragdoll.parts[part].entity : NULL_ENTITY;
+    for (const Ragdoll2DBody& body : ragdoll.bodies){
+        if (body.part == (int)part){
+            return body.entity;
+        }
+    }
+    return NULL_ENTITY;
 }
 
 Ragdoll2DMode Ragdoll2D::getMode() const{
@@ -97,7 +129,6 @@ bool Ragdoll2D::isPartKinematic(Entity bone) const{
 void Ragdoll2D::setPartKinematic(Entity bone, bool kinematic){
     Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
 
-    checkRagdoll(ragdoll);
     Ragdoll2DPart* part = findPart(bone);
     if (part && part->kinematic != kinematic){
         part->kinematic = kinematic;
@@ -113,7 +144,7 @@ void Ragdoll2D::applyImpulse(Entity bone, const Vector2& impulse){
     Ragdoll2DImpulse push;
     push.bone = bone;
     push.impulse = impulse;
-    getComponent<Ragdoll2DComponent>().pendingImpulses.push_back(push);
+    queueImpulse(getComponent<Ragdoll2DComponent>(), push);
 }
 
 void Ragdoll2D::applyImpulse(Entity bone, const Vector2& impulse, const Vector2& point){
@@ -122,42 +153,44 @@ void Ragdoll2D::applyImpulse(Entity bone, const Vector2& impulse, const Vector2&
     push.impulse = impulse;
     push.point = point;
     push.atPoint = true;
-    getComponent<Ragdoll2DComponent>().pendingImpulses.push_back(push);
+    queueImpulse(getComponent<Ragdoll2DComponent>(), push);
 }
 
 void Ragdoll2D::setLinearVelocity(const Vector2& linearVelocity){
+    if (refuseChange()) return;
+
     Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
     const float pointsToMeterScale = getPointsToMeterScale();
 
     checkRagdoll(ragdoll);
-    for (Ragdoll2DPart& part : ragdoll.parts){
-        if (b2Body_IsValid(part.body)){
-            b2Body_SetLinearVelocity(part.body, {linearVelocity.x / pointsToMeterScale, linearVelocity.y / pointsToMeterScale});
+    for (Ragdoll2DBody& body : ragdoll.bodies){
+        if (b2Body_IsValid(body.body)){
+            b2Body_SetLinearVelocity(body.body, {linearVelocity.x / pointsToMeterScale, linearVelocity.y / pointsToMeterScale});
         }
     }
 }
 
 Vector2 Ragdoll2D::getLinearVelocity(Entity bone) const{
     checkRagdoll(getComponent<Ragdoll2DComponent>());
-    Ragdoll2DPart* part = findPart(bone);
-    if (!part){
+    Ragdoll2DBody* body = findBody(bone);
+    if (!body){
         return Vector2(0.0f, 0.0f);
     }
 
     const float pointsToMeterScale = getPointsToMeterScale();
-    const b2Vec2 velocity = b2Body_GetLinearVelocity(part->body);
+    const b2Vec2 velocity = b2Body_GetLinearVelocity(body->body);
     return Vector2(velocity.x * pointsToMeterScale, velocity.y * pointsToMeterScale);
 }
 
 Vector2 Ragdoll2D::getPosition(Entity bone) const{
     checkRagdoll(getComponent<Ragdoll2DComponent>());
-    Ragdoll2DPart* part = findPart(bone);
-    if (!part){
+    Ragdoll2DBody* body = findBody(bone);
+    if (!body){
         return Vector2(0.0f, 0.0f);
     }
 
     const float pointsToMeterScale = getPointsToMeterScale();
-    const b2Vec2 position = b2Body_GetPosition(part->body);
+    const b2Vec2 position = b2Body_GetPosition(body->body);
     return Vector2(position.x * pointsToMeterScale, position.y * pointsToMeterScale);
 }
 
@@ -165,7 +198,7 @@ Vector2 Ragdoll2D::getRootPosition() const{
     Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
 
     checkRagdoll(ragdoll);
-    return ragdoll.order.empty() ? Vector2(0.0f, 0.0f) : getPosition(ragdoll.parts[ragdoll.order[0]].entity);
+    return ragdoll.bodies.empty() ? Vector2(0.0f, 0.0f) : getPosition(ragdoll.bodies[0].entity);
 }
 
 float Ragdoll2D::getMass() const{
@@ -212,12 +245,14 @@ float Ragdoll2D::getGravityScale() const{
 }
 
 void Ragdoll2D::setGravityScale(float gravityScale){
+    if (refuseChange()) return;
+
     Ragdoll2DComponent& ragdoll = getComponent<Ragdoll2DComponent>();
 
     ragdoll.gravityScale = gravityScale;
-    for (Ragdoll2DPart& part : ragdoll.parts){
-        if (b2Body_IsValid(part.body)){
-            b2Body_SetGravityScale(part.body, gravityScale);
+    for (Ragdoll2DBody& body : ragdoll.bodies){
+        if (b2Body_IsValid(body.body)){
+            b2Body_SetGravityScale(body.body, gravityScale);
         }
     }
 }

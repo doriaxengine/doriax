@@ -926,7 +926,6 @@ namespace doriax{
 		void updateAllTerrainRenderTextures();
 		void updateInstanceBuffers();
 		void updateSkinBuffers();
-		void updateBones2D();
 		void updateSkins2D();
 		bool ik2DSolved = false;
 		// a 2D bone moved this frame, so the skinned polygons follow
@@ -1259,6 +1258,8 @@ namespace doriax{
 		void updateTransformChain(Entity entity);
 		// turns the 2D bone chains to their targets, once a frame
 		void updateIK2D();
+		// rest poses for 2D bones with none, before the animation
+		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update
 		void updateWorldBounds();
 		void updateCamera(CameraComponent& camera, Transform& transform);

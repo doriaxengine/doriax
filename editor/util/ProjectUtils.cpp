@@ -1776,6 +1776,63 @@ std::vector<Entity> editor::ProjectUtils::getVirtualChildren(Scene* scene, const
     return result;
 }
 
+std::vector<Entity> editor::ProjectUtils::getBones2DUnder(Scene* scene, const std::vector<Entity>& roots) {
+    std::vector<Entity> bones;
+    auto transforms = scene->getComponentArray<Transform>();
+    for (int i = 0; i < transforms->size(); i++) {
+        Entity entity = transforms->getEntity(i);
+        if (!scene->findComponent<Bone2DComponent>(entity)) {
+            continue;
+        }
+        for (Entity current = entity; current != NULL_ENTITY; ) {
+            if (std::find(roots.begin(), roots.end(), current) != roots.end()) {
+                bones.push_back(entity);
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+    }
+    return bones;
+}
+
+void editor::ProjectUtils::addMissingBone2DRests(Project* project, uint32_t sceneId, Entity skeleton, MultiPropertyCmd* multiCmd) {
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene || skeleton == NULL_ENTITY) {
+        return;
+    }
+    Scene* scene = sceneProject->scene;
+    // the skin bends from the bind pose, in the editor too
+    for (Entity bone : getBones2DUnder(scene, {skeleton})) {
+        const Bone2DComponent& bone2d = scene->getComponent<Bone2DComponent>(bone);
+        const Transform* transform = scene->findComponent<Transform>(bone);
+        if (bone2d.hasRest || !transform) {
+            continue;
+        }
+        multiCmd->addPropertyCmd<Vector3>(project, sceneId, bone, ComponentType::Bone2DComponent, "restPosition", transform->position);
+        multiCmd->addPropertyCmd<Quaternion>(project, sceneId, bone, ComponentType::Bone2DComponent, "restRotation", transform->rotation);
+        multiCmd->addPropertyCmd<Vector3>(project, sceneId, bone, ComponentType::Bone2DComponent, "restScale", transform->scale);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, bone, ComponentType::Bone2DComponent, "hasRest", true);
+    }
+}
+
+std::vector<PolygonPoint> editor::ProjectUtils::getPolygonGrid(const std::vector<PolygonPoint>& points, unsigned int columns, unsigned int rows) {
+    if (points.empty()) {
+        return {};
+    }
+    Vector3 low = points[0].position;
+    Vector3 high = low;
+    for (const PolygonPoint& point : points) {
+        low = Vector3(std::min(low.x, point.position.x), std::min(low.y, point.position.y), 0.0f);
+        high = Vector3(std::max(high.x, point.position.x), std::max(high.y, point.position.y), 0.0f);
+    }
+    std::vector<PolygonPoint> grid = MeshSystem::generatePolygonGrid(high.x - low.x, high.y - low.y, columns, rows);
+    for (PolygonPoint& point : grid) {
+        point.position += low;
+    }
+    return grid;
+}
+
 std::vector<Entity> editor::ProjectUtils::getOwnedCascadeEntities(EntityRegistry* registry,
         Entity owner, ComponentType componentType) {
     std::vector<Entity> result;

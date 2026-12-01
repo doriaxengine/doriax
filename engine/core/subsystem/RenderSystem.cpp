@@ -9535,34 +9535,26 @@ void RenderSystem::updateSkins2D(){
 
         const size_t numBones = std::min(skin2d.bones.size(), (size_t)(MAX_BONES - 1));
         // each bone carries its points by its move from the rest pose
-        Matrix4 toMesh;
-        Matrix4 toSkeleton;
-        if (skeleton){
-            toMesh = meshTransform->modelMatrix.inverse();
-            toSkeleton = skeleton->modelMatrix.inverse() * meshTransform->modelMatrix;
+        const Entity frame = skeleton ? MeshSystem::getSkin2DFrame(scene, skin2d.skeleton) : NULL_ENTITY;
+        Transform* frameTransform = frame != NULL_ENTITY ? scene->findComponent<Transform>(frame) : NULL;
+        const Matrix4 frameMatrix = frameTransform ? frameTransform->modelMatrix : Matrix4();
+        // scaled to nothing, there is no frame to bend it in
+        if (std::fabs(meshTransform->modelMatrix.determinant()) < 1e-12f || std::fabs(frameMatrix.determinant()) < 1e-12f){
+            continue;
         }
+        const Matrix4 toMesh = meshTransform->modelMatrix.inverse();
+        const Matrix4 toFrame = frameMatrix.inverse() * meshTransform->modelMatrix;
         for (size_t b = 0; b <= numBones; b++){
             skin->bonesMatrix[b].identity();
             Transform* boneTransform = (skeleton && b < numBones) ? scene->findComponent<Transform>(skin2d.bones[b].entity) : NULL;
             if (!boneTransform){
                 continue;
             }
-            Matrix4 rest;
-            for (Entity current = skin2d.bones[b].entity; current != NULL_ENTITY && current != skin2d.skeleton; ){
-                Transform* transform = scene->findComponent<Transform>(current);
-                if (!transform){
-                    break;
-                }
-                Bone2DComponent* bone2d = scene->findComponent<Bone2DComponent>(current);
-                if (bone2d && bone2d->hasRest){
-                    rest = Matrix4::translateMatrix(bone2d->restPosition) * bone2d->restRotation.getRotationMatrix() *
-                        Matrix4::scaleMatrix(bone2d->restScale) * rest;
-                }else{
-                    rest = transform->localMatrix * rest;
-                }
-                current = transform->parent;
+            const Matrix4 rest = MeshSystem::getBone2DRestMatrix(scene, skin2d.bones[b].entity, frame);
+            if (std::fabs(rest.determinant()) < 1e-12f){
+                continue;
             }
-            skin->bonesMatrix[b] = toMesh * boneTransform->modelMatrix * rest.inverse() * toSkeleton;
+            skin->bonesMatrix[b] = toMesh * boneTransform->modelMatrix * rest.inverse() * toFrame;
         }
         skin->needUpdateBones = true;
         if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
@@ -9577,9 +9569,11 @@ namespace{
     const float IK2D_PI = 3.14159265358979f;
 
     float wrapAngle(float angle){
-        while (angle > IK2D_PI) angle -= 2.0f * IK2D_PI;
-        while (angle < -IK2D_PI) angle += 2.0f * IK2D_PI;
-        return angle;
+        // a frame scaled to nothing gives no angle
+        if (!std::isfinite(angle)){
+            return 0.0f;
+        }
+        return std::remainder(angle, 2.0f * IK2D_PI);
     }
 
     Vector2 rotateAround(const Vector2& point, const Vector2& pivot, float angle){
@@ -11578,7 +11572,10 @@ void RenderSystem::update(double dt){
         needReloadMeshes();
     }
 
-    updateBones2D();
+    // rest is taken in a running scene, never while edited
+    if (!animationPaused){
+        updateBones2D();
+    }
     // solved after the animation, or here while that is paused
     if (!ik2DSolved){
         updateIK2D();

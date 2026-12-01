@@ -259,6 +259,8 @@ namespace doriax{
 		void loadAndPlaceBody2D(Entity entity);
 		void destroyBody2D(Body2DComponent& body);
 
+		void createRagdoll2D(Entity entity);
+		void removeRagdoll2D(Entity entity);
 		bool loadRagdoll2D(Entity entity);
 		void destroyRagdoll2D(Ragdoll2DComponent& ragdoll);
 		void updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, float stepTime);
@@ -266,6 +268,8 @@ namespace doriax{
 		void updateRagdolls2D();
 		// a capsule along each 2D bone under the entity, shorter bones left out
 		static std::vector<Ragdoll2DPart> generateRagdoll2DParts(Scene* scene, Entity entity, float minBoneSize = 0.0f);
+		// a part's shape on its bone as Box2D builds it, in points
+		static std::vector<Vector2> getRagdoll2DPartOutline(Scene* scene, Entity bone, const Ragdoll2DPart& part);
 #endif
 
 #ifdef DORIAX_PHYSICS_3D

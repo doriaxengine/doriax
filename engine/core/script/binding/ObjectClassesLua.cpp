@@ -309,6 +309,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
 #ifdef DORIAX_PHYSICS_2D
         .addFunction("getBody2D", &Object::getBody2D)
         .addFunction("removeBody2D", &Object::removeBody2D)
+        .addFunction("getRagdoll2D", &Object::getRagdoll2D)
+        .addFunction("removeRagdoll2D", &Object::removeRagdoll2D)
 #endif
 #ifdef DORIAX_PHYSICS_3D
         .addFunction("getBody3D", &Object::getBody3D)
@@ -817,6 +819,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getRestRotation", &Bone2D::getRestRotation)
         .addFunction("getRestScale", &Bone2D::getRestScale)
         .addFunction("getWorldTip", &Bone2D::getWorldTip)
+        .addFunction("getIK2D", &Bone2D::getIK2D)
+        .addFunction("removeIK2D", &Bone2D::removeIK2D)
         .addFunction("getBone2DComponent", &Bone2D::getComponent<Bone2DComponent>)
         .endClass();
 
@@ -909,6 +913,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("flipY", &MeshPolygon::isFlipY, &MeshPolygon::setFlipY)
         .addFunction("getMeshPolygonComponent", &MeshPolygon::getComponent<MeshPolygonComponent>)
         .addFunction("getSkin2DComponent", &MeshPolygon::getComponent<Skin2DComponent>)
+        .addFunction("bindSkin2D", &MeshPolygon::bindSkin2D)
+        .addFunction("removeSkin2D", &MeshPolygon::removeSkin2D)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

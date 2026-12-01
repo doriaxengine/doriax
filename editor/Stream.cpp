@@ -8281,7 +8281,7 @@ Ragdoll2DComponent editor::Stream::decodeRagdoll2DComponent(const YAML::Node& no
     if (node["parts"]) {
         std::vector<Ragdoll2DPart> parts;
         for (const auto& partNode : node["parts"]) {
-            // a live ragdoll keeps the runtime state of its parts
+            // a partial part only changes the fields it names
             Ragdoll2DPart part = parts.size() < ragdoll.parts.size() ? ragdoll.parts[parts.size()] : Ragdoll2DPart();
             if (partNode["bone"]) part.bone = partNode["bone"].as<std::string>();
             if (partNode["shape"]) part.shape = stringToRagdoll2DShape(partNode["shape"].as<std::string>());

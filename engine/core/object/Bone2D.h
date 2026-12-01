@@ -5,6 +5,7 @@
 #define BONE2D_H
 
 #include "Object.h"
+#include "IK2D.h"
 
 namespace doriax{
 
@@ -28,6 +29,10 @@ namespace doriax{
 
         // end of the bone, in world space
         Vector3 getWorldTip() const;
+
+        // the IK of the chain this bone ends
+        IK2D getIK2D();
+        void removeIK2D();
     };
 
 }

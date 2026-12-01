@@ -45,20 +45,26 @@ namespace doriax{
         float upperAngle = 45.0f;
         // follows the animation in every mode
         bool kinematic = false;
+    };
 
-        // runtime
+    // a part's body, kept apart so editing parts never loses it
+    struct DORIAX_API Ragdoll2DBody{
         Entity entity = NULL_ENTITY;
-        int parent = -1;
+        int part = -1; // the part it was built from
+        int parent = -1; // the body it hangs from
 #ifdef DORIAX_PHYSICS_2D
         b2BodyId body = b2_nullBodyId;
         b2JointId joint = b2_nullJointId;
 #endif
+        bool kinematic = false;
         // the pose physics wrote, to tell an animated one from it
         Vector3 syncedPosition;
         Quaternion syncedRotation;
         bool synced = false;
         // joint angle the animation asks for, radians from rest
         float targetAngle = 0.0f;
+        // the one the joint has, so a change wakes it
+        float jointTarget = 0.0f;
     };
 
     // a push on a bone that waits for a mode switch
@@ -94,7 +100,7 @@ namespace doriax{
 
         // runtime
         bool loaded = false;
-        std::vector<int> order; // parts with a bone, parents first
+        std::vector<Ragdoll2DBody> bodies; // parents first
         std::vector<Ragdoll2DImpulse> pendingImpulses;
         Ragdoll2DMode loadedMode = Ragdoll2DMode::DYNAMIC;
         Vector2 loadedScale = Vector2(1.0f, 1.0f);

@@ -24,6 +24,8 @@
 
 namespace doriax::editor {
 
+class MultiPropertyCmd;
+
 class ProjectUtils {
 public:
 
@@ -110,6 +112,13 @@ public:
     static bool isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property);
     // A new image for a texture property, see isEdgeClampedSlot
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
+
+    // The 2D bones under the roots, roots included, parents first
+    static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);
+    // Bones bound with no rest pose take the one they have
+    static void addMissingBone2DRests(Project* project, uint32_t sceneId, Entity skeleton, MultiPropertyCmd* multiCmd);
+    // A grid over the bounds of the points, empty with none
+    static std::vector<PolygonPoint> getPolygonGrid(const std::vector<PolygonPoint>& points, unsigned int columns, unsigned int rows);
 
     // Fills a Texture with the editor built-in default skybox cubemap.
     static void setDefaultSkyTexture(Texture& outTexture);

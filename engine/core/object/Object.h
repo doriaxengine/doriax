@@ -7,6 +7,7 @@
 #include "EntityHandle.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "Body2D.h"
+#include "Ragdoll2D.h"
 #endif
 #ifdef DORIAX_PHYSICS_3D
 #include "Body3D.h"
@@ -90,6 +91,9 @@ namespace doriax{
 #ifdef DORIAX_PHYSICS_2D
         Body2D getBody2D();
         void removeBody2D();
+
+        Ragdoll2D getRagdoll2D();
+        void removeRagdoll2D();
 #endif
 #ifdef DORIAX_PHYSICS_3D
         Body3D getBody3D();

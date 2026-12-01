@@ -7080,8 +7080,8 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
     }else if (signature.test(scene->getComponentId<Bone2DComponent>())){
         // the kite the scene view draws, so a click on it picks the bone
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
-        const float half = std::max(length * 0.12f, 3.0f);
-        aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(0, -half, 0, length, half, 0);
+        const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
+        aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
     }else if (signature.test(scene->getComponentId<LightComponent>()) ||
               signature.test(scene->getComponentId<Light2DComponent>()) ||
               signature.test(scene->getComponentId<CameraComponent>()) ||
@@ -7190,8 +7190,8 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
         }
     }else if (signature.test(scene->getComponentId<Bone2DComponent>())){
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
-        const float half = std::max(length * 0.12f, 3.0f);
-        aabb = AABB(0, -half, 0, length, half, 0);
+        const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
+        aabb = AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
     }else if (signature.test(scene->getComponentId<LightComponent>()) ||
               signature.test(scene->getComponentId<Light2DComponent>()) ||
               signature.test(scene->getComponentId<CameraComponent>()) ||
