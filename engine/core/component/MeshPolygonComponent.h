@@ -22,6 +22,8 @@ namespace doriax{
         std::vector<PolygonPoint> points;
 
         bool needUpdatePolygon = true;
+        // built with the bone weights of a Skin2DComponent
+        bool skinned = false;
     };
 
 }

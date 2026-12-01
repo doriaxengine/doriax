@@ -42,6 +42,9 @@
 #include "component/InstancedMeshComponent.h"
 #include "component/ModelComponent.h"
 #include "component/BoneComponent.h"
+#include "component/Bone2DComponent.h"
+#include "component/IK2DComponent.h"
+#include "component/Skin2DComponent.h"
 #include "component/MeshPolygonComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/PointsComponent.h"
@@ -66,6 +69,7 @@
 #include "component/MorphTracksComponent.h"
 #include "component/Body2DComponent.h"
 #include "component/Joint2DComponent.h"
+#include "component/Ragdoll2DComponent.h"
 #include "component/Body3DComponent.h"
 #include "component/Joint3DComponent.h"
 #include "component/Character3DComponent.h"
@@ -1035,6 +1039,38 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .beginClass<Bone2DComponent>("Bone2DComponent")
+        .addProperty("length", &Bone2DComponent::length, &Bone2DComponent::length)
+        .addProperty("restPosition", &Bone2DComponent::restPosition, &Bone2DComponent::restPosition)
+        .addProperty("restRotation", &Bone2DComponent::restRotation, &Bone2DComponent::restRotation)
+        .addProperty("restScale", &Bone2DComponent::restScale, &Bone2DComponent::restScale)
+        .addProperty("hasRest", &Bone2DComponent::hasRest, &Bone2DComponent::hasRest)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<IK2DComponent>("IK2DComponent")
+        .addProperty("target", &IK2DComponent::target, &IK2DComponent::target)
+        .addProperty("chainLength", &IK2DComponent::chainLength, &IK2DComponent::chainLength)
+        .addProperty("flip", &IK2DComponent::flip, &IK2DComponent::flip)
+        .addProperty("weight", &IK2DComponent::weight, &IK2DComponent::weight)
+        .addProperty("iterations", &IK2DComponent::iterations, &IK2DComponent::iterations)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Skin2DBone>("Skin2DBone")
+        .addConstructor <void (*) ()> ()
+        .addProperty("bone", &Skin2DBone::bone, &Skin2DBone::bone)
+        .addProperty("weights", &Skin2DBone::weights, &Skin2DBone::weights)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Skin2DComponent>("Skin2DComponent")
+        .addProperty("skeleton", &Skin2DComponent::skeleton, &Skin2DComponent::skeleton)
+        .addProperty("bones", &Skin2DComponent::bones, &Skin2DComponent::bones)
+        .addProperty("needUpdateSkin", &Skin2DComponent::needUpdateSkin, &Skin2DComponent::needUpdateSkin)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .beginClass<BoneComponent>("BoneComponent")
         .addProperty("model", &BoneComponent::model)
         .addProperty("index", &BoneComponent::index)
@@ -1375,6 +1411,40 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("autoAnchors", &Joint2DComponent::autoAnchors, &Joint2DComponent::autoAnchors)
         .addProperty("rope", &Joint2DComponent::rope, &Joint2DComponent::rope)
         .addProperty("needUpdateJoint", &Joint2DComponent::needUpdateJoint, &Joint2DComponent::needUpdateJoint)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Ragdoll2DPart>("Ragdoll2DPart")
+        .addConstructor <void (*) ()> ()
+        .addProperty("bone", &Ragdoll2DPart::bone, &Ragdoll2DPart::bone)
+        .addProperty("shape", &Ragdoll2DPart::shape, &Ragdoll2DPart::shape)
+        .addProperty("position", &Ragdoll2DPart::position, &Ragdoll2DPart::position)
+        .addProperty("rotation", &Ragdoll2DPart::rotation, &Ragdoll2DPart::rotation)
+        .addProperty("radius", &Ragdoll2DPart::radius, &Ragdoll2DPart::radius)
+        .addProperty("halfLength", &Ragdoll2DPart::halfLength, &Ragdoll2DPart::halfLength)
+        .addProperty("size", &Ragdoll2DPart::size, &Ragdoll2DPart::size)
+        .addProperty("lowerAngle", &Ragdoll2DPart::lowerAngle, &Ragdoll2DPart::lowerAngle)
+        .addProperty("upperAngle", &Ragdoll2DPart::upperAngle, &Ragdoll2DPart::upperAngle)
+        .addProperty("kinematic", &Ragdoll2DPart::kinematic, &Ragdoll2DPart::kinematic)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Ragdoll2DComponent>("Ragdoll2DComponent")
+        .addProperty("parts", &Ragdoll2DComponent::parts, &Ragdoll2DComponent::parts)
+        .addProperty("mode", &Ragdoll2DComponent::mode, &Ragdoll2DComponent::mode)
+        .addProperty("mass", &Ragdoll2DComponent::mass, &Ragdoll2DComponent::mass)
+        .addProperty("friction", &Ragdoll2DComponent::friction, &Ragdoll2DComponent::friction)
+        .addProperty("restitution", &Ragdoll2DComponent::restitution, &Ragdoll2DComponent::restitution)
+        .addProperty("linearDamping", &Ragdoll2DComponent::linearDamping, &Ragdoll2DComponent::linearDamping)
+        .addProperty("angularDamping", &Ragdoll2DComponent::angularDamping, &Ragdoll2DComponent::angularDamping)
+        .addProperty("gravityScale", &Ragdoll2DComponent::gravityScale, &Ragdoll2DComponent::gravityScale)
+        .addProperty("categoryBits", &Ragdoll2DComponent::categoryBits, &Ragdoll2DComponent::categoryBits)
+        .addProperty("maskBits", &Ragdoll2DComponent::maskBits, &Ragdoll2DComponent::maskBits)
+        .addProperty("motorFrequency", &Ragdoll2DComponent::motorFrequency, &Ragdoll2DComponent::motorFrequency)
+        .addProperty("motorDamping", &Ragdoll2DComponent::motorDamping, &Ragdoll2DComponent::motorDamping)
+        .addProperty("jointFriction", &Ragdoll2DComponent::jointFriction, &Ragdoll2DComponent::jointFriction)
+        .addProperty("needReloadRagdoll", &Ragdoll2DComponent::needReloadRagdoll, &Ragdoll2DComponent::needReloadRagdoll)
+        .addProperty("needUpdateMode", &Ragdoll2DComponent::needUpdateMode, &Ragdoll2DComponent::needUpdateMode)
         .endClass();
 #endif
 

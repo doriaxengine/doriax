@@ -27,6 +27,19 @@ namespace doriax::editor{
         std::map<Entity, SoundObjects> soundObjects;
         std::map<Entity, Light2DObjects> light2DObjects;
         Lines* tileLines = nullptr;
+        // 2D bones, the ragdoll parts on them and the weights being painted
+        Lines* boneLines = nullptr;
+        Entity weightPaintEntity = NULL_ENTITY;
+        Project* weightPaintProject = nullptr;
+        uint32_t weightPaintSceneId = 0;
+        int weightPaintBone = 0;
+        float weightBrushRadius = 30.0f;
+        float weightBrushScale = 1.0f;
+        float weightBrushStrength = 0.5f;
+        bool weightStroke = false;
+        bool weightStrokeChanged = false;
+        bool weightErase = false;
+        std::vector<Skin2DBone> weightStrokeStart;
         bool isUI;
         int viewportWidth;
         int viewportHeight;
@@ -48,6 +61,10 @@ namespace doriax::editor{
         void createOrUpdateLinePointLines(Entity entity, const Transform& transform, const LinesComponent& lines, bool visible);
         void createOrUpdatePolygonPointLines(Entity entity, const Transform& transform, const std::vector<PolygonPoint>& points, bool isMesh, bool visible);
         bool instanciateTrackLines(Entity entity);
+        void updateBoneLines(const std::vector<Entity>& entities, const std::set<Entity>& selectedEntities);
+        Vector3 skinnedPointWorld(Entity entity, size_t point) const;
+        void paintWeights(float x, float y);
+        void endWeightStroke();
         void createOrUpdateTrackLines(Entity entity, const TranslateTracksComponent& tracks);
 
     protected:
@@ -73,6 +90,17 @@ namespace doriax::editor{
 
         float getZoom() const;
         void setZoom(float zoom);
+
+        // the skinned polygon whose bone weights the mouse paints
+        void setWeightPaintEntity(Entity entity, Project* project, uint32_t sceneId);
+        Entity getWeightPaintEntity() const;
+        bool isWeightPainting() const;
+        void setWeightPaintBone(int bone);
+        float getWeightBrushRadius() const;
+        void setWeightBrushRadius(float radius);
+        void setWeightBrushScale(float scale);
+        float getWeightBrushStrength() const;
+        void setWeightBrushStrength(float strength);
     };
 
 }

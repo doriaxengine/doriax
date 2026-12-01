@@ -26,6 +26,8 @@
 #include "Mirror.h"
 #include "Tilemap.h"
 #include "Bone.h"
+#include "Bone2D.h"
+#include "IK2D.h"
 #include "Model.h"
 #include "MeshPolygon.h"
 #include "Points.h"
@@ -45,6 +47,7 @@
 #include "Joint2D.h"
 #include "Contact2D.h"
 #include "Manifold2D.h"
+#include "Ragdoll2D.h"
 #endif
 #ifdef DORIAX_PHYSICS_3D
 #include "Body3D.h"
@@ -163,6 +166,20 @@ void LuaBinding::registerObjectClasses(lua_State *L){
 #endif
 
 #ifdef DORIAX_PHYSICS_2D
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("Ragdoll2DMode")
+        .addVariable("KINEMATIC", Ragdoll2DMode::KINEMATIC)
+        .addVariable("DYNAMIC", Ragdoll2DMode::DYNAMIC)
+        .addVariable("POWERED", Ragdoll2DMode::POWERED)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("Ragdoll2DShape")
+        .addVariable("CAPSULE", Ragdoll2DShape::CAPSULE)
+        .addVariable("BOX", Ragdoll2DShape::BOX)
+        .addVariable("CIRCLE", Ragdoll2DShape::CIRCLE)
+        .endNamespace();
+
     luabridge::getGlobalNamespace(L)
         .beginNamespace("Joint2DType")
         .addVariable("DISTANCE", Joint2DType::DISTANCE)
@@ -789,6 +806,32 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .deriveClass<Bone2D, Object>("Bone2D")
+        .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
+        .addProperty("length", &Bone2D::getLength, &Bone2D::setLength)
+        .addFunction("setRest",
+            luabridge::overload<>(&Bone2D::setRest),
+            luabridge::overload<Vector3, Quaternion, Vector3>(&Bone2D::setRest))
+        .addFunction("resetToRest", &Bone2D::resetToRest)
+        .addFunction("getRestPosition", &Bone2D::getRestPosition)
+        .addFunction("getRestRotation", &Bone2D::getRestRotation)
+        .addFunction("getRestScale", &Bone2D::getRestScale)
+        .addFunction("getWorldTip", &Bone2D::getWorldTip)
+        .addFunction("getBone2DComponent", &Bone2D::getComponent<Bone2DComponent>)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<IK2D, EntityHandle>("IK2D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addProperty("target", &IK2D::getTarget, &IK2D::setTarget)
+        .addProperty("chainLength", &IK2D::getChainLength, &IK2D::setChainLength)
+        .addProperty("flip", &IK2D::isFlip, &IK2D::setFlip)
+        .addProperty("weight", &IK2D::getWeight, &IK2D::setWeight)
+        .addProperty("iterations", &IK2D::getIterations, &IK2D::setIterations)
+        .addFunction("getIK2DComponent", [] (IK2D* self) -> IK2DComponent& { return self->getComponent<IK2DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .deriveClass<Tilemap, Mesh>("Tilemap")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("findRectByString", &Tilemap::findRectByString)
@@ -865,6 +908,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("height", [] (MeshPolygon* self) -> int { return self->getHeight(); })
         .addProperty("flipY", &MeshPolygon::isFlipY, &MeshPolygon::setFlipY)
         .addFunction("getMeshPolygonComponent", &MeshPolygon::getComponent<MeshPolygonComponent>)
+        .addFunction("getSkin2DComponent", &MeshPolygon::getComponent<Skin2DComponent>)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
@@ -1526,6 +1570,39 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getBodyEntityB", &Contact2D::getBodyEntityB)
         .addFunction("getBodyB", &Contact2D::getBodyB)
         .addFunction("getShapeIndexB", &Contact2D::getShapeIndexB)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<Ragdoll2D, EntityHandle>("Ragdoll2D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("load", &Ragdoll2D::load)
+        .addFunction("generateParts",
+            luabridge::overload<>(&Ragdoll2D::generateParts),
+            luabridge::overload<float>(&Ragdoll2D::generateParts))
+        .addFunction("getNumParts", &Ragdoll2D::getNumParts)
+        .addFunction("getPartBone", &Ragdoll2D::getPartBone)
+        .addProperty("mode", &Ragdoll2D::getMode, &Ragdoll2D::setMode)
+        .addFunction("isPartKinematic", &Ragdoll2D::isPartKinematic)
+        .addFunction("setPartKinematic", &Ragdoll2D::setPartKinematic)
+        .addFunction("applyImpulse",
+            luabridge::overload<const Vector2&>(&Ragdoll2D::applyImpulse),
+            luabridge::overload<Entity, const Vector2&>(&Ragdoll2D::applyImpulse),
+            luabridge::overload<Entity, const Vector2&, const Vector2&>(&Ragdoll2D::applyImpulse))
+        .addFunction("setLinearVelocity", &Ragdoll2D::setLinearVelocity)
+        .addFunction("getLinearVelocity", &Ragdoll2D::getLinearVelocity)
+        .addFunction("getPosition", &Ragdoll2D::getPosition)
+        .addFunction("getRootPosition", &Ragdoll2D::getRootPosition)
+        .addProperty("mass", &Ragdoll2D::getMass, &Ragdoll2D::setMass)
+        .addProperty("friction", &Ragdoll2D::getFriction, &Ragdoll2D::setFriction)
+        .addProperty("restitution", &Ragdoll2D::getRestitution, &Ragdoll2D::setRestitution)
+        .addProperty("gravityScale", &Ragdoll2D::getGravityScale, &Ragdoll2D::setGravityScale)
+        .addFunction("setBitsFilter", &Ragdoll2D::setBitsFilter)
+        .addProperty("categoryBitsFilter", &Ragdoll2D::getCategoryBitsFilter, &Ragdoll2D::setCategoryBitsFilter)
+        .addProperty("maskBitsFilter", &Ragdoll2D::getMaskBitsFilter, &Ragdoll2D::setMaskBitsFilter)
+        .addProperty("motorFrequency", &Ragdoll2D::getMotorFrequency, &Ragdoll2D::setMotorFrequency)
+        .addProperty("motorDamping", &Ragdoll2D::getMotorDamping, &Ragdoll2D::setMotorDamping)
+        .addProperty("jointFriction", &Ragdoll2D::getJointFriction, &Ragdoll2D::setJointFriction)
+        .addFunction("getRagdoll2DComponent", [] (Ragdoll2D* self) -> Ragdoll2DComponent& { return self->getComponent<Ragdoll2DComponent>(); })
         .endClass();
 #endif
 

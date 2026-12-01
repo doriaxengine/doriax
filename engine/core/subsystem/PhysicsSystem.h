@@ -14,6 +14,7 @@
 #ifdef DORIAX_PHYSICS_2D
 #include "component/Body2DComponent.h"
 #include "component/Joint2DComponent.h"
+#include "component/Ragdoll2DComponent.h"
 #include "object/physics/Contact2D.h"
 #include "object/physics/Manifold2D.h"
 #include "box2d/box2d.h"
@@ -257,6 +258,14 @@ namespace doriax{
 		bool loadBody2D(Entity entity);
 		void loadAndPlaceBody2D(Entity entity);
 		void destroyBody2D(Body2DComponent& body);
+
+		bool loadRagdoll2D(Entity entity);
+		void destroyRagdoll2D(Ragdoll2DComponent& ragdoll);
+		void updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, float stepTime);
+		// writes the simulated bones over the animated pose, once a frame
+		void updateRagdolls2D();
+		// a capsule along each 2D bone under the entity, shorter bones left out
+		static std::vector<Ragdoll2DPart> generateRagdoll2DParts(Scene* scene, Entity entity, float minBoneSize = 0.0f);
 #endif
 
 #ifdef DORIAX_PHYSICS_3D

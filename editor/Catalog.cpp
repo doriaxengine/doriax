@@ -741,6 +741,41 @@ namespace {
         makeFastProperty<Ragdoll3DComponent, std::vector<Ragdoll3DPart>, &Ragdoll3DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll3D),
     };
 
+    static const FastPropertyDescriptor kBone2DProperties[] = {
+        makeFastProperty<Bone2DComponent, float, &Bone2DComponent::length>("length", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Bone2DComponent, Vector3, &Bone2DComponent::restPosition>("restPosition", PropertyType::Vector3, UpdateFlags_Skin2D),
+        makeFastProperty<Bone2DComponent, Quaternion, &Bone2DComponent::restRotation>("restRotation", PropertyType::Quat, UpdateFlags_Skin2D),
+        makeFastProperty<Bone2DComponent, Vector3, &Bone2DComponent::restScale>("restScale", PropertyType::Vector3, UpdateFlags_Skin2D),
+        makeFastProperty<Bone2DComponent, bool, &Bone2DComponent::hasRest>("hasRest", PropertyType::Bool, UpdateFlags_Skin2D),
+    };
+
+    static const FastPropertyDescriptor kIK2DProperties[] = {
+        makeFastProperty<IK2DComponent, Entity, &IK2DComponent::target>("target", PropertyType::Entity, UpdateFlags_None),
+        makeFastProperty<IK2DComponent, unsigned int, &IK2DComponent::chainLength>("chainLength", PropertyType::UInt, UpdateFlags_None),
+        makeFastProperty<IK2DComponent, bool, &IK2DComponent::flip>("flip", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<IK2DComponent, float, &IK2DComponent::weight>("weight", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<IK2DComponent, unsigned int, &IK2DComponent::iterations>("iterations", PropertyType::UInt, UpdateFlags_None),
+    };
+
+    static const FastPropertyDescriptor kRagdoll2DProperties[] = {
+        makeFastProperty<Ragdoll2DComponent, Ragdoll2DMode, &Ragdoll2DComponent::mode>("mode", PropertyType::Enum, UpdateFlags_Ragdoll2D_Mode),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::mass>("mass", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::friction>("friction", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::restitution>("restitution", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::linearDamping>("linearDamping", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::angularDamping>("angularDamping", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::gravityScale>("gravityScale", PropertyType::Float, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::motorFrequency>("motorFrequency", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::motorDamping>("motorDamping", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
+        makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::jointFriction>("jointFriction", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
+        makeFastProperty<Ragdoll2DComponent, std::vector<Ragdoll2DPart>, &Ragdoll2DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll2D),
+    };
+
+    static const FastPropertyDescriptor kSkin2DProperties[] = {
+        makeFastProperty<Skin2DComponent, Entity, &Skin2DComponent::skeleton>("skeleton", PropertyType::Entity, UpdateFlags_Skin2D),
+        makeFastProperty<Skin2DComponent, std::vector<Skin2DBone>, &Skin2DComponent::bones>("bones", PropertyType::Custom, UpdateFlags_Skin2D),
+    };
+
     static const FastPropertyDescriptor kMeshTopProperties[] = {
         makeFastProperty<MeshComponent, bool, &MeshComponent::receiveLights>("receiveLights", PropertyType::Bool, UpdateFlags_Mesh_Reload),
         makeFastProperty<MeshComponent, bool, &MeshComponent::receiveIBL>("receiveIBL", PropertyType::Bool, UpdateFlags_Mesh_Reload),
@@ -2124,6 +2159,58 @@ namespace {
         return PropertyData();
     }
 
+    PropertyData resolveBone2DPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<Bone2DComponent*>(comp), propertyName, kBone2DProperties);
+    }
+
+    PropertyData resolveIK2DPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<IK2DComponent*>(comp), propertyName, kIK2DProperties);
+    }
+
+    PropertyData resolveSkin2DPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<Skin2DComponent*>(comp), propertyName, kSkin2DProperties);
+    }
+
+    PropertyData resolveRagdoll2DPartProperty(Ragdoll2DPart& part, const std::string& field) {
+        static Ragdoll2DPart def;
+        if (field == "bone") return {PropertyType::String, UpdateFlags_Ragdoll2D, (void*)&def.bone, (void*)&part.bone};
+        if (field == "shape") return {PropertyType::Enum, UpdateFlags_Ragdoll2D, (void*)&def.shape, (void*)&part.shape};
+        if (field == "position") return {PropertyType::Vector2, UpdateFlags_Ragdoll2D, (void*)&def.position, (void*)&part.position};
+        if (field == "rotation") return {PropertyType::Float, UpdateFlags_Ragdoll2D, (void*)&def.rotation, (void*)&part.rotation};
+        if (field == "radius") return {PropertyType::Float, UpdateFlags_Ragdoll2D, (void*)&def.radius, (void*)&part.radius};
+        if (field == "halfLength") return {PropertyType::Float, UpdateFlags_Ragdoll2D, (void*)&def.halfLength, (void*)&part.halfLength};
+        if (field == "size") return {PropertyType::Vector2, UpdateFlags_Ragdoll2D, (void*)&def.size, (void*)&part.size};
+        if (field == "lowerAngle") return {PropertyType::Float, UpdateFlags_Ragdoll2D, (void*)&def.lowerAngle, (void*)&part.lowerAngle};
+        if (field == "upperAngle") return {PropertyType::Float, UpdateFlags_Ragdoll2D, (void*)&def.upperAngle, (void*)&part.upperAngle};
+        if (field == "kinematic") return {PropertyType::Bool, UpdateFlags_Ragdoll2D_Mode, (void*)&def.kinematic, (void*)&part.kinematic};
+        return PropertyData();
+    }
+
+    PropertyData resolveRagdoll2DPropertyFast(void* compRef, const std::string& propertyName) {
+        Ragdoll2DComponent* comp = static_cast<Ragdoll2DComponent*>(compRef);
+        if (!comp) {
+            return PropertyData();
+        }
+
+        constexpr const char* partPrefix = "parts[";
+        if (propertyName.compare(0, 6, partPrefix) != 0) {
+            return resolveDirectProperties(comp, propertyName, kRagdoll2DProperties);
+        }
+
+        size_t pos = 6;
+        size_t partIndex = 0;
+        if (!parseIndex(propertyName, pos, partIndex) || pos >= propertyName.size() || propertyName[pos] != ']' || partIndex >= comp->parts.size()) {
+            return PropertyData();
+        }
+
+        pos++;
+        if (pos >= propertyName.size() || propertyName[pos] != '.') {
+            return PropertyData();
+        }
+
+        return resolveRagdoll2DPartProperty(comp->parts[partIndex], propertyName.substr(pos + 1));
+    }
+
     PropertyData resolveRagdoll3DPropertyFast(void* compRef, const std::string& propertyName) {
         Ragdoll3DComponent* comp = static_cast<Ragdoll3DComponent*>(compRef);
         if (!comp) {
@@ -2760,6 +2847,37 @@ namespace {
 
     void enumerateSoftBody3DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
         enumerateFromDescriptors(comp, ps, kSoftBody3DProperties);
+    }
+
+    void enumerateBone2DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kBone2DProperties);
+    }
+
+    void enumerateIK2DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kIK2DProperties);
+    }
+
+    void enumerateSkin2DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kSkin2DProperties);
+    }
+
+    void enumerateRagdoll2DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(compRef, ps, kRagdoll2DProperties);
+
+        Ragdoll2DComponent* comp = static_cast<Ragdoll2DComponent*>(compRef);
+        static Ragdoll2DPart def;
+        const char* fields[] = {"bone", "shape", "position", "rotation", "radius", "halfLength", "size", "lowerAngle", "upperAngle", "kinematic"};
+        for (size_t p = 0; p < (comp ? comp->parts.size() : 1); p++) {
+            const std::string prefix = "parts[" + (comp ? std::to_string(p) : std::string()) + "]";
+            Ragdoll2DPart& part = comp ? comp->parts[p] : def;
+            for (const char* field : fields) {
+                PropertyData data = resolveRagdoll2DPartProperty(part, field);
+                if (!comp) {
+                    data.ref = nullptr;
+                }
+                ps[prefix + "." + field] = data;
+            }
+        }
     }
 
     void enumerateRagdoll3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
@@ -3458,6 +3576,10 @@ namespace {
         {ComponentType::Character3DComponent, &findComponentPtr<Character3DComponent>, &resolveCharacter3DPropertyFast, &enumerateCharacter3DProperties},
         {ComponentType::SoftBody3DComponent, &findComponentPtr<SoftBody3DComponent>, &resolveSoftBody3DPropertyFast, &enumerateSoftBody3DProperties},
         {ComponentType::Ragdoll3DComponent, &findComponentPtr<Ragdoll3DComponent>, &resolveRagdoll3DPropertyFast, &enumerateRagdoll3DProperties},
+        {ComponentType::Bone2DComponent, &findComponentPtr<Bone2DComponent>, &resolveBone2DPropertyFast, &enumerateBone2DProperties},
+        {ComponentType::IK2DComponent, &findComponentPtr<IK2DComponent>, &resolveIK2DPropertyFast, &enumerateIK2DProperties},
+        {ComponentType::Ragdoll2DComponent, &findComponentPtr<Ragdoll2DComponent>, &resolveRagdoll2DPropertyFast, &enumerateRagdoll2DProperties},
+        {ComponentType::Skin2DComponent, &findComponentPtr<Skin2DComponent>, &resolveSkin2DPropertyFast, &enumerateSkin2DProperties},
         {ComponentType::Body2DComponent, &findComponentPtr<Body2DComponent>, &resolveBody2DPropertyFast, &enumerateBody2DProperties},
         {ComponentType::Body3DComponent, &findComponentPtr<Body3DComponent>, &resolveBody3DPropertyFast, &enumerateBody3DProperties},
         {ComponentType::InstancedMeshComponent, &findComponentPtr<InstancedMeshComponent>, &resolveInstancedMeshPropertyFast, &enumerateInstancedMeshProperties},
@@ -3602,6 +3724,14 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "SoftBody3DComponent";
     }else if(component == ComponentType::Ragdoll3DComponent){
         name = "Ragdoll3DComponent";
+    }else if(component == ComponentType::Bone2DComponent){
+        name = "Bone2DComponent";
+    }else if(component == ComponentType::IK2DComponent){
+        name = "IK2DComponent";
+    }else if(component == ComponentType::Ragdoll2DComponent){
+        name = "Ragdoll2DComponent";
+    }else if(component == ComponentType::Skin2DComponent){
+        name = "Skin2DComponent";
     }else if(component == ComponentType::KeyframeTracksComponent){
         name = "KeyframeTracksComponent";
     }else if(component == ComponentType::LightComponent){
@@ -3743,6 +3873,14 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<SoftBody3DComponent>();
         case ComponentType::Ragdoll3DComponent:
             return registry->getComponentId<Ragdoll3DComponent>();
+        case ComponentType::Bone2DComponent:
+            return registry->getComponentId<Bone2DComponent>();
+        case ComponentType::IK2DComponent:
+            return registry->getComponentId<IK2DComponent>();
+        case ComponentType::Ragdoll2DComponent:
+            return registry->getComponentId<Ragdoll2DComponent>();
+        case ComponentType::Skin2DComponent:
+            return registry->getComponentId<Skin2DComponent>();
         case ComponentType::KeyframeTracksComponent:
             return registry->getComponentId<KeyframeTracksComponent>();
         case ComponentType::LightComponent:
@@ -3861,6 +3999,14 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::SoftBody3DComponent;
     }else if(normalizedName == "ragdoll3d"){
         return ComponentType::Ragdoll3DComponent;
+    }else if(normalizedName == "bone2d"){
+        return ComponentType::Bone2DComponent;
+    }else if(normalizedName == "ik2d"){
+        return ComponentType::IK2DComponent;
+    }else if(normalizedName == "ragdoll2d"){
+        return ComponentType::Ragdoll2DComponent;
+    }else if(normalizedName == "skin2d"){
+        return ComponentType::Skin2DComponent;
     }else if(normalizedName == "keyframetracks"){
         return ComponentType::KeyframeTracksComponent;
     }else if(normalizedName == "light"){
@@ -4051,6 +4197,18 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Ragdoll3DComponent>(entity)){
         ret.push_back(ComponentType::Ragdoll3DComponent);
+    }
+    if (registry->findComponent<Bone2DComponent>(entity)){
+        ret.push_back(ComponentType::Bone2DComponent);
+    }
+    if (registry->findComponent<IK2DComponent>(entity)){
+        ret.push_back(ComponentType::IK2DComponent);
+    }
+    if (registry->findComponent<Ragdoll2DComponent>(entity)){
+        ret.push_back(ComponentType::Ragdoll2DComponent);
+    }
+    if (registry->findComponent<Skin2DComponent>(entity)){
+        ret.push_back(ComponentType::Skin2DComponent);
     }
     if (registry->findComponent<KeyframeTracksComponent>(entity)){
         ret.push_back(ComponentType::KeyframeTracksComponent);
@@ -4569,6 +4727,26 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
                 ragdoll->needUpdateMode = true;
         }
     }
+    if (updateFlags & (UpdateFlags_Ragdoll2D | UpdateFlags_Ragdoll2D_Mode)){
+        if (Ragdoll2DComponent* ragdoll = registry->findComponent<Ragdoll2DComponent>(entity)){
+            if (updateFlags & UpdateFlags_Ragdoll2D)
+                ragdoll->needReloadRagdoll = true;
+            if (updateFlags & UpdateFlags_Ragdoll2D_Mode)
+                ragdoll->needUpdateMode = true;
+        }
+    }
+    if (updateFlags & UpdateFlags_Skin2D){
+        if (Skin2DComponent* skin = registry->findComponent<Skin2DComponent>(entity)){
+            skin->needUpdateSkin = true;
+        }
+        // a new rest pose moves every polygon bound to the bone
+        if (registry->findComponent<Bone2DComponent>(entity)){
+            auto skins = registry->getComponentArray<Skin2DComponent>();
+            for (int i = 0; i < skins->size(); i++){
+                skins->getComponentFromIndex(i).needUpdatePose = true;
+            }
+        }
+    }
     if (updateFlags & UpdateFlags_Model){
         if (ModelComponent* model = registry->findComponent<ModelComponent>(entity)){
             model->needUpdateModel = true;
@@ -4864,6 +5042,26 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
                 Stream::encodeRagdoll3DComponent(sourceRegistry->getComponent<Ragdoll3DComponent>(sourceEntity)));
             break;
 
+        case ComponentType::Bone2DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeBone2DComponent,
+                Stream::encodeBone2DComponent(sourceRegistry->getComponent<Bone2DComponent>(sourceEntity)));
+            break;
+
+        case ComponentType::IK2DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeIK2DComponent,
+                Stream::encodeIK2DComponent(sourceRegistry->getComponent<IK2DComponent>(sourceEntity)));
+            break;
+
+        case ComponentType::Ragdoll2DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeRagdoll2DComponent,
+                Stream::encodeRagdoll2DComponent(sourceRegistry->getComponent<Ragdoll2DComponent>(sourceEntity)));
+            break;
+
+        case ComponentType::Skin2DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeSkin2DComponent,
+                Stream::encodeSkin2DComponent(sourceRegistry->getComponent<Skin2DComponent>(sourceEntity)));
+            break;
+
         case ComponentType::BoneComponent: {
             YAML::Node encoded = Stream::encodeBoneComponent(sourceRegistry->getComponent<BoneComponent>(sourceEntity));
             targetRegistry->getComponent<BoneComponent>(targetEntity) = Stream::decodeBoneComponent(encoded);
@@ -5145,7 +5343,8 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<uint8_t>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<uint8_t>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent) {
+            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent ||
+                    compType == ComponentType::Ragdoll2DComponent || compType == ComponentType::Skin2DComponent) {
                 // pins and parts, decoded so a live target rebuilds
                 copyComponent(sourceRegistry, sourceEntity, targetRegistry, targetEntity, compType);
             }

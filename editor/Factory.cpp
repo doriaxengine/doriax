@@ -1809,6 +1809,24 @@ std::string editor::Factory::formatRagdoll3DMode(Ragdoll3DMode mode) {
     }
 }
 
+std::string editor::Factory::formatRagdoll2DMode(Ragdoll2DMode mode) {
+    switch (mode) {
+        case Ragdoll2DMode::KINEMATIC: return "Ragdoll2DMode::KINEMATIC";
+        case Ragdoll2DMode::POWERED: return "Ragdoll2DMode::POWERED";
+        case Ragdoll2DMode::DYNAMIC:
+        default: return "Ragdoll2DMode::DYNAMIC";
+    }
+}
+
+std::string editor::Factory::formatRagdoll2DShape(Ragdoll2DShape shape) {
+    switch (shape) {
+        case Ragdoll2DShape::BOX: return "Ragdoll2DShape::BOX";
+        case Ragdoll2DShape::CIRCLE: return "Ragdoll2DShape::CIRCLE";
+        case Ragdoll2DShape::CAPSULE:
+        default: return "Ragdoll2DShape::CAPSULE";
+    }
+}
+
 std::string editor::Factory::formatRagdoll3DShape(Ragdoll3DShape shape) {
     switch (shape) {
         case Ragdoll3DShape::BOX: return "Ragdoll3DShape::BOX";
@@ -2148,6 +2166,97 @@ std::string editor::Factory::createSoftBody3DComponent(int indentSpaces, EntityR
         code << "};\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "SoftBody3DComponent", "softbody3d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createBone2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting) {
+    if (!scene->findComponent<Bone2DComponent>(entity)) return "";
+    Bone2DComponent& bone = scene->getComponent<Bone2DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Bone2DComponent bone2d;\n";
+    code << ind << "bone2d.length = " << formatFloat(bone.length) << ";\n";
+    code << ind << "bone2d.restPosition = " << formatVector3(bone.restPosition) << ";\n";
+    code << ind << "bone2d.restRotation = " << formatQuaternion(bone.restRotation) << ";\n";
+    code << ind << "bone2d.restScale = " << formatVector3(bone.restScale) << ";\n";
+    code << ind << "bone2d.hasRest = " << formatBool(bone.hasRest) << ";\n";
+    addComponentCode(code, ind, sceneName, entityName, entity, "Bone2DComponent", "bone2d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createIK2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<IK2DComponent>(entity)) return "";
+    IK2DComponent& ik = scene->getComponent<IK2DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "IK2DComponent ik2d;\n";
+    code << ind << "ik2d.target = " << formatEntity(ik.target, entityVarNames) << ";\n";
+    code << ind << "ik2d.chainLength = " << formatUInt(ik.chainLength) << ";\n";
+    code << ind << "ik2d.flip = " << formatBool(ik.flip) << ";\n";
+    code << ind << "ik2d.weight = " << formatFloat(ik.weight) << ";\n";
+    code << ind << "ik2d.iterations = " << formatUInt(ik.iterations) << ";\n";
+    addComponentCode(code, ind, sceneName, entityName, entity, "IK2DComponent", "ik2d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createRagdoll2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting) {
+    if (!scene->findComponent<Ragdoll2DComponent>(entity)) return "";
+    Ragdoll2DComponent& ragdoll = scene->getComponent<Ragdoll2DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Ragdoll2DComponent ragdoll2d;\n";
+    code << ind << "ragdoll2d.mode = " << formatRagdoll2DMode(ragdoll.mode) << ";\n";
+    code << ind << "ragdoll2d.mass = " << formatFloat(ragdoll.mass) << ";\n";
+    code << ind << "ragdoll2d.friction = " << formatFloat(ragdoll.friction) << ";\n";
+    code << ind << "ragdoll2d.restitution = " << formatFloat(ragdoll.restitution) << ";\n";
+    code << ind << "ragdoll2d.linearDamping = " << formatFloat(ragdoll.linearDamping) << ";\n";
+    code << ind << "ragdoll2d.angularDamping = " << formatFloat(ragdoll.angularDamping) << ";\n";
+    code << ind << "ragdoll2d.gravityScale = " << formatFloat(ragdoll.gravityScale) << ";\n";
+    code << ind << "ragdoll2d.categoryBits = " << ragdoll.categoryBits << ";\n";
+    code << ind << "ragdoll2d.maskBits = " << ragdoll.maskBits << ";\n";
+    code << ind << "ragdoll2d.motorFrequency = " << formatFloat(ragdoll.motorFrequency) << ";\n";
+    code << ind << "ragdoll2d.motorDamping = " << formatFloat(ragdoll.motorDamping) << ";\n";
+    code << ind << "ragdoll2d.jointFriction = " << formatFloat(ragdoll.jointFriction) << ";\n";
+    for (const Ragdoll2DPart& part : ragdoll.parts) {
+        code << ind << "{\n";
+        code << ind << "    Ragdoll2DPart part;\n";
+        code << ind << "    part.bone = " << formatString(part.bone) << ";\n";
+        code << ind << "    part.shape = " << formatRagdoll2DShape(part.shape) << ";\n";
+        code << ind << "    part.position = " << formatVector2(part.position) << ";\n";
+        code << ind << "    part.rotation = " << formatFloat(part.rotation) << ";\n";
+        code << ind << "    part.radius = " << formatFloat(part.radius) << ";\n";
+        code << ind << "    part.halfLength = " << formatFloat(part.halfLength) << ";\n";
+        code << ind << "    part.size = " << formatVector2(part.size) << ";\n";
+        code << ind << "    part.lowerAngle = " << formatFloat(part.lowerAngle) << ";\n";
+        code << ind << "    part.upperAngle = " << formatFloat(part.upperAngle) << ";\n";
+        code << ind << "    part.kinematic = " << formatBool(part.kinematic) << ";\n";
+        code << ind << "    ragdoll2d.parts.push_back(part);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "Ragdoll2DComponent", "ragdoll2d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createSkin2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<Skin2DComponent>(entity)) return "";
+    Skin2DComponent& skin = scene->getComponent<Skin2DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Skin2DComponent skin2d;\n";
+    code << ind << "skin2d.skeleton = " << formatEntity(skin.skeleton, entityVarNames) << ";\n";
+    for (const Skin2DBone& bone : skin.bones) {
+        code << ind << "{\n";
+        code << ind << "    Skin2DBone bone;\n";
+        code << ind << "    bone.bone = " << formatString(bone.bone) << ";\n";
+        code << ind << "    bone.weights = {";
+        for (size_t w = 0; w < bone.weights.size(); w++) {
+            code << (w ? ", " : "") << formatFloat(bone.weights[w]);
+        }
+        code << "};\n";
+        code << ind << "    skin2d.bones.push_back(bone);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "Skin2DComponent", "skin2d", assignExisting);
     return code.str();
 }
 
@@ -2604,6 +2713,10 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::Character3DComponent: return guardPhysicsCode(createCharacter3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::SoftBody3DComponent: return guardPhysicsCode(createSoftBody3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::Ragdoll3DComponent: return guardPhysicsCode(createRagdoll3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::Bone2DComponent: return createBone2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting);
+        case ComponentType::IK2DComponent: return createIK2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
+        case ComponentType::Ragdoll2DComponent: return guardPhysicsCode(createRagdoll2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
+        case ComponentType::Skin2DComponent: return createSkin2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ActionComponent: return createActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::TimedActionComponent: return createTimedActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::PositionActionComponent: return createPositionActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);

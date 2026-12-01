@@ -854,6 +854,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"spot_light", EntityCreationType::SPOT_LIGHT},
         {"light_2d", EntityCreationType::POINT_LIGHT_2D},
         {"occluder_2d", EntityCreationType::OCCLUDER_2D},
+        {"bone_2d", EntityCreationType::BONE_2D},
         {"joint2d", EntityCreationType::JOINT2D},
         {"joint3d", EntityCreationType::JOINT3D},
         {"body2d", EntityCreationType::BODY2D},
@@ -2526,6 +2527,7 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "remove_component") return removeComponent(arguments);
     if (name == "add_body3d_shape") return addBody3DShape(arguments);
     if (name == "generate_ragdoll_parts") return generateRagdollParts(arguments);
+    if (name == "bind_skin_2d") return bindSkin2D(arguments);
     if (name == "pin_soft_body_vertices") return pinSoftBodyVertices(arguments);
     if (name == "add_body2d_shape") return addBody2DShape(arguments);
     if (name == "set_component_property") return setComponentProperty(arguments);
@@ -2833,7 +2835,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
 
 ActionResult EditorActionExecutor::listComponentTypes() {
     Json components = Json::array();
-    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Ragdoll3DComponent); ++i) {
+    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Skin2DComponent); ++i) {
         ComponentType type = static_cast<ComponentType>(i);
         std::string name = Catalog::getComponentName(type);
         if (!name.empty()) {
@@ -3209,7 +3211,30 @@ ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
 
     ModelComponent* model = sceneProject->scene->findComponent<ModelComponent>(entity);
     if (!model || model->bonesNameMapping.empty()) {
-        return failResult("A ragdoll needs a model entity with a skeleton.");
+        // with 2D bones under the entity it is a 2D ragdoll
+        float minBone = 0.0f;
+        std::string boneError;
+        if (!readNonNegativeFloat(arguments, "min_bone_size", minBone, boneError)) {
+            return failResult(boneError);
+        }
+        std::vector<Ragdoll2DPart> parts2D = PhysicsSystem::generateRagdoll2DParts(sceneProject->scene, entity, minBone);
+        if (parts2D.empty()) {
+            return failResult("A ragdoll needs a model entity with a skeleton, or an entity with named 2D bones under it.");
+        }
+        const bool added2D = !sceneProject->scene->findComponent<Ragdoll2DComponent>(entity);
+        auto* multiCmd2D = new MultiPropertyCmd();
+        if (added2D) {
+            multiCmd2D->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Ragdoll2DComponent));
+        }
+        multiCmd2D->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneId, entity, ComponentType::Ragdoll2DComponent, "parts", parts2D);
+        CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd2D);
+
+        Json bones2D = Json::array();
+        for (const Ragdoll2DPart& part : parts2D) {
+            bones2D.push_back(part.bone);
+        }
+        return okResult("Generated 2D ragdoll parts through the command history.",
+                        Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added2D}, {"parts", bones2D}});
     }
 
     float minBoneSize = 0.15f;
@@ -3237,6 +3262,73 @@ ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
     }
     return okResult("Generated ragdoll parts through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added}, {"parts", bones}});
+}
+
+ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY) return failResult("Entity not found.");
+    Scene* scene = sceneProject->scene;
+    if (!scene->findComponent<MeshPolygonComponent>(entity)) {
+        return failResult("A 2D skin needs a mesh polygon entity.");
+    }
+
+    Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(entity);
+    Entity skeleton = skin ? skin->skeleton : NULL_ENTITY;
+    if (arguments.contains("skeleton_id") && arguments["skeleton_id"].is_number_integer()) {
+        skeleton = arguments["skeleton_id"].get<Entity>();
+    }
+    if (skeleton == NULL_ENTITY || !scene->findComponent<Transform>(skeleton)) {
+        return failResult("skeleton_id must be the entity the 2D bones are under.");
+    }
+
+    // a grid over its bounds first, for points to bend
+    if (arguments.contains("grid_columns") || arguments.contains("grid_rows")) {
+        const int columns = arguments.value("grid_columns", 8);
+        const int rows = arguments.value("grid_rows", 2);
+        if (columns < 1 || rows < 1 || columns > 64 || rows > 64) {
+            return failResult("grid_columns and grid_rows go from 1 to 64.");
+        }
+        MeshPolygonComponent& polygon = scene->getComponent<MeshPolygonComponent>(entity);
+        if (polygon.points.empty()) {
+            return failResult("The polygon has no points to take the bounds of.");
+        }
+        Vector3 low = polygon.points[0].position;
+        Vector3 high = low;
+        for (const PolygonPoint& point : polygon.points) {
+            low = Vector3(std::min(low.x, point.position.x), std::min(low.y, point.position.y), 0.0f);
+            high = Vector3(std::max(high.x, point.position.x), std::max(high.y, point.position.y), 0.0f);
+        }
+        std::vector<PolygonPoint> points = MeshSystem::generatePolygonGrid(high.x - low.x, high.y - low.y, (unsigned int)columns, (unsigned int)rows);
+        for (PolygonPoint& point : points) {
+            point.position += low;
+        }
+        CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::vector<PolygonPoint>>(project, sceneId, entity, ComponentType::MeshPolygonComponent, "points", points));
+    }
+
+    std::vector<Skin2DBone> bones = MeshSystem::generateSkin2DBones(scene, entity, skeleton);
+    if (bones.empty()) {
+        return failResult("No named 2D bone under the skeleton entity.");
+    }
+
+    const bool added = skin == nullptr;
+    auto* multiCmd = new MultiPropertyCmd();
+    if (added) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Skin2DComponent));
+    }
+    multiCmd->addPropertyCmd<Entity>(project, sceneId, entity, ComponentType::Skin2DComponent, "skeleton", skeleton);
+    multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneId, entity, ComponentType::Skin2DComponent, "bones", bones);
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+
+    Json names = Json::array();
+    for (const Skin2DBone& bone : bones) {
+        names.push_back(bone.bone);
+    }
+    return okResult("Bound the polygon to its 2D bones through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"skin_added", added}, {"bones", names}});
 }
 
 ActionResult EditorActionExecutor::pinSoftBodyVertices(const Json& arguments) {

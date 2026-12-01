@@ -10,6 +10,7 @@
 #include "component/MeshComponent.h"
 #include "component/ModelComponent.h"
 #include "component/SkinComponent.h"
+#include "component/Skin2DComponent.h"
 #include "component/SpriteComponent.h"
 #include "component/MeshPolygonComponent.h"
 #include "component/CameraComponent.h"
@@ -93,7 +94,7 @@ namespace doriax{
         static std::shared_ptr<std::array<TextureData,6>> buildGLTFTextureFaces(tinygltf::Model& model, int textureIndex);
 
         bool createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera);
-        bool createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh);
+        bool createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL);
         bool createTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
 
         void changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent& mesh);
@@ -173,6 +174,11 @@ namespace doriax{
         void updateTerrainFoliage(Entity entity, TerrainComponent& terrain, Transform& transform);
 
     public:
+        // each polygon point weighed by the 2D bones near it at rest
+        static std::vector<Skin2DBone> generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton);
+        // polygon points as a grid, so bones have points to bend
+        static std::vector<PolygonPoint> generatePolygonGrid(float width, float height, unsigned int columns, unsigned int rows);
+
         MeshSystem(Scene* scene);
         virtual ~MeshSystem();
 
@@ -301,7 +307,7 @@ namespace doriax{
         // vertex data on the CPU, so not still waiting to be built or loaded
         static bool hasGeometry(const MeshComponent& mesh);
         bool createOrUpdateTerrain(TerrainComponent& terrain, MeshComponent& mesh, Transform& transform);
-        bool createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh);
+        bool createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL);
         bool createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
         bool createOrUpdateModel(Entity entity, ModelComponent& model);
 

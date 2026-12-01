@@ -70,6 +70,10 @@ namespace doriax::editor{
         UpdateFlags_Ragdoll3D           = (uint64_t)1 << 44,
         // switches a built ragdoll's motion without rebuilding it
         UpdateFlags_Ragdoll3D_Mode      = (uint64_t)1 << 45,
+        UpdateFlags_Ragdoll2D           = (uint64_t)1 << 46,
+        UpdateFlags_Ragdoll2D_Mode      = (uint64_t)1 << 47,
+        // binds a skinned polygon to its bones again
+        UpdateFlags_Skin2D              = (uint64_t)1 << 48,
         // handlers that touch the whole scene, must be masked out when applying all flags
         UpdateFlags_SceneWide = UpdateFlags_Scene_Mesh_Reload | UpdateFlags_Reflection_Probe_Recapture_All
     };
@@ -136,7 +140,11 @@ namespace doriax::editor{
         Character3DComponent,
         NetworkComponent,
         SoftBody3DComponent,
-        Ragdoll3DComponent
+        Ragdoll3DComponent,
+        Bone2DComponent,
+        IK2DComponent,
+        Ragdoll2DComponent,
+        Skin2DComponent
     };
 
     enum class PropertyType{

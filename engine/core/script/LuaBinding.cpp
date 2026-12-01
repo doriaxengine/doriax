@@ -32,6 +32,8 @@
 #include "object/Occluder2D.h"
 #include "object/Camera.h"
 #include "object/Bone.h"
+#include "object/Bone2D.h"
+#include "object/IK2D.h"
 #include "object/environment/Fog.h"
 #include "object/environment/ReflectionProbe.h"
 #include "object/environment/SkyBox.h"
@@ -50,6 +52,7 @@
 #include "object/ui/TextEdit.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "object/physics/Body2D.h"
+#include "object/physics/Ragdoll2D.h"
 #include "object/physics/Joint2D.h"
 #endif
 #ifdef DORIAX_PHYSICS_3D
@@ -631,9 +634,12 @@ bool LuaBinding::pushEntityHandleByType(lua_State* L, doriax::Scene* scene, dori
     DISPATCH_TYPE(Progressbar, "progressbar");
     DISPATCH_TYPE(TextEdit, "textedit");
     DISPATCH_TYPE(Bone, "bone");
+    DISPATCH_TYPE(Bone2D, "bone2d");
+    DISPATCH_TYPE(IK2D, "ik2d");
 #ifdef DORIAX_PHYSICS_2D
     DISPATCH_TYPE(Body2D, "body2d");
     DISPATCH_TYPE(Joint2D, "joint2d");
+    DISPATCH_TYPE(Ragdoll2D, "ragdoll2d");
 #endif
 #ifdef DORIAX_PHYSICS_3D
     DISPATCH_TYPE(Body3D, "body3d");

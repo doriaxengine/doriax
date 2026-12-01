@@ -1477,6 +1477,34 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<SoftBody3DComponent>(entity, Stream::decodeSoftBody3DComponent(componentNode));
             }
             break;
+        case ComponentType::Bone2DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Bone2DComponent>(entity, {});
+            }else{
+                registry->addComponent<Bone2DComponent>(entity, Stream::decodeBone2DComponent(componentNode));
+            }
+            break;
+        case ComponentType::IK2DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<IK2DComponent>(entity, {});
+            }else{
+                registry->addComponent<IK2DComponent>(entity, Stream::decodeIK2DComponent(componentNode));
+            }
+            break;
+        case ComponentType::Ragdoll2DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Ragdoll2DComponent>(entity, {});
+            }else{
+                registry->addComponent<Ragdoll2DComponent>(entity, Stream::decodeRagdoll2DComponent(componentNode));
+            }
+            break;
+        case ComponentType::Skin2DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Skin2DComponent>(entity, {});
+            }else{
+                registry->addComponent<Skin2DComponent>(entity, Stream::decodeSkin2DComponent(componentNode));
+            }
+            break;
         case ComponentType::Ragdoll3DComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<Ragdoll3DComponent>(entity, {});
@@ -1963,6 +1991,30 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeSoftBody3DComponent(registry->getComponent<SoftBody3DComponent>(entity));
             }
             registry->removeComponent<SoftBody3DComponent>(entity);
+            break;
+        case ComponentType::Bone2DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeBone2DComponent(registry->getComponent<Bone2DComponent>(entity));
+            }
+            registry->removeComponent<Bone2DComponent>(entity);
+            break;
+        case ComponentType::IK2DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeIK2DComponent(registry->getComponent<IK2DComponent>(entity));
+            }
+            registry->removeComponent<IK2DComponent>(entity);
+            break;
+        case ComponentType::Ragdoll2DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeRagdoll2DComponent(registry->getComponent<Ragdoll2DComponent>(entity));
+            }
+            registry->removeComponent<Ragdoll2DComponent>(entity);
+            break;
+        case ComponentType::Skin2DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeSkin2DComponent(registry->getComponent<Skin2DComponent>(entity));
+            }
+            registry->removeComponent<Skin2DComponent>(entity);
             break;
         case ComponentType::Ragdoll3DComponent:
             if (encodeComponent){
@@ -2583,6 +2635,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<UIComponent>()))          return objectClass("UILayout");
     if (signature.test(scene->getComponentId<Light2DComponent>()))     return objectClass("Light2D");
     if (signature.test(scene->getComponentId<Occluder2DComponent>()))  return objectClass("Occluder2D");
+    if (signature.test(scene->getComponentId<Bone2DComponent>()))      return objectClass("Bone2D");
     if (signature.test(scene->getComponentId<LightComponent>()))       return objectClass("Light");
     if (signature.test(scene->getComponentId<CameraComponent>()))      return objectClass("Camera");
     if (signature.test(scene->getComponentId<ReflectionProbeComponent>())) return objectClass("ReflectionProbe");
@@ -2592,6 +2645,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<Character3DComponent>())) return handleClass("Character3D");
     if (signature.test(scene->getComponentId<SoftBody3DComponent>())) return handleClass("SoftBody3D");
     if (signature.test(scene->getComponentId<Ragdoll3DComponent>())) return handleClass("Ragdoll3D");
+    if (signature.test(scene->getComponentId<Ragdoll2DComponent>())) return handleClass("Ragdoll2D");
     if (signature.test(scene->getComponentId<Joint2DComponent>()))     return handleClass("Joint2D");
     if (signature.test(scene->getComponentId<Joint3DComponent>()))     return handleClass("Joint3D");
     if (signature.test(scene->getComponentId<AlphaActionComponent>())) return handleClass("AlphaAction");

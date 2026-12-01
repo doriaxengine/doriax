@@ -9467,6 +9467,232 @@ void RenderSystem::updateTransform(Transform& transform, Entity entity){
     }
 }
 
+void RenderSystem::updateTransformChain(Entity entity){
+    Entity chain[64];
+    int count = 0;
+    int dirty = -1;
+    for (Entity current = entity; current != NULL_ENTITY && count < 64; ){
+        Transform* transform = scene->findComponent<Transform>(current);
+        if (!transform){
+            break;
+        }
+        if (transform->needUpdate){
+            dirty = count;
+        }
+        chain[count++] = current;
+        current = transform->parent;
+    }
+    for (int i = dirty; i >= 0; i--){
+        Transform& transform = scene->getComponent<Transform>(chain[i]);
+        transform.needUpdate = true;
+        updateTransform(transform, chain[i]);
+    }
+}
+
+void RenderSystem::updateBones2D(){
+    auto bones = scene->getComponentArray<Bone2DComponent>();
+    for (int i = 0; i < bones->size(); i++){
+        Bone2DComponent& bone = bones->getComponentFromIndex(i);
+        if (bone.hasRest){
+            continue;
+        }
+        if (Transform* transform = scene->findComponent<Transform>(bones->getEntity(i))){
+            bone.restPosition = transform->position;
+            bone.restRotation = transform->rotation;
+            bone.restScale = transform->scale;
+            bone.hasRest = true;
+        }
+    }
+}
+
+void RenderSystem::updateSkins2D(){
+    auto skins = scene->getComponentArray<Skin2DComponent>();
+    for (int i = 0; i < skins->size(); i++){
+        Skin2DComponent& skin2d = skins->getComponentFromIndex(i);
+        if (!bones2DMoved && !skin2d.needUpdatePose && !skin2d.needUpdateSkin){
+            continue;
+        }
+        Entity entity = skins->getEntity(i);
+        SkinComponent* skin = scene->findComponent<SkinComponent>(entity);
+        Transform* meshTransform = scene->findComponent<Transform>(entity);
+        if (!skin || !meshTransform){
+            continue;
+        }
+
+        Transform* skeleton = skin2d.skeleton != NULL_ENTITY ? scene->findComponent<Transform>(skin2d.skeleton) : NULL;
+        if (skin2d.needUpdateSkin){
+            // bones by name under the skeleton, itself included
+            const std::string rootName = skeleton ? scene->getEntityName(skin2d.skeleton) : "";
+            for (Skin2DBone& bone : skin2d.bones){
+                bone.entity = NULL_ENTITY;
+                if (skeleton && !bone.bone.empty()){
+                    bone.entity = (bone.bone == rootName) ? skin2d.skeleton : scene->findEntity(bone.bone, skin2d.skeleton);
+                }
+            }
+            skin2d.needUpdateSkin = false;
+        }
+        skin2d.needUpdatePose = false;
+
+        const size_t numBones = std::min(skin2d.bones.size(), (size_t)(MAX_BONES - 1));
+        // each bone carries its points by its move from the rest pose
+        Matrix4 toMesh;
+        Matrix4 toSkeleton;
+        if (skeleton){
+            toMesh = meshTransform->modelMatrix.inverse();
+            toSkeleton = skeleton->modelMatrix.inverse() * meshTransform->modelMatrix;
+        }
+        for (size_t b = 0; b <= numBones; b++){
+            skin->bonesMatrix[b].identity();
+            Transform* boneTransform = (skeleton && b < numBones) ? scene->findComponent<Transform>(skin2d.bones[b].entity) : NULL;
+            if (!boneTransform){
+                continue;
+            }
+            Matrix4 rest;
+            for (Entity current = skin2d.bones[b].entity; current != NULL_ENTITY && current != skin2d.skeleton; ){
+                Transform* transform = scene->findComponent<Transform>(current);
+                if (!transform){
+                    break;
+                }
+                Bone2DComponent* bone2d = scene->findComponent<Bone2DComponent>(current);
+                if (bone2d && bone2d->hasRest){
+                    rest = Matrix4::translateMatrix(bone2d->restPosition) * bone2d->restRotation.getRotationMatrix() *
+                        Matrix4::scaleMatrix(bone2d->restScale) * rest;
+                }else{
+                    rest = transform->localMatrix * rest;
+                }
+                current = transform->parent;
+            }
+            skin->bonesMatrix[b] = toMesh * boneTransform->modelMatrix * rest.inverse() * toSkeleton;
+        }
+        skin->needUpdateBones = true;
+        if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
+            mesh->needUpdateAABB = true;
+        }
+    }
+    bones2DMoved = false;
+}
+
+namespace{
+    const int IK2D_MAX_CHAIN = 16;
+    const float IK2D_PI = 3.14159265358979f;
+
+    float wrapAngle(float angle){
+        while (angle > IK2D_PI) angle -= 2.0f * IK2D_PI;
+        while (angle < -IK2D_PI) angle += 2.0f * IK2D_PI;
+        return angle;
+    }
+
+    Vector2 rotateAround(const Vector2& point, const Vector2& pivot, float angle){
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        const Vector2 d = point - pivot;
+        return Vector2(pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c);
+    }
+}
+
+void RenderSystem::updateIK2D(){
+    ik2DSolved = true;
+
+    auto iks = scene->getComponentArray<IK2DComponent>();
+    for (int i = 0; i < iks->size(); i++){
+        IK2DComponent& ik = iks->getComponentFromIndex(i);
+        Entity tipEntity = iks->getEntity(i);
+        if (ik.weight <= 0.0f || ik.chainLength == 0 || ik.target == NULL_ENTITY){
+            continue;
+        }
+        Bone2DComponent* tipBone = scene->findComponent<Bone2DComponent>(tipEntity);
+        Transform* targetTransform = scene->findComponent<Transform>(ik.target);
+        if (!tipBone || !targetTransform){
+            continue;
+        }
+
+        // the tip bone first, then its parents
+        Transform* chain[IK2D_MAX_CHAIN];
+        int count = 0;
+        for (Entity current = tipEntity; current != NULL_ENTITY && count < (int)ik.chainLength && count < IK2D_MAX_CHAIN; ){
+            Transform* transform = scene->findComponent<Transform>(current);
+            if (!transform){
+                break;
+            }
+            chain[count++] = transform;
+            current = transform->parent;
+        }
+        if (count == 0){
+            continue;
+        }
+        updateTransformChain(tipEntity);
+        updateTransformChain(ik.target);
+
+        // joints from the chain root down, then the end of the tip bone
+        Vector2 joints[IK2D_MAX_CHAIN + 1];
+        float turn[IK2D_MAX_CHAIN];
+        float mirror[IK2D_MAX_CHAIN];
+        for (int k = 0; k < count; k++){
+            Transform* transform = chain[count - 1 - k];
+            const Vector3 origin = transform->modelMatrix * Vector3::ZERO;
+            joints[k] = Vector2(origin.x, origin.y);
+            turn[k] = 0.0f;
+            // under a mirrored parent a world turn is the opposite local one
+            Transform* parent = transform->parent != NULL_ENTITY ? scene->findComponent<Transform>(transform->parent) : NULL;
+            mirror[k] = (parent && parent->worldScale.x * parent->worldScale.y < 0.0f) ? -1.0f : 1.0f;
+        }
+        const Vector3 tip = chain[0]->modelMatrix * Vector3(tipBone->length, 0.0f, 0.0f);
+        joints[count] = Vector2(tip.x, tip.y);
+        const Vector2 target(targetTransform->worldPosition.x, targetTransform->worldPosition.y);
+
+        if (count == 2){
+            const float l1 = (joints[1] - joints[0]).length();
+            const float l2 = (joints[2] - joints[1]).length();
+            const Vector2 toTarget = target - joints[0];
+            float d = toTarget.length();
+            if (l1 < 1e-4f || l2 < 1e-4f || d < 1e-4f){
+                continue;
+            }
+            const float base = std::atan2(toTarget.y, toTarget.x);
+            d = std::min(std::max(d, std::fabs(l1 - l2) + 1e-4f), l1 + l2 - 1e-4f);
+            const float cosine = (l1 * l1 + d * d - l2 * l2) / (2.0f * l1 * d);
+            const float side = (ik.flip ? -1.0f : 1.0f) * mirror[0];
+            const float upper = base + side * std::acos(std::min(std::max(cosine, -1.0f), 1.0f));
+
+            const Vector2 first = joints[1] - joints[0];
+            turn[0] = wrapAngle(upper - std::atan2(first.y, first.x));
+            const Vector2 elbow = joints[0] + Vector2(std::cos(upper), std::sin(upper)) * l1;
+            const Vector2 reach = joints[0] + Vector2(std::cos(base), std::sin(base)) * d - elbow;
+            const Vector2 second = joints[2] - joints[1];
+            turn[1] = wrapAngle(std::atan2(reach.y, reach.x) - (std::atan2(second.y, second.x) + turn[0]));
+        }else{
+            // cyclic coordinate descent, from the tip bone up
+            for (unsigned int pass = 0; pass < ik.iterations; pass++){
+                for (int k = count - 1; k >= 0; k--){
+                    const Vector2 toTip = joints[count] - joints[k];
+                    const Vector2 toTarget = target - joints[k];
+                    if (toTip.squaredLength() < 1e-8f || toTarget.squaredLength() < 1e-8f){
+                        continue;
+                    }
+                    const float delta = wrapAngle(std::atan2(toTarget.y, toTarget.x) - std::atan2(toTip.y, toTip.x));
+                    turn[k] += delta;
+                    for (int j = k + 1; j <= count; j++){
+                        joints[j] = rotateAround(joints[j], joints[k], delta);
+                    }
+                }
+                if ((joints[count] - target).squaredLength() < 1e-4f){
+                    break;
+                }
+            }
+        }
+
+        for (int k = 0; k < count; k++){
+            const float angle = wrapAngle(turn[k]) * std::min(ik.weight, 1.0f) * mirror[k];
+            if (std::fabs(angle) < 1e-6f){
+                continue;
+            }
+            Transform* transform = chain[count - 1 - k];
+            transform->rotation = Quaternion(Angle::radToDefault(angle), Vector3(0.0f, 0.0f, 1.0f)) * transform->rotation;
+            transform->needUpdate = true;
+        }
+    }
+}
+
 void RenderSystem::updateTransforms(){
     auto transforms = scene->getComponentArray<Transform>();
 
@@ -11352,6 +11578,13 @@ void RenderSystem::update(double dt){
         needReloadMeshes();
     }
 
+    updateBones2D();
+    // solved after the animation, or here while that is paused
+    if (!ik2DSolved){
+        updateIK2D();
+    }
+    ik2DSolved = false;
+
     updateTransforms();
 
     auto transforms = scene->getComponentArray<Transform>();
@@ -11981,6 +12214,13 @@ void RenderSystem::update(double dt){
                 model.inverseDerivedTransform = transform.modelMatrix.inverse();
             }
 
+            if (signature.test(scene->getComponentId<Bone2DComponent>())){
+                bones2DMoved = true;
+            }
+            if (signature.test(scene->getComponentId<Skin2DComponent>())){
+                scene->getComponent<Skin2DComponent>(entity).needUpdatePose = true;
+            }
+
             if (signature.test(scene->getComponentId<BoneComponent>())){
                 BoneComponent& bone = scene->getComponent<BoneComponent>(entity);
 
@@ -12020,6 +12260,8 @@ void RenderSystem::update(double dt){
 
         transform.needUpdate = false;
     }
+
+    updateSkins2D();
 
     for (int i = 0; i < cameras->size(); i++){
         CameraComponent& camera = cameras->getComponentFromIndex(i);

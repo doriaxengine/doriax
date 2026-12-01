@@ -926,6 +926,11 @@ namespace doriax{
 		void updateAllTerrainRenderTextures();
 		void updateInstanceBuffers();
 		void updateSkinBuffers();
+		void updateBones2D();
+		void updateSkins2D();
+		bool ik2DSolved = false;
+		// a 2D bone moved this frame, so the skinned polygons follow
+		bool bones2DMoved = true;
 		bool canBatchSprite(const MeshComponent& mesh) const;
 		bool batchSprite(Entity entity, MeshComponent& mesh, Transform& transform, CameraComponent& camera, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap);
 		bool getSpriteLayout(MeshComponent& mesh, SpriteLayout& layout) const;
@@ -1250,6 +1255,10 @@ namespace doriax{
 		void updateTransform(Transform& transform, Entity entity);
 		// world matrices only, needUpdate stays set for the next update
 		void updateTransforms();
+		// world pose of an entity whose parents may have moved
+		void updateTransformChain(Entity entity);
+		// turns the 2D bone chains to their targets, once a frame
+		void updateIK2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update
 		void updateWorldBounds();
 		void updateCamera(CameraComponent& camera, Transform& transform);

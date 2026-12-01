@@ -716,6 +716,10 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "2D Occluder", EntityCreationType::OCCLUDER_2D, parent, addToBundle));
             openParent = parent;
         }
+        if (ImGui::MenuItem(ICON_FA_BONE"  2D Bone")){
+            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Bone", EntityCreationType::BONE_2D, parent, addToBundle));
+            openParent = parent;
+        }
         ImGui::EndMenu();
     }
 
@@ -856,6 +860,8 @@ std::string editor::Structure::getObjectIcon(Signature signature, Scene* scene){
         return ICON_FA_LIGHTBULB;
     }else if (signature.test(scene->getComponentId<Occluder2DComponent>())){
         return ICON_FA_CIRCLE_HALF_STROKE;
+    }else if (signature.test(scene->getComponentId<Bone2DComponent>())){
+        return ICON_FA_BONE;
     }else if (signature.test(scene->getComponentId<CameraComponent>())){
         return ICON_FA_VIDEO;
     }else if (signature.test(scene->getComponentId<Joint2DComponent>()) || signature.test(scene->getComponentId<Joint3DComponent>())){

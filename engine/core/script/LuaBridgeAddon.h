@@ -142,6 +142,8 @@ namespace luabridge
     template<> struct Stack<Joint3DMotorState> : EnumWrapper<Joint3DMotorState>{};
     template<> struct Stack<Character3DGroundState> : EnumWrapper<Character3DGroundState>{};
     template<> struct Stack<Ragdoll3DMode> : EnumWrapper<Ragdoll3DMode>{};
+    template<> struct Stack<Ragdoll2DMode> : EnumWrapper<Ragdoll2DMode>{};
+    template<> struct Stack<Ragdoll2DShape> : EnumWrapper<Ragdoll2DShape>{};
     template<> struct Stack<Ragdoll3DShape> : EnumWrapper<Ragdoll3DShape>{};
 
     template <>

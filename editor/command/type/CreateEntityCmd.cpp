@@ -402,6 +402,16 @@ bool editor::CreateEntityCmd::execute(){
         light.range = 200.0f;
         light.intensity = 1.0f;
 
+    }else if (type == EntityCreationType::BONE_2D){
+
+        scene->addComponent<Transform>(entity, {});
+        scene->addComponent<Bone2DComponent>(entity, {});
+
+        // a bone made under another starts at its end, as the next of a chain
+        if (Bone2DComponent* parentBone = scene->findComponent<Bone2DComponent>(parent)){
+            scene->getComponent<Transform>(entity).position = Vector3(parentBone->length, 0.0f, 0.0f);
+        }
+
     }else if (type == EntityCreationType::OCCLUDER_2D){
 
         scene->addComponent<Transform>(entity, {});

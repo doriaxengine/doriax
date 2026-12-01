@@ -914,6 +914,8 @@ set(DORIAX_SRCS
     core/networking/NetworkSession.cpp
     core/networking/Packet.cpp
     core/object/Bone.cpp
+    core/object/Bone2D.cpp
+    core/object/IK2D.cpp
     core/object/Camera.cpp
     core/object/EntityHandle.cpp
     core/object/Light.cpp
@@ -1022,6 +1024,7 @@ if(DORIAX_PHYSICS_2D)
         core/object/physics/Contact2D.cpp
         core/object/physics/Joint2D.cpp
         core/object/physics/Manifold2D.cpp
+        core/object/physics/Ragdoll2D.cpp
     )
 endif()
 

@@ -414,6 +414,24 @@ namespace doriax::editor {
         static YAML::Node encodeRagdoll3DComponent(const Ragdoll3DComponent& ragdoll);
         static Ragdoll3DComponent decodeRagdoll3DComponent(const YAML::Node& node, const Ragdoll3DComponent* oldRagdoll = nullptr);
 
+        static YAML::Node encodeBone2DComponent(const Bone2DComponent& bone);
+        static Bone2DComponent decodeBone2DComponent(const YAML::Node& node, const Bone2DComponent* oldBone = nullptr);
+
+        static YAML::Node encodeIK2DComponent(const IK2DComponent& ik);
+        static IK2DComponent decodeIK2DComponent(const YAML::Node& node, const IK2DComponent* oldIK = nullptr);
+
+        static std::string ragdoll2DModeToString(Ragdoll2DMode mode);
+        static Ragdoll2DMode stringToRagdoll2DMode(const std::string& str);
+
+        static std::string ragdoll2DShapeToString(Ragdoll2DShape shape);
+        static Ragdoll2DShape stringToRagdoll2DShape(const std::string& str);
+
+        static YAML::Node encodeRagdoll2DComponent(const Ragdoll2DComponent& ragdoll);
+        static Ragdoll2DComponent decodeRagdoll2DComponent(const YAML::Node& node, const Ragdoll2DComponent* oldRagdoll = nullptr);
+
+        static YAML::Node encodeSkin2DComponent(const Skin2DComponent& skin);
+        static Skin2DComponent decodeSkin2DComponent(const YAML::Node& node, const Skin2DComponent* oldSkin = nullptr);
+
         static std::string actionStateToString(ActionState state);
         static ActionState stringToActionState(const std::string& str);
 

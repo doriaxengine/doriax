@@ -41,6 +41,11 @@ bool editor::AddComponentCmd::execute() {
                 scene->getComponent<Ragdoll3DComponent>(entity).parts = PhysicsSystem::generateRagdoll3DParts(scene, entity, 0.15f);
             }
 
+            // and a 2D one with a capsule along each bone under it
+            if (componentType == ComponentType::Ragdoll2DComponent){
+                scene->getComponent<Ragdoll2DComponent>(entity).parts = PhysicsSystem::generateRagdoll2DParts(scene, entity);
+            }
+
             if (project->isEntityInBundle(sceneId, entity)){
                 project->addComponentToBundle(sceneId, entity, componentType, false);
             }

@@ -2133,6 +2133,14 @@ void ActionSystem::update(double dt){
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
 
+    // 2D bone chains reach their targets from the animated pose
+    scene->getSystem<RenderSystem>()->updateIK2D();
+
+#ifdef DORIAX_PHYSICS_2D
+    // ragdolls draw their bodies over the animated pose
+    scene->getSystem<PhysicsSystem>()->updateRagdolls2D();
+#endif
+
 #ifdef DORIAX_PHYSICS_3D
     // ragdolls draw their bodies over the animated pose
     scene->getSystem<PhysicsSystem>()->updateRagdolls3D();

@@ -70,6 +70,10 @@
 #include "component/Ragdoll3DComponent.h"
 #include "component/InstancedMeshComponent.h"
 #include "component/BundleComponent.h"
+#include "component/Bone2DComponent.h"
+#include "component/IK2DComponent.h"
+#include "component/Skin2DComponent.h"
+#include "component/Ragdoll2DComponent.h"
 
 namespace doriax {
 

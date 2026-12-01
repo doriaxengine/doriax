@@ -242,7 +242,7 @@ const std::vector<ToolDefinition>& cachedTools() {
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"name", stringSchema("Entity display name")},
-                {"type", stringSchema("Allowed type: empty, object, box, plane, wall, mirror, sphere, cylinder, capsule, torus, image, sprite, tilemap, text, button, scrollbar, progressbar, textedit, panel, polygon, container, point_light, directional_light, spot_light, light_2d, occluder_2d, joint2d, joint3d, body2d, body3d, character3d, cloth3d, sky, fog, camera, sound, sound_3d, animation, sprite_animation, position_action, rotation_action, scale_action, color_action, alpha_action, translate_tracks, rotate_tracks, scale_tracks, model, particles, points, lines, mesh_polygon, terrain, reflection_probe, water, water_exclusion. light_2d = 2D radius-falloff light (Light2DComponent); occluder_2d = 2D shadow caster (Occluder2DComponent); water_exclusion = box volume keeping water out (WaterExclusionComponent). To keep water out of a boat, add a WaterExclusion component to the boat itself instead: its default Hull shape wraps the boat's mesh, and its wakeFoam and wakeWaves leave a wake while the boat moves. character3d = empty entity with a Character3DComponent; for a model that should walk, add the component to the model itself instead. cloth3d = 2 m plane of 20x20 segments with a SoftBody3DComponent, hanging from one pinned edge.")},
+                {"type", stringSchema("Allowed type: empty, object, box, plane, wall, mirror, sphere, cylinder, capsule, torus, image, sprite, tilemap, text, button, scrollbar, progressbar, textedit, panel, polygon, container, point_light, directional_light, spot_light, light_2d, occluder_2d, bone_2d, joint2d, joint3d, body2d, body3d, character3d, cloth3d, sky, fog, camera, sound, sound_3d, animation, sprite_animation, position_action, rotation_action, scale_action, color_action, alpha_action, translate_tracks, rotate_tracks, scale_tracks, model, particles, points, lines, mesh_polygon, terrain, reflection_probe, water, water_exclusion. light_2d = 2D radius-falloff light (Light2DComponent); occluder_2d = 2D shadow caster (Occluder2DComponent); bone_2d = bone of a 2D skeleton (Bone2DComponent), under another bone it starts at that one's end; water_exclusion = box volume keeping water out (WaterExclusionComponent). To keep water out of a boat, add a WaterExclusion component to the boat itself instead: its default Hull shape wraps the boat's mesh, and its wakeFoam and wakeWaves leave a wake while the boat moves. character3d = empty entity with a Character3DComponent; for a model that should walk, add the component to the model itself instead. cloth3d = 2 m plane of 20x20 segments with a SoftBody3DComponent, hanging from one pinned edge.")},
                 {"parent_id", integerSchema("Optional parent entity id for transform entities. For animation and action types it is the entity they animate")},
                 {"position", vector3Schema("Optional local position")}
             }, {"name", "type"}),
@@ -362,12 +362,25 @@ const std::vector<ToolDefinition>& cachedTools() {
         },
         {
             "generate_ragdoll_parts",
-            "Fit the parts of a 3D ragdoll to a skinned model's skeleton, as Generate Parts in Properties does. Adds a Ragdoll3DComponent to the model entity when it has none and replaces its parts: a capsule around the vertices each main bone moves, small bones such as fingers joined to their parent. Returns the bone of each part; tune one afterwards with set_component_property on names like parts[0].radius.",
+            "Fit the parts of a ragdoll, as Generate Parts in Properties does. On a skinned 3D model it adds a Ragdoll3DComponent when the entity has none and replaces its parts: a capsule around the vertices each main bone moves, small bones such as fingers joined to their parent. On an entity with named 2D bones under it, it does the same with a Ragdoll2DComponent and a capsule along each bone. Returns the bone of each part; tune one afterwards with set_component_property on names like parts[0].radius.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"entity_id", integerSchema("Model entity id, the one with the skeleton")},
                 {"entity_name", stringSchema("Model entity name, used only when entity_id is omitted")},
-                {"min_bone_size", numberSchema("Bones whose own vertices span less than this, in meters, join their parent's part. Defaults to 0.15")}
+                {"min_bone_size", numberSchema("3D: bones whose own vertices span less than this, in meters, join their parent's part, 0.15 by default. 2D: bones shorter than this, in points, get no part, 0 by default")}
+            }),
+            false
+        },
+        {
+            "bind_skin_2d",
+            "Bind a mesh polygon to 2D bones, as Bind Bones in Properties does. Adds a Skin2DComponent when the entity has none, sets its skeleton and replaces its bone weights: each polygon point is weighed by the bones nearest to it in their rest pose. Returns the bones bound; change a weight afterwards by setting the whole bones list again or by painting in the editor.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"entity_id", integerSchema("Mesh polygon entity id")},
+                {"entity_name", stringSchema("Mesh polygon entity name, used only when entity_id is omitted")},
+                {"skeleton_id", integerSchema("Entity the 2D bones are under. Omit to keep the one the skin already has")},
+                {"grid_columns", integerSchema("With grid_rows, first replaces the polygon's points with a grid of this many cells over its bounds, so it has points to bend: a new mesh polygon is one quad. 1 to 64")},
+                {"grid_rows", integerSchema("Rows of that grid, 1 to 64")}
             }),
             false
         },
@@ -1605,6 +1618,7 @@ std::string EditorActionRegistry::guidance() {
         << "For requested 3D physics or collisions on an existing visible model/mesh, inspect the entity and use add_body3d_shape. It adds Body3DComponent and its collision Shape3D to that SAME entity atomically; never create a separate body entity unless the user explicitly asks for one. A Body3DComponent without at least one shape does not collide. Use dynamic for rigid-body actors and static for floors, terrain, and level geometry; a dynamic body needs a static collision shape under it. Shape dimensions and local position are in mesh-local units and the engine multiplies them by the entity's transform scale on its own, so NEVER pre-divide or pre-multiply a size by the scale to compensate. Never guess a collider size: omit the size arguments so the shape is fitted to the mesh's measured bounds, or read mesh_bounds.local_size from inspect_entity and pass that. If the user says a collider is too big or too small, do not nudge numbers by feel; re-read mesh_bounds and set the shape to the measured local size. Growing a shape's height expands it equally up and down about its centre, so shift the shape position by half the added height to keep the bottom in place. For physics-based jumping of a body, add the body and collision shape before editing the controller, use confirmed Body3D physics APIs, and never describe manually changing an entity transform as physics.\n"
         << "A walking 3D player or NPC is a Character3DComponent on its model entity, with no Body3D: a capsule standing on the entity origin that climbs steps up to stepUp, walks ramps up to maxSlopeAngle and keeps to the ground going down. A script drives it with Character3D moveVelocity (along the ground, kept until changed), jump(speed) and isOnGround(); gravity is applied for it.\n"
         << "Cloth, flags and squishy bodies are a SoftBody3DComponent on the mesh entity itself; it simulates that mesh's own vertices, so the mesh needs enough of them (a plane is one quad unless created with segments, as create_entity cloth3d does). pinnedVertices lists welded vertex indices that follow the entity, or its skin on a skinned mesh, like a cape's shoulders; set_component_property cannot write it: use pin_soft_body_vertices, which pins the vertices inside a local box (the user can also paint them with Paint Pins in the soft body's Properties, and scripts call SoftBody3D:setVertexPinned). pressure inflates a closed mesh. A ragdoll is a Ragdoll3DComponent on the model entity: adding the component to a skinned model already fits capsules to its skeleton, generate_ragdoll_parts fits them again with another minimum bone size, and set_component_property tunes a part through names like parts[0].radius; mode KINEMATIC follows the animation (hit boxes), DYNAMIC falls limp and POWERED falls while its motors turn to the animation; switch to DYNAMIC on death.\n"
+        << "A 2D skeleton is plain entities with a Bone2DComponent (create_entity bone_2d), parented into chains under one root entity; each bone points along its local +X for its length and its children usually sit at (length, 0). Pose bones by their Transform rotation and animate them with rotate_tracks like any entity. Every bone keeps a rest pose (restPosition, restRotation, restScale, taken from its first pose while hasRest is false): skinned polygons and ragdoll joints measure from it, so set it again after reshaping the skeleton. An IK2DComponent on the LAST bone of a chain turns it and its parents (chainLength, 2 for an arm or a leg, flip bends the other way) so the end of that bone reaches the target entity; move the target to move the limb, weight 0 gives the pose back to the animation. A Ragdoll2DComponent goes on the root entity: generate_ragdoll_parts gives each named bone a capsule, joined to the part above with lowerAngle and upperAngle limits around the rest pose; mode KINEMATIC follows the animation (pushing bodies), DYNAMIC falls limp and POWERED falls while its joints spring to the animation, so switch to DYNAMIC on a knockout and push it with Ragdoll2D applyImpulse. A Skin2DComponent on a mesh polygon (not under a bone) bends it with the bones: bind_skin_2d sets its skeleton and weighs each polygon point by the bones near it. Bone names must be unique under the root, parts and skins find bones by name.\n"
         << "For requested 2D physics or collisions on an existing sprite, tilemap, or 2D mesh, inspect the entity and use add_body2d_shape. On a tilemap use shape_type tilemap instead of one box per tile, and set TilemapComponent tilesRect[i].collision false for decoration tiles that should not collide. It adds Body2DComponent and its Shape2D to that SAME entity atomically; never create a separate body entity unless explicitly requested. A Body2DComponent without a shape does not collide. Use dynamic for actors and static for ground/platforms, and use the requested primitive or polygon/chain points in entity-local 2D units. As in 3D these are mesh-local and the engine multiplies them by the entity scale, so never pre-divide a size to compensate; read mesh_bounds.local_size from inspect_entity instead of guessing. Do not confuse Body2D with Body3D or claim transform-only movement is physics.\n"
         << "Box2D reports begin/end contacts (PhysicsSystem beginContact2D/endContact2D) only for pairs where at least one shape has contactEvents on, and it is off by default: set shapes[i].contactEvents with set_component_property first.\n"
         << "For external assets, use curated sources only and preserve license/author/source attribution.\n"
@@ -1706,6 +1720,9 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
     }
     if (name == "generate_ragdoll_parts") {
         return hasEntitySelector(arguments) ? ok() : fail("generate_ragdoll_parts requires entity_id or entity_name.");
+    }
+    if (name == "bind_skin_2d") {
+        return hasEntitySelector(arguments) ? ok() : fail("bind_skin_2d requires entity_id or entity_name.");
     }
     if (name == "pin_soft_body_vertices") {
         if (!hasEntitySelector(arguments)) return fail("pin_soft_body_vertices requires entity_id or entity_name.");
@@ -2235,6 +2252,9 @@ std::string EditorActionRegistry::describe(const std::string& name, const Json& 
     }
     if (name == "generate_ragdoll_parts") {
         return "Generate ragdoll parts";
+    }
+    if (name == "bind_skin_2d") {
+        return "Bind polygon to 2D bones";
     }
     if (name == "pin_soft_body_vertices") {
         return arguments.value("pinned", true) ? "Pin soft body vertices" : "Unpin soft body vertices";

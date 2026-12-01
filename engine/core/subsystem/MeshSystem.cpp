@@ -642,7 +642,7 @@ bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, Came
     return true;
 }
 
-bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh){
+bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin){
     mesh.submeshes[0].primitiveType = PrimitiveType::TRIANGLE_STRIP;
     mesh.numSubmeshes = 1;
     disableFaceCulling(mesh);
@@ -653,6 +653,11 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
     mesh.buffer.addAttribute(AttributeType::NORMAL, 3);
     mesh.buffer.addAttribute(AttributeType::TANGENT, 4);
     mesh.buffer.addAttribute(AttributeType::COLOR, 4);
+    if (skin){
+        mesh.buffer.addAttribute(AttributeType::BONEIDS, 4);
+        mesh.buffer.addAttribute(AttributeType::BONEWEIGHTS, 4);
+    }
+    polygon.skinned = skin != NULL;
 
     // flat +Z polygon with u along +X (see texcoord generation below); handedness
     // (w) follows the V direction, which flipY inverts
@@ -663,6 +668,34 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
         mesh.buffer.addVector3(AttributeType::NORMAL, Vector3(0.0f, 0.0f, 1.0f));
         mesh.buffer.addVector4(AttributeType::TANGENT, tangent);
         mesh.buffer.addVector4(AttributeType::COLOR, polygon.points[i].color);
+
+        if (skin){
+            // its four strongest bones; a point with none keeps the rest pose
+            float ids[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float weights[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const size_t numBones = std::min(skin->bones.size(), (size_t)(MAX_BONES - 1));
+            for (size_t b = 0; b < numBones; b++){
+                float weight = (size_t)i < skin->bones[b].weights.size() ? skin->bones[b].weights[i] : 0.0f;
+                float id = (float)b;
+                for (int k = 0; k < 4 && weight > 0.0f; k++){
+                    if (weight > weights[k]){
+                        std::swap(weight, weights[k]);
+                        std::swap(id, ids[k]);
+                    }
+                }
+            }
+            const float total = weights[0] + weights[1] + weights[2] + weights[3];
+            if (total > 0.0f){
+                for (int k = 0; k < 4; k++){
+                    weights[k] /= total;
+                }
+            }else{
+                ids[0] = (float)numBones;
+                weights[0] = 1.0f;
+            }
+            mesh.buffer.addVector4(AttributeType::BONEIDS, Vector4(ids[0], ids[1], ids[2], ids[3]));
+            mesh.buffer.addVector4(AttributeType::BONEWEIGHTS, Vector4(weights[0], weights[1], weights[2], weights[3]));
+        }
     }
 
     // Generation texcoords
@@ -708,6 +741,127 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
         mesh.needReload = true;
 
     return true;
+}
+
+std::vector<PolygonPoint> MeshSystem::generatePolygonGrid(float width, float height, unsigned int columns, unsigned int rows){
+    std::vector<PolygonPoint> points;
+    columns = std::max(columns, 1u);
+    rows = std::max(rows, 1u);
+
+    // one triangle strip a row, joined by repeating the points between them
+    for (unsigned int r = 0; r < rows; r++){
+        const float bottom = height * r / rows;
+        const float top = height * (r + 1) / rows;
+        for (unsigned int c = 0; c <= columns; c++){
+            const float x = width * c / columns;
+            PolygonPoint lower{Vector3(x, bottom, 0.0f), Vector4(1.0f, 1.0f, 1.0f, 1.0f)};
+            PolygonPoint upper{Vector3(x, top, 0.0f), Vector4(1.0f, 1.0f, 1.0f, 1.0f)};
+            if (c == 0 && r > 0){
+                points.push_back(lower);
+            }
+            points.push_back(lower);
+            points.push_back(upper);
+            if (c == columns && r + 1 < rows){
+                points.push_back(upper);
+            }
+        }
+    }
+
+    return points;
+}
+
+std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton){
+    std::vector<Skin2DBone> bones;
+
+    MeshPolygonComponent* polygon = scene->findComponent<MeshPolygonComponent>(entity);
+    Transform* meshTransform = scene->findComponent<Transform>(entity);
+    Transform* skeletonTransform = scene->findComponent<Transform>(skeleton);
+    if (!polygon || !meshTransform || !skeletonTransform){
+        return bones;
+    }
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    render->updateTransformChain(entity);
+    render->updateTransformChain(skeleton);
+
+    // each bone as a segment in the skeleton's frame, at rest
+    struct Segment{
+        Vector3 start;
+        Vector3 end;
+    };
+    std::vector<Segment> segments;
+    auto transforms = scene->getComponentArray<Transform>();
+    for (int i = 0; i < transforms->size(); i++){
+        Entity bone = transforms->getEntity(i);
+        Bone2DComponent* bone2d = scene->findComponent<Bone2DComponent>(bone);
+        const std::string name = scene->getEntityName(bone);
+        if (!bone2d || name.empty()){
+            continue;
+        }
+        Matrix4 rest;
+        bool under = false;
+        for (Entity current = bone; current != NULL_ENTITY; ){
+            if (current == skeleton){
+                under = true;
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            if (!transform){
+                break;
+            }
+            Bone2DComponent* current2d = scene->findComponent<Bone2DComponent>(current);
+            if (current2d && current2d->hasRest){
+                rest = Matrix4::translateMatrix(current2d->restPosition) * current2d->restRotation.getRotationMatrix() *
+                    Matrix4::scaleMatrix(current2d->restScale) * rest;
+            }else{
+                rest = Matrix4::translateMatrix(transform->position) * transform->rotation.getRotationMatrix() *
+                    Matrix4::scaleMatrix(transform->scale) * rest;
+            }
+            current = transform->parent;
+        }
+        if (!under && bone != skeleton){
+            continue;
+        }
+
+        Skin2DBone skinBone;
+        skinBone.bone = name;
+        skinBone.weights.assign(polygon->points.size(), 0.0f);
+        bones.push_back(skinBone);
+        segments.push_back({rest * Vector3::ZERO, rest * Vector3(bone2d->length, 0.0f, 0.0f)});
+        if (bones.size() >= MAX_BONES - 1){
+            break;
+        }
+    }
+
+    const Matrix4 toSkeleton = skeletonTransform->modelMatrix.inverse() * meshTransform->modelMatrix;
+    std::vector<float> weights(bones.size());
+    for (size_t p = 0; p < polygon->points.size(); p++){
+        const Vector3 point = toSkeleton * polygon->points[p].position;
+        float strongest = 0.0f;
+        for (size_t b = 0; b < bones.size(); b++){
+            const Vector3 axis = segments[b].end - segments[b].start;
+            const float length2 = axis.x * axis.x + axis.y * axis.y;
+            float t = length2 > 0.0f ? ((point.x - segments[b].start.x) * axis.x + (point.y - segments[b].start.y) * axis.y) / length2 : 0.0f;
+            t = std::min(std::max(t, 0.0f), 1.0f);
+            const float dx = point.x - (segments[b].start.x + axis.x * t);
+            const float dy = point.y - (segments[b].start.y + axis.y * t);
+            // falls off fast, so a point belongs to the bones right by it
+            const float near = 1.0f / (dx * dx + dy * dy + 1.0f);
+            weights[b] = near * near;
+            strongest = std::max(strongest, weights[b]);
+        }
+        float total = 0.0f;
+        for (size_t b = 0; b < bones.size(); b++){
+            if (weights[b] < strongest * 0.05f){
+                weights[b] = 0.0f;
+            }
+            total += weights[b];
+        }
+        for (size_t b = 0; b < bones.size() && total > 0.0f; b++){
+            bones[b].weights[p] = weights[b] / total;
+        }
+    }
+
+    return bones;
 }
 
 bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
@@ -6565,14 +6719,14 @@ bool MeshSystem::createOrUpdateTerrain(TerrainComponent& terrain, MeshComponent&
     return true;
 }
 
-bool MeshSystem::createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh){
+bool MeshSystem::createOrUpdateMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin){
     if (polygon.needUpdatePolygon){
         if (polygon.automaticFlipY){
             CameraComponent& camera =  scene->getComponent<CameraComponent>(scene->getCamera());
             changeFlipY(polygon.flipY, camera, mesh);
         }
 
-        if (createMeshPolygon(polygon, mesh)){
+        if (createMeshPolygon(polygon, mesh, skin)){
             polygon.needUpdatePolygon = false;
         }else{
             return false;
@@ -6772,7 +6926,30 @@ void MeshSystem::update(double dt){
         if (signature.test(scene->getComponentId<MeshComponent>())){
             MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
 
-            createOrUpdateMeshPolygon(polygon, mesh);
+            // bone weights go in the vertices, and the bones in a palette of its own
+            Skin2DComponent* skin2d = scene->findComponent<Skin2DComponent>(entity);
+            if (skin2d){
+                if (!scene->findComponent<SkinComponent>(entity)){
+                    scene->addComponent<SkinComponent>(entity);
+                }
+                SkinComponent& skin = scene->getComponent<SkinComponent>(entity);
+                // whole from the start, the buffer it is sent in is made once
+                if (skin.bonesMatrix.size() < MAX_BONES){
+                    skin.bonesMatrix[MAX_BONES - 1].identity();
+                }
+                const unsigned int numBones = (unsigned int)std::min(skin2d->bones.size(), (size_t)(MAX_BONES - 1)) + 1;
+                if (skin2d->needUpdateSkin || !polygon.skinned || skin.numBones != numBones){
+                    skin.numBones = numBones;
+                    polygon.needUpdatePolygon = true;
+                }
+            }else if (polygon.skinned){
+                if (scene->findComponent<SkinComponent>(entity)){
+                    scene->removeComponent<SkinComponent>(entity);
+                }
+                polygon.needUpdatePolygon = true;
+            }
+
+            createOrUpdateMeshPolygon(polygon, mesh, skin2d);
         }
     }
 

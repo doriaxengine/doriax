@@ -1179,7 +1179,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     const bool terrainEditing = sceneProject->sceneRender->isTerrainEditing();
     const bool tilemapEditing = sceneProject->sceneRender->isTilemapEditing();
     SceneRender3D* pinRender = sceneProject->sceneType == SceneType::SCENE_3D ? static_cast<SceneRender3D*>(sceneProject->sceneRender) : nullptr;
-    const bool pinPainting = pinRender && pinRender->isPinPainting();
+    SceneRender2D* weightRender = sceneProject->sceneType != SceneType::SCENE_3D ? static_cast<SceneRender2D*>(sceneProject->sceneRender) : nullptr;
+    // either brush takes the mouse from the selection
+    const bool pinPainting = (pinRender && pinRender->isPinPainting()) || (weightRender && weightRender->isWeightPainting());
     const bool spacePan = sceneProject->sceneType != SceneType::SCENE_3D && ImGui::IsKeyDown(ImGuiKey_Space);
     // Right-click erases tiles in 2D and UI scenes, unless the view is being panned
     const bool tilemapRightErase = tilemapEditing && sceneProject->sceneType != SceneType::SCENE_3D && !handPanEnabled && !spacePan;
@@ -1202,9 +1204,13 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         toEditorCanvas(sceneProject, x, y);
 
         // the pin brush, drawn in window pixels
-        if (pinPainting){
+        if (pinPainting && pinRender){
             pinRender->setPinBrushScale(canvasEngineScale(sceneId).x);
             ImGui::GetWindowDrawList()->AddCircle(mousePos, pinRender->getPinBrushRadius(), ImGui::GetColorU32(ImVec4(1.0f, 0.55f, 0.15f, 1.0f)), 32, 1.5f);
+        }
+        if (pinPainting && weightRender){
+            weightRender->setWeightBrushScale(canvasEngineScale(sceneId).x);
+            ImGui::GetWindowDrawList()->AddCircle(mousePos, weightRender->getWeightBrushRadius(), ImGui::GetColorU32(ImVec4(1.0f, 0.55f, 0.15f, 1.0f)), 32, 1.5f);
         }
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(tilemapEditing && spacePan)){

@@ -356,6 +356,39 @@ static std::vector<editor::EnumEntry> entriesRagdoll3DMode = {
     { (int)Ragdoll3DMode::POWERED, "Powered" }
 };
 
+static std::vector<editor::EnumEntry> entriesRagdoll2DMode = {
+    { (int)Ragdoll2DMode::KINEMATIC, "Kinematic" },
+    { (int)Ragdoll2DMode::DYNAMIC, "Dynamic" },
+    { (int)Ragdoll2DMode::POWERED, "Powered" }
+};
+
+static std::vector<editor::EnumEntry> entriesRagdoll2DShape = {
+    { (int)Ragdoll2DShape::CAPSULE, "Capsule" },
+    { (int)Ragdoll2DShape::BOX, "Box" },
+    { (int)Ragdoll2DShape::CIRCLE, "Circle" }
+};
+
+// the 2D bones under an entity, itself included, parents first
+static std::vector<Entity> bones2DUnder(Scene* scene, const std::vector<Entity>& roots){
+    std::vector<Entity> bones;
+    auto transforms = scene->getComponentArray<Transform>();
+    for (int i = 0; i < transforms->size(); i++){
+        Entity entity = transforms->getEntity(i);
+        if (!scene->findComponent<Bone2DComponent>(entity)){
+            continue;
+        }
+        for (Entity current = entity; current != NULL_ENTITY; ){
+            if (std::find(roots.begin(), roots.end(), current) != roots.end()){
+                bones.push_back(entity);
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+    }
+    return bones;
+}
+
 static std::vector<editor::EnumEntry> entriesRagdoll3DShape = {
     { (int)Ragdoll3DShape::CAPSULE, "Capsule" },
     { (int)Ragdoll3DShape::BOX, "Box" },
@@ -12086,6 +12119,397 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     endTable();
 }
 
+void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    RowSettings settingsLength;
+    settingsLength.stepSize = 1.0f;
+    settingsLength.help = "Along its local X, where the next bone usually starts.";
+
+    beginTable(cpType, getLabelSize("Length"));
+    propertyRow(RowPropertyType::FloatPositive, cpType, "length", "Length", sceneProject, entities, settingsLength);
+    endTable();
+
+    // skinned polygons and ragdoll joints measure from the rest pose
+    const std::vector<Entity> bones = bones2DUnder(sceneProject->scene, entities);
+    ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
+    if (ImGui::Button(ICON_FA_THUMBTACK " Set Rest Pose")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity bone : bones){
+            const Transform& transform = sceneProject->scene->getComponent<Transform>(bone);
+            multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, cpType, "restPosition", transform.position);
+            multiCmd->addPropertyCmd<Quaternion>(project, sceneProject->id, bone, cpType, "restRotation", transform.rotation);
+            multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, cpType, "restScale", transform.scale);
+            multiCmd->addPropertyCmd<bool>(project, sceneProject->id, bone, cpType, "hasRest", true);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the pose of this bone and the ones under it as their rest pose");
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_ROTATE_LEFT " Reset to Rest Pose")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity bone : bones){
+            const Bone2DComponent& bone2d = sceneProject->scene->getComponent<Bone2DComponent>(bone);
+            if (!bone2d.hasRest){
+                continue;
+            }
+            multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, ComponentType::Transform, "position", bone2d.restPosition);
+            multiCmd->addPropertyCmd<Quaternion>(project, sceneProject->id, bone, ComponentType::Transform, "rotation", bone2d.restRotation);
+            multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, ComponentType::Transform, "scale", bone2d.restScale);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts this bone and the ones under it back in their rest pose");
+    ImGui::EndDisabled();
+}
+
+void editor::Properties::drawIK2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    if (!sceneProject->scene->findComponent<Bone2DComponent>(entities[0])){
+        ImGui::TextDisabled("Needs a 2D bone on this entity, the last of the chain");
+    }
+    const IK2DComponent& ik = sceneProject->scene->getComponent<IK2DComponent>(entities[0]);
+
+    RowSettings settingsTarget;
+    settingsTarget.help = "The end of this bone reaches for this entity.";
+
+    RowSettings settingsChain;
+    settingsChain.help = "Bones turned, this one counted. Two is an arm or a leg, solved exactly.";
+
+    RowSettings settingsFlip;
+    settingsFlip.help = "Bends the elbow or knee the other way.";
+
+    RowSettings settingsWeight;
+    settingsWeight.stepSize = 0.01f;
+    settingsWeight.help = "1 reaches the target, 0 keeps the animated pose.";
+
+    RowSettings settingsIterations;
+    settingsIterations.help = "Passes over a chain that is not two bones, more reach closer.";
+
+    beginTable(cpType, getLabelSize("Chain Length"));
+    propertyRow(RowPropertyType::LocalEntity, cpType, "target", "Target", sceneProject, entities, settingsTarget);
+    propertyRow(RowPropertyType::UInt, cpType, "chainLength", "Chain Length", sceneProject, entities, settingsChain);
+    if (ik.chainLength == 2){
+        propertyRow(RowPropertyType::Bool, cpType, "flip", "Flip", sceneProject, entities, settingsFlip);
+    }else{
+        propertyRow(RowPropertyType::UInt, cpType, "iterations", "Iterations", sceneProject, entities, settingsIterations);
+    }
+    propertyRow(RowPropertyType::Float_0_1, cpType, "weight", "Weight", sceneProject, entities, settingsWeight);
+    endTable();
+}
+
+void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Ragdoll2DComponent& ragdoll = sceneProject->scene->getComponent<Ragdoll2DComponent>(entities[0]);
+
+    RowSettings settingsMode;
+    settingsMode.enumEntries = &entriesRagdoll2DMode;
+    settingsMode.help = "Kinematic follows the animation and pushes bodies, Dynamic falls limp, Powered falls while its joints turn to the animation.";
+
+    RowSettings settingsMass;
+    settingsMass.stepSize = 1.0f;
+    settingsMass.help = "In kg, shared by the parts by their size.";
+
+    RowSettings settingsValue;
+    settingsValue.stepSize = 0.01f;
+
+    beginTable(cpType, getLabelSize("Angular Damping"));
+    propertyRow(RowPropertyType::Enum, cpType, "mode", "Mode", sceneProject, entities, settingsMode);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "mass", "Mass", sceneProject, entities, settingsMass);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "friction", "Friction", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "restitution", "Restitution", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float, cpType, "gravityScale", "Gravity Scale", sceneProject, entities, settingsValue);
+    endTable();
+
+    RowSettings settingsFrequency;
+    settingsFrequency.stepSize = 0.1f;
+    settingsFrequency.help = "How fast the joints turn to the animation in Powered mode, higher follows it closer.";
+
+    RowSettings settingsFriction;
+    settingsFriction.stepSize = 0.1f;
+    settingsFriction.help = "Torque the joints resist turning with, in N m. It keeps a limp ragdoll from flopping.";
+
+    ImGui::SeparatorText("Joints");
+    beginTable(cpType, getLabelSize("Motor Frequency"), "ragdoll2d_joints");
+    propertyRow(RowPropertyType::FloatPositive, cpType, "motorFrequency", "Motor Frequency", sceneProject, entities, settingsFrequency);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "motorDamping", "Motor Damping", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "jointFriction", "Friction", sceneProject, entities, settingsFriction);
+    endTable();
+
+    ImGui::SeparatorText("Parts");
+    ImGui::Text("Parts: %zu", ragdoll.parts.size());
+
+    const std::vector<Entity> bones = bones2DUnder(sceneProject->scene, {entities[0]});
+    if (bones.empty()){
+        ImGui::TextDisabled("Needs 2D bones under this entity");
+        return;
+    }
+
+    // shorter bones get no part, and hang from the one above
+    static float minBoneSize = 0.0f;
+    ImGui::SetNextItemWidth(6 * ImGui::GetFontSize());
+    ImGui::DragFloat("##ragdoll2d_min_bone", &minBoneSize, 1.0f, 0.0f, 10000.0f, "%.0f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bones shorter than this get no part");
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Generate Parts")){
+        MultiPropertyCmd* multiCmd = nullptr;
+        for (Entity entity : entities){
+            std::vector<Ragdoll2DPart> parts = PhysicsSystem::generateRagdoll2DParts(sceneProject->scene, entity, minBoneSize);
+            if (!parts.empty()){
+                if (!multiCmd) multiCmd = new MultiPropertyCmd();
+                multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+            }
+        }
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
+    }
+
+    if (ImGui::Button(ICON_FA_PLUS " Add Part")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            std::vector<Ragdoll2DPart> parts = sceneProject->scene->getComponent<Ragdoll2DComponent>(entity).parts;
+            Ragdoll2DPart part;
+            part.bone = sceneProject->scene->getEntityName(bones[0]);
+            parts.push_back(part);
+            multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+
+    size_t numParts = ragdoll.parts.size();
+    for (Entity entity : entities){
+        numParts = std::min(numParts, sceneProject->scene->getComponent<Ragdoll2DComponent>(entity).parts.size());
+    }
+
+    RowSettings settingsShape;
+    settingsShape.enumEntries = &entriesRagdoll2DShape;
+
+    RowSettings settingsSize;
+    settingsSize.stepSize = 1.0f;
+
+    RowSettings settingsAngle;
+    settingsAngle.stepSize = 1.0f;
+    settingsAngle.format = "%.1f";
+
+    RowSettings settingsLimit = settingsAngle;
+    settingsLimit.help = "How far the bone turns from its rest pose, in degrees.";
+
+    RowSettings settingsKinematic;
+    settingsKinematic.help = "Follows the animation in every mode, as a pelvis keeping a hit character up.";
+
+    for (size_t p = 0; p < numParts; p++){
+        Ragdoll2DPart& part = sceneProject->scene->getComponent<Ragdoll2DComponent>(entities[0]).parts[p];
+        const std::string key = "parts[" + std::to_string(p) + "]";
+
+        ImGui::PushID((int)p);
+        // AllowOverlap so the trailing trash button can receive clicks
+        const bool open = ImGui::TreeNodeEx("##ragdoll2d_part",
+            ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_AllowOverlap,
+            "%s", part.bone.c_str());
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+
+        // as tall as the header, so the next row starts below both
+        const float framePadX = ImGui::GetStyle().FramePadding.x / 4.0f;
+        const ImVec2 deleteButtonSize(ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + framePadX * 2.0f, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(
+            headerMax.x - deleteButtonSize.x,
+            headerMin.y + (headerMax.y - headerMin.y - ImGui::GetFrameHeight()) * 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadX, ImGui::GetStyle().FramePadding.y));
+        const bool removeClicked = ImGui::Button(ICON_FA_TRASH_CAN "##remove_part", deleteButtonSize);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove part");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+
+        if (removeClicked){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                std::vector<Ragdoll2DPart> parts = sceneProject->scene->getComponent<Ragdoll2DComponent>(entity).parts;
+                if (p < parts.size()){
+                    parts.erase(parts.begin() + p);
+                    multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
+                }
+            }
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+            if (open) ImGui::TreePop();
+            ImGui::PopID();
+            break;
+        }
+
+        if (open){
+            beginTable(cpType, getLabelSize("Half Length"), "ragdoll2d_part");
+
+            propertyHeader("Bone");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##ragdoll2d_bone", part.bone.c_str())){
+                for (Entity bone : bones){
+                    const std::string name = sceneProject->scene->getEntityName(bone);
+                    if (ImGui::Selectable(name.c_str(), name == part.bone)){
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                        for (Entity entity : entities){
+                            multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", name);
+                        }
+                        multiCmd->setNoMerge();
+                        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            propertyRow(RowPropertyType::Enum, cpType, key + ".shape", "Shape", sceneProject, entities, settingsShape);
+            propertyRow(RowPropertyType::Vector2, cpType, key + ".position", "Position", sceneProject, entities, settingsSize);
+            propertyRow(RowPropertyType::Float, cpType, key + ".rotation", "Rotation", sceneProject, entities, settingsAngle);
+            if (part.shape == Ragdoll2DShape::BOX){
+                propertyRow(RowPropertyType::Vector2, cpType, key + ".size", "Size", sceneProject, entities, settingsSize);
+            }else{
+                propertyRow(RowPropertyType::FloatPositive, cpType, key + ".radius", "Radius", sceneProject, entities, settingsSize);
+                if (part.shape == Ragdoll2DShape::CAPSULE){
+                    propertyRow(RowPropertyType::FloatPositive, cpType, key + ".halfLength", "Half Length", sceneProject, entities, settingsSize);
+                }
+            }
+            propertyRow(RowPropertyType::Bool, cpType, key + ".kinematic", "Kinematic", sceneProject, entities, settingsKinematic);
+            endTable();
+
+            ImGui::SeparatorText("Joint");
+            beginTable(cpType, getLabelSize("Lower Angle"), "ragdoll2d_joint");
+            propertyRow(RowPropertyType::Float, cpType, key + ".lowerAngle", "Lower Angle", sceneProject, entities, settingsLimit);
+            propertyRow(RowPropertyType::Float, cpType, key + ".upperAngle", "Upper Angle", sceneProject, entities, settingsLimit);
+            endTable();
+
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
+void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Scene* scene = sceneProject->scene;
+    Skin2DComponent& skin = scene->getComponent<Skin2DComponent>(entities[0]);
+    MeshPolygonComponent* polygon = scene->findComponent<MeshPolygonComponent>(entities[0]);
+
+    RowSettings settingsSkeleton;
+    settingsSkeleton.help = "The entity its bones are under. Keep the polygon outside the bones.";
+
+    beginTable(cpType, getLabelSize("Skeleton"));
+    propertyRow(RowPropertyType::LocalEntity, cpType, "skeleton", "Skeleton", sceneProject, entities, settingsSkeleton);
+    endTable();
+
+    if (!polygon){
+        ImGui::TextDisabled("Needs a mesh polygon on this entity");
+        return;
+    }
+    ImGui::Text("Bones: %zu, points: %zu", skin.bones.size(), polygon->points.size());
+    if (skin.bones.size() >= MAX_BONES){
+        ImGui::TextDisabled("Only the first %d bones move it", MAX_BONES - 1);
+    }
+
+    // a quad has too few points to bend, a grid over its bounds gives it more
+    static int gridCells[2] = {8, 2};
+    ImGui::SetNextItemWidth(8 * ImGui::GetFontSize());
+    ImGui::DragInt2("##skin2d_grid", gridCells, 0.1f, 1, 64);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Columns and rows");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
+    if (ImGui::Button(ICON_FA_BORDER_ALL " Make Grid")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            MeshPolygonComponent* entityPolygon = scene->findComponent<MeshPolygonComponent>(entity);
+            if (!entityPolygon || entityPolygon->points.empty()){
+                continue;
+            }
+            Vector3 low = entityPolygon->points[0].position;
+            Vector3 high = low;
+            for (const PolygonPoint& point : entityPolygon->points){
+                low = Vector3(std::min(low.x, point.position.x), std::min(low.y, point.position.y), 0.0f);
+                high = Vector3(std::max(high.x, point.position.x), std::max(high.y, point.position.y), 0.0f);
+            }
+            std::vector<PolygonPoint> points = MeshSystem::generatePolygonGrid(high.x - low.x, high.y - low.y, (unsigned int)gridCells[0], (unsigned int)gridCells[1]);
+            for (PolygonPoint& point : points){
+                point.position += low;
+            }
+            multiCmd->addPropertyCmd<std::vector<PolygonPoint>>(project, sceneProject->id, entity, ComponentType::MeshPolygonComponent, "points", points);
+            // weights were per point, so they go with the old ones
+            multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneProject->id, entity, cpType, "bones", std::vector<Skin2DBone>());
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the polygon's points with a grid over its bounds, then bind the bones again");
+    ImGui::EndDisabled();
+
+    ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED || skin.skeleton == NULL_ENTITY);
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Bind Bones")){
+        MultiPropertyCmd* multiCmd = nullptr;
+        for (Entity entity : entities){
+            Skin2DComponent& entitySkin = scene->getComponent<Skin2DComponent>(entity);
+            std::vector<Skin2DBone> bones = MeshSystem::generateSkin2DBones(scene, entity, entitySkin.skeleton);
+            if (!bones.empty()){
+                if (!multiCmd) multiCmd = new MultiPropertyCmd();
+                multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneProject->id, entity, cpType, "bones", bones);
+            }
+        }
+        if (multiCmd){
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Weighs every point by the bones near it in the rest pose, replacing painted weights");
+    ImGui::EndDisabled();
+
+    SceneRender2D* render2D = sceneProject->sceneType != SceneType::SCENE_3D ? static_cast<SceneRender2D*>(sceneProject->sceneRender) : nullptr;
+    if (!render2D || entities.size() != 1 || skin.bones.empty()){
+        return;
+    }
+
+    // one bone is painted at a time, the others give way
+    static int paintBone = 0;
+    paintBone = std::min(std::max(paintBone, 0), (int)skin.bones.size() - 1);
+    const bool painting = render2D->getWeightPaintEntity() == entities[0];
+    ImGui::SameLine();
+    ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);
+    if (painting) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
+    if (ImGui::Button(ICON_FA_PAINTBRUSH " Paint Weights")){
+        render2D->setWeightPaintEntity(painting ? NULL_ENTITY : entities[0], project, sceneProject->id);
+    }
+    if (painting) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drag over the points in the scene to add weight to the bone, hold Shift to take it away");
+    ImGui::EndDisabled();
+
+    beginTable(cpType, getLabelSize("Strength"), "skin2d_paint");
+    propertyHeader("Bone");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##skin2d_bone", skin.bones[paintBone].bone.c_str())){
+        for (int b = 0; b < (int)skin.bones.size(); b++){
+            if (ImGui::Selectable(skin.bones[b].bone.c_str(), b == paintBone)){
+                paintBone = b;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    propertyHeader("Radius");
+    float radius = render2D->getWeightBrushRadius();
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::DragFloat("##skin2d_radius", &radius, 1.0f, 2.0f, 500.0f, "%.0f px")){
+        render2D->setWeightBrushRadius(radius);
+    }
+    propertyHeader("Strength");
+    float strength = render2D->getWeightBrushStrength();
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::DragFloat("##skin2d_strength", &strength, 0.01f, 0.01f, 1.0f, "%.2f")){
+        render2D->setWeightBrushStrength(strength);
+    }
+    endTable();
+    render2D->setWeightPaintBone(paintBone);
+}
+
 void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     Ragdoll3DComponent& ragdoll = sceneProject->scene->getComponent<Ragdoll3DComponent>(entities[0]);
 
@@ -14709,6 +15133,14 @@ void editor::Properties::show(){
                     drawSoftBody3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Ragdoll3DComponent){
                     drawRagdoll3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Bone2DComponent){
+                    drawBone2DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::IK2DComponent){
+                    drawIK2DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Ragdoll2DComponent){
+                    drawRagdoll2DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Skin2DComponent){
+                    drawSkin2DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::ActionComponent){
                     drawActionComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::TimedActionComponent){

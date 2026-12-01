@@ -4340,6 +4340,22 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Ragdoll3DComponent, true)] = encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<Bone2DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Bone2DComponent, true)] = encodeBone2DComponent(registry->getComponent<Bone2DComponent>(entity));
+    }
+
+    if (signature.test(registry->getComponentId<IK2DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::IK2DComponent, true)] = encodeIK2DComponent(registry->getComponent<IK2DComponent>(entity));
+    }
+
+    if (signature.test(registry->getComponentId<Ragdoll2DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Ragdoll2DComponent, true)] = encodeRagdoll2DComponent(registry->getComponent<Ragdoll2DComponent>(entity));
+    }
+
+    if (signature.test(registry->getComponentId<Skin2DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Skin2DComponent, true)] = encodeSkin2DComponent(registry->getComponent<Skin2DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<ActionComponent>())) {
         ActionComponent action = registry->getComponent<ActionComponent>(entity);
         compNode[Catalog::getComponentName(ComponentType::ActionComponent, true)] = encodeActionComponent(action);
@@ -4964,6 +4980,58 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
         }else{
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Ragdoll3DComponent, existing, &ragdoll);
             registry->getComponent<Ragdoll3DComponent>(entity) = ragdoll;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Bone2DComponent, true);
+    if (compNode[compName]) {
+        Bone2DComponent* existing = registry->findComponent<Bone2DComponent>(entity);
+        Bone2DComponent bone2d = decodeBone2DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Bone2DComponent>())){
+            registry->addComponent<Bone2DComponent>(entity, bone2d);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Bone2DComponent, existing, &bone2d);
+            registry->getComponent<Bone2DComponent>(entity) = bone2d;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::IK2DComponent, true);
+    if (compNode[compName]) {
+        IK2DComponent* existing = registry->findComponent<IK2DComponent>(entity);
+        IK2DComponent ik2d = decodeIK2DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<IK2DComponent>())){
+            registry->addComponent<IK2DComponent>(entity, ik2d);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::IK2DComponent, existing, &ik2d);
+            registry->getComponent<IK2DComponent>(entity) = ik2d;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Ragdoll2DComponent, true);
+    if (compNode[compName]) {
+        Ragdoll2DComponent* existing = registry->findComponent<Ragdoll2DComponent>(entity);
+        Ragdoll2DComponent ragdoll2d = decodeRagdoll2DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Ragdoll2DComponent>())){
+            registry->addComponent<Ragdoll2DComponent>(entity, ragdoll2d);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Ragdoll2DComponent, existing, &ragdoll2d);
+            registry->getComponent<Ragdoll2DComponent>(entity) = ragdoll2d;
+            Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Skin2DComponent, true);
+    if (compNode[compName]) {
+        Skin2DComponent* existing = registry->findComponent<Skin2DComponent>(entity);
+        Skin2DComponent skin2d = decodeSkin2DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Skin2DComponent>())){
+            registry->addComponent<Skin2DComponent>(entity, skin2d);
+        }else{
+            uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Skin2DComponent, existing, &skin2d);
+            registry->getComponent<Skin2DComponent>(entity) = skin2d;
             Catalog::updateEntity(registry, entity, flags);
         }
     }
@@ -8060,6 +8128,229 @@ Ragdoll3DComponent editor::Stream::decodeRagdoll3DComponent(const YAML::Node& no
     }
 
     return ragdoll;
+}
+
+// ==============================
+// 2D skeleton components encode/decode
+// ==============================
+
+YAML::Node editor::Stream::encodeBone2DComponent(const Bone2DComponent& bone) {
+    YAML::Node node;
+
+    node["length"] = bone.length;
+    node["hasRest"] = bone.hasRest;
+    if (bone.hasRest) {
+        node["restPosition"] = encodeVector3(bone.restPosition);
+        node["restRotation"] = encodeQuaternion(bone.restRotation);
+        node["restScale"] = encodeVector3(bone.restScale);
+    }
+
+    return node;
+}
+
+Bone2DComponent editor::Stream::decodeBone2DComponent(const YAML::Node& node, const Bone2DComponent* oldBone) {
+    Bone2DComponent bone;
+
+    if (oldBone) {
+        bone = *oldBone;
+    }
+
+    if (node["length"]) bone.length = node["length"].as<float>();
+    if (node["hasRest"]) bone.hasRest = node["hasRest"].as<bool>();
+    if (node["restPosition"]) bone.restPosition = decodeVector3(node["restPosition"]);
+    if (node["restRotation"]) bone.restRotation = decodeQuaternion(node["restRotation"]);
+    if (node["restScale"]) bone.restScale = decodeVector3(node["restScale"]);
+
+    return bone;
+}
+
+YAML::Node editor::Stream::encodeIK2DComponent(const IK2DComponent& ik) {
+    YAML::Node node;
+
+    node["target"] = ik.target;
+    node["chainLength"] = ik.chainLength;
+    node["flip"] = ik.flip;
+    node["weight"] = ik.weight;
+    node["iterations"] = ik.iterations;
+
+    return node;
+}
+
+IK2DComponent editor::Stream::decodeIK2DComponent(const YAML::Node& node, const IK2DComponent* oldIK) {
+    IK2DComponent ik;
+
+    if (oldIK) {
+        ik = *oldIK;
+    }
+
+    if (node["target"]) ik.target = node["target"].as<Entity>();
+    if (node["chainLength"]) ik.chainLength = node["chainLength"].as<unsigned int>();
+    if (node["flip"]) ik.flip = node["flip"].as<bool>();
+    if (node["weight"]) ik.weight = node["weight"].as<float>();
+    if (node["iterations"]) ik.iterations = node["iterations"].as<unsigned int>();
+
+    return ik;
+}
+
+std::string editor::Stream::ragdoll2DModeToString(Ragdoll2DMode mode) {
+    switch (mode) {
+        case Ragdoll2DMode::KINEMATIC: return "kinematic";
+        case Ragdoll2DMode::POWERED: return "powered";
+        case Ragdoll2DMode::DYNAMIC:
+        default: return "dynamic";
+    }
+}
+
+Ragdoll2DMode editor::Stream::stringToRagdoll2DMode(const std::string& str) {
+    if (str == "kinematic") return Ragdoll2DMode::KINEMATIC;
+    if (str == "powered") return Ragdoll2DMode::POWERED;
+    return Ragdoll2DMode::DYNAMIC;
+}
+
+std::string editor::Stream::ragdoll2DShapeToString(Ragdoll2DShape shape) {
+    switch (shape) {
+        case Ragdoll2DShape::BOX: return "box";
+        case Ragdoll2DShape::CIRCLE: return "circle";
+        case Ragdoll2DShape::CAPSULE:
+        default: return "capsule";
+    }
+}
+
+Ragdoll2DShape editor::Stream::stringToRagdoll2DShape(const std::string& str) {
+    if (str == "box") return Ragdoll2DShape::BOX;
+    if (str == "circle") return Ragdoll2DShape::CIRCLE;
+    return Ragdoll2DShape::CAPSULE;
+}
+
+YAML::Node editor::Stream::encodeRagdoll2DComponent(const Ragdoll2DComponent& ragdoll) {
+    YAML::Node node;
+
+    node["mode"] = ragdoll2DModeToString(ragdoll.mode);
+    node["mass"] = ragdoll.mass;
+    node["friction"] = ragdoll.friction;
+    node["restitution"] = ragdoll.restitution;
+    node["linearDamping"] = ragdoll.linearDamping;
+    node["angularDamping"] = ragdoll.angularDamping;
+    node["gravityScale"] = ragdoll.gravityScale;
+    node["categoryBits"] = ragdoll.categoryBits;
+    node["maskBits"] = ragdoll.maskBits;
+    node["motorFrequency"] = ragdoll.motorFrequency;
+    node["motorDamping"] = ragdoll.motorDamping;
+    node["jointFriction"] = ragdoll.jointFriction;
+
+    YAML::Node partsNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const Ragdoll2DPart& part : ragdoll.parts) {
+        YAML::Node partNode;
+        partNode["bone"] = part.bone;
+        partNode["shape"] = ragdoll2DShapeToString(part.shape);
+        partNode["position"] = encodeVector2(part.position);
+        partNode["rotation"] = part.rotation;
+        partNode["radius"] = part.radius;
+        partNode["halfLength"] = part.halfLength;
+        partNode["size"] = encodeVector2(part.size);
+        partNode["lowerAngle"] = part.lowerAngle;
+        partNode["upperAngle"] = part.upperAngle;
+        partNode["kinematic"] = part.kinematic;
+        partsNode.push_back(partNode);
+    }
+    node["parts"] = partsNode;
+
+    return node;
+}
+
+Ragdoll2DComponent editor::Stream::decodeRagdoll2DComponent(const YAML::Node& node, const Ragdoll2DComponent* oldRagdoll) {
+    Ragdoll2DComponent ragdoll;
+
+    if (oldRagdoll) {
+        ragdoll = *oldRagdoll;
+    }
+
+    if (node["mode"]) ragdoll.mode = stringToRagdoll2DMode(node["mode"].as<std::string>());
+    if (node["mass"]) ragdoll.mass = node["mass"].as<float>();
+    if (node["friction"]) ragdoll.friction = node["friction"].as<float>();
+    if (node["restitution"]) ragdoll.restitution = node["restitution"].as<float>();
+    if (node["linearDamping"]) ragdoll.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) ragdoll.angularDamping = node["angularDamping"].as<float>();
+    if (node["gravityScale"]) ragdoll.gravityScale = node["gravityScale"].as<float>();
+    if (node["categoryBits"]) ragdoll.categoryBits = node["categoryBits"].as<uint16_t>();
+    if (node["maskBits"]) ragdoll.maskBits = node["maskBits"].as<uint16_t>();
+    if (node["motorFrequency"]) ragdoll.motorFrequency = node["motorFrequency"].as<float>();
+    if (node["motorDamping"]) ragdoll.motorDamping = node["motorDamping"].as<float>();
+    if (node["jointFriction"]) ragdoll.jointFriction = node["jointFriction"].as<float>();
+    if (node["parts"]) {
+        std::vector<Ragdoll2DPart> parts;
+        for (const auto& partNode : node["parts"]) {
+            // a live ragdoll keeps the runtime state of its parts
+            Ragdoll2DPart part = parts.size() < ragdoll.parts.size() ? ragdoll.parts[parts.size()] : Ragdoll2DPart();
+            if (partNode["bone"]) part.bone = partNode["bone"].as<std::string>();
+            if (partNode["shape"]) part.shape = stringToRagdoll2DShape(partNode["shape"].as<std::string>());
+            if (partNode["position"]) part.position = decodeVector2(partNode["position"]);
+            if (partNode["rotation"]) part.rotation = partNode["rotation"].as<float>();
+            if (partNode["radius"]) part.radius = partNode["radius"].as<float>();
+            if (partNode["halfLength"]) part.halfLength = partNode["halfLength"].as<float>();
+            if (partNode["size"]) part.size = decodeVector2(partNode["size"]);
+            if (partNode["lowerAngle"]) part.lowerAngle = partNode["lowerAngle"].as<float>();
+            if (partNode["upperAngle"]) part.upperAngle = partNode["upperAngle"].as<float>();
+            if (partNode["kinematic"]) part.kinematic = partNode["kinematic"].as<bool>();
+            parts.push_back(part);
+        }
+        ragdoll.parts = parts;
+    }
+
+    // a restored scene starts it again on its bones
+    if (oldRagdoll) {
+        ragdoll.needReloadRagdoll = true;
+    }
+
+    return ragdoll;
+}
+
+YAML::Node editor::Stream::encodeSkin2DComponent(const Skin2DComponent& skin) {
+    YAML::Node node;
+
+    node["skeleton"] = skin.skeleton;
+
+    YAML::Node bonesNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const Skin2DBone& bone : skin.bones) {
+        YAML::Node boneNode;
+        boneNode["bone"] = bone.bone;
+        YAML::Node weightsNode = YAML::Node(YAML::NodeType::Sequence);
+        weightsNode.SetStyle(YAML::EmitterStyle::Flow);
+        for (float weight : bone.weights) {
+            weightsNode.push_back(weight);
+        }
+        boneNode["weights"] = weightsNode;
+        bonesNode.push_back(boneNode);
+    }
+    node["bones"] = bonesNode;
+
+    return node;
+}
+
+Skin2DComponent editor::Stream::decodeSkin2DComponent(const YAML::Node& node, const Skin2DComponent* oldSkin) {
+    Skin2DComponent skin;
+
+    if (oldSkin) {
+        skin = *oldSkin;
+    }
+
+    if (node["skeleton"]) skin.skeleton = node["skeleton"].as<Entity>();
+    if (node["bones"]) {
+        skin.bones.clear();
+        for (const auto& boneNode : node["bones"]) {
+            Skin2DBone bone;
+            if (boneNode["bone"]) bone.bone = boneNode["bone"].as<std::string>();
+            if (boneNode["weights"]) {
+                for (const auto& weightNode : boneNode["weights"]) {
+                    bone.weights.push_back(weightNode.as<float>());
+                }
+            }
+            skin.bones.push_back(bone);
+        }
+    }
+    skin.needUpdateSkin = true;
+
+    return skin;
 }
 
 // ── ActionComponent ──

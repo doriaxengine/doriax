@@ -4477,6 +4477,431 @@ void PhysicsSystem::destroyJoint2D(Joint2DComponent& joint){
         joint.targetBody = b2_nullBodyId;
     }
 }
+
+namespace{
+    const float RAGDOLL2D_PI = 3.14159265358979f;
+
+    // turn of a rotation about Z, in radians
+    float angleZ(const Quaternion& rotation){
+        return 2.0f * std::atan2(rotation.z, rotation.w);
+    }
+
+    float wrapAngle2D(float angle){
+        while (angle > RAGDOLL2D_PI) angle -= 2.0f * RAGDOLL2D_PI;
+        while (angle < -RAGDOLL2D_PI) angle += 2.0f * RAGDOLL2D_PI;
+        return angle;
+    }
+
+    // where a 2D bone is in the world, Box2D has no mirrored bodies
+    struct BoneFrame2D{
+        b2Vec2 origin;
+        float angle;
+        Vector2 scale;
+        float mirror;
+    };
+
+    BoneFrame2D boneFrame2D(const Transform& transform, float pointsToMeterScale){
+        const Vector3 origin = transform.modelMatrix * Vector3::ZERO;
+        const Vector3 axis = transform.modelMatrix * Vector3(1.0f, 0.0f, 0.0f);
+
+        BoneFrame2D frame;
+        frame.origin = {origin.x / pointsToMeterScale, origin.y / pointsToMeterScale};
+        frame.angle = std::atan2(axis.y - origin.y, axis.x - origin.x);
+        frame.scale = Vector2(std::fabs(transform.worldScale.x), std::fabs(transform.worldScale.y));
+        frame.mirror = (transform.worldScale.x * transform.worldScale.y < 0.0f) ? -1.0f : 1.0f;
+        return frame;
+    }
+
+    // turns from the parent part's bone down to this one, posed and at rest
+    void chainAngles2D(Scene* scene, Entity bone, Entity parentBone, float& posed, float& rest){
+        posed = 0.0f;
+        rest = 0.0f;
+        for (Entity current = bone; current != NULL_ENTITY && current != parentBone; ){
+            Transform* transform = scene->findComponent<Transform>(current);
+            if (!transform){
+                break;
+            }
+            Bone2DComponent* bone2d = scene->findComponent<Bone2DComponent>(current);
+            posed += angleZ(transform->rotation);
+            rest += angleZ((bone2d && bone2d->hasRest) ? bone2d->restRotation : transform->rotation);
+            current = transform->parent;
+        }
+    }
+}
+
+std::vector<Ragdoll2DPart> PhysicsSystem::generateRagdoll2DParts(Scene* scene, Entity entity, float minBoneSize){
+    std::vector<Ragdoll2DPart> parts;
+
+    // the transforms come parents first
+    auto transforms = scene->getComponentArray<Transform>();
+    for (int i = 0; i < transforms->size(); i++){
+        Entity bone = transforms->getEntity(i);
+        Bone2DComponent* bone2d = scene->findComponent<Bone2DComponent>(bone);
+        if (!bone2d || bone2d->length < minBoneSize){
+            continue;
+        }
+        bool under = false;
+        for (Entity current = bone; current != NULL_ENTITY; ){
+            if (current == entity){
+                under = true;
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+        const std::string name = scene->getEntityName(bone);
+        if (!under || name.empty()){
+            continue;
+        }
+
+        Ragdoll2DPart part;
+        part.bone = name;
+        part.radius = std::max(bone2d->length * 0.15f, 1.0f);
+        part.halfLength = std::max(bone2d->length * 0.5f - part.radius, 0.0f);
+        part.position = Vector2(bone2d->length * 0.5f, 0.0f);
+        part.size = Vector2(bone2d->length, part.radius * 2.0f);
+        parts.push_back(part);
+    }
+
+    return parts;
+}
+
+void PhysicsSystem::destroyRagdoll2D(Ragdoll2DComponent& ragdoll){
+    // joints first, a destroyed body takes its joints along
+    for (Ragdoll2DPart& part : ragdoll.parts){
+        if (b2Joint_IsValid(part.joint)){
+            if (steppingWorld2D){
+                pendingJointDestroy2D.push_back(part.joint);
+            }else{
+                b2DestroyJoint(part.joint);
+            }
+        }
+        part.joint = b2_nullJointId;
+    }
+    for (Ragdoll2DPart& part : ragdoll.parts){
+        if (b2Body_IsValid(part.body)){
+            if (steppingWorld2D){
+                pendingBodyDestroy2D.push_back(part.body);
+            }else{
+                b2DestroyBody(part.body);
+            }
+        }
+        part.body = b2_nullBodyId;
+        part.synced = false;
+    }
+    ragdoll.order.clear();
+    ragdoll.loaded = false;
+}
+
+bool PhysicsSystem::loadRagdoll2D(Entity entity){
+    // The step locks the world; the update loop retries
+    if (steppingWorld2D){
+        return false;
+    }
+
+    Ragdoll2DComponent& ragdoll = scene->getComponent<Ragdoll2DComponent>(entity);
+    destroyRagdoll2D(ragdoll);
+    ragdoll.needReloadRagdoll = false;
+    ragdoll.needUpdateMode = false;
+
+    ensureWorld2D();
+    if (!b2World_IsValid(world2D)){
+        return false;
+    }
+    resolveWorldPose(scene, entity);
+
+    // bones by name under the entity, itself included
+    const std::string rootName = scene->getEntityName(entity);
+    for (Ragdoll2DPart& part : ragdoll.parts){
+        part.entity = NULL_ENTITY;
+        part.parent = -1;
+        part.targetAngle = 0.0f;
+        if (part.bone.empty()){
+            continue;
+        }
+        Entity bone = (part.bone == rootName) ? entity : scene->findEntity(part.bone, entity);
+        if (bone != NULL_ENTITY && scene->findComponent<Transform>(bone)){
+            part.entity = bone;
+        }
+    }
+
+    // each part hangs from the nearest part above its bone
+    for (size_t p = 0; p < ragdoll.parts.size(); p++){
+        Ragdoll2DPart& part = ragdoll.parts[p];
+        if (part.entity == NULL_ENTITY || part.entity == entity){
+            continue;
+        }
+        for (Entity current = scene->getComponent<Transform>(part.entity).parent; current != NULL_ENTITY && part.parent < 0; ){
+            for (size_t o = 0; o < ragdoll.parts.size(); o++){
+                if (o != p && ragdoll.parts[o].entity == current){
+                    part.parent = (int)o;
+                    break;
+                }
+            }
+            if (current == entity){
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(current);
+            current = transform ? transform->parent : NULL_ENTITY;
+        }
+    }
+
+    // parents first, so a bone is written after the one it hangs from
+    std::vector<bool> placed(ragdoll.parts.size(), false);
+    for (size_t pass = 0; pass < ragdoll.parts.size(); pass++){
+        for (size_t p = 0; p < ragdoll.parts.size(); p++){
+            const Ragdoll2DPart& part = ragdoll.parts[p];
+            if (placed[p] || part.entity == NULL_ENTITY || (part.parent >= 0 && !placed[part.parent])){
+                continue;
+            }
+            placed[p] = true;
+            ragdoll.order.push_back((int)p);
+        }
+    }
+    if (ragdoll.order.empty()){
+        return false;
+    }
+
+    std::vector<BoneFrame2D> frames(ragdoll.parts.size());
+    float totalArea = 0.0f;
+    for (int p : ragdoll.order){
+        const Ragdoll2DPart& part = ragdoll.parts[p];
+        resolveWorldPose(scene, part.entity);
+        frames[p] = boneFrame2D(scene->getComponent<Transform>(part.entity), pointsToMeterScale2D);
+
+        const float along = frames[p].scale.x / pointsToMeterScale2D;
+        const float across = frames[p].scale.y / pointsToMeterScale2D;
+        const float radius = part.radius * 0.5f * (along + across);
+        if (part.shape == Ragdoll2DShape::CAPSULE){
+            totalArea += 4.0f * part.halfLength * along * radius + RAGDOLL2D_PI * radius * radius;
+        }else if (part.shape == Ragdoll2DShape::BOX){
+            totalArea += part.size.x * along * part.size.y * across;
+        }else{
+            totalArea += RAGDOLL2D_PI * radius * radius;
+        }
+    }
+    const float density = totalArea > 0.0f ? ragdoll.mass / totalArea : 1.0f;
+    const bool simulated = ragdoll.mode != Ragdoll2DMode::KINEMATIC;
+
+    for (int p : ragdoll.order){
+        Ragdoll2DPart& part = ragdoll.parts[p];
+        const BoneFrame2D& frame = frames[p];
+
+        b2BodyDef bodyDef = b2DefaultBodyDef();
+        bodyDef.type = (simulated && !part.kinematic) ? b2_dynamicBody : b2_kinematicBody;
+        bodyDef.position = frame.origin;
+        bodyDef.rotation = b2MakeRot(frame.angle);
+        bodyDef.linearDamping = ragdoll.linearDamping;
+        bodyDef.angularDamping = ragdoll.angularDamping;
+        bodyDef.gravityScale = ragdoll.gravityScale;
+        bodyDef.userData = reinterpret_cast<void*>((uint64_t)part.entity);
+        part.body = b2CreateBody(world2D, &bodyDef);
+
+        b2ShapeDef shapeDef = b2DefaultShapeDef();
+        shapeDef.density = density;
+        shapeDef.material.friction = ragdoll.friction;
+        shapeDef.material.restitution = ragdoll.restitution;
+        shapeDef.filter.categoryBits = ragdoll.categoryBits;
+        shapeDef.filter.maskBits = ragdoll.maskBits;
+        // one negative group a ragdoll, so its parts pass each other
+        shapeDef.filter.groupIndex = -(int)(entity & 0x7FFFFFFF);
+        shapeDef.enableContactEvents = false;
+        shapeDef.enableSensorEvents = false;
+
+        const float along = frame.scale.x / pointsToMeterScale2D;
+        const float across = frame.scale.y / pointsToMeterScale2D;
+        const float radius = std::max(part.radius * 0.5f * (along + across), 0.001f);
+        const float turn = Angle::degToRad(part.rotation) * frame.mirror;
+        const b2Vec2 centre = {part.position.x * along, part.position.y * across * frame.mirror};
+        if (part.shape == Ragdoll2DShape::CAPSULE){
+            const b2Vec2 half = {std::cos(turn) * part.halfLength * along, std::sin(turn) * part.halfLength * along};
+            b2Capsule capsule;
+            capsule.center1 = centre - half;
+            capsule.center2 = centre + half;
+            capsule.radius = radius;
+            b2CreateCapsuleShape(part.body, &shapeDef, &capsule);
+        }else if (part.shape == Ragdoll2DShape::BOX){
+            b2Polygon box = b2MakeOffsetBox(std::max(part.size.x * 0.5f * along, 0.001f), std::max(part.size.y * 0.5f * across, 0.001f),
+                centre, b2MakeRot(turn));
+            b2CreatePolygonShape(part.body, &shapeDef, &box);
+        }else{
+            b2Circle circle;
+            circle.center = centre;
+            circle.radius = radius;
+            b2CreateCircleShape(part.body, &shapeDef, &circle);
+        }
+    }
+
+    for (int p : ragdoll.order){
+        Ragdoll2DPart& part = ragdoll.parts[p];
+        if (part.parent < 0){
+            continue;
+        }
+        Ragdoll2DPart& parent = ragdoll.parts[part.parent];
+        const BoneFrame2D& frame = frames[p];
+
+        float posed = 0.0f;
+        float rest = 0.0f;
+        chainAngles2D(scene, part.entity, parent.entity, posed, rest);
+
+        b2RevoluteJointDef jointDef = b2DefaultRevoluteJointDef();
+        jointDef.base.bodyIdA = parent.body;
+        jointDef.base.bodyIdB = part.body;
+        // the joint reads zero in the rest pose
+        jointDef.base.localFrameA.p = b2Body_GetLocalPoint(parent.body, frame.origin);
+        jointDef.base.localFrameA.q = b2MakeRot(rest * frame.mirror);
+        jointDef.base.localFrameB = b2Transform_identity;
+        jointDef.base.collideConnected = false;
+
+        float lower = Angle::degToRad(std::min(part.lowerAngle, part.upperAngle));
+        float upper = Angle::degToRad(std::max(part.lowerAngle, part.upperAngle));
+        if (frame.mirror < 0.0f){
+            const float swapped = lower;
+            lower = -upper;
+            upper = -swapped;
+        }
+        jointDef.enableLimit = true;
+        jointDef.lowerAngle = lower;
+        jointDef.upperAngle = upper;
+        if (ragdoll.jointFriction > 0.0f){
+            jointDef.enableMotor = true;
+            jointDef.motorSpeed = 0.0f;
+            jointDef.maxMotorTorque = ragdoll.jointFriction;
+        }
+        part.targetAngle = wrapAngle2D(posed - rest) * frame.mirror;
+        jointDef.enableSpring = ragdoll.mode == Ragdoll2DMode::POWERED;
+        jointDef.hertz = std::max(ragdoll.motorFrequency, 0.0f);
+        jointDef.dampingRatio = std::max(ragdoll.motorDamping, 0.0f);
+        jointDef.targetAngle = part.targetAngle;
+        part.joint = b2CreateRevoluteJoint(world2D, &jointDef);
+    }
+
+    ragdoll.loaded = true;
+    ragdoll.loadedMode = ragdoll.mode;
+    ragdoll.loadedScale = entityWorldScale2D(scene, entity);
+
+    return true;
+}
+
+void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, float stepTime){
+    if (ragdoll.needReloadRagdoll || (ragdoll.loaded && entityWorldScale2D(scene, entity) != ragdoll.loadedScale)){
+        loadRagdoll2D(entity);
+    }
+    if (!ragdoll.loaded){
+        return;
+    }
+
+    if (ragdoll.needUpdateMode || ragdoll.mode != ragdoll.loadedMode){
+        const bool simulated = ragdoll.mode != Ragdoll2DMode::KINEMATIC;
+        for (int p : ragdoll.order){
+            Ragdoll2DPart& part = ragdoll.parts[p];
+            // a body let go keeps the speed the animation gave it
+            b2Body_SetType(part.body, (simulated && !part.kinematic) ? b2_dynamicBody : b2_kinematicBody);
+            b2Body_SetAwake(part.body, true);
+            if (b2Joint_IsValid(part.joint)){
+                b2RevoluteJoint_EnableSpring(part.joint, ragdoll.mode == Ragdoll2DMode::POWERED);
+                b2RevoluteJoint_SetSpringHertz(part.joint, std::max(ragdoll.motorFrequency, 0.0f));
+                b2RevoluteJoint_SetSpringDampingRatio(part.joint, std::max(ragdoll.motorDamping, 0.0f));
+                b2RevoluteJoint_EnableMotor(part.joint, ragdoll.jointFriction > 0.0f);
+                b2RevoluteJoint_SetMaxMotorTorque(part.joint, std::max(ragdoll.jointFriction, 0.0f));
+            }
+            part.synced = false;
+        }
+        ragdoll.loadedMode = ragdoll.mode;
+        ragdoll.needUpdateMode = false;
+    }
+
+    for (int p : ragdoll.order){
+        Ragdoll2DPart& part = ragdoll.parts[p];
+        if (ragdoll.loadedMode == Ragdoll2DMode::KINEMATIC || part.kinematic){
+            // reaches the animated pose over this step, pushing what is in the way
+            Transform* transform = scene->findComponent<Transform>(part.entity);
+            if (!transform){
+                continue;
+            }
+            resolveWorldPose(scene, part.entity);
+            const BoneFrame2D frame = boneFrame2D(*transform, pointsToMeterScale2D);
+            b2Body_SetTargetTransform(part.body, {frame.origin, b2MakeRot(frame.angle)}, stepTime, true);
+        }else if (ragdoll.loadedMode == Ragdoll2DMode::POWERED && b2Joint_IsValid(part.joint)){
+            b2RevoluteJoint_SetTargetAngle(part.joint, part.targetAngle);
+        }
+    }
+
+    if (ragdoll.loadedMode != Ragdoll2DMode::KINEMATIC){
+        for (const Ragdoll2DImpulse& push : ragdoll.pendingImpulses){
+            for (int p : ragdoll.order){
+                Ragdoll2DPart& part = ragdoll.parts[p];
+                if (push.bone != NULL_ENTITY && push.bone != part.entity){
+                    continue;
+                }
+                if (push.atPoint){
+                    b2Body_ApplyLinearImpulse(part.body, {push.impulse.x, push.impulse.y},
+                        {push.point.x / pointsToMeterScale2D, push.point.y / pointsToMeterScale2D}, true);
+                }else{
+                    b2Body_ApplyLinearImpulseToCenter(part.body, {push.impulse.x, push.impulse.y}, true);
+                }
+            }
+        }
+        ragdoll.pendingImpulses.clear();
+    }
+}
+
+void PhysicsSystem::updateRagdolls2D(){
+    if (paused){
+        return;
+    }
+
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    auto ragdolls2d = scene->getComponentArray<Ragdoll2DComponent>();
+    for (size_t i = 0; i < ragdolls2d->size(); i++){
+        Ragdoll2DComponent& ragdoll = ragdolls2d->getComponentFromIndex(i);
+        if (!ragdoll.loaded || ragdoll.loadedMode == Ragdoll2DMode::KINEMATIC){
+            continue;
+        }
+
+        for (int p : ragdoll.order){
+            Ragdoll2DPart& part = ragdoll.parts[p];
+            Transform* transform = scene->findComponent<Transform>(part.entity);
+            if (!transform || !b2Body_IsValid(part.body)){
+                continue;
+            }
+            // parents were written already, bones between the parts keep their pose
+            resolveWorldPose(scene, transform->parent);
+            Transform* parent = transform->parent != NULL_ENTITY ? scene->findComponent<Transform>(transform->parent) : NULL;
+            const float mirror = (parent && parent->worldScale.x * parent->worldScale.y < 0.0f) ? -1.0f : 1.0f;
+
+            // a pose physics did not write is the animation's target
+            const bool animated = !part.synced || transform->position != part.syncedPosition || transform->rotation != part.syncedRotation;
+            if (animated && part.parent >= 0){
+                float posed = 0.0f;
+                float rest = 0.0f;
+                chainAngles2D(scene, part.entity, ragdoll.parts[part.parent].entity, posed, rest);
+                part.targetAngle = wrapAngle2D(posed - rest) * mirror;
+            }
+            if (part.kinematic){
+                continue;
+            }
+
+            const b2Transform body = b2Body_GetTransform(part.body);
+            Vector3 position(body.p.x * pointsToMeterScale2D, body.p.y * pointsToMeterScale2D, transform->worldPosition.z);
+            float angle = b2Rot_GetAngle(body.q);
+            if (parent){
+                const Vector3 origin = parent->modelMatrix * Vector3::ZERO;
+                const Vector3 axis = parent->modelMatrix * Vector3(1.0f, 0.0f, 0.0f);
+                position = parent->modelMatrix.inverse() * position;
+                angle = wrapAngle2D(angle - std::atan2(axis.y - origin.y, axis.x - origin.x)) * mirror;
+            }
+            transform->position = Vector3(position.x, position.y, transform->position.z);
+            transform->rotation = Quaternion(Angle::radToDefault(angle), Vector3(0.0f, 0.0f, 1.0f));
+            transform->needUpdate = true;
+            render->updateTransform(*transform, part.entity);
+
+            part.syncedPosition = transform->position;
+            part.syncedRotation = transform->rotation;
+            part.synced = true;
+        }
+    }
+}
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
@@ -5510,6 +5935,19 @@ void PhysicsSystem::update(double dt){
     // All deterministic stepping happens in fixedUpdate(), driven by Engine's accumulator.
     (void)dt;
 
+#ifdef DORIAX_PHYSICS_2D
+    // a paused scene being restored drops the bodies of its old pose
+    if (paused){
+        auto ragdolls2d = scene->getComponentArray<Ragdoll2DComponent>();
+        for (int i = 0; i < ragdolls2d->size(); i++){
+            Ragdoll2DComponent& ragdoll = ragdolls2d->getComponentFromIndex(i);
+            if (ragdoll.needReloadRagdoll && ragdoll.loaded){
+                destroyRagdoll2D(ragdoll);
+            }
+        }
+    }
+#endif
+
 #ifdef DORIAX_PHYSICS_3D
     // a paused scene being restored gets its meshes back
     if (paused){
@@ -5583,9 +6021,14 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
+    auto ragdolls2d = scene->getComponentArray<Ragdoll2DComponent>();
+    for (int i = 0; i < ragdolls2d->size(); i++){
+        updateRagdoll2D(ragdolls2d->getEntity(i), ragdolls2d->getComponentFromIndex(i), fixedStep);
+    }
+
     // With no 2D bodies the world was never created (lazy): skip all Box2D stepping/events.
     if (b2World_IsValid(world2D)){
-        if (bodies2d->size() > 0){
+        if (bodies2d->size() > 0 || ragdolls2d->size() > 0){
             int32_t subSteps = 4;
             steppingWorld2D = true;
             b2World_Step(world2D, fixedStep, subSteps);
@@ -5602,6 +6045,10 @@ void PhysicsSystem::fixedUpdate(double dt){
 
             // a following body is on its way to the Transform, the last step of the frame puts it there
             Body2DComponent* body = scene->findComponent<Body2DComponent>(entity);
+            // a ragdoll part on a bone is not the bone's own Body2D
+            if (body && !B2_ID_EQUALS(event->bodyId, body->body)){
+                continue;
+            }
             if (body && body->followingTransform){
                 if (Engine::getFixedStepsLeft() == 1){
                     updateBody2DPosition(scene->getSignature(entity), entity, *body);
@@ -5830,6 +6277,8 @@ void PhysicsSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
 	} else if (componentId == scene->getComponentId<Joint2DComponent>()) {
 		Joint2DComponent& joint2d = scene->getComponent<Joint2DComponent>(entity);
 		destroyJoint2D(joint2d);
+	} else if (componentId == scene->getComponentId<Ragdoll2DComponent>()) {
+		destroyRagdoll2D(scene->getComponent<Ragdoll2DComponent>(entity));
 	} else if (componentId == scene->getComponentId<TilemapComponent>()) {
 		// boxes built from these tiles go with them
 		if (Body2DComponent* body2d = scene->findComponent<Body2DComponent>(entity)) {
