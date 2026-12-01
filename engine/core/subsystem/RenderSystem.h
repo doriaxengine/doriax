@@ -208,6 +208,7 @@ namespace doriax{
 		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction, z = amplitude, w = wavelength
 		Vector4 phases;
 		Vector4 params; // x = crest steepness
+		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 	} vs_water_t;
 
 	typedef struct fs_water_t {
@@ -706,7 +707,7 @@ namespace doriax{
 
 		// size of the target being drawn, read as Engine.resolution
 		Vector2 passResolution;
-		// for vertex snap: xy = pass size, z = 1 when on
+		// vertex snap: xy = pass size, z = 1 when on, w = Y-flipped
 		Vector4 pixelSnap;
 		// clock of the effect functions, advanced by update() unless the editor holds the scene
 		double animationTime;

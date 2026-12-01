@@ -7519,7 +7519,6 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
 
     layerMaskRow(cpType, "cullMask", "Cull Mask", sceneProject, entities, DEFAULT_CULL_MASK, "The entity layers this camera draws. Shadows still come from every layer.");
 
-
     if (entities.size() == 1 && sceneProject->sceneRender && sceneWindow) {
         Entity cameraEntity = entities[0];
         bool previewingThisCamera = sceneProject->sceneRender->isPreviewCameraActive()

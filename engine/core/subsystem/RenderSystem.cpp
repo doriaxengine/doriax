@@ -397,12 +397,13 @@ namespace {
 
     // a 2D camera that knows its pixels
     bool snapsTransforms(const CameraComponent& camera){
-        return camera.snapTransformsToPixel && camera.type != CameraType::CAMERA_PERSPECTIVE && camera.snapTarget.x > 0 && camera.snapTarget.y > 0;
+        return camera.snapTransformsToPixel && camera.type != CameraType::CAMERA_PERSPECTIVE && camera.snapTarget.x > 0 && camera.snapTarget.y > 0 &&
+            camera.rightClip != camera.leftClip && camera.topClip != camera.bottomClip;
     }
 
     // world units of a target pixel along the camera axes
     Vector2 snapPixel(const CameraComponent& camera){
-        return Vector2((camera.rightClip - camera.leftClip) / camera.snapTarget.x, std::fabs(camera.topClip - camera.bottomClip) / camera.snapTarget.y);
+        return Vector2(std::fabs(camera.rightClip - camera.leftClip) / camera.snapTarget.x, std::fabs(camera.topClip - camera.bottomClip) / camera.snapTarget.y);
     }
 
     // along the view axis, farther draws first
@@ -5927,6 +5928,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
     // compensate (only PIP_RTT reverses winding on GL). The depth buffer therefore
     // stays in logical orientation; GTAO/SSR consumers flip Y on GL when sampling.
     Matrix4 renderVP = camera.viewProjectionMatrix;
+    const Vector4 logicalSnap(pixelSnap.x, pixelSnap.y, pixelSnap.z, 0.0f);
 
     prePassRender.setClearColor(Vector4(1.0, 1.0, 1.0, 1.0)); // background -> depth ~1.0
     prePassRender.startRenderPass(&depthPrePassFramebuffer.getRender());
@@ -5949,7 +5951,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
         TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
 
-        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), pixelSnap, transform.normalMatrix};
+        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, transform.normalMatrix};
         drawMeshDepth(mesh, transform, camera.farClip, camera.frustumPlanes, params, instmesh, terrain, tilemap, true, PIP_DEPTH, 0, &mainLodView);
     }
     prePassRender.endRenderPass();
@@ -6107,6 +6109,7 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
     // view-space normal (octahedral) + roughness + metallic at the same texel layout.
     Matrix4 renderVP = camera.viewProjectionMatrix;
     Matrix4 viewMatrix = camera.viewMatrix;
+    const Vector4 logicalSnap(pixelSnap.x, pixelSnap.y, pixelSnap.z, 0.0f);
 
     gbufferPassRender.setClearColor(Vector4(1.0, 1.0, 1.0, 1.0)); // color[0] background -> depth ~1.0
     gbufferPassRender.startRenderPass(&gbufferFramebuffer.getRender());
@@ -6175,7 +6178,12 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
         Matrix4 viewModel = viewMatrix * transform.modelMatrix;
         Matrix4 normalMatrix = viewModel.inverse().transpose();
 
-        vs_gbuffer_t params = {getSnappedModel(entity, transform, camera), renderVP, normalMatrix, pixelSnap, transform.normalMatrix};
+        // snapped in the view, world positions match the color pass
+        Matrix4 objectVP = renderVP;
+        if (snapsTransforms(camera)){
+            objectVP = renderVP * Matrix4::translateMatrix(getSnapOffset(entity, transform, camera));
+        }
+        vs_gbuffer_t params = {transform.modelMatrix, objectVP, normalMatrix, logicalSnap, transform.normalMatrix};
         drawMeshGBuffer(entity, mesh, transform, camera.farClip, camera.frustumPlanes, params, iblCode, instmesh, terrain, tilemap, 0, &mainLodView);
     }
     gbufferPassRender.endRenderPass();
@@ -8763,6 +8771,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     vs_water_t vsParams;
     vsParams.modelMatrix = transform.modelMatrix;
     vsParams.viewProjectionMatrix = camera.viewProjectionMatrix;
+    if (snapsTransforms(camera)){
+        vsParams.viewProjectionMatrix = vsParams.viewProjectionMatrix * Matrix4::translateMatrix(getSnapOffset(entity, transform, camera));
+    }
     if (isRenderingFlipped(camera)){
         vsParams.viewProjectionMatrix = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * vsParams.viewProjectionMatrix;
     }
@@ -8771,6 +8782,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     }
     vsParams.phases = Vector4(water.wavePhase[0], water.wavePhase[1], water.wavePhase[2], water.wavePhase[3]);
     vsParams.params = Vector4(getWaterSteepness(water, waves), 0.0f, 0.0f, 0.0f);
+    vsParams.pixelSnap = pixelSnap;
 
     fs_water_t fsParams;
     fsParams.viewProjection = camera.viewProjectionMatrix;
@@ -11136,12 +11148,19 @@ Vector3 RenderSystem::getSnapOffset(Entity entity, const Transform& transform, c
         y += std::floor(v + 0.5f) - v;
     };
 
-    // a sprite by its corner, centered ones sit on half pixels
+    // a sprite by its corner in its own axes, so it turns in place
     if (scene->findComponent<SpriteComponent>(entity)){
-        if (const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
-            if (mesh->aabb != AABB::ZERO && mesh->aabb.isFinite()){
-                addStep(transform.modelMatrix.linear() * mesh->aabb.getMinimum());
-            }
+        const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+        const float scaleX = std::fabs(transform.worldScale.x);
+        const float scaleY = std::fabs(transform.worldScale.y);
+        if (mesh && mesh->aabb != AABB::ZERO && mesh->aabb.isFinite() && scaleX > 0.0f && scaleY > 0.0f){
+            const Vector3 corner = mesh->aabb.getMinimum();
+            const float localX = pixel.x / scaleX;
+            const float localY = pixel.y / scaleY;
+            const Vector3 shift(std::floor(corner.x / localX + 0.5f) * localX - corner.x, std::floor(corner.y / localY + 0.5f) * localY - corner.y, 0.0f);
+            const Vector3 step = transform.modelMatrix.linear() * shift;
+            x += step.dotProduct(camera.worldRight) / pixel.x;
+            y += step.dotProduct(camera.worldUp) / pixel.y;
         }
     }
     // local offsets, a world difference flips exact halves
@@ -12358,7 +12377,8 @@ void RenderSystem::draw(){
             targetWidth = camera.framebuffer->getWidth();
             targetHeight = camera.framebuffer->getHeight();
         }
-        pixelSnap = Vector4((float)targetWidth, (float)targetHeight, camera.snapVerticesToPixel ? 1.0f : 0.0f, 0.0f);
+        const bool snapVertices = camera.snapVerticesToPixel && targetWidth > 0 && targetHeight > 0;
+        pixelSnap = Vector4((float)targetWidth, (float)targetHeight, snapVertices ? 1.0f : 0.0f, isRenderingFlipped(camera) ? 1.0f : 0.0f);
 
         bool useSSR = false;
         FramebufferRender* ssrDestination = nullptr;
