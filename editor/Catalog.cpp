@@ -5347,8 +5347,29 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<uint8_t>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<uint8_t>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent ||
-                    compType == ComponentType::Ragdoll2DComponent || compType == ComponentType::Skin2DComponent) {
+            } else if ((compType == ComponentType::MeshPolygonComponent || compType == ComponentType::PolygonComponent) && property == "points") {
+                // a whole new set of points, as a grid or an added point gives
+                auto* source = Catalog::getPropertyRef<std::vector<PolygonPoint>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<PolygonPoint>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::Occluder2DComponent && property == "points") {
+                auto* source = Catalog::getPropertyRef<std::vector<Vector2>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<Vector2>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::PointsComponent && property == "points") {
+                auto* source = Catalog::getPropertyRef<std::vector<PointData>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<PointData>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::Skin2DComponent && property == "bones") {
+                // only the weights, the skeleton is an entity of each scene
+                auto* source = Catalog::getPropertyRef<std::vector<Skin2DBone>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<Skin2DBone>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::Ragdoll2DComponent && property == "parts") {
+                auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent) {
                 // pins and parts, decoded so a live target rebuilds
                 copyComponent(sourceRegistry, sourceEntity, targetRegistry, targetEntity, compType);
             }
