@@ -234,6 +234,7 @@ namespace doriax {
         
         static Rect viewRect;
         static Vector2 integerScaleSize; // fixed resolution the view fits
+        static Vector2 integerRenderSize; // and what it renders at, by the scaling mode
 
         static Scaling scalingMode;
         static TextureStrategy textureStrategy;
@@ -306,7 +307,7 @@ namespace doriax {
         static bool transformCoordPos(float& x, float& y);
         static void calculateCanvas();
         static Vector2 getIntegerScaleSize();
-        static bool getIntegerViewSize(int screenWidth, int screenHeight, int& width, int& height);
+        static bool fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height);
         static void updateCameraSizes();
         static void includeScene(size_t index, Scene* scene);
         // Copy for iteration outside sceneListMutex: callbacks invoked while iterating are
@@ -364,6 +365,8 @@ namespace doriax {
         static int getPreferredCanvasHeight();
         
         static Rect getViewRect();
+        // what Integer Scale renders the main scene at, zero without it
+        static Vector2 getIntegerScaleRenderSize();
         
         static void setScalingMode(Scaling scalingMode);
         static Scaling getScalingMode();

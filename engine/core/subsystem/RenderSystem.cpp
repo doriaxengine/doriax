@@ -11048,9 +11048,16 @@ void RenderSystem::updateFixedResolution(){
     unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
     if (active){
+        unsigned int width = scene->getFixedResolutionWidth();
+        unsigned int height = scene->getFixedResolutionHeight();
+        // with Integer Scale the scaling mode shapes it
+        const Vector2 fitted = Engine::getIntegerScaleRenderSize();
+        if (scene->isFixedResolutionIntegerScale() && fitted.x > 0 && fitted.y > 0){
+            width = (unsigned int)fitted.x;
+            height = (unsigned int)fitted.y;
+        }
         loadBlit();
-        active = blitLoaded && ensureFixedResFramebuffer(scene->getFixedResolutionWidth() + 2 * border,
-            scene->getFixedResolutionHeight() + 2 * border, scene->getFixedResolutionFilter());
+        active = blitLoaded && ensureFixedResFramebuffer(width + 2 * border, height + 2 * border, scene->getFixedResolutionFilter());
     }
     if (!active){
         border = 0;
