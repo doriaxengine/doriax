@@ -11150,19 +11150,15 @@ Vector3 RenderSystem::getSnapOffset(Entity entity, const Transform& transform, c
         y += std::floor(v + 0.5f) - v;
     };
 
-    // a sprite by its corner in its own axes, so it turns in place
+    // a sprite by its corner, the same shift flipped or turned
     if (scene->findComponent<SpriteComponent>(entity)){
         const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
-        const float scaleX = std::fabs(transform.worldScale.x);
-        const float scaleY = std::fabs(transform.worldScale.y);
-        if (mesh && mesh->aabb != AABB::ZERO && mesh->aabb.isFinite() && scaleX > 0.0f && scaleY > 0.0f){
+        if (mesh && mesh->aabb != AABB::ZERO && mesh->aabb.isFinite()){
             const Vector3 corner = mesh->aabb.getMinimum();
-            const float localX = pixel.x / scaleX;
-            const float localY = pixel.y / scaleY;
-            const Vector3 shift(std::floor(corner.x / localX + 0.5f) * localX - corner.x, std::floor(corner.y / localY + 0.5f) * localY - corner.y, 0.0f);
-            const Vector3 step = transform.modelMatrix.linear() * shift;
-            x += step.dotProduct(camera.worldRight) / pixel.x;
-            y += step.dotProduct(camera.worldUp) / pixel.y;
+            const float u = corner.x * std::fabs(transform.worldScale.x) / pixel.x;
+            const float v = corner.y * std::fabs(transform.worldScale.y) / pixel.y;
+            x += std::floor(u + 0.5f) - u;
+            y += std::floor(v + 0.5f) - v;
         }
     }
     // local offsets, a world difference flips exact halves
