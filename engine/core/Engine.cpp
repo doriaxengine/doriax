@@ -438,9 +438,10 @@ Vector2 Engine::getIntegerScaleRenderSize(){
 }
 
 void Engine::setScalingMode(Scaling scalingMode){
+    const bool changed = Engine::scalingMode != scalingMode;
     Engine::scalingMode = scalingMode;
 
-    if (viewLoaded && integerScaleSize.x > 0){
+    if (viewLoaded && changed && integerScaleSize.x > 0 && integerScaleSize.y > 0){
         // the mode shapes an integer scaled image
         systemViewChanged();
     }else if (viewLoaded){
@@ -1168,7 +1169,7 @@ Vector2 Engine::getIntegerScaleSize(){
 bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height){
     width = (int)integerScaleSize.x;
     height = (int)integerScaleSize.y;
-    if (width <= 0 || height <= 0)
+    if (screenWidth <= 0 || screenHeight <= 0 || width <= 0 || height <= 0)
         return false;
 
     if (scalingMode == Scaling::FITWIDTH){

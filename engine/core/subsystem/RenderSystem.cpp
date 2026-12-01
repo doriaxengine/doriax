@@ -11050,9 +11050,9 @@ void RenderSystem::updateFixedResolution(){
     if (active){
         unsigned int width = scene->getFixedResolutionWidth();
         unsigned int height = scene->getFixedResolutionHeight();
-        // with Integer Scale the scaling mode shapes it
+        // with Integer Scale the scaling mode shapes it, in step with the view rect
         const Vector2 fitted = Engine::getIntegerScaleRenderSize();
-        if (scene->isFixedResolutionIntegerScale() && fitted.x > 0 && fitted.y > 0){
+        if (fitted.x > 0 && fitted.y > 0){
             width = (unsigned int)fitted.x;
             height = (unsigned int)fitted.y;
         }
