@@ -1192,20 +1192,27 @@ std::string validateDoriaxLuaScriptContent(const std::string& content) {
         {"on_scene_start", "Doriax Lua scripts use init() for startup, not on_scene_start()."},
         {"self.entity:", "self.entity is a numeric Entity id, not an object receiver. Wrap it with a runtime class such as Shape(self.scene, self.entity)."},
         {"self.entity.", "self.entity is a numeric Entity id, not an object. Pass it to runtime wrappers; do not access methods/properties on it."},
-        {"get_entity", "Doriax Lua scripts receive self.entity directly; there is no get_entity() helper."},
-        {"getentity", "Doriax Lua scripts receive self.entity directly; there is no getEntity() helper."},
-        {"get_component", "Doriax Lua scripts should use runtime wrappers returned by search_engine_api, not get_component()."},
-        {"getcomponent", "Doriax Lua scripts should use runtime wrappers returned by search_engine_api, not getComponent()."},
+        {"get_entity(", "Doriax Lua scripts receive self.entity directly; there is no get_entity() helper."},
+        {"getentity(", "Doriax Lua scripts receive self.entity directly; there is no getEntity() helper."},
+        {"get_component(", "Doriax Lua scripts should use runtime wrappers returned by search_engine_api, not get_component()."},
+        {"getcomponent(", "Doriax Lua scripts should use runtime wrappers returned by search_engine_api, not getComponent()."},
         {"transform(self", "There is no Transform global in Doriax Lua; components are not constructed like Transform(self.scene, self.entity). To read or move an entity use local obj = Object(self.scene, self.entity); read obj.position and write obj:setPosition(x, y, z)."},
-        {"set_property", "Doriax Lua scripts should call runtime APIs, not editor-style set_property()."},
-        {"setproperty", "Doriax Lua scripts should call runtime APIs, not editor-style setProperty()."},
+        {"set_property(", "Doriax Lua scripts should call runtime APIs, not editor-style set_property()."},
+        {"setproperty(", "Doriax Lua scripts should call runtime APIs, not editor-style setProperty()."},
         {"vector4.new", "Doriax Lua constructors use Vector4(...), not Vector4.new(...)."},
         {"engine.log", "Engine has no log method. To print, use Log.print(\"text \" .. tostring(value)) (Log.warn/Log.error for severity)."},
         {"engine:log", "Engine has no log method. To print, use Log.print(\"text \" .. tostring(value)) (Log.warn/Log.error for severity)."}
     };
 
     for (const auto& pattern : patterns) {
-        if (contentLower.find(pattern.token) != std::string::npos) {
+        const std::string token = pattern.token;
+        // a call is the name itself, not the end of one like targetEntity(
+        const bool call = token.back() == '(';
+        for (size_t pos = contentLower.find(token); pos != std::string::npos; pos = contentLower.find(token, pos + 1)) {
+            const char before = pos > 0 ? contentLower[pos - 1] : ' ';
+            if (call && (std::isalnum((unsigned char)before) || before == '_')) {
+                continue;
+            }
             return std::string(pattern.message) + " Call search_engine_api and rewrite using the Doriax Lua table pattern.";
         }
     }
