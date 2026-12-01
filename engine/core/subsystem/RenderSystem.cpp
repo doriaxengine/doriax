@@ -9576,21 +9576,28 @@ namespace{
 
 }
 
-void RenderSystem::restoreIK2D(){
-    // in reverse, so a bone two chains share gets its own pose
-    auto iks = scene->getComponentArray<IK2DComponent>();
-    for (int i = (int)iks->size() - 1; i >= 0; i--){
-        IK2DComponent& ik = iks->getComponentFromIndex(i);
-        for (auto pose = ik.poses.rbegin(); pose != ik.poses.rend(); ++pose){
-            // unless something else moved it since
+namespace{
+    // in reverse, so a bone two chains share gets its own pose,
+    // unless something else moved it since
+    void restoreIK2DPoses(Scene* scene, std::vector<IK2DPose>& poses){
+        for (auto pose = poses.rbegin(); pose != poses.rend(); ++pose){
             Transform* transform = scene->findComponent<Transform>(pose->bone);
             if (transform && transform->rotation == pose->solved){
                 transform->rotation = pose->base;
                 transform->needUpdate = true;
             }
         }
-        ik.poses.clear();
+        poses.clear();
     }
+}
+
+void RenderSystem::restoreIK2D(){
+    auto iks = scene->getComponentArray<IK2DComponent>();
+    for (int i = (int)iks->size() - 1; i >= 0; i--){
+        restoreIK2DPoses(scene, iks->getComponentFromIndex(i).poses);
+    }
+    // the chains of IKs removed since
+    restoreIK2DPoses(scene, releasedIK2DPoses);
 }
 
 // each frame starts from the pose under the IK, see restoreIK2D
@@ -13366,11 +13373,30 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<IK2DComponent>()) {
-        // the chains get their poses back, from under a ragdoll first
-#ifdef DORIAX_PHYSICS_2D
-        scene->getSystem<PhysicsSystem>()->restoreRagdolls2D();
-#endif
-        restoreIK2D();
+        // its chain gets its pose back as the next frame unwinds
+        const std::vector<IK2DPose>& poses = scene->getComponent<IK2DComponent>(entity).poses;
+        releasedIK2DPoses.insert(releasedIK2DPoses.end(), poses.begin(), poses.end());
+    } else if (componentId == scene->getComponentId<Transform>()) {
+        // a bone gone, its id may be reused by an entity that is not one
+        auto skins = scene->getComponentArray<Skin2DComponent>();
+        for (int i = 0; i < skins->size(); i++){
+            Skin2DComponent& skin = skins->getComponentFromIndex(i);
+            for (Skin2DBone& bone : skin.bones){
+                if (bone.entity == entity){
+                    bone.entity = NULL_ENTITY;
+                    skin.needUpdateSkin = true;
+                }
+            }
+        }
+        auto iks = scene->getComponentArray<IK2DComponent>();
+        for (int i = 0; i < iks->size(); i++){
+            for (IK2DPose& pose : iks->getComponentFromIndex(i).poses){
+                if (pose.bone == entity) pose.bone = NULL_ENTITY;
+            }
+        }
+        for (IK2DPose& pose : releasedIK2DPoses){
+            if (pose.bone == entity) pose.bone = NULL_ENTITY;
+        }
     } else if (componentId == scene->getComponentId<LightComponent>()) {
         LightComponent& light = scene->getComponent<LightComponent>(entity);
         destroyLight(light);

@@ -22,6 +22,7 @@
 #include "component/TerrainComponent.h"
 #include "component/TilemapComponent.h"
 #include "component/SpriteComponent.h"
+#include "component/IK2DComponent.h"
 #include "component/Transform.h"
 #include "render/ObjectRender.h"
 #include "render/CameraRender.h"
@@ -929,6 +930,8 @@ namespace doriax{
 		void updateSkins2D();
 		// a 2D bone moved this frame, so the skinned polygons follow
 		bool bones2DMoved = true;
+		// poses of removed IKs, restored at the next restoreIK2D
+		std::vector<IK2DPose> releasedIK2DPoses;
 		bool canBatchSprite(const MeshComponent& mesh) const;
 		bool batchSprite(Entity entity, MeshComponent& mesh, Transform& transform, CameraComponent& camera, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap);
 		bool getSpriteLayout(MeshComponent& mesh, SpriteLayout& layout) const;

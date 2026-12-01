@@ -262,6 +262,7 @@ namespace doriax{
 		void createRagdoll2D(Entity entity);
 		void removeRagdoll2D(Entity entity);
 		bool loadRagdoll2D(Entity entity);
+		void applyRagdoll2DMode(Ragdoll2DComponent& ragdoll);
 		void destroyRagdoll2D(Ragdoll2DComponent& ragdoll);
 		void updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, float stepTime);
 		// puts the animated pose back before the frame's animation
