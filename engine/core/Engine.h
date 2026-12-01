@@ -306,6 +306,7 @@ namespace doriax {
         static bool transformCoordPos(float& x, float& y);
         static void calculateCanvas();
         static Vector2 getIntegerScaleSize();
+        static bool getIntegerViewSize(int screenWidth, int screenHeight, int& width, int& height);
         static void updateCameraSizes();
         static void includeScene(size_t index, Scene* scene);
         // Copy for iteration outside sceneListMutex: callbacks invoked while iterating are

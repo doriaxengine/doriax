@@ -15032,10 +15032,12 @@ void editor::Properties::show(){
                         "- Linear: smooth interpolation");
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "Upscales by whole multiples only, so every pixel has the same size.\n"
-                        "The rest of the window gets bars in the background color.");
+                        "The image is centered in the window with bars in the background\n"
+                        "color, in place of the scaling mode's fit.");
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "A 2D camera draws on whole pixels and the upscale shifts the\n"
-                        "image by what is left, so scrolling stays smooth on screen.");
+                        "image by what is left, so scrolling stays smooth on screen.\n"
+                        "Post-process passes run before that shift.");
                 }
 
                 ImGui::EndTable();

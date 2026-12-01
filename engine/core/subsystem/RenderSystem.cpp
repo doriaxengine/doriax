@@ -538,6 +538,7 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     fixedResWidth = 0;
     fixedResHeight = 0;
     fixedResBorder = 0;
+    smoothScrollView = Vector2(0.0f, 0.0f);
     blitSlotParams = -1;
 
     probeFilterLoaded = false;
@@ -4485,7 +4486,7 @@ void RenderSystem::updateMeshLodErrors(MeshComponent& mesh){
 void RenderSystem::updateMainLodView(CameraComponent& camera, Transform& cameraTransform){
     float viewHeight = Engine::getViewRect().getHeight();
     if (isFixedResolutionActive())
-        viewHeight = (float)fixedResHeight;
+        viewHeight = (float)(fixedResHeight - 2 * fixedResBorder);
     viewHeight = std::max(viewHeight, 1.0f);
 
     LodView view;
@@ -7617,7 +7618,7 @@ float RenderSystem::getPointsViewportHeight(const CameraComponent& camera) const
     }
     if (isFixedResolutionActive()){
         // the main color pass renders into the fixed-resolution target
-        return (float)fixedResHeight;
+        return (float)(fixedResHeight - 2 * fixedResBorder);
     }
     if (Framebuffer* engineFb = Engine::getFramebuffer()){
         if (engineFb->isCreated()){
@@ -11041,7 +11042,8 @@ void RenderSystem::updateFixedResolution(){
     // main scene only: layer scenes keep rendering at native resolution on top, a camera texture keeps its size
     CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
     bool active = !disableFixedResolution && scene->isFixedResolutionEnabled() && Engine::getMainScene() == scene &&
-        camera && !camera->renderToTexture && Engine::isViewLoaded();
+        camera && !camera->renderToTexture && Engine::isViewLoaded() &&
+        scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0;
     // smooth scroll draws a pixel around the view
     unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
@@ -11471,6 +11473,16 @@ void RenderSystem::update(double dt){
                 camera.snapTarget = target;
                 camera.needUpdate = true;
             }
+        }
+        // smooth scroll follows the view size and leaves other cameras
+        if (isMain && fixedResBorder > 0){
+            const Vector2 view(Engine::getViewRect().getWidth(), Engine::getViewRect().getHeight());
+            if (view != smoothScrollView){
+                smoothScrollView = view;
+                camera.needUpdate = true;
+            }
+        }else if (camera.shownView != Vector4(1, 1, 0, 0)){
+            camera.needUpdate = true;
         }
         
         if (camera.needUpdate){

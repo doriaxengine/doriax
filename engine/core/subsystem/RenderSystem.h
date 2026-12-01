@@ -752,6 +752,7 @@ namespace doriax{
 		unsigned int fixedResWidth;
 		unsigned int fixedResHeight;
 		unsigned int fixedResBorder;       // a pixel around the view for smooth scroll
+		Vector2 smoothScrollView;          // view size the smooth scroll was rounded to
 		Framebuffer fixedResFramebuffer;   // offscreen scene color at the fixed size
 		CameraRender blitPassRender;       // drives the fullscreen blit passes
 		ObjectRender blitRender;           // fullscreen blit.frag draw

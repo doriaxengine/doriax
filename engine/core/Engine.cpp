@@ -970,6 +970,8 @@ void Engine::calculateCanvas(){
 
     int screenWidth = System::instance().getScreenWidth();
     int screenHeight = System::instance().getScreenHeight();
+    // a pixel-art scene's image is what the canvas follows
+    getIntegerViewSize(screenWidth, screenHeight, screenWidth, screenHeight);
 
     //When canvas size is changed
     if (screenWidth != 0 && screenHeight != 0){
@@ -1049,6 +1051,7 @@ void Engine::systemViewLoaded(){
 }
 
 void Engine::systemViewChanged(){
+    integerScaleSize = getIntegerScaleSize();
     calculateCanvas();
 
     int screenWidth = System::instance().getScreenWidth();
@@ -1097,18 +1100,14 @@ void Engine::systemViewChanged(){
     
     // S_SCALING_STRETCH do not need nothing
 
-    // whole multiples of a pixel-art scene's resolution
-    integerScaleSize = getIntegerScaleSize();
-    if (integerScaleSize.x > 0 && integerScaleSize.y > 0){
-        int scale = (int)std::min(viewWidth / integerScaleSize.x, viewHeight / integerScaleSize.y);
-        if (scale >= 1){
-            int width = scale * (int)integerScaleSize.x;
-            int height = scale * (int)integerScaleSize.y;
-            viewX += (viewWidth - width) / 2;
-            viewY += (viewHeight - height) / 2;
-            viewWidth = width;
-            viewHeight = height;
-        }
+    // whole multiples of a pixel-art resolution, in place of the fit
+    int integerWidth = 0;
+    int integerHeight = 0;
+    if (getIntegerViewSize(screenWidth, screenHeight, integerWidth, integerHeight)){
+        viewX = (screenWidth - integerWidth) / 2;
+        viewY = (screenHeight - integerHeight) / 2;
+        viewWidth = integerWidth;
+        viewHeight = integerHeight;
     }
 
     viewRect.setRect(viewX, viewY, viewWidth, viewHeight);
@@ -1140,8 +1139,24 @@ Vector2 Engine::getIntegerScaleSize(){
     if (!mainScene || !mainScene->isFixedResolutionEnabled() || !mainScene->isFixedResolutionIntegerScale() ||
             mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
         return Vector2(0, 0);
+    // a camera drawing into a texture has no fixed resolution
+    const CameraComponent* camera = mainScene->findComponent<CameraComponent>(mainScene->getRenderCamera());
+    if (!camera || camera->renderToTexture)
+        return Vector2(0, 0);
 
     return Vector2((float)mainScene->getFixedResolutionWidth(), (float)mainScene->getFixedResolutionHeight());
+}
+
+bool Engine::getIntegerViewSize(int screenWidth, int screenHeight, int& width, int& height){
+    if (integerScaleSize.x <= 0 || integerScaleSize.y <= 0)
+        return false;
+    const int scale = (int)std::min(screenWidth / integerScaleSize.x, screenHeight / integerScaleSize.y);
+    if (scale < 1)
+        return false;
+
+    width = scale * (int)integerScaleSize.x;
+    height = scale * (int)integerScaleSize.y;
+    return true;
 }
 
 void Engine::updateCameraSizes(){
