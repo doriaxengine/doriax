@@ -100,7 +100,8 @@ namespace doriax::editor{
         static std::string formatScriptPropertyType(ScriptPropertyType type);
         static std::string formatScriptPropertyValue(const ScriptPropertyValue& value, const std::unordered_map<Entity, std::string>* entityVarNames = nullptr);
 
-        static std::string formatTexture(int indentSpaces, const Texture& texture, const std::string& variableName, const fs::path& projectPath);
+        // defaults: the slot's own, for the sampler of an empty one
+        static std::string formatTexture(int indentSpaces, const Texture& texture, const std::string& variableName, const fs::path& projectPath, const Texture& defaults = Texture());
         static std::string formatShaderTextures(int indentSpaces, const ShaderTextureValues& textures, const std::string& variableName, const fs::path& projectPath);
 
         static std::string formatPropertyValue(const PropertyData& property, const std::string& propertyName);

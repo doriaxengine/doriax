@@ -641,10 +641,22 @@ std::string editor::Factory::formatShaderTextures(int indentSpaces, const Shader
     return code.str();
 }
 
-std::string editor::Factory::formatTexture(int indentSpaces, const Texture& texture, const std::string& variableName, const fs::path& projectPath) {
-    if (texture.empty()) return "";
+std::string editor::Factory::formatTexture(int indentSpaces, const Texture& texture, const std::string& variableName, const fs::path& projectPath, const Texture& defaults) {
     std::ostringstream code;
     std::string ind = indentation(indentSpaces);
+
+    if (texture.empty()) {
+        // an empty slot keeps its sampler, for an image set later
+        if (texture.getMinFilter() != defaults.getMinFilter())
+            code << ind << variableName << ".setMinFilter(" << formatTextureFilter(texture.getMinFilter()) << ");\n";
+        if (texture.getMagFilter() != defaults.getMagFilter())
+            code << ind << variableName << ".setMagFilter(" << formatTextureFilter(texture.getMagFilter()) << ");\n";
+        if (texture.getWrapU() != defaults.getWrapU())
+            code << ind << variableName << ".setWrapU(" << formatTextureWrap(texture.getWrapU()) << ");\n";
+        if (texture.getWrapV() != defaults.getWrapV())
+            code << ind << variableName << ".setWrapV(" << formatTextureWrap(texture.getWrapV()) << ");\n";
+        return code.str();
+    }
 
     const bool isCube = texture.isCubeMap() || (texture.getNumFaces() == 6);
     if (isCube) {
@@ -1028,7 +1040,7 @@ std::string editor::Factory::createUIComponent(int indentSpaces, EntityRegistry*
     code << formatShaderTextures(indentSpaces, ui.shaderTextures, "ui.shaderTextures", projectPath);
     if (!ui.shaderUniforms.empty())
         code << ind << "ui.shaderUniforms = " << formatShaderUniforms(ui.shaderUniforms) << ";\n";
-    code << formatTexture(indentSpaces, ui.texture, "ui.texture", projectPath);
+    code << formatTexture(indentSpaces, ui.texture, "ui.texture", projectPath, UIComponent().texture);
     addComponentCode(code, ind, sceneName, entityName, entity, "UIComponent", "ui", assignExisting);
     return code.str();
 }
@@ -1040,10 +1052,11 @@ std::string editor::Factory::createButtonComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "ButtonComponent button;\n";
     code << ind << "button.label = " << formatEntity(button.label, entityVarNames) << ";\n";
-    code << formatTexture(indentSpaces, button.textureNormal, "button.textureNormal", projectPath);
-    code << formatTexture(indentSpaces, button.textureHovered, "button.textureHovered", projectPath);
-    code << formatTexture(indentSpaces, button.texturePressed, "button.texturePressed", projectPath);
-    code << formatTexture(indentSpaces, button.textureDisabled, "button.textureDisabled", projectPath);
+    const ButtonComponent defaults;
+    code << formatTexture(indentSpaces, button.textureNormal, "button.textureNormal", projectPath, defaults.textureNormal);
+    code << formatTexture(indentSpaces, button.textureHovered, "button.textureHovered", projectPath, defaults.textureHovered);
+    code << formatTexture(indentSpaces, button.texturePressed, "button.texturePressed", projectPath, defaults.texturePressed);
+    code << formatTexture(indentSpaces, button.textureDisabled, "button.textureDisabled", projectPath, defaults.textureDisabled);
     code << ind << "button.colorNormal = " << formatVector4(button.colorNormal) << ";\n";
     code << ind << "button.colorHovered = " << formatVector4(button.colorHovered) << ";\n";
     code << ind << "button.colorPressed = " << formatVector4(button.colorPressed) << ";\n";

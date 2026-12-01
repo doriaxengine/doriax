@@ -1425,7 +1425,16 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
         return node;
     }
 
-    if (!hasTexture(texture) || texture.isFramebuffer())
+    if (!hasTexture(texture)) {
+        // an empty slot keeps its sampler, as sprites and UI clamp
+        const Texture defaults;
+        if (texture.getMinFilter() != defaults.getMinFilter()) node["minFilter"] = textureFilterToString(texture.getMinFilter());
+        if (texture.getMagFilter() != defaults.getMagFilter()) node["magFilter"] = textureFilterToString(texture.getMagFilter());
+        if (texture.getWrapU() != defaults.getWrapU()) node["wrapU"] = textureWrapToString(texture.getWrapU());
+        if (texture.getWrapV() != defaults.getWrapV()) node["wrapV"] = textureWrapToString(texture.getWrapV());
+        return node;
+    }
+    if (texture.isFramebuffer())
         return node;
 
     const bool isCube = texture.isCubeMap() || (texture.getNumFaces() == 6);
@@ -3926,26 +3935,18 @@ YAML::Node editor::Stream::encodeMaterial(const Material& material, bool embedTe
     node["alphaMode"] = materialAlphaModeToString(material.alphaMode);
     node["emissiveFactor"] = encodeVector3(material.emissiveFactor);
 
-    // Encode textures using the helper method
-    if (hasTexture(material.baseColorTexture)) {
-        node["baseColorTexture"] = encodeTexture(material.baseColorTexture, embedTextureData);
-    }
-
-    if (hasTexture(material.emissiveTexture)) {
-        node["emissiveTexture"] = encodeTexture(material.emissiveTexture, embedTextureData);
-    }
-
-    if (hasTexture(material.metallicRoughnessTexture)) {
-        node["metallicRoughnessTexture"] = encodeTexture(material.metallicRoughnessTexture, embedTextureData);
-    }
-
-    if (hasTexture(material.occlusionTexture)) {
-        node["occlusionTexture"] = encodeTexture(material.occlusionTexture, embedTextureData);
-    }
-
-    if (hasTexture(material.normalTexture)) {
-        node["normalTexture"] = encodeTexture(material.normalTexture, embedTextureData);
-    }
+    // an empty one is left out, unless it keeps a sampler
+    auto encodeSlot = [&](const char* name, const Texture& texture) {
+        YAML::Node textureNode = encodeTexture(texture, embedTextureData);
+        if (hasTexture(texture) || textureNode.IsMap()) {
+            node[name] = textureNode;
+        }
+    };
+    encodeSlot("baseColorTexture", material.baseColorTexture);
+    encodeSlot("emissiveTexture", material.emissiveTexture);
+    encodeSlot("metallicRoughnessTexture", material.metallicRoughnessTexture);
+    encodeSlot("occlusionTexture", material.occlusionTexture);
+    encodeSlot("normalTexture", material.normalTexture);
 
     // Per-texture UV set (glTF texCoord): 0 = a_texcoord1, 1 = a_texcoord2
     node["baseColorTexCoord"] = material.baseColorTexCoord;

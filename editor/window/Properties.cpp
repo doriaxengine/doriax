@@ -389,6 +389,20 @@ static std::vector<Entity> bones2DUnder(Scene* scene, const std::vector<Entity>&
     return bones;
 }
 
+// a texture slot's reset value, clamped if all slots are
+static Texture textureSlotDefault(Scene* scene, const std::vector<Entity>& entities, editor::ComponentType cpType, const std::string& id, const Texture* def){
+    Texture texture = def ? *def : Texture();
+    bool clamped = !entities.empty();
+    for (Entity entity : entities){
+        clamped = clamped && editor::ProjectUtils::isEdgeClampedSlot(scene, entity, cpType, id);
+    }
+    if (clamped){
+        texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+    }
+    return texture;
+}
+
 static std::vector<editor::EnumEntry> entriesRagdoll3DShape = {
     { (int)Ragdoll3DShape::CAPSULE, "Capsule" },
     { (int)Ragdoll3DShape::BOX, "Box" },
@@ -1583,11 +1597,7 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         ImGui::EndPopup();
         return;
     }
-    Texture defaults = textureProp.def ? *static_cast<Texture*>(textureProp.def) : Texture();
-    if (ProjectUtils::isEdgeClampedSlot(sceneProject->scene, entities.front(), cpType, id)){
-        defaults.setWrapU(TextureWrap::CLAMP_TO_EDGE);
-        defaults.setWrapV(TextureWrap::CLAMP_TO_EDGE);
-    }
+    const Texture defaults = textureSlotDefault(sceneProject->scene, entities, cpType, id, static_cast<Texture*>(textureProp.def));
 
     // SVG rasterization scale is only relevant for vector sources.
     bool isSvg = TextureData::hasSvgExtension(current->getPath().c_str());
@@ -3873,12 +3883,14 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         Texture newValue = *value;
 
         bool defChanged = false;
+        Texture defTexture;
         if (defArr){
-            defChanged = (newValue != *defArr);
+            defTexture = textureSlotDefault(sceneProject->scene, entities, cpType, id, defArr);
+            defChanged = (newValue != defTexture);
         }
         if (propertyHeader(label, settings.secondColSize, defChanged, settings.child)){
             for (Entity& entity : entities){
-                cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, *defArr, settings.onValueChanged);
+                cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, defTexture, settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 finishProperty = true;
             }

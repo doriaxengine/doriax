@@ -345,6 +345,11 @@ bool editor::CreateEntityCmd::execute(){
         sprite.width = 100;
         sprite.height = 100;
 
+        // as Sprite does, repeat would bleed the opposite edge
+        Texture& texture = scene->getComponent<MeshComponent>(entity).submeshes[0].material.baseColorTexture;
+        texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+
     }else if (type == EntityCreationType::TILEMAP){
 
         scene->addComponent<Transform>(entity, {});
@@ -353,6 +358,9 @@ bool editor::CreateEntityCmd::execute(){
 
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
         mesh.numSubmeshes = 1;
+        // as Tilemap does, atlas tiles would bleed the opposite edge
+        mesh.submeshes[0].material.baseColorTexture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        mesh.submeshes[0].material.baseColorTexture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 
         TilemapComponent& tilemap = scene->getComponent<TilemapComponent>(entity);
         tilemap.width = 100;
