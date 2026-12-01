@@ -9574,31 +9574,28 @@ namespace{
         return Vector2(pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c);
     }
 
-    // a bone gets its pose back, unless something else moved it since
-    void restoreIK2DPose(Scene* scene, const IK2DPose& pose){
-        Transform* transform = pose.bone != NULL_ENTITY ? scene->findComponent<Transform>(pose.bone) : NULL;
-        if (transform && transform->rotation == pose.solved){
-            transform->rotation = pose.base;
-            transform->needUpdate = true;
-        }
-    }
-
-    void restoreIK2D(Scene* scene, IK2DComponent& ik, size_t from){
-        for (size_t k = from; k < ik.poses.size(); k++){
-            restoreIK2DPose(scene, ik.poses[k]);
-        }
-        ik.poses.resize(std::min(from, ik.poses.size()));
-    }
 }
 
-void RenderSystem::releaseIK2D(Entity entity){
-    if (IK2DComponent* ik = scene->findComponent<IK2DComponent>(entity)){
-        restoreIK2D(scene, *ik, 0);
+void RenderSystem::restoreIK2D(){
+    // in reverse, so a bone two chains share gets its own pose
+    auto iks = scene->getComponentArray<IK2DComponent>();
+    for (int i = (int)iks->size() - 1; i >= 0; i--){
+        IK2DComponent& ik = iks->getComponentFromIndex(i);
+        for (auto pose = ik.poses.rbegin(); pose != ik.poses.rend(); ++pose){
+            // unless something else moved it since
+            Transform* transform = scene->findComponent<Transform>(pose->bone);
+            if (transform && transform->rotation == pose->solved){
+                transform->rotation = pose->base;
+                transform->needUpdate = true;
+            }
+        }
+        ik.poses.clear();
     }
 }
 
 void RenderSystem::updateIK2D(){
-    ik2DSolved = true;
+    // each frame starts from the pose under the IK
+    restoreIK2D();
 
     auto iks = scene->getComponentArray<IK2DComponent>();
     for (int i = 0; i < iks->size(); i++){
@@ -9607,7 +9604,6 @@ void RenderSystem::updateIK2D(){
         Bone2DComponent* tipBone = scene->findComponent<Bone2DComponent>(tipEntity);
         Transform* targetTransform = ik.target != NULL_ENTITY ? scene->findComponent<Transform>(ik.target) : NULL;
         if (ik.weight <= 0.0f || ik.chainLength == 0 || !tipBone || !targetTransform){
-            restoreIK2D(scene, ik, 0);
             continue;
         }
 
@@ -9625,22 +9621,13 @@ void RenderSystem::updateIK2D(){
             current = transform->parent;
         }
 
-        // each frame starts from the pose under the IK
-        restoreIK2D(scene, ik, (size_t)count);
+        if (count == 0){
+            continue;
+        }
         ik.poses.resize(count);
         for (int k = 0; k < count; k++){
-            IK2DPose& pose = ik.poses[k];
-            if (pose.bone != chainBones[k]){
-                // a bone that left the chain is no longer turned by it
-                restoreIK2DPose(scene, pose);
-                pose.bone = chainBones[k];
-                pose.base = chain[k]->rotation;
-            }else if (chain[k]->rotation == pose.solved){
-                chain[k]->rotation = pose.base;
-                chain[k]->needUpdate = true;
-            }else{
-                pose.base = chain[k]->rotation;
-            }
+            ik.poses[k].bone = chainBones[k];
+            ik.poses[k].base = chain[k]->rotation;
         }
         updateTransformChain(tipEntity);
         updateTransformChain(ik.target);
@@ -11606,16 +11593,6 @@ void RenderSystem::update(double dt){
         needReloadMeshes();
     }
 
-    // rest is taken in a running scene, never while edited
-    if (!animationPaused){
-        updateBones2D();
-    }
-    // solved after the animation, or here while that is paused
-    if (!ik2DSolved){
-        updateIK2D();
-    }
-    ik2DSolved = false;
-
     updateTransforms();
 
     auto transforms = scene->getComponentArray<Transform>();
@@ -13391,7 +13368,8 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<IK2DComponent>()) {
-        releaseIK2D(entity);
+        // the chains get their poses back, the others solve again
+        restoreIK2D();
     } else if (componentId == scene->getComponentId<LightComponent>()) {
         LightComponent& light = scene->getComponent<LightComponent>(entity);
         destroyLight(light);

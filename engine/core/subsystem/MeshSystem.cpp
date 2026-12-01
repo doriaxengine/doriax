@@ -894,6 +894,14 @@ std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity ent
         }
     }
 
+    // one softening for the rig, so long and short bones share a joint
+    float meanLength2 = 0.0f;
+    for (const Segment& segment : segments){
+        const Vector3 axis = segment.end - segment.start;
+        meanLength2 += (axis.x * axis.x + axis.y * axis.y) / segments.size();
+    }
+    const float soft = std::max(meanLength2 * 1e-4f, 1e-12f);
+
     const Matrix4 toFrame = frameMatrix.inverse() * meshTransform->modelMatrix;
     std::vector<float> weights(bones.size());
     for (size_t p = 0; p < points.size(); p++){
@@ -906,9 +914,8 @@ std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity ent
             t = std::min(std::max(t, 0.0f), 1.0f);
             const float dx = point.x - (segments[b].start.x + axis.x * t);
             const float dy = point.y - (segments[b].start.y + axis.y * t);
-            // falls off fast, so a point belongs to the bones right by it,
-            // softened by the bone's size so small rigs weigh alike
-            const float near = 1.0f / (dx * dx + dy * dy + std::max(length2 * 1e-4f, 1e-12f));
+            // falls off fast, so a point belongs to the bones right by it
+            const float near = 1.0f / (dx * dx + dy * dy + soft);
             weights[b] = near * near;
             strongest = std::max(strongest, weights[b]);
         }

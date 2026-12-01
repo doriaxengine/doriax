@@ -2094,6 +2094,11 @@ void ActionSystem::update(double dt){
         return;
     }
 
+#ifdef DORIAX_PHYSICS_2D
+    // a ragdoll wrote last, its bones go back first, then the IK's
+    scene->getSystem<PhysicsSystem>()->restoreRagdolls2D();
+#endif
+
     // rest poses before the animation moves the bones
     scene->getSystem<RenderSystem>()->updateBones2D();
 

@@ -264,6 +264,8 @@ namespace doriax{
 		bool loadRagdoll2D(Entity entity);
 		void destroyRagdoll2D(Ragdoll2DComponent& ragdoll);
 		void updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, float stepTime);
+		// puts the animated pose back before the frame's animation
+		void restoreRagdolls2D();
 		// writes the simulated bones over the animated pose, once a frame
 		void updateRagdolls2D();
 		// a capsule along each 2D bone under the entity, shorter bones left out

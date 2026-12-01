@@ -5,6 +5,7 @@
 
 #include "component/Bone2DComponent.h"
 #include "component/IK2DComponent.h"
+#include "component/Skin2DComponent.h"
 
 using namespace doriax;
 
@@ -39,6 +40,12 @@ void Bone2D::setRest(Vector3 position, Quaternion rotation, Vector3 scale){
     bone.restRotation = rotation;
     bone.restScale = scale;
     bone.hasRest = true;
+
+    // polygons bound to it bend from the new rest
+    auto skins = scene->getComponentArray<Skin2DComponent>();
+    for (int i = 0; i < skins->size(); i++){
+        skins->getComponentFromIndex(i).needUpdatePose = true;
+    }
 }
 
 void Bone2D::resetToRest(){

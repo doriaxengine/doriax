@@ -4598,6 +4598,27 @@ namespace{
         const Vector3 axis = world * Vector3(1.0f, 0.0f, 0.0f);
         return {{origin.x / pointsToMeterScale, origin.y / pointsToMeterScale}, b2MakeRot(std::atan2(axis.y - origin.y, axis.x - origin.x))};
     }
+
+    // animated pose of each bone and what its joint springs to
+    void readAnimatedPose2D(Scene* scene, Ragdoll2DComponent& ragdoll){
+        for (Ragdoll2DBody& body : ragdoll.bodies){
+            Transform* transform = scene->findComponent<Transform>(body.entity);
+            if (!transform){
+                continue;
+            }
+            // what physics did not write; a clip may only turn a bone
+            if (!body.synced || transform->position != body.syncedPosition){
+                body.animatedPosition = transform->position;
+            }
+            if (!body.synced || transform->rotation != body.syncedRotation){
+                body.animatedRotation = transform->rotation;
+            }
+            if (body.parent >= 0){
+                const float own = boneTurn2D(scene, body.entity, *transform, body.animatedRotation);
+                body.targetAngle = Angle::wrapRad(own + chainTurn2D(scene, transform->parent, ragdoll.bodies[body.parent].entity));
+            }
+        }
+    }
 }
 
 std::vector<Ragdoll2DPart> PhysicsSystem::generateRagdoll2DParts(Scene* scene, Entity entity, float minBoneSize){
@@ -4736,6 +4757,8 @@ bool PhysicsSystem::loadRagdoll2D(Entity entity){
     }
 
     Ragdoll2DComponent& ragdoll = scene->getComponent<Ragdoll2DComponent>(entity);
+    // a rebuild keeps the animated pose, not where the bones fell
+    const std::vector<Ragdoll2DBody> previous = ragdoll.bodies;
     destroyRagdoll2D(ragdoll);
     ragdoll.needReloadRagdoll = false;
     ragdoll.needUpdateMode = false;
@@ -4767,6 +4790,18 @@ bool PhysicsSystem::loadRagdoll2D(Entity entity){
             continue;
         }
         Ragdoll2DBody body;
+        Transform& transform = scene->getComponent<Transform>(bone);
+        body.animatedPosition = transform.position;
+        body.animatedRotation = transform.rotation;
+        for (const Ragdoll2DBody& old : previous){
+            if (old.entity == bone){
+                body.synced = old.synced;
+                body.syncedPosition = old.syncedPosition;
+                body.syncedRotation = old.syncedRotation;
+                body.animatedPosition = old.animatedPosition;
+                body.animatedRotation = old.animatedRotation;
+            }
+        }
         body.entity = bone;
         body.part = (int)p;
         body.kinematic = part.kinematic;
@@ -4816,10 +4851,7 @@ bool PhysicsSystem::loadRagdoll2D(Entity entity){
     float totalArea = 0.0f;
     for (size_t b = 0; b < ragdoll.bodies.size(); b++){
         resolveWorldPose(scene, ragdoll.bodies[b].entity);
-        const Transform& transform = scene->getComponent<Transform>(ragdoll.bodies[b].entity);
-        ragdoll.bodies[b].animatedPosition = transform.position;
-        ragdoll.bodies[b].animatedRotation = transform.rotation;
-        frames[b] = boneFrame2D(transform, pointsToMeterScale2D);
+        frames[b] = boneFrame2D(scene->getComponent<Transform>(ragdoll.bodies[b].entity), pointsToMeterScale2D);
         shapes[b] = partShape2D(ragdoll.parts[ragdoll.bodies[b].part], frames[b], pointsToMeterScale2D);
         totalArea += shapes[b].area;
     }
@@ -4938,8 +4970,15 @@ void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, 
     if (ragdoll.needUpdateMode || ragdoll.mode != ragdoll.loadedMode){
         const bool simulated = ragdoll.mode != Ragdoll2DMode::KINEMATIC;
         for (Ragdoll2DBody& body : ragdoll.bodies){
+            const bool wasDriven = ragdoll.loadedMode != Ragdoll2DMode::KINEMATIC && !body.kinematic;
             if (body.part >= 0 && body.part < (int)ragdoll.parts.size()){
                 body.kinematic = ragdoll.parts[body.part].kinematic;
+            }
+            // a body physics lets go holds where it is until animated
+            Transform* transform = scene->findComponent<Transform>(body.entity);
+            if (transform && wasDriven && (!simulated || body.kinematic)){
+                body.animatedPosition = transform->position;
+                body.animatedRotation = transform->rotation;
             }
             // a body let go keeps the speed the animation gave it
             b2Body_SetType(body.body, (simulated && !body.kinematic) ? b2_dynamicBody : b2_kinematicBody);
@@ -4954,14 +4993,13 @@ void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, 
                 b2RevoluteJoint_SetTargetAngle(body.joint, body.targetAngle);
                 body.jointTarget = body.targetAngle;
             }
-            // one physics no longer moves holds where it is, unless animated
-            if (!simulated || body.kinematic){
-                body.synced = false;
-            }
         }
         ragdoll.loadedMode = ragdoll.mode;
         ragdoll.needUpdateMode = false;
     }
+
+    // a bone a script moved in onFixedUpdate counts at this step
+    readAnimatedPose2D(scene, ragdoll);
 
     // spread over the steps left in the frame, as a kinematic Body2D
     const float duration = stepTime * Engine::getFixedStepsLeft();
@@ -5016,6 +5054,31 @@ void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, 
     }
 }
 
+void PhysicsSystem::restoreRagdolls2D(){
+    if (paused){
+        return;
+    }
+
+    // bones go back to the animated pose, unless moved since
+    auto ragdolls2d = scene->getComponentArray<Ragdoll2DComponent>();
+    for (size_t i = 0; i < ragdolls2d->size(); i++){
+        for (Ragdoll2DBody& body : ragdolls2d->getComponentFromIndex(i).bodies){
+            Transform* transform = body.synced ? scene->findComponent<Transform>(body.entity) : NULL;
+            if (!transform){
+                continue;
+            }
+            if (transform->position == body.syncedPosition){
+                transform->position = body.animatedPosition;
+            }
+            if (transform->rotation == body.syncedRotation){
+                transform->rotation = body.animatedRotation;
+            }
+            transform->needUpdate = true;
+            body.synced = false;
+        }
+    }
+}
+
 void PhysicsSystem::updateRagdolls2D(){
     if (paused){
         return;
@@ -5032,22 +5095,8 @@ void PhysicsSystem::updateRagdolls2D(){
         const Entity root = ragdolls2d->getEntity(i);
         const bool simulated = ragdoll.loadedMode != Ragdoll2DMode::KINEMATIC;
 
-        // a pose physics did not write is the animation's
-        for (Ragdoll2DBody& body : ragdoll.bodies){
-            Transform* transform = scene->findComponent<Transform>(body.entity);
-            if (transform && (!body.synced || transform->position != body.syncedPosition || transform->rotation != body.syncedRotation)){
-                body.animatedPosition = transform->position;
-                body.animatedRotation = transform->rotation;
-            }
-        }
-        // what the joints spring to, kept while kinematic too
-        for (Ragdoll2DBody& body : ragdoll.bodies){
-            Transform* transform = scene->findComponent<Transform>(body.entity);
-            if (transform && body.parent >= 0){
-                const float own = boneTurn2D(scene, body.entity, *transform, body.animatedRotation);
-                body.targetAngle = Angle::wrapRad(own + chainTurn2D(scene, transform->parent, ragdoll.bodies[body.parent].entity));
-            }
-        }
+        // kept while kinematic too, for a switch to powered
+        readAnimatedPose2D(scene, ragdoll);
         if (!simulated){
             continue;
         }

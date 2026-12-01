@@ -927,7 +927,6 @@ namespace doriax{
 		void updateInstanceBuffers();
 		void updateSkinBuffers();
 		void updateSkins2D();
-		bool ik2DSolved = false;
 		// a 2D bone moved this frame, so the skinned polygons follow
 		bool bones2DMoved = true;
 		bool canBatchSprite(const MeshComponent& mesh) const;
@@ -1256,10 +1255,10 @@ namespace doriax{
 		void updateTransforms();
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
-		// turns the 2D bone chains to their targets, once a frame
+		// turns the 2D bone chains to their targets, after the animation
 		void updateIK2D();
-		// gives an IK's chain the pose it had under it
-		void releaseIK2D(Entity entity);
+		// gives every IK chain the pose it had under it
+		void restoreIK2D();
 		// rest poses for 2D bones with none, before the animation
 		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update

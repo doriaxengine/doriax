@@ -7349,7 +7349,7 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
 
         distance = FLT_MAX;
         index = 0;
-        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, scenedata->sceneType, distance, index);
+        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, scenedata->sceneType, distance, index, childScene->sceneRender);
 
         if (selEntity != NULL_ENTITY) {
             if (outSceneId) *outSceneId = childId;

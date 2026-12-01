@@ -1559,6 +1559,8 @@ void editor::SceneRender2D::paintWeights(float x, float y){
     const Vector3 at = camera->screenToRay(x, y).getOrigin();
     const float radius = weightBrushRadius * weightBrushScale * zoom;
     if (!(radius > 0.0f)) return;
+    // a stalled frame paints no more than a short one
+    const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
     for (Skin2DBone& bone : skin->bones) {
         bone.weights.resize(polygon->points.size(), 0.0f);
     }
@@ -1569,7 +1571,8 @@ void editor::SceneRender2D::paintWeights(float x, float y){
         if (distance > radius) continue;
 
         float& weight = skin->bones[weightPaintBone].weights[i];
-        const float step = weightBrushStrength * 0.25f * (1.0f - 0.5f * distance / radius);
+        // by time, so the brush paints alike at any frame rate
+        const float step = weightBrushStrength * 15.0f * dt * (1.0f - 0.5f * distance / radius);
         const float painted = std::min(std::max(weight + (weightErase ? -step : step), 0.0f), 1.0f);
         if (painted == weight) continue;
 
@@ -1612,9 +1615,16 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
         }
     };
 
-    // the bones of a skin being painted show with it
-    Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(weightPaintEntity);
-    const Entity paintedSkeleton = (skin && skin->skeleton != NULL_ENTITY) ? skeletonOf(skin->skeleton) : NULL_ENTITY;
+    // a selected skin or IK target shows the skeleton it works with
+    std::set<Entity> linkedSkeletons;
+    for (Entity sel : selectedEntities) {
+        Skin2DComponent* selectedSkin = scene->findComponent<Skin2DComponent>(sel);
+        if (selectedSkin && selectedSkin->skeleton != NULL_ENTITY) linkedSkeletons.insert(skeletonOf(selectedSkin->skeleton));
+    }
+    auto iks = scene->getComponentArray<IK2DComponent>();
+    for (int i = 0; i < iks->size(); i++) {
+        if (selectedEntities.count(iks->getComponentFromIndex(i).target)) linkedSkeletons.insert(skeletonOf(iks->getEntity(i)));
+    }
 
     const Vector4 boneColor(0.92f, 0.94f, 1.0f, 0.7f);
     const Vector4 selectedColor(1.0f, 0.6f, 0.15f, 1.0f);
@@ -1629,7 +1639,7 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
             const Entity skeleton = skeletonOf(entity);
             auto shownIt = skeletonShown.find(skeleton);
             if (shownIt == skeletonShown.end()) {
-                shownIt = skeletonShown.emplace(skeleton, settings.showAllBones || skeleton == paintedSkeleton || isDescendantSelected(skeleton)).first;
+                shownIt = skeletonShown.emplace(skeleton, settings.showAllBones || linkedSkeletons.count(skeleton) || isDescendantSelected(skeleton)).first;
             }
             if (shownIt->second) {
                 // a kite from the joint to the end of the bone
@@ -1673,6 +1683,7 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
     }
 
     // how much the painted bone moves each point, from blue to red
+    Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(weightPaintEntity);
     MeshPolygonComponent* polygon = scene->findComponent<MeshPolygonComponent>(weightPaintEntity);
     if (skin && polygon && scene->findComponent<Transform>(weightPaintEntity) && weightPaintBone >= 0 && weightPaintBone < (int)skin->bones.size()) {
         const std::vector<float>& weights = skin->bones[weightPaintBone].weights;
