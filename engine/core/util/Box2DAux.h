@@ -133,8 +133,6 @@ namespace doriax{
             float pointsToMeterScale = scene->getSystem<PhysicsSystem>()->getPointsToMeterScale2D();
             b2ContactEvents contactEvents = b2World_GetContactEvents(world);
             b2SensorEvents sensorEvents = b2World_GetSensorEvents(world);
-            // a ragdoll part is on a bone, with no Body2D of its own for a listener
-            auto isBody = [scene](Entity entity, b2BodyId bodyId){ return isBody2D(scene, entity, bodyId); };
 
             for (int i = 0; i < contactEvents.beginCount; ++i){
                 b2ContactBeginTouchEvent* beginEvent = contactEvents.beginEvents + i;
@@ -149,7 +147,7 @@ namespace doriax{
 
                 Entity entityA = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdA));
                 Entity entityB = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdB));
-                if (!isBody(entityA, bodyIdA) || !isBody(entityB, bodyIdB))
+                if (!isBody2D(scene, entityA, bodyIdA) || !isBody2D(scene, entityB, bodyIdB))
                     continue;
 
                 scene->getSystem<PhysicsSystem>()->beginContact2D.call(Body2D(scene, entityA), shapeIndexA, Body2D(scene, entityB), shapeIndexB);
@@ -168,7 +166,7 @@ namespace doriax{
 
                 Entity entityA = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdA));
                 Entity entityB = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdB));
-                if (!isBody(entityA, bodyIdA) || !isBody(entityB, bodyIdB))
+                if (!isBody2D(scene, entityA, bodyIdA) || !isBody2D(scene, entityB, bodyIdB))
                     continue;
 
                 scene->getSystem<PhysicsSystem>()->endContact2D.call(Body2D(scene, entityA), shapeIndexA, Body2D(scene, entityB), shapeIndexB);
@@ -187,7 +185,7 @@ namespace doriax{
 
                 Entity entityA = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdA));
                 Entity entityB = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdB));
-                if (!isBody(entityA, bodyIdA) || !isBody(entityB, bodyIdB))
+                if (!isBody2D(scene, entityA, bodyIdA) || !isBody2D(scene, entityB, bodyIdB))
                     continue;
 
                 Vector2 point(hitEvent->point.x * pointsToMeterScale, hitEvent->point.y * pointsToMeterScale);
@@ -210,7 +208,7 @@ namespace doriax{
 
                 Entity entitySensor = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdSensor));
                 Entity entityVisitor = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdVisitor));
-                if (!isBody(entitySensor, bodyIdSensor) || !isBody(entityVisitor, bodyIdVisitor))
+                if (!isBody2D(scene, entitySensor, bodyIdSensor) || !isBody2D(scene, entityVisitor, bodyIdVisitor))
                     continue;
 
                 scene->getSystem<PhysicsSystem>()->beginSensorContact2D.call(Body2D(scene, entitySensor), shapeIndexSensor, Body2D(scene, entityVisitor), shapeIndexVisitor);
@@ -229,7 +227,7 @@ namespace doriax{
 
                 Entity entitySensor = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdSensor));
                 Entity entityVisitor = reinterpret_cast<uintptr_t>(b2Body_GetUserData(bodyIdVisitor));
-                if (!isBody(entitySensor, bodyIdSensor) || !isBody(entityVisitor, bodyIdVisitor))
+                if (!isBody2D(scene, entitySensor, bodyIdSensor) || !isBody2D(scene, entityVisitor, bodyIdVisitor))
                     continue;
 
                 scene->getSystem<PhysicsSystem>()->endSensorContact2D.call(Body2D(scene, entitySensor), shapeIndexSensor, Body2D(scene, entityVisitor), shapeIndexVisitor);

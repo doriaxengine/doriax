@@ -45,25 +45,7 @@ namespace {
     // world pose of a transform the render pass has not updated yet, parents first
     // also when only an ancestor moved since the render pass
     void resolveWorldPose(Scene* scene, Entity entity){
-        Entity chain[64];
-        int count = 0;
-        int dirty = -1;
-        for (Entity current = entity; current != NULL_ENTITY && count < 64; ){
-            Transform* transform = scene->findComponent<Transform>(current);
-            if (!transform){
-                break;
-            }
-            if (transform->needUpdate){
-                dirty = count;
-            }
-            chain[count++] = current;
-            current = transform->parent;
-        }
-        for (int i = dirty; i >= 0; i--){
-            Transform& transform = scene->getComponent<Transform>(chain[i]);
-            transform.needUpdate = true;
-            scene->getSystem<RenderSystem>()->updateTransform(transform, chain[i]);
-        }
+        scene->getSystem<RenderSystem>()->updateTransformChain(entity);
     }
 
     // still the pose physics gave it, not moved by a script or an animation since
@@ -3927,7 +3909,14 @@ void PhysicsSystem::updateRagdoll3D(Entity entity, Ragdoll3DComponent& ragdoll, 
         part.previousPosition = part.currentPosition;
         part.previousRotation = part.currentRotation;
         if (ragdoll.loadedMode == Ragdoll3DMode::KINEMATIC || part.kinematic){
-            body_interface.MoveKinematic(id, JPH::RVec3(toJoltVector(part.targetPosition)), toJoltQuat(part.targetRotation), stepTime);
+            // spread over the steps left in the frame, as a kinematic Body3D
+            JPH::RVec3 position;
+            JPH::Quat rotation;
+            body_interface.GetPositionAndRotation(id, position, rotation);
+            const float fraction = 1.0f / Engine::getFixedStepsLeft();
+            const JPH::RVec3 stepPosition = position + (JPH::RVec3(toJoltVector(part.targetPosition)) - position) * fraction;
+            const JPH::Quat stepRotation = rotation.SLERP(toJoltQuat(part.targetRotation), fraction).Normalized();
+            body_interface.MoveKinematic(id, stepPosition, stepRotation, stepTime);
         }
         if (powered){
             const bool hasParent = part.parent >= 0 && part.parent < (int)ragdoll.parts.size();
@@ -4479,19 +4468,9 @@ void PhysicsSystem::destroyJoint2D(Joint2DComponent& joint){
 }
 
 namespace{
-    const float RAGDOLL2D_PI = 3.14159265358979f;
-
     // turn of a rotation about Z, in radians
     float angleZ(const Quaternion& rotation){
         return 2.0f * std::atan2(rotation.z, rotation.w);
-    }
-
-    float wrapAngle2D(float angle){
-        // a frame scaled to nothing gives no angle
-        if (!std::isfinite(angle)){
-            return 0.0f;
-        }
-        return std::remainder(angle, 2.0f * RAGDOLL2D_PI);
     }
 
     // -1 where a frame mirrors what is under it
@@ -4546,11 +4525,11 @@ namespace{
             shape.shape = Ragdoll2DShape::CIRCLE;
         }
         if (shape.shape == Ragdoll2DShape::CAPSULE){
-            shape.area = 4.0f * shape.halfLength * shape.radius + RAGDOLL2D_PI * shape.radius * shape.radius;
+            shape.area = 4.0f * shape.halfLength * shape.radius + B2_PI * shape.radius * shape.radius;
         }else if (shape.shape == Ragdoll2DShape::BOX){
             shape.area = 4.0f * shape.halfSize.x * shape.halfSize.y;
         }else{
-            shape.area = RAGDOLL2D_PI * shape.radius * shape.radius;
+            shape.area = B2_PI * shape.radius * shape.radius;
         }
         return shape;
     }
@@ -4561,7 +4540,7 @@ namespace{
         const float rest = angleZ((bone2d && bone2d->hasRest) ? bone2d->restRotation : rotation);
         Transform* parent = transform.parent != NULL_ENTITY ? scene->findComponent<Transform>(transform.parent) : NULL;
         // a mirrored parent turns it the other way
-        return handedness2D(parent) * wrapAngle2D(angleZ(rotation) - rest);
+        return handedness2D(parent) * Angle::wrapRad(angleZ(rotation) - rest);
     }
 
     // how far a chain turned from rest, as its joint measures it:
@@ -4577,11 +4556,11 @@ namespace{
             current = transform->parent;
         }
         // a joint angle, however far the bones between turned
-        return wrapAngle2D(turn);
+        return Angle::wrapRad(turn);
     }
 
     // where a bone is with the bodies above it at their animated pose
-    BoneFrame2D animatedFrame2D(Scene* scene, const Ragdoll2DComponent& ragdoll, Entity root, Entity bone, float pointsToMeterScale){
+    b2Transform animatedPose2D(Scene* scene, const Ragdoll2DComponent& ragdoll, Entity root, Entity bone, float pointsToMeterScale){
         Entity chain[64];
         int count = 0;
         for (Entity current = bone; current != NULL_ENTITY && count < 64; ){
@@ -4617,12 +4596,7 @@ namespace{
         }
         const Vector3 origin = world * Vector3::ZERO;
         const Vector3 axis = world * Vector3(1.0f, 0.0f, 0.0f);
-        BoneFrame2D frame;
-        frame.origin = {origin.x / pointsToMeterScale, origin.y / pointsToMeterScale};
-        frame.angle = std::atan2(axis.y - origin.y, axis.x - origin.x);
-        frame.scale = Vector2(1.0f, 1.0f);
-        frame.mirror = 1.0f;
-        return frame;
+        return {{origin.x / pointsToMeterScale, origin.y / pointsToMeterScale}, b2MakeRot(std::atan2(axis.y - origin.y, axis.x - origin.x))};
     }
 }
 
@@ -4702,11 +4676,11 @@ std::vector<Vector2> PhysicsSystem::getRagdoll2DPartOutline(Scene* scene, Entity
         const float half = shape.shape == Ragdoll2DShape::CAPSULE ? shape.halfLength : 0.0f;
         const int steps = 10;
         for (int k = 0; k <= steps; k++){
-            const float a = -0.5f * RAGDOLL2D_PI + RAGDOLL2D_PI * k / steps;
+            const float a = -0.5f * B2_PI + B2_PI * k / steps;
             place(half + shape.radius * std::cos(a), shape.radius * std::sin(a));
         }
         for (int k = 0; k <= steps; k++){
-            const float a = 0.5f * RAGDOLL2D_PI + RAGDOLL2D_PI * k / steps;
+            const float a = 0.5f * B2_PI + B2_PI * k / steps;
             place(-half + shape.radius * std::cos(a), shape.radius * std::sin(a));
         }
     }
@@ -4907,7 +4881,7 @@ bool PhysicsSystem::loadRagdoll2D(Entity entity){
 
         // the joint reads zero at rest, whatever the bones' flips
         const float turn = chainTurn2D(scene, body.entity, parent.entity);
-        const float reference = wrapAngle2D(frame.angle - frames[body.parent].angle - turn);
+        const float reference = Angle::wrapRad(frame.angle - frames[body.parent].angle - turn);
 
         b2RevoluteJointDef jointDef = b2DefaultRevoluteJointDef();
         jointDef.base.bodyIdA = parent.body;
@@ -4990,13 +4964,12 @@ void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, 
     }
 
     // spread over the steps left in the frame, as a kinematic Body2D
-    const float duration = stepTime * std::max(Engine::getFixedStepsLeft(), 1);
+    const float duration = stepTime * Engine::getFixedStepsLeft();
     for (Ragdoll2DBody& body : ragdoll.bodies){
         if (ragdoll.loadedMode == Ragdoll2DMode::KINEMATIC || body.kinematic){
             // reaches the animated pose, pushing what is in the way,
             // with the bodies above it at theirs, not where they fell
-            const BoneFrame2D frame = animatedFrame2D(scene, ragdoll, entity, body.entity, pointsToMeterScale2D);
-            b2Body_SetTargetTransform(body.body, {frame.origin, b2MakeRot(frame.angle)}, duration, true);
+            b2Body_SetTargetTransform(body.body, animatedPose2D(scene, ragdoll, entity, body.entity, pointsToMeterScale2D), duration, true);
         }else if (ragdoll.loadedMode == Ragdoll2DMode::POWERED && b2Joint_IsValid(body.joint) &&
                 std::fabs(body.targetAngle - body.jointTarget) > 1e-4f){
             b2RevoluteJoint_SetTargetAngle(body.joint, body.targetAngle);
@@ -5072,7 +5045,7 @@ void PhysicsSystem::updateRagdolls2D(){
             Transform* transform = scene->findComponent<Transform>(body.entity);
             if (transform && body.parent >= 0){
                 const float own = boneTurn2D(scene, body.entity, *transform, body.animatedRotation);
-                body.targetAngle = wrapAngle2D(own + chainTurn2D(scene, transform->parent, ragdoll.bodies[body.parent].entity));
+                body.targetAngle = Angle::wrapRad(own + chainTurn2D(scene, transform->parent, ragdoll.bodies[body.parent].entity));
             }
         }
         if (!simulated){
@@ -5091,8 +5064,7 @@ void PhysicsSystem::updateRagdolls2D(){
                 if (body.parent < 0 || ragdoll.bodies[body.parent].kinematic){
                     continue;
                 }
-                const BoneFrame2D frame = animatedFrame2D(scene, ragdoll, root, body.entity, pointsToMeterScale2D);
-                pose = {frame.origin, b2MakeRot(frame.angle)};
+                pose = animatedPose2D(scene, ragdoll, root, body.entity, pointsToMeterScale2D);
             }else{
                 pose = b2Body_GetTransform(body.body);
             }
@@ -5114,10 +5086,10 @@ void PhysicsSystem::updateRagdolls2D(){
             }
             // its own flip turns its +X half a turn
             if (transform->scale.x < 0.0f){
-                angle -= RAGDOLL2D_PI;
+                angle -= B2_PI;
             }
             transform->position = Vector3(position.x, position.y, transform->position.z);
-            transform->rotation = Quaternion(Angle::radToDefault(wrapAngle2D(angle)), Vector3(0.0f, 0.0f, 1.0f));
+            transform->rotation = Quaternion(Angle::radToDefault(Angle::wrapRad(angle)), Vector3(0.0f, 0.0f, 1.0f));
             transform->needUpdate = true;
             render->updateTransform(*transform, body.entity);
 

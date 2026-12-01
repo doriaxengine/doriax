@@ -49,3 +49,10 @@ float Angle::radToDeg(float radians){
 float Angle::degToRad(float degrees){
     return degrees * (M_PI / 180.0);
 }
+
+float Angle::wrapRad(float radians){
+    if (!std::isfinite(radians)){
+        return 0.0f;
+    }
+    return std::remainder(radians, (float)(2.0 * M_PI));
+}

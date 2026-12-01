@@ -9566,15 +9566,6 @@ void RenderSystem::updateSkins2D(){
 
 namespace{
     const int IK2D_MAX_CHAIN = 16;
-    const float IK2D_PI = 3.14159265358979f;
-
-    float wrapAngle(float angle){
-        // a frame scaled to nothing gives no angle
-        if (!std::isfinite(angle)){
-            return 0.0f;
-        }
-        return std::remainder(angle, 2.0f * IK2D_PI);
-    }
 
     Vector2 rotateAround(const Vector2& point, const Vector2& pivot, float angle){
         const float c = std::cos(angle);
@@ -9689,11 +9680,11 @@ void RenderSystem::updateIK2D(){
             const float upper = base + side * std::acos(std::min(std::max(cosine, -1.0f), 1.0f));
 
             const Vector2 first = joints[1] - joints[0];
-            turn[0] = wrapAngle(upper - std::atan2(first.y, first.x));
+            turn[0] = Angle::wrapRad(upper - std::atan2(first.y, first.x));
             const Vector2 elbow = joints[0] + Vector2(std::cos(upper), std::sin(upper)) * l1;
             const Vector2 reach = joints[0] + Vector2(std::cos(base), std::sin(base)) * d - elbow;
             const Vector2 second = joints[2] - joints[1];
-            turn[1] = wrapAngle(std::atan2(reach.y, reach.x) - (std::atan2(second.y, second.x) + turn[0]));
+            turn[1] = Angle::wrapRad(std::atan2(reach.y, reach.x) - (std::atan2(second.y, second.x) + turn[0]));
         }else{
             // cyclic coordinate descent, from the tip bone up
             for (unsigned int pass = 0; pass < ik.iterations; pass++){
@@ -9703,7 +9694,7 @@ void RenderSystem::updateIK2D(){
                     if (toTip.squaredLength() < 1e-8f || toTarget.squaredLength() < 1e-8f){
                         continue;
                     }
-                    const float delta = wrapAngle(std::atan2(toTarget.y, toTarget.x) - std::atan2(toTip.y, toTip.x));
+                    const float delta = Angle::wrapRad(std::atan2(toTarget.y, toTarget.x) - std::atan2(toTip.y, toTip.x));
                     turn[k] += delta;
                     for (int j = k + 1; j <= count; j++){
                         joints[j] = rotateAround(joints[j], joints[k], delta);
@@ -9716,7 +9707,7 @@ void RenderSystem::updateIK2D(){
         }
 
         for (int k = 0; k < count; k++){
-            const float angle = wrapAngle(turn[k]) * std::min(ik.weight, 1.0f) * mirror[k];
+            const float angle = Angle::wrapRad(turn[k]) * std::min(ik.weight, 1.0f) * mirror[k];
             if (std::fabs(angle) < 1e-6f){
                 continue;
             }

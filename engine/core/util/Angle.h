@@ -16,6 +16,8 @@ namespace doriax {
         static float defaultToDeg(float angle);
         static float radToDeg(float radians);
         static float degToRad(float degrees);
+        // to -pi..pi, 0 for an angle that is not a number
+        static float wrapRad(float radians);
     };
     
 }

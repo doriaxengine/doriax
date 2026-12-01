@@ -24,6 +24,7 @@ void LuaBinding::registerUtilClasses(lua_State *L){
         .addStaticFunction("defaultToDeg", &Angle::defaultToDeg)
         .addStaticFunction("radToDeg", &Angle::radToDeg)
         .addStaticFunction("degToRad", &Angle::degToRad)
+        .addStaticFunction("wrapRad", &Angle::wrapRad)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
