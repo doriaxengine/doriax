@@ -2,6 +2,7 @@
 
 uniform u_vs_pointsParams {
     mat4 mvpMatrix;
+    vec4 pixelSnap;
     float pointScale;
 } pointsParams;
 
@@ -34,6 +35,7 @@ in float a_pointsize;
 
 
 #include "includes/parameters_vs.glsl"
+#include "includes/pixel_snap.glsl"
 #ifdef USE_VERTEX_HOOKS
     #include "includes/hooks_vs.glsl"
 #endif
@@ -70,6 +72,8 @@ void main() {
     // gl_Position.w is the eye-space depth for perspective and exactly 1.0 for
     // ortho/UI, so this single expression gives world-space sizing in both cases.
     gl_PointSize = max(a_pointsize * pointsParams.pointScale / gl_Position.w, 1.0);
+    // its corner on a pixel, odd sizes too
+    gl_Position = snapToPixel(gl_Position, pointsParams.pixelSnap, vec2(gl_PointSize * 0.5));
 
     #ifdef IS_VULKAN
         // GL [-1,1] to Vulkan [0,1] depth range (spirv-cross fixup_clipspace equivalent)

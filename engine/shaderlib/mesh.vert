@@ -4,6 +4,7 @@ uniform u_vs_pbrParams {
     mat4 modelMatrix;
     mat4 normalMatrix;
     mat4 mvpMatrix;
+    vec4 pixelSnap;
 } pbrParams;
 
 // same expression as depth.vert, so a depth prepass and this pass agree bit for bit
@@ -106,6 +107,7 @@ in vec3 a_position;
 #endif
 
 #include "includes/parameters_vs.glsl"
+#include "includes/pixel_snap.glsl"
 #include "includes/skinning.glsl"
 #include "includes/instance_normal.glsl"
 #include "includes/morphtarget.glsl"
@@ -273,6 +275,7 @@ void main() {
     #ifdef USE_CLIP_POSITION
         gl_Position = getHookClipPosition(context, gl_Position);
     #endif
+    gl_Position = snapToPixel(gl_Position, pbrParams.pixelSnap);
     #ifdef IS_VULKAN
         // GL [-1,1] to Vulkan [0,1] depth range (spirv-cross fixup_clipspace equivalent)
         gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;

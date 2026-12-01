@@ -114,10 +114,24 @@ namespace doriax{
         Vector4 pointAtlasRect[MAX_POINT_SHADOW_ATLAS_SLOTS];
 	} fs_shadows_t;
 
+	typedef struct vs_pbr_t {
+		Matrix4 modelMatrix;
+		Matrix4 normalMatrix;
+		Matrix4 mvpMatrix;
+		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+	} vs_pbr_t;
+
+	// UI and lines
+	typedef struct vs_mvp_t {
+		Matrix4 mvpMatrix;
+		Vector4 pixelSnap;
+	} vs_mvp_t;
+
 	typedef struct vs_depth_t {
 		Matrix4 modelMatrix;
 		Matrix4 lightVPMatrix;
 		Matrix4 mvpMatrix; // lightVPMatrix * modelMatrix
+		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 		Matrix4 normalMatrix; // only when hooks read the normal
 	} vs_depth_t;
 
@@ -125,6 +139,7 @@ namespace doriax{
 		Matrix4 modelMatrix;
 		Matrix4 viewProjectionMatrix;
 		Matrix4 normalMatrix;       // view-space normal matrix: transpose(inverse(view*model))
+		Vector4 pixelSnap;          // as RenderSystem::pixelSnap
 		Matrix4 worldNormalMatrix;  // only when hooks read the normal
 	} vs_gbuffer_t;
 
@@ -171,6 +186,7 @@ namespace doriax{
 
 	typedef struct fs_blit_t {
 		Vector4 params; // x = flip source Y on sample (GL swapchain destination), yzw unused
+		Vector4 rect;   // the source part drawn: xy = uv scale, zw = uv offset
 	} fs_blit_t;
 
 	typedef struct fs_bloom_down_t {
@@ -192,6 +208,7 @@ namespace doriax{
 		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction, z = amplitude, w = wavelength
 		Vector4 phases;
 		Vector4 params; // x = crest steepness
+		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 	} vs_water_t;
 
 	typedef struct fs_water_t {
@@ -230,6 +247,7 @@ namespace doriax{
 
 	typedef struct vs_points_params_t {
 		Matrix4 mvpMatrix;
+		Vector4 pixelSnap;
 		float pointScale;
 		float padding[3];
 	} vs_points_params_t;
@@ -516,6 +534,11 @@ namespace doriax{
 			float positions[4][3] = {}; // local
 			uint16_t indices[6] = {};
 			unsigned char vertices[4 * 64]; // world positions, texture rect and color applied
+			// its pixel snap, kept while the camera keeps its pixels and axes
+			Vector3 snapOffset;
+			Vector2 snapPixel; // zero when not found yet
+			Vector3 snapRight;
+			Vector3 snapUp;
 		};
 		// equal pipelines, bindings and vertex layout, so its sprites draw as one
 		struct SpriteState{
@@ -684,6 +707,8 @@ namespace doriax{
 
 		// size of the target being drawn, read as Engine.resolution
 		Vector2 passResolution;
+		// vertex snap: xy = pass size, z = 1 when on, w = Y-flipped
+		Vector4 pixelSnap;
 		// clock of the effect functions, advanced by update() unless the editor holds the scene
 		double animationTime;
 
@@ -726,6 +751,8 @@ namespace doriax{
 		bool fixedResolutionActive;        // decided by update for its frame, with its target ready
 		unsigned int fixedResWidth;
 		unsigned int fixedResHeight;
+		unsigned int fixedResBorder;       // a pixel around the view for smooth scroll
+		Vector2 smoothScrollView;          // view size the smooth scroll was rounded to
 		Framebuffer fixedResFramebuffer;   // offscreen scene color at the fixed size
 		CameraRender blitPassRender;       // drives the fullscreen blit passes
 		ObjectRender blitRender;           // fullscreen blit.frag draw
@@ -799,6 +826,11 @@ namespace doriax{
 		void updateFixedResolution();
 		void updateSwapchainRedirect();
 		void updateMVP(size_t index, Transform& transform, CameraComponent& camera, Transform& cameraTransform);
+		// pixels of the target a camera draws into
+		Vector2 getCameraTarget(const CameraComponent& camera, bool isMain) const;
+		// moves a drawn entity onto whole pixels of the camera
+		Vector3 getSnapOffset(Entity entity, const Transform& transform, const CameraComponent& camera);
+		Matrix4 getSnappedModel(Entity entity, const Transform& transform, const CameraComponent& camera);
 
 		void createEmptyTextures();
 		std::vector<size_t> chooseLights(const Vector3& eye, const std::vector<size_t>& inUse);
@@ -917,7 +949,7 @@ namespace doriax{
 		void setSettledIndex(Entity entity, int index);
 		void placeSettledSprite(SettledSprite& sprite, SettledBounds& bounds, const Transform& transform);
 		void updateAxisPlanes(const CameraComponent& camera);
-		void drawSettledSprite(int settled, size_t index);
+		void drawSettledSprite(int settled, size_t index, const Transform& transform);
 		void flushSpriteSegment();
 		Rect getScissorRect(UILayoutComponent& layout, ImageComponent& img, Transform& transform, const Rect& passViewport);
 
@@ -1002,9 +1034,9 @@ namespace doriax{
 		// cleared to the background; the engine framebuffer keeps the scene in its view rect
 		void startFullscreenPass(CameraRender& passRender, FramebufferRender* target);
 		// copies source into destination (the swapchain when null), in viewport or the whole target
-		void renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport);
+		void renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport, const Vector4& rect = Vector4(1, 1, 0, 0));
 		// the fullscreen blit draw alone, in the pass already started
-		void drawBlit(TextureRender* source, PipelineType pipeline, bool flipY);
+		void drawBlit(TextureRender* source, PipelineType pipeline, bool flipY, const Vector4& rect = Vector4(1, 1, 0, 0));
 		bool ensureSceneCopyFramebuffer(unsigned int width, unsigned int height);
 		void renderSceneCopy(Framebuffer* source);
 		// upscales fixedResFramebuffer to the view rect
@@ -1179,6 +1211,7 @@ namespace doriax{
 		// editor always renders through Engine::getFramebuffer(), so PIP_RTT is
 		// already baked either way.
 		void setDisableFixedResolution(bool disableFixedResolution);
+		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
 		// restarts the clock of the effect functions, the editor calls it on Stop

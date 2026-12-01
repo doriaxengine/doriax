@@ -600,6 +600,22 @@ TextureFilter Scene::getFixedResolutionFilter() const{
     return settings.fixedResolutionFilter;
 }
 
+void Scene::setFixedResolutionIntegerScale(bool integerScale){
+    settings.fixedResolutionIntegerScale = integerScale;
+}
+
+bool Scene::isFixedResolutionIntegerScale() const{
+    return settings.fixedResolutionIntegerScale;
+}
+
+void Scene::setFixedResolutionSmoothScroll(bool smoothScroll){
+    settings.fixedResolutionSmoothScroll = smoothScroll;
+}
+
+bool Scene::isFixedResolutionSmoothScroll() const{
+    return settings.fixedResolutionSmoothScroll;
+}
+
 void Scene::setLightState(LightState state){
     if (settings.lightState != state){
         settings.lightState = state;

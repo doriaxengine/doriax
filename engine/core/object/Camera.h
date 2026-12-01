@@ -117,6 +117,16 @@ namespace doriax{
         void setCullMask(uint32_t cullMask);
         uint32_t getCullMask() const;
 
+        // drawn on whole pixels, positions keep their fraction
+        void setSnapToPixel(bool snapToPixel);
+        bool isSnapToPixel() const;
+
+        void setSnapTransformsToPixel(bool snapTransformsToPixel);
+        bool isSnapTransformsToPixel() const;
+
+        void setSnapVerticesToPixel(bool snapVerticesToPixel);
+        bool isSnapVerticesToPixel() const;
+
         Ray screenToRay(float x, float y);
 
         float getDistanceFromTarget() const;

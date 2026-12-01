@@ -15,6 +15,7 @@ uniform u_vs_gbufferParams {
     mat4 modelMatrix;
     mat4 viewProjectionMatrix;
     mat4 normalMatrix;       // view-space normal matrix: transpose(inverse(view*model))
+    vec4 pixelSnap;
     #ifdef HOOK_NORMAL
         mat4 worldNormalMatrix;
     #endif
@@ -98,6 +99,7 @@ out vec3 v_normal;          // view space
 #endif
 
 #include "includes/parameters_vs.glsl"
+#include "includes/pixel_snap.glsl"
 #include "includes/skinning.glsl"
 #include "includes/morphtarget.glsl"
 #ifdef HAS_TERRAIN
@@ -203,6 +205,7 @@ void main() {
     #ifdef USE_CLIP_POSITION
         gl_Position = getHookClipPosition(context, gl_Position);
     #endif
+    gl_Position = snapToPixel(gl_Position, gbufferParams.pixelSnap);
 
     v_projZW = gl_Position.zw;
     #ifdef USE_FRAGMENT_HOOKS

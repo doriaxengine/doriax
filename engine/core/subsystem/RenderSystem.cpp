@@ -395,6 +395,17 @@ namespace {
         return transform.visibleInHierarchy && (transform.layersInHierarchy & camera.cullMask);
     }
 
+    // a 2D camera that knows its pixels
+    bool snapsTransforms(const CameraComponent& camera){
+        return camera.snapTransformsToPixel && camera.type != CameraType::CAMERA_PERSPECTIVE && camera.snapTarget.x > 0 && camera.snapTarget.y > 0 &&
+            camera.rightClip != camera.leftClip && camera.topClip != camera.bottomClip;
+    }
+
+    // world units of a target pixel along the camera axes
+    Vector2 snapPixel(const CameraComponent& camera){
+        return Vector2(std::fabs(camera.rightClip - camera.leftClip) / camera.snapTarget.x, std::fabs(camera.topClip - camera.bottomClip) / camera.snapTarget.y);
+    }
+
     // along the view axis, farther draws first
     float viewDepth(const CameraComponent& camera, const Vector3& point, float offset){
         const Matrix4& view = camera.viewMatrix;
@@ -506,6 +517,7 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     onlyDirectionalLights = false;
     animationTime = 0.0;
     passResolution = Vector2(0.0f, 0.0f);
+    pixelSnap = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
 
     ssrLoaded = false;
     ssrWidth = 0;
@@ -525,6 +537,8 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     fixedResolutionActive = false;
     fixedResWidth = 0;
     fixedResHeight = 0;
+    fixedResBorder = 0;
+    smoothScrollView = Vector2(0.0f, 0.0f);
     blitSlotParams = -1;
 
     probeFilterLoaded = false;
@@ -3315,6 +3329,10 @@ void RenderSystem::setDisableFixedResolution(bool disableFixedResolution){
     this->disableFixedResolution = disableFixedResolution;
 }
 
+bool RenderSystem::isDisableFixedResolution() const{
+    return disableFixedResolution;
+}
+
 void RenderSystem::setAnimationPaused(bool animationPaused){
     this->animationPaused = animationPaused;
 }
@@ -4468,7 +4486,7 @@ void RenderSystem::updateMeshLodErrors(MeshComponent& mesh){
 void RenderSystem::updateMainLodView(CameraComponent& camera, Transform& cameraTransform){
     float viewHeight = Engine::getViewRect().getHeight();
     if (isFixedResolutionActive())
-        viewHeight = (float)fixedResHeight;
+        viewHeight = (float)(fixedResHeight - 2 * fixedResBorder);
     viewHeight = std::max(viewHeight, 1.0f);
 
     LodView view;
@@ -4920,7 +4938,7 @@ void RenderSystem::bakeSpriteVertices(unsigned char* vertices, unsigned int coun
 void RenderSystem::appendSpriteGeometry(const SpriteBatchItem& item){
     const MeshComponent& mesh = *item.mesh;
     const Submesh& submesh = mesh.submeshes[0];
-    const Matrix4& model = item.transform->modelMatrix;
+    const Matrix4 model = getSnappedModel(item.entity, *item.transform, *spriteBatch.camera);
     const SpriteLayout& layout = spriteBatch.layout;
 
     const unsigned int count = mesh.buffer.getCount();
@@ -4968,12 +4986,11 @@ void RenderSystem::applySpriteBatchUniforms(ObjectRender& render, MeshComponent&
         applyParameters(render, paramsVS, effectView, passResolution);
     }
 
-    Matrix4 matrices[3];
-    matrices[2] = spriteBatch.camera->viewProjectionMatrix;
+    vs_pbr_t vsParams = {Matrix4(), Matrix4(), spriteBatch.camera->viewProjectionMatrix, pixelSnap};
     if (isRenderingFlipped(*spriteBatch.camera)){
-        matrices[2] = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * matrices[2];
+        vsParams.mvpMatrix = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * vsParams.mvpMatrix;
     }
-    render.applyUniformBlock(submesh.slotVSParams, sizeof(matrices), matrices);
+    render.applyUniformBlock(submesh.slotVSParams, sizeof(vs_pbr_t), &vsParams);
 }
 
 bool RenderSystem::drawSpriteBatch(){
@@ -5138,7 +5155,7 @@ void RenderSystem::unsettleSprite(Entity entity){
     setSettledIndex(entity, -1);
 
     // a draw of its own needs the MVP the batch did without. A billboard that turns gets it from
-    // the update loop, which has the index updateMVP walks its children from; others ignore it
+    // the update loop, which has the index updateMVP walks its children from
     const Entity cameraEntity = scene->getRenderCamera();
     CameraComponent* camera = scene->findComponent<CameraComponent>(cameraEntity);
     Transform* cameraTransform = scene->findComponent<Transform>(cameraEntity);
@@ -5146,7 +5163,7 @@ void RenderSystem::unsettleSprite(Entity entity){
     if (transform && transform->billboard && !transform->fakeBillboard){
         transform->needUpdate = true;
     }else if (camera && cameraTransform && transform){
-        updateMVP(0, *transform, *camera, *cameraTransform);
+        updateMVP(scene->getComponentArray<Transform>()->getIndex(entity), *transform, *camera, *cameraTransform);
     }
 }
 
@@ -5206,6 +5223,7 @@ void RenderSystem::placeSettledSprite(SettledSprite& sprite, SettledBounds& boun
     std::memcpy(bounds.lo, lo, sizeof(lo));
     std::memcpy(bounds.hi, hi, sizeof(hi));
     bounds.cullFrustum = 0;
+    sprite.snapPixel = Vector2(0, 0);
 }
 
 // a 2D camera has its planes along the axes
@@ -5225,7 +5243,7 @@ void RenderSystem::updateAxisPlanes(const CameraComponent& camera){
 }
 
 // copies the sprite into the segment drawn at the next flush
-void RenderSystem::drawSettledSprite(int settled, size_t index){
+void RenderSystem::drawSettledSprite(int settled, size_t index, const Transform& transform){
     // sprites batched from their meshes come first, and the next one starts its own run
     flushSpriteItems();
     spriteBatch.previous = nullptr;
@@ -5251,7 +5269,7 @@ void RenderSystem::drawSettledSprite(int settled, size_t index){
             return;
     }
 
-    const SettledSprite& sprite = settledSprites[settled];
+    SettledSprite& sprite = settledSprites[settled];
     // a run draws one state from at most 65536 vertices
     const SpriteLayout& layout = spriteStates[sprite.state].layout;
     const size_t start = spriteSegment.vertices.size();
@@ -5261,6 +5279,28 @@ void RenderSystem::drawSettledSprite(int settled, size_t index){
     }
     SpriteRun& run = spriteSegment.runs.back();
     spriteSegment.vertices.insert(spriteSegment.vertices.end(), sprite.vertices, sprite.vertices + (size_t)sprite.vertexCount * layout.stride);
+
+    // whole pixels for this camera, the copy stays exact
+    const CameraComponent& camera = *spriteBatch.camera;
+    if (snapsTransforms(camera)){
+        const Vector2 pixel = snapPixel(camera);
+        if (sprite.snapPixel != pixel || sprite.snapRight != camera.worldRight || sprite.snapUp != camera.worldUp){
+            sprite.snapOffset = getSnapOffset(sprite.entity, transform, camera);
+            sprite.snapPixel = pixel;
+            sprite.snapRight = camera.worldRight;
+            sprite.snapUp = camera.worldUp;
+        }
+        const Vector3& offset = sprite.snapOffset;
+        unsigned char* vertex = spriteSegment.vertices.data() + start + layout.positionOffset;
+        for (unsigned int v = 0; v < sprite.vertexCount; v++, vertex += layout.stride){
+            float position[3];
+            std::memcpy(position, vertex, sizeof(position));
+            position[0] += offset.x;
+            position[1] += offset.y;
+            position[2] += offset.z;
+            std::memcpy(vertex, position, sizeof(position));
+        }
+    }
 
     const uint16_t base = (uint16_t)((start - run.vertexStart) / layout.stride);
     const size_t first = spriteSegment.indices.size();
@@ -5542,7 +5582,8 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
             }
 
             //model, normal and mvp matrix
-            render.applyUniformBlock(mesh.submeshes[i].slotVSParams, sizeof(float) * 48, &transform.modelMatrix);
+            vs_pbr_t vsParams = {transform.modelMatrix, transform.normalMatrix, transform.modelViewProjectionMatrix, pixelSnap};
+            render.applyUniformBlock(mesh.submeshes[i].slotVSParams, sizeof(vs_pbr_t), &vsParams);
 
             if (tilemap && !tilemapDrawRanges.empty()){
                 if (instmesh){
@@ -5888,6 +5929,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
     // compensate (only PIP_RTT reverses winding on GL). The depth buffer therefore
     // stays in logical orientation; GTAO/SSR consumers flip Y on GL when sampling.
     Matrix4 renderVP = camera.viewProjectionMatrix;
+    const Vector4 logicalSnap(pixelSnap.x, pixelSnap.y, pixelSnap.z, 0.0f);
 
     prePassRender.setClearColor(Vector4(1.0, 1.0, 1.0, 1.0)); // background -> depth ~1.0
     prePassRender.startRenderPass(&depthPrePassFramebuffer.getRender());
@@ -5910,7 +5952,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
         TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
 
-        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * transform.modelMatrix, transform.normalMatrix};
+        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, transform.normalMatrix};
         drawMeshDepth(mesh, transform, camera.farClip, camera.frustumPlanes, params, instmesh, terrain, tilemap, true, PIP_DEPTH, 0, &mainLodView);
     }
     prePassRender.endRenderPass();
@@ -6068,6 +6110,7 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
     // view-space normal (octahedral) + roughness + metallic at the same texel layout.
     Matrix4 renderVP = camera.viewProjectionMatrix;
     Matrix4 viewMatrix = camera.viewMatrix;
+    const Vector4 logicalSnap(pixelSnap.x, pixelSnap.y, pixelSnap.z, 0.0f);
 
     gbufferPassRender.setClearColor(Vector4(1.0, 1.0, 1.0, 1.0)); // color[0] background -> depth ~1.0
     gbufferPassRender.startRenderPass(&gbufferFramebuffer.getRender());
@@ -6136,7 +6179,12 @@ void RenderSystem::renderGBufferPass(CameraComponent& camera){
         Matrix4 viewModel = viewMatrix * transform.modelMatrix;
         Matrix4 normalMatrix = viewModel.inverse().transpose();
 
-        vs_gbuffer_t params = {transform.modelMatrix, renderVP, normalMatrix, transform.normalMatrix};
+        // snapped in the view, world positions match the color pass
+        Matrix4 objectVP = renderVP;
+        if (snapsTransforms(camera)){
+            objectVP = renderVP * Matrix4::translateMatrix(getSnapOffset(entity, transform, camera));
+        }
+        vs_gbuffer_t params = {transform.modelMatrix, objectVP, normalMatrix, logicalSnap, transform.normalMatrix};
         drawMeshGBuffer(entity, mesh, transform, camera.farClip, camera.frustumPlanes, params, iblCode, instmesh, terrain, tilemap, 0, &mainLodView);
     }
     gbufferPassRender.endRenderPass();
@@ -6471,7 +6519,7 @@ void RenderSystem::startFullscreenPass(CameraRender& passRender, FramebufferRend
     }
 }
 
-void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport){
+void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destination, const Rect* viewport, const Vector4& rect){
     // bars outside the viewport keep the background color (same as the direct
     // path, which clears the whole destination before applying the viewport)
     blitPassRender.setClearColor(scene->getBackgroundColor());
@@ -6487,15 +6535,16 @@ void RenderSystem::renderBlit(TextureRender* source, FramebufferRender* destinat
     }
 
     // the source was rendered flipped (PIP_RTT) but the GL swapchain is not
-    drawBlit(source, destination ? PIP_RTT_NOBLEND : PIP_DEFAULT_NOBLEND, !destination && Engine::isOpenGL());
+    drawBlit(source, destination ? PIP_RTT_NOBLEND : PIP_DEFAULT_NOBLEND, !destination && Engine::isOpenGL(), rect);
     blitPassRender.endRenderPass();
 }
 
-void RenderSystem::drawBlit(TextureRender* source, PipelineType pipeline, bool flipY){
+void RenderSystem::drawBlit(TextureRender* source, PipelineType pipeline, bool flipY, const Vector4& rect){
     if (blitRender.beginDraw(pipeline)){
         ShaderData& bd = blitShader.get()->shaderData;
         blitRender.addTexture(bd.getTextureIndex(TextureShaderType::SCENECOLORTEXTURE), ShaderStageType::FRAGMENT, source);
         fs_blit.params = Vector4(flipY ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+        fs_blit.rect = rect;
         blitRender.applyUniformBlock(blitSlotParams, sizeof(fs_blit_t), &fs_blit);
         blitRender.draw(0, 3, 1);
     }
@@ -6510,7 +6559,14 @@ void RenderSystem::renderFixedResolutionBlit(){
         destination = &Engine::getFramebuffer()->getRender();
     }
     const Rect viewport = Engine::getViewRect();
-    renderBlit(&fixedResFramebuffer.getRender().getColorTexture(), destination, &viewport);
+
+    // smooth scroll shows the view inside the border
+    Vector4 rect(1, 1, 0, 0);
+    if (const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera())){
+        const Vector4& shown = camera->shownView;
+        rect = Vector4(shown.x, shown.y, (shown.z - shown.x + 1.0f) * 0.5f, (1.0f - shown.y - shown.w) * 0.5f);
+    }
+    renderBlit(&fixedResFramebuffer.getRender().getColorTexture(), destination, &viewport, rect);
 }
 
 bool RenderSystem::ensureSceneCopyFramebuffer(unsigned int width, unsigned int height){
@@ -7332,7 +7388,8 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
             ui.needReload = true;
             return false;
         }
-        render.applyUniformBlock(ui.slotVSParams, sizeof(float) * 16, &transform.modelViewProjectionMatrix);
+        vs_mvp_t vsParams = {transform.modelViewProjectionMatrix, pixelSnap};
+        render.applyUniformBlock(ui.slotVSParams, sizeof(vs_mvp_t), &vsParams);
         //Color
         render.applyUniformBlock(ui.slotFSParams, sizeof(float) * 4, &ui.color);
         applyParameters(render, ui, scene, ShaderType::UI, transform.modelMatrix, effectView, passResolution);
@@ -7561,7 +7618,7 @@ float RenderSystem::getPointsViewportHeight(const CameraComponent& camera) const
     }
     if (isFixedResolutionActive()){
         // the main color pass renders into the fixed-resolution target
-        return (float)fixedResHeight;
+        return (float)(fixedResHeight - 2 * fixedResBorder);
     }
     if (Framebuffer* engineFb = Engine::getFramebuffer()){
         if (engineFb->isCreated()){
@@ -7635,6 +7692,7 @@ bool RenderSystem::drawPoints(PointsComponent& points, Transform& transform, Cam
         }
         vs_points_params_t vsParams = {};
         vsParams.mvpMatrix = transform.modelViewProjectionMatrix;
+        vsParams.pixelSnap = pixelSnap;
         vsParams.pointScale = computePointsScale(camera, getPointsViewportHeight(camera));
         render.applyUniformBlock(points.slotVSParams, sizeof(vs_points_params_t), &vsParams);
         applyParameters(render, points, scene, ShaderType::POINTS, transform.modelMatrix, effectView, passResolution);
@@ -7698,7 +7756,8 @@ bool RenderSystem::drawLines(LinesComponent& lines, Transform& transform, Transf
             lines.needReload = true;
             return false;
         }
-        render.applyUniformBlock(lines.slotVSParams, sizeof(float) * 16, &transform.modelViewProjectionMatrix);
+        vs_mvp_t vsParams = {transform.modelViewProjectionMatrix, pixelSnap};
+        render.applyUniformBlock(lines.slotVSParams, sizeof(vs_mvp_t), &vsParams);
         applyParameters(render, lines, scene, ShaderType::LINES, transform.modelMatrix, effectView, passResolution);
         render.draw(0, linesSize * 2, 1);
     }
@@ -8713,6 +8772,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     vs_water_t vsParams;
     vsParams.modelMatrix = transform.modelMatrix;
     vsParams.viewProjectionMatrix = camera.viewProjectionMatrix;
+    if (snapsTransforms(camera)){
+        vsParams.viewProjectionMatrix = vsParams.viewProjectionMatrix * Matrix4::translateMatrix(getSnapOffset(entity, transform, camera));
+    }
     if (isRenderingFlipped(camera)){
         vsParams.viewProjectionMatrix = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * vsParams.viewProjectionMatrix;
     }
@@ -8721,6 +8783,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     }
     vsParams.phases = Vector4(water.wavePhase[0], water.wavePhase[1], water.wavePhase[2], water.wavePhase[3]);
     vsParams.params = Vector4(getWaterSteepness(water, waves), 0.0f, 0.0f, 0.0f);
+    vsParams.pixelSnap = pixelSnap;
 
     fs_water_t fsParams;
     fsParams.viewProjection = camera.viewProjectionMatrix;
@@ -9583,6 +9646,32 @@ void RenderSystem::updateCamera(CameraComponent& camera, Transform& transform){
     camera.worldRight = Vector3(camera.viewMatrix[0][0], camera.viewMatrix[1][0], camera.viewMatrix[2][0]);
     camera.worldUp = Vector3(camera.viewMatrix[0][1], camera.viewMatrix[1][1], camera.viewMatrix[2][1]);
     camera.worldDirection = Vector3(camera.viewMatrix[0][2], camera.viewMatrix[1][2], camera.viewMatrix[2][2]);
+
+    // the world origin on a pixel corner
+    camera.shownView = Vector4(1, 1, 0, 0);
+    const bool smoothScroll = fixedResBorder > 0 && &camera == scene->findComponent<CameraComponent>(scene->getRenderCamera());
+    const float width = camera.snapTarget.x;
+    const float height = camera.snapTarget.y;
+    if ((camera.snapToPixel || smoothScroll) && camera.type != CameraType::CAMERA_PERSPECTIVE && width > 0 && height > 0){
+        const Vector4 origin = camera.projectionMatrix * camera.viewMatrix * Vector4(0, 0, 0, 1);
+        const float x = (origin.x * 0.5f + 0.5f) * width;
+        const float y = (origin.y * 0.5f + 0.5f) * height;
+        const float dx = std::floor(x + 0.5f) - x;
+        const float dy = std::floor(y + 0.5f) - y;
+        Matrix4 snap = Matrix4::translateMatrix(2.0f * dx / width, 2.0f * dy / height, 0.0f);
+        if (smoothScroll){
+            // a pixel larger each side, the blit shifts it back
+            const Vector2 scale(width / (width + 2.0f), height / (height + 2.0f));
+            snap = Matrix4::scaleMatrix(Vector3(scale.x, scale.y, 1.0f)) * snap;
+            // in whole screen pixels, no texel edge on a pixel center
+            const float screenX = std::max(Engine::getViewRect().getWidth() / width, 1.0f);
+            const float screenY = std::max(Engine::getViewRect().getHeight() / height, 1.0f);
+            const float shownX = std::floor(dx * screenX + 0.5f) / screenX;
+            const float shownY = std::floor(dy * screenY + 0.5f) / screenY;
+            camera.shownView = Vector4(scale.x, scale.y, 2.0f * shownX / (width + 2.0f), 2.0f * shownY / (height + 2.0f));
+        }
+        camera.projectionMatrix = snap * camera.projectionMatrix;
+    }
 
     //Update ViewProjectionMatrix
     camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
@@ -10953,12 +11042,25 @@ void RenderSystem::updateFixedResolution(){
     // main scene only: layer scenes keep rendering at native resolution on top, a camera texture keeps its size
     CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
     bool active = !disableFixedResolution && scene->isFixedResolutionEnabled() && Engine::getMainScene() == scene &&
-        camera && !camera->renderToTexture && Engine::isViewLoaded();
+        camera && !camera->renderToTexture && Engine::isViewLoaded() &&
+        scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0;
+    // smooth scroll draws a pixel around the view
+    unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
     if (active){
+        unsigned int width = scene->getFixedResolutionWidth();
+        unsigned int height = scene->getFixedResolutionHeight();
+        // with Integer Scale the scaling mode shapes it, in step with the view rect
+        const Vector2 fitted = Engine::getIntegerScaleRenderSize();
+        if (fitted.x > 0 && fitted.y > 0){
+            width = (unsigned int)fitted.x;
+            height = (unsigned int)fitted.y;
+        }
         loadBlit();
-        active = blitLoaded && ensureFixedResFramebuffer(scene->getFixedResolutionWidth(),
-            scene->getFixedResolutionHeight(), scene->getFixedResolutionFilter());
+        active = blitLoaded && ensureFixedResFramebuffer(width + 2 * border, height + 2 * border, scene->getFixedResolutionFilter());
+    }
+    if (!active){
+        border = 0;
     }
     // the blit pipeline is kept, it is cheap and may be turned on again
     if (!active && fixedResFramebuffer.isCreated()){
@@ -10967,9 +11069,10 @@ void RenderSystem::updateFixedResolution(){
         fixedResHeight = 0;
     }
 
-    if (active != fixedResolutionActive){
+    if (active != fixedResolutionActive || border != fixedResBorder){
         fixedResolutionActive = active;
-        // the flip is baked in the MVP matrices
+        fixedResBorder = border;
+        // the flip and the border are baked in the matrices
         if (camera){
             camera->needUpdate = true;
         }
@@ -11033,6 +11136,64 @@ void RenderSystem::updateSwapchainRedirect(){
     swapchainRedirect = redirect;
 }
 
+Vector2 RenderSystem::getCameraTarget(const CameraComponent& camera, bool isMain) const{
+    if (camera.renderToTexture)
+        return Vector2((float)camera.framebuffer->getWidth(), (float)camera.framebuffer->getHeight());
+    if (isMain && isFixedResolutionActive())
+        return Vector2((float)(fixedResWidth - 2 * fixedResBorder), (float)(fixedResHeight - 2 * fixedResBorder));
+
+    return Vector2(Engine::getViewRect().getWidth(), Engine::getViewRect().getHeight());
+}
+
+// rounded per step from the root, a child keeps its pixels
+Vector3 RenderSystem::getSnapOffset(Entity entity, const Transform& transform, const CameraComponent& camera){
+    const Vector2 pixel = snapPixel(camera);
+    float x = 0.0f;
+    float y = 0.0f;
+    auto addStep = [&](const Vector3& step){
+        const float u = step.dotProduct(camera.worldRight) / pixel.x;
+        const float v = step.dotProduct(camera.worldUp) / pixel.y;
+        x += std::floor(u + 0.5f) - u;
+        y += std::floor(v + 0.5f) - v;
+    };
+
+    // a sprite by its corner, the same shift flipped or turned
+    if (scene->findComponent<SpriteComponent>(entity)){
+        const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+        if (mesh && mesh->aabb != AABB::ZERO && mesh->aabb.isFinite()){
+            const Vector3 corner = mesh->aabb.getMinimum();
+            const float u = corner.x * std::fabs(transform.worldScale.x) / pixel.x;
+            const float v = corner.y * std::fabs(transform.worldScale.y) / pixel.y;
+            x += std::floor(u + 0.5f) - u;
+            y += std::floor(v + 0.5f) - v;
+        }
+    }
+    // local offsets, a world difference flips exact halves
+    const Transform* child = &transform;
+    while (child->parent != NULL_ENTITY){
+        const Transform* parent = scene->findComponent<Transform>(child->parent);
+        if (!parent)
+            break;
+        addStep(parent->modelMatrix.linear() * child->position);
+        child = parent;
+    }
+    addStep(child->worldPosition);
+
+    return camera.worldRight * (x * pixel.x) + camera.worldUp * (y * pixel.y);
+}
+
+Matrix4 RenderSystem::getSnappedModel(Entity entity, const Transform& transform, const CameraComponent& camera){
+    Matrix4 model = transform.modelMatrix;
+    if (snapsTransforms(camera)){
+        const Vector3 offset = getSnapOffset(entity, transform, camera);
+        model[3][0] += offset.x;
+        model[3][1] += offset.y;
+        model[3][2] += offset.z;
+    }
+
+    return model;
+}
+
 void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
     if (transform.billboard && !transform.fakeBillboard){
 
@@ -11088,9 +11249,14 @@ void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent
 
     }
 
+    Matrix4 model = transform.modelMatrix;
+    if (snapsTransforms(camera)){
+        model = getSnappedModel(scene->getComponentArray<Transform>()->getEntity(index), transform, camera);
+    }
+
     if (transform.billboard && transform.fakeBillboard){
         
-        Matrix4 modelViewMatrix = camera.viewMatrix * transform.modelMatrix;
+        Matrix4 modelViewMatrix = camera.viewMatrix * model;
 
         modelViewMatrix.set(0, 0, transform.worldScale.x);
         modelViewMatrix.set(0, 1, 0.0);
@@ -11110,7 +11276,7 @@ void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent
 
     }else{
 
-        transform.modelViewProjectionMatrix = camera.viewProjectionMatrix * transform.modelMatrix;
+        transform.modelViewProjectionMatrix = camera.viewProjectionMatrix * model;
 
     }
 
@@ -11299,6 +11465,26 @@ void RenderSystem::update(double dt){
         }
 
         if (cameraTransform.needUpdate){
+            camera.needUpdate = true;
+        }
+
+        // the pixels it snaps to move with the target size
+        const bool isMain = (cameraEntity == mainCameraEntity);
+        if (camera.snapToPixel || camera.snapTransformsToPixel || (isMain && fixedResBorder > 0)){
+            const Vector2 target = getCameraTarget(camera, isMain);
+            if (target != camera.snapTarget){
+                camera.snapTarget = target;
+                camera.needUpdate = true;
+            }
+        }
+        // smooth scroll follows the view size and leaves other cameras
+        if (isMain && fixedResBorder > 0){
+            const Vector2 view(Engine::getViewRect().getWidth(), Engine::getViewRect().getHeight());
+            if (view != smoothScrollView){
+                smoothScrollView = view;
+                camera.needUpdate = true;
+            }
+        }else if (camera.shownView != Vector4(1, 1, 0, 0)){
             camera.needUpdate = true;
         }
         
@@ -11962,10 +12148,10 @@ void RenderSystem::draw(){
                     modelViewMatrix.set(2, 2, transform->worldScale.z);
 
                     const Matrix4& projection = light.cameras[cameraIndex].lightProjectionMatrix;
-                    vsDepthParams = {modelViewMatrix, projection, projection * modelViewMatrix, transform->normalMatrix};
+                    vsDepthParams = {modelViewMatrix, projection, projection * modelViewMatrix, Vector4(), transform->normalMatrix};
                 }else{
                     const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                    vsDepthParams = {transform->modelMatrix, lightVP, lightVP * transform->modelMatrix, transform->normalMatrix};
+                    vsDepthParams = {transform->modelMatrix, lightVP, lightVP * transform->modelMatrix, Vector4(), transform->normalMatrix};
                 }
 
                 drawMeshDepth(
@@ -12206,6 +12392,8 @@ void RenderSystem::draw(){
             targetWidth = camera.framebuffer->getWidth();
             targetHeight = camera.framebuffer->getHeight();
         }
+        const bool snapVertices = camera.snapVerticesToPixel && targetWidth > 0 && targetHeight > 0;
+        pixelSnap = Vector4((float)targetWidth, (float)targetHeight, snapVertices ? 1.0f : 0.0f, isRenderingFlipped(camera) ? 1.0f : 0.0f);
 
         bool useSSR = false;
         FramebufferRender* ssrDestination = nullptr;
@@ -12508,7 +12696,7 @@ void RenderSystem::draw(){
                 renderVP = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * renderVP;
             }
             for (const OpaqueRenderData& opaque : opaqueRenders){
-                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, opaque.transform->normalMatrix};
+                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, opaque.transform->normalMatrix};
                 drawMeshDepth(*opaque.mesh, *opaque.transform, camera.farClip, camera.frustumPlanes, params, opaque.instmesh, opaque.terrain, opaque.tilemap, true, prepassPip, instanceView, lodView);
             }
         }
@@ -12609,7 +12797,7 @@ void RenderSystem::draw(){
             const int settled = drawSettled ? settledIndex(entity) : -1;
             if (settled >= 0){
                 if (isVisibleTo(transform, camera)){
-                    drawSettledSprite(settled, i);
+                    drawSettledSprite(settled, i, transform);
                 }
                 continue;
             }
@@ -12864,6 +13052,7 @@ void RenderSystem::draw(){
 
     }
     fs_lighting = mainLighting;
+    pixelSnap = Vector4();
     currentTarget = NULL;
 
     // waves move after drawing, so Water::getHeight in the next update matches the next draw

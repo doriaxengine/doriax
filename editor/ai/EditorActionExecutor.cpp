@@ -2203,6 +2203,8 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["fixed_resolution_width"] = {{"type", "int"}, {"value", Catalog::getSceneProperty<int>(scene, "fixed_resolution_width")}};
     props["fixed_resolution_height"] = {{"type", "int"}, {"value", Catalog::getSceneProperty<int>(scene, "fixed_resolution_height")}};
     props["fixed_resolution_filter"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<TextureFilter>(scene, "fixed_resolution_filter") == TextureFilter::LINEAR ? 1 : 0)}};
+    props["fixed_resolution_integer_scale"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_integer_scale")}};
+    props["fixed_resolution_smooth_scroll"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_smooth_scroll")}};
     props["default_mesh_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_mesh_shader")}};
     props["default_ui_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_ui_shader")}};
     props["default_sky_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_sky_shader")}};
@@ -3697,7 +3699,8 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
         cmd = new ScenePropertyCmd<Vector3>(project, sceneId, property, value);
     } else if (property == "gtao_enabled" || property == "mesh_lod_enabled" || property == "depth_prepass_enabled" ||
                property == "gtao_half_resolution" || property == "gtao_debug" || property == "ssr_enabled" ||
-               property == "fixed_resolution_enabled" || property == "bloom_enabled" || property == "hdr_enabled") {
+               property == "fixed_resolution_enabled" || property == "fixed_resolution_integer_scale" ||
+               property == "fixed_resolution_smooth_scroll" || property == "bloom_enabled" || property == "hdr_enabled") {
         if (!arguments.contains("bool_value") || !arguments["bool_value"].is_boolean()) {
             return failResult(property + " requires bool_value.");
         }

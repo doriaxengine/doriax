@@ -15,6 +15,7 @@ uniform sampler u_sceneColor_smp;
 
 uniform u_fs_blitParams {
     vec4 params; // x = flip source Y (GL swapchain destination), yzw unused
+    vec4 rect;   // the source part drawn: xy = uv scale, zw = uv offset
 } blit;
 
 void main(){
@@ -22,5 +23,6 @@ void main(){
     if (blit.params.x > 0.5) {
         uv.y = 1.0 - uv.y;
     }
+    uv = uv * blit.rect.xy + blit.rect.zw;
     frag_color = texture(sampler2D(u_sceneColorTexture, u_sceneColor_smp), uv);
 }

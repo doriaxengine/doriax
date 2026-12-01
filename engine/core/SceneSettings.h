@@ -130,6 +130,8 @@ namespace doriax{
         unsigned int fixedResolutionWidth = 640;
         unsigned int fixedResolutionHeight = 360;
         TextureFilter fixedResolutionFilter = TextureFilter::NEAREST;
+        bool fixedResolutionIntegerScale = false; // upscaled by whole multiples
+        bool fixedResolutionSmoothScroll = false; // the camera moves below a pixel
 
         // scene default shader files; empty for the built-in
         std::string defaultMeshShader;

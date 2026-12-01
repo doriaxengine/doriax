@@ -7550,6 +7550,22 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
 
     endTable();
 
+    ImGui::SeparatorText("Pixel Snap");
+    beginTable(cpType, getLabelSize("Transforms"), "camera_pixel_snap");
+    if (camera.type != CameraType::CAMERA_PERSPECTIVE) {
+        RowSettings viewSnapSettings;
+        viewSnapSettings.help = "Moves the view in whole pixels of what the camera draws into, so the world scrolls without crawling texels. The camera keeps its exact position.";
+        propertyRow(RowPropertyType::Bool, cpType, "snapToPixel", "View", sceneProject, entities, viewSnapSettings);
+
+        RowSettings transformSnapSettings;
+        transformSnapSettings.help = "Draws each entity on whole pixels, a child at a whole number of pixels from its parent. Positions keep their fraction for scripts and physics.";
+        propertyRow(RowPropertyType::Bool, cpType, "snapTransformsToPixel", "Transforms", sceneProject, entities, transformSnapSettings);
+    }
+    RowSettings vertexSnapSettings;
+    vertexSnapSettings.help = "Rounds every vertex to a pixel: no seams between tiles and sharp edges when rotated or scaled. On a perspective camera it gives the wobbly look of early 3D consoles.";
+    propertyRow(RowPropertyType::Bool, cpType, "snapVerticesToPixel", "Vertices", sceneProject, entities, vertexSnapSettings);
+    endTable();
+
     // framebuffer settings only matter when the camera renders into a texture
     // (bind a camera to a texture by dragging it onto a texture slot)
     if (camera.renderToTexture){
@@ -15000,7 +15016,7 @@ void editor::Properties::show(){
             ImGui::SeparatorText("Fixed Resolution");
 
             if (ImGui::BeginTable("scene_fixed_resolution_table", 2, tableFlags)) {
-                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Enabled"));
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Smooth Scroll"));
                 ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
                 drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_enabled", "Enabled", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
@@ -15016,6 +15032,15 @@ void editor::Properties::show(){
                         "How the low-resolution image is sampled when upscaled:\n"
                         "- Nearest: crisp pixels (pixel-art look)\n"
                         "- Linear: smooth interpolation");
+                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "Upscales by whole multiples only, so every pixel has the same size.\n"
+                        "The project's scaling mode decides the rest: Fit Width and Fit\n"
+                        "Height fill their free side with more or less of the scene, Crop\n"
+                        "covers the window, the others add bars in the background color.");
+                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "A 2D camera draws on whole pixels and the upscale shifts the\n"
+                        "image by what is left, so scrolling stays smooth on screen.\n"
+                        "Post-process passes run before that shift.");
                 }
 
                 ImGui::EndTable();

@@ -67,6 +67,8 @@ int Engine::preferredCanvasWidth;
 int Engine::preferredCanvasHeight;
 
 Rect Engine::viewRect;
+Vector2 Engine::integerScaleSize;
+Vector2 Engine::integerRenderSize;
 
 Scaling Engine::scalingMode = Scaling::FITWIDTH;
 TextureStrategy Engine::textureStrategy = TextureStrategy::NONE;
@@ -431,10 +433,18 @@ Rect Engine::getViewRect(){
     return viewRect;
 }
 
+Vector2 Engine::getIntegerScaleRenderSize(){
+    return integerRenderSize;
+}
+
 void Engine::setScalingMode(Scaling scalingMode){
+    const bool changed = Engine::scalingMode != scalingMode;
     Engine::scalingMode = scalingMode;
 
-    if (viewLoaded){
+    if (viewLoaded && changed && integerScaleSize.x > 0 && integerScaleSize.y > 0){
+        // the mode shapes an integer scaled image
+        systemViewChanged();
+    }else if (viewLoaded){
         calculateCanvas();
         updateCameraSizes();
     }
@@ -969,6 +979,14 @@ void Engine::calculateCanvas(){
 
     int screenWidth = System::instance().getScreenWidth();
     int screenHeight = System::instance().getScreenHeight();
+    // a pixel-art scene's image is what the canvas follows
+    int scale = 0;
+    int width = 0;
+    int height = 0;
+    if (fitIntegerScale(screenWidth, screenHeight, scale, width, height)){
+        screenWidth = scale * width;
+        screenHeight = scale * height;
+    }
 
     //When canvas size is changed
     if (screenWidth != 0 && screenHeight != 0){
@@ -1048,6 +1066,7 @@ void Engine::systemViewLoaded(){
 }
 
 void Engine::systemViewChanged(){
+    integerScaleSize = getIntegerScaleSize();
     calculateCanvas();
 
     int screenWidth = System::instance().getScreenWidth();
@@ -1095,7 +1114,20 @@ void Engine::systemViewChanged(){
     }
     
     // S_SCALING_STRETCH do not need nothing
-    
+
+    // a pixel-art resolution by a whole number, shaped by the mode
+    int scale = 0;
+    int width = 0;
+    int height = 0;
+    integerRenderSize = Vector2(0, 0);
+    if (fitIntegerScale(screenWidth, screenHeight, scale, width, height)){
+        integerRenderSize = Vector2((float)width, (float)height);
+        viewWidth = scale * width;
+        viewHeight = scale * height;
+        viewX = (screenWidth - viewWidth) / 2;
+        viewY = (screenHeight - viewHeight) / 2;
+    }
+
     viewRect.setRect(viewX, viewY, viewWidth, viewHeight);
 
     if (framebuffer){
@@ -1119,6 +1151,40 @@ void Engine::systemViewChanged(){
     updateCameraSizes();
 
     onViewChanged.call();
+}
+
+Vector2 Engine::getIntegerScaleSize(){
+    if (!mainScene || !mainScene->isFixedResolutionEnabled() || !mainScene->isFixedResolutionIntegerScale() ||
+            mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
+        return Vector2(0, 0);
+    // a camera drawing into a texture has no fixed resolution
+    const CameraComponent* camera = mainScene->findComponent<CameraComponent>(mainScene->getRenderCamera());
+    if (!camera || camera->renderToTexture)
+        return Vector2(0, 0);
+
+    return Vector2((float)mainScene->getFixedResolutionWidth(), (float)mainScene->getFixedResolutionHeight());
+}
+
+// fit modes fill their free side, crop covers, the others add bars
+bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height){
+    width = (int)integerScaleSize.x;
+    height = (int)integerScaleSize.y;
+    if (screenWidth <= 0 || screenHeight <= 0 || width <= 0 || height <= 0)
+        return false;
+
+    if (scalingMode == Scaling::FITWIDTH){
+        scale = screenWidth / width;
+        height = (scale >= 1) ? screenHeight / scale : 0;
+    }else if (scalingMode == Scaling::FITHEIGHT){
+        scale = screenHeight / height;
+        width = (scale >= 1) ? screenWidth / scale : 0;
+    }else if (scalingMode == Scaling::CROP){
+        scale = std::max((screenWidth + width - 1) / width, (screenHeight + height - 1) / height);
+    }else{
+        scale = std::min(screenWidth / width, screenHeight / height);
+    }
+
+    return scale >= 1 && width > 0 && height > 0;
 }
 
 void Engine::updateCameraSizes(){
@@ -1165,6 +1231,11 @@ void Engine::runFrame(bool draw){
 
     // a transition requested during the last frame; one requested by its factory waits again
     SceneManager::applyPendingLoad();
+
+    // the main scene changed what its view fits to
+    if (viewLoaded && getIntegerScaleSize() != integerScaleSize){
+        systemViewChanged();
+    }
 
     // before the update, which bakes the PIP_RTT pipelines from the target in use
     if (draw)

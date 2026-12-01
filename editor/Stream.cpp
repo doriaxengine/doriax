@@ -3108,6 +3108,10 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
     sceneNode["fixedResolutionWidth"] = scene->getFixedResolutionWidth();
     sceneNode["fixedResolutionHeight"] = scene->getFixedResolutionHeight();
     sceneNode["fixedResolutionFilter"] = textureFilterToString(scene->getFixedResolutionFilter());
+    if (scene->isFixedResolutionIntegerScale())
+        sceneNode["fixedResolutionIntegerScale"] = true;
+    if (scene->isFixedResolutionSmoothScroll())
+        sceneNode["fixedResolutionSmoothScroll"] = true;
     sceneNode["enableUIEvents"] = uiEventStateToString(scene->getEnableUIEvents());
 
     if (!scene->getDefaultMeshShader().empty())
@@ -3280,6 +3284,8 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     if (node["fixedResolutionFilter"]) {
         scene->setFixedResolutionFilter(stringToTextureFilter(node["fixedResolutionFilter"].as<std::string>()));
     }
+    scene->setFixedResolutionIntegerScale(node["fixedResolutionIntegerScale"] && node["fixedResolutionIntegerScale"].as<bool>());
+    scene->setFixedResolutionSmoothScroll(node["fixedResolutionSmoothScroll"] && node["fixedResolutionSmoothScroll"].as<bool>());
 
     if (node["enableUIEvents"]) {
         scene->setEnableUIEvents(stringToUIEventState(node["enableUIEvents"].as<std::string>()));
@@ -6760,6 +6766,12 @@ YAML::Node editor::Stream::encodeCameraComponent(const CameraComponent& camera) 
     node["depthTest"] = camera.depthTest;
     if (camera.cullMask != DEFAULT_CULL_MASK)
         node["cullMask"] = camera.cullMask;
+    if (camera.snapToPixel)
+        node["snapToPixel"] = true;
+    if (camera.snapTransformsToPixel)
+        node["snapTransformsToPixel"] = true;
+    if (camera.snapVerticesToPixel)
+        node["snapVerticesToPixel"] = true;
     node["useTarget"] = camera.useTarget;
     node["autoResize"] = camera.autoResize;
     node["framebufferWidth"] = camera.framebufferWidth;
@@ -6790,6 +6802,9 @@ CameraComponent editor::Stream::decodeCameraComponent(const YAML::Node& node, co
     if (node["transparentSort"]) camera.transparentSort = node["transparentSort"].as<bool>();
     if (node["depthTest"]) camera.depthTest = node["depthTest"].as<bool>();
     camera.cullMask = node["cullMask"] ? node["cullMask"].as<uint32_t>() : DEFAULT_CULL_MASK;
+    camera.snapToPixel = node["snapToPixel"] && node["snapToPixel"].as<bool>();
+    camera.snapTransformsToPixel = node["snapTransformsToPixel"] && node["snapTransformsToPixel"].as<bool>();
+    camera.snapVerticesToPixel = node["snapVerticesToPixel"] && node["snapVerticesToPixel"].as<bool>();
     if (node["useTarget"]) camera.useTarget = node["useTarget"].as<bool>();
     if (node["autoResize"]) camera.autoResize = node["autoResize"].as<bool>();
     if (node["framebufferWidth"]) camera.framebufferWidth = node["framebufferWidth"].as<unsigned int>();

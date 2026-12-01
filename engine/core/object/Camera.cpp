@@ -608,12 +608,54 @@ uint32_t Camera::getCullMask() const{
     return camera.cullMask;
 }
 
+void Camera::setSnapToPixel(bool snapToPixel){
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    camera.snapToPixel = snapToPixel;
+    camera.needUpdate = true;
+}
+
+bool Camera::isSnapToPixel() const{
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    return camera.snapToPixel;
+}
+
+void Camera::setSnapTransformsToPixel(bool snapTransformsToPixel){
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    camera.snapTransformsToPixel = snapTransformsToPixel;
+    camera.needUpdate = true;
+}
+
+bool Camera::isSnapTransformsToPixel() const{
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    return camera.snapTransformsToPixel;
+}
+
+void Camera::setSnapVerticesToPixel(bool snapVerticesToPixel){
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    camera.snapVerticesToPixel = snapVerticesToPixel;
+}
+
+bool Camera::isSnapVerticesToPixel() const{
+    CameraComponent& camera = getComponent<CameraComponent>();
+
+    return camera.snapVerticesToPixel;
+}
+
 Ray Camera::screenToRay(float x, float y){
     CameraComponent& camera = getComponent<CameraComponent>();
 
     // Calculate normalized screen coordinates [-1, 1]
     float normalized_x = ((2.0f * x) / Engine::getCanvasWidth()) - 1.0f;
     float normalized_y = -(((2.0f * y) / Engine::getCanvasHeight()) - 1.0f);
+
+    // a smooth scroll render is larger and shifted
+    normalized_x = normalized_x * camera.shownView.x + camera.shownView.z;
+    normalized_y = normalized_y * camera.shownView.y + camera.shownView.w;
 
     // Points in NDC space
     Vector4 near_point_ndc = {normalized_x, normalized_y, -1.0f, 1.0f};

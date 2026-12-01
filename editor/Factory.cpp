@@ -1567,6 +1567,12 @@ std::string editor::Factory::createCameraComponent(int indentSpaces, EntityRegis
     code << ind << "camera.depthTest = " << formatBool(camera.depthTest) << ";\n";
     if (camera.cullMask != DEFAULT_CULL_MASK)
         code << ind << "camera.cullMask = " << formatUInt(camera.cullMask) << ";\n";
+    if (camera.snapToPixel)
+        code << ind << "camera.snapToPixel = true;\n";
+    if (camera.snapTransformsToPixel)
+        code << ind << "camera.snapTransformsToPixel = true;\n";
+    if (camera.snapVerticesToPixel)
+        code << ind << "camera.snapVerticesToPixel = true;\n";
     code << ind << "camera.useTarget = " << formatBool(camera.useTarget) << ";\n";
     code << ind << "camera.autoResize = " << formatBool(camera.autoResize) << ";\n";
     code << ind << "camera.framebufferWidth = " << formatUInt(camera.framebufferWidth) << ";\n";
@@ -3093,6 +3099,10 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     out << ind2 << "scene->setToneMapping(" << formatToneMapping(scene->getToneMapping()) << ");\n";
     out << ind2 << "scene->setFixedResolutionSize(" << formatUInt(scene->getFixedResolutionWidth()) << ", " << formatUInt(scene->getFixedResolutionHeight()) << ");\n";
     out << ind2 << "scene->setFixedResolutionFilter(" << formatTextureFilter(scene->getFixedResolutionFilter()) << ");\n";
+    if (scene->isFixedResolutionIntegerScale())
+        out << ind2 << "scene->setFixedResolutionIntegerScale(true);\n";
+    if (scene->isFixedResolutionSmoothScroll())
+        out << ind2 << "scene->setFixedResolutionSmoothScroll(true);\n";
     out << ind2 << "scene->setFixedResolutionEnabled(" << formatBool(scene->isFixedResolutionEnabled()) << ");\n";
     out << ind2 << "scene->setEnableUIEvents(" << formatUIEventState(scene->getEnableUIEvents()) << ");\n";
     if (!scene->getDefaultMeshShader().empty())

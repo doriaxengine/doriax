@@ -8,6 +8,7 @@ uniform u_vs_waterParams {
     vec4 waves[4];             // xy = direction on world XZ, z = amplitude, w = wavelength
     vec4 phases;               // phase of each wave (radians)
     vec4 params;               // x = crest steepness
+    vec4 pixelSnap;
 } waterParams;
 
 in vec3 a_position;
@@ -18,6 +19,7 @@ out vec3 v_normal;
 out float v_waveHeight;
 
 #include "includes/parameters_vs.glsl"
+#include "includes/pixel_snap.glsl"
 
 const float TWO_PI = 6.283185307179586;
 
@@ -60,6 +62,7 @@ void main(){
     v_waveHeight = offset.y;
 
     gl_Position = waterParams.viewProjectionMatrix * worldPos;
+    gl_Position = snapToPixel(gl_Position, waterParams.pixelSnap);
     #ifdef IS_VULKAN
         // GL [-1,1] to Vulkan [0,1] depth range (spirv-cross fixup_clipspace equivalent)
         gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
