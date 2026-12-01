@@ -52,11 +52,19 @@ Ragdoll2DBody* Ragdoll2D::findBody(Entity bone) const{
     return NULL;
 }
 
-// by its bone's name, so it is found before the ragdoll is built
+// by its bone's name, so it is found before the ragdoll is built,
+// and only for the bone of that name under this ragdoll
 Ragdoll2DPart* Ragdoll2D::findPart(Entity bone) const{
     const std::string name = scene->getEntityName(bone);
+    if (name.empty()){
+        return NULL;
+    }
+    const Entity found = (name == scene->getEntityName(entity)) ? entity : scene->findEntity(name, entity);
+    if (found != bone){
+        return NULL;
+    }
     for (Ragdoll2DPart& part : getComponent<Ragdoll2DComponent>().parts){
-        if (!name.empty() && part.bone == name){
+        if (part.bone == name){
             return &part;
         }
     }

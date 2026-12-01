@@ -40,6 +40,8 @@ namespace doriax::editor{
         bool weightStrokeChanged = false;
         bool weightErase = false;
         std::vector<Skin2DBone> weightStrokeStart;
+        // bones drawn now, the only ones a click picks
+        std::set<Entity> drawnBones;
         bool isUI;
         int viewportWidth;
         int viewportHeight;
@@ -53,7 +55,8 @@ namespace doriax::editor{
         bool instanciateOccluder2DLines(Entity entity);
         bool instanciateLinePointLines(Entity entity);
         bool instanciatePolygonPointLines(Entity entity);
-        void addPointHandle(Lines* linesObj, const Vector3& worldPoint, float halfSize, const Vector4& color);
+        template<typename LineSink>
+        void addPointHandle(LineSink* linesObj, const Vector3& worldPoint, float halfSize, const Vector4& color);
         void createOrUpdateBodyLines(Entity entity, const Transform& transform, const Body2DComponent& body, bool visible, bool highlighted);
         void createOrUpdateJointLines(Entity entity, const Joint2DComponent& joint, bool visible, bool highlighted);
         void createOrUpdateLight2DLines(Entity entity, const Transform& transform, const Light2DComponent& light, bool visible, bool highlighted);
@@ -61,7 +64,7 @@ namespace doriax::editor{
         void createOrUpdateLinePointLines(Entity entity, const Transform& transform, const LinesComponent& lines, bool visible);
         void createOrUpdatePolygonPointLines(Entity entity, const Transform& transform, const std::vector<PolygonPoint>& points, bool isMesh, bool visible);
         bool instanciateTrackLines(Entity entity);
-        void updateBoneLines(const std::vector<Entity>& entities, const std::set<Entity>& selectedEntities);
+        void updateBoneLines(const std::vector<Entity>& entities, const std::set<Entity>& selectedEntities, const SceneDisplaySettings& settings);
         Vector3 skinnedPointWorld(Entity entity, size_t point) const;
         void paintWeights(float x, float y);
         void endWeightStroke();
@@ -87,6 +90,8 @@ namespace doriax::editor{
         void mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio) override;
 
         void zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor);
+
+        bool isGizmoHidden(Entity entity) const override;
 
         float getZoom() const;
         void setZoom(float zoom);

@@ -873,6 +873,15 @@ std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity ent
         if (!under){
             continue;
         }
+        // found by name, a second bone of a name would never be
+        bool taken = false;
+        for (const Skin2DBone& other : bones){
+            taken = taken || other.bone == name;
+        }
+        if (taken){
+            Log::warn("Two 2D bones under '%s' are named '%s', only the first is bound", scene->getEntityName(skeleton).c_str(), name.c_str());
+            continue;
+        }
 
         const Matrix4 rest = getBone2DRestMatrix(scene, bone, frame);
         Skin2DBone skinBone;
@@ -897,8 +906,9 @@ std::vector<Skin2DBone> MeshSystem::generateSkin2DBones(Scene* scene, Entity ent
             t = std::min(std::max(t, 0.0f), 1.0f);
             const float dx = point.x - (segments[b].start.x + axis.x * t);
             const float dy = point.y - (segments[b].start.y + axis.y * t);
-            // falls off fast, so a point belongs to the bones right by it
-            const float near = 1.0f / (dx * dx + dy * dy + 1.0f);
+            // falls off fast, so a point belongs to the bones right by it,
+            // softened by the bone's size so small rigs weigh alike
+            const float near = 1.0f / (dx * dx + dy * dy + std::max(length2 * 1e-4f, 1e-12f));
             weights[b] = near * near;
             strongest = std::max(strongest, weights[b]);
         }

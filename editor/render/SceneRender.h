@@ -239,6 +239,8 @@ namespace doriax::editor{
         virtual void mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio);
 
         virtual bool isAnyGizmoSideSelected() const;
+        // a gizmo-only entity not drawn now, so a click passes it
+        virtual bool isGizmoHidden(Entity entity) const { return false; }
         bool isTerrainEditing() const;
         bool isTilemapEditing() const;
         // Gizmo hover highlight, terrain brush, or tilemap brush, which follow the mouse

@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "component/MeshPolygonComponent.h"
 #include "component/Skin2DComponent.h"
+#include "component/SkinComponent.h"
 #include "subsystem/MeshSystem.h"
 
 using namespace doriax;
@@ -31,7 +32,10 @@ bool MeshPolygon::createPolygon(){
     MeshPolygonComponent& pcomp = getComponent<MeshPolygonComponent>();
     MeshComponent& mesh = getComponent<MeshComponent>();
 
-    return scene->getSystem<MeshSystem>()->createOrUpdateMeshPolygon(pcomp, mesh);
+    // built as MeshSystem does, with its bone weights
+    Skin2DComponent* skin2d = scene->findComponent<Skin2DComponent>(entity);
+    SkinComponent* palette = skin2d ? scene->findComponent<SkinComponent>(entity) : NULL;
+    return scene->getSystem<MeshSystem>()->createOrUpdateMeshPolygon(pcomp, mesh, skin2d, palette);
 }
 
 void MeshPolygon::addVertex(Vector3 vertex){

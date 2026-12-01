@@ -1183,6 +1183,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     // either brush takes the mouse from the selection
     const bool pinPainting = (pinRender && pinRender->isPinPainting()) || (weightRender && weightRender->isWeightPainting());
     const bool spacePan = sceneProject->sceneType != SceneType::SCENE_3D && ImGui::IsKeyDown(ImGuiKey_Space);
+    // a pan with space never paints tiles or weights
+    const bool brushEditing = tilemapEditing || pinPainting;
     // Right-click erases tiles in 2D and UI scenes, unless the view is being panned
     const bool tilemapRightErase = tilemapEditing && sceneProject->sceneType != SceneType::SCENE_3D && !handPanEnabled && !spacePan;
 
@@ -1213,7 +1215,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             ImGui::GetWindowDrawList()->AddCircle(mousePos, weightRender->getWeightBrushRadius(), ImGui::GetColorU32(ImVec4(1.0f, 0.55f, 0.15f, 1.0f)), 32, 1.5f);
         }
 
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(tilemapEditing && spacePan)){
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
             subSelectionClickConsumesRelease[sceneId] = false;
 
             // Selecting and dragging an unselected object at same time (just for 2D object mode)
@@ -1534,7 +1536,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             sceneProject->sceneRender->mouseHoverEvent(x, y);
         }
 
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(tilemapEditing && spacePan)){
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
             if (!mouseLeftDown){
                 mouseLeftStartPos = Vector2(logicalX, logicalY);
                 mouseLeftDown = true;

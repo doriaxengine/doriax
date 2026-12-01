@@ -198,8 +198,38 @@ bool editor::SceneRender2D::instanciatePolygonPointLines(Entity entity){
     return false;
 }
 
+namespace{
+    // an overlay's lines for a frame, updated in place while their count holds
+    struct LineBatch{
+        std::vector<LineData> lines;
+
+        void addLine(const Vector3& pointA, const Vector3& pointB, const Vector4& color){
+            LineData line;
+            line.pointA = pointA;
+            line.pointB = pointB;
+            line.colorA = color;
+            line.colorB = color;
+            lines.push_back(line);
+        }
+
+        void apply(Lines* target) const{
+            if (target->getNumLines() == lines.size()){
+                for (size_t i = 0; i < lines.size(); i++){
+                    target->updateLine(i, lines[i]);
+                }
+                return;
+            }
+            target->clearLines();
+            for (const LineData& line : lines){
+                target->addLine(line);
+            }
+        }
+    };
+}
+
 // square marker for an editable point (occluder polygon points, line endpoints)
-void editor::SceneRender2D::addPointHandle(Lines* linesObj, const Vector3& worldPoint, float halfSize, const Vector4& color){
+template<typename LineSink>
+void editor::SceneRender2D::addPointHandle(LineSink* linesObj, const Vector3& worldPoint, float halfSize, const Vector4& color){
     linesObj->addLine(worldPoint + Vector3(-halfSize, -halfSize, 0.0f), worldPoint + Vector3(halfSize, -halfSize, 0.0f), color);
     linesObj->addLine(worldPoint + Vector3(halfSize, -halfSize, 0.0f), worldPoint + Vector3(halfSize, halfSize, 0.0f), color);
     linesObj->addLine(worldPoint + Vector3(halfSize, halfSize, 0.0f), worldPoint + Vector3(-halfSize, halfSize, 0.0f), color);
@@ -985,15 +1015,16 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
     if (weightStroke && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         endWeightStroke();
     }
-    // painting stops with the selection, the component or the play
-    if (weightPaintEntity != NULL_ENTITY && (isPlaying || !selectedEntities.count(weightPaintEntity) || !scene->findComponent<Skin2DComponent>(weightPaintEntity))) {
+    // painting stops with the selection, the skin's bones or the play
+    Skin2DComponent* paintedSkin = weightPaintEntity != NULL_ENTITY ? scene->findComponent<Skin2DComponent>(weightPaintEntity) : nullptr;
+    if (weightPaintEntity != NULL_ENTITY && (isPlaying || !selectedEntities.count(weightPaintEntity) || !paintedSkin || paintedSkin->bones.empty())) {
         endWeightStroke();
         weightPaintEntity = NULL_ENTITY;
     }
     if (isWeightPainting()) {
         toolslayer.setGizmoVisible(false);
     }
-    updateBoneLines(entities, selectedEntities);
+    updateBoneLines(entities, selectedEntities, settings);
 
     auto isDescendantSelected = [&](Entity ancestor) -> bool {
         for (Entity sel : selectedEntities) {
@@ -1150,7 +1181,8 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
             MeshPolygonComponent& polygon = scene->getComponent<MeshPolygonComponent>(entity);
             Transform& transform = scene->getComponent<Transform>(entity);
 
-            bool highlighted = isDescendantSelected(entity);
+            // the weight dots take their place while painting
+            bool highlighted = isDescendantSelected(entity) && entity != weightPaintEntity;
 
             createOrUpdatePolygonPointLines(entity, transform, polygon.points, true, highlighted);
         }
@@ -1435,6 +1467,9 @@ void editor::SceneRender2D::mouseDragEvent(float x, float y, float origX, float 
 
 void editor::SceneRender2D::setWeightPaintEntity(Entity entity, Project* project, uint32_t sceneId){
     endWeightStroke();
+    if (entity != NULL_ENTITY){
+        clearPolygonPointSelection();
+    }
     weightPaintEntity = entity;
     weightPaintProject = project;
     weightPaintSceneId = sceneId;
@@ -1557,9 +1592,9 @@ void editor::SceneRender2D::paintWeights(float x, float y){
     }
 }
 
-void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities, const std::set<Entity>& selectedEntities){
-    boneLines->clearLines();
-    bool any = false;
+void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities, const std::set<Entity>& selectedEntities, const SceneDisplaySettings& settings){
+    LineBatch batch;
+    drawnBones.clear();
 
     auto isDescendantSelected = [&](Entity ancestor) -> bool {
         for (Entity sel : selectedEntities) {
@@ -1567,36 +1602,58 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
         }
         return false;
     };
+    // the entity a bone's chain hangs from
+    auto skeletonOf = [&](Entity bone) -> Entity {
+        for (Entity current = bone; ; ) {
+            Transform* transform = scene->findComponent<Transform>(current);
+            if (!transform || transform->parent == NULL_ENTITY) return current;
+            if (!scene->findComponent<Bone2DComponent>(transform->parent)) return transform->parent;
+            current = transform->parent;
+        }
+    };
+
+    // the bones of a skin being painted show with it
+    Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(weightPaintEntity);
+    const Entity paintedSkeleton = (skin && skin->skeleton != NULL_ENTITY) ? skeletonOf(skin->skeleton) : NULL_ENTITY;
 
     const Vector4 boneColor(0.92f, 0.94f, 1.0f, 0.7f);
     const Vector4 selectedColor(1.0f, 0.6f, 0.15f, 1.0f);
     const Vector4 partColor(0.35f, 0.9f, 0.45f, 0.9f);
+    std::map<Entity, bool> skeletonShown;
     for (Entity entity : entities) {
         Transform* transform = scene->findComponent<Transform>(entity);
         if (!transform || !transform->visibleInHierarchy) continue;
 
         if (Bone2DComponent* bone = scene->findComponent<Bone2DComponent>(entity)) {
-            // a kite from the joint to the end of the bone
-            const Vector3 origin = transform->modelMatrix * Vector3::ZERO;
-            const Vector3 tip = transform->modelMatrix * Vector3(bone->length, 0.0f, 0.0f);
-            const Vector3 axis = tip - origin;
-            const float length = std::sqrt(axis.x * axis.x + axis.y * axis.y);
-            const Vector4& color = selectedEntities.count(entity) ? selectedColor : boneColor;
-            if (length > 1e-4f) {
-                const float width = std::min(length * 0.12f, overlayPx(7.0f) * zoom);
-                const Vector3 side(-axis.y / length * width, axis.x / length * width, 0.0f);
-                const Vector3 neck = origin + axis * 0.15f;
-                boneLines->addLine(origin, neck + side, color);
-                boneLines->addLine(neck + side, tip, color);
-                boneLines->addLine(tip, neck - side, color);
-                boneLines->addLine(neck - side, origin, color);
+            // shown as a model's bones are, with its skeleton selected
+            const Entity skeleton = skeletonOf(entity);
+            auto shownIt = skeletonShown.find(skeleton);
+            if (shownIt == skeletonShown.end()) {
+                shownIt = skeletonShown.emplace(skeleton, settings.showAllBones || skeleton == paintedSkeleton || isDescendantSelected(skeleton)).first;
             }
-            LineDrawUtils::addCircle2D(boneLines, origin, overlayPx(3.0f) * zoom, color, 12);
-            any = true;
+            if (shownIt->second) {
+                // a kite from the joint to the end of the bone
+                const Vector3 origin = transform->modelMatrix * Vector3::ZERO;
+                const Vector3 tip = transform->modelMatrix * Vector3(bone->length, 0.0f, 0.0f);
+                const Vector3 axis = tip - origin;
+                const float length = std::sqrt(axis.x * axis.x + axis.y * axis.y);
+                const Vector4& color = selectedEntities.count(entity) ? selectedColor : boneColor;
+                if (length > 1e-4f) {
+                    const float width = std::min(length * 0.12f, overlayPx(7.0f) * zoom);
+                    const Vector3 side(-axis.y / length * width, axis.x / length * width, 0.0f);
+                    const Vector3 neck = origin + axis * 0.15f;
+                    batch.addLine(origin, neck + side, color);
+                    batch.addLine(neck + side, tip, color);
+                    batch.addLine(tip, neck - side, color);
+                    batch.addLine(neck - side, origin, color);
+                }
+                LineDrawUtils::addCircle2D(&batch, origin, overlayPx(3.0f) * zoom, color, 12);
+                drawnBones.insert(entity);
+            }
         }
 
         Ragdoll2DComponent* ragdoll = scene->findComponent<Ragdoll2DComponent>(entity);
-        if (ragdoll && isDescendantSelected(entity)) {
+        if (ragdoll && (settings.showAllBodies || isDescendantSelected(entity))) {
             const std::string rootName = scene->getEntityName(entity);
             for (const Ragdoll2DPart& part : ragdoll->parts) {
                 Entity bone = part.bone.empty() ? NULL_ENTITY : (part.bone == rootName ? entity : scene->findEntity(part.bone, entity));
@@ -1609,27 +1666,30 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
                 for (size_t k = 0; k < outline.size(); k++) {
                     const Vector2& from = outline[k];
                     const Vector2& to = outline[(k + 1) % outline.size()];
-                    boneLines->addLine(Vector3(from.x, from.y, depth), Vector3(to.x, to.y, depth), partColor);
+                    batch.addLine(Vector3(from.x, from.y, depth), Vector3(to.x, to.y, depth), partColor);
                 }
-                any = true;
             }
         }
     }
 
     // how much the painted bone moves each point, from blue to red
-    Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(weightPaintEntity);
     MeshPolygonComponent* polygon = scene->findComponent<MeshPolygonComponent>(weightPaintEntity);
     if (skin && polygon && scene->findComponent<Transform>(weightPaintEntity) && weightPaintBone >= 0 && weightPaintBone < (int)skin->bones.size()) {
         const std::vector<float>& weights = skin->bones[weightPaintBone].weights;
         for (size_t i = 0; i < polygon->points.size(); i++) {
             const float weight = i < weights.size() ? weights[i] : 0.0f;
             const Vector4 color(weight, 0.25f, 1.0f - weight, 1.0f);
-            addPointHandle(boneLines, skinnedPointWorld(weightPaintEntity, i), overlayPx(3.0f + 3.0f * weight) * zoom, color);
+            addPointHandle(&batch, skinnedPointWorld(weightPaintEntity, i), overlayPx(3.0f + 3.0f * weight) * zoom, color);
         }
-        any = true;
     }
 
-    boneLines->setVisible(any);
+    // rebuilt only when the number of lines changes
+    batch.apply(boneLines);
+    boneLines->setVisible(!batch.lines.empty());
+}
+
+bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
+    return scene->findComponent<Bone2DComponent>(entity) && !drawnBones.count(entity);
 }
 
 void editor::SceneRender2D::zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor){

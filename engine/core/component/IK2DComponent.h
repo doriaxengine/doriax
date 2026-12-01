@@ -6,8 +6,17 @@
 
 #include "Engine.h"
 #include "ecs/Entity.h"
+#include "math/Quaternion.h"
+#include <vector>
 
 namespace doriax{
+
+    // a chain bone's rotation under the IK, each frame solves from it
+    struct DORIAX_API IK2DPose{
+        Entity bone = NULL_ENTITY;
+        Quaternion base; // animated, edited or set by a script
+        Quaternion solved; // what the IK wrote, to tell a new base from it
+    };
 
     // on a chain's last bone, turns the chain so its tip reaches the target
     struct DORIAX_API IK2DComponent{
@@ -20,6 +29,9 @@ namespace doriax{
         float weight = 1.0f;
         // passes over a chain that is not two bones
         unsigned int iterations = 10;
+
+        // runtime, tip first
+        std::vector<IK2DPose> poses;
     };
 
 }

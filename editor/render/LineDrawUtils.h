@@ -9,7 +9,8 @@
 
 namespace doriax::editor::LineDrawUtils{
 
-    inline void addCircle2D(Lines* lines, const Vector3& center, float radius, const Vector4& color, int segments = 20){
+    template<typename LineSink>
+    inline void addCircle2D(LineSink* lines, const Vector3& center, float radius, const Vector4& color, int segments = 20){
         if (radius <= 0.0f) return;
         for (int i = 0; i < segments; i++){
             float a0 = (2.0f * M_PI * i) / segments;

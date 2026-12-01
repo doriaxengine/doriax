@@ -7231,7 +7231,7 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
     return aabb;
 }
 
-Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index) const{
+Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render) const{
     Entity selEntity = NULL_ENTITY;
     Vector3 rayDirection = ray.getDirection();
     float rayLengthSq = rayDirection.dotProduct(rayDirection);
@@ -7240,6 +7240,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     for (auto& entity : entities) {
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
+        if (render && render->isGizmoHidden(entity)) continue;
 
         if (signature.test(scene->getComponentId<TerrainComponent>())) {
             TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
@@ -7280,9 +7281,14 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     Vector2 minRect = Vector2(std::min(start.x, end.x), std::min(start.y, end.y));
     Vector2 maxRect = Vector2(std::max(start.x, end.x), std::max(start.y, end.y));
 
+    // a hidden gizmo is not boxed either
+    const SceneProject* rectScene = getScene(sceneId);
+    const SceneRender* render = rectScene ? rectScene->sceneRender : nullptr;
+
     bool found = false;
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
+        if (render && render->isGizmoHidden(entity)) continue;
 
         AABB aabb = getEntityLocalAABB(scene, entity);
 
@@ -7316,10 +7322,10 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
 
     float distance = FLT_MAX;
     size_t index = 0;
-    Entity selEntity = findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index);
+    Entity selEntity = findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index, scenedata->sceneRender);
 
     // entities the game created, listed by the Structure while playing
-    Entity playEntity = findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index);
+    Entity playEntity = findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index, scenedata->sceneRender);
     if (playEntity != NULL_ENTITY) selEntity = playEntity;
 
     // inline child scenes are only drawn while stopped
