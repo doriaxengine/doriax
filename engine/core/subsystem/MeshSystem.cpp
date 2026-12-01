@@ -699,6 +699,9 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
     polygon.width = (int)(max_X - min_X);
     polygon.height = (int)(max_Y - min_Y);
 
+    // the count a reload draws, kept from the first load otherwise
+    mesh.vertexCount = mesh.buffer.getCount();
+
     calculateMeshAABB(mesh);
 
     if (mesh.loaded)
