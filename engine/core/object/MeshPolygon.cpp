@@ -16,6 +16,9 @@ MeshPolygon::MeshPolygon(Scene* scene): Mesh(scene){
 
     MeshComponent& mesh = getComponent<MeshComponent>();
     mesh.submeshes[0].primitiveType = PrimitiveType::TRIANGLE_STRIP;
+    // its image spans it once, repeat would bleed the opposite edge
+    mesh.submeshes[0].material.baseColorTexture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+    mesh.submeshes[0].material.baseColorTexture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 }
 
 MeshPolygon::MeshPolygon(Scene* scene, Entity entity): Mesh(scene, entity){

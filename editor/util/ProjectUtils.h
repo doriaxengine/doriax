@@ -108,7 +108,7 @@ public:
 
     // with repeat, linear filtering bleeds the opposite edge into the border
     static Texture edgeClampedTexture(const std::string& path);
-    // sprites, tilemaps and UI default to clamped textures
+    // sprites, tilemaps, polygons and UI default to clamped textures
     static bool isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property);
     // A new image for a texture property, see isEdgeClampedSlot
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);

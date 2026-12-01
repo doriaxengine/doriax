@@ -1521,14 +1521,14 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
 
     // Applies mutator to a copy of each selected entity's texture and commits a PropertyCmd
     // per entity whose texture actually changed. The mutator returns false to skip an entity.
-    auto applyToTextures = [&](const std::function<bool(Texture&)>& mutator){
+    auto applyToTextures = [&](const std::function<bool(Entity, Texture&)>& mutator){
         for (Entity& entity : entities){
             Texture* valueRef = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
             if (!valueRef)
                 continue;
 
             Texture modified = *valueRef;
-            if (!mutator(modified) || modified == *valueRef)
+            if (!mutator(entity, modified) || modified == *valueRef)
                 continue;
 
             cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, modified, onValueChanged);
@@ -1544,7 +1544,7 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
     // Texture value (private members, not Catalog properties), so the whole Texture must be
     // committed instead. Returns true and sets outValue when the selection changes; a reset
     // click reports the default as the new selection.
-    auto comboRow = [this](const char* label, const char* comboId, const std::vector<editor::EnumEntry>& entries, int currentValue, int defaultValue, int& outValue) -> bool {
+    auto comboRow = [this](const char* label, const char* comboId, const std::vector<editor::EnumEntry>& entries, int currentValue, int defaultValue, int& outValue, bool& outReset) -> bool {
         int item = 0;
         for (size_t i = 0; i < entries.size(); ++i){
             if (entries[i].value == currentValue){
@@ -1557,12 +1557,14 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
             names.push_back(entry.name);
 
         bool reset = propertyHeader(label, 12 * ImGui::GetFontSize(), currentValue != defaultValue, false);
+        outReset = false;
         if (ImGui::Combo(comboId, &item, names.data(), (int)names.size())){
             outValue = entries[item].value;
             return true;
         }
         if (reset){
             outValue = defaultValue;
+            outReset = true;
             return true;
         }
         return false;
@@ -1585,7 +1587,7 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
     // setSvgScale re-keys the pool entry (the scale is part of the texture identity) while
     // the sampler fields stay untouched, so a scale change never resets filter/wrap.
     auto applyScale = [&](float scale){
-        applyToTextures([scale](Texture& t){
+        applyToTextures([scale](Entity, Texture& t){
             if (!TextureData::hasSvgExtension(t.getPath().c_str()))
                 return false;
             t.setSvgScale(scale);
@@ -1605,18 +1607,25 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         int current;
         int def;
         void (*set)(Texture&, int);
+        int (*get)(const Texture&);
     };
     const SamplerRow samplerRows[] = {
-        {"Min Filter", "##texset_min", &entriesTextureMinFilter, (int)current->getMinFilter(), (int)defaults.getMinFilter(), [](Texture& t, int v){ t.setMinFilter((TextureFilter)v); }},
-        {"Mag Filter", "##texset_mag", &entriesTextureFilter, (int)current->getMagFilter(), (int)defaults.getMagFilter(), [](Texture& t, int v){ t.setMagFilter((TextureFilter)v); }},
-        {"Wrap U", "##texset_wrapu", &entriesTextureWrap, (int)current->getWrapU(), (int)defaults.getWrapU(), [](Texture& t, int v){ t.setWrapU((TextureWrap)v); }},
-        {"Wrap V", "##texset_wrapv", &entriesTextureWrap, (int)current->getWrapV(), (int)defaults.getWrapV(), [](Texture& t, int v){ t.setWrapV((TextureWrap)v); }},
-        {"Alpha Border", "##texset_alphaborder", &entriesTextureAlphaBorder, (int)current->getAlphaBorder(), (int)defaults.getAlphaBorder(), [](Texture& t, int v){ t.setAlphaBorder((TextureAlphaBorder)v); }},
+        {"Min Filter", "##texset_min", &entriesTextureMinFilter, (int)current->getMinFilter(), (int)defaults.getMinFilter(), [](Texture& t, int v){ t.setMinFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMinFilter(); }},
+        {"Mag Filter", "##texset_mag", &entriesTextureFilter, (int)current->getMagFilter(), (int)defaults.getMagFilter(), [](Texture& t, int v){ t.setMagFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMagFilter(); }},
+        {"Wrap U", "##texset_wrapu", &entriesTextureWrap, (int)current->getWrapU(), (int)defaults.getWrapU(), [](Texture& t, int v){ t.setWrapU((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapU(); }},
+        {"Wrap V", "##texset_wrapv", &entriesTextureWrap, (int)current->getWrapV(), (int)defaults.getWrapV(), [](Texture& t, int v){ t.setWrapV((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapV(); }},
+        {"Alpha Border", "##texset_alphaborder", &entriesTextureAlphaBorder, (int)current->getAlphaBorder(), (int)defaults.getAlphaBorder(), [](Texture& t, int v){ t.setAlphaBorder((TextureAlphaBorder)v); }, [](const Texture& t){ return (int)t.getAlphaBorder(); }},
     };
+    const Texture* catalogDefault = static_cast<Texture*>(textureProp.def);
     for (const SamplerRow& row : samplerRows){
         int chosen = 0;
-        if (comboRow(row.label, row.comboId, *row.entries, row.current, row.def, chosen)){
-            applyToTextures([&](Texture& t){ row.set(t, chosen); return true; });
+        bool reset = false;
+        if (comboRow(row.label, row.comboId, *row.entries, row.current, row.def, chosen, reset)){
+            applyToTextures([&](Entity entity, Texture& t){
+                // a reset takes each slot to its own default
+                row.set(t, reset ? row.get(textureSlotDefault(sceneProject->scene, {entity}, cpType, id, catalogDefault)) : chosen);
+                return true;
+            });
         }
     }
 
@@ -3861,14 +3870,16 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         Texture newValue = *value;
 
+        // each slot has its own default, a sprite's clamped, a mesh's not
         bool defChanged = false;
-        Texture defTexture;
         if (defArr){
-            defTexture = textureSlotDefault(sceneProject->scene, entities, cpType, id, defArr);
-            defChanged = (newValue != defTexture);
-        }
-        if (propertyHeader(label, settings.secondColSize, defChanged, settings.child)){
             for (Entity& entity : entities){
+                defChanged = defChanged || eValue[entity] != textureSlotDefault(sceneProject->scene, {entity}, cpType, id, defArr);
+            }
+        }
+        if (propertyHeader(label, settings.secondColSize, defChanged, settings.child) && defArr){
+            for (Entity& entity : entities){
+                const Texture defTexture = textureSlotDefault(sceneProject->scene, {entity}, cpType, id, defArr);
                 cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, defTexture, settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 finishProperty = true;

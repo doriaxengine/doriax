@@ -133,7 +133,8 @@ bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, Compon
     const std::string base = "baseColorTexture";
     if (component == ComponentType::MeshComponent && property.size() >= base.size() &&
             property.compare(property.size() - base.size(), base.size(), base) == 0) {
-        return scene->findComponent<SpriteComponent>(entity) || scene->findComponent<TilemapComponent>(entity);
+        return scene->findComponent<SpriteComponent>(entity) || scene->findComponent<TilemapComponent>(entity) ||
+            scene->findComponent<MeshPolygonComponent>(entity);
     }
     return false;
 }

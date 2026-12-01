@@ -680,6 +680,9 @@ bool editor::CreateEntityCmd::execute(){
 
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
         mesh.submeshes[0].primitiveType = PrimitiveType::TRIANGLE_STRIP;
+        // as MeshPolygon does, its image spans it once
+        mesh.submeshes[0].material.baseColorTexture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        mesh.submeshes[0].material.baseColorTexture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 
         MeshPolygonComponent& polygonComp = scene->getComponent<MeshPolygonComponent>(entity);
         polygonComp.points.push_back({Vector3(0, 0, 0), Vector4(1.0f, 1.0f, 1.0f, 1.0f)});
