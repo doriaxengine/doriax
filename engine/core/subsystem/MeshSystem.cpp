@@ -700,9 +700,9 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
 
     // Generation texcoords
     float min_X = std::numeric_limits<float>::max();
-    float max_X = std::numeric_limits<float>::min();
+    float max_X = std::numeric_limits<float>::lowest();
     float min_Y = std::numeric_limits<float>::max();
-    float max_Y = std::numeric_limits<float>::min();
+    float max_Y = std::numeric_limits<float>::lowest();
 
     Attribute* attVertex = mesh.buffer.getAttribute(AttributeType::POSITION);
 
@@ -713,8 +713,12 @@ bool MeshSystem::createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent&
         max_Y = fmax(max_Y, mesh.buffer.getFloat(attVertex, i, 1));
     }
 
-    double k_X = 1/(max_X - min_X);
-    double k_Y = 1/(max_Y - min_Y);
+    if (polygon.points.empty()){
+        min_X = max_X = min_Y = max_Y = 0.0f;
+    }
+    // a flat polygon has no extent to spread its texture over
+    double k_X = (max_X > min_X) ? 1.0 / (max_X - min_X) : 0.0;
+    double k_Y = (max_Y > min_Y) ? 1.0 / (max_Y - min_Y) : 0.0;
 
     float u = 0;
     float v = 0;
