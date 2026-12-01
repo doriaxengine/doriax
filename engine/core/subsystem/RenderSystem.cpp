@@ -9593,10 +9593,8 @@ void RenderSystem::restoreIK2D(){
     }
 }
 
+// each frame starts from the pose under the IK, see restoreIK2D
 void RenderSystem::updateIK2D(){
-    // each frame starts from the pose under the IK
-    restoreIK2D();
-
     auto iks = scene->getComponentArray<IK2DComponent>();
     for (int i = 0; i < iks->size(); i++){
         IK2DComponent& ik = iks->getComponentFromIndex(i);
@@ -13368,7 +13366,10 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<IK2DComponent>()) {
-        // the chains get their poses back, the others solve again
+        // the chains get their poses back, from under a ragdoll first
+#ifdef DORIAX_PHYSICS_2D
+        scene->getSystem<PhysicsSystem>()->restoreRagdolls2D();
+#endif
         restoreIK2D();
     } else if (componentId == scene->getComponentId<LightComponent>()) {
         LightComponent& light = scene->getComponent<LightComponent>(entity);

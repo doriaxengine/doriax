@@ -12286,7 +12286,15 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
             }
             std::vector<Ragdoll2DPart> parts = sceneProject->scene->getComponent<Ragdoll2DComponent>(entity).parts;
             Ragdoll2DPart part;
+            // the first bone with no part yet
             part.bone = sceneProject->scene->getEntityName(entityBones[0]);
+            for (Entity bone : entityBones) {
+                const std::string name = sceneProject->scene->getEntityName(bone);
+                if (std::none_of(parts.begin(), parts.end(), [&](const Ragdoll2DPart& other){ return other.bone == name; })) {
+                    part.bone = name;
+                    break;
+                }
+            }
             parts.push_back(part);
             if (!multiCmd) multiCmd = new MultiPropertyCmd();
             multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);

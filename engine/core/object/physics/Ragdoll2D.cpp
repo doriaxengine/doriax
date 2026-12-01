@@ -261,6 +261,8 @@ void Ragdoll2D::setGravityScale(float gravityScale){
     for (Ragdoll2DBody& body : ragdoll.bodies){
         if (b2Body_IsValid(body.body)){
             b2Body_SetGravityScale(body.body, gravityScale);
+            // a ragdoll at rest sleeps and would not feel it
+            b2Body_SetAwake(body.body, true);
         }
     }
 }

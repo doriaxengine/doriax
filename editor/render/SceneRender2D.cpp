@@ -1615,16 +1615,22 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
         }
     };
 
-    // a selected skin or IK target shows the skeleton it works with
-    std::set<Entity> linkedSkeletons;
+    // a selected skin or IK target shows the bones under its skeleton
+    std::vector<Entity> linkedRoots;
     for (Entity sel : selectedEntities) {
         Skin2DComponent* selectedSkin = scene->findComponent<Skin2DComponent>(sel);
-        if (selectedSkin && selectedSkin->skeleton != NULL_ENTITY) linkedSkeletons.insert(skeletonOf(selectedSkin->skeleton));
+        if (selectedSkin && selectedSkin->skeleton != NULL_ENTITY) linkedRoots.push_back(selectedSkin->skeleton);
     }
     auto iks = scene->getComponentArray<IK2DComponent>();
     for (int i = 0; i < iks->size(); i++) {
-        if (selectedEntities.count(iks->getComponentFromIndex(i).target)) linkedSkeletons.insert(skeletonOf(iks->getEntity(i)));
+        if (selectedEntities.count(iks->getComponentFromIndex(i).target)) linkedRoots.push_back(skeletonOf(iks->getEntity(i)));
     }
+    auto isLinked = [&](Entity bone) -> bool {
+        for (Entity root : linkedRoots) {
+            if (root == bone || scene->isParentOf(root, bone)) return true;
+        }
+        return false;
+    };
 
     const Vector4 boneColor(0.92f, 0.94f, 1.0f, 0.7f);
     const Vector4 selectedColor(1.0f, 0.6f, 0.15f, 1.0f);
@@ -1639,9 +1645,9 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
             const Entity skeleton = skeletonOf(entity);
             auto shownIt = skeletonShown.find(skeleton);
             if (shownIt == skeletonShown.end()) {
-                shownIt = skeletonShown.emplace(skeleton, settings.showAllBones || linkedSkeletons.count(skeleton) || isDescendantSelected(skeleton)).first;
+                shownIt = skeletonShown.emplace(skeleton, settings.showAllBones || isDescendantSelected(skeleton)).first;
             }
-            if (shownIt->second) {
+            if (shownIt->second || isLinked(entity)) {
                 // a kite from the joint to the end of the bone
                 const Vector3 origin = transform->modelMatrix * Vector3::ZERO;
                 const Vector3 tip = transform->modelMatrix * Vector3(bone->length, 0.0f, 0.0f);

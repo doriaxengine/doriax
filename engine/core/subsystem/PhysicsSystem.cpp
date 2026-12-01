@@ -4599,6 +4599,20 @@ namespace{
         return {{origin.x / pointsToMeterScale, origin.y / pointsToMeterScale}, b2MakeRot(std::atan2(axis.y - origin.y, axis.x - origin.x))};
     }
 
+    // where a bone's joint sits on the part above, from the poses between
+    // them, not where the two lie after a fall or a hit
+    b2Vec2 jointAnchor2D(Scene* scene, const Ragdoll2DBody& body, const Ragdoll2DBody& parent, float pointsToMeterScale){
+        Vector3 point = body.animatedPosition;
+        Entity current = scene->getComponent<Transform>(body.entity).parent;
+        while (current != NULL_ENTITY && current != parent.entity){
+            const Transform& transform = scene->getComponent<Transform>(current);
+            point = Matrix4::translateMatrix(transform.position) * transform.rotation.getRotationMatrix() * Matrix4::scaleMatrix(transform.scale) * point;
+            current = transform.parent;
+        }
+        const Vector3 world = scene->getComponent<Transform>(parent.entity).modelMatrix * point;
+        return b2Body_GetLocalPoint(parent.body, {world.x / pointsToMeterScale, world.y / pointsToMeterScale});
+    }
+
     // animated pose of each bone and what its joint springs to
     void readAnimatedPose2D(Scene* scene, Ragdoll2DComponent& ragdoll){
         for (Ragdoll2DBody& body : ragdoll.bodies){
@@ -4607,13 +4621,17 @@ namespace{
                 continue;
             }
             // what physics did not write; a clip may only turn a bone
-            if (!body.synced || transform->position != body.syncedPosition){
+            if ((!body.synced || transform->position != body.syncedPosition) && transform->position != body.animatedPosition){
                 body.animatedPosition = transform->position;
+                body.posed = true;
             }
-            if (!body.synced || transform->rotation != body.syncedRotation){
+            if ((!body.synced || transform->rotation != body.syncedRotation) && transform->rotation != body.animatedRotation){
                 body.animatedRotation = transform->rotation;
+                body.posed = true;
             }
             if (body.parent >= 0){
+                // a parent a script flipped turns it the other way now
+                resolveWorldPose(scene, transform->parent);
                 const float own = boneTurn2D(scene, body.entity, *transform, body.animatedRotation);
                 body.targetAngle = Angle::wrapRad(own + chainTurn2D(scene, transform->parent, ragdoll.bodies[body.parent].entity));
             }
@@ -4918,7 +4936,7 @@ bool PhysicsSystem::loadRagdoll2D(Entity entity){
         b2RevoluteJointDef jointDef = b2DefaultRevoluteJointDef();
         jointDef.base.bodyIdA = parent.body;
         jointDef.base.bodyIdB = body.body;
-        jointDef.base.localFrameA.p = b2Body_GetLocalPoint(parent.body, frame.origin);
+        jointDef.base.localFrameA.p = jointAnchor2D(scene, body, parent, pointsToMeterScale2D);
         jointDef.base.localFrameA.q = b2MakeRot(reference);
         jointDef.base.localFrameB = b2Transform_identity;
         jointDef.base.collideConnected = false;
@@ -4974,9 +4992,9 @@ void PhysicsSystem::updateRagdoll2D(Entity entity, Ragdoll2DComponent& ragdoll, 
             if (body.part >= 0 && body.part < (int)ragdoll.parts.size()){
                 body.kinematic = ragdoll.parts[body.part].kinematic;
             }
-            // a body physics lets go holds where it is until animated
+            // a body physics lets go holds where it is, unless posed as it switched
             Transform* transform = scene->findComponent<Transform>(body.entity);
-            if (transform && wasDriven && (!simulated || body.kinematic)){
+            if (transform && wasDriven && (!simulated || body.kinematic) && !body.posed){
                 body.animatedPosition = transform->position;
                 body.animatedRotation = transform->rotation;
             }
@@ -5063,6 +5081,7 @@ void PhysicsSystem::restoreRagdolls2D(){
     auto ragdolls2d = scene->getComponentArray<Ragdoll2DComponent>();
     for (size_t i = 0; i < ragdolls2d->size(); i++){
         for (Ragdoll2DBody& body : ragdolls2d->getComponentFromIndex(i).bodies){
+            body.posed = false;
             Transform* transform = body.synced ? scene->findComponent<Transform>(body.entity) : NULL;
             if (!transform){
                 continue;

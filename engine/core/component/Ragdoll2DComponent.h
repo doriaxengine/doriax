@@ -64,6 +64,8 @@ namespace doriax{
         // its local pose from the animation, under what physics writes
         Vector3 animatedPosition;
         Quaternion animatedRotation;
+        // the animation or a script posed it since the frame began
+        bool posed = false;
         // joint angle the animation asks for, radians from rest
         float targetAngle = 0.0f;
         // the one the joint has, so a change wakes it

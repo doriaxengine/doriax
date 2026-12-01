@@ -1255,10 +1255,10 @@ namespace doriax{
 		void updateTransforms();
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
+		// gives every IK chain its pose back, before the animation
+		void restoreIK2D();
 		// turns the 2D bone chains to their targets, after the animation
 		void updateIK2D();
-		// gives every IK chain the pose it had under it
-		void restoreIK2D();
 		// rest poses for 2D bones with none, before the animation
 		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update
