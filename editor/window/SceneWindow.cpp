@@ -2369,7 +2369,7 @@ void editor::SceneWindow::show() {
             // Debug button - the scene in a window of its own, where breakpoints stop
             ImGui::BeginDisabled(!canStart);
             ImGui::SameLine();
-            if (ImGui::Button(ICON_FA_BUG " Debug")) {
+            if (ImGui::Button(ICON_FA_BUG)) {
                 project->startDebug();
             }
             ImGui::SetItemTooltip("Runs the scene in a window of its own, with the debugger (Ctrl+F5)");

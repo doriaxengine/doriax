@@ -906,6 +906,7 @@ void editor::App::showFooter(){
         const bool isAnySaving = project.isAnySceneSaving();
         const bool canPlayPause = hasSelectedScene && !isSaving && !isLoading && !isCancelling && (isPlaying || isPaused || (isStopped && !project.isAnyScenePlaying()));
         const bool canStop = hasSelectedScene && !isSaving && !isStopped && !isCancelling;
+        const bool canDebug = hasSelectedScene && isStopped && !project.isAnyScenePlaying();
         const ImVec4 footerButtonHovered = ImVec4(1.0f, 1.0f, 1.0f, 0.08f);
         const ImVec4 footerButtonActive = ImVec4(1.0f, 1.0f, 1.0f, 0.14f);
 
@@ -1004,6 +1005,14 @@ void editor::App::showFooter(){
                     project.start(selectedScene->id);
                 }
             }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!canDebug);
+            if (footerActionButton(ICON_FA_BUG " Debug")) {
+                project.startDebug();
+            }
+            ImGui::SetItemTooltip("Runs the scene in a window of its own, with the debugger (Ctrl+F5)");
             ImGui::EndDisabled();
 
             ImGui::SameLine();
