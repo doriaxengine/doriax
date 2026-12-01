@@ -2416,6 +2416,8 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * 10.0f + spacing * 9.0f) ? 10 : 5;
     const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
 
+    // the reset button's baseline would make the first row taller
+    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
     for (int layer = 0; layer < 20; layer++){
