@@ -3008,12 +3008,12 @@ void editor::Stream::decodeSceneProjectEntities(Project* project, SceneProject* 
         // a bundle member's Transform comes from its bundle file, already migrated by its own
         // marker, unless this scene overrides it
         std::unordered_set<Entity> bundleMembers;
-        const uint64_t transformBit = 1ULL << static_cast<int>(ComponentType::Transform);
+        const size_t transformBit = static_cast<size_t>(ComponentType::Transform);
         for (const auto& [path, bundle] : project->getEntityBundles(sceneProject->id)) {
             for (const auto& instance : bundle->instances.at(sceneProject->id)) {
                 for (const auto& member : instance.members) {
                     auto overrideIt = instance.overrides.find(member.localEntity);
-                    if (overrideIt == instance.overrides.end() || !(overrideIt->second & transformBit)) {
+                    if (overrideIt == instance.overrides.end() || !overrideIt->second.test(transformBit)) {
                         bundleMembers.insert(member.localEntity);
                     }
                 }
@@ -3506,7 +3506,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                         YAML::Node overridesNode;
                         for (const auto& member : instance.members) {
                             auto overrideIt = instance.overrides.find(member.localEntity);
-                            if (overrideIt != instance.overrides.end() && overrideIt->second != 0) {
+                            if (overrideIt != instance.overrides.end() && overrideIt->second.any()) {
                                 YAML::Node entry;
                                 entry["registryEntity"] = member.registryEntity;
                                 Signature sig = Catalog::componentMaskToSignature(registry, overrideIt->second);
@@ -3535,7 +3535,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
                                 for (const auto& nestedMember : nestedInst.members) {
                                     auto nOverrideIt = nestedInst.overrides.find(nestedMember.localEntity);
-                                    if (nOverrideIt != nestedInst.overrides.end() && nOverrideIt->second != 0) {
+                                    if (nOverrideIt != nestedInst.overrides.end() && nOverrideIt->second.any()) {
                                         YAML::Node entry;
                                         entry["registryEntity"] = nestedMember.registryEntity;
                                         entry["bundlePath"] = nestedBC.path;

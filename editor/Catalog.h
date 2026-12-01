@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <bitset>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -147,6 +148,9 @@ namespace doriax::editor{
         Skin2DComponent
     };
 
+    // a bit per ComponentType, as a bundle instance overrides them
+    using ComponentMask = std::bitset<128>;
+
     enum class PropertyType{
         Bool,
         String,
@@ -187,7 +191,8 @@ namespace doriax::editor{
         static ComponentId getComponentId(const EntityRegistry* registry, ComponentType compType);
         static ComponentType getComponentType(const std::string& componentName);
         static Signature componentTypeToSignature(const EntityRegistry* registry, ComponentType compType);
-        static Signature componentMaskToSignature(const EntityRegistry* registry, uint64_t mask);
+        static ComponentMask componentTypeToMask(ComponentType compType);
+        static Signature componentMaskToSignature(const EntityRegistry* registry, const ComponentMask& mask);
 
         static PropertyType scriptPropertyTypeToPropertyType(ScriptPropertyType scriptType);
 

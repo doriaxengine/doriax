@@ -4083,10 +4083,14 @@ Signature editor::Catalog::componentTypeToSignature(const EntityRegistry* regist
     return signature;
 }
 
-Signature editor::Catalog::componentMaskToSignature(const EntityRegistry* registry, uint64_t mask) {
+editor::ComponentMask editor::Catalog::componentTypeToMask(ComponentType compType) {
+    return ComponentMask().set(static_cast<size_t>(compType));
+}
+
+Signature editor::Catalog::componentMaskToSignature(const EntityRegistry* registry, const ComponentMask& mask) {
     Signature signature;
-    for (int i = 0; i < 64; ++i) {
-        if ((mask >> i) & 1) {
+    for (size_t i = 0; i < mask.size(); ++i) {
+        if (mask.test(i)) {
             auto compType = static_cast<ComponentType>(i);
             ComponentId cid = getComponentId(registry, compType);
             signature.set(cid, true);

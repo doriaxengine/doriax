@@ -174,8 +174,7 @@ const EntityBundle::Instance* EntityBundle::getInstanceById(uint32_t sceneId, ui
 void EntityBundle::setComponentOverride(uint32_t sceneId, Entity entity, ComponentType componentType) {
 	Instance* instance = getInstance(sceneId, entity);
 	if (instance) {
-		uint64_t bit = 1ULL << static_cast<int>(componentType);
-		instance->overrides[entity] |= bit;
+		instance->overrides[entity] |= Catalog::componentTypeToMask(componentType);
 	}
 }
 
@@ -184,9 +183,8 @@ void EntityBundle::clearComponentOverride(uint32_t sceneId, Entity entity, Compo
 	if (instance) {
 		auto entityIt = instance->overrides.find(entity);
 		if (entityIt != instance->overrides.end()) {
-			uint64_t bit = 1ULL << static_cast<int>(componentType);
-			entityIt->second &= ~bit;
-			if (entityIt->second == 0) {
+			entityIt->second &= ~Catalog::componentTypeToMask(componentType);
+			if (entityIt->second.none()) {
 				instance->overrides.erase(entityIt);
 			}
 		}
@@ -198,8 +196,7 @@ bool EntityBundle::hasComponentOverride(uint32_t sceneId, Entity entity, Compone
 	if (instance) {
 		auto entityIt = instance->overrides.find(entity);
 		if (entityIt != instance->overrides.end()) {
-			uint64_t bit = 1ULL << static_cast<int>(componentType);
-			return (entityIt->second & bit) != 0;
+			return entityIt->second.test(static_cast<size_t>(componentType));
 		}
 	}
 	return false;

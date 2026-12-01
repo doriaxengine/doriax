@@ -25,7 +25,7 @@ public:
         uint32_t instanceId;
         Entity rootEntity = NULL_ENTITY; // Root entity of this instance in the scene
         std::vector<EntityMember> members;
-        std::map<Entity, uint64_t> overrides; // entityId → bitmask of overridden ComponentTypes
+        std::map<Entity, ComponentMask> overrides; // overridden ComponentTypes per entity
     };
 
     // sceneId → list of instances

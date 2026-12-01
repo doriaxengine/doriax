@@ -1891,8 +1891,8 @@ std::vector<editor::BundleInstanceInfo> editor::Generator::writeBundleSources(co
                         ovr.sceneEntity = sceneEntity;
 
                         // Decode bitmask to ComponentType list
-                        for (int bit = 0; bit < 64; bit++) {
-                            if (bitmask & (1ULL << bit)) {
+                        for (size_t bit = 0; bit < bitmask.size(); bit++) {
+                            if (bitmask.test(bit)) {
                                 ovr.overriddenComponents.push_back(static_cast<ComponentType>(bit));
                             }
                         }

@@ -150,7 +150,7 @@ namespace doriax::editor{
         YAML::Node node;
         size_t transformIndex = 0;
         std::vector<EntityBundle::EntityMember> members;
-        std::map<Entity, uint64_t> overrides;
+        std::map<Entity, ComponentMask> overrides;
         std::vector<NestedBundleRecovery> nestedBundles;
     };
 

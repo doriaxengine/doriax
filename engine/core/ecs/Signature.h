@@ -8,8 +8,8 @@
 
 namespace doriax {
 
-    // 64 should be max number of components types
-    using Signature = std::bitset<64>;
+    // a bit per registered component type, room for a project's own
+    using Signature = std::bitset<128>;
 
 }
 

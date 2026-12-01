@@ -363,7 +363,7 @@ void editor::Project::overrideExternalRefComponents(EntityRegistry* scene, Entit
     for (const auto& member : instance.members) {
         for (ComponentType componentType : Catalog::findComponents(scene, member.localEntity)) {
             if (componentHasExternalEntityRef(scene, member.localEntity, componentType, memberLocals)) {
-                instance.overrides[member.localEntity] |= 1ULL << static_cast<int>(componentType);
+                instance.overrides[member.localEntity] |= Catalog::componentTypeToMask(componentType);
             }
         }
     }
@@ -8844,10 +8844,10 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
                 Stream::decodeComponents(localEntity, savedParent, scene, entry["components"]);
 
                 // Track which components are overridden
-                uint64_t overrideMask = 0;
+                ComponentMask overrideMask;
                 for (auto compIt = entry["components"].begin(); compIt != entry["components"].end(); ++compIt) {
                     ComponentType compType = Catalog::getComponentType(compIt->first.as<std::string>());
-                    overrideMask |= 1ULL << static_cast<int>(compType);
+                    overrideMask |= Catalog::componentTypeToMask(compType);
                 }
                 newInstance.overrides[localEntity] = overrideMask;
             }

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 #include "ComponentArray.h"
+#include "Signature.h"
 #include "Log.h"
 
 namespace doriax {
@@ -64,6 +65,10 @@ namespace doriax {
 			if (entries[index].array){
 				Log::error("Registering component type more than once");
 				return;
+			}
+			if (nextComponentIdId >= Signature().size()){
+				Log::error("Cannot register more than %zu component types", Signature().size());
+				throw std::out_of_range("Too many component types");
 			}
 
 			// Ids stay sequential: they are signature bit positions.
