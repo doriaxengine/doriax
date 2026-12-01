@@ -114,6 +114,11 @@ Texture::Texture(Framebuffer* framebuffer){
     this->svgScale = 1.0f;
 }
 
+Texture::Texture(TextureWrap wrapU, TextureWrap wrapV): Texture(){
+    this->wrapU = wrapU;
+    this->wrapV = wrapV;
+}
+
 Texture::Texture(const Texture& rhs){
     render = rhs.render;
     framebuffer = rhs.framebuffer;

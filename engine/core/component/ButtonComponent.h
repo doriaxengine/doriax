@@ -12,10 +12,11 @@ namespace doriax{
     struct DORIAX_API ButtonComponent{
         Entity label = NULL_ENTITY;
 
-        Texture textureNormal;
-        Texture textureHovered;
-        Texture texturePressed;
-        Texture textureDisabled;
+        // clamped like UIComponent::texture
+        Texture textureNormal = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
+        Texture textureHovered = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
+        Texture texturePressed = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
+        Texture textureDisabled = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
 
         Vector4 colorNormal = Vector4(1.0, 1.0, 1.0, 1.0);  //linear color
         Vector4 colorHovered = Vector4(1.0, 1.0, 1.0, 1.0);  //linear color

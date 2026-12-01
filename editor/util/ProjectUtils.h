@@ -104,6 +104,13 @@ public:
     // Keeps the action settings edited during a preview in its restore snapshot
     static void updateActionPreviewSnapshot(Entity entity, YAML::Node& components, EntityRegistry* registry);
 
+    // with repeat, linear filtering bleeds the opposite edge into the border
+    static Texture edgeClampedTexture(const std::string& path);
+    // sprites, tilemaps and UI default to clamped textures
+    static bool isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property);
+    // A new image for a texture property, see isEdgeClampedSlot
+    static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
+
     // Fills a Texture with the editor built-in default skybox cubemap.
     static void setDefaultSkyTexture(Texture& outTexture);
 

@@ -118,6 +118,30 @@ bool splitTrailingDuplicateNumber(const std::string& name, std::string& baseName
 
 }
 
+Texture editor::ProjectUtils::edgeClampedTexture(const std::string& path) {
+    Texture texture(path);
+    texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+    texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+    return texture;
+}
+
+bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
+    if (component == ComponentType::UIComponent)
+        return property == "texture";
+    if (component == ComponentType::ButtonComponent)
+        return true;
+    const std::string base = "baseColorTexture";
+    if (component == ComponentType::MeshComponent && property.size() >= base.size() &&
+            property.compare(property.size() - base.size(), base.size(), base) == 0) {
+        return scene->findComponent<SpriteComponent>(entity) || scene->findComponent<TilemapComponent>(entity);
+    }
+    return false;
+}
+
+Texture editor::ProjectUtils::slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path) {
+    return isEdgeClampedSlot(scene, entity, component, property) ? edgeClampedTexture(path) : Texture(path);
+}
+
 void editor::ProjectUtils::setDefaultSkyTexture(Texture& outTexture) {
     TextureData skyBack;
     TextureData skyBottom;

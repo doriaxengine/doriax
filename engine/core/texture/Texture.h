@@ -58,6 +58,7 @@ namespace doriax{
             Texture(const std::string& path);
             Texture(const std::string& id, TextureData data);
             Texture(Framebuffer* framebuffer);
+            Texture(TextureWrap wrapU, TextureWrap wrapV);
 
             void setPath(const std::string& path);
             void setData(const std::string& id, TextureData data);

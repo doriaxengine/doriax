@@ -1909,7 +1909,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             }
             Texture texture;
             if (!cubeMap) {
-                texture = Texture(paths[0]);
+                texture = ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, paths[0]);
             } else if (paths.size() == 1) {
                 texture.setCubeMap(paths[0]);
             } else {

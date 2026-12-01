@@ -13,6 +13,11 @@ using namespace doriax;
 Sprite::Sprite(Scene* scene): Mesh(scene){
     addComponent<SpriteComponent>();
     animation = NULL;
+
+    // repeat would bleed the opposite edge into the border
+    Texture& texture = getComponent<MeshComponent>().submeshes[0].material.baseColorTexture;
+    texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+    texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 }
 
 Sprite::Sprite(Scene* scene, Entity entity): Mesh(scene, entity){

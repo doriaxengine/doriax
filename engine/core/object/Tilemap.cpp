@@ -8,6 +8,11 @@ using namespace doriax;
 
 Tilemap::Tilemap(Scene* scene): Mesh(scene){
     addComponent<TilemapComponent>();
+
+    // tiles on the atlas border would bleed the opposite edge
+    Texture& texture = getComponent<MeshComponent>().submeshes[0].material.baseColorTexture;
+    texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+    texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 }
 
 Tilemap::Tilemap(Scene* scene, Entity entity): Mesh(scene, entity){

@@ -1550,7 +1550,11 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         ImGui::EndPopup();
         return;
     }
-    const Texture defaults = textureProp.def ? *static_cast<Texture*>(textureProp.def) : Texture();
+    Texture defaults = textureProp.def ? *static_cast<Texture*>(textureProp.def) : Texture();
+    if (ProjectUtils::isEdgeClampedSlot(sceneProject->scene, entities.front(), cpType, id)){
+        defaults.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        defaults.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+    }
 
     // SVG rasterization scale is only relevant for vector sources.
     bool isSvg = TextureData::hasSvgExtension(current->getPath().c_str());
@@ -1679,14 +1683,14 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                         for (Entity& entity : entities){
                             Texture* valueRef = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
                             originalTex[id][entity] = Texture(*valueRef);
-                            if (*valueRef != Texture(droppedRelativePath)){
-                                *valueRef = Texture(droppedRelativePath);
+                            Texture dropped = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, droppedRelativePath);
+                            if (*valueRef != dropped){
+                                *valueRef = dropped;
                                 markUpdate(entity);
                             }
                         }
                     }
                     if (payload->IsDelivery()){
-                        Texture texture(droppedRelativePath);
                         for (Entity& entity : entities){
                             Texture* valueRef = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
                             *valueRef = originalTex[id][entity];
@@ -1694,6 +1698,7 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                                 markUpdate(entity);
                                 continue;
                             }
+                            Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, droppedRelativePath);
                             cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture);
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
@@ -3933,8 +3938,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 if (ec || relative.empty() || *relative.begin() == "..") {
                     ImGui::OpenPopup("File Import Error");
                 }else{
-                    Texture texture(relative.generic_string());
                     for (Entity& entity : entities){
+                        Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, relative.generic_string());
                         cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, settings.onValueChanged);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                         finishProperty = true;
@@ -4601,8 +4606,9 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                                 for (Entity& entity : entities) {
                                     PropertyData prop = Catalog::findProperty(sceneProject->scene, entity, cpType, id);
                                     Material* matRef = static_cast<Material*>(prop.ref);
-                                    if (matRef->baseColorTexture != Texture(droppedImagePath)) {
-                                        matRef->baseColorTexture = Texture(droppedImagePath);
+                                    Texture dropped = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, baseTexId, droppedImagePath);
+                                    if (matRef->baseColorTexture != dropped) {
+                                        matRef->baseColorTexture = dropped;
                                         MeshComponent* mesh = sceneProject->scene->findComponent<MeshComponent>(entity);
                                         if (mesh) {
                                             auto pos = id.find('[');
@@ -4622,8 +4628,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                                 restoreMatDropPreview();
 
                                 if (insideAssets) {
-                                    Texture texture(droppedImagePath);
                                     for (Entity& entity : entities) {
+                                        Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, baseTexId, droppedImagePath);
                                         cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, baseTexId, texture, settings.onValueChanged);
                                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                                         finishProperty = true;

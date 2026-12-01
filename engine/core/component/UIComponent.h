@@ -47,7 +47,8 @@ namespace doriax{
         AABB aabb = AABB::ZERO;
         AABB worldAABB; // initially NULL
 
-        Texture texture;
+        // clamped, as repeat bleeds the opposite edge into the border
+        Texture texture = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
         Vector4 color = Vector4(1.0, 1.0, 1.0, 1.0); //linear color
 
         FunctionSubscribe<void()> onGetFocus;
