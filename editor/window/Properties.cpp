@@ -368,14 +368,10 @@ static std::vector<editor::EnumEntry> entriesRagdoll2DShape = {
     { (int)Ragdoll2DShape::CIRCLE, "Circle" }
 };
 
-// a texture slot's reset value, clamped if all slots are
-static Texture textureSlotDefault(Scene* scene, const std::vector<Entity>& entities, editor::ComponentType cpType, const std::string& id, const Texture* def){
+// a texture slot's reset value, clamped for sprites, polygons and UI
+static Texture textureSlotDefault(Scene* scene, Entity entity, editor::ComponentType cpType, const std::string& id, const Texture* def){
     Texture texture = def ? *def : Texture();
-    bool clamped = !entities.empty();
-    for (Entity entity : entities){
-        clamped = clamped && editor::ProjectUtils::isEdgeClampedSlot(scene, entity, cpType, id);
-    }
-    if (clamped){
+    if (editor::ProjectUtils::isEdgeClampedSlot(scene, entity, cpType, id)){
         texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
         texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
     }
@@ -1538,13 +1534,13 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
     };
 
     // Renders a "<label> | <combo>" property row for an enum-backed sampler field, matching
-    // propertyRow's Enum layout, including the rotate-left reset button when the value
-    // differs from the default. propertyRow itself can't be used here: it resolves ids
+    // propertyRow's Enum layout, including the rotate-left reset button when a selected
+    // texture differs from its default. propertyRow itself can't be used here: it resolves ids
     // through the Catalog and commits PropertyCmd<int>, while these fields live inside the
     // Texture value (private members, not Catalog properties), so the whole Texture must be
-    // committed instead. Returns true and sets outValue when the selection changes; a reset
-    // click reports the default as the new selection.
-    auto comboRow = [this](const char* label, const char* comboId, const std::vector<editor::EnumEntry>& entries, int currentValue, int defaultValue, int& outValue, bool& outReset) -> bool {
+    // committed instead. Returns true and sets outValue when the selection changes, or
+    // outReset when the reset button is clicked.
+    auto comboRow = [this](const char* label, const char* comboId, const std::vector<editor::EnumEntry>& entries, int currentValue, bool changed, int& outValue, bool& outReset) -> bool {
         int item = 0;
         for (size_t i = 0; i < entries.size(); ++i){
             if (entries[i].value == currentValue){
@@ -1556,14 +1552,13 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         for (const auto& entry : entries)
             names.push_back(entry.name);
 
-        bool reset = propertyHeader(label, 12 * ImGui::GetFontSize(), currentValue != defaultValue, false);
+        bool reset = propertyHeader(label, 12 * ImGui::GetFontSize(), changed, false);
         outReset = false;
         if (ImGui::Combo(comboId, &item, names.data(), (int)names.size())){
             outValue = entries[item].value;
             return true;
         }
         if (reset){
-            outValue = defaultValue;
             outReset = true;
             return true;
         }
@@ -1578,7 +1573,8 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         ImGui::EndPopup();
         return;
     }
-    const Texture defaults = textureSlotDefault(sceneProject->scene, entities, cpType, id, static_cast<Texture*>(textureProp.def));
+    const Texture* catalogDefault = static_cast<Texture*>(textureProp.def);
+    const Texture defaults = catalogDefault ? *catalogDefault : Texture();
 
     // SVG rasterization scale is only relevant for vector sources.
     bool isSvg = TextureData::hasSvgExtension(current->getPath().c_str());
@@ -1604,26 +1600,28 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         const char* label;
         const char* comboId;
         const std::vector<editor::EnumEntry>* entries;
-        int current;
-        int def;
         void (*set)(Texture&, int);
         int (*get)(const Texture&);
     };
     const SamplerRow samplerRows[] = {
-        {"Min Filter", "##texset_min", &entriesTextureMinFilter, (int)current->getMinFilter(), (int)defaults.getMinFilter(), [](Texture& t, int v){ t.setMinFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMinFilter(); }},
-        {"Mag Filter", "##texset_mag", &entriesTextureFilter, (int)current->getMagFilter(), (int)defaults.getMagFilter(), [](Texture& t, int v){ t.setMagFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMagFilter(); }},
-        {"Wrap U", "##texset_wrapu", &entriesTextureWrap, (int)current->getWrapU(), (int)defaults.getWrapU(), [](Texture& t, int v){ t.setWrapU((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapU(); }},
-        {"Wrap V", "##texset_wrapv", &entriesTextureWrap, (int)current->getWrapV(), (int)defaults.getWrapV(), [](Texture& t, int v){ t.setWrapV((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapV(); }},
-        {"Alpha Border", "##texset_alphaborder", &entriesTextureAlphaBorder, (int)current->getAlphaBorder(), (int)defaults.getAlphaBorder(), [](Texture& t, int v){ t.setAlphaBorder((TextureAlphaBorder)v); }, [](const Texture& t){ return (int)t.getAlphaBorder(); }},
+        {"Min Filter", "##texset_min", &entriesTextureMinFilter, [](Texture& t, int v){ t.setMinFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMinFilter(); }},
+        {"Mag Filter", "##texset_mag", &entriesTextureFilter, [](Texture& t, int v){ t.setMagFilter((TextureFilter)v); }, [](const Texture& t){ return (int)t.getMagFilter(); }},
+        {"Wrap U", "##texset_wrapu", &entriesTextureWrap, [](Texture& t, int v){ t.setWrapU((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapU(); }},
+        {"Wrap V", "##texset_wrapv", &entriesTextureWrap, [](Texture& t, int v){ t.setWrapV((TextureWrap)v); }, [](const Texture& t){ return (int)t.getWrapV(); }},
+        {"Alpha Border", "##texset_alphaborder", &entriesTextureAlphaBorder, [](Texture& t, int v){ t.setAlphaBorder((TextureAlphaBorder)v); }, [](const Texture& t){ return (int)t.getAlphaBorder(); }},
     };
-    const Texture* catalogDefault = static_cast<Texture*>(textureProp.def);
     for (const SamplerRow& row : samplerRows){
+        // each slot against its own default, a sprite's clamped, a mesh's not
+        bool changed = false;
+        for (Entity entity : entities){
+            Texture* texture = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
+            changed = changed || (texture && row.get(*texture) != row.get(textureSlotDefault(sceneProject->scene, entity, cpType, id, catalogDefault)));
+        }
         int chosen = 0;
         bool reset = false;
-        if (comboRow(row.label, row.comboId, *row.entries, row.current, row.def, chosen, reset)){
+        if (comboRow(row.label, row.comboId, *row.entries, row.get(*current), changed, chosen, reset)){
             applyToTextures([&](Entity entity, Texture& t){
-                // a reset takes each slot to its own default
-                row.set(t, reset ? row.get(textureSlotDefault(sceneProject->scene, {entity}, cpType, id, catalogDefault)) : chosen);
+                row.set(t, reset ? row.get(textureSlotDefault(sceneProject->scene, entity, cpType, id, catalogDefault)) : chosen);
                 return true;
             });
         }
@@ -3874,12 +3872,12 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         bool defChanged = false;
         if (defArr){
             for (Entity& entity : entities){
-                defChanged = defChanged || eValue[entity] != textureSlotDefault(sceneProject->scene, {entity}, cpType, id, defArr);
+                defChanged = defChanged || eValue[entity] != textureSlotDefault(sceneProject->scene, entity, cpType, id, defArr);
             }
         }
         if (propertyHeader(label, settings.secondColSize, defChanged, settings.child) && defArr){
             for (Entity& entity : entities){
-                const Texture defTexture = textureSlotDefault(sceneProject->scene, {entity}, cpType, id, defArr);
+                const Texture defTexture = textureSlotDefault(sceneProject->scene, entity, cpType, id, defArr);
                 cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, defTexture, settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 finishProperty = true;
