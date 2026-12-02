@@ -98,6 +98,10 @@ bool TextureRender::isViewValid(uint32_t viewId){
     return SokolTexture::isViewValid(viewId);
 }
 
+void TextureRender::setVulkanViewDestroyHook(void (*hook)(const void* view)){
+    SokolTexture::setVulkanViewDestroyHook(hook);
+}
+
 bool TextureRender::isCreated(){
     return backend.isCreated();
 }

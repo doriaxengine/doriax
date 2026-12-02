@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace doriax;
@@ -55,9 +56,9 @@ struct Renderer::State{
     };
     std::unordered_map<uint32_t, ImGuiTexture> imguiTextures;
     std::vector<RetiredImGuiTexture> retiredImGuiTextures;
-    // Sokol owns these image views and deletes them after its own fences, while
-    // ImGui submits command buffers with a separate fence schedule.
-    bool imguiViewReleased = false;
+    // views ImGui has drawn that sokol has not destroyed yet
+    std::unordered_set<VkImageView> imguiViews;
+    bool imguiFramesInFlight = false;
     uint32_t completedFrameCount = 0;
     CameraRender render;
     bool swapchainRebuild = false;
@@ -73,8 +74,10 @@ struct Renderer::State{
     void rebuildImGuiPipeline();
     bool createMainSwapchain(int width, int height, bool synchronized);
     void retireImGuiTexture(VkDescriptorSet descriptor);
-    void drainImGuiCommandBuffers();
+    void waitImGuiFrames();
     void waitSecondaryViewportFences();
+    inline static State* hookState = nullptr;
+    static void beforeViewDestroy(const void* view);
     void flushRetiredImGuiTextures(bool all);
 };
 
@@ -329,6 +332,7 @@ bool Renderer::State::createMainSwapchain(
             checkVkResult(result);
             return false;
         }
+        imguiFramesInFlight = false;
         flushRetiredImGuiTextures(true);
     }
     destroySokolSemaphores();
@@ -383,11 +387,11 @@ void Renderer::State::retireImGuiTexture(VkDescriptorSet descriptor){
     }
     if (delay < 2) delay = 2;
     retiredImGuiTextures.push_back({descriptor, completedFrameCount + delay});
-    imguiViewReleased = true;
 }
 
 void Renderer::State::waitSecondaryViewportFences(){
-    if (device == VK_NULL_HANDLE) return;
+    // a lost device has nothing left to wait for, and the wait can stall on one
+    if (device == VK_NULL_HANDLE || deviceLost) return;
     if (!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) return;
 
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
@@ -404,6 +408,7 @@ void Renderer::State::waitSecondaryViewportFences(){
             const VkResult result =
                 vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
             if (result != VK_SUCCESS) checkVkResult(result);
+            if (deviceLost) return;
         }
     }
 }
@@ -445,25 +450,33 @@ void Renderer::State::flushRetiredImGuiTextures(bool all){
         retiredImGuiTextures.end());
 }
 
-void Renderer::State::drainImGuiCommandBuffers(){
-    if (device == VK_NULL_HANDLE || !imguiViewReleased) return;
-    imguiViewReleased = false;
-    // Only the frame ImGui is about to record is known to be idle here; the
-    // other swapchain frames may still be reading the released view from
-    // their descriptor sets, so wait for all of them before Sokol frees it.
+void Renderer::State::waitImGuiFrames(){
+    imguiFramesInFlight = false;
+    if (device == VK_NULL_HANDLE || deviceLost) return;
     for (int frame = 0; frame < swapchain.Frames.Size; frame++){
         VkFence fence = swapchain.Frames[frame].Fence;
         if (fence == VK_NULL_HANDLE) continue;
         const VkResult result =
             vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
         if (result != VK_SUCCESS) checkVkResult(result);
+        if (deviceLost) return;
     }
     waitSecondaryViewportFences();
+}
+
+// sokol frees a view on its own fences, which do not cover ImGui submits
+void Renderer::State::beforeViewDestroy(const void* view){
+    if (!hookState) return;
+    if (hookState->imguiViews.erase(reinterpret_cast<VkImageView>(
+            const_cast<void*>(view))) == 0) return;
+    if (hookState->imguiFramesInFlight) hookState->waitImGuiFrames();
 }
 
 Renderer::Renderer() : state(std::make_unique<State>()){}
 
 Renderer::~Renderer(){
+    TextureRender::setVulkanViewDestroyHook(nullptr);
+    State::hookState = nullptr;
     // a lost device has nothing left to wait for, and the wait can stall on one
     if (state->device != VK_NULL_HANDLE && !deviceLost) vkDeviceWaitIdle(state->device);
     state->destroySokolSemaphores();
@@ -508,14 +521,20 @@ bool Renderer::init(const RendererPlatform& platform, int width, int height, boo
     info.CheckVkResultFn = checkVkResult;
     if (!ImGui_ImplVulkan_Init(&info)) return false;
 
+    State::hookState = state.get();
+    TextureRender::setVulkanViewDestroyHook(State::beforeViewDestroy);
+
     return true;
 }
 
 void Renderer::shutdownImGui(){
+    TextureRender::setVulkanViewDestroyHook(nullptr);
+    State::hookState = nullptr;
     if (state->device != VK_NULL_HANDLE && !deviceLost) vkDeviceWaitIdle(state->device);
     state->flushRetiredImGuiTextures(true);
     ImGui_ImplVulkan_Shutdown();
     state->imguiTextures.clear();
+    state->imguiViews.clear();
     ImGui::GetPlatformIO().Platform_CreateVkSurface = nullptr;
 }
 
@@ -548,10 +567,6 @@ bool Renderer::beginFrame(){
     if (result != VK_SUCCESS) return state->failMainFrame(result);
     state->completedFrameCount++;
     state->flushRetiredImGuiTextures(false);
-    // Sokol collects its delete queue when the first pass of the frame opens,
-    // and that is where a view handed to ImGui gets destroyed. The frames that
-    // still reference it have to finish before the frame is drawn.
-    state->drainImGuiCommandBuffers();
     return true;
 }
 
@@ -560,10 +575,6 @@ void Renderer::newFrame(){
 }
 
 bool Renderer::endFrame(ImDrawData* drawData, int width, int height){
-    // Textures are also retired while the frame is built (a view that changed
-    // or went invalid), that is after the drain in beginFrame, and the pass
-    // below is where Sokol collects its delete queue.
-    state->drainImGuiCommandBuffers();
     // App::show() may create preview framebuffers. Initialize those before
     // opening the swapchain pass so Sokol never sees nested passes.
     state->render.setClearColor(Vector4(0.45f, 0.55f, 0.60f, 1.00f));
@@ -652,6 +663,7 @@ bool Renderer::endFrame(ImDrawData* drawData, int width, int height){
     submitInfo.pSignalSemaphores = &signalSemaphore;
     result = vkQueueSubmit(state->queue, 1, &submitInfo, frame.Fence);
     if (result != VK_SUCCESS) return state->failMainFrame(result);
+    state->imguiFramesInFlight = true;
     return true;
 }
 
@@ -682,6 +694,7 @@ void Renderer::renderViewports(bool render){
     ImGui::UpdatePlatformWindows();
     if (render){
         ImGui::RenderPlatformWindowsDefault();
+        state->imguiFramesInFlight = true;
     }
 }
 
@@ -706,6 +719,7 @@ ImTextureID Renderer::getTexture(TextureRender* texture){
     VkDescriptorSet descriptor = ImGui_ImplVulkan_AddTexture(
         imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     state->imguiTextures.emplace(viewId, State::ImGuiTexture{descriptor, imageView});
+    state->imguiViews.insert(imageView);
     return reinterpret_cast<ImTextureID>(descriptor);
 }
 

@@ -54,6 +54,7 @@ namespace doriax {
 
         uint32_t getViewId() const;
         static bool isViewValid(uint32_t viewId);
+        static void setVulkanViewDestroyHook(void (*hook)(const void* view));
 
         bool isCreated();
         ColorFormat getColorFormat();

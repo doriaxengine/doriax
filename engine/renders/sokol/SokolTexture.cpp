@@ -22,13 +22,18 @@
 namespace {
 VkResult createSokolImage(VkDevice device, const VkImageCreateInfo* createInfo,
                           const VkAllocationCallbacks* allocator, VkImage* image);
+void destroySokolImageView(VkDevice device, VkImageView view,
+                           const VkAllocationCallbacks* allocator);
+void (*viewDestroyHook)(const void* view) = nullptr;
 }
 
 #define vkCreateImage createSokolImage
+#define vkDestroyImageView destroySokolImageView
 
 #include "../../libs/sokol/sokol.cpp"
 
 #undef vkCreateImage
+#undef vkDestroyImageView
 
 namespace {
 VkResult createSokolImage(VkDevice device, const VkImageCreateInfo* createInfo,
@@ -37,6 +42,13 @@ VkResult createSokolImage(VkDevice device, const VkImageCreateInfo* createInfo,
     if (info.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     return vkCreateImage(device, &info, allocator, image);
+}
+
+// The editor hands views to ImGui, whose frames sokol's fences do not cover
+void destroySokolImageView(VkDevice device, VkImageView view,
+                           const VkAllocationCallbacks* allocator){
+    if (viewDestroyHook) viewDestroyHook(reinterpret_cast<const void*>(view));
+    vkDestroyImageView(device, view, allocator);
 }
 }
 #endif
@@ -652,6 +664,14 @@ const void* SokolTexture::getVulkanImageHandler() const{
 
 uint32_t SokolTexture::getViewId() const{
     return view.id;
+}
+
+void SokolTexture::setVulkanViewDestroyHook(void (*hook)(const void* view)){
+#if defined(DORIAX_EDITOR) && defined(SOKOL_VULKAN)
+    viewDestroyHook = hook;
+#else
+    (void)hook;
+#endif
 }
 
 bool SokolTexture::isViewValid(uint32_t viewId){

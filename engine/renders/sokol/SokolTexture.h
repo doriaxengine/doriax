@@ -69,6 +69,8 @@ namespace doriax{
 
         uint32_t getViewId() const;
         static bool isViewValid(uint32_t viewId);
+        // Editor on Vulkan: called right before sokol destroys an image view
+        static void setVulkanViewDestroyHook(void (*hook)(const void* view));
 
         bool isCreated();
         ColorFormat getColorFormat() const;
