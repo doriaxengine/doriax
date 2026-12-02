@@ -95,6 +95,7 @@ namespace doriax{
         bool hardSkin = false;
         bool written = false; // the mesh holds simulated vertices
         bool loggedWait = false;
+        bool loggedEmpty = false; // closed mesh without pressure
     };
 
 }

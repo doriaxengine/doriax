@@ -295,6 +295,8 @@ namespace doriax{
 		void destroySoftBody3D(Entity entity, SoftBody3DComponent& softBody);
 		// welded mesh vertices in world space, as pins count them
 		static bool getSoftBody3DVertices(Scene* scene, Entity entity, std::vector<Vector3>& positions, std::vector<Vector3>* normals = nullptr);
+		// keeps a closed mesh round, 0 when the mesh is open
+		static float getSoftBody3DBallPressure(Scene* scene, Entity entity, float mass);
 
 		bool loadRagdoll3D(Entity entity);
 		void destroyRagdoll3D(Ragdoll3DComponent& ragdoll);

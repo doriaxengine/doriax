@@ -12097,7 +12097,7 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     RowSettings settingsPressure;
     settingsPressure.stepSize = 1.0f;
     settingsPressure.format = "%.1f";
-    settingsPressure.help = "Pushes a closed mesh outwards, like the air in a ball. About 100 keeps a 1 kg ball round.";
+    settingsPressure.help = "The air in a closed mesh, without it a ball folds up. About 100 keeps a 1 kg ball of radius 1 round, more for bigger or heavier ones.";
 
     RowSettings settingsValue;
     settingsValue.stepSize = 0.01f;

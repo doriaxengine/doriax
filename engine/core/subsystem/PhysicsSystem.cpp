@@ -553,6 +553,25 @@ namespace {
         }
     }
 
+    // each edge has one face on either side, as on a ball
+    bool softBodyClosed(const std::vector<uint32_t>& faces){
+        std::set<std::pair<uint32_t, uint32_t>> edges;
+        for (size_t f = 0; f + 2 < faces.size(); f += 3){
+            for (size_t i = 0; i < 3; i++){
+                if (!edges.insert(std::make_pair(faces[f + i], faces[f + (i + 1) % 3])).second){
+                    return false;
+                }
+            }
+        }
+        for (const std::pair<uint32_t, uint32_t>& edge : edges){
+            if (edges.count(std::make_pair(edge.second, edge.first)) == 0){
+                return false;
+            }
+        }
+
+        return !edges.empty();
+    }
+
     // the skin a mesh is drawn with, kept by the model above it
     const ModelSkinBinding* findSkinBinding(Scene* scene, Entity entity){
         if (!scene->findComponent<SkinComponent>(entity)){
@@ -2917,6 +2936,11 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     const ModelSkinBinding* skin = findSkinBinding(scene, entity);
     const bool following = skin || numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
 
+    if (!following && softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && !softBody.loggedEmpty && softBodyClosed(data.faces)){
+        Log::warn("3D soft body of entity %u is a closed mesh without pressure, it folds up like an empty bag", entity);
+        softBody.loggedEmpty = true;
+    }
+
     // world space without the translation
     const Vector3 origin = transform->worldPosition;
     const Matrix4 toBody = Matrix4::translateMatrix(-origin) * transform->modelMatrix;
@@ -3175,6 +3199,31 @@ bool PhysicsSystem::getSoftBody3DVertices(Scene* scene, Entity entity, std::vect
     }
 
     return true;
+}
+
+float PhysicsSystem::getSoftBody3DBallPressure(Scene* scene, Entity entity, float mass){
+    MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    SoftBodyMesh data;
+    if (!mesh || !transform || !buildSoftBodyMesh(*mesh, data) || !softBodyClosed(data.faces)){
+        return 0.0f;
+    }
+
+    float volume = 0.0f;
+    for (size_t f = 0; f + 2 < data.faces.size(); f += 3){
+        const Vector3& a = data.vertices[data.faces[f]];
+        volume += a.dotProduct(data.vertices[data.faces[f + 1]].crossProduct(data.vertices[data.faces[f + 2]]));
+    }
+    volume *= std::fabs(transform->modelMatrix.determinant()) / 6.0f;
+    // an inside out mesh holds no air
+    if (volume <= 0.0f){
+        return 0.0f;
+    }
+
+    // as a ball of that volume, it stretches the same at any size
+    const float radius = std::cbrt(volume * 0.75f / JPH::JPH_PI);
+
+    return 100.0f * mass * radius * radius;
 }
 
 void PhysicsSystem::applySoftBody3DFilter(SoftBody3DComponent& softBody){
