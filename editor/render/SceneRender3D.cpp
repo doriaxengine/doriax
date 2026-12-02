@@ -739,15 +739,19 @@ void editor::SceneRender3D::createOrUpdateRagdollLines(Entity entity, const Tran
     }
 }
 
+bool editor::SceneRender3D::instanciateIKLines(Entity entity){
+    if (ikLines.find(entity) == ikLines.end()) {
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        ikLines[entity] = new Lines(scene);
+        ikLines[entity]->setLayers(EDITOR_LAYER);
+        return true;
+    }
+    return false;
+}
+
 // each chain's bones, with lines to its target and pole
 void editor::SceneRender3D::createOrUpdateIKLines(Entity entity, const Transform& transform, const IK3DComponent& ik, bool visible){
-    auto it = ikLines.find(entity);
-    if (it == ikLines.end()) {
-        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
-        it = ikLines.emplace(entity, new Lines(scene)).first;
-        it->second->setLayers(EDITOR_LAYER);
-    }
-    Lines* lines = it->second;
+    Lines* lines = ikLines[entity];
     lines->clearLines();
     lines->setVisible(transform.visibleInHierarchy && visible);
     if (!transform.visibleInHierarchy || !visible) return;
@@ -756,7 +760,7 @@ void editor::SceneRender3D::createOrUpdateIKLines(Entity entity, const Transform
     const Vector4 targetColor(0.2f, 0.95f, 0.95f, 1.0f);
     const Vector4 poleColor(0.75f, 0.55f, 1.0f, 1.0f);
     for (const IK3DChain& chain : ik.chains) {
-        Entity tip = chain.bone.empty() ? NULL_ENTITY : scene->findEntity(chain.bone, entity);
+        Entity tip = MeshSystem::findBone(scene, entity, chain.bone);
         Transform* tipTransform = tip != NULL_ENTITY ? scene->findComponent<Transform>(tip) : NULL;
         if (!tipTransform) continue;
 
@@ -772,15 +776,22 @@ void editor::SceneRender3D::createOrUpdateIKLines(Entity entity, const Transform
             current = parent;
         }
 
-        if (Transform* target = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : NULL) {
+        Transform* target = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : NULL;
+        if (target) {
             lines->addLine(tipTransform->worldPosition, target->worldPosition, targetColor);
         }
         if (chain.type == IK3DType::LOOK_AT) {
-            const Vector4 axis = tipTransform->modelMatrix * Vector4(chain.axis.x, chain.axis.y, chain.axis.z, 0.0f);
-            lines->addLine(tipTransform->worldPosition, tipTransform->worldPosition + Vector3(axis.x, axis.y, axis.z), boneColor);
+            // the way it faces, as far as its target
+            const Vector4 facing = tipTransform->modelMatrix * Vector4(chain.axis.x, chain.axis.y, chain.axis.z, 0.0f);
+            const Vector3 axis(facing.x, facing.y, facing.z);
+            const float reach = target ? (target->worldPosition - tipTransform->worldPosition).length() : 1.0f;
+            if (axis.squaredLength() > 0.0f) {
+                lines->addLine(tipTransform->worldPosition, tipTransform->worldPosition + axis.normalized() * reach, boneColor);
+            }
         }
+        // a pole bends two bones only
         Transform* pole = chain.pole != NULL_ENTITY ? scene->findComponent<Transform>(chain.pole) : NULL;
-        if (pole && middle && chain.type == IK3DType::REACH) {
+        if (pole && middle && chain.type == IK3DType::REACH && chain.chainLength == 2 && current != middle) {
             lines->addLine(middle->worldPosition, pole->worldPosition, poleColor);
         }
     }
@@ -2462,6 +2473,7 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
 
         if (signature.test(scene->getComponentId<IK3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
             currentIKs.insert(entity);
+            instanciateIKLines(entity);
             IK3DComponent& ik = scene->getComponent<IK3DComponent>(entity);
             // its own selection or a selected target or pole shows it
             bool shown = isDescendantSelected(entity);

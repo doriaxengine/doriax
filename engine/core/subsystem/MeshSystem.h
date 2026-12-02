@@ -179,6 +179,8 @@ namespace doriax{
         static std::vector<Skin2DBone> generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton, const std::vector<PolygonPoint>& points);
         // a skin's frame: its skeleton, or the parent of a bone one
         static Entity getSkin2DFrame(Scene* scene, Entity skeleton);
+        // a model's bone of that name, else any entity of it under owner
+        static Entity findBone(Scene* scene, Entity owner, const std::string& name);
         // a bone's rest in the frame, entities with no rest as they are
         static Matrix4 getBone2DRestMatrix(Scene* scene, Entity bone, Entity frame);
         // the four bones that move a point and their share, as drawn

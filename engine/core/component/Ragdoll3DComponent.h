@@ -63,6 +63,10 @@ namespace doriax{
         Quaternion targetRotation;
         Vector3 syncedPosition;
         Quaternion syncedRotation;
+        // the local pose under the written one, given back each frame
+        Vector3 animatedPosition;
+        Quaternion animatedRotation;
+        bool synced = false;
     };
 
     // a push on a bone that waits for a mode switch

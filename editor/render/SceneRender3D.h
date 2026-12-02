@@ -136,6 +136,7 @@ namespace doriax::editor{
         void createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character3DComponent& character, bool visible, bool highlighted);
         bool instanciateRagdollLines(Entity entity);
         void createOrUpdateRagdollLines(Entity entity, const Transform& transform, const Ragdoll3DComponent& ragdoll, bool visible, bool highlighted);
+        bool instanciateIKLines(Entity entity);
         void createOrUpdateIKLines(Entity entity, const Transform& transform, const IK3DComponent& ik, bool visible);
         bool instanciateSoftBodyLines(Entity entity);
         void createOrUpdateSoftBodyLines(Entity entity, const Transform& transform, const SoftBody3DComponent& softBody, bool visible);

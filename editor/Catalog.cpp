@@ -5443,9 +5443,13 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* target = Catalog::getPropertyRef<std::vector<Skin2DBone>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
             } else if (compType == ComponentType::IK3DComponent && property == "chains") {
+                // each instance finds its own bones
                 auto* source = Catalog::getPropertyRef<std::vector<IK3DChain>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<IK3DChain>>(targetRegistry, targetEntity, compType, property);
-                if (source && target) *target = *source;
+                if (source && target) {
+                    *target = *source;
+                    for (IK3DChain& chain : *target) chain.entity = NULL_ENTITY;
+                }
             } else if (compType == ComponentType::Ragdoll2DComponent && property == "parts") {
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);

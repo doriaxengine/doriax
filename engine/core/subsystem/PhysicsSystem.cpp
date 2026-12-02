@@ -3429,6 +3429,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
             continue;
         }
         part.entity = bone->second;
+        part.synced = false;
         resolveWorldPose(scene, part.entity);
         order.push_back((int)p);
     }
@@ -3943,6 +3944,33 @@ void PhysicsSystem::readRagdoll3D(Ragdoll3DComponent& ragdoll){
     }
 }
 
+void PhysicsSystem::restoreRagdolls3D(){
+    if (paused){
+        return;
+    }
+
+    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+    for (size_t i = 0; i < ragdolls3d->size(); i++){
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        // switched to kinematic, the bones hold where they fell
+        const bool hold = ragdoll.loadedMode == Ragdoll3DMode::KINEMATIC;
+        for (Ragdoll3DPart& part : ragdoll.parts){
+            Transform* transform = part.synced && !hold ? scene->findComponent<Transform>(part.entity) : NULL;
+            part.synced = false;
+            if (!transform){
+                continue;
+            }
+            if (transform->position == part.syncedPosition){
+                transform->position = part.animatedPosition;
+            }
+            if (transform->rotation == part.syncedRotation){
+                transform->rotation = part.animatedRotation;
+            }
+            transform->needUpdate = true;
+        }
+    }
+}
+
 void PhysicsSystem::updateRagdolls3D(){
     if (paused){
         return;
@@ -4002,11 +4030,14 @@ void PhysicsSystem::updateRagdolls3D(){
                     position = parent->modelMatrix.inverse() * position;
                     rotation = parent->worldRotation.inverse() * rotation;
                 }
+                part.animatedPosition = transform->position;
+                part.animatedRotation = transform->rotation;
                 transform->position = position;
                 transform->rotation = rotation;
                 transform->needUpdate = true;
                 part.syncedPosition = position;
                 part.syncedRotation = rotation;
+                part.synced = true;
             }
             render->updateTransform(*transform, ragdoll.chain[c]);
         }

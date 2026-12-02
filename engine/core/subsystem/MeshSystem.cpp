@@ -764,6 +764,19 @@ std::vector<PolygonPoint> MeshSystem::generatePolygonGrid(float width, float hei
     return points;
 }
 
+Entity MeshSystem::findBone(Scene* scene, Entity owner, const std::string& name){
+    if (name.empty()){
+        return NULL_ENTITY;
+    }
+    if (ModelComponent* model = scene->findComponent<ModelComponent>(owner)){
+        auto bone = model->bonesNameMapping.find(name);
+        if (bone != model->bonesNameMapping.end() && scene->isParentOf(owner, bone->second)){
+            return bone->second;
+        }
+    }
+    return scene->findEntity(name, owner);
+}
+
 Entity MeshSystem::getSkin2DFrame(Scene* scene, Entity skeleton){
     // a bone as skeleton bends the skin too, from above it
     if (scene->findComponent<Bone2DComponent>(skeleton)){

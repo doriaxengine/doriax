@@ -303,6 +303,8 @@ namespace doriax{
 		// filter bits of a built one, after the step if one runs
 		void applySoftBody3DFilter(SoftBody3DComponent& softBody);
 		void applyRagdoll3DFilter(Ragdoll3DComponent& ragdoll);
+		// gives the bones written last frame their animated pose back
+		void restoreRagdolls3D();
 		// writes the ragdoll pose over the animated bones
 		void updateRagdolls3D();
 		// parts fitted to each bone's skin, small bones join parents

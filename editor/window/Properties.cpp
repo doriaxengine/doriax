@@ -12354,9 +12354,10 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
             propertyRow(RowPropertyType::Enum, cpType, key + ".type", "Type", sceneProject, entities, settingsType);
             propertyRow(RowPropertyType::LocalEntity, cpType, key + ".target", "Target", sceneProject, entities, settingsTarget);
             if (chain.type == IK3DType::REACH){
-                propertyRow(RowPropertyType::LocalEntity, cpType, key + ".pole", "Pole", sceneProject, entities, settingsPole);
                 propertyRow(RowPropertyType::UInt, cpType, key + ".chainLength", "Chain Length", sceneProject, entities, settingsChain);
-                if (chain.chainLength != 2){
+                if (chain.chainLength == 2){
+                    propertyRow(RowPropertyType::LocalEntity, cpType, key + ".pole", "Pole", sceneProject, entities, settingsPole);
+                }else{
                     propertyRow(RowPropertyType::UInt, cpType, key + ".iterations", "Iterations", sceneProject, entities, settingsIterations);
                 }
                 propertyRow(RowPropertyType::Bool, cpType, key + ".matchRotation", "Match Rotation", sceneProject, entities, settingsMatch);
@@ -12368,13 +12369,15 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
 
             // puts the target on the bone, its rotation too, to start from
             if (chain.type == IK3DType::REACH && entities.size() == 1){
-                Entity bone = chain.bone.empty() ? NULL_ENTITY : scene->findEntity(chain.bone, entities[0]);
+                Entity bone = MeshSystem::findBone(scene, entities[0], chain.bone);
                 Transform* boneTransform = bone != NULL_ENTITY ? scene->findComponent<Transform>(bone) : nullptr;
                 Transform* targetTransform = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : nullptr;
-                ImGui::BeginDisabled(!boneTransform || !targetTransform);
-                if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS " Target to Bone") && boneTransform && targetTransform){
+                Transform* parent = targetTransform && targetTransform->parent != NULL_ENTITY ? scene->findComponent<Transform>(targetTransform->parent) : nullptr;
+                // a parent scaled to nothing has no space to put it in
+                const bool placeable = boneTransform && targetTransform && (!parent || std::fabs(parent->modelMatrix.determinant()) > 1e-12f);
+                ImGui::BeginDisabled(!placeable);
+                if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS " Target to Bone") && placeable){
                     Matrix4 local = boneTransform->modelMatrix;
-                    Transform* parent = targetTransform->parent != NULL_ENTITY ? scene->findComponent<Transform>(targetTransform->parent) : nullptr;
                     if (parent){
                         local = parent->modelMatrix.inverse() * local;
                     }

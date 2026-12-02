@@ -2098,6 +2098,9 @@ void ActionSystem::update(double dt){
 #ifdef DORIAX_PHYSICS_2D
     scene->getSystem<PhysicsSystem>()->restoreRagdolls2D();
 #endif
+#ifdef DORIAX_PHYSICS_3D
+    scene->getSystem<PhysicsSystem>()->restoreRagdolls3D();
+#endif
     scene->getSystem<RenderSystem>()->restoreIK();
 
     // rest poses before the animation moves the bones

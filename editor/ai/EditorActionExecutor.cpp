@@ -3277,7 +3277,7 @@ ActionResult EditorActionExecutor::addIK3DChain(const Json& arguments) {
 
     IK3DChain chain;
     chain.bone = arguments.value("bone", "");
-    if (scene->findEntity(chain.bone, entity) == NULL_ENTITY) {
+    if (MeshSystem::findBone(scene, entity, chain.bone) == NULL_ENTITY) {
         return failResult("No bone named '" + chain.bone + "' under the entity.");
     }
     const std::string type = lower(arguments.value("type", "reach"));

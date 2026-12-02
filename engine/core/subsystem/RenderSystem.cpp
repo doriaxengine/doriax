@@ -9756,10 +9756,10 @@ namespace{
         return rotation;
     }
 
-    // any direction at a right angle to this one
+    // any direction at a right angle to this one, of any length
     Vector3 perpendicular(const Vector3& direction){
-        const Vector3 other = std::fabs(direction.x) < 0.9f ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 1.0f, 0.0f);
-        return direction.crossProduct(other);
+        const bool alongX = direction.x * direction.x > 0.81f * direction.squaredLength();
+        return direction.crossProduct(alongX ? Vector3(0.0f, 1.0f, 0.0f) : Vector3(1.0f, 0.0f, 0.0f));
     }
 
 }
@@ -9775,9 +9775,9 @@ void RenderSystem::updateIK3D(){
             if (chain.weight <= 0.0f || !targetTransform || chain.bone.empty()){
                 continue;
             }
-            // by name under the entity, again once gone or renamed
-            if (chain.entity == NULL_ENTITY || scene->getEntityName(chain.entity) != chain.bone){
-                chain.entity = scene->findEntity(chain.bone, owner);
+            // by name under the entity, again once gone, renamed or moved out
+            if (chain.entity == NULL_ENTITY || scene->getEntityName(chain.entity) != chain.bone || !scene->isParentOf(owner, chain.entity)){
+                chain.entity = MeshSystem::findBone(scene, owner, chain.bone);
             }
 
             // the tip first, then the bones above it, under the entity
@@ -9806,7 +9806,7 @@ void RenderSystem::updateIK3D(){
                 updateTransformChain(chain.pole);
             }
             // scaled to nothing, there is no frame to turn it in
-            bool flat = false;
+            bool flat = chain.matchRotation && std::fabs(targetTransform->modelMatrix.determinant()) < 1e-12f;
             for (int k = 0; k < count && !flat; k++){
                 Transform* parent = bones[k]->parent != NULL_ENTITY ? scene->findComponent<Transform>(bones[k]->parent) : NULL;
                 flat = std::fabs(bones[k]->modelMatrix.determinant()) < 1e-12f || (parent && std::fabs(parent->modelMatrix.determinant()) < 1e-12f);
@@ -9857,13 +9857,20 @@ void RenderSystem::updateIK3D(){
                         const Vector3 u = a - b;
                         const Vector3 v = c - b;
                         Vector3 bend = u.crossProduct(v);
+                        // the bend that puts the middle joint on the pole's side
+                        const Vector3 poleFromMiddle = poleTransform ? poleTransform->worldPosition - b : Vector3::ZERO;
+                        const Vector3 poleBend = poleFromMiddle.crossProduct(u);
+                        const bool hasPoleBend = poleBend.squaredLength() > 1e-8f * u.squaredLength() * poleFromMiddle.squaredLength();
                         if (bend.squaredLength() < 1e-8f * lab * lab * lcb * lcb){
                             // straight, toward the pole, or around the middle bone's X
-                            const Vector3 hint = poleTransform ? perpendicular(u) : matrixDirection(joints[1]->modelMatrix, Vector3(1.0f, 0.0f, 0.0f));
+                            const Vector3 hint = hasPoleBend ? poleBend : matrixDirection(joints[1]->modelMatrix, Vector3(1.0f, 0.0f, 0.0f));
                             bend = hint - u * (hint.dotProduct(u) / u.squaredLength());
-                            if (bend.squaredLength() < 1e-12f){
+                            if (bend.squaredLength() < 1e-12f * u.squaredLength() * hint.squaredLength()){
                                 bend = perpendicular(u);
                             }
+                        }else if (hasPoleBend && bend.dotProduct(poleBend) < 0.0f){
+                            // bent away from the pole, it bends through straight to it
+                            bend = -bend;
                         }
                         bend.normalize();
                         const float current = std::atan2(u.crossProduct(v).dotProduct(bend), u.dotProduct(v));
