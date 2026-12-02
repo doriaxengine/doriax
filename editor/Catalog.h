@@ -145,7 +145,8 @@ namespace doriax::editor{
         Bone2DComponent,
         IK2DComponent,
         Ragdoll2DComponent,
-        Skin2DComponent
+        Skin2DComponent,
+        IK3DComponent
     };
 
     // a bit per ComponentType, as a bundle instance overrides them

@@ -1512,6 +1512,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<Skin2DComponent>(entity, Stream::decodeSkin2DComponent(componentNode));
             }
             break;
+        case ComponentType::IK3DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<IK3DComponent>(entity, {});
+            }else{
+                registry->addComponent<IK3DComponent>(entity, Stream::decodeIK3DComponent(componentNode));
+            }
+            break;
         case ComponentType::Ragdoll3DComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<Ragdoll3DComponent>(entity, {});
@@ -2079,6 +2086,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeSkin2DComponent(registry->getComponent<Skin2DComponent>(entity));
             }
             registry->removeComponent<Skin2DComponent>(entity);
+            break;
+        case ComponentType::IK3DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeIK3DComponent(registry->getComponent<IK3DComponent>(entity));
+            }
+            registry->removeComponent<IK3DComponent>(entity);
             break;
         case ComponentType::Ragdoll3DComponent:
             if (encodeComponent){

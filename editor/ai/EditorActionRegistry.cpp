@@ -372,6 +372,34 @@ const std::vector<ToolDefinition>& cachedTools() {
             false
         },
         {
+            "add_ik3d_chain",
+            "Add a 3D IK chain to the entity its bones are under, a skinned model or any entity, adding an IK3DComponent when it has none. type reach turns the chain_length bones above the bone so the bone reaches the target (2 for a leg or an arm, bending toward the pole entity when given); type look_at turns the bone so its axis (0,0,1 in its own space by default) points at the target. Chains solve in order while the scene runs, after the animation and onPostAnimation. Returns the chain index; tune it with set_component_property on names like chains[0].weight, chains[0].matchRotation or chains[0].axis.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"entity_id", integerSchema("Entity the bones are under, often the model")},
+                {"entity_name", stringSchema("Entity name, used only when entity_id is omitted")},
+                {"bone", stringSchema("Name of the bone that reaches or looks, as LeftFoot or Head")},
+                {"type", stringSchema("reach (default) or look_at")},
+                {"target_id", integerSchema("Entity it reaches or looks at")},
+                {"target_name", stringSchema("Target name, used only when target_id is omitted")},
+                {"pole_id", integerSchema("Entity a two bone chain bends toward, as a point in front of a knee")},
+                {"pole_name", stringSchema("Pole name, used only when pole_id is omitted")},
+                {"chain_length", integerSchema("reach: bones turned above the bone, 2 by default")}
+            }, {"bone"}),
+            false
+        },
+        {
+            "remove_ik3d_chain",
+            "Remove one chain of an IK3DComponent by its index; the chains after it move down one.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"entity_id", integerSchema("Entity with the IK3DComponent")},
+                {"entity_name", stringSchema("Entity name, used only when entity_id is omitted")},
+                {"index", integerSchema("Chain index")}
+            }, {"index"}),
+            false
+        },
+        {
             "bind_skin_2d",
             "Bind a mesh polygon to 2D bones, as Bind Bones in Properties does. Adds a Skin2DComponent when the entity has none, sets its skeleton and replaces its bone weights: each polygon point is weighed by the bones nearest to it in their rest pose, and a bone with no rest pose yet takes its current pose as one. It is one undo step and changes nothing when it fails. Returns the bones bound; change a weight afterwards by setting the whole bones list again or by painting in the editor.",
             objectSchema({
@@ -1617,7 +1645,7 @@ std::string EditorActionRegistry::guidance() {
         << "2D scenes have a dedicated lighting model: create_entity light_2d adds a Light2DComponent (radius/falloff point light) and occluder_2d adds an Occluder2DComponent (shadow caster). Light2D adds on top of the scene's 2D ambient (set_scene_property ambient_light_2d_color/ambient_light_2d_intensity), so dim the ambient to make 2D lights visible. Occluder2D shape AUTO_QUAD derives its outline from a sibling mesh; POLYGON uses its own points. Enable a Light2D's shadows property to cast from occluders. Shadow edge smoothness is per scene: shadows_quality (3D) and shadows_2d_quality (2D) take int_value 0=none/1=low/2=medium/3=high. These are separate from the 3D Light/global_illumination path.\n"
         << "For requested 3D physics or collisions on an existing visible model/mesh, inspect the entity and use add_body3d_shape. It adds Body3DComponent and its collision Shape3D to that SAME entity atomically; never create a separate body entity unless the user explicitly asks for one. A Body3DComponent without at least one shape does not collide. Use dynamic for rigid-body actors and static for floors, terrain, and level geometry; a dynamic body needs a static collision shape under it. Shape dimensions and local position are in mesh-local units and the engine multiplies them by the entity's transform scale on its own, so NEVER pre-divide or pre-multiply a size by the scale to compensate. Never guess a collider size: omit the size arguments so the shape is fitted to the mesh's measured bounds, or read mesh_bounds.local_size from inspect_entity and pass that. If the user says a collider is too big or too small, do not nudge numbers by feel; re-read mesh_bounds and set the shape to the measured local size. Growing a shape's height expands it equally up and down about its centre, so shift the shape position by half the added height to keep the bottom in place. For physics-based jumping of a body, add the body and collision shape before editing the controller, use confirmed Body3D physics APIs, and never describe manually changing an entity transform as physics.\n"
         << "A walking 3D player or NPC is a Character3DComponent on its model entity, with no Body3D: a capsule standing on the entity origin that climbs steps up to stepUp, walks ramps up to maxSlopeAngle and keeps to the ground going down. A script drives it with Character3D moveVelocity (along the ground, kept until changed), jump(speed) and isOnGround(); gravity is applied for it.\n"
-        << "Cloth, flags and squishy bodies are a SoftBody3DComponent on the mesh entity itself; it simulates that mesh's own vertices, so the mesh needs enough of them (a plane is one quad unless created with segments, as create_entity cloth3d does). pinnedVertices lists welded vertex indices that follow the entity, or its skin on a skinned mesh, like a cape's shoulders; set_component_property cannot write it: use pin_soft_body_vertices, which pins the vertices inside a local box (the user can also paint them with Paint Pins in the soft body's Properties, and scripts call SoftBody3D:setVertexPinned). pressure inflates a closed mesh. A ragdoll is a Ragdoll3DComponent on the model entity: adding the component to a skinned model already fits capsules to its skeleton, generate_ragdoll_parts fits them again with another minimum bone size, and set_component_property tunes a part through names like parts[0].radius; mode KINEMATIC follows the animation (hit boxes), DYNAMIC falls limp and POWERED falls while its motors turn to the animation; switch to DYNAMIC on death.\n"
+        << "Cloth, flags and squishy bodies are a SoftBody3DComponent on the mesh entity itself; it simulates that mesh's own vertices, so the mesh needs enough of them (a plane is one quad unless created with segments, as create_entity cloth3d does). pinnedVertices lists welded vertex indices that follow the entity, or its skin on a skinned mesh, like a cape's shoulders; set_component_property cannot write it: use pin_soft_body_vertices, which pins the vertices inside a local box (the user can also paint them with Paint Pins in the soft body's Properties, and scripts call SoftBody3D:setVertexPinned). pressure inflates a closed mesh. A ragdoll is a Ragdoll3DComponent on the model entity: adding the component to a skinned model already fits capsules to its skeleton, generate_ragdoll_parts fits them again with another minimum bone size, and set_component_property tunes a part through names like parts[0].radius; mode KINEMATIC follows the animation (hit boxes), DYNAMIC falls limp and POWERED falls while its motors turn to the animation; switch to DYNAMIC on death. Feet on uneven ground, hands on handles and heads turned to something are an IK3DComponent on the model entity: add_ik3d_chain adds a chain by bone name, reach with chain_length 2 for a leg or an arm (a pole entity in front of the knee keeps it bending forward) or look_at for a head; move the target entities while the scene runs, from onPostAnimation where the clip's pose is readable.\n"
         << "A 2D skeleton is plain entities with a Bone2DComponent (create_entity bone_2d), parented into chains under one root entity; each bone points along its local +X for its length and its children usually sit at (length, 0). Pose bones by their Transform rotation and animate them with rotate_tracks like any entity. Every bone keeps a rest pose (restPosition, restRotation, restScale; while hasRest is false it is taken from the pose the bone has when the scene starts running or bind_skin_2d binds it): skinned polygons and ragdoll joints measure from it, so set it again after reshaping the skeleton. An IK2DComponent on the LAST bone of a chain turns it and its parents (chainLength, 2 for an arm or a leg, flip bends the other way) so the end of that bone reaches the target entity; move the target to move the limb, weight 0 gives the pose back to the animation. A Ragdoll2DComponent goes on the root entity: generate_ragdoll_parts gives each named bone a capsule, joined to the part above with lowerAngle and upperAngle limits around the rest pose; mode KINEMATIC follows the animation (pushing bodies), DYNAMIC falls limp and POWERED falls while its joints spring to the animation, so switch to DYNAMIC on a knockout and push it with Ragdoll2D applyImpulse. A Skin2DComponent on a mesh polygon (not under a bone) bends it with the bones: bind_skin_2d sets its skeleton and weighs each polygon point by the bones near it. Bone names must be unique under the root, parts and skins find bones by name.\n"
         << "For requested 2D physics or collisions on an existing sprite, tilemap, or 2D mesh, inspect the entity and use add_body2d_shape. On a tilemap use shape_type tilemap instead of one box per tile, and set TilemapComponent tilesRect[i].collision false for decoration tiles that should not collide. It adds Body2DComponent and its Shape2D to that SAME entity atomically; never create a separate body entity unless explicitly requested. A Body2DComponent without a shape does not collide. Use dynamic for actors and static for ground/platforms, and use the requested primitive or polygon/chain points in entity-local 2D units. As in 3D these are mesh-local and the engine multiplies them by the entity scale, so never pre-divide a size to compensate; read mesh_bounds.local_size from inspect_entity instead of guessing. Do not confuse Body2D with Body3D or claim transform-only movement is physics.\n"
         << "Box2D reports begin/end contacts (PhysicsSystem beginContact2D/endContact2D) only for pairs where at least one shape has contactEvents on, and it is off by default: set shapes[i].contactEvents with set_component_property first.\n"
@@ -1720,6 +1748,14 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
     }
     if (name == "generate_ragdoll_parts") {
         return hasEntitySelector(arguments) ? ok() : fail("generate_ragdoll_parts requires entity_id or entity_name.");
+    }
+    if (name == "add_ik3d_chain") {
+        if (!hasEntitySelector(arguments)) return fail("add_ik3d_chain requires entity_id or entity_name.");
+        return hasString(arguments, "bone") ? ok() : fail("add_ik3d_chain requires bone.");
+    }
+    if (name == "remove_ik3d_chain") {
+        if (!hasEntitySelector(arguments)) return fail("remove_ik3d_chain requires entity_id or entity_name.");
+        return arguments.contains("index") && arguments["index"].is_number_integer() ? ok() : fail("remove_ik3d_chain requires an integer index.");
     }
     if (name == "bind_skin_2d") {
         return hasEntitySelector(arguments) ? ok() : fail("bind_skin_2d requires entity_id or entity_name.");
@@ -2252,6 +2288,12 @@ std::string EditorActionRegistry::describe(const std::string& name, const Json& 
     }
     if (name == "generate_ragdoll_parts") {
         return "Generate ragdoll parts";
+    }
+    if (name == "add_ik3d_chain") {
+        return "Add 3D IK chain to " + arguments.value("bone", "bone");
+    }
+    if (name == "remove_ik3d_chain") {
+        return "Remove 3D IK chain";
     }
     if (name == "bind_skin_2d") {
         return "Bind polygon to 2D bones";

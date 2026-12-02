@@ -1840,6 +1840,14 @@ std::string editor::Factory::formatRagdoll2DShape(Ragdoll2DShape shape) {
     }
 }
 
+std::string editor::Factory::formatIK3DType(IK3DType type) {
+    switch (type) {
+        case IK3DType::LOOK_AT: return "IK3DType::LOOK_AT";
+        case IK3DType::REACH:
+        default: return "IK3DType::REACH";
+    }
+}
+
 std::string editor::Factory::formatRagdoll3DShape(Ragdoll3DShape shape) {
     switch (shape) {
         case Ragdoll3DShape::BOX: return "Ragdoll3DShape::BOX";
@@ -2270,6 +2278,31 @@ std::string editor::Factory::createSkin2DComponent(int indentSpaces, EntityRegis
         code << ind << "}\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "Skin2DComponent", "skin2d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createIK3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<IK3DComponent>(entity)) return "";
+    IK3DComponent& ik = scene->getComponent<IK3DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "IK3DComponent ik3d;\n";
+    for (const IK3DChain& chain : ik.chains) {
+        code << ind << "{\n";
+        code << ind << "    IK3DChain chain;\n";
+        code << ind << "    chain.bone = " << formatString(chain.bone) << ";\n";
+        code << ind << "    chain.type = " << formatIK3DType(chain.type) << ";\n";
+        code << ind << "    chain.target = " << formatEntity(chain.target, entityVarNames) << ";\n";
+        code << ind << "    chain.pole = " << formatEntity(chain.pole, entityVarNames) << ";\n";
+        code << ind << "    chain.chainLength = " << formatUInt(chain.chainLength) << ";\n";
+        code << ind << "    chain.weight = " << formatFloat(chain.weight) << ";\n";
+        code << ind << "    chain.matchRotation = " << formatBool(chain.matchRotation) << ";\n";
+        code << ind << "    chain.axis = " << formatVector3(chain.axis) << ";\n";
+        code << ind << "    chain.iterations = " << formatUInt(chain.iterations) << ";\n";
+        code << ind << "    ik3d.chains.push_back(chain);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "IK3DComponent", "ik3d", assignExisting);
     return code.str();
 }
 
@@ -2730,6 +2763,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::IK2DComponent: return createIK2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::Ragdoll2DComponent: return guardPhysicsCode(createRagdoll2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
         case ComponentType::Skin2DComponent: return createSkin2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
+        case ComponentType::IK3DComponent: return createIK3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ActionComponent: return createActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::TimedActionComponent: return createTimedActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::PositionActionComponent: return createPositionActionComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);

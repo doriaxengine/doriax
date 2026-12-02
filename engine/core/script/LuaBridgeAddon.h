@@ -145,6 +145,7 @@ namespace luabridge
     template<> struct Stack<Ragdoll2DMode> : EnumWrapper<Ragdoll2DMode>{};
     template<> struct Stack<Ragdoll2DShape> : EnumWrapper<Ragdoll2DShape>{};
     template<> struct Stack<Ragdoll3DShape> : EnumWrapper<Ragdoll3DShape>{};
+    template<> struct Stack<IK3DType> : EnumWrapper<IK3DType>{};
 
     template <>
     struct Stack <Touch>

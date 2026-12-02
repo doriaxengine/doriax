@@ -263,6 +263,19 @@ void Object::updateTransform(){
     scene->getSystem<RenderSystem>()->updateTransform(transform, entity);
 }
 
+IK3D Object::getIK3D(){
+    if (!scene->findComponent<IK3DComponent>(entity)){
+        scene->addComponent<IK3DComponent>(entity, {});
+    }
+    return IK3D(scene, entity);
+}
+
+void Object::removeIK3D(){
+    if (scene->findComponent<IK3DComponent>(entity)){
+        scene->removeComponent<IK3DComponent>(entity);
+    }
+}
+
 #ifdef DORIAX_PHYSICS_2D
 Body2D Object::getBody2D(){
     scene->getSystem<PhysicsSystem>()->createBody2D(entity);

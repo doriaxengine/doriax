@@ -66,6 +66,8 @@ private:
     ActionResult addBody3DShape(const Json& arguments);
     ActionResult generateRagdollParts(const Json& arguments);
     ActionResult bindSkin2D(const Json& arguments);
+    ActionResult addIK3DChain(const Json& arguments);
+    ActionResult removeIK3DChain(const Json& arguments);
     ActionResult pinSoftBodyVertices(const Json& arguments);
     ActionResult addBody2DShape(const Json& arguments);
     ActionResult setComponentProperty(const Json& arguments);

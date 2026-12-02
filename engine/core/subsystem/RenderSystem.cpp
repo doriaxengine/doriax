@@ -633,7 +633,7 @@ void RenderSystem::destroy(){
 
     // a scene that stays unwinds its IKs next frame
     if (!reloadView){
-        clearIK2D();
+        clearIK();
     }
 
     unsettleSprites();
@@ -9581,24 +9581,24 @@ namespace{
 
 }
 
-void RenderSystem::restoreIK2D(){
+void RenderSystem::restoreIK(){
     // in reverse, so a bone two chains share gets its own pose,
     // unless something else moved it since
-    for (auto pose = ik2DPoses.rbegin(); pose != ik2DPoses.rend(); ++pose){
+    for (auto pose = ikPoses.rbegin(); pose != ikPoses.rend(); ++pose){
         Transform* transform = scene->findComponent<Transform>(pose->bone);
         if (transform && transform->rotation == pose->solved){
             transform->rotation = pose->base;
             transform->needUpdate = true;
         }
     }
-    ik2DPoses.clear();
+    ikPoses.clear();
 }
 
-void RenderSystem::clearIK2D(){
-    ik2DPoses.clear();
+void RenderSystem::clearIK(){
+    ikPoses.clear();
 }
 
-// each frame starts from the pose under the IK, see restoreIK2D
+// each frame starts from the pose under the IK, see restoreIK
 void RenderSystem::updateIK2D(){
     auto iks = scene->getComponentArray<IK2DComponent>();
     for (int i = 0; i < iks->size(); i++){
@@ -9627,9 +9627,9 @@ void RenderSystem::updateIK2D(){
         if (count == 0){
             continue;
         }
-        const size_t first = ik2DPoses.size();
+        const size_t first = ikPoses.size();
         for (int k = 0; k < count; k++){
-            ik2DPoses.push_back({chainBones[k], chain[k]->rotation, chain[k]->rotation});
+            ikPoses.push_back({chainBones[k], chain[k]->rotation, chain[k]->rotation});
         }
         updateTransformChain(tipEntity);
         updateTransformChain(ik.target);
@@ -9702,7 +9702,261 @@ void RenderSystem::updateIK2D(){
             transform->needUpdate = true;
         }
         for (int k = 0; k < count; k++){
-            ik2DPoses[first + k].solved = chain[k]->rotation;
+            ikPoses[first + k].solved = chain[k]->rotation;
+        }
+    }
+}
+
+namespace{
+    const int IK3D_MAX_CHAIN = 32;
+
+    // turns a bone by a world turn, carried into its parent's frame
+    void turnBone3D(Scene* scene, Transform& transform, Vector3 axis, float angle){
+        if (Transform* parent = transform.parent != NULL_ENTITY ? scene->findComponent<Transform>(transform.parent) : NULL){
+            const Vector4 local = parent->modelMatrix.inverse() * Vector4(axis.x, axis.y, axis.z, 0.0f);
+            axis = Vector3(local.x, local.y, local.z);
+            // a mirrored parent turns it the other way
+            if (parent->modelMatrix.determinant() < 0.0f){
+                angle = -angle;
+            }
+        }
+        if (axis.squaredLength() < 1e-12f || std::fabs(angle) < 1e-7f){
+            return;
+        }
+        transform.rotation = Quaternion(Angle::radToDefault(angle), axis.normalized()) * transform.rotation;
+        transform.needUpdate = true;
+    }
+
+    // the shortest turn between directions, fallback when opposite
+    void turnBoneToward3D(Scene* scene, Transform& transform, const Vector3& from, const Vector3& to, const Vector3& fallback){
+        if (from.squaredLength() < 1e-12f || to.squaredLength() < 1e-12f){
+            return;
+        }
+        Vector3 axis = from.crossProduct(to);
+        const float angle = std::atan2(axis.length(), from.dotProduct(to));
+        if (axis.squaredLength() < 1e-12f * from.squaredLength() * to.squaredLength()){
+            if (angle < 1.0f){
+                return;
+            }
+            axis = fallback;
+        }
+        turnBone3D(scene, transform, axis, angle);
+    }
+
+    Vector3 matrixDirection(const Matrix4& matrix, const Vector3& direction){
+        const Vector4 world = matrix * Vector4(direction.x, direction.y, direction.z, 0.0f);
+        return Vector3(world.x, world.y, world.z);
+    }
+
+    Quaternion matrixRotation(const Matrix4& matrix){
+        Vector3 position;
+        Vector3 scale;
+        Quaternion rotation;
+        matrix.decompose(position, scale, rotation);
+        return rotation;
+    }
+
+    // any direction at a right angle to this one
+    Vector3 perpendicular(const Vector3& direction){
+        const Vector3 other = std::fabs(direction.x) < 0.9f ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 1.0f, 0.0f);
+        return direction.crossProduct(other);
+    }
+
+}
+
+// each frame starts from the pose under the IK, see restoreIK
+void RenderSystem::updateIK3D(){
+    auto iks = scene->getComponentArray<IK3DComponent>();
+    for (int i = 0; i < iks->size(); i++){
+        IK3DComponent& ik = iks->getComponentFromIndex(i);
+        const Entity owner = iks->getEntity(i);
+        for (IK3DChain& chain : ik.chains){
+            Transform* targetTransform = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : NULL;
+            if (chain.weight <= 0.0f || !targetTransform || chain.bone.empty()){
+                continue;
+            }
+            // by name under the entity, again once gone or renamed
+            if (chain.entity == NULL_ENTITY || scene->getEntityName(chain.entity) != chain.bone){
+                chain.entity = scene->findEntity(chain.bone, owner);
+            }
+
+            // the tip first, then the bones above it, under the entity
+            const bool lookAt = chain.type == IK3DType::LOOK_AT;
+            const int turned = lookAt ? 0 : (int)std::min(chain.chainLength, (unsigned int)IK3D_MAX_CHAIN);
+            Transform* bones[IK3D_MAX_CHAIN + 1];
+            Entity entities[IK3D_MAX_CHAIN + 1];
+            int count = 0;
+            for (Entity current = chain.entity; current != NULL_ENTITY && current != owner && count <= turned; ){
+                Transform* transform = scene->findComponent<Transform>(current);
+                if (!transform){
+                    break;
+                }
+                entities[count] = current;
+                bones[count++] = transform;
+                current = transform->parent;
+            }
+            if (count == 0 || (!lookAt && count < 2)){
+                continue;
+            }
+
+            updateTransformChain(chain.entity);
+            updateTransformChain(chain.target);
+            Transform* poleTransform = chain.pole != NULL_ENTITY ? scene->findComponent<Transform>(chain.pole) : NULL;
+            if (poleTransform){
+                updateTransformChain(chain.pole);
+            }
+            // scaled to nothing, there is no frame to turn it in
+            bool flat = false;
+            for (int k = 0; k < count && !flat; k++){
+                Transform* parent = bones[k]->parent != NULL_ENTITY ? scene->findComponent<Transform>(bones[k]->parent) : NULL;
+                flat = std::fabs(bones[k]->modelMatrix.determinant()) < 1e-12f || (parent && std::fabs(parent->modelMatrix.determinant()) < 1e-12f);
+            }
+            if (flat){
+                continue;
+            }
+
+            const size_t first = ikPoses.size();
+            for (int k = 0; k < count; k++){
+                ikPoses.push_back({entities[k], bones[k]->rotation, bones[k]->rotation});
+            }
+
+            // from the chain root down to the tip
+            Transform* joints[IK3D_MAX_CHAIN + 1];
+            Entity jointEntities[IK3D_MAX_CHAIN + 1];
+            for (int k = 0; k < count; k++){
+                joints[k] = bones[count - 1 - k];
+                jointEntities[k] = entities[count - 1 - k];
+            }
+            const int n = count - 1;
+            auto refresh = [&](int from){
+                for (int k = from; k <= n; k++){
+                    updateTransform(*joints[k], jointEntities[k]);
+                }
+            };
+            const Vector3 target = targetTransform->worldPosition;
+
+            if (lookAt){
+                Transform& tip = *joints[0];
+                const Vector3 aim = matrixDirection(tip.modelMatrix, chain.axis);
+                turnBoneToward3D(scene, tip, aim, target - tip.worldPosition, perpendicular(aim));
+            }else{
+                // the tip keeps its world rotation, or takes the target's
+                const Matrix4 tipParent = joints[n - 1]->modelMatrix;
+
+                if (n == 2){
+                    const Vector3 a = joints[0]->worldPosition;
+                    const Vector3 b = joints[1]->worldPosition;
+                    const Vector3 c = joints[2]->worldPosition;
+                    const float lab = (b - a).length();
+                    const float lcb = (c - b).length();
+                    if (lab > 1e-6f && lcb > 1e-6f){
+                        const float reach = lab + lcb;
+                        const float lat = std::min(std::max((target - a).length(), std::fabs(lab - lcb) + reach * 1e-4f), reach * (1.0f - 1e-4f));
+
+                        // bent at the middle joint around the bend it has
+                        const Vector3 u = a - b;
+                        const Vector3 v = c - b;
+                        Vector3 bend = u.crossProduct(v);
+                        if (bend.squaredLength() < 1e-8f * lab * lab * lcb * lcb){
+                            // straight, toward the pole, or around the middle bone's X
+                            const Vector3 hint = poleTransform ? perpendicular(u) : matrixDirection(joints[1]->modelMatrix, Vector3(1.0f, 0.0f, 0.0f));
+                            bend = hint - u * (hint.dotProduct(u) / u.squaredLength());
+                            if (bend.squaredLength() < 1e-12f){
+                                bend = perpendicular(u);
+                            }
+                        }
+                        bend.normalize();
+                        const float current = std::atan2(u.crossProduct(v).dotProduct(bend), u.dotProduct(v));
+                        const float wanted = std::acos(std::min(std::max((lab * lab + lcb * lcb - lat * lat) / (2.0f * lab * lcb), -1.0f), 1.0f));
+                        turnBone3D(scene, *joints[1], bend, wanted - current);
+                        refresh(1);
+
+                        // the root aims the tip at the target
+                        turnBoneToward3D(scene, *joints[0], joints[2]->worldPosition - a, target - a, bend);
+                        refresh(0);
+
+                        // turned around its reach so the middle joint faces the pole
+                        if (poleTransform){
+                            const Vector3 axis = (joints[2]->worldPosition - a).normalized();
+                            const Vector3 toMiddle = joints[1]->worldPosition - a;
+                            const Vector3 toPole = poleTransform->worldPosition - a;
+                            const Vector3 middle = toMiddle - axis * toMiddle.dotProduct(axis);
+                            const Vector3 pole = toPole - axis * toPole.dotProduct(axis);
+                            if (middle.squaredLength() > 1e-12f && pole.squaredLength() > 1e-12f){
+                                turnBone3D(scene, *joints[0], axis, std::atan2(axis.dotProduct(middle.crossProduct(pole)), middle.dotProduct(pole)));
+                                refresh(0);
+                            }
+                        }
+                    }
+                }else{
+                    // FABRIK, joints pulled to the target and back to the root
+                    Vector3 points[IK3D_MAX_CHAIN + 1];
+                    Vector3 rest[IK3D_MAX_CHAIN];
+                    float lengths[IK3D_MAX_CHAIN];
+                    float total = 0.0f;
+                    for (int k = 0; k <= n; k++){
+                        points[k] = joints[k]->worldPosition;
+                    }
+                    for (int k = 0; k < n; k++){
+                        rest[k] = points[k + 1] - points[k];
+                        lengths[k] = rest[k].length();
+                        total += lengths[k];
+                    }
+                    auto toward = [&](const Vector3& direction, int k){
+                        const float length = direction.length();
+                        return length > 1e-9f ? direction / length : rest[k] / std::max(lengths[k], 1e-9f);
+                    };
+                    const Vector3 base = points[0];
+                    if ((target - base).length() >= total){
+                        const Vector3 direction = toward(target - base, 0);
+                        for (int k = 0; k < n; k++){
+                            points[k + 1] = points[k] + direction * lengths[k];
+                        }
+                    }else{
+                        const float tolerance = total * 1e-4f;
+                        for (unsigned int pass = 0; pass < chain.iterations; pass++){
+                            points[n] = target;
+                            for (int k = n - 1; k >= 0; k--){
+                                points[k] = points[k + 1] - toward(points[k + 1] - points[k], k) * lengths[k];
+                            }
+                            points[0] = base;
+                            for (int k = 0; k < n; k++){
+                                points[k + 1] = points[k] + toward(points[k + 1] - points[k], k) * lengths[k];
+                            }
+                            if ((points[n] - target).squaredLength() < tolerance * tolerance){
+                                break;
+                            }
+                        }
+                    }
+                    for (int k = 0; k < n; k++){
+                        if (lengths[k] > 1e-9f){
+                            const Vector3 origin = joints[k]->worldPosition;
+                            turnBoneToward3D(scene, *joints[k], joints[k + 1]->worldPosition - origin, points[k + 1] - origin, perpendicular(rest[k]));
+                            refresh(k);
+                        }
+                    }
+                }
+
+                Transform& tip = *joints[n];
+                if (chain.matchRotation){
+                    tip.rotation = matrixRotation(joints[n - 1]->modelMatrix).inverse() * matrixRotation(targetTransform->modelMatrix);
+                }else{
+                    tip.rotation = matrixRotation(joints[n - 1]->modelMatrix.inverse() * tipParent) * tip.rotation;
+                }
+                tip.needUpdate = true;
+            }
+
+            // from the pose under the IK
+            const float weight = std::min(chain.weight, 1.0f);
+            for (int k = 0; k < count; k++){
+                IKPose& pose = ikPoses[first + k];
+                if (weight < 1.0f){
+                    bones[k]->rotation = Quaternion::slerp(weight, pose.base, bones[k]->rotation);
+                }
+                bones[k]->needUpdate = true;
+                pose.solved = bones[k]->rotation;
+            }
+            refresh(0);
         }
     }
 }
@@ -13394,7 +13648,15 @@ void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
             IK2DComponent& ik = iks->getComponentFromIndex(i);
             if (ik.target == entity && !animationPaused) ik.target = NULL_ENTITY;
         }
-        for (IK2DPose& pose : ik2DPoses){
+        auto iks3d = scene->getComponentArray<IK3DComponent>();
+        for (int i = 0; i < iks3d->size(); i++){
+            for (IK3DChain& chain : iks3d->getComponentFromIndex(i).chains){
+                if (chain.entity == entity) chain.entity = NULL_ENTITY;
+                if (chain.target == entity && !animationPaused) chain.target = NULL_ENTITY;
+                if (chain.pole == entity && !animationPaused) chain.pole = NULL_ENTITY;
+            }
+        }
+        for (IKPose& pose : ikPoses){
             if (pose.bone == entity) pose.bone = NULL_ENTITY;
         }
     } else if (componentId == scene->getComponentId<LightComponent>()) {

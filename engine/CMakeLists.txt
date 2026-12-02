@@ -916,6 +916,7 @@ set(DORIAX_SRCS
     core/object/Bone.cpp
     core/object/Bone2D.cpp
     core/object/IK2D.cpp
+    core/object/IK3D.cpp
     core/object/Camera.cpp
     core/object/EntityHandle.cpp
     core/object/Light.cpp

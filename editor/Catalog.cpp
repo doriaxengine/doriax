@@ -757,6 +757,10 @@ namespace {
         makeFastProperty<IK2DComponent, unsigned int, &IK2DComponent::iterations>("iterations", PropertyType::UInt, UpdateFlags_None),
     };
 
+    static const FastPropertyDescriptor kIK3DProperties[] = {
+        makeFastProperty<IK3DComponent, std::vector<IK3DChain>, &IK3DComponent::chains>("chains", PropertyType::Custom, UpdateFlags_None),
+    };
+
     static const FastPropertyDescriptor kRagdoll2DProperties[] = {
         makeFastProperty<Ragdoll2DComponent, Ragdoll2DMode, &Ragdoll2DComponent::mode>("mode", PropertyType::Enum, UpdateFlags_Ragdoll2D_Mode),
         makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::mass>("mass", PropertyType::Float, UpdateFlags_Ragdoll2D),
@@ -2167,6 +2171,45 @@ namespace {
         return resolveDirectProperties(static_cast<IK2DComponent*>(comp), propertyName, kIK2DProperties);
     }
 
+    PropertyData resolveIK3DChainProperty(IK3DChain& chain, const std::string& field) {
+        static IK3DChain def;
+        if (field == "bone") return {PropertyType::String, UpdateFlags_None, (void*)&def.bone, (void*)&chain.bone};
+        if (field == "type") return {PropertyType::Enum, UpdateFlags_None, (void*)&def.type, (void*)&chain.type};
+        if (field == "target") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.target, (void*)&chain.target};
+        if (field == "pole") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.pole, (void*)&chain.pole};
+        if (field == "chainLength") return {PropertyType::UInt, UpdateFlags_None, (void*)&def.chainLength, (void*)&chain.chainLength};
+        if (field == "weight") return {PropertyType::Float, UpdateFlags_None, (void*)&def.weight, (void*)&chain.weight};
+        if (field == "matchRotation") return {PropertyType::Bool, UpdateFlags_None, (void*)&def.matchRotation, (void*)&chain.matchRotation};
+        if (field == "axis") return {PropertyType::Vector3, UpdateFlags_None, (void*)&def.axis, (void*)&chain.axis};
+        if (field == "iterations") return {PropertyType::UInt, UpdateFlags_None, (void*)&def.iterations, (void*)&chain.iterations};
+        return PropertyData();
+    }
+
+    PropertyData resolveIK3DPropertyFast(void* compRef, const std::string& propertyName) {
+        IK3DComponent* comp = static_cast<IK3DComponent*>(compRef);
+        if (!comp) {
+            return PropertyData();
+        }
+
+        constexpr const char* chainPrefix = "chains[";
+        if (propertyName.compare(0, 7, chainPrefix) != 0) {
+            return resolveDirectProperties(comp, propertyName, kIK3DProperties);
+        }
+
+        size_t pos = 7;
+        size_t chainIndex = 0;
+        if (!parseIndex(propertyName, pos, chainIndex) || pos >= propertyName.size() || propertyName[pos] != ']' || chainIndex >= comp->chains.size()) {
+            return PropertyData();
+        }
+
+        pos++;
+        if (pos >= propertyName.size() || propertyName[pos] != '.') {
+            return PropertyData();
+        }
+
+        return resolveIK3DChainProperty(comp->chains[chainIndex], propertyName.substr(pos + 1));
+    }
+
     PropertyData resolveSkin2DPropertyFast(void* comp, const std::string& propertyName) {
         return resolveDirectProperties(static_cast<Skin2DComponent*>(comp), propertyName, kSkin2DProperties);
     }
@@ -2880,6 +2923,25 @@ namespace {
         }
     }
 
+    void enumerateIK3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(compRef, ps, kIK3DProperties);
+
+        IK3DComponent* comp = static_cast<IK3DComponent*>(compRef);
+        static IK3DChain def;
+        const char* fields[] = {"bone", "type", "target", "pole", "chainLength", "weight", "matchRotation", "axis", "iterations"};
+        for (size_t c = 0; c < (comp ? comp->chains.size() : 1); c++) {
+            const std::string prefix = "chains[" + (comp ? std::to_string(c) : std::string()) + "]";
+            IK3DChain& chain = comp ? comp->chains[c] : def;
+            for (const char* field : fields) {
+                PropertyData data = resolveIK3DChainProperty(chain, field);
+                if (!comp) {
+                    data.ref = nullptr;
+                }
+                ps[prefix + "." + field] = data;
+            }
+        }
+    }
+
     void enumerateRagdoll3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
         enumerateFromDescriptors(compRef, ps, kRagdoll3DProperties);
 
@@ -3580,6 +3642,7 @@ namespace {
         {ComponentType::IK2DComponent, &findComponentPtr<IK2DComponent>, &resolveIK2DPropertyFast, &enumerateIK2DProperties},
         {ComponentType::Ragdoll2DComponent, &findComponentPtr<Ragdoll2DComponent>, &resolveRagdoll2DPropertyFast, &enumerateRagdoll2DProperties},
         {ComponentType::Skin2DComponent, &findComponentPtr<Skin2DComponent>, &resolveSkin2DPropertyFast, &enumerateSkin2DProperties},
+        {ComponentType::IK3DComponent, &findComponentPtr<IK3DComponent>, &resolveIK3DPropertyFast, &enumerateIK3DProperties},
         {ComponentType::Body2DComponent, &findComponentPtr<Body2DComponent>, &resolveBody2DPropertyFast, &enumerateBody2DProperties},
         {ComponentType::Body3DComponent, &findComponentPtr<Body3DComponent>, &resolveBody3DPropertyFast, &enumerateBody3DProperties},
         {ComponentType::InstancedMeshComponent, &findComponentPtr<InstancedMeshComponent>, &resolveInstancedMeshPropertyFast, &enumerateInstancedMeshProperties},
@@ -3732,6 +3795,8 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "Ragdoll2DComponent";
     }else if(component == ComponentType::Skin2DComponent){
         name = "Skin2DComponent";
+    }else if(component == ComponentType::IK3DComponent){
+        name = "IK3DComponent";
     }else if(component == ComponentType::KeyframeTracksComponent){
         name = "KeyframeTracksComponent";
     }else if(component == ComponentType::LightComponent){
@@ -3881,6 +3946,8 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<Ragdoll2DComponent>();
         case ComponentType::Skin2DComponent:
             return registry->getComponentId<Skin2DComponent>();
+        case ComponentType::IK3DComponent:
+            return registry->getComponentId<IK3DComponent>();
         case ComponentType::KeyframeTracksComponent:
             return registry->getComponentId<KeyframeTracksComponent>();
         case ComponentType::LightComponent:
@@ -4007,6 +4074,8 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::Ragdoll2DComponent;
     }else if(normalizedName == "skin2d"){
         return ComponentType::Skin2DComponent;
+    }else if(normalizedName == "ik3d"){
+        return ComponentType::IK3DComponent;
     }else if(normalizedName == "keyframetracks"){
         return ComponentType::KeyframeTracksComponent;
     }else if(normalizedName == "light"){
@@ -4213,6 +4282,9 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Skin2DComponent>(entity)){
         ret.push_back(ComponentType::Skin2DComponent);
+    }
+    if (registry->findComponent<IK3DComponent>(entity)){
+        ret.push_back(ComponentType::IK3DComponent);
     }
     if (registry->findComponent<KeyframeTracksComponent>(entity)){
         ret.push_back(ComponentType::KeyframeTracksComponent);
@@ -5066,6 +5138,11 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
                 Stream::encodeSkin2DComponent(sourceRegistry->getComponent<Skin2DComponent>(sourceEntity)));
             break;
 
+        case ComponentType::IK3DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeIK3DComponent,
+                Stream::encodeIK3DComponent(sourceRegistry->getComponent<IK3DComponent>(sourceEntity)));
+            break;
+
         case ComponentType::BoneComponent: {
             YAML::Node encoded = Stream::encodeBoneComponent(sourceRegistry->getComponent<BoneComponent>(sourceEntity));
             targetRegistry->getComponent<BoneComponent>(targetEntity) = Stream::decodeBoneComponent(encoded);
@@ -5364,6 +5441,10 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 // only the weights, the skeleton is an entity of each scene
                 auto* source = Catalog::getPropertyRef<std::vector<Skin2DBone>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Skin2DBone>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::IK3DComponent && property == "chains") {
+                auto* source = Catalog::getPropertyRef<std::vector<IK3DChain>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<IK3DChain>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
             } else if (compType == ComponentType::Ragdoll2DComponent && property == "parts") {
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);

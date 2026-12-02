@@ -432,6 +432,12 @@ namespace doriax::editor {
         static YAML::Node encodeSkin2DComponent(const Skin2DComponent& skin);
         static Skin2DComponent decodeSkin2DComponent(const YAML::Node& node, const Skin2DComponent* oldSkin = nullptr);
 
+        static std::string ik3DTypeToString(IK3DType type);
+        static IK3DType stringToIK3DType(const std::string& str);
+
+        static YAML::Node encodeIK3DComponent(const IK3DComponent& ik);
+        static IK3DComponent decodeIK3DComponent(const YAML::Node& node, const IK3DComponent* oldIK = nullptr);
+
         static std::string actionStateToString(ActionState state);
         static ActionState stringToActionState(const std::string& str);
 

@@ -2528,6 +2528,8 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "add_body3d_shape") return addBody3DShape(arguments);
     if (name == "generate_ragdoll_parts") return generateRagdollParts(arguments);
     if (name == "bind_skin_2d") return bindSkin2D(arguments);
+    if (name == "add_ik3d_chain") return addIK3DChain(arguments);
+    if (name == "remove_ik3d_chain") return removeIK3DChain(arguments);
     if (name == "pin_soft_body_vertices") return pinSoftBodyVertices(arguments);
     if (name == "add_body2d_shape") return addBody2DShape(arguments);
     if (name == "set_component_property") return setComponentProperty(arguments);
@@ -2835,7 +2837,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
 
 ActionResult EditorActionExecutor::listComponentTypes() {
     Json components = Json::array();
-    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Skin2DComponent); ++i) {
+    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::IK3DComponent); ++i) {
         ComponentType type = static_cast<ComponentType>(i);
         std::string name = Catalog::getComponentName(type);
         if (!name.empty()) {
@@ -3262,6 +3264,78 @@ ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
     }
     return okResult("Generated ragdoll parts through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added}, {"parts", bones}});
+}
+
+ActionResult EditorActionExecutor::addIK3DChain(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+    Scene* scene = sceneProject->scene;
+
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY) return failResult("Entity not found.");
+
+    IK3DChain chain;
+    chain.bone = arguments.value("bone", "");
+    if (scene->findEntity(chain.bone, entity) == NULL_ENTITY) {
+        return failResult("No bone named '" + chain.bone + "' under the entity.");
+    }
+    const std::string type = lower(arguments.value("type", "reach"));
+    if (type == "look_at") {
+        chain.type = IK3DType::LOOK_AT;
+    } else if (type != "reach") {
+        return failResult("type must be reach or look_at.");
+    }
+    if (arguments.contains("target_id") || arguments.contains("target_name")) {
+        chain.target = resolveEntityByKeys(sceneProject, arguments, "target_id", "target_name");
+        if (chain.target == NULL_ENTITY) return failResult("Target not found.");
+    }
+    if (arguments.contains("pole_id") || arguments.contains("pole_name")) {
+        chain.pole = resolveEntityByKeys(sceneProject, arguments, "pole_id", "pole_name");
+        if (chain.pole == NULL_ENTITY) return failResult("Pole not found.");
+    }
+    if (arguments.contains("chain_length")) {
+        if (!arguments["chain_length"].is_number_integer() || arguments["chain_length"].get<int>() < 1) {
+            return failResult("chain_length must be a whole number of 1 or more.");
+        }
+        chain.chainLength = arguments["chain_length"].get<unsigned int>();
+    }
+
+    IK3DComponent* existing = scene->findComponent<IK3DComponent>(entity);
+    std::vector<IK3DChain> chains = existing ? existing->chains : std::vector<IK3DChain>();
+    chains.push_back(chain);
+    auto* multiCmd = new MultiPropertyCmd();
+    if (!existing) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::IK3DComponent));
+    }
+    multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneId, entity, ComponentType::IK3DComponent, "chains", chains);
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+
+    return okResult("Added a 3D IK chain through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ik_added", !existing}, {"index", chains.size() - 1}});
+}
+
+ActionResult EditorActionExecutor::removeIK3DChain(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Entity entity = resolveEntity(sceneProject, arguments);
+    IK3DComponent* ik = entity != NULL_ENTITY ? sceneProject->scene->findComponent<IK3DComponent>(entity) : nullptr;
+    if (!ik) return failResult("Entity has no IK3DComponent.");
+
+    const int index = arguments["index"].get<int>();
+    if (index < 0 || index >= (int)ik->chains.size()) {
+        return failResult("No chain " + std::to_string(index) + ", it has " + std::to_string(ik->chains.size()) + ".");
+    }
+    std::vector<IK3DChain> chains = ik->chains;
+    chains.erase(chains.begin() + index);
+    auto* multiCmd = new MultiPropertyCmd();
+    multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneId, entity, ComponentType::IK3DComponent, "chains", chains);
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+
+    return okResult("Removed the 3D IK chain through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"chains", chains.size()}});
 }
 
 ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {

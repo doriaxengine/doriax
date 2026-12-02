@@ -930,13 +930,13 @@ namespace doriax{
 		// a 2D bone moved this frame, so the skinned polygons follow
 		bool bones2DMoved = true;
 		// a bone's rotation under an IK and what the IK wrote over it
-		struct IK2DPose{
+		struct IKPose{
 			Entity bone;
 			Quaternion base;
 			Quaternion solved;
 		};
 		// in solve order, unwound in reverse, removed IKs included
-		std::vector<IK2DPose> ik2DPoses;
+		std::vector<IKPose> ikPoses;
 		bool canBatchSprite(const MeshComponent& mesh) const;
 		bool batchSprite(Entity entity, MeshComponent& mesh, Transform& transform, CameraComponent& camera, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap);
 		bool getSpriteLayout(MeshComponent& mesh, SpriteLayout& layout) const;
@@ -1264,11 +1264,13 @@ namespace doriax{
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
 		// gives every IK chain its pose back, before the animation
-		void restoreIK2D();
+		void restoreIK();
 		// forgets what the IKs wrote, the editor calls it on Stop
-		void clearIK2D();
+		void clearIK();
 		// turns the 2D bone chains to their targets, after the animation
 		void updateIK2D();
+		// the 3D chains, after the 2D ones
+		void updateIK3D();
 		// rest poses for 2D bones with none, before the animation
 		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update

@@ -66,6 +66,7 @@ namespace doriax::editor{
         std::map<Entity, Lines*> waterExclusionLines;
         std::map<Entity, Lines*> characterLines;
         std::map<Entity, Lines*> ragdollLines;
+        std::map<Entity, Lines*> ikLines;
         std::map<Entity, Lines*> softBodyLines;
 
         // welded vertices drawn and painted, rebuilt as they move
@@ -135,6 +136,7 @@ namespace doriax::editor{
         void createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character3DComponent& character, bool visible, bool highlighted);
         bool instanciateRagdollLines(Entity entity);
         void createOrUpdateRagdollLines(Entity entity, const Transform& transform, const Ragdoll3DComponent& ragdoll, bool visible, bool highlighted);
+        void createOrUpdateIKLines(Entity entity, const Transform& transform, const IK3DComponent& ik, bool visible);
         bool instanciateSoftBodyLines(Entity entity);
         void createOrUpdateSoftBodyLines(Entity entity, const Transform& transform, const SoftBody3DComponent& softBody, bool visible);
         void createCameraFrustum(Entity entity, const Transform& transform, const CameraComponent& cameraComponent, bool fixedSizeFrustum, bool isMainCamera);

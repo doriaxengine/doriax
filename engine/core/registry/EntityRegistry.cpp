@@ -53,6 +53,7 @@ EntityRegistry::EntityRegistry() {
     registerComponent<TilemapComponent>();
     registerComponent<Bone2DComponent>();
     registerComponent<IK2DComponent>();
+    registerComponent<IK3DComponent>();
     registerComponent<Skin2DComponent>();
 #ifdef DORIAX_PHYSICS_2D
     registerComponent<Body2DComponent>();

@@ -5,6 +5,7 @@
 #define OBJECT_H
 
 #include "EntityHandle.h"
+#include "IK3D.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "Body2D.h"
 #include "Ragdoll2D.h"
@@ -87,6 +88,10 @@ namespace doriax{
         Matrix4 getNormalMatrix() const;
 
         void updateTransform();
+
+        // IK chains of the bones under it
+        IK3D getIK3D();
+        void removeIK3D();
 
 #ifdef DORIAX_PHYSICS_2D
         Body2D getBody2D();

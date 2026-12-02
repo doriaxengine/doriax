@@ -2098,7 +2098,7 @@ void ActionSystem::update(double dt){
 #ifdef DORIAX_PHYSICS_2D
     scene->getSystem<PhysicsSystem>()->restoreRagdolls2D();
 #endif
-    scene->getSystem<RenderSystem>()->restoreIK2D();
+    scene->getSystem<RenderSystem>()->restoreIK();
 
     // rest poses before the animation moves the bones
     scene->getSystem<RenderSystem>()->updateBones2D();
@@ -2142,8 +2142,15 @@ void ActionSystem::update(double dt){
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
 
-    // 2D bone chains reach their targets from the animated pose
+    // scripts pose bones and place IK targets over the clips
+    if (onPostAnimation.isEnabled() && !onPostAnimation.empty()){
+        scene->getSystem<RenderSystem>()->updateTransforms();
+        onPostAnimation.call();
+    }
+
+    // bone chains reach their targets from the animated pose
     scene->getSystem<RenderSystem>()->updateIK2D();
+    scene->getSystem<RenderSystem>()->updateIK3D();
 
 #ifdef DORIAX_PHYSICS_2D
     // ragdolls draw their bodies over the animated pose
@@ -2154,11 +2161,6 @@ void ActionSystem::update(double dt){
     // ragdolls draw their bodies over the animated pose
     scene->getSystem<PhysicsSystem>()->updateRagdolls3D();
 #endif
-
-    if (onPostAnimation.isEnabled() && !onPostAnimation.empty()){
-        scene->getSystem<RenderSystem>()->updateTransforms();
-        onPostAnimation.call();
-    }
 }
 
 void ActionSystem::onComponentAdded(Entity entity, ComponentId componentId) {

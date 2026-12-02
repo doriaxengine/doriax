@@ -4357,6 +4357,10 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Skin2DComponent, true)] = encodeSkin2DComponent(registry->getComponent<Skin2DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<IK3DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::IK3DComponent, true)] = encodeIK3DComponent(registry->getComponent<IK3DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<ActionComponent>())) {
         ActionComponent action = registry->getComponent<ActionComponent>(entity);
         compNode[Catalog::getComponentName(ComponentType::ActionComponent, true)] = encodeActionComponent(action);
@@ -5034,6 +5038,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Skin2DComponent, existing, &skin2d);
             registry->getComponent<Skin2DComponent>(entity) = skin2d;
             Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::IK3DComponent, true);
+    if (compNode[compName]) {
+        IK3DComponent* existing = registry->findComponent<IK3DComponent>(entity);
+        IK3DComponent ik3d = decodeIK3DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<IK3DComponent>())){
+            registry->addComponent<IK3DComponent>(entity, ik3d);
+        }else{
+            registry->getComponent<IK3DComponent>(entity) = ik3d;
         }
     }
 
@@ -8352,6 +8367,68 @@ Skin2DComponent editor::Stream::decodeSkin2DComponent(const YAML::Node& node, co
     skin.needUpdateSkin = true;
 
     return skin;
+}
+
+std::string editor::Stream::ik3DTypeToString(IK3DType type) {
+    switch (type) {
+        case IK3DType::LOOK_AT: return "look_at";
+        case IK3DType::REACH:
+        default: return "reach";
+    }
+}
+
+IK3DType editor::Stream::stringToIK3DType(const std::string& str) {
+    if (str == "look_at") return IK3DType::LOOK_AT;
+    return IK3DType::REACH;
+}
+
+YAML::Node editor::Stream::encodeIK3DComponent(const IK3DComponent& ik) {
+    YAML::Node node;
+
+    YAML::Node chainsNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const IK3DChain& chain : ik.chains) {
+        YAML::Node chainNode;
+        chainNode["bone"] = chain.bone;
+        chainNode["type"] = ik3DTypeToString(chain.type);
+        chainNode["target"] = chain.target;
+        chainNode["pole"] = chain.pole;
+        chainNode["chainLength"] = chain.chainLength;
+        chainNode["weight"] = chain.weight;
+        chainNode["matchRotation"] = chain.matchRotation;
+        chainNode["axis"] = encodeVector3(chain.axis);
+        chainNode["iterations"] = chain.iterations;
+        chainsNode.push_back(chainNode);
+    }
+    node["chains"] = chainsNode;
+
+    return node;
+}
+
+IK3DComponent editor::Stream::decodeIK3DComponent(const YAML::Node& node, const IK3DComponent* oldIK) {
+    IK3DComponent ik;
+
+    if (oldIK) {
+        ik = *oldIK;
+    }
+
+    if (node["chains"]) {
+        ik.chains.clear();
+        for (const auto& chainNode : node["chains"]) {
+            IK3DChain chain;
+            if (chainNode["bone"]) chain.bone = chainNode["bone"].as<std::string>();
+            if (chainNode["type"]) chain.type = stringToIK3DType(chainNode["type"].as<std::string>());
+            if (chainNode["target"]) chain.target = chainNode["target"].as<Entity>();
+            if (chainNode["pole"]) chain.pole = chainNode["pole"].as<Entity>();
+            if (chainNode["chainLength"]) chain.chainLength = chainNode["chainLength"].as<unsigned int>();
+            if (chainNode["weight"]) chain.weight = chainNode["weight"].as<float>();
+            if (chainNode["matchRotation"]) chain.matchRotation = chainNode["matchRotation"].as<bool>();
+            if (chainNode["axis"]) chain.axis = decodeVector3(chainNode["axis"]);
+            if (chainNode["iterations"]) chain.iterations = chainNode["iterations"].as<unsigned int>();
+            ik.chains.push_back(chain);
+        }
+    }
+
+    return ik;
 }
 
 // ── ActionComponent ──

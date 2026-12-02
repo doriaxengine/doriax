@@ -384,6 +384,11 @@ static std::vector<editor::EnumEntry> entriesRagdoll3DShape = {
     { (int)Ragdoll3DShape::SPHERE, "Sphere" }
 };
 
+static std::vector<editor::EnumEntry> entriesIK3DType = {
+    { (int)IK3DType::REACH, "Reach" },
+    { (int)IK3DType::LOOK_AT, "Look At" }
+};
+
 static std::vector<editor::EnumEntry> entriesJoint3DMotorState = {
     { (int)Joint3DMotorState::OFF, "Off" },
     { (int)Joint3DMotorState::VELOCITY, "Velocity" },
@@ -12207,6 +12212,192 @@ void editor::Properties::drawIK2DComponent(ComponentType cpType, SceneProject* s
     endTable();
 }
 
+// bones a chain can end at: the model's, or every entity under it
+static std::vector<std::string> ik3DBoneNames(Scene* scene, Entity owner){
+    std::vector<std::string> names;
+    ModelComponent* model = scene->findComponent<ModelComponent>(owner);
+    if (model && !model->bonesNameMapping.empty()){
+        for (auto const& bone : model->bonesNameMapping){
+            names.push_back(bone.first);
+        }
+        return names;
+    }
+    auto transforms = scene->getComponentArray<Transform>();
+    for (size_t i = 0; i < transforms->size(); i++){
+        Entity entity = transforms->getEntity(i);
+        for (Entity parent = transforms->getComponentFromIndex(i).parent; parent != NULL_ENTITY; ){
+            if (parent == owner){
+                const std::string name = scene->getEntityName(entity);
+                if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end()){
+                    names.push_back(name);
+                }
+                break;
+            }
+            Transform* transform = scene->findComponent<Transform>(parent);
+            parent = transform ? transform->parent : NULL_ENTITY;
+        }
+    }
+    return names;
+}
+
+void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Scene* scene = sceneProject->scene;
+    IK3DComponent& ik = scene->getComponent<IK3DComponent>(entities[0]);
+
+    ImGui::Text("Chains: %zu", ik.chains.size());
+    if (ImGui::Button(ICON_FA_PLUS " Add Chain")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            std::vector<IK3DChain> chains = scene->getComponent<IK3DComponent>(entity).chains;
+            chains.push_back(IK3DChain());
+            multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneProject->id, entity, cpType, "chains", chains);
+        }
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+
+    size_t numChains = ik.chains.size();
+    for (Entity entity : entities){
+        numChains = std::min(numChains, scene->getComponent<IK3DComponent>(entity).chains.size());
+    }
+
+    RowSettings settingsType;
+    settingsType.enumEntries = &entriesIK3DType;
+    settingsType.help = "Reach turns the bones above this one so it reaches the target. Look At turns this bone so its axis points at the target.";
+
+    RowSettings settingsTarget;
+    settingsTarget.help = "This bone reaches for this entity, or looks at it.";
+
+    RowSettings settingsPole;
+    settingsPole.help = "A two bone chain bends toward this entity, as a knee to the front. Without one it bends as the pose does.";
+
+    RowSettings settingsChain;
+    settingsChain.help = "Bones turned above this one. Two is an arm or a leg, solved exactly.";
+
+    RowSettings settingsIterations;
+    settingsIterations.help = "Passes over a chain that is not two bones, more reach closer.";
+
+    RowSettings settingsMatch;
+    settingsMatch.help = "This bone takes the target's rotation. Off, it keeps the one it has in the world.";
+
+    RowSettings settingsAxis;
+    settingsAxis.stepSize = 0.01f;
+    settingsAxis.help = "The way this bone faces, in its own space.";
+
+    RowSettings settingsWeight;
+    settingsWeight.stepSize = 0.01f;
+    settingsWeight.help = "1 reaches the target, 0 keeps the animated pose.";
+
+    for (size_t c = 0; c < numChains; c++){
+        IK3DChain& chain = ik.chains[c];
+        const std::string key = "chains[" + std::to_string(c) + "]";
+
+        ImGui::PushID((int)c);
+        // AllowOverlap so the trailing trash button can receive clicks
+        const bool open = ImGui::TreeNodeEx("##ik3d_chain",
+            ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_AllowOverlap,
+            "%s %s", chain.type == IK3DType::LOOK_AT ? ICON_FA_EYE : ICON_FA_BULLSEYE, chain.bone.empty() ? "(no bone)" : chain.bone.c_str());
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+
+        // as tall as the header, so the next row starts below both
+        const float framePadX = ImGui::GetStyle().FramePadding.x / 4.0f;
+        const ImVec2 deleteButtonSize(ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + framePadX * 2.0f, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(
+            headerMax.x - deleteButtonSize.x,
+            headerMin.y + (headerMax.y - headerMin.y - ImGui::GetFrameHeight()) * 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadX, ImGui::GetStyle().FramePadding.y));
+        const bool removeClicked = ImGui::Button(ICON_FA_TRASH_CAN "##remove_chain", deleteButtonSize);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove chain");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+
+        if (removeClicked){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                std::vector<IK3DChain> chains = scene->getComponent<IK3DComponent>(entity).chains;
+                if (c < chains.size()){
+                    chains.erase(chains.begin() + c);
+                    multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneProject->id, entity, cpType, "chains", chains);
+                }
+            }
+            multiCmd->setNoMerge();
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+            if (open) ImGui::TreePop();
+            ImGui::PopID();
+            break;
+        }
+
+        if (open){
+            beginTable(cpType, getLabelSize("Match Rotation"), "ik3d_chain");
+
+            propertyHeader("Bone");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##ik3d_bone", chain.bone.c_str())){
+                for (const std::string& bone : ik3DBoneNames(scene, entities[0])){
+                    if (ImGui::Selectable(bone.c_str(), bone == chain.bone)){
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                        for (Entity entity : entities){
+                            multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", bone);
+                        }
+                        multiCmd->setNoMerge();
+                        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            propertyRow(RowPropertyType::Enum, cpType, key + ".type", "Type", sceneProject, entities, settingsType);
+            propertyRow(RowPropertyType::LocalEntity, cpType, key + ".target", "Target", sceneProject, entities, settingsTarget);
+            if (chain.type == IK3DType::REACH){
+                propertyRow(RowPropertyType::LocalEntity, cpType, key + ".pole", "Pole", sceneProject, entities, settingsPole);
+                propertyRow(RowPropertyType::UInt, cpType, key + ".chainLength", "Chain Length", sceneProject, entities, settingsChain);
+                if (chain.chainLength != 2){
+                    propertyRow(RowPropertyType::UInt, cpType, key + ".iterations", "Iterations", sceneProject, entities, settingsIterations);
+                }
+                propertyRow(RowPropertyType::Bool, cpType, key + ".matchRotation", "Match Rotation", sceneProject, entities, settingsMatch);
+            }else{
+                propertyRow(RowPropertyType::Vector3, cpType, key + ".axis", "Axis", sceneProject, entities, settingsAxis);
+            }
+            propertyRow(RowPropertyType::Float_0_1, cpType, key + ".weight", "Weight", sceneProject, entities, settingsWeight);
+            endTable();
+
+            // puts the target on the bone, its rotation too, to start from
+            if (chain.type == IK3DType::REACH && entities.size() == 1){
+                Entity bone = chain.bone.empty() ? NULL_ENTITY : scene->findEntity(chain.bone, entities[0]);
+                Transform* boneTransform = bone != NULL_ENTITY ? scene->findComponent<Transform>(bone) : nullptr;
+                Transform* targetTransform = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : nullptr;
+                ImGui::BeginDisabled(!boneTransform || !targetTransform);
+                if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS " Target to Bone") && boneTransform && targetTransform){
+                    Matrix4 local = boneTransform->modelMatrix;
+                    Transform* parent = targetTransform->parent != NULL_ENTITY ? scene->findComponent<Transform>(targetTransform->parent) : nullptr;
+                    if (parent){
+                        local = parent->modelMatrix.inverse() * local;
+                    }
+                    Vector3 position;
+                    Vector3 scale;
+                    Quaternion rotation;
+                    local.decompose(position, scale, rotation);
+                    MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                    multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, chain.target, ComponentType::Transform, "position", position);
+                    multiCmd->addPropertyCmd<Quaternion>(project, sceneProject->id, chain.target, ComponentType::Transform, "rotation", rotation);
+                    multiCmd->setNoMerge();
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Moves the target onto the bone, with its rotation");
+            }
+
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
 void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     Ragdoll2DComponent& ragdoll = sceneProject->scene->getComponent<Ragdoll2DComponent>(entities[0]);
 
@@ -15171,6 +15362,8 @@ void editor::Properties::show(){
                     drawRagdoll2DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Skin2DComponent){
                     drawSkin2DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::IK3DComponent){
+                    drawIK3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::ActionComponent){
                     drawActionComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::TimedActionComponent){

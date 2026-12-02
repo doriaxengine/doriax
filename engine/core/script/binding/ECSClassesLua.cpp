@@ -44,6 +44,7 @@
 #include "component/BoneComponent.h"
 #include "component/Bone2DComponent.h"
 #include "component/IK2DComponent.h"
+#include "component/IK3DComponent.h"
 #include "component/Skin2DComponent.h"
 #include "component/MeshPolygonComponent.h"
 #include "component/PolygonComponent.h"
@@ -1054,6 +1055,25 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("flip", &IK2DComponent::flip, &IK2DComponent::flip)
         .addProperty("weight", &IK2DComponent::weight, &IK2DComponent::weight)
         .addProperty("iterations", &IK2DComponent::iterations, &IK2DComponent::iterations)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<IK3DChain>("IK3DChain")
+        .addConstructor <void (*) ()> ()
+        .addProperty("bone", &IK3DChain::bone, &IK3DChain::bone)
+        .addProperty("type", &IK3DChain::type, &IK3DChain::type)
+        .addProperty("target", &IK3DChain::target, &IK3DChain::target)
+        .addProperty("pole", &IK3DChain::pole, &IK3DChain::pole)
+        .addProperty("chainLength", &IK3DChain::chainLength, &IK3DChain::chainLength)
+        .addProperty("weight", &IK3DChain::weight, &IK3DChain::weight)
+        .addProperty("matchRotation", &IK3DChain::matchRotation, &IK3DChain::matchRotation)
+        .addProperty("axis", &IK3DChain::axis, &IK3DChain::axis)
+        .addProperty("iterations", &IK3DChain::iterations, &IK3DChain::iterations)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<IK3DComponent>("IK3DComponent")
+        .addProperty("chains", &IK3DComponent::chains, &IK3DComponent::chains)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

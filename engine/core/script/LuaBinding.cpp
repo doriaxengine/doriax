@@ -34,6 +34,7 @@
 #include "object/Bone.h"
 #include "object/Bone2D.h"
 #include "object/IK2D.h"
+#include "object/IK3D.h"
 #include "object/environment/Fog.h"
 #include "object/environment/ReflectionProbe.h"
 #include "object/environment/SkyBox.h"
@@ -636,6 +637,7 @@ bool LuaBinding::pushEntityHandleByType(lua_State* L, doriax::Scene* scene, dori
     DISPATCH_TYPE(Bone, "bone");
     DISPATCH_TYPE(Bone2D, "bone2d");
     DISPATCH_TYPE(IK2D, "ik2d");
+    DISPATCH_TYPE(IK3D, "ik3d");
 #ifdef DORIAX_PHYSICS_2D
     DISPATCH_TYPE(Body2D, "body2d");
     DISPATCH_TYPE(Joint2D, "joint2d");

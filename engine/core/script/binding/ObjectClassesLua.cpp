@@ -28,6 +28,7 @@
 #include "Bone.h"
 #include "Bone2D.h"
 #include "IK2D.h"
+#include "IK3D.h"
 #include "Model.h"
 #include "MeshPolygon.h"
 #include "Points.h"
@@ -119,6 +120,12 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addVariable("STATIC", BodyType::STATIC)
         .addVariable("KINEMATIC", BodyType::KINEMATIC)
         .addVariable("DYNAMIC", BodyType::DYNAMIC)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("IK3DType")
+        .addVariable("REACH", IK3DType::REACH)
+        .addVariable("LOOK_AT", IK3DType::LOOK_AT)
         .endNamespace();
 
 #ifdef DORIAX_PHYSICS_3D
@@ -306,6 +313,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("modelMatrix", &Object::getModelMatrix)
         .addProperty("normalMatrix", &Object::getNormalMatrix)
         .addFunction("updateTransform", &Object::updateTransform)
+        .addFunction("getIK3D", &Object::getIK3D)
+        .addFunction("removeIK3D", &Object::removeIK3D)
 #ifdef DORIAX_PHYSICS_2D
         .addFunction("getBody2D", &Object::getBody2D)
         .addFunction("removeBody2D", &Object::removeBody2D)
@@ -833,6 +842,37 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("weight", &IK2D::getWeight, &IK2D::setWeight)
         .addProperty("iterations", &IK2D::getIterations, &IK2D::setIterations)
         .addFunction("getIK2DComponent", [] (IK2D* self) -> IK2DComponent& { return self->getComponent<IK2DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<IK3D, EntityHandle>("IK3D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("addChain",
+            luabridge::overload<const std::string&, Entity>(&IK3D::addChain),
+            luabridge::overload<const std::string&, Entity, unsigned int>(&IK3D::addChain))
+        .addFunction("addLookAt", &IK3D::addLookAt)
+        .addFunction("removeChain", &IK3D::removeChain)
+        .addFunction("getNumChains", &IK3D::getNumChains)
+        .addFunction("findChain", &IK3D::findChain)
+        .addFunction("setBone", &IK3D::setBone)
+        .addFunction("getBone", &IK3D::getBone)
+        .addFunction("setType", &IK3D::setType)
+        .addFunction("getType", &IK3D::getType)
+        .addFunction("setTarget", &IK3D::setTarget)
+        .addFunction("getTarget", &IK3D::getTarget)
+        .addFunction("setPole", &IK3D::setPole)
+        .addFunction("getPole", &IK3D::getPole)
+        .addFunction("setChainLength", &IK3D::setChainLength)
+        .addFunction("getChainLength", &IK3D::getChainLength)
+        .addFunction("setWeight", &IK3D::setWeight)
+        .addFunction("getWeight", &IK3D::getWeight)
+        .addFunction("setMatchRotation", &IK3D::setMatchRotation)
+        .addFunction("isMatchRotation", &IK3D::isMatchRotation)
+        .addFunction("setAxis", &IK3D::setAxis)
+        .addFunction("getAxis", &IK3D::getAxis)
+        .addFunction("setIterations", &IK3D::setIterations)
+        .addFunction("getIterations", &IK3D::getIterations)
+        .addFunction("getIK3DComponent", [] (IK3D* self) -> IK3DComponent& { return self->getComponent<IK3DComponent>(); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

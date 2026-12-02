@@ -361,6 +361,11 @@ void editor::SceneRender3D::clearEntityOverlays(){
     }
     ragdollLines.clear();
 
+    for (auto& pair : ikLines) {
+        delete pair.second;
+    }
+    ikLines.clear();
+
     for (auto& pair : softBodyLines) {
         delete pair.second;
     }
@@ -730,6 +735,53 @@ void editor::SceneRender3D::createOrUpdateRagdollLines(Entity entity, const Tran
             line(top - x * r, -top - x * r);
             line(top + z * r, -top + z * r);
             line(top - z * r, -top - z * r);
+        }
+    }
+}
+
+// each chain's bones, with lines to its target and pole
+void editor::SceneRender3D::createOrUpdateIKLines(Entity entity, const Transform& transform, const IK3DComponent& ik, bool visible){
+    auto it = ikLines.find(entity);
+    if (it == ikLines.end()) {
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        it = ikLines.emplace(entity, new Lines(scene)).first;
+        it->second->setLayers(EDITOR_LAYER);
+    }
+    Lines* lines = it->second;
+    lines->clearLines();
+    lines->setVisible(transform.visibleInHierarchy && visible);
+    if (!transform.visibleInHierarchy || !visible) return;
+
+    const Vector4 boneColor(1.0f, 0.6f, 0.15f, 1.0f);
+    const Vector4 targetColor(0.2f, 0.95f, 0.95f, 1.0f);
+    const Vector4 poleColor(0.75f, 0.55f, 1.0f, 1.0f);
+    for (const IK3DChain& chain : ik.chains) {
+        Entity tip = chain.bone.empty() ? NULL_ENTITY : scene->findEntity(chain.bone, entity);
+        Transform* tipTransform = tip != NULL_ENTITY ? scene->findComponent<Transform>(tip) : NULL;
+        if (!tipTransform) continue;
+
+        // the bones it turns, up to the entity
+        Transform* middle = NULL;
+        Transform* current = tipTransform;
+        const unsigned int turned = chain.type == IK3DType::LOOK_AT ? 0 : chain.chainLength;
+        for (unsigned int k = 0; k < turned && current->parent != NULL_ENTITY && current->parent != entity; k++) {
+            Transform* parent = scene->findComponent<Transform>(current->parent);
+            if (!parent) break;
+            lines->addLine(current->worldPosition, parent->worldPosition, boneColor);
+            if (k == 0) middle = parent;
+            current = parent;
+        }
+
+        if (Transform* target = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : NULL) {
+            lines->addLine(tipTransform->worldPosition, target->worldPosition, targetColor);
+        }
+        if (chain.type == IK3DType::LOOK_AT) {
+            const Vector4 axis = tipTransform->modelMatrix * Vector4(chain.axis.x, chain.axis.y, chain.axis.z, 0.0f);
+            lines->addLine(tipTransform->worldPosition, tipTransform->worldPosition + Vector3(axis.x, axis.y, axis.z), boneColor);
+        }
+        Transform* pole = chain.pole != NULL_ENTITY ? scene->findComponent<Transform>(chain.pole) : NULL;
+        if (pole && middle && chain.type == IK3DType::REACH) {
+            lines->addLine(middle->worldPosition, pole->worldPosition, poleColor);
         }
     }
 }
@@ -2175,6 +2227,9 @@ void editor::SceneRender3D::hideAllGizmos(){
     for (auto& pair : ragdollLines) {
         pair.second->setVisible(false);
     }
+    for (auto& pair : ikLines) {
+        pair.second->setVisible(false);
+    }
     for (auto& pair : softBodyLines) {
         pair.second->setVisible(false);
     }
@@ -2313,6 +2368,7 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
     std::set<Entity> currentWaterExclusions;
     std::set<Entity> currentCharacters;
     std::set<Entity> currentRagdolls;
+    std::set<Entity> currentIKs;
     std::set<Entity> currentSoftBodies;
 
     // each block creates its lines first, a new lines entity can move the components
@@ -2402,6 +2458,17 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
 
             bool highlighted = isDescendantSelected(entity);
             createOrUpdateRagdollLines(entity, transform, ragdoll, displaySettings.showAllBodies || highlighted, highlighted);
+        }
+
+        if (signature.test(scene->getComponentId<IK3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
+            currentIKs.insert(entity);
+            IK3DComponent& ik = scene->getComponent<IK3DComponent>(entity);
+            // its own selection or a selected target or pole shows it
+            bool shown = isDescendantSelected(entity);
+            for (const IK3DChain& chain : ik.chains) {
+                shown = shown || selectedEntities.count(chain.target) || selectedEntities.count(chain.pole);
+            }
+            createOrUpdateIKLines(entity, scene->getComponent<Transform>(entity), ik, shown);
         }
 
         if (signature.test(scene->getComponentId<SoftBody3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
@@ -2628,6 +2695,15 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
             itRagdollLines = ragdollLines.erase(itRagdollLines);
         } else {
             ++itRagdollLines;
+        }
+    }
+
+    for (auto itIK = ikLines.begin(); itIK != ikLines.end();) {
+        if (!currentIKs.count(itIK->first)) {
+            delete itIK->second;
+            itIK = ikLines.erase(itIK);
+        } else {
+            ++itIK;
         }
     }
 
