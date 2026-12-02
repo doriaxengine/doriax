@@ -14,6 +14,7 @@ editor::Object2DGizmo::Object2DGizmo(Scene* scene): Object(scene){
     height = 0.0;
     showRects = true;
     showCross = false;
+    centeredRects = false;
 
     center = new Object(scene);
     lines = new Lines(scene);
@@ -46,6 +47,8 @@ void editor::Object2DGizmo::updateRects(){
     float halfRect = rectSize / 2.0;
     float halfWidth = width / 2.0;
     float halfHeight = height / 2.0;
+    // centered handles leave the corners free for the anchor handles
+    float sizeOffset = centeredRects ? 0.0f : Object2DGizmo::sizeOffset;
 
     if (!showRects) {
         for (int i = 0; i < 8; i++){
@@ -109,6 +112,13 @@ void editor::Object2DGizmo::setSize(float width, float height){
 void editor::Object2DGizmo::setShowRects(bool showRects){
     this->showRects = showRects;
     updateRects();
+}
+
+void editor::Object2DGizmo::setCenteredRects(bool centeredRects){
+    if (this->centeredRects != centeredRects){
+        this->centeredRects = centeredRects;
+        updateRects();
+    }
 }
 
 void editor::Object2DGizmo::setCrossVisible(bool show){

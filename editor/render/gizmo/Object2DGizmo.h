@@ -22,6 +22,7 @@ namespace doriax::editor{
         float height;
         bool showRects;
         bool showCross;
+        bool centeredRects;
 
         static const float rectSize;
         static const float sizeOffset;
@@ -38,6 +39,7 @@ namespace doriax::editor{
         void setSize(float width, float height);
 
         void setShowRects(bool showRects);
+        void setCenteredRects(bool centeredRects);
         void setCrossVisible(bool show);
 
         Gizmo2DSideSelected checkHover(const Ray& ray, const OBB& obb);

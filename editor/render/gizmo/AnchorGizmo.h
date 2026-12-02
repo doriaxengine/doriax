@@ -6,6 +6,9 @@
 #include "object/Object.h"
 #include "object/ui/Polygon.h"
 #include "math/Rect.h"
+#include "math/Ray.h"
+
+#include "render/RenderUtil.h"
 
 namespace doriax::editor{
 
@@ -21,6 +24,12 @@ namespace doriax::editor{
         float anchorRight;
         float anchorBottom;
 
+        AnchorSideSelected hovered;
+
+        static const float hitSize;
+        static const float centerHitSize;
+        static const float hoverScale;
+
         void updateVisual();
 
     public:
@@ -29,6 +38,9 @@ namespace doriax::editor{
 
         void setArea(Rect area);
         void setAnchors(float left, float top, float right, float bottom);
+        void setHovered(AnchorSideSelected side);
+
+        AnchorSideSelected checkHover(const Ray& ray);
     };
 
 }

@@ -17,10 +17,12 @@ extern unsigned int bulb_icon_png_len;
 #include "command/type/ObjectTransformCmd.h"
 #include "command/type/PropertyCmd.h"
 #include "command/type/MultiPropertyCmd.h"
+#include "command/type/UILayoutSizeCmd.h"
 #include "util/GraphicUtils.h"
 #include "window/TerrainEditWindow.h"
 #include "window/TilemapEditWindow.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cfloat>
 
@@ -37,6 +39,7 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 
     this->mouseClicked = false;
     this->lastCommand = nullptr;
+    this->anchorStartArea = Rect(0, 0, 0, 0);
     this->useGlobalTransform = true;
     this->isPlaying = false;
     this->cameraDetached = false;
@@ -1084,6 +1087,7 @@ void editor::SceneRender::mouseHoverEvent(float x, float y){
 
 void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> selEntities){
     mouseClicked = true;
+    anchorStartArea = Rect(0, 0, 0, 0);
 
     if (TerrainEditWindow* terrainEditWindow = Backend::getApp().getTerrainEditWindow()){
         if (terrainEditWindow->isEditingScene(scene)){
@@ -1173,6 +1177,29 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
             if (signature.test(scene->getComponentId<UILayoutComponent>())){
                 UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
                 objectSizeOffset[entity] = Vector2(layout.width, layout.height);
+            }
+        }
+
+        // Store anchor start state for an anchor handle drag
+        AnchorSideSelected anchorSide = toolslayer.getAnchorSideSelected();
+        if (anchorSide != AnchorSideSelected::NONE && selEntities.size() == 1){
+            UILayoutComponent* layout = scene->findComponent<UILayoutComponent>(selEntities[0]);
+            Transform* layoutTransform = scene->findComponent<Transform>(selEntities[0]);
+            if (layout && layoutTransform){
+                std::shared_ptr<UISystem> uiSystem = scene->getSystem<UISystem>();
+                Rect refRect = uiSystem->getAnchorReferenceRect(*layout, *layoutTransform, false);
+
+                anchorStartPoints = Vector4(layout->anchorPointLeft, layout->anchorPointTop, layout->anchorPointRight, layout->anchorPointBottom);
+                anchorStartOffsets = Vector4(layout->anchorOffsetLeft, layout->anchorOffsetTop, layout->anchorOffsetRight, layout->anchorOffsetBottom);
+                anchorStartArea = uiSystem->getAnchorReferenceRect(*layout, *layoutTransform, true);
+                anchorStartRefSize = Vector2(refRect.getWidth(), refRect.getHeight());
+                anchorStartSize = Vector2(layout->width, layout->height);
+
+                bool rightSide = anchorSide == AnchorSideSelected::RIGHT_TOP || anchorSide == AnchorSideSelected::RIGHT_BOTTOM;
+                bool bottomSide = anchorSide == AnchorSideSelected::LEFT_BOTTOM || anchorSide == AnchorSideSelected::RIGHT_BOTTOM;
+                float handleX = anchorStartArea.getX() + (rightSide ? anchorStartPoints.z : anchorStartPoints.x) * anchorStartArea.getWidth();
+                float handleY = anchorStartArea.getY() + (bottomSide ? anchorStartPoints.w : anchorStartPoints.y) * anchorStartArea.getHeight();
+                anchorCursorOffset = Vector3(handleX - rretrun.point.x, handleY - rretrun.point.y, 0);
             }
         }
 
@@ -1289,6 +1316,7 @@ void editor::SceneRender::mouseReleaseEvent(float x, float y){
     }
 
     mouseClicked = false;
+    anchorStartArea = Rect(0, 0, 0, 0);
 
     toolslayer.mouseRelease();
 
@@ -1359,6 +1387,15 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
     if (!disableSelection && !isGameView()){
         uilayer.setSelectionBoxVisible(true);
         uilayer.updateRect(Vector2(origX, origY), Vector2(x, y) - Vector2(origX, origY));
+    }
+
+    // Shift moves the corner with the anchor, Ctrl turns the snap off
+    if (toolslayer.getAnchorSideSelected() != AnchorSideSelected::NONE && selEntities.size() == 1){
+        RayReturn rretrun = mouseRay.intersects(cursorPlane);
+        if (rretrun){
+            dragAnchors(rretrun.point, project, sceneId, selEntities[0], preserveAspectRatio, !invertRotationSnap);
+        }
+        return;
     }
 
     Vector3 gizmoPosition = toolslayer.getGizmoPosition();
@@ -2046,8 +2083,110 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
     }
 }
 
+static const float anchorSnapDistance = 0.15f; // gizmo units
+
+float editor::SceneRender::snapAnchorPoint(float value, float threshold, const std::vector<float>& targets){
+    float snapped = value;
+    float nearest = threshold;
+    for (float target : targets){
+        float distance = std::fabs(value - target);
+        if (distance <= nearest){
+            nearest = distance;
+            snapped = target;
+        }
+    }
+    return snapped;
+}
+
+void editor::SceneRender::dragAnchors(const Vector3& point, Project* project, size_t sceneId, Entity entity, bool moveCorner, bool snap){
+    SceneProject* sceneProject = project->getScene(sceneId);
+    float areaWidth = anchorStartArea.getWidth();
+    float areaHeight = anchorStartArea.getHeight();
+    if (!sceneProject || !scene->findComponent<UILayoutComponent>(entity) || areaWidth <= 0.0f || areaHeight <= 0.0f){
+        return;
+    }
+    // a nine-patch parent with margins wider than itself has no room to anchor in
+    if (anchorStartRefSize.x <= 0.0f || anchorStartRefSize.y <= 0.0f){
+        return;
+    }
+
+    AnchorSideSelected side = toolslayer.getAnchorSideSelected();
+    bool all = side == AnchorSideSelected::ALL;
+    bool dragLeft = all || side == AnchorSideSelected::LEFT_TOP || side == AnchorSideSelected::LEFT_BOTTOM;
+    bool dragRight = all || side == AnchorSideSelected::RIGHT_TOP || side == AnchorSideSelected::RIGHT_BOTTOM;
+    bool dragTop = all || side == AnchorSideSelected::LEFT_TOP || side == AnchorSideSelected::RIGHT_TOP;
+    bool dragBottom = all || side == AnchorSideSelected::LEFT_BOTTOM || side == AnchorSideSelected::RIGHT_BOTTOM;
+
+    float left = anchorStartPoints.x;
+    float top = anchorStartPoints.y;
+    float right = anchorStartPoints.z;
+    float bottom = anchorStartPoints.w;
+
+    float pointX = (point.x + anchorCursorOffset.x - anchorStartArea.getX()) / areaWidth;
+    float pointY = (point.y + anchorCursorOffset.y - anchorStartArea.getY()) / areaHeight;
+
+    if (snap){
+        std::vector<float> targetsX = {0.0f, 0.5f, 1.0f};
+        std::vector<float> targetsY = {0.0f, 0.5f, 1.0f};
+        // the element edges, where an anchor needs no offset
+        if (!moveCorner){
+            float edgeLeft = left + anchorStartOffsets.x / anchorStartRefSize.x;
+            float edgeTop = top + anchorStartOffsets.y / anchorStartRefSize.y;
+            float edgeRight = right + anchorStartOffsets.z / anchorStartRefSize.x;
+            float edgeBottom = bottom + anchorStartOffsets.w / anchorStartRefSize.y;
+            targetsX.insert(targetsX.end(), {edgeLeft, edgeRight, (edgeLeft + edgeRight) * 0.5f});
+            targetsY.insert(targetsY.end(), {edgeTop, edgeBottom, (edgeTop + edgeBottom) * 0.5f});
+        }
+        float snapDistance = anchorSnapDistance * toolslayer.getGizmoScale();
+        pointX = snapAnchorPoint(pointX, snapDistance / areaWidth, targetsX);
+        pointY = snapAnchorPoint(pointY, snapDistance / areaHeight, targetsY);
+    }
+
+    pointX = std::clamp(pointX, 0.0f, 1.0f);
+    pointY = std::clamp(pointY, 0.0f, 1.0f);
+
+    if (dragLeft) left = pointX;
+    if (dragRight) right = pointX;
+    if (dragTop) top = pointY;
+    if (dragBottom) bottom = pointY;
+
+    // a dragged anchor pushes the opposite one
+    if (dragLeft && right < left) right = left;
+    if (dragRight && left > right) left = right;
+    if (dragTop && bottom < top) bottom = top;
+    if (dragBottom && top > bottom) top = bottom;
+
+    // an edge stays in place when its offset takes the anchor change
+    auto edgeOffset = [](float startOffset, float startAnchor, float anchor, float refSize, bool movesWithAnchor){
+        if (movesWithAnchor){
+            return static_cast<int>(startOffset);
+        }
+        return static_cast<int>(std::round(startOffset - (anchor - startAnchor) * refSize));
+    };
+
+    int offsetLeft = edgeOffset(anchorStartOffsets.x, anchorStartPoints.x, left, anchorStartRefSize.x, moveCorner && dragLeft);
+    int offsetTop = edgeOffset(anchorStartOffsets.y, anchorStartPoints.y, top, anchorStartRefSize.y, moveCorner && dragTop);
+    int offsetRight = edgeOffset(anchorStartOffsets.z, anchorStartPoints.z, right, anchorStartRefSize.x, moveCorner && dragRight);
+    int offsetBottom = edgeOffset(anchorStartOffsets.w, anchorStartPoints.w, bottom, anchorStartRefSize.y, moveCorner && dragBottom);
+
+    MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+    multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorPreset", static_cast<int>(AnchorPreset::NONE));
+    multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorPointLeft", left);
+    multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorPointTop", top);
+    multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorPointRight", right);
+    multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorPointBottom", bottom);
+    multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetLeft", offsetLeft);
+    multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetTop", offsetTop);
+    multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetRight", offsetRight);
+    multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetBottom", offsetBottom);
+    multiCmd->addCommand(std::make_unique<UILayoutSizeCmd>(project, sceneProject->id, entity, static_cast<unsigned int>(anchorStartSize.x), static_cast<unsigned int>(anchorStartSize.y)));
+
+    lastCommand = multiCmd;
+    CommandHandle::get(sceneId)->addCommand(lastCommand);
+}
+
 bool editor::SceneRender::isAnyGizmoSideSelected() const{
-    return (toolslayer.getGizmoSideSelected() != editor::GizmoSideSelected::NONE || toolslayer.getGizmo2DSideSelected() != Gizmo2DSideSelected::NONE);
+    return (toolslayer.getGizmoSideSelected() != editor::GizmoSideSelected::NONE || toolslayer.getGizmo2DSideSelected() != Gizmo2DSideSelected::NONE || toolslayer.getAnchorSideSelected() != AnchorSideSelected::NONE);
 }
 
 bool editor::SceneRender::isTerrainEditing() const{

@@ -32,6 +32,7 @@ namespace doriax::editor{
         GizmoSelected gizmoSelected;
         GizmoSideSelected gizmoSideSelected;
         Gizmo2DSideSelected gizmo2DSideSelected;
+        AnchorSideSelected anchorSideSelected;
 
         bool anchorGizmoEnabled;
         bool gizmoVisible;
@@ -71,6 +72,8 @@ namespace doriax::editor{
         GizmoSelected getGizmoSelected() const;
         GizmoSideSelected getGizmoSideSelected() const;
         Gizmo2DSideSelected getGizmo2DSideSelected() const;
+        AnchorSideSelected getAnchorSideSelected() const;
+        float getGizmoScale() const;
     };
 
 }

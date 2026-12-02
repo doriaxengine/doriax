@@ -5,6 +5,21 @@
 
 using namespace doriax;
 
+const float editor::AnchorGizmo::hitSize = 0.34f;
+const float editor::AnchorGizmo::centerHitSize = 0.09f;
+const float editor::AnchorGizmo::hoverScale = 1.4f;
+
+// outward diagonal of each handle: left-bottom, left-top, right-top, right-bottom
+static const float handleDirX[] = { -1, -1, 1, 1 };
+static const float handleDirY[] = { 1, -1, -1, 1 };
+
+static const editor::AnchorSideSelected handleSides[] = {
+    editor::AnchorSideSelected::LEFT_BOTTOM,
+    editor::AnchorSideSelected::LEFT_TOP,
+    editor::AnchorSideSelected::RIGHT_TOP,
+    editor::AnchorSideSelected::RIGHT_BOTTOM
+};
+
 editor::AnchorGizmo::AnchorGizmo(Scene* scene): Object(scene){
     area = Rect(0.0f, 0.0f, 0.0f, 0.0f);
 
@@ -13,24 +28,22 @@ editor::AnchorGizmo::AnchorGizmo(Scene* scene): Object(scene){
     anchorRight = 1.0f;
     anchorBottom = 0.0f;
 
+    hovered = AnchorSideSelected::NONE;
+
     center = new Object(scene);
 
     Vector4 color(0.2f, 0.85f, 1.0f, 1.0f);
 
     // Arrowhead (kite shape) along each corner diagonal
     constexpr float S = 0.70710678f; // 1/sqrt(2)
-    constexpr float arrowLen = 0.28f;   // tip-to-barbs distance along diagonal
-    constexpr float wingWidth = 0.09f;  // barb spread perpendicular to diagonal
-    constexpr float notchLen = 0.22f;   // tip-to-notch distance (concave base)
-
-    // Diagonal direction toward center for each corner
-    constexpr float dx[] = { -1, -1, 1, 1 };
-    constexpr float dy[] = { 1, -1, -1, 1 };
+    constexpr float arrowLen = 0.38f;   // tip-to-barbs distance along diagonal
+    constexpr float wingWidth = 0.12f;  // barb spread perpendicular to diagonal
+    constexpr float notchLen = 0.30f;   // tip-to-notch distance (concave base)
 
     for (int i = 0; i < 4; i++){
         // Diagonal unit vector
-        float ddx = dx[i] * S;
-        float ddy = dy[i] * S;
+        float ddx = handleDirX[i] * S;
+        float ddy = handleDirY[i] * S;
         // Perpendicular (90° CCW)
         float pdx = -ddy;
         float pdy =  ddx;
@@ -105,4 +118,41 @@ void editor::AnchorGizmo::setAnchors(float left, float top, float right, float b
 
         updateVisual();
     }
+}
+
+void editor::AnchorGizmo::setHovered(AnchorSideSelected side){
+    if (hovered == side){
+        return;
+    }
+    hovered = side;
+
+    for (int i = 0; i < 4; i++){
+        bool highlight = (side == AnchorSideSelected::ALL) || (side == handleSides[i]);
+        // a size cue shows on any background color
+        points[i]->setScale(highlight ? hoverScale : 1.0f);
+    }
+}
+
+editor::AnchorSideSelected editor::AnchorGizmo::checkHover(const Ray& ray){
+    // the gizmo sits at the origin, so a handle position only needs the scale
+    float scale = getScale().x;
+
+    if (anchorLeft == anchorRight && anchorTop == anchorBottom){
+        Vector3 point = points[0]->getPosition() * scale;
+        Vector3 half(centerHitSize * scale, centerHitSize * scale, 0);
+        if (ray.intersects(AABB(point - half, point + half))){
+            return AnchorSideSelected::ALL;
+        }
+    }
+
+    for (int i = 0; i < 4; i++){
+        Vector3 tip = points[i]->getPosition() * scale;
+        Vector3 end = tip + Vector3(handleDirX[i], handleDirY[i], 0) * (hitSize * scale);
+        AABB box(Vector3(std::fmin(tip.x, end.x), std::fmin(tip.y, end.y), 0), Vector3(std::fmax(tip.x, end.x), std::fmax(tip.y, end.y), 0));
+        if (ray.intersects(box)){
+            return handleSides[i];
+        }
+    }
+
+    return AnchorSideSelected::NONE;
 }

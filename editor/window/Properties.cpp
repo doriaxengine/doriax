@@ -16,6 +16,7 @@
 #include "command/CommandHandle.h"
 #include "command/type/PropertyCmd.h"
 #include "command/type/MultiPropertyCmd.h"
+#include "command/type/UILayoutSizeCmd.h"
 #include "command/type/UnlinkMaterialCmd.h"
 #include "command/type/LinkMaterialCmd.h"
 #include "command/type/EntityNameCmd.h"
@@ -7035,6 +7036,66 @@ void editor::Properties::drawTextComponent(ComponentType cpType, SceneProject* s
     endTable();
 }
 
+// Moves the anchors to the element edges, where they need no offset
+static void fitAnchorsToRect(editor::Project* project, editor::SceneProject* sceneProject, editor::ComponentType cpType, const std::vector<Entity>& entities){
+    std::shared_ptr<UISystem> uiSystem = sceneProject->scene->getSystem<UISystem>();
+    editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+    bool changed = false;
+
+    for (const Entity& entity : entities){
+        UILayoutComponent* layout = sceneProject->scene->findComponent<UILayoutComponent>(entity);
+        Transform* transform = sceneProject->scene->findComponent<Transform>(entity);
+        if (!layout || !transform || !layout->usingAnchors){
+            continue;
+        }
+
+        Rect refRect = uiSystem->getAnchorReferenceRect(*layout, *transform, false);
+        float refWidth = refRect.getWidth();
+        float refHeight = refRect.getHeight();
+        if (refWidth <= 0.0f || refHeight <= 0.0f){
+            continue;
+        }
+
+        float left = std::clamp(layout->anchorPointLeft + layout->anchorOffsetLeft / refWidth, 0.0f, 1.0f);
+        float top = std::clamp(layout->anchorPointTop + layout->anchorOffsetTop / refHeight, 0.0f, 1.0f);
+        float right = std::clamp(layout->anchorPointRight + layout->anchorOffsetRight / refWidth, 0.0f, 1.0f);
+        float bottom = std::clamp(layout->anchorPointBottom + layout->anchorOffsetBottom / refHeight, 0.0f, 1.0f);
+        // inverted offsets would give inverted anchors
+        if (right < left) right = left;
+        if (bottom < top) bottom = top;
+
+        // an edge outside the parent keeps the offset the clamp left out
+        int offsetLeft = static_cast<int>(std::round(layout->anchorOffsetLeft - (left - layout->anchorPointLeft) * refWidth));
+        int offsetTop = static_cast<int>(std::round(layout->anchorOffsetTop - (top - layout->anchorPointTop) * refHeight));
+        int offsetRight = static_cast<int>(std::round(layout->anchorOffsetRight - (right - layout->anchorPointRight) * refWidth));
+        int offsetBottom = static_cast<int>(std::round(layout->anchorOffsetBottom - (bottom - layout->anchorPointBottom) * refHeight));
+
+        bool sameAnchors = left == layout->anchorPointLeft && top == layout->anchorPointTop && right == layout->anchorPointRight && bottom == layout->anchorPointBottom;
+        bool sameOffsets = offsetLeft == layout->anchorOffsetLeft && offsetTop == layout->anchorOffsetTop && offsetRight == layout->anchorOffsetRight && offsetBottom == layout->anchorOffsetBottom;
+        if (layout->anchorPreset == AnchorPreset::NONE && sameAnchors && sameOffsets){
+            continue;
+        }
+
+        multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorPreset", static_cast<int>(AnchorPreset::NONE));
+        multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, cpType, "anchorPointLeft", left);
+        multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, cpType, "anchorPointTop", top);
+        multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, cpType, "anchorPointRight", right);
+        multiCmd->addPropertyCmd<float>(project, sceneProject->id, entity, cpType, "anchorPointBottom", bottom);
+        multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetLeft", offsetLeft);
+        multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetTop", offsetTop);
+        multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetRight", offsetRight);
+        multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetBottom", offsetBottom);
+        multiCmd->addCommand(std::make_unique<editor::UILayoutSizeCmd>(project, sceneProject->id, entity, layout->width, layout->height));
+        changed = true;
+    }
+
+    if (changed){
+        editor::CommandHandle::get(sceneProject->id)->addCommandNoMerge(multiCmd);
+    }else{
+        delete multiCmd;
+    }
+}
+
 void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     RowSettings settingsInt;
     settingsInt.stepSize = 1.0f;
@@ -7078,6 +7139,11 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
 
     if (!showAnchorProperties){
         propertyRow(RowPropertyType::Enum, cpType, "anchorPreset", "Preset", sceneProject, entities, settingsAnchorPreset);
+        propertyHeader("Anchors");
+        if (ImGui::Button("Fit to Rect")){
+            fitAnchorsToRect(project, sceneProject, cpType, entities);
+        }
+        ImGui::SetItemTooltip("Moves the anchors to the element edges and clears the offsets");
         ImGui::BeginDisabled(disableAnchorDetails);
         propertyRow(RowPropertyType::Float_0_1, cpType, "anchorPointLeft", "Anchor Left", sceneProject, entities, settingsAnchorPoint);
         propertyRow(RowPropertyType::Float_0_1, cpType, "anchorPointTop", "Anchor Top", sceneProject, entities, settingsAnchorPoint);

@@ -83,6 +83,14 @@ namespace doriax::editor{
         std::map<Entity, Matrix4> objectMatrixOffset;
         std::map<Entity, Vector2> objectSizeOffset;
 
+        // Anchor handle drag start state
+        Vector4 anchorStartPoints; // left, top, right, bottom
+        Vector4 anchorStartOffsets; // left, top, right, bottom
+        Rect anchorStartArea; // world space, empty when no drag started
+        Vector2 anchorStartRefSize; // layout space
+        Vector2 anchorStartSize;
+        Vector3 anchorCursorOffset;
+
         Ray mouseRay;
         bool mouseClicked;
         bool useGlobalTransform;
@@ -164,6 +172,8 @@ namespace doriax::editor{
         static bool gizmo2DSideUsesNegativeX(Gizmo2DSideSelected side);
         static bool gizmo2DSideUsesNegativeY(Gizmo2DSideSelected side);
         static Vector2 lockObject2DAspectRatio(const Vector2& startSize, const Vector2& candidateSize);
+        static float snapAnchorPoint(float value, float threshold, const std::vector<float>& targets);
+        void dragAnchors(const Vector3& point, Project* project, size_t sceneId, Entity entity, bool moveCorner, bool snap);
         bool isPreviewCameraUsable(Entity entity);
         Entity getActiveCameraEntity();
         void syncSceneCamera();

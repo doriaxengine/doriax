@@ -1240,7 +1240,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 }
             }
 
-            const bool allowSubSelection = !terrainEditing && !tilemapEditing && !pinPainting;
+            // an anchor handle takes the click from the points and tiles under it
+            const bool anchorHandleHovered = sceneProject->sceneRender->getToolsLayer()->getAnchorSideSelected() != AnchorSideSelected::NONE;
+            const bool allowSubSelection = !terrainEditing && !tilemapEditing && !pinPainting && !anchorHandleHovered;
 
             // Occluder polygon point sub-selection within a selected occluder entity
             // (mirrors the tile sub-selection flow below)
@@ -2181,7 +2183,9 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
                 } else {
                     Gizmo2DSideSelected side = sceneProject.sceneRender->getToolsLayer()->getGizmo2DSideSelected();
                     bool uiScene = sceneProject.sceneType == SceneType::SCENE_UI;
-                    if (side == Gizmo2DSideSelected::NX || side == Gizmo2DSideSelected::PX) {
+                    if (sceneProject.sceneRender->getToolsLayer()->getAnchorSideSelected() != AnchorSideSelected::NONE) {
+                        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    } else if (side == Gizmo2DSideSelected::NX || side == Gizmo2DSideSelected::PX) {
                         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
                     } else if (side == Gizmo2DSideSelected::NY || side == Gizmo2DSideSelected::PY) {
                         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);

@@ -41,5 +41,14 @@ namespace doriax::editor{
         CENTER
     };
 
+    enum class AnchorSideSelected{
+        NONE,
+        LEFT_TOP,
+        RIGHT_TOP,
+        LEFT_BOTTOM,
+        RIGHT_BOTTOM,
+        ALL
+    };
+
 }
 

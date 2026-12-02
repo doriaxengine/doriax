@@ -13,6 +13,7 @@ editor::ToolsLayer::ToolsLayer(bool use2DGizmos){
     }
     gizmoSideSelected = GizmoSideSelected::NONE;
     gizmo2DSideSelected = Gizmo2DSideSelected::NONE;
+    anchorSideSelected = AnchorSideSelected::NONE;
 
     scene = new Scene(EntityPool::System);
     camera = new Camera(scene);
@@ -71,6 +72,10 @@ void editor::ToolsLayer::updateCamera(CameraComponent& extCamera, Transform& ext
 void editor::ToolsLayer::updateGizmo(Camera* sceneCam, Vector3& position, Quaternion& rotation, float scale, OBB obb, Ray& mouseRay, bool mouseClicked, Vector4& anchorData, Rect& anchorArea){
     gizmoScale = scale;
 
+    if (!mouseClicked){
+        anchorSideSelected = AnchorSideSelected::NONE;
+    }
+
     if (gizmoSelected == GizmoSelected::TRANSLATE){
         tGizmo->setPosition(position);
         tGizmo->setRotation(rotation);
@@ -110,6 +115,7 @@ void editor::ToolsLayer::updateGizmo(Camera* sceneCam, Vector3& position, Quater
         Vector3 size = obb.getHalfExtents() * 2.0f;
         oGizmo->setCenter(rotation.getRotationMatrix().inverse() * (center - position) / scale);
         oGizmo->setSize(size.x / scale, size.y / scale);
+        oGizmo->setCenteredRects(anchorGizmoEnabled);
 
         if (anchorGizmoEnabled){
             aGizmo->setScale(scale);
@@ -121,6 +127,16 @@ void editor::ToolsLayer::updateGizmo(Camera* sceneCam, Vector3& position, Quater
         if (!mouseClicked){
             gizmoSideSelected = GizmoSideSelected::NONE;
             gizmo2DSideSelected = oGizmo->checkHover(mouseRay, obb);
+
+            // resize handles win over the anchors, the anchors over the move area
+            bool freeSide = gizmo2DSideSelected == Gizmo2DSideSelected::NONE || gizmo2DSideSelected == Gizmo2DSideSelected::CENTER;
+            if (anchorGizmoEnabled && aGizmo->isVisible() && freeSide){
+                anchorSideSelected = aGizmo->checkHover(mouseRay);
+                if (anchorSideSelected != AnchorSideSelected::NONE){
+                    gizmo2DSideSelected = Gizmo2DSideSelected::NONE;
+                }
+            }
+            aGizmo->setHovered(anchorSideSelected);
         }
     }
 }
@@ -191,6 +207,7 @@ void editor::ToolsLayer::setGizmoVisible(bool visible){
     if (!visible){
         gizmoSideSelected = GizmoSideSelected::NONE;
         gizmo2DSideSelected = Gizmo2DSideSelected::NONE;
+        anchorSideSelected = AnchorSideSelected::NONE;
     }
 
     gizmoVisible = visible;
@@ -251,4 +268,12 @@ editor::GizmoSideSelected editor::ToolsLayer::getGizmoSideSelected() const{
 
 editor::Gizmo2DSideSelected editor::ToolsLayer::getGizmo2DSideSelected() const{
     return gizmo2DSideSelected;
+}
+
+editor::AnchorSideSelected editor::ToolsLayer::getAnchorSideSelected() const{
+    return anchorSideSelected;
+}
+
+float editor::ToolsLayer::getGizmoScale() const{
+    return gizmoScale;
 }
