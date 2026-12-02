@@ -49,8 +49,9 @@ bool editor::AddComponentCmd::execute() {
             // a closed mesh is a ball, held round by its air
             if (componentType == ComponentType::SoftBody3DComponent){
                 SoftBody3DComponent& softBody = scene->getComponent<SoftBody3DComponent>(entity);
-                softBody.pressure = PhysicsSystem::getSoftBody3DBallPressure(scene, entity, softBody.mass);
-                if (softBody.pressure > 0.0f){
+                const float pressure = PhysicsSystem::getSoftBody3DBallPressure(scene, entity, softBody.mass);
+                if (pressure > 0.0f){
+                    softBody.pressure = pressure;
                     softBody.bendStiffness = 0.5f;
                     softBody.iterations = 10;
                 }

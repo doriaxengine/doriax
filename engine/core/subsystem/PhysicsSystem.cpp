@@ -3205,7 +3205,8 @@ float PhysicsSystem::getSoftBody3DBallPressure(Scene* scene, Entity entity, floa
     MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
     Transform* transform = scene->findComponent<Transform>(entity);
     SoftBodyMesh data;
-    if (!mesh || !transform || !buildSoftBodyMesh(*mesh, data) || !softBodyClosed(data.faces)){
+    // cloth on a skin follows it instead
+    if (!mesh || !transform || findSkinBinding(scene, entity) || !buildSoftBodyMesh(*mesh, data) || !softBodyClosed(data.faces)){
         return 0.0f;
     }
 
