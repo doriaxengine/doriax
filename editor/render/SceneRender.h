@@ -82,6 +82,7 @@ namespace doriax::editor{
         Vector3 scaleStartOffset;
         std::map<Entity, Matrix4> objectMatrixOffset;
         std::map<Entity, Vector2> objectSizeOffset;
+        std::map<Entity, Vector2> objectPositionOffset; // layout position offset minus the position
 
         // Anchor handle drag start state
         Vector4 anchorStartPoints; // left, top, right, bottom

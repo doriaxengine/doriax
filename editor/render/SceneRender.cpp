@@ -1177,6 +1177,10 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
             if (signature.test(scene->getComponentId<UILayoutComponent>())){
                 UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
                 objectSizeOffset[entity] = Vector2(layout.width, layout.height);
+                if (Transform* layoutTransform = scene->findComponent<Transform>(entity)){
+                    Vector2 layoutPosition = scene->getSystem<UISystem>()->parentToLayoutSpace(entity, Vector2(layoutTransform->position.x, layoutTransform->position.y));
+                    objectPositionOffset[entity] = layout.positionOffset - layoutPosition;
+                }
             }
         }
 
@@ -1190,7 +1194,9 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
                 Rect refRect = uiSystem->getAnchorReferenceRect(*layout, *layoutTransform, false);
 
                 anchorStartPoints = Vector4(layout->anchorPointLeft, layout->anchorPointTop, layout->anchorPointRight, layout->anchorPointBottom);
-                anchorStartOffsets = Vector4(layout->anchorOffsetLeft, layout->anchorOffsetTop, layout->anchorOffsetRight, layout->anchorOffsetBottom);
+                // the position offset joins the offsets, so they describe the visible edges
+                anchorStartOffsets = Vector4(layout->anchorOffsetLeft + layout->positionOffset.x, layout->anchorOffsetTop + layout->positionOffset.y,
+                                             layout->anchorOffsetRight + layout->positionOffset.x, layout->anchorOffsetBottom + layout->positionOffset.y);
                 anchorStartArea = uiSystem->getAnchorReferenceRect(*layout, *layoutTransform, true);
                 anchorStartRefSize = Vector2(refRect.getWidth(), refRect.getHeight());
                 anchorStartSize = Vector2(layout->width, layout->height);
@@ -2069,7 +2075,18 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                             multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, ComponentType::TilemapComponent, "width", static_cast<unsigned int>(size.x));
                             multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, ComponentType::TilemapComponent, "height", static_cast<unsigned int>(size.y));
                         }
-                        multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, entity, ComponentType::Transform, "position", pos);
+                        bool presetLayout = false;
+                        if (isLayout){
+                            UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+                            presetLayout = layout.usingAnchors && layout.anchorPreset != AnchorPreset::NONE;
+                        }
+                        // a preset places its element: a move is its position offset, a resize only the size
+                        if (!presetLayout){
+                            multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, entity, ComponentType::Transform, "position", pos);
+                        }else if (side == Gizmo2DSideSelected::CENTER){
+                            Vector2 layoutPosition = scene->getSystem<UISystem>()->parentToLayoutSpace(entity, Vector2(pos.x, pos.y));
+                            multiCmd->addPropertyCmd<Vector2>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "positionOffset", objectPositionOffset[entity] + layoutPosition);
+                        }
                         lastCommand = multiCmd;
                     }
                     } // end else (entity-level OBJECT2D)
@@ -2159,7 +2176,7 @@ void editor::SceneRender::dragAnchors(const Vector3& point, Project* project, si
     // an edge stays in place when its offset takes the anchor change
     auto edgeOffset = [](float startOffset, float startAnchor, float anchor, float refSize, bool movesWithAnchor){
         if (movesWithAnchor){
-            return static_cast<int>(startOffset);
+            return static_cast<int>(std::round(startOffset));
         }
         return static_cast<int>(std::round(startOffset - (anchor - startAnchor) * refSize));
     };
@@ -2179,6 +2196,7 @@ void editor::SceneRender::dragAnchors(const Vector3& point, Project* project, si
     multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetTop", offsetTop);
     multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetRight", offsetRight);
     multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetBottom", offsetBottom);
+    multiCmd->addPropertyCmd<Vector2>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "positionOffset", Vector2(0, 0));
     multiCmd->addCommand(std::make_unique<UILayoutSizeCmd>(project, sceneProject->id, entity, static_cast<unsigned int>(anchorStartSize.x), static_cast<unsigned int>(anchorStartSize.y)));
 
     lastCommand = multiCmd;

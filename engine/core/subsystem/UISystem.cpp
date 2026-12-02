@@ -2343,8 +2343,7 @@ void UISystem::update(double dt){
 
             if (layout.usingAnchors){
 
-                if (layout.anchorPreset == AnchorPreset::NONE && layout.needUpdateAnchorOffsets){
-                    // Convert current manual transform/size back into anchor offsets
+                if (layout.needUpdateAnchorOffsets){
                     float rawPosX = transform.position.x;
                     float rawPosY = transform.position.y;
 
@@ -2353,14 +2352,21 @@ void UISystem::update(double dt){
                         convertLocalParentSpaceToLayoutSpace(transform.parent, layoutParentEntity, rawPosX, rawPosY);
                     }
 
-                    rawPosX -= layout.positionOffset.x;
-                    rawPosY -= layout.positionOffset.y;
+                    if (layout.anchorPreset == AnchorPreset::NONE){
+                        // Convert current manual transform/size back into anchor offsets
+                        rawPosX -= layout.positionOffset.x;
+                        rawPosY -= layout.positionOffset.y;
 
-                    layout.anchorOffsetLeft = rawPosX - abAnchorLeft;
-                    layout.anchorOffsetTop = rawPosY - abAnchorTop;
+                        layout.anchorOffsetLeft = rawPosX - abAnchorLeft;
+                        layout.anchorOffsetTop = rawPosY - abAnchorTop;
 
-                    layout.anchorOffsetRight = layout.width - (abAnchorRight - abAnchorLeft) + layout.anchorOffsetLeft;
-                    layout.anchorOffsetBottom = layout.height - (abAnchorBottom - abAnchorTop) + layout.anchorOffsetTop;
+                        layout.anchorOffsetRight = layout.width - (abAnchorRight - abAnchorLeft) + layout.anchorOffsetLeft;
+                        layout.anchorOffsetBottom = layout.height - (abAnchorBottom - abAnchorTop) + layout.anchorOffsetTop;
+                    }else if (!layout.needUpdateSizes){
+                        // a preset owns its offsets, so a moved element takes a position offset
+                        layout.positionOffset.x = rawPosX - (abAnchorLeft + layout.anchorOffsetLeft);
+                        layout.positionOffset.y = rawPosY - (abAnchorTop + layout.anchorOffsetTop);
+                    }
                 }
 
                 layout.needUpdateAnchorOffsets = false;
@@ -2373,8 +2379,9 @@ void UISystem::update(double dt){
 
                 if (computedWidth < 1.0f) computedWidth = 1.0f;
                 if (computedHeight < 1.0f) computedHeight = 1.0f;
-                unsigned int width = static_cast<unsigned int>(std::ceil(computedWidth));
-                unsigned int height = static_cast<unsigned int>(std::ceil(computedHeight));
+                // float noise above a whole size is not one more pixel
+                unsigned int width = static_cast<unsigned int>(std::ceil(computedWidth - 0.01f));
+                unsigned int height = static_cast<unsigned int>(std::ceil(computedHeight - 0.01f));
 
                 if (width != layout.width || height != layout.height){
                     layout.width = width;

@@ -7056,23 +7056,29 @@ static void fitAnchorsToRect(editor::Project* project, editor::SceneProject* sce
             continue;
         }
 
-        float left = std::clamp(layout->anchorPointLeft + layout->anchorOffsetLeft / refWidth, 0.0f, 1.0f);
-        float top = std::clamp(layout->anchorPointTop + layout->anchorOffsetTop / refHeight, 0.0f, 1.0f);
-        float right = std::clamp(layout->anchorPointRight + layout->anchorOffsetRight / refWidth, 0.0f, 1.0f);
-        float bottom = std::clamp(layout->anchorPointBottom + layout->anchorOffsetBottom / refHeight, 0.0f, 1.0f);
+        // the position offset joins the offsets, so they describe the visible edges
+        float startLeft = layout->anchorOffsetLeft + layout->positionOffset.x;
+        float startTop = layout->anchorOffsetTop + layout->positionOffset.y;
+        float startRight = layout->anchorOffsetRight + layout->positionOffset.x;
+        float startBottom = layout->anchorOffsetBottom + layout->positionOffset.y;
+
+        float left = std::clamp(layout->anchorPointLeft + startLeft / refWidth, 0.0f, 1.0f);
+        float top = std::clamp(layout->anchorPointTop + startTop / refHeight, 0.0f, 1.0f);
+        float right = std::clamp(layout->anchorPointRight + startRight / refWidth, 0.0f, 1.0f);
+        float bottom = std::clamp(layout->anchorPointBottom + startBottom / refHeight, 0.0f, 1.0f);
         // inverted offsets would give inverted anchors
         if (right < left) right = left;
         if (bottom < top) bottom = top;
 
         // an edge outside the parent keeps the offset the clamp left out
-        int offsetLeft = static_cast<int>(std::round(layout->anchorOffsetLeft - (left - layout->anchorPointLeft) * refWidth));
-        int offsetTop = static_cast<int>(std::round(layout->anchorOffsetTop - (top - layout->anchorPointTop) * refHeight));
-        int offsetRight = static_cast<int>(std::round(layout->anchorOffsetRight - (right - layout->anchorPointRight) * refWidth));
-        int offsetBottom = static_cast<int>(std::round(layout->anchorOffsetBottom - (bottom - layout->anchorPointBottom) * refHeight));
+        int offsetLeft = static_cast<int>(std::round(startLeft - (left - layout->anchorPointLeft) * refWidth));
+        int offsetTop = static_cast<int>(std::round(startTop - (top - layout->anchorPointTop) * refHeight));
+        int offsetRight = static_cast<int>(std::round(startRight - (right - layout->anchorPointRight) * refWidth));
+        int offsetBottom = static_cast<int>(std::round(startBottom - (bottom - layout->anchorPointBottom) * refHeight));
 
         bool sameAnchors = left == layout->anchorPointLeft && top == layout->anchorPointTop && right == layout->anchorPointRight && bottom == layout->anchorPointBottom;
         bool sameOffsets = offsetLeft == layout->anchorOffsetLeft && offsetTop == layout->anchorOffsetTop && offsetRight == layout->anchorOffsetRight && offsetBottom == layout->anchorOffsetBottom;
-        if (layout->anchorPreset == AnchorPreset::NONE && sameAnchors && sameOffsets){
+        if (layout->anchorPreset == AnchorPreset::NONE && sameAnchors && sameOffsets && layout->positionOffset == Vector2(0, 0)){
             continue;
         }
 
@@ -7085,6 +7091,7 @@ static void fitAnchorsToRect(editor::Project* project, editor::SceneProject* sce
         multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetTop", offsetTop);
         multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetRight", offsetRight);
         multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetBottom", offsetBottom);
+        multiCmd->addPropertyCmd<Vector2>(project, sceneProject->id, entity, cpType, "positionOffset", Vector2(0, 0));
         multiCmd->addCommand(std::make_unique<editor::UILayoutSizeCmd>(project, sceneProject->id, entity, layout->width, layout->height));
         changed = true;
     }
@@ -7143,7 +7150,7 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
         if (ImGui::Button("Fit to Rect")){
             fitAnchorsToRect(project, sceneProject, cpType, entities);
         }
-        ImGui::SetItemTooltip("Moves the anchors to the element edges and clears the offsets");
+        ImGui::SetItemTooltip("Moves the anchors to the element edges and clears the offsets and the position offset");
         ImGui::BeginDisabled(disableAnchorDetails);
         propertyRow(RowPropertyType::Float_0_1, cpType, "anchorPointLeft", "Anchor Left", sceneProject, entities, settingsAnchorPoint);
         propertyRow(RowPropertyType::Float_0_1, cpType, "anchorPointTop", "Anchor Top", sceneProject, entities, settingsAnchorPoint);
