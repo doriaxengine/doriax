@@ -3952,10 +3952,14 @@ void PhysicsSystem::restoreRagdolls3D(){
     auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
     for (size_t i = 0; i < ragdolls3d->size(); i++){
         Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        // a switch asked for since the last step counts before the animation
+        if (ragdoll.ragdoll && ragdoll.needUpdateMode){
+            applyRagdoll3DMode(ragdoll);
+        }
         // switched to kinematic, the bones hold where they fell
         const bool hold = ragdoll.loadedMode == Ragdoll3DMode::KINEMATIC;
         for (Ragdoll3DPart& part : ragdoll.parts){
-            Transform* transform = part.synced && !hold ? scene->findComponent<Transform>(part.entity) : NULL;
+            Transform* transform = part.synced && !hold && !part.kinematic ? scene->findComponent<Transform>(part.entity) : NULL;
             part.synced = false;
             if (!transform){
                 continue;

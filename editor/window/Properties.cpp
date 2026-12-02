@@ -12373,8 +12373,9 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
                 Transform* boneTransform = bone != NULL_ENTITY ? scene->findComponent<Transform>(bone) : nullptr;
                 Transform* targetTransform = chain.target != NULL_ENTITY ? scene->findComponent<Transform>(chain.target) : nullptr;
                 Transform* parent = targetTransform && targetTransform->parent != NULL_ENTITY ? scene->findComponent<Transform>(targetTransform->parent) : nullptr;
-                // a parent scaled to nothing has no space to put it in
-                const bool placeable = boneTransform && targetTransform && (!parent || std::fabs(parent->modelMatrix.determinant()) > 1e-12f);
+                // scaled to nothing, there is no pose to put it at
+                const bool placeable = boneTransform && targetTransform && std::fabs(boneTransform->modelMatrix.determinant()) > 1e-12f &&
+                    (!parent || std::fabs(parent->modelMatrix.determinant()) > 1e-12f);
                 ImGui::BeginDisabled(!placeable);
                 if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS " Target to Bone") && placeable){
                     Matrix4 local = boneTransform->modelMatrix;

@@ -9806,7 +9806,7 @@ void RenderSystem::updateIK3D(){
                 updateTransformChain(chain.pole);
             }
             // scaled to nothing, there is no frame to turn it in
-            bool flat = chain.matchRotation && std::fabs(targetTransform->modelMatrix.determinant()) < 1e-12f;
+            bool flat = !lookAt && chain.matchRotation && std::fabs(targetTransform->modelMatrix.determinant()) < 1e-12f;
             for (int k = 0; k < count && !flat; k++){
                 Transform* parent = bones[k]->parent != NULL_ENTITY ? scene->findComponent<Transform>(bones[k]->parent) : NULL;
                 flat = std::fabs(bones[k]->modelMatrix.determinant()) < 1e-12f || (parent && std::fabs(parent->modelMatrix.determinant()) < 1e-12f);
@@ -9857,20 +9857,20 @@ void RenderSystem::updateIK3D(){
                         const Vector3 u = a - b;
                         const Vector3 v = c - b;
                         Vector3 bend = u.crossProduct(v);
-                        // the bend that puts the middle joint on the pole's side
-                        const Vector3 poleFromMiddle = poleTransform ? poleTransform->worldPosition - b : Vector3::ZERO;
-                        const Vector3 poleBend = poleFromMiddle.crossProduct(u);
-                        const bool hasPoleBend = poleBend.squaredLength() > 1e-8f * u.squaredLength() * poleFromMiddle.squaredLength();
                         if (bend.squaredLength() < 1e-8f * lab * lab * lcb * lcb){
-                            // straight, toward the pole, or around the middle bone's X
-                            const Vector3 hint = hasPoleBend ? poleBend : matrixDirection(joints[1]->modelMatrix, Vector3(1.0f, 0.0f, 0.0f));
+                            // straight, to the pole's side, or around the middle bone's X
+                            Vector3 hint = matrixDirection(joints[1]->modelMatrix, Vector3(1.0f, 0.0f, 0.0f));
+                            if (poleTransform){
+                                const Vector3 toPole = poleTransform->worldPosition - a;
+                                const Vector3 poleBend = toPole.crossProduct(u);
+                                if (poleBend.squaredLength() > 1e-8f * u.squaredLength() * toPole.squaredLength()){
+                                    hint = poleBend;
+                                }
+                            }
                             bend = hint - u * (hint.dotProduct(u) / u.squaredLength());
-                            if (bend.squaredLength() < 1e-12f * u.squaredLength() * hint.squaredLength()){
+                            if (bend.squaredLength() < 1e-12f * hint.squaredLength()){
                                 bend = perpendicular(u);
                             }
-                        }else if (hasPoleBend && bend.dotProduct(poleBend) < 0.0f){
-                            // bent away from the pole, it bends through straight to it
-                            bend = -bend;
                         }
                         bend.normalize();
                         const float current = std::atan2(u.crossProduct(v).dotProduct(bend), u.dotProduct(v));
