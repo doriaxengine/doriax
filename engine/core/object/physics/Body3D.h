@@ -36,8 +36,8 @@ namespace doriax{
 
     public:
         Body3D(Scene* scene, Entity entity);
-        // until a later version: contact handlers taking Body3D
-        Body3D(const Collider3D& collider);
+        // for contact handlers taking Body3D, removed in a later version
+        [[deprecated("contact handlers take Collider3D")]] Body3D(const Collider3D& collider);
         virtual ~Body3D();
 
         Body3D(const Body3D& rhs);
