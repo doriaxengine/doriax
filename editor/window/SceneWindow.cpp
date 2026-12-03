@@ -1102,6 +1102,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         if (forwardMouse) {
             float x = mousePos.x - windowPos.x;
             float y = mousePos.y - windowPos.y;
+            // ImGui sees the cursor held at the viewport edge; the game gets the motion past it
+            if (capturedMouse) {
+                const ImVec2 overflow = Backend::getCapturedMouseOverflow();
+                x += overflow.x;
+                y += overflow.y;
+            }
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
