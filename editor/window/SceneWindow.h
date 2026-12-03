@@ -59,6 +59,11 @@ namespace doriax::editor {
         uint32_t playMouseSceneId = 0;
         ImVec2 playMousePos = ImVec2(0, 0);
 
+        // Whether the playing viewport had focus last frame, and the click that gives it
+        // focus back to a captured game, which only returns the cursor and is not game input.
+        std::map<uint32_t, bool> playViewportFocused;
+        std::map<uint32_t, bool> suppressPlayMouseUntilRelease;
+
         std::map<uint32_t, int> width;
         std::map<uint32_t, int> height;
         std::map<uint32_t, ImVec2> framebufferScale;
