@@ -54,6 +54,9 @@ static int appendShape3D(Body3DComponent& body){
 Body3D::Body3D(Scene* scene, Entity entity): Collider3D(scene, entity){
 }
 
+Body3D::Body3D(const Collider3D& collider): Collider3D(collider){
+}
+
 Body3D::~Body3D(){
 }
 

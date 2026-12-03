@@ -207,7 +207,7 @@ namespace doriax {
         }
 
         // captures only the object, small enough for std::function
-        template<typename T, Ret(T::*funcPtr)(Args...)>
+        template<typename T, auto funcPtr>
         static std::function<Ret(Args...)> bindMethod(T *obj){
             return [obj](Args... args) -> Ret { return (obj->*funcPtr)(std::forward<Args>(args)...); };
         }
@@ -284,6 +284,14 @@ namespace doriax {
         }
 
         template<typename T, Ret(T::*funcPtr)(Args...)>
+        bool add(const std::string& tag, T* obj){
+            addImpl(tag, bindMethod<T, funcPtr>(obj));
+            return true;
+        }
+
+        // a method taking what the arguments convert to
+        template<typename T, auto funcPtr, std::enable_if_t<!std::is_same_v<decltype(funcPtr), Ret(T::*)(Args...)> &&
+                 std::is_invocable_r_v<Ret, decltype(funcPtr), T*, Args...>, int> = 0>
         bool add(const std::string& tag, T* obj){
             addImpl(tag, bindMethod<T, funcPtr>(obj));
             return true;
