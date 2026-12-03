@@ -888,6 +888,7 @@ std::string editor::Generator::buildCleanupSceneScriptsSource(const std::vector<
         sourceContent += "        const std::string className = scriptEntry.className;\n";
         sourceContent += "        void* instance = scriptEntry.instance;\n";
         sourceContent += "        scriptEntry.instance = nullptr;\n";
+        sourceContent += "        scriptEntry.typeIndex = 0;\n";
         sourceContent += "        std::vector<std::pair<std::string, void*>> owned;\n";
         sourceContent += "        for (auto& prop : scriptEntry.properties) {\n";
         sourceContent += "            if (prop.ownedInstance) owned.push_back({prop.name, prop.ownedInstance});\n";

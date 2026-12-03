@@ -217,8 +217,9 @@ namespace doriax {
 
         // C++ script of the entity, nullptr when it has none
         template<typename T>
-        T* findScript(Entity entity){
-            if (ScriptComponent* scripts = findComponent<ScriptComponent>(entity)){
+        T* findScript(Entity entity) const {
+            static_assert(std::is_class_v<T>, "findScript takes the script class");
+            if (ScriptComponent* scripts = componentManager.findComponent<ScriptComponent>(entity)){
                 for (const ScriptEntry& entry : scripts->scripts){
                     if (entry.type == ScriptType::CPP && entry.instance && entry.typeIndex == scriptTypeIndex<T>()){
                         return static_cast<T*>(entry.instance);

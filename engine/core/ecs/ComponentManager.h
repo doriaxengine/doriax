@@ -34,10 +34,15 @@ namespace doriax {
 		return index;
 	}
 
-	// C++ script classes take theirs from the same registry
+	// One per C++ script class, from 1 as 0 is no class
+	class DORIAX_API ScriptTypeRegistry {
+	public:
+		static size_t indexOf(const char* mangledName);
+	};
+
 	template<typename T>
 	inline size_t scriptTypeIndex(){
-		static const size_t index = ComponentTypeRegistry::indexOf(typeid(T).name());
+		static const size_t index = ScriptTypeRegistry::indexOf(typeid(T).name());
 		return index;
 	}
 

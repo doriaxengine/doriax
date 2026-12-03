@@ -11,10 +11,8 @@ using namespace doriax;
 
 // One registry inside the library, so every module caches the same index for a type.
 // Keyed by mangled name, not type_index: identity is then plain string equality.
-size_t ComponentTypeRegistry::indexOf(const char* mangledName){
+static size_t indexOfName(std::unordered_map<std::string, size_t>& indices, size_t& next, const char* mangledName){
     static std::mutex mutex;
-    static std::unordered_map<std::string, size_t> indices;
-    static size_t next = 0;
 
     std::lock_guard<std::mutex> lock(mutex);
 
@@ -25,4 +23,18 @@ size_t ComponentTypeRegistry::indexOf(const char* mangledName){
 
     indices.emplace(mangledName, next);
     return next++;
+}
+
+size_t ComponentTypeRegistry::indexOf(const char* mangledName){
+    static std::unordered_map<std::string, size_t> indices;
+    static size_t next = 0;
+
+    return indexOfName(indices, next, mangledName);
+}
+
+size_t ScriptTypeRegistry::indexOf(const char* mangledName){
+    static std::unordered_map<std::string, size_t> indices;
+    static size_t next = 1;
+
+    return indexOfName(indices, next, mangledName);
 }
