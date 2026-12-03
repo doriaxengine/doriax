@@ -572,22 +572,18 @@ namespace {
         return !edges.empty();
     }
 
-    // the skin a mesh is drawn with, kept by the model above it
+    // the skin a mesh is drawn with, kept by its model
     const ModelSkinBinding* findSkinBinding(Scene* scene, Entity entity){
         if (!scene->findComponent<SkinComponent>(entity)){
             return NULL;
         }
-        Entity current = entity;
-        for (int hops = 0; current != NULL_ENTITY && hops < 64; hops++){
-            if (ModelComponent* model = scene->findComponent<ModelComponent>(current)){
-                for (const ModelSkinBinding& binding : model->skinBindings){
-                    if (binding.mesh == entity){
-                        return &binding;
-                    }
+        auto models = scene->getComponentArray<ModelComponent>();
+        for (int i = 0; i < models->size(); i++){
+            for (const ModelSkinBinding& binding : models->getComponentFromIndex(i).skinBindings){
+                if (binding.mesh == entity){
+                    return &binding;
                 }
             }
-            Transform* transform = scene->findComponent<Transform>(current);
-            current = transform ? transform->parent : NULL_ENTITY;
         }
         return NULL;
     }
@@ -2934,11 +2930,17 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     }
 
     const ModelSkinBinding* skin = findSkinBinding(scene, entity);
-    const bool following = skin || numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
+    const bool held = numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
+    const bool following = skin || held;
 
-    if (!following && softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && !softBody.loggedEmpty && softBodyClosed(data.faces)){
-        Log::warn("3D soft body of entity %u is a closed mesh without pressure, it folds up like an empty bag", entity);
-        softBody.loggedEmpty = true;
+    if (!held && !softBody.loggedLoose){
+        if (skin){
+            Log::warn("3D soft body of entity %u has no pins or max distance, it falls off its skin", entity);
+            softBody.loggedLoose = true;
+        }else if (softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && softBodyClosed(data.faces)){
+            Log::warn("3D soft body of entity %u is a closed mesh without pressure, it folds up like an empty bag", entity);
+            softBody.loggedLoose = true;
+        }
     }
 
     // world space without the translation
@@ -3209,6 +3211,7 @@ float PhysicsSystem::getSoftBody3DBallPressure(Scene* scene, Entity entity, floa
     if (!mesh || !transform || findSkinBinding(scene, entity) || !buildSoftBodyMesh(*mesh, data) || !softBodyClosed(data.faces)){
         return 0.0f;
     }
+    resolveWorldPose(scene, entity);
 
     float volume = 0.0f;
     for (size_t f = 0; f + 2 < data.faces.size(); f += 3){
