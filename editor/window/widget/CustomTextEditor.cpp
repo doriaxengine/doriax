@@ -480,6 +480,7 @@ void CustomTextEditor::addEngineAPISuggestions() {
         {"EnumMember", SuggestionKind::EnumMember},
         {"Method", SuggestionKind::Method},
         {"CppMethod", SuggestionKind::Method},
+        {"LuaMethod", SuggestionKind::Method},
         {"Function", SuggestionKind::Function},
         {"Property", SuggestionKind::Property},
         {"Constant", SuggestionKind::Constant},
@@ -497,6 +498,8 @@ void CustomTextEditor::addEngineAPISuggestions() {
     for (const auto& sym : apiSymbols) {
         if (isEngineApiConstructorSymbol(sym)) continue;
         if (isLua && sym.kind && std::string(sym.kind) == "CppMethod") continue;
+        // the Lua form of a method C++ calls differently
+        if (!isLua && sym.kind && std::string(sym.kind) == "LuaMethod") continue;
 
         SuggestionKind sk = SuggestionKind::Variable;
         auto it = kindMap.find(sym.kind);

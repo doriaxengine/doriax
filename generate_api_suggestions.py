@@ -80,7 +80,7 @@ class APISymbol:
     """Represents one symbol in the engine API."""
     __slots__ = ('name', 'kind', 'detail', 'parent', 'getter', 'signature', 'bound', 'shared', 'readonly', 'accessor', 'boolean',
                  'mutator', 'cpp_read', 'cpp_write', 'callee', 'cpp_result', 'overloads', 'cpp_class', 'base', 'lua_signature',
-                 'deprecated')
+                 'deprecated', 'lua_only')
 
     def __init__(self, name, kind, detail='', parent='', getter='', signature=None, bound=None, shared=False, readonly=False, accessor=''):
         self.name = name
@@ -104,6 +104,7 @@ class APISymbol:
         self.base = ''
         self.lua_signature = None  # (params, return) the Lua stubs show
         self.deprecated = False  # an old name, kept for older scripts
+        self.lua_only = False  # a method C++ calls with other parameters
 
     def __repr__(self):
         return f'APISymbol({self.name!r}, {self.kind!r})'
@@ -735,6 +736,8 @@ constructors = {}
 enum_values = {}
 # operator_returns[class][(operator, operand type)] = what it gives
 operator_returns = {}
+# template_methods[(class, method)] = '<T>' of a member template
+template_methods = {}
 
 
 def _enum_number(expr, values):
@@ -865,6 +868,11 @@ def parse_cpp_headers(base_dir):
                 for m in sig_pattern.finditer(public_body):
                     ret_type = m.group(1).strip()
                     method_name = m.group(2)
+                    template = re.match(r'^template\s*<([^>]*)>\s*', ret_type)
+                    if template:
+                        ret_type = ret_type[template.end():]
+                        names = [p.split()[-1].lstrip('.') for p in template.group(1).split(',') if p.split()]
+                        template_methods[(class_name, method_name)] = '<' + ', '.join(names) + '>'
                     params_raw = m.group(3).strip()
                     if method_name == class_name:
                         constructors.setdefault(class_name, []).append(_simplify_params(params_raw))
@@ -1063,7 +1071,7 @@ def generate_header(symbols, output_path):
     all_symbols = enums + enum_members + classes + constructors + methods + static_methods + \
                   properties + constants + events + cpp_methods_only
     for s in all_symbols:
-        sk = kind_to_suggestion_kind(s.kind)
+        sk = 'LuaMethod' if s.lua_only else kind_to_suggestion_kind(s.kind)
         lines.append(
             f'        {{"{escape(s.name)}", "{sk}", '
             f'"{escape(s.detail)}", "{escape(s.parent)}"}},')
@@ -1411,19 +1419,21 @@ def _annotate_header(text, class_docs):
     for line in text.split('\n'):
         code = re.sub(r'//.*', '', line)
         indent = line[:len(line) - len(line.lstrip())]
+        # a template line comes after the comments
+        at = len(out) - 1 if out and out[-1].strip().startswith('template') else len(out)
         # never inside a macro continued over lines
-        documented = out and (out[-1].strip().startswith('///') or out[-1].rstrip().endswith('\\'))
+        documented = (at > 0 and out[at - 1].strip().startswith('///')) or (out and out[-1].rstrip().endswith('\\'))
         m = RE_CLASS_LINE.match(code)
         current = stack[-1][0] if stack and stack[-1][1] == depth else None
         if m and m.group(1) in class_docs and not code.rstrip().endswith(';'):
             pending = m.group(1)
             description, url, _ = class_docs[pending]
             if not documented and (description or url):
-                out += _doc_lines(indent, description) + ([f'{indent}/// {url}'] if url else [])
+                out[at:at] = _doc_lines(indent, description) + ([f'{indent}/// {url}'] if url else [])
         elif current and not documented:
             m = RE_MEMBER_LINE.match(code)
             if m and m.group(1) in class_docs[current][2]:
-                out += _doc_lines(indent, class_docs[current][2][m.group(1)])
+                out[at:at] = _doc_lines(indent, class_docs[current][2][m.group(1)])
         out.append(line)
         for c in code:
             if c == '{':
@@ -1595,8 +1605,19 @@ def main():
                 shortest = min(overloads, key=lambda o: len(o[0])) if overloads else ('', '')
                 cpp_symbols.append(APISymbol(
                     method_name, 'CppMethod',
-                    _format_detail(cls, method_name, '::', shortest), cls
+                    _format_detail(cls, method_name + template_methods.get((cls, method_name), ''), '::', shortest), cls
                 ))
+    # a lambda giving Lua other parameters than C++ has: each language its own form
+    for s in all_symbols:
+        overloads = cpp_methods.get(s.parent, {}).get(s.name) if s.kind == 'Method' and s.signature else None
+        lua_types = [_param_type(p) for p in _split_types(s.signature[0])] if overloads else None
+        if overloads and all([_param_type(p) for p in _split_types(o[0])] != lua_types for o in overloads):
+            s.lua_only = True
+            shortest = min(overloads, key=lambda o: len(o[0]))
+            cpp_symbols.append(APISymbol(
+                s.name, 'CppMethod',
+                _format_detail(s.parent, s.name + template_methods.get((s.parent, s.name), ''), '::', shortest), s.parent
+            ))
     all_symbols.extend(cpp_symbols)
 
     generate_header(all_symbols, output_path)
