@@ -3843,9 +3843,8 @@ void editor::Project::updateSceneCppScripts(SceneProject* sceneProject) {
     for (int i = 0; i < scriptsArray->size(); i++) {
         const ScriptComponent& scriptComponent = scriptsArray->getComponentFromIndex(i);
 
+        // a disabled script is built too, only not created
         for (const auto& scriptEntry : scriptComponent.scripts) {
-            if (!scriptEntry.enabled)
-                continue;
             if (scriptEntry.type == ScriptType::LUA)
                 continue;
             if (scriptEntry.path.empty())
@@ -3857,7 +3856,8 @@ void editor::Project::updateSceneCppScripts(SceneProject* sceneProject) {
             }
 
             if (!std::filesystem::exists(fullPath)) {
-                Out::error("Script file not found: %s", fullPath.string().c_str());
+                if (scriptEntry.enabled)
+                    Out::error("Script file not found: %s", fullPath.string().c_str());
                 continue;
             }
 
@@ -5528,7 +5528,7 @@ std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScript
         auto scriptsArray = bundle->registry->getComponentArray<ScriptComponent>();
         for (size_t i = 0; i < scriptsArray->size(); i++) {
             for (const auto& scriptEntry : scriptsArray->getComponentFromIndex(i).scripts) {
-                if (!scriptEntry.enabled || scriptEntry.type == ScriptType::LUA || scriptEntry.path.empty()) {
+                if (scriptEntry.type == ScriptType::LUA || scriptEntry.path.empty()) {
                     continue;
                 }
                 merge({scriptEntry.path, scriptEntry.headerPath, scriptEntry.className, toScriptPropertyInfos(scriptEntry.properties)});
