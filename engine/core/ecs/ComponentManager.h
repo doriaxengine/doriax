@@ -34,7 +34,7 @@ namespace doriax {
 		return index;
 	}
 
-	// One per C++ script class, from 1 as 0 is no class
+	// Index per C++ script class, from 1
 	class DORIAX_API ScriptTypeRegistry {
 	public:
 		static size_t indexOf(const char* mangledName);

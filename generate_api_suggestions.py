@@ -653,10 +653,15 @@ def _param_type(param):
     return parts[0] if len(parts) == 2 else param
 
 
+def _param_types(params):
+    """The types of a parameter list."""
+    return [_param_type(p) for p in _split_types(params)]
+
+
 def _bound_overload(overloads, types):
     """The header overload Lua calls, with its parameter names; made of the types alone when none matches."""
     for params, ret in overloads:
-        if [_param_type(p) for p in _split_types(params)] == types:
+        if _param_types(params) == types:
             return params, ret
     returns = overloads[0][1] if overloads else ''
     return ', '.join(f'{t} value{i + 1}' for i, t in enumerate(types)), returns
@@ -871,7 +876,7 @@ def parse_cpp_headers(base_dir):
                     template = re.match(r'^template\s*<([^>]*)>\s*', ret_type)
                     if template:
                         ret_type = ret_type[template.end():]
-                        names = [p.split()[-1].lstrip('.') for p in template.group(1).split(',') if p.split()]
+                        names = re.findall(r'(\w+)\s*(?:,|$)', template.group(1))
                         template_methods[(class_name, method_name)] = '<' + ', '.join(names) + '>'
                     params_raw = m.group(3).strip()
                     if method_name == class_name:
@@ -1594,29 +1599,24 @@ def main():
     # C++ methods a bound class does NOT expose to Lua: 'CppMethod' + Class::method,
     # so nothing offers them as Lua calls that would resolve to nil.
     lua_bound_methods = {
-        (s.name, s.parent) for s in all_symbols
+        (s.name, s.parent): s for s in all_symbols
         if s.kind in ('Method', 'StaticMethod')
     }
     cpp_symbols = []
     for cls in lua_classes:
         methods_dict = cpp_methods.get(cls, {})
         for method_name, overloads in methods_dict.items():
-            if (method_name, cls) not in lua_bound_methods:
-                shortest = min(overloads, key=lambda o: len(o[0])) if overloads else ('', '')
-                cpp_symbols.append(APISymbol(
-                    method_name, 'CppMethod',
-                    _format_detail(cls, method_name + template_methods.get((cls, method_name), ''), '::', shortest), cls
-                ))
-    # a lambda giving Lua other parameters than C++ has: each language its own form
-    for s in all_symbols:
-        overloads = cpp_methods.get(s.parent, {}).get(s.name) if s.kind == 'Method' and s.signature else None
-        lua_types = [_param_type(p) for p in _split_types(s.signature[0])] if overloads else None
-        if overloads and all([_param_type(p) for p in _split_types(o[0])] != lua_types for o in overloads):
-            s.lua_only = True
-            shortest = min(overloads, key=lambda o: len(o[0]))
+            bound = lua_bound_methods.get((method_name, cls))
+            # a lambda with parameters no C++ overload has is the Lua form alone
+            if bound and bound.kind == 'Method' and bound.signature and \
+                    _param_types(bound.signature[0]) not in [_param_types(o[0]) for o in overloads]:
+                bound.lua_only = True
+            elif bound:
+                continue
+            shortest = min(overloads, key=lambda o: len(o[0])) if overloads else ('', '')
             cpp_symbols.append(APISymbol(
-                s.name, 'CppMethod',
-                _format_detail(s.parent, s.name + template_methods.get((s.parent, s.name), ''), '::', shortest), s.parent
+                method_name, 'CppMethod',
+                _format_detail(cls, method_name + template_methods.get((cls, method_name), ''), '::', shortest), cls
             ))
     all_symbols.extend(cpp_symbols)
 

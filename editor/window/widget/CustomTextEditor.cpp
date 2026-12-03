@@ -488,6 +488,7 @@ void CustomTextEditor::addEngineAPISuggestions() {
     };
 
     // "CppMethod" is unbound in Lua: suggesting it there yields a nil call at runtime.
+    // "LuaMethod" is the Lua form of a method C++ calls with other parameters.
     const bool isLua = (language == SyntaxLanguage::Lua);
 
     // In C++ the engine's top-level classes and enums are reached through "doriax::"
@@ -497,9 +498,7 @@ void CustomTextEditor::addEngineAPISuggestions() {
 
     for (const auto& sym : apiSymbols) {
         if (isEngineApiConstructorSymbol(sym)) continue;
-        if (isLua && sym.kind && std::string(sym.kind) == "CppMethod") continue;
-        // the Lua form of a method C++ calls differently
-        if (!isLua && sym.kind && std::string(sym.kind) == "LuaMethod") continue;
+        if (sym.kind && std::string(sym.kind) == (isLua ? "CppMethod" : "LuaMethod")) continue;
 
         SuggestionKind sk = SuggestionKind::Variable;
         auto it = kindMap.find(sym.kind);

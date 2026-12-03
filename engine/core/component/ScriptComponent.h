@@ -23,7 +23,7 @@ namespace doriax{
         std::vector<ScriptProperty> properties;
 
         void* instance = nullptr; // C++ instance OR Lua handle
-        size_t typeIndex = 0; // scriptTypeIndex of the C++ instance
+        size_t typeIndex = 0; // scriptTypeIndex of a C++ instance, 0 for none
     };
 
     struct DORIAX_API ScriptComponent {

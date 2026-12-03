@@ -209,14 +209,7 @@ namespace doriax {
         // captures only the object, small enough for std::function
         template<typename T, auto funcPtr>
         static std::function<Ret(Args...)> bindMethod(T *obj){
-            return [obj](Args... args) -> Ret {
-                // a void event drops what the method returns
-                if constexpr (std::is_void_v<Ret>) {
-                    (obj->*funcPtr)(std::forward<Args>(args)...);
-                } else {
-                    return (obj->*funcPtr)(std::forward<Args>(args)...);
-                }
-            };
+            return [obj](Args... args) -> Ret { return static_cast<Ret>((obj->*funcPtr)(std::forward<Args>(args)...)); };
         }
 
     public:

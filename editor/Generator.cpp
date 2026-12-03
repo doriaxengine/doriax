@@ -642,12 +642,6 @@ static bool hasScriptProperties(const std::vector<editor::SceneScriptSource>& sc
         [](const editor::SceneScriptSource& s) { return !s.properties.empty(); });
 }
 
-// a reference of a script class is only found, never made
-static bool isScriptClass(const std::vector<editor::SceneScriptSource>& scriptFiles, const std::string& name) {
-    return std::any_of(scriptFiles.begin(), scriptFiles.end(),
-        [&name](const editor::SceneScriptSource& s) { return s.className == name; });
-}
-
 std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles) {
     std::string sourceContent;
 
@@ -721,16 +715,16 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
                     sourceContent += "                        Log::error(\"Script property " + s.className + "::" + prop.name + ": entity %u not found\", targetEntity);\n";
                     sourceContent += "                    } else {\n";
                     sourceContent += "                        instancePtr = targetScene->findScript<" + prop.ptrTypeName + ">(targetEntity);\n";
-                    // a wrapper only for an entity handle
-                    if (!isScriptClass(scriptFiles, prop.ptrTypeName)) {
-                        sourceContent += "                        if constexpr (std::is_base_of_v<doriax::EntityHandle, " + prop.ptrTypeName + ">) {\n";
-                        sourceContent += "                            if (!instancePtr) {\n";
-                        sourceContent += "                                #ifdef DORIAX_EDITOR_PLUGIN\n";
-                        sourceContent += "                                printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
-                        sourceContent += "                                #endif\n";
-                        sourceContent += "                                instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
-                        sourceContent += "                                prop.ownedInstance = instancePtr;\n";
-                        sourceContent += "                            }\n";
+                    // a script class is only found, other types get a wrapper
+                    const bool scriptClass = std::any_of(scriptFiles.begin(), scriptFiles.end(),
+                        [&prop](const SceneScriptSource& other) { return other.className == prop.ptrTypeName; });
+                    if (!scriptClass) {
+                        sourceContent += "                        if (!instancePtr) {\n";
+                        sourceContent += "                            #ifdef DORIAX_EDITOR_PLUGIN\n";
+                        sourceContent += "                            printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
+                        sourceContent += "                            #endif\n";
+                        sourceContent += "                            instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
+                        sourceContent += "                            prop.ownedInstance = instancePtr;\n";
                         sourceContent += "                        }\n";
                     }
                     sourceContent += "                    }\n";
@@ -903,12 +897,10 @@ std::string editor::Generator::buildCleanupSceneScriptsSource(const std::vector<
         sourceContent += "            scene->removeSubscriptionsByTag(addr);\n";
         for (const auto& s : scriptFiles) {
             for (const auto& prop : s.properties) {
-                if (!prop.isPtr || prop.ptrTypeName.empty() || isScriptClass(scriptFiles, prop.ptrTypeName)) {
+                if (!prop.isPtr || prop.ptrTypeName.empty()) {
                     continue;
                 }
-                sourceContent += "            if constexpr (std::is_base_of_v<doriax::EntityHandle, " + prop.ptrTypeName + ">) {\n";
-                sourceContent += "                if (className == \"" + s.className + "\" && propName == \"" + prop.name + "\") delete static_cast<" + prop.ptrTypeName + "*>(wrapper);\n";
-                sourceContent += "            }\n";
+                sourceContent += "            if (className == \"" + s.className + "\" && propName == \"" + prop.name + "\") delete static_cast<" + prop.ptrTypeName + "*>(wrapper);\n";
             }
         }
         sourceContent += "        }\n";

@@ -136,17 +136,6 @@ std::string luaPropertyForAccessor(
     return {};
 }
 
-// a C++ method Lua calls with other parameters
-bool hasLuaForm(const std::string& method, const std::string& parent) {
-    for (const auto& symbol : doriax::editor::getEngineAPISymbols()) {
-        if (symbol.kind && std::string(symbol.kind) == "LuaMethod" && symbol.name && method == symbol.name &&
-                symbol.parent && parent == symbol.parent) {
-            return true;
-        }
-    }
-    return false;
-}
-
 std::string luaCallHint(const std::string& detail, const std::string& parent) {
     const std::string detailLower = lower(detail);
     const std::string parentLower = lower(parent);
@@ -368,19 +357,15 @@ Json AiEngineApiContext::search(const std::string& query,
                 entry.value("name", ""), parent, luaMembers, inheritance);
             // Short: detail_format carries the full explanation, and this repeats per result.
             entry["lua_callable"] = false;
-            if (hasLuaForm(entry.value("name", ""), parent)) {
-                entry["lua_note"] = "The C++ form. Lua calls the 'LuaMethod' entry of the same name instead.";
-            } else {
-                entry["lua_note"] = property.empty()
-                    ? "C++ scripts only; not callable from Lua. Look for a bound property on " +
-                      parent + " instead."
-                    : "C++ scripts only; not callable from Lua. Use the bound property " +
-                      parent + "." + property + " instead.";
-            }
+            entry["lua_note"] = property.empty()
+                ? "C++ scripts only; not callable from Lua. Look for a bound property on " +
+                  parent + " instead."
+                : "C++ scripts only; not callable from Lua. Use the bound property " +
+                  parent + "." + property + " instead.";
         }
         if (entry.value("kind", "") == "LuaMethod") {
             entry["cpp_callable"] = false;
-            entry["cpp_note"] = "The Lua form. C++ calls the 'CppMethod' entry of the same name instead.";
+            entry["cpp_note"] = "Lua only. C++ calls the 'CppMethod' entry of the same name.";
         }
         if (entry.value("kind", "") == "Property" && contains(entry.value("detail", ""), " (copy)")) {
             entry["lua_note"] = "Returns a copy. Changing its fields does not update the object. "
@@ -394,7 +379,7 @@ Json AiEngineApiContext::search(const std::string& query,
         {"query", query},
         {"parent", parentFilter},
         {"results", results},
-        {"detail_format", "detail reads Parent<sep>name(params) -> ReturnType, and the separator tells you which languages can call it. ':' (kind 'Method') is a Lua-bound instance method, callable from BOTH Lua and C++. '.' is a static method (kind 'Function') or a bound property/constant (kind 'Property'/'Constant'/'Event'), also available in both. '::' (kind 'CppMethod') is a public C++ method that LuaBridge does NOT bind: it exists for C++ scripts only and calling it from Lua raises \"attempt to call a nil value\" -- such entries carry lua_callable=false and a lua_note naming the bound property to use instead. Kind 'LuaMethod' is a method Lua calls with other parameters than C++, e.g. scene:findScript(entity, \"Name\") beside the C++ scene->findScript<ClassName>(entity): it is Lua only (cpp_callable=false), and the 'CppMethod' entry of the same name is its C++ form. The part after '->' is the C++ return type (absent when it returns void), and param entries are 'Type name'. A property whose detail ends in '(copy)', e.g. 'Object.position -> Vector3 (copy)', returns a copy of that type. For kind 'Macro' (C++ script macros like DPROPERTY and REGISTER_*/UNREGISTER_* event subscriptions), 'LuaGlobal' (global Lua helpers like RegisterEngineEvent/RegisterEvent), and 'LuaScript' (Lua script-table conventions), the detail is the usage description; follow it verbatim."},
+        {"detail_format", "detail reads Parent<sep>name(params) -> ReturnType, and the separator tells you which languages can call it. ':' (kind 'Method') is a Lua-bound instance method, callable from BOTH Lua and C++. '.' is a static method (kind 'Function') or a bound property/constant (kind 'Property'/'Constant'/'Event'), also available in both. '::' (kind 'CppMethod') is a public C++ method that LuaBridge does NOT bind: it exists for C++ scripts only and calling it from Lua raises \"attempt to call a nil value\" -- such entries carry lua_callable=false and a lua_note naming the bound property to use instead. Kind 'LuaMethod' is the Lua form of a method C++ calls with other parameters (cpp_callable=false): the 'CppMethod' entry of the same name is the C++ form. The part after '->' is the C++ return type (absent when it returns void), and param entries are 'Type name'. A property whose detail ends in '(copy)', e.g. 'Object.position -> Vector3 (copy)', returns a copy of that type. For kind 'Macro' (C++ script macros like DPROPERTY and REGISTER_*/UNREGISTER_* event subscriptions), 'LuaGlobal' (global Lua helpers like RegisterEngineEvent/RegisterEvent), and 'LuaScript' (Lua script-table conventions), the detail is the usage description; follow it verbatim."},
         {"language_mapping", "Lua: instance methods obj:method(args) (kind 'Method' or 'LuaMethod'), static/namespaced Class.method(args), and bound properties obj.prop / Class.prop (e.g. Engine.deltatime, object.position, body.linearVelocity). Lua has no getX()/setX() shortcut: an accessor that only appears as kind 'CppMethod' is reachable in Lua through its property, so write object.position = v, not object:setPosition(v). Never write a component of a vector property in place (object.position.y = v changes only a copy); assign the whole value, object.position = Vector3(x, v, z), or use a float setter such as object:setPosition(x, v, z). C++: instance methods obj.method(args) or a bare method(args)/this->method(args) inside a cpp_subclass, static/namespaced Class::method(args) (e.g. Engine::getDeltatime()), and use the getters/setters -- the Lua property shortcut does not exist in C++."},
         {"usage_note", "Construct wrappers with the signatures returned here, e.g. Shape(self.scene, self.entity). For color on Mesh/Shape, Lua uses setColor with RGBA floats or Vector4; C++ cpp_subclass scripts inherit Mesh and call setColor(1,0,0,1) with flat headers like \"Mesh.h\". In C++ register engine callbacks with REGISTER_ENGINE_EVENT in the constructor and unregister with UNREGISTER_ENGINE_EVENT in the destructor; in Lua register with RegisterEngineEvent(self, \"onUpdate\") in :init() with no manual unregister. Read lua_call_hint and lua_note when present; a result with lua_callable=false must never be called from a Lua script."}
     };
