@@ -422,8 +422,8 @@ void editor::LogicNodes::addEngineApi() {
         if (parent.empty() || name.empty() || name.compare(0, 2, "__") == 0)
             continue;
 
-        if (kind == "Method" || kind == "Function") {
-            const bool method = kind == "Method";
+        if (kind == "Method" || kind == "LuaMethod" || kind == "Function") {
+            const bool method = kind != "Function";
             const size_t open = detail.find('(');
             const size_t close = detail.rfind(')');
             if (open == std::string::npos || close == std::string::npos || close < open)
