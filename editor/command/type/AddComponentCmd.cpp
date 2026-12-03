@@ -58,9 +58,9 @@ bool editor::AddComponentCmd::execute() {
             }
 
             if (project->isEntityInBundle(sceneId, entity)){
-                project->addComponentToBundle(sceneId, entity, componentType, false);
+                const bool added = project->addComponentToBundle(sceneId, entity, componentType, false);
                 // the other instances get what was filled in here
-                if (componentType == ComponentType::Ragdoll3DComponent || componentType == ComponentType::Ragdoll2DComponent || componentType == ComponentType::SoftBody3DComponent){
+                if (added && (componentType == ComponentType::Ragdoll3DComponent || componentType == ComponentType::Ragdoll2DComponent || componentType == ComponentType::SoftBody3DComponent)){
                     project->bundlePropertyChanged(sceneId, entity, componentType, {});
                 }
             }

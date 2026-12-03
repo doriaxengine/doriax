@@ -8014,6 +8014,7 @@ SoftBody3DComponent editor::Stream::decodeSoftBody3DComponent(const YAML::Node& 
     // a restored scene starts it again from the rest shape
     if (oldSoftBody) {
         softBody.needReloadSoftBody = true;
+        softBody.loggedLoose = false;
     }
 
     return softBody;

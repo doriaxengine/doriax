@@ -2933,15 +2933,15 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     const bool held = numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
     const bool following = skin || held;
 
-    if (!held && !softBody.loggedLoose){
+    const bool loose = !held && (skin || (softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && softBodyClosed(data.faces)));
+    if (loose && !softBody.loggedLoose){
         if (skin){
-            Log::warn("3D soft body of entity %u has no pins or max distance, it falls off its skin", entity);
-            softBody.loggedLoose = true;
-        }else if (softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && softBodyClosed(data.faces)){
+            Log::warn("3D soft body of entity %u has no pins, max distance or backstop, it falls off its skin", entity);
+        }else{
             Log::warn("3D soft body of entity %u is a closed mesh without pressure, it folds up like an empty bag", entity);
-            softBody.loggedLoose = true;
         }
     }
+    softBody.loggedLoose = loose;
 
     // world space without the translation
     const Vector3 origin = transform->worldPosition;
