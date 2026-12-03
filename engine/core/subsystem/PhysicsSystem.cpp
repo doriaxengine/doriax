@@ -2930,13 +2930,14 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     }
 
     const ModelSkinBinding* skin = findSkinBinding(scene, entity);
-    const bool held = numPinned > 0 || softBody.maxDistance > 0.0f || softBody.backstopDistance > 0.0f;
-    const bool following = skin || held;
+    // a backstop only pushes out, it does not hold
+    const bool held = numPinned > 0 || softBody.maxDistance > 0.0f;
+    const bool following = skin || held || softBody.backstopDistance > 0.0f;
 
     const bool loose = !held && (skin || (softBody.pressure <= 0.0f && softBody.bendStiffness <= 0.0f && softBodyClosed(data.faces)));
     if (loose && !softBody.loggedLoose){
         if (skin){
-            Log::warn("3D soft body of entity %u has no pins, max distance or backstop, it falls off its skin", entity);
+            Log::warn("3D soft body of entity %u has no pins or max distance, nothing holds it to its skin", entity);
         }else{
             Log::warn("3D soft body of entity %u is a closed mesh without pressure, it folds up like an empty bag", entity);
         }
