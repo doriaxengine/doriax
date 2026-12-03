@@ -1776,7 +1776,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     agentsContent += "After changing any `*.scene`, `*.bundle`, or `project.yaml` file, regenerate through Doriax Editor by playing/running the scene before validating the resulting build. This refreshes the generated sources, including `" + relativeInternalPath.generic_string() + "/generated/` and script bindings. If editor access is unavailable, report that regeneration and runtime validation remain pending.\n\n";
     agentsContent += "## C++ Scripts\n\n";
     agentsContent += "User C++ script files (`.h`/`.cpp`) can be placed anywhere in the project outside of `" + relativeInternalPath.generic_string() + "/`.\n";
-    agentsContent += "Each script class must inherit from `doriax::Script`; ordinary helper classes and source files do not need to. "
+    agentsContent += "Each script class inherits from `doriax::ScriptBase` or from the wrapper class of its entity (`doriax::Object`, `doriax::Mesh`, `doriax::Body3D`, ...) "
+                     "and has a `(doriax::Scene* scene, doriax::Entity entity)` constructor; ordinary helper classes and source files need neither. "
                      "The editor discovers and registers scripts automatically; "
                      "they are added to `SCRIPT_SOURCES` in the generated `CMakeLists.txt` and compiled into the project.\n";
     agentsContent += "A directory listed as a script root (Doriax Editor: Project Settings > Directories) is compiled whole: "
