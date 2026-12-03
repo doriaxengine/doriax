@@ -403,6 +403,8 @@ def _simplify_return_type(ret):
         return ''
     t = re.sub(r'\b(?:virtual|inline|static|constexpr|noexcept|const)\b', ' ', ret)
     t = re.sub(r'\bstd::', '', t)
+    # a Lua value of any type
+    t = re.sub(r'\bluabridge::LuaRef\b', 'any', t)
     t = re.sub(r'[&*]+', ' ', t)
     t = re.sub(r'\s+', ' ', t).strip()
     if not t or t == 'void':

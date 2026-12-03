@@ -215,6 +215,20 @@ namespace doriax {
             return componentManager.getComponent<T>(entity);
         }
 
+        // C++ script of the entity, nullptr when it has none
+        template<typename T>
+        T* findScript(Entity entity){
+            if (ScriptComponent* scripts = findComponent<ScriptComponent>(entity)){
+                for (const ScriptEntry& entry : scripts->scripts){
+                    if (entry.type == ScriptType::CPP && entry.instance && entry.typeIndex == scriptTypeIndex<T>()){
+                        return static_cast<T*>(entry.instance);
+                    }
+                }
+            }
+
+            return nullptr;
+        }
+
         template<typename T>
         T* findComponentFromIndex(size_t index) {
             return componentManager.findComponentFromIndex<T>(index);

@@ -714,30 +714,14 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
                     sourceContent += "                    if (!targetScene || !targetScene->isEntityCreated(targetEntity)) {\n";
                     sourceContent += "                        Log::error(\"Script property " + s.className + "::" + prop.name + ": entity %u not found\", targetEntity);\n";
                     sourceContent += "                    } else {\n";
-                    sourceContent += "                        doriax::ScriptComponent* targetScriptComp = targetScene->findComponent<doriax::ScriptComponent>(targetEntity);\n";
-                    sourceContent += "                        if (targetScriptComp) {\n";
-                    sourceContent += "                            for (auto& targetScript : targetScriptComp->scripts) {\n";
-                    sourceContent += "                                if (targetScript.type != ScriptType::LUA) {\n";
-                    sourceContent += "                                    if (targetScript.className == \"" + prop.ptrTypeName + "\" && targetScript.instance) {\n";
-                    sourceContent += "                                        instancePtr = targetScript.instance;\n";
-                    sourceContent += "                                        #ifdef DORIAX_EDITOR_PLUGIN\n";
-                    sourceContent += "                                        printf(\"[DEBUG]   Found matching C++ script instance: '%s'\\n\", targetScript.className.c_str());\n";
-                    sourceContent += "                                        #endif\n";
-                    sourceContent += "                                        break;\n";
-                    sourceContent += "                                    }\n";
-                    sourceContent += "                                }\n";
-                    sourceContent += "                            }\n";
+                    sourceContent += "                        instancePtr = targetScene->findScript<" + prop.ptrTypeName + ">(targetEntity);\n";
+                    sourceContent += "                        if (!instancePtr) {\n";
+                    sourceContent += "                            #ifdef DORIAX_EDITOR_PLUGIN\n";
+                    sourceContent += "                            printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
+                    sourceContent += "                            #endif\n";
+                    sourceContent += "                            instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
+                    sourceContent += "                            prop.ownedInstance = instancePtr;\n";
                     sourceContent += "                        }\n";
-                    sourceContent += "\n";
-                    if (!prop.ptrTypeName.empty()) {
-                        sourceContent += "                        if (!instancePtr) {\n";
-                        sourceContent += "                            #ifdef DORIAX_EDITOR_PLUGIN\n";
-                        sourceContent += "                            printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
-                        sourceContent += "                            #endif\n";
-                        sourceContent += "                            instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
-                        sourceContent += "                            prop.ownedInstance = instancePtr;\n";
-                        sourceContent += "                        }\n";
-                    }
                     sourceContent += "                    }\n";
                     sourceContent += "                }\n";
                     sourceContent += "\n";
@@ -830,8 +814,12 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
         sourceContent += "        ConstructingGuard guard(scene, entity, index);\n";
         sourceContent += "\n";
         sourceContent += "        void* instance = nullptr;\n";
+        sourceContent += "        size_t typeIndex = 0;\n";
         for (const auto& s : scriptFiles) {
-            sourceContent += "        if (className == \"" + s.className + "\") instance = static_cast<void*>(new " + s.className + "(scene, entity));\n";
+            sourceContent += "        if (className == \"" + s.className + "\") {\n";
+            sourceContent += "            instance = static_cast<void*>(new " + s.className + "(scene, entity));\n";
+            sourceContent += "            typeIndex = doriax::scriptTypeIndex<" + s.className + ">();\n";
+            sourceContent += "        }\n";
         }
         sourceContent += "        if (!instance) continue;\n";
         sourceContent += "\n";
@@ -839,6 +827,7 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
         sourceContent += "        scriptComp = scene->findComponent<doriax::ScriptComponent>(entity);\n";
         sourceContent += "        if (scriptComp && index < scriptComp->scripts.size() && !scriptComp->scripts[index].instance) {\n";
         sourceContent += "            scriptComp->scripts[index].instance = instance;\n";
+        sourceContent += "            scriptComp->scripts[index].typeIndex = typeIndex;\n";
         if (anyProperties) {
             sourceContent += "            unsyncedScripts.push_back({scene, entity, index});\n";
         }
@@ -1790,6 +1779,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
                      "so a header at `<root>/PLAYER/Thing.h` is included as `PLAYER/Thing.h`.\n";
     agentsContent += "The C++ language standard is Project Settings > Build > C++ Standard (`cxxStandard` in `project.yaml`): "
                      + editor::cxxStandardList() + ". Play and export both build with it; do not edit `CMAKE_CXX_STANDARD` in the generated CMakeLists.txt.\n";
+    agentsContent += "Get the C++ script of another entity with `scene->findScript<ClassName>(entity)`, nullptr when it has none "
+                     "(in a constructor also for scripts not built yet); a Lua script gets another Lua script with `self.scene:findScript(entity, \"Name\")`.\n";
     agentsContent += "Lua scripts (`.lua`) are separate — they are loaded at runtime and are not compiled into the binary.\n\n";
     agentsContent += "## BundleManager API\n\n";
     agentsContent += "`registerBundle` factories return `bool`. Void-returning factories still register and are treated as success. "

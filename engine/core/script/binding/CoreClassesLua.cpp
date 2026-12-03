@@ -1234,6 +1234,18 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("findEntity",
             luabridge::constOverload<const std::string&>(&EntityRegistry::findEntity),
             luabridge::constOverload<const std::string&, Entity>(&EntityRegistry::findEntity))
+        .addFunction("findScript", [] (EntityRegistry* self, Entity entity, const std::string& name, lua_State* L) -> luabridge::LuaRef {
+            if (ScriptComponent* scripts = self->findComponent<ScriptComponent>(entity)){
+                for (const ScriptEntry& entry : scripts->scripts){
+                    if (entry.type == ScriptType::LUA && entry.instance && entry.className == name){
+                        lua_rawgeti(L, LUA_REGISTRYINDEX, static_cast<int>(reinterpret_cast<intptr_t>(entry.instance)));
+                        return luabridge::LuaRef::fromStack(L);
+                    }
+                }
+            }
+
+            return luabridge::LuaRef(L);
+        })
         .addFunction("getSignature", &EntityRegistry::getSignature)
         .addFunction("addEntityChild", &EntityRegistry::addEntityChild)
         .addFunction("moveChildToIndex", &EntityRegistry::moveChildToIndex)
