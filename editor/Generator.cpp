@@ -715,13 +715,18 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
                     sourceContent += "                        Log::error(\"Script property " + s.className + "::" + prop.name + ": entity %u not found\", targetEntity);\n";
                     sourceContent += "                    } else {\n";
                     sourceContent += "                        instancePtr = targetScene->findScript<" + prop.ptrTypeName + ">(targetEntity);\n";
-                    sourceContent += "                        if (!instancePtr) {\n";
-                    sourceContent += "                            #ifdef DORIAX_EDITOR_PLUGIN\n";
-                    sourceContent += "                            printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
-                    sourceContent += "                            #endif\n";
-                    sourceContent += "                            instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
-                    sourceContent += "                            prop.ownedInstance = instancePtr;\n";
-                    sourceContent += "                        }\n";
+                    // a script class is only found, a disabled one stays null
+                    const bool scriptClass = std::any_of(scriptFiles.begin(), scriptFiles.end(),
+                        [&prop](const SceneScriptSource& other) { return other.className == prop.ptrTypeName; });
+                    if (!scriptClass) {
+                        sourceContent += "                        if (!instancePtr) {\n";
+                        sourceContent += "                            #ifdef DORIAX_EDITOR_PLUGIN\n";
+                        sourceContent += "                            printf(\"[DEBUG]   No C++ script instance found, creating '" + prop.ptrTypeName + "' type\\n\");\n";
+                        sourceContent += "                            #endif\n";
+                        sourceContent += "                            instancePtr = new " + prop.ptrTypeName + "(targetScene, targetEntity);\n";
+                        sourceContent += "                            prop.ownedInstance = instancePtr;\n";
+                        sourceContent += "                        }\n";
+                    }
                     sourceContent += "                    }\n";
                     sourceContent += "                }\n";
                     sourceContent += "\n";
@@ -792,7 +797,7 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
         sourceContent += "    for (size_t i = 0; i < scriptsArray->size(); i++) {\n";
         sourceContent += "        const doriax::ScriptComponent& scriptComp = scriptsArray->getComponentFromIndex(i);\n";
         sourceContent += "        for (size_t s = 0; s < scriptComp.scripts.size(); s++) {\n";
-        sourceContent += "            if (scriptComp.scripts[s].type == ScriptType::LUA || scriptComp.scripts[s].instance) continue;\n";
+        sourceContent += "            if (scriptComp.scripts[s].type == ScriptType::LUA || !scriptComp.scripts[s].enabled || scriptComp.scripts[s].instance) continue;\n";
         sourceContent += "            doriax::Entity entity = scriptsArray->getEntity(i);\n";
         sourceContent += "            if (BundleManager::isStopping(scene, entity) || constructingScripts.count({scene, entity, s})) continue;\n";
         sourceContent += "            pending.push_back({entity, s});\n";
