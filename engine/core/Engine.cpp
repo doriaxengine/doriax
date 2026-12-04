@@ -1306,8 +1306,11 @@ void Engine::runFrame(bool draw){
             // the poses and camera views it reads are this frame's
             for (int i = 0; i < scenes.size(); i++) {
                 std::shared_ptr<RenderSystem> render = scenes[i]->getSystem<RenderSystem>();
-                render->updateTransforms();
-                render->updateCameras();
+                if (!render->isPaused()) {
+                    // normals wait for the render update
+                    render->updateTransforms(false);
+                    render->updateCameras();
+                }
             }
             Engine::onPostUpdate.call();
         }

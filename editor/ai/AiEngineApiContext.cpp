@@ -166,9 +166,10 @@ const std::vector<doriax::editor::EngineAPISymbol>& getScriptMacroSymbols() {
         {"REGISTER_ENGINE_EVENT", "Macro",
          "REGISTER_ENGINE_EVENT(onUpdate); in the constructor subscribes to a global Engine event; the class "
          "must declare a method named exactly like the event, e.g. void onUpdate(). Engine events: onUpdate, "
-         "onFixedUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
+         "onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
          "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
-         "onUpdate is variable-frame (UI, camera, animation); onFixedUpdate runs on the physics step, so continuous "
+         "onUpdate is variable-frame (UI, animation); onPostUpdate runs after the animations and before drawing, "
+         "for a camera that follows something; onFixedUpdate runs on the physics step, so continuous "
          "forces and torques belong there, undivided by delta time. Available via \"Engine.h\".",
          ""},
         {"UNREGISTER_ENGINE_EVENT", "Macro",
@@ -222,9 +223,10 @@ const std::vector<doriax::editor::EngineAPISymbol>& getLuaGlobalSymbols() {
         {"RegisterEngineEvent", "LuaGlobal",
          "Lua global script helper. In :init() call RegisterEngineEvent(self, \"onUpdate\") to subscribe to a "
          "global Engine event, and define a matching function Name:onUpdate(...) end. Engine events: onUpdate, "
-         "onFixedUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
+         "onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
          "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
-         "onUpdate is variable-frame (UI, camera, animation); onFixedUpdate runs on the physics step, so continuous "
+         "onUpdate is variable-frame (UI, animation); onPostUpdate runs after the animations and before drawing, "
+         "for a camera that follows something; onFixedUpdate runs on the physics step, so continuous "
          "forces and torques belong there, unscaled by Engine.deltatime. "
          "No manual unregister is needed; the engine cleans up when the script is destroyed.",
          ""},

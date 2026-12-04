@@ -54,6 +54,7 @@ namespace doriax{
 
         void setLinearVelocity(const Vector3& linearVelocity);
         Vector3 getLinearVelocity(Entity bone) const;
+        // part at the last fixed step, cameras follow the bone's transform
         Vector3 getPosition(Entity bone) const;
 
         // of its first part, the pelvis of a character

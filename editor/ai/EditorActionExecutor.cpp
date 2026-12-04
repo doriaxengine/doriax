@@ -1151,7 +1151,8 @@ std::string doriaxCppScriptGuide(bool cppSubclass, const std::string& parentClas
           << "A Doriax script class needs no class-declaration or reflection macro (no D_OBJECT/GDCLASS/GENERATED_BODY/Q_OBJECT): just inherit the base class and declare a (doriax::Scene*, doriax::Entity) constructor. Prefer editing the class skeleton create_script already generated rather than rewriting it from scratch. ";
     if (!cppSubclass) {
         guide << "cpp_script_class inherits doriax::ScriptBase for general entity logic. "
-              << "Use REGISTER_ENGINE_EVENT(onUpdate) and void onUpdate() for variable-frame logic, or "
+              << "Use REGISTER_ENGINE_EVENT(onUpdate) and void onUpdate() for variable-frame logic, "
+              << "REGISTER_ENGINE_EVENT(onPostUpdate) and void onPostUpdate() for a camera that follows something, after the animations and before drawing, or "
               << "REGISTER_ENGINE_EVENT(onFixedUpdate) and void onFixedUpdate() for physics-step logic; "
               << "pair the chosen event with the matching UNREGISTER_ENGINE_EVENT in the destructor. "
               << "ScriptBase exposes getScene()/getEntity(); construct a runtime wrapper such as Object(getScene(), getEntity()) to control the entity.";
@@ -1222,9 +1223,9 @@ std::string validateDoriaxLuaScriptContent(const std::string& content) {
         return "Doriax Lua modules must return their script table.";
     }
 
-    if (luaCallbackContainsContinuousPhysicsMutation(content, "onupdate")) {
-        return "Continuous Body2D/Body3D forces and torques must run in onFixedUpdate, not onUpdate. "
-               "Each physics world accumulates force calls until its next fixed step, so onUpdate makes the effective "
+    if (luaCallbackContainsContinuousPhysicsMutation(content, "onupdate") || luaCallbackContainsContinuousPhysicsMutation(content, "onpostupdate")) {
+        return "Continuous Body2D/Body3D forces and torques must run in onFixedUpdate, not onUpdate or onPostUpdate. "
+               "Each physics world accumulates force calls until its next fixed step, so a per-frame callback makes the effective "
                "force depend on render FPS. RegisterEngineEvent(self, \"onFixedUpdate\"), move the physics code "
                "to the matching :onFixedUpdate() callback, and do not multiply force or torque by Engine.deltatime.";
     }
@@ -1261,9 +1262,9 @@ std::string validateDoriaxCppScriptContent(const std::string& content) {
         }
     }
 
-    if (cppCallbackContainsContinuousPhysicsMutation(compactContent, "onupdate")) {
-        return "Continuous Body2D/Body3D forces and torques must run in onFixedUpdate, not onUpdate. "
-               "Each physics world accumulates force calls until its next fixed step, so onUpdate makes the effective "
+    if (cppCallbackContainsContinuousPhysicsMutation(compactContent, "onupdate") || cppCallbackContainsContinuousPhysicsMutation(compactContent, "onpostupdate")) {
+        return "Continuous Body2D/Body3D forces and torques must run in onFixedUpdate, not onUpdate or onPostUpdate. "
+               "Each physics world accumulates force calls until its next fixed step, so a per-frame callback makes the effective "
                "force depend on render FPS. Register and implement onFixedUpdate, unregister the matching event "
                "in the destructor, and do not multiply force or torque by Engine::getDeltatime().";
     }
@@ -4691,7 +4692,7 @@ ActionResult EditorActionExecutor::createScript(const Json& arguments) {
     } else {
         data["cpp_script_guide"] = doriaxCppScriptGuide(cppSubclass, parentClass);
         data["cpp_startup_method"] =
-            "Use onUpdate for variable-frame non-physics logic or onFixedUpdate for physics-step logic, "
+            "Use onUpdate for variable-frame non-physics logic, onPostUpdate for a camera that follows something, or onFixedUpdate for physics-step logic, "
             "with matching REGISTER_ENGINE_EVENT/UNREGISTER_ENGINE_EVENT calls";
         if (parentDerivesMesh) {
             data["recommended_type"] = "cpp_subclass";

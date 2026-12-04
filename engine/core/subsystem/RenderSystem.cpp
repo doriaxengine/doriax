@@ -9429,7 +9429,7 @@ Rect RenderSystem::getScissorRect(UILayoutComponent& layout, ImageComponent& img
     return intersectScissor(Rect(minX, minY, maxX - minX, maxY - minY), passViewport);
 }
 
-void RenderSystem::updateTransform(Transform& transform, Entity entity){
+void RenderSystem::updateTransform(Transform& transform, Entity entity, bool normals){
     // UI grows around its pivot, so its origin, the top-left corner, moves
     Vector3 origin = transform.position;
     UILayoutComponent* layout = scene->findComponent<UILayoutComponent>(entity);
@@ -9467,7 +9467,7 @@ void RenderSystem::updateTransform(Transform& transform, Entity entity){
         transform.worldRotation = transform.rotation;
     }
 
-    if (hasLights){
+    if (normals && hasLights){
         transform.normalMatrix = transform.modelMatrix.inverse().transpose();
     }
 }
@@ -9968,7 +9968,7 @@ void RenderSystem::updateIK3D(){
     }
 }
 
-void RenderSystem::updateTransforms(){
+void RenderSystem::updateTransforms(bool normals){
     auto transforms = scene->getComponentArray<Transform>();
 
     for (int i = 0; i < transforms->size(); i++){
@@ -9998,7 +9998,7 @@ void RenderSystem::updateTransforms(){
         }
 
         if (transform.needUpdate){
-            updateTransform(transform, transforms->getEntity(i));
+            updateTransform(transform, transforms->getEntity(i), normals);
         }
     }
 }

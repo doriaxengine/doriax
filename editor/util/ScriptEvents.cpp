@@ -61,7 +61,7 @@ const std::vector<ScriptEvent>& eventList() {
     static const std::vector<ScriptEvent> events = {
         {S::Engine, "onUpdate", "Frame", "Every frame, with a variable time step", {}},
         {S::Engine, "onFixedUpdate", "Frame", "Every physics step, with a fixed time step", {}},
-        {S::Engine, "onPostUpdate", "Frame", "Every frame, after the scenes update, before drawing", {}},
+        {S::Engine, "onPostUpdate", "Frame", "Every frame, after the animations, before rendering", {}},
         {S::Engine, "onDraw", "Frame", "Every frame, before the scenes are drawn", {}},
         {S::Engine, "onViewLoaded", "Application", "The view is ready", {}},
         {S::Engine, "onViewChanged", "Application", "The view or the canvas size changes", {}, false, "onCanvasChanged"},
