@@ -10947,11 +10947,12 @@ void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshCom
         Matrix4 m1 = camera.viewMatrix.inverse();
         bRotation.fromRotationMatrix(m1);
         if (instmesh.instancedCylindricalBillboard){
-            // only around Y, along the camera's right
-            Vector3 right(m1.get(0, 0), 0.0f, m1.get(0, 2));
-            if (right.normalizeL() > 0.0f){
-                bRotation = Quaternion(right, Vector3(0, 1, 0), right.crossProduct(Vector3(0, 1, 0)));
+            // around Y only, to the camera's back, its right looking down
+            Vector3 back(m1.get(2, 0), 0.0f, m1.get(2, 2));
+            if (back.normalizeL() <= 0.0001f){
+                back = Vector3(m1.get(0, 0), 0.0f, m1.get(0, 2)).normalized().crossProduct(Vector3(0, 1, 0));
             }
+            bRotation = Quaternion(Vector3(0, 1, 0).crossProduct(back), Vector3(0, 1, 0), back);
         }
         bRotation = transform.worldRotation.inverse() * bRotation;
     }
@@ -12475,6 +12476,12 @@ void RenderSystem::update(double dt){
             // per camera in draw; billboards face the main one for shadows
             if (!hasMultipleCameras || transform.billboard){
                 updateMVP(i, transform, mainCamera, mainCameraTransform);
+            }
+
+            // its bounds were taken before it turned
+            if (transform.billboard && !transform.fakeBillboard && signature.test(scene->getComponentId<MeshComponent>())){
+                MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+                updateMeshBounds(entity, signature, mesh, transform, findComponent<InstancedMeshComponent>(scene, entity, signature) != nullptr);
             }
 
             // Select the main camera's CDLOD cut (view 0) once per frame; both the

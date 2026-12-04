@@ -130,12 +130,16 @@ void Object::setBillboard(bool billboard, bool fake, bool cylindrical){
     transform.billboard = billboard;
     transform.fakeBillboard = fake;
     transform.cylindricalBillboard = cylindrical;
+    transform.needUpdate = true;
 }
 
 void Object::setBillboard(bool billboard){
     Transform& transform = getComponent<Transform>();
 
-    transform.billboard = billboard;
+    if (transform.billboard != billboard){
+        transform.billboard = billboard;
+        transform.needUpdate = true;
+    }
 }
 
 bool Object::isBillboard() const{
@@ -166,7 +170,10 @@ Quaternion Object::getBillboardRotation() const{
 void Object::setFakeBillboard(bool fakeBillboard){
     Transform& transform = getComponent<Transform>();
 
-    transform.fakeBillboard = fakeBillboard;
+    if (transform.fakeBillboard != fakeBillboard){
+        transform.fakeBillboard = fakeBillboard;
+        transform.needUpdate = true;
+    }
 }
 
 bool Object::isFakeBillboard() const{
@@ -178,7 +185,10 @@ bool Object::isFakeBillboard() const{
 void Object::setCylindricalBillboard(bool cylindricalBillboard){
     Transform& transform = getComponent<Transform>();
 
-    transform.cylindricalBillboard = cylindricalBillboard;
+    if (transform.cylindricalBillboard != cylindricalBillboard){
+        transform.cylindricalBillboard = cylindricalBillboard;
+        transform.needUpdate = true;
+    }
 }
 
 bool Object::isCylindricalBillboard() const{

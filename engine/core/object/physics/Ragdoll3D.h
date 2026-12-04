@@ -57,7 +57,7 @@ namespace doriax{
         // part at the last fixed step, cameras follow the bone's transform
         Vector3 getPosition(Entity bone) const;
 
-        // of its first part, the pelvis of a character
+        // first part at the last fixed step, cameras follow its bone
         Vector3 getRootPosition() const;
 
         bool isActive() const;
