@@ -127,10 +127,12 @@ uint32_t Object::getLayersInHierarchy() const{
 void Object::setBillboard(bool billboard, bool fake, bool cylindrical){
     Transform& transform = getComponent<Transform>();
 
-    transform.billboard = billboard;
-    transform.fakeBillboard = fake;
-    transform.cylindricalBillboard = cylindrical;
-    transform.needUpdate = true;
+    if (transform.billboard != billboard || transform.fakeBillboard != fake || transform.cylindricalBillboard != cylindrical){
+        transform.billboard = billboard;
+        transform.fakeBillboard = fake;
+        transform.cylindricalBillboard = cylindrical;
+        transform.needUpdate = true;
+    }
 }
 
 void Object::setBillboard(bool billboard){

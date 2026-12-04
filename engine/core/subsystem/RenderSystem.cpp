@@ -10945,7 +10945,6 @@ void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshCom
     Quaternion bRotation;
     if (instmesh.instancedBillboard){
         Matrix4 m1 = camera.viewMatrix.inverse();
-        bRotation.fromRotationMatrix(m1);
         if (instmesh.instancedCylindricalBillboard){
             // around Y only, to the camera's back, its right looking down
             Vector3 back(m1.get(2, 0), 0.0f, m1.get(2, 2));
@@ -10953,6 +10952,8 @@ void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshCom
                 back = Vector3(m1.get(0, 0), 0.0f, m1.get(0, 2)).normalized().crossProduct(Vector3(0, 1, 0));
             }
             bRotation = Quaternion(Vector3(0, 1, 0).crossProduct(back), Vector3(0, 1, 0), back);
+        }else{
+            bRotation.fromRotationMatrix(m1);
         }
         bRotation = transform.worldRotation.inverse() * bRotation;
     }
