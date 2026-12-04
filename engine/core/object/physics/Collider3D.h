@@ -31,6 +31,7 @@ namespace doriax{
         Character3D getCharacter3D() const;
         Ragdoll3D getRagdoll3D() const;
 
+        // pose at the last fixed step, cameras follow the transform
         Vector3 getPosition() const;
         Vector3 getLinearVelocity() const;
     };

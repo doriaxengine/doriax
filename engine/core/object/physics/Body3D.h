@@ -143,8 +143,8 @@ namespace doriax{
         float getRestitution() const;
         void setRestitution(float restitution);
 
-        // Body pose in world space. The transform only reaches the body between fixed
-        // steps, so place a body from onFixedUpdate with these instead of Object.
+        // Body pose at the last fixed step, cameras follow the transform.
+        // Place a body from onFixedUpdate with these instead of Object.
         Vector3 getPosition() const;
         void setPosition(Vector3 position);
 

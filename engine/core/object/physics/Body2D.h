@@ -130,6 +130,7 @@ namespace doriax{
         void setEnabled(bool enabled);
         void setGravityScale(float gravityScale);
 
+        // pose at the last fixed step, cameras follow the transform
         Vector2 getPosition() const;
         float getAngle() const;
         Vector2 getLinearVelocity() const;

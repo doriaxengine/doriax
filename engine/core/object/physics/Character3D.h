@@ -38,7 +38,7 @@ namespace doriax{
         Vector3 getLinearVelocity() const;
         void setLinearVelocity(Vector3 linearVelocity);
 
-        // feet in world space
+        // feet at the last fixed step, cameras follow the transform
         Vector3 getPosition() const;
         void setPosition(Vector3 position);
 
