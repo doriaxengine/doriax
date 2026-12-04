@@ -1258,9 +1258,9 @@ namespace doriax{
 		bool loadWater(Entity entity, WaterComponent& water, uint16_t pipelines);
 
 		void updateFramebuffer(CameraComponent& camera);
-		void updateTransform(Transform& transform, Entity entity, bool normals = true);
+		void updateTransform(Transform& transform, Entity entity);
 		// world matrices only, needUpdate stays set for the next update
-		void updateTransforms(bool normals = true);
+		void updateTransforms();
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
 		// gives every IK chain its pose back, before the animation

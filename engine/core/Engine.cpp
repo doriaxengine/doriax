@@ -1307,8 +1307,7 @@ void Engine::runFrame(bool draw){
             for (int i = 0; i < scenes.size(); i++) {
                 std::shared_ptr<RenderSystem> render = scenes[i]->getSystem<RenderSystem>();
                 if (!render->isPaused()) {
-                    // normals wait for the render update
-                    render->updateTransforms(false);
+                    render->updateTransforms();
                     render->updateCameras();
                 }
             }
