@@ -35,6 +35,8 @@ void Scene::init(){
     registerSystem<NetworkSystem>();
     registerSystem<MeshSystem>();
     registerSystem<UISystem>();
+    // what onPostUpdate moves is drawn in the same frame
+    postUpdateSystem = systems.size();
     registerSystem<RenderSystem>();
     registerSystem<PhysicsSystem>();
     registerSystem<AudioSystem>();
@@ -1068,8 +1070,19 @@ void Scene::draw(){
 
 
 void Scene::update(double dt){
-    for (auto const& pair : systems){
-        pair.second->update(dt);
+    updateBeforePostUpdate(dt);
+    updateAfterPostUpdate(dt);
+}
+
+void Scene::updateBeforePostUpdate(double dt){
+    for (size_t i = 0; i < postUpdateSystem; i++){
+        systems[i].second->update(dt);
+    }
+}
+
+void Scene::updateAfterPostUpdate(double dt){
+    for (size_t i = postUpdateSystem; i < systems.size(); i++){
+        systems[i].second->update(dt);
     }
 }
 

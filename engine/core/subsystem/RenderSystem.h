@@ -1275,6 +1275,8 @@ namespace doriax{
 		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update
 		void updateWorldBounds();
+		// camera views from the current transforms, flags stay set for the next update
+		void updateCameras();
 		void updateCamera(CameraComponent& camera, Transform& transform);
 		void updateMirrors(Entity mainCameraEntity);
 		Entity createMirrorCamera(Entity mirrorEntity);

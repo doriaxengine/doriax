@@ -10003,6 +10003,19 @@ void RenderSystem::updateTransforms(){
     }
 }
 
+void RenderSystem::updateCameras(){
+    auto cameras = scene->getComponentArray<CameraComponent>();
+
+    for (int i = 0; i < cameras->size(); i++){
+        CameraComponent& camera = cameras->getComponentFromIndex(i);
+        Transform* transform = scene->findComponent<Transform>(cameras->getEntity(i));
+
+        if (transform && (camera.needUpdate || transform->needUpdate)){
+            updateCamera(camera, *transform);
+        }
+    }
+}
+
 // vertex offsets reach past the bounds by their longest offset
 static float meshOffsetReach(const MeshComponent& mesh){
     if (mesh.vertexOffsetMax <= 0.0f)

@@ -1299,9 +1299,21 @@ void Engine::runFrame(bool draw){
         repeatNavigation(frameDelta);
         Engine::onUpdate.call();
         for (int i = 0; i < scenes.size(); i++) {
-            scenes[i]->update(frameDelta);
+            scenes[i]->updateBeforePostUpdate(frameDelta);
         }
-        Engine::onPostUpdate.call();
+        // what it moves is drawn in this frame
+        if (Engine::onPostUpdate.isEnabled() && !Engine::onPostUpdate.empty()) {
+            // the poses and camera views it reads are this frame's
+            for (int i = 0; i < scenes.size(); i++) {
+                std::shared_ptr<RenderSystem> render = scenes[i]->getSystem<RenderSystem>();
+                render->updateTransforms();
+                render->updateCameras();
+            }
+            Engine::onPostUpdate.call();
+        }
+        for (int i = 0; i < scenes.size(); i++) {
+            scenes[i]->updateAfterPostUpdate(frameDelta);
+        }
     }
 
     // RPCs of this frame leave now, not with the next one

@@ -54,9 +54,17 @@ namespace doriax{
         UIEventState uiEventState;
 
         std::vector<std::pair<std::string, std::shared_ptr<SubSystem>>> systems;
+        // the first system updated after onPostUpdate
+        size_t postUpdateSystem;
 
         void init();
         Entity createDefaultCamera();
+
+        // Engine::onPostUpdate runs between these two
+        void updateBeforePostUpdate(double dt);
+        void updateAfterPostUpdate(double dt);
+
+        friend class Engine;
 
     protected:
 
