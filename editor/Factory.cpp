@@ -872,6 +872,8 @@ std::string editor::Factory::createMeshComponent(int indentSpaces, EntityRegistr
         code << ind << "mesh.vertexOffsetMax = " << formatFloat(mesh.vertexOffsetMax) << ";\n";
     if (mesh.sortOffset != 0.0f)
         code << ind << "mesh.sortOffset = " << formatFloat(mesh.sortOffset) << ";\n";
+    if (!mesh.shadowsBillboard)
+        code << ind << "mesh.shadowsBillboard = false;\n";
     if (!mesh.autoTransparency){
         code << ind << "mesh.autoTransparency = false;\n";
         code << ind << "mesh.transparent = " << formatBool(mesh.transparent) << ";\n";

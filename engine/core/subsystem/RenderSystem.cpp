@@ -10916,7 +10916,7 @@ void RenderSystem::updateCameraFrustumPlanes(const Matrix4 viewProjectionMatrix,
     }
 }
 
-void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& camTransform){
+void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, CameraComponent& camera){
     instmesh.renderInstances.clear();
     instmesh.renderInstances.reserve(instmesh.instances.size());
     instmesh.renderBounds.clear();
@@ -10944,13 +10944,15 @@ void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshCom
 
     Quaternion bRotation;
     if (instmesh.instancedBillboard){
-        Vector3 camPos = camTransform.worldPosition;
-        if (instmesh.instancedCylindricalBillboard){
-            camPos.y = transform.worldPosition.y;
-        }
-
         Matrix4 m1 = camera.viewMatrix.inverse();
         bRotation.fromRotationMatrix(m1);
+        if (instmesh.instancedCylindricalBillboard){
+            // only around Y, along the camera's right
+            Vector3 right(m1.get(0, 0), 0.0f, m1.get(0, 2));
+            if (right.normalizeL() > 0.0f){
+                bRotation = Quaternion(right, Vector3(0, 1, 0), right.crossProduct(Vector3(0, 1, 0)));
+            }
+        }
         bRotation = transform.worldRotation.inverse() * bRotation;
     }
 
@@ -11708,6 +11710,27 @@ Matrix4 RenderSystem::getSnappedModel(Entity entity, const Transform& transform,
     return model;
 }
 
+// a fake billboard keeps only its scale in the view
+static Matrix4 getBillboardModelView(const Transform& transform, const Matrix4& model, const Matrix4& viewMatrix){
+    Matrix4 modelViewMatrix = viewMatrix * model;
+
+    modelViewMatrix.set(0, 0, transform.worldScale.x);
+    modelViewMatrix.set(0, 1, 0.0);
+    modelViewMatrix.set(0, 2, 0.0);
+
+    if (!transform.cylindricalBillboard) {
+        modelViewMatrix.set(1, 0, 0.0);
+        modelViewMatrix.set(1, 1, transform.worldScale.y);
+        modelViewMatrix.set(1, 2, 0.0);
+    }
+
+    modelViewMatrix.set(2, 0, 0.0);
+    modelViewMatrix.set(2, 1, 0.0);
+    modelViewMatrix.set(2, 2, transform.worldScale.z);
+
+    return modelViewMatrix;
+}
+
 void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
     if (transform.billboard && !transform.fakeBillboard){
 
@@ -11769,24 +11792,8 @@ void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent
     }
 
     if (transform.billboard && transform.fakeBillboard){
-        
-        Matrix4 modelViewMatrix = camera.viewMatrix * model;
 
-        modelViewMatrix.set(0, 0, transform.worldScale.x);
-        modelViewMatrix.set(0, 1, 0.0);
-        modelViewMatrix.set(0, 2, 0.0);
-
-        if (!transform.cylindricalBillboard) {
-            modelViewMatrix.set(1, 0, 0.0);
-            modelViewMatrix.set(1, 1, transform.worldScale.y);
-            modelViewMatrix.set(1, 2, 0.0);
-        }
-
-        modelViewMatrix.set(2, 0, 0.0);
-        modelViewMatrix.set(2, 1, 0.0);
-        modelViewMatrix.set(2, 2, transform.worldScale.z);
-
-        transform.modelViewProjectionMatrix = camera.projectionMatrix * modelViewMatrix;
+        transform.modelViewProjectionMatrix = camera.projectionMatrix * getBillboardModelView(transform, model, camera.viewMatrix);
 
     }else{
 
@@ -12212,7 +12219,7 @@ void RenderSystem::update(double dt){
                     batchSortChanged || fadeSelectionChanged;
 
                 if (instancesNeedUpdate && !instmesh->instancedBillboard){
-                    updateInstancedMesh(*instmesh, mesh, transform, mainCamera, mainCameraTransform);
+                    updateInstancedMesh(*instmesh, mesh, transform, mainCamera);
                 }
 
                 // billboards face the camera, so like a transparent sort they follow it every move
@@ -12222,7 +12229,7 @@ void RenderSystem::update(double dt){
                     // sg_update_buffer per frame (VALIDATE_UPDATEBUF_ONCE), so the main camera
                     // fixes the batch order and every other camera reuses it.
                     if (instmesh->instancedBillboard){
-                        updateInstancedMesh(*instmesh, mesh, transform, mainCamera, mainCameraTransform);
+                        updateInstancedMesh(*instmesh, mesh, transform, mainCamera);
                     }
                     if (sortTransparentInstances){
                         sortInstancedMesh(*instmesh, mesh, transform, mainCamera, mainCameraTransform);
@@ -12465,8 +12472,8 @@ void RenderSystem::update(double dt){
 
         if (mainCamera.needUpdate || transform.needUpdate){
 
-            // need to be updated for every camera
-            if (!hasMultipleCameras){
+            // per camera in draw; billboards face the main one for shadows
+            if (!hasMultipleCameras || transform.billboard){
                 updateMVP(i, transform, mainCamera, mainCameraTransform);
             }
 
@@ -12632,6 +12639,11 @@ void RenderSystem::draw(){
                 numReceiverPlanes = getShadowReceiverPlanes(*receiverCamera, light, cameraIndex, receiverPlanes);
             }
 
+            // billboard shadows face the light or the main camera
+            const Matrix4& lightView = light.cameras[cameraIndex].lightViewMatrix;
+            const Matrix4 lightViewInverse = lightView.inverse();
+            const Matrix4 cameraViewInverse = receiverCamera ? receiverCamera->viewMatrix.inverse() : Matrix4();
+
             for (int i = 0; i < meshes->size(); i++){
                 MeshComponent& mesh = meshes->getComponentFromIndex(i);
                 Entity entity = meshes->getEntity(i);
@@ -12652,30 +12664,16 @@ void RenderSystem::draw(){
                     continue;
                 }
 
-                vs_depth_t vsDepthParams;
+                // a turning billboard already faces the main camera
+                Matrix4 modelMatrix = transform->modelMatrix;
                 if (transform->billboard && mesh.shadowsBillboard){
-                    Matrix4 modelViewMatrix = light.cameras[cameraIndex].lightViewMatrix * transform->modelMatrix;
-
-                    modelViewMatrix.set(0, 0, transform->worldScale.x);
-                    modelViewMatrix.set(0, 1, 0.0);
-                    modelViewMatrix.set(0, 2, 0.0);
-
-                    if (!transform->cylindricalBillboard) {
-                        modelViewMatrix.set(1, 0, 0.0);
-                        modelViewMatrix.set(1, 1, transform->worldScale.y);
-                        modelViewMatrix.set(1, 2, 0.0);
-                    }
-
-                    modelViewMatrix.set(2, 0, 0.0);
-                    modelViewMatrix.set(2, 1, 0.0);
-                    modelViewMatrix.set(2, 2, transform->worldScale.z);
-
-                    const Matrix4& projection = light.cameras[cameraIndex].lightProjectionMatrix;
-                    vsDepthParams = {modelViewMatrix, projection, projection * modelViewMatrix, Vector4(), transform->normalMatrix};
-                }else{
-                    const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                    vsDepthParams = {transform->modelMatrix, lightVP, lightVP * transform->modelMatrix, Vector4(), transform->normalMatrix};
+                    modelMatrix = lightViewInverse * getBillboardModelView(*transform, modelMatrix, lightView);
+                }else if (transform->billboard && transform->fakeBillboard && receiverCamera){
+                    modelMatrix = cameraViewInverse * getBillboardModelView(*transform, modelMatrix, receiverCamera->viewMatrix);
                 }
+
+                const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
+                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), transform->normalMatrix};
 
                 drawMeshDepth(
                     mesh,

@@ -6104,7 +6104,10 @@ void editor::Properties::drawPassTextureRows(uint32_t sceneId, const std::vector
 }
 
 void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
-    beginTable(cpType, getLabelSize("Receive Shadows"));
+    Transform* firstTransform = sceneProject->scene->findComponent<Transform>(entities[0]);
+    const bool billboardShadow = firstTransform && firstTransform->billboard && sceneProject->scene->getComponent<MeshComponent>(entities[0]).castShadows;
+
+    beginTable(cpType, getLabelSize(billboardShadow ? "Shadow Faces Light" : "Receive Shadows"));
 
     // Static variables for shape parameters
     static ShapeParameters shapeParams;
@@ -6345,6 +6348,11 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
     propertyRow(RowPropertyType::Bool, cpType, "receiveIBL", "Receive IBL", sceneProject, entities, iblSettings);
 
     propertyRow(RowPropertyType::Bool, cpType, "castShadows", "Cast Shadows", sceneProject, entities);
+    if (billboardShadow) {
+        RowSettings billboardShadowSettings;
+        billboardShadowSettings.help = "Turn this billboard's shadow to the light, so it keeps its full shape. Turn off to cast the shadow of the billboard as the main camera sees it, turning with the camera.";
+        propertyRow(RowPropertyType::Bool, cpType, "shadowsBillboard", "Shadow Faces Light", sceneProject, entities, billboardShadowSettings);
+    }
     propertyRow(RowPropertyType::Bool, cpType, "receiveShadows", "Receive Shadows", sceneProject, entities);
 
     RowSettings lodSettings;
