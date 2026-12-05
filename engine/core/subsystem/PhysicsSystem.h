@@ -125,6 +125,8 @@ namespace doriax{
 #endif
 #ifdef DORIAX_PHYSICS_3D
 		void updateBody3DPosition(Signature signature, Entity entity, Body3DComponent& body, float stepTime = 0.0f);
+		// wakes what may start or stop touching it
+		void setObjectLayer3D(JPH::BodyID id, JPH::ObjectLayer layer);
 		void applyBuoyancy3D(float dt);
 		bool loadJoint3D(Entity entity, Joint3DComponent& joint);
 		bool syncBody3DShapes(Entity entity, Body3DComponent& body);

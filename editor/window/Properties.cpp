@@ -2486,7 +2486,7 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     if (hovered >= 0 && ImGui::BeginTooltip()){
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
         if (bits)
-            ImGui::Text("%s %d: 0x%04X", label.c_str(), hovered + 1, 1u << hovered);
+            ImGui::Text("Category %d: 0x%04X", hovered + 1, 1u << hovered);
         else
             ImGui::Text("Layer %d", hovered + 1);
         ImGui::TextDisabled("%s", help.c_str());
@@ -12228,6 +12228,12 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     propertyRow(RowPropertyType::FloatPositive, cpType, "maxDistance", "Max Distance", sceneProject, entities, settingsMaxDistance);
     propertyRow(RowPropertyType::FloatPositive, cpType, "backstopDistance", "Backstop", sceneProject, entities, settingsBackstop);
     endTable();
+
+    ImGui::SeparatorText("Collision");
+    beginTable(cpType, getLabelSize("Category"), "softbody3d_collision");
+    layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
+    layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories it collides with, if their mask includes its category too.");
+    endTable();
 }
 
 void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
@@ -12883,6 +12889,12 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
     propertyRow(RowPropertyType::FloatPositive, cpType, "motorFrequency", "Frequency", sceneProject, entities, settingsFrequency);
     propertyRow(RowPropertyType::FloatPositive, cpType, "motorDamping", "Damping", sceneProject, entities, settingsValue);
     propertyRow(RowPropertyType::FloatPositive, cpType, "motorMaxTorque", "Max Torque", sceneProject, entities, settingsTorque);
+    endTable();
+
+    ImGui::SeparatorText("Collision");
+    beginTable(cpType, getLabelSize("Category"), "ragdoll3d_collision");
+    layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What its parts are. Two collide only when each one's category is in the other's mask.");
+    layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories its parts collide with, if their mask includes its category too. On a character, the character's bits let its team through.");
     endTable();
 
     ImGui::SeparatorText("Parts");

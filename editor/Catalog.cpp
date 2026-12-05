@@ -725,6 +725,8 @@ namespace {
         makeFastProperty<SoftBody3DComponent, bool, &SoftBody3DComponent::tethers>("tethers", PropertyType::Bool, UpdateFlags_SoftBody3D),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::maxDistance>("maxDistance", PropertyType::Float, UpdateFlags_SoftBody3D),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::backstopDistance>("backstopDistance", PropertyType::Float, UpdateFlags_SoftBody3D),
+        makeFastProperty<SoftBody3DComponent, uint16_t, &SoftBody3DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, uint16_t, &SoftBody3DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
         makeFastProperty<SoftBody3DComponent, std::vector<uint32_t>, &SoftBody3DComponent::pinnedVertices>("pinnedVertices", PropertyType::Custom, UpdateFlags_SoftBody3D),
     };
 
@@ -740,6 +742,8 @@ namespace {
         makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::motorDamping>("motorDamping", PropertyType::Float, UpdateFlags_Ragdoll3D),
         makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::motorMaxTorque>("motorMaxTorque", PropertyType::Float, UpdateFlags_Ragdoll3D),
         makeFastProperty<Ragdoll3DComponent, float, &Ragdoll3DComponent::influence>("influence", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Ragdoll3DComponent, uint16_t, &Ragdoll3DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_None),
+        makeFastProperty<Ragdoll3DComponent, uint16_t, &Ragdoll3DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
         makeFastProperty<Ragdoll3DComponent, std::vector<Ragdoll3DPart>, &Ragdoll3DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll3D),
     };
 

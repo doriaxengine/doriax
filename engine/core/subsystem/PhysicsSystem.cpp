@@ -2775,6 +2775,15 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     Character3DComponent* character = &scene->getComponent<Character3DComponent>(entity);
     JPH::CharacterVirtual* jcharacter = character->character;
 
+    // bits written to the component, before anything finds contacts
+    if (character->categoryBits != character->loadedCategoryBits || character->maskBits != character->loadedMaskBits){
+        applyCharacter3DFilter(*character);
+        character = scene->findComponent<Character3DComponent>(entity);
+        if (!character || character->character != jcharacter){
+            return;
+        }
+    }
+
     resolveWorldPose(scene, entity);
     Transform* transform = scene->findComponent<Transform>(entity);
     const Vector3 placed = transform ? transform->worldPosition : Vector3::ZERO;
@@ -2798,10 +2807,6 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     character = scene->findComponent<Character3DComponent>(entity);
     if (!character || character->character != jcharacter){
         return;
-    }
-
-    if (character->categoryBits != character->loadedCategoryBits || character->maskBits != character->loadedMaskBits){
-        applyCharacter3DFilter(*character);
     }
 
     const JPH::RVec3 oldPosition = jcharacter->GetPosition();
@@ -3241,27 +3246,48 @@ float PhysicsSystem::getSoftBody3DBallPressure(Scene* scene, Entity entity, floa
     return 100.0f * mass * radius * radius;
 }
 
+void PhysicsSystem::setObjectLayer3D(JPH::BodyID id, JPH::ObjectLayer layer){
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    if (body_interface.GetObjectLayer(id) == layer){
+        return;
+    }
+    // bodies resting on it are a speculative distance away
+    JPH::AABox bounds = body_interface.GetTransformedShape(id).GetWorldSpaceBounds();
+    bounds.ExpandBy(JPH::Vec3::sReplicate(world3D.GetPhysicsSettings().mSpeculativeContactDistance));
+    body_interface.SetObjectLayer(id, layer);
+    // any layer, what rested on it may have left it out
+    body_interface.ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
+}
+
 void PhysicsSystem::applyBody3DFilter(Body3DComponent& body){
     // the broad phase is locked by the step, the next one applies it
     if (body.body.IsInvalid() || steppingWorld3D || insideCallback3D){
         return;
     }
-    getBodyInterface3D().SetObjectLayer(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(body.categoryBits, body.maskBits));
     body.loadedCategoryBits = body.categoryBits;
     body.loadedMaskBits = body.maskBits;
+    // last, what it wakes runs onBodyActivated3D scripts
+    setObjectLayer3D(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(body.categoryBits, body.maskBits));
 }
 
 void PhysicsSystem::applyCharacter3DFilter(Character3DComponent& character){
-    // its moves read the bits, only the inner body keeps them
+    // the broad phase is locked by the step, the next one applies it
     if (!character.character || steppingWorld3D || insideCallback3D){
         return;
     }
-    const JPH::BodyID innerBody = character.character->GetInnerBodyID();
-    if (!innerBody.IsInvalid()){
-        getBodyInterface3D().SetObjectLayer(innerBody, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character.categoryBits, character.maskBits));
-    }
+    JPH::CharacterVirtual* jcharacter = character.character;
+    const Entity entity = static_cast<Entity>(jcharacter->GetUserData());
     character.loadedCategoryBits = character.categoryBits;
     character.loadedMaskBits = character.maskBits;
+    if (!jcharacter->GetInnerBodyID().IsInvalid()){
+        setObjectLayer3D(jcharacter->GetInnerBodyID(), JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character.categoryBits, character.maskBits));
+    }
+
+    // its ground may be left out, unless scripts removed it
+    Character3DComponent* current = scene->findComponent<Character3DComponent>(entity);
+    if (current && current->character == jcharacter){
+        refreshCharacter3DContacts(jcharacter);
+    }
 }
 
 void PhysicsSystem::applySoftBody3DFilter(SoftBody3DComponent& softBody){
@@ -3269,30 +3295,27 @@ void PhysicsSystem::applySoftBody3DFilter(SoftBody3DComponent& softBody){
     if (softBody.body.IsInvalid() || steppingWorld3D || insideCallback3D){
         return;
     }
-    getBodyInterface3D().SetObjectLayer(softBody.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(softBody.categoryBits, softBody.maskBits));
     softBody.loadedCategoryBits = softBody.categoryBits;
     softBody.loadedMaskBits = softBody.maskBits;
+    setObjectLayer3D(softBody.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(softBody.categoryBits, softBody.maskBits));
 }
 
 void PhysicsSystem::applyRagdoll3DFilter(Ragdoll3DComponent& ragdoll){
     if (!ragdoll.ragdoll || steppingWorld3D || insideCallback3D){
         return;
     }
-    JPH::BodyInterface& body_interface = getBodyInterface3D();
-    for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
-        body_interface.SetObjectLayer(id, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(ragdoll.categoryBits, ragdoll.maskBits));
-    }
+    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(ragdoll.categoryBits, ragdoll.maskBits);
     ragdoll.loadedCategoryBits = ragdoll.categoryBits;
     ragdoll.loadedMaskBits = ragdoll.maskBits;
+    for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
+        setObjectLayer3D(id, layer);
+    }
 }
 
 void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime){
     Transform* transform = scene->findComponent<Transform>(entity);
     if (!transform){
         return;
-    }
-    if (softBody.categoryBits != softBody.loadedCategoryBits || softBody.maskBits != softBody.loadedMaskBits){
-        applySoftBody3DFilter(softBody);
     }
     for (Entity joint : softBody.joints){
         resolveWorldPose(scene, joint);
@@ -3977,9 +4000,6 @@ void PhysicsSystem::applyRagdoll3DMode(Ragdoll3DComponent& ragdoll){
 void PhysicsSystem::updateRagdoll3D(Entity entity, Ragdoll3DComponent& ragdoll, float stepTime){
     if (ragdoll.needUpdateMode){
         applyRagdoll3DMode(ragdoll);
-    }
-    if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
-        applyRagdoll3DFilter(ragdoll);
     }
 
     // kinematic parts follow the animation, motors drive to it
@@ -6499,6 +6519,22 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
+    // changed filters, before the characters meet them
+    auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
+    for (int i = 0; i < softBodies3d->size(); i++){
+        SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        if (softBody.categoryBits != softBody.loadedCategoryBits || softBody.maskBits != softBody.loadedMaskBits){
+            applySoftBody3DFilter(softBody);
+        }
+    }
+    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+    for (int i = 0; i < ragdolls3d->size(); i++){
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
+            applyRagdoll3DFilter(ragdoll);
+        }
+    }
+
     // before the step, like the bodies they push and stand on
     auto characters3d = scene->getComponentArray<Character3DComponent>();
     for (int i = 0; i < characters3d->size(); i++){
@@ -6515,7 +6551,6 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
-    auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
     for (int i = 0; i < softBodies3d->size(); i++){
         Entity entity = softBodies3d->getEntity(i);
 
@@ -6529,7 +6564,6 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
-    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
     for (int i = 0; i < ragdolls3d->size(); i++){
         Entity entity = ragdolls3d->getEntity(i);
         Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
