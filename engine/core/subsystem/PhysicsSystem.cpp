@@ -995,6 +995,7 @@ PhysicsSystem::PhysicsSystem(Scene* scene): SubSystem(scene){
     softBodyListener3D = new JoltSoftBodyContactListener(scene);
     world3D.SetSoftBodyContactListener(softBodyListener3D);
 
+    characterCollision3D = new JoltCharacterCollision(scene);
     characterListener3D = new JoltCharacterListener(scene, this);
 
     lock3DBodies = true;
@@ -1047,7 +1048,7 @@ void PhysicsSystem::flushPendingDestroys2D(){
 PhysicsSystem::~PhysicsSystem(){
 #ifdef DORIAX_PHYSICS_3D
     flushPendingDestroys3D();
-    for (JPH::CharacterVirtual* character : characterCollision3D.mCharacters){
+    for (JPH::CharacterVirtual* character : characterCollision3D->mCharacters){
         delete character;
     }
     for (JPH::Ragdoll* ragdoll : ragdolls3D){
@@ -1066,6 +1067,7 @@ PhysicsSystem::~PhysicsSystem(){
     delete activationListener3D;
     delete contactListener3D;
     delete softBodyListener3D;
+    delete characterCollision3D;
     delete characterListener3D;
 
     //delete world3D;
@@ -2246,15 +2248,13 @@ static_assert((uint8_t)JPH::EAllowedDOFs::Plane2D == (Body3DAllowedDOF_Translati
     && (uint8_t)JPH::EAllowedDOFs::All == Body3DAllowedDOF_All, "Body3DAllowedDOFFlags must keep Jolt's bits");
 
 bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, const JPH::ShapeRefC shape){
-    JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+    JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(body.categoryBits, body.maskBits);
     JPH::EMotionType joltType = JPH::EMotionType::Static;
     JPH::EActivation activation = JPH::EActivation::DontActivate;
     if (body.type == BodyType::DYNAMIC){
-        layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
         joltType = JPH::EMotionType::Dynamic;
         activation = JPH::EActivation::Activate;
     }else if (body.type == BodyType::KINEMATIC){
-        layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
         joltType = JPH::EMotionType::Kinematic;
         activation = JPH::EActivation::Activate;
     }
@@ -2292,6 +2292,8 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     //}
 
     body.body = jbody->GetID();
+    body.loadedCategoryBits = body.categoryBits;
+    body.loadedMaskBits = body.maskBits;
 
     body_interface.AddBody(body.body, activation);
 
@@ -2598,9 +2600,11 @@ JPH::ShapeRefC PhysicsSystem::createCharacterShape3D(Entity entity, float height
 }
 
 void PhysicsSystem::refreshCharacter3DContacts(JPH::CharacterVirtual* character){
-    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+    const Entity entity = static_cast<Entity>(character->GetUserData());
+    const Character3DComponent& component = scene->getComponent<Character3DComponent>(entity);
+    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(component.categoryBits, component.maskBits);
     character->RefreshContacts(world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
-        CharacterBodyFilter3D(scene, static_cast<Entity>(character->GetUserData())), JPH::ShapeFilter(), *temp_allocator);
+        CharacterBodyFilter3D(scene, entity), JPH::ShapeFilter(), *temp_allocator);
 }
 
 bool PhysicsSystem::needsCharacterLoad3D(Entity entity, const Character3DComponent& character){
@@ -2645,7 +2649,7 @@ bool PhysicsSystem::loadCharacter3D(Entity entity){
     settings->mSupportingVolume = getCharacter3DSupportingVolume(character, character.radius, entityScale, character.padding);
     if (character.innerBody){
         settings->mInnerBodyShape = createCharacterShape3D(entity, character.height, character.radius, 0.9f);
-        settings->mInnerBodyLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+        settings->mInnerBodyLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character.categoryBits, character.maskBits);
     }
 
     Transform* transform = scene->findComponent<Transform>(entity);
@@ -2653,10 +2657,12 @@ bool PhysicsSystem::loadCharacter3D(Entity entity){
 
     character.character = new JPH::CharacterVirtual(settings, JPH::RVec3(position.x, position.y, position.z), JPH::Quat::sIdentity(), entity, &world3D);
     character.character->SetListener(characterListener3D);
-    character.character->SetCharacterVsCharacterCollision(&characterCollision3D);
-    characterCollision3D.Add(character.character);
+    character.character->SetCharacterVsCharacterCollision(characterCollision3D);
+    characterCollision3D->Add(character.character);
     character.previousPosition = position;
     character.syncedPosition = position;
+    character.loadedCategoryBits = character.categoryBits;
+    character.loadedMaskBits = character.maskBits;
 
     // last, as its shouldCollide3D scripts can add or remove characters
     refreshCharacter3DContacts(character.character);
@@ -2673,7 +2679,7 @@ void PhysicsSystem::destroyCharacter3D(Character3DComponent& character){
     character.character = NULL;
 
     characterListener3D->forget(jcharacter);
-    characterCollision3D.Remove(jcharacter);
+    characterCollision3D->Remove(jcharacter);
     // its inner body needs the locks the step holds
     if (steppingWorld3D || insideCallback3D){
         pendingCharacterDestroy3D.push_back(jcharacter);
@@ -2722,7 +2728,7 @@ bool PhysicsSystem::setCharacter3DShape(Entity entity, Character3DComponent& cha
 
     JPH::CharacterVirtual* jcharacter = character.character;
     const float maxPenetration = checkFit ? 1.5f * world3D.GetPhysicsSettings().mPenetrationSlop : std::numeric_limits<float>::max();
-    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character.categoryBits, character.maskBits);
     // SetShape finds the ground with the new capsule
     const JPH::Plane previousSupport = jcharacter->GetSupportingVolume();
     jcharacter->SetSupportingVolume(getCharacter3DSupportingVolume(character, radius, entityWorldScale(scene, entity), jcharacter->GetCharacterPadding()));
@@ -2794,6 +2800,10 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
         return;
     }
 
+    if (character->categoryBits != character->loadedCategoryBits || character->maskBits != character->loadedMaskBits){
+        applyCharacter3DFilter(*character);
+    }
+
     const JPH::RVec3 oldPosition = jcharacter->GetPosition();
     character->previousPosition = Vector3(oldPosition.GetX(), oldPosition.GetY(), oldPosition.GetZ());
 
@@ -2851,7 +2861,7 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     const bool heard = !shouldCollide3D.empty() || !onContactAdded3D.empty() || !onContactPersisted3D.empty() || !onContactRemoved3D.empty();
     jcharacter->SetListener(heard || isCharacterStanding3D(*character) ? characterListener3D : nullptr);
 
-    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1);
+    const JPH::ObjectLayer layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character->categoryBits, character->maskBits);
     jcharacter->ExtendedUpdate(stepTime, gravity, settings, world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
         CharacterBodyFilter3D(scene, entity), JPH::ShapeFilter(), *temp_allocator);
 
@@ -3229,6 +3239,29 @@ float PhysicsSystem::getSoftBody3DBallPressure(Scene* scene, Entity entity, floa
     const float radius = std::cbrt(volume * 0.75f / JPH::JPH_PI);
 
     return 100.0f * mass * radius * radius;
+}
+
+void PhysicsSystem::applyBody3DFilter(Body3DComponent& body){
+    // the broad phase is locked by the step, the next one applies it
+    if (body.body.IsInvalid() || steppingWorld3D || insideCallback3D){
+        return;
+    }
+    getBodyInterface3D().SetObjectLayer(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(body.categoryBits, body.maskBits));
+    body.loadedCategoryBits = body.categoryBits;
+    body.loadedMaskBits = body.maskBits;
+}
+
+void PhysicsSystem::applyCharacter3DFilter(Character3DComponent& character){
+    // its moves read the bits, only the inner body keeps them
+    if (!character.character || steppingWorld3D || insideCallback3D){
+        return;
+    }
+    const JPH::BodyID innerBody = character.character->GetInnerBodyID();
+    if (!innerBody.IsInvalid()){
+        getBodyInterface3D().SetObjectLayer(innerBody, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(character.categoryBits, character.maskBits));
+    }
+    character.loadedCategoryBits = character.categoryBits;
+    character.loadedMaskBits = character.maskBits;
 }
 
 void PhysicsSystem::applySoftBody3DFilter(SoftBody3DComponent& softBody){
@@ -6443,6 +6476,9 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
 
         if (!body.body.IsInvalid()){
+            if (body.categoryBits != body.loadedCategoryBits || body.maskBits != body.loadedMaskBits){
+                applyBody3DFilter(body);
+            }
             updateBody3DPosition(signature, entity, body, fixedStep);
 
             body.newBody = false;

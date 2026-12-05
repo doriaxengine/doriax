@@ -7572,6 +7572,11 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
     dof("rotationZ", Body3DAllowedDOF_RotationZ);
     node["allowedDOFs"] = dofsNode;
 
+    if (body.categoryBits != 1)
+        node["categoryBits"] = body.categoryBits;
+    if (body.maskBits != 0xFFFF)
+        node["maskBits"] = body.maskBits;
+
     node["numShapes"] = static_cast<unsigned int>(body.numShapes);
 
     YAML::Node shapesNode;
@@ -7657,6 +7662,9 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
         // everything, so an all-false map falls back to All.
         body.allowedDOFs = dofs == 0 ? Body3DAllowedDOF_All : dofs;
     }
+
+    body.categoryBits = node["categoryBits"] ? node["categoryBits"].as<uint16_t>() : 1;
+    body.maskBits = node["maskBits"] ? node["maskBits"].as<uint16_t>() : 0xFFFF;
 
     if (node["numShapes"]) body.numShapes = node["numShapes"].as<unsigned int>();
 
@@ -7915,6 +7923,10 @@ YAML::Node editor::Stream::encodeCharacter3DComponent(const Character3DComponent
     node["gravityFactor"] = character.gravityFactor;
     node["airControl"] = character.airControl;
     node["innerBody"] = character.innerBody;
+    if (character.categoryBits != 1)
+        node["categoryBits"] = character.categoryBits;
+    if (character.maskBits != 0xFFFF)
+        node["maskBits"] = character.maskBits;
 
     return node;
 }
@@ -7938,6 +7950,8 @@ Character3DComponent editor::Stream::decodeCharacter3DComponent(const YAML::Node
     if (node["gravityFactor"]) character.gravityFactor = node["gravityFactor"].as<float>();
     if (node["airControl"]) character.airControl = node["airControl"].as<float>();
     if (node["innerBody"]) character.innerBody = node["innerBody"].as<bool>();
+    character.categoryBits = node["categoryBits"] ? node["categoryBits"].as<uint16_t>() : 1;
+    character.maskBits = node["maskBits"] ? node["maskBits"].as<uint16_t>() : 0xFFFF;
 
     // a restored scene starts it again, standing still, even one that failed to build
     if (oldCharacter) {

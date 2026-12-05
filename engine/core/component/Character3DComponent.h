@@ -42,6 +42,9 @@ namespace doriax{
         bool innerBody = true;
         // only follows its Transform, no gravity or movement of its own
         bool kinematic = false;
+        // what it is and what it collides with
+        uint16_t categoryBits = 1;
+        uint16_t maskBits = 0xFFFF;
 
         Vector3 moveVelocity = Vector3::ZERO;
         float jumpSpeed = 0.0f;
@@ -49,6 +52,8 @@ namespace doriax{
 
         bool needReloadCharacter = true;
         Vector3 loadedScale = Vector3::UNIT_SCALE;
+        uint16_t loadedCategoryBits = 1;
+        uint16_t loadedMaskBits = 0xFFFF;
         // position before the last step, drawn towards the current one
         Vector3 previousPosition;
         // position physics last wrote to the Transform

@@ -1312,6 +1312,7 @@ std::string propertyTypeName(PropertyType type) {
         case PropertyType::Quat: return "quaternion";
         case PropertyType::Int: return "int";
         case PropertyType::UInt: return "uint";
+        case PropertyType::UInt16: return "uint16";
         case PropertyType::Material: return "material";
         case PropertyType::Texture: return "texture";
         case PropertyType::Font: return "font";
@@ -1378,6 +1379,8 @@ Json propertyValueToJson(Project* project, const std::string& propertyName, cons
             return Stream::easeTypeToString(static_cast<Ease*>(property.ref)->getType());
         case PropertyType::UInt:
             return *static_cast<unsigned int*>(property.ref);
+        case PropertyType::UInt16:
+            return *static_cast<uint16_t*>(property.ref);
         case PropertyType::Font: {
             // the chain in use: the main font first, then its fallbacks
             const FontArray& fonts = *static_cast<FontArray*>(property.ref);
@@ -1835,6 +1838,13 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             }
             return new PropertyCmd<unsigned int>(project, sceneId, entity, component, propertyName,
                                                 static_cast<unsigned int>(std::max(0, args["int_value"].get<int>())), onChanged);
+        case PropertyType::UInt16:
+            if (!valueFieldPresent(args, "int_value") || !args["int_value"].is_number_integer() ||
+                    args["int_value"].get<int64_t>() < 0 || args["int_value"].get<int64_t>() > 0xFFFF) {
+                error = "Property requires int_value from 0 to 65535.";
+                return nullptr;
+            }
+            return new PropertyCmd<uint16_t>(project, sceneId, entity, component, propertyName, static_cast<uint16_t>(args["int_value"].get<int>()), onChanged);
         case PropertyType::Font: {
             // font_paths sets the whole chain, string_value only the main font
             FontArray fonts;

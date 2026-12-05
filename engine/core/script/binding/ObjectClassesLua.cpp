@@ -1794,6 +1794,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("gravityFactor", &Character3D::getGravityFactor, &Character3D::setGravityFactor)
         .addProperty("airControl", &Character3D::getAirControl, &Character3D::setAirControl)
         .addProperty("kinematic", &Character3D::isKinematic, &Character3D::setKinematic)
+        .addFunction("setBitsFilter", &Character3D::setBitsFilter)
+        .addProperty("categoryBitsFilter", &Character3D::getCategoryBitsFilter, &Character3D::setCategoryBitsFilter)
+        .addProperty("maskBitsFilter", &Character3D::getMaskBitsFilter, &Character3D::setMaskBitsFilter)
         .addFunction("getCharacter3DComponent", [] (Character3D* self) -> Character3DComponent& { return self->getComponent<Character3DComponent>(); })
         .endClass();
 

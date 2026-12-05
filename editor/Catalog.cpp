@@ -707,6 +707,8 @@ namespace {
         makeFastProperty<Character3DComponent, float, &Character3DComponent::gravityFactor>("gravityFactor", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<Character3DComponent, float, &Character3DComponent::airControl>("airControl", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<Character3DComponent, bool, &Character3DComponent::innerBody>("innerBody", PropertyType::Bool, UpdateFlags_Character3D),
+        makeFastProperty<Character3DComponent, uint16_t, &Character3DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_None),
+        makeFastProperty<Character3DComponent, uint16_t, &Character3DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
     };
 
     static const FastPropertyDescriptor kSoftBody3DProperties[] = {
@@ -1218,6 +1220,12 @@ namespace {
         }
         if (propertyName == "allowedDOFs") {
             return {PropertyType::Custom, UpdateFlags_Body3D, (void*)&defaultBody3D.allowedDOFs, (void*)&comp->allowedDOFs};
+        }
+        if (propertyName == "categoryBits") {
+            return {PropertyType::UInt16, UpdateFlags_None, (void*)&defaultBody3D.categoryBits, (void*)&comp->categoryBits};
+        }
+        if (propertyName == "maskBits") {
+            return {PropertyType::UInt16, UpdateFlags_None, (void*)&defaultBody3D.maskBits, (void*)&comp->maskBits};
         }
         if (propertyName == "numShapes") {
             return {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defaultBody3D.numShapes, (void*)&comp->numShapes};
@@ -3027,6 +3035,8 @@ namespace {
         ps["waterDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterDrag, compRef ? (void*)&comp->waterDrag : nullptr};
         ps["waterAngularDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterAngularDrag, compRef ? (void*)&comp->waterAngularDrag : nullptr};
         ps["allowedDOFs"] = {PropertyType::Custom, UpdateFlags_Body3D, (void*)&def.allowedDOFs, compRef ? (void*)&comp->allowedDOFs : nullptr};
+        ps["categoryBits"] = {PropertyType::UInt16, UpdateFlags_None, (void*)&def.categoryBits, compRef ? (void*)&comp->categoryBits : nullptr};
+        ps["maskBits"] = {PropertyType::UInt16, UpdateFlags_None, (void*)&def.maskBits, compRef ? (void*)&comp->maskBits : nullptr};
         ps["numShapes"] = {PropertyType::UInt, UpdateFlags_Body3D, (void*)&def.numShapes, compRef ? (void*)&comp->numShapes : nullptr};
         ps["overrideMassProperties"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.overrideMassProperties, compRef ? (void*)&comp->overrideMassProperties : nullptr};
         ps["solidBoxSize"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.solidBoxSize, compRef ? (void*)&comp->solidBoxSize : nullptr};
@@ -4435,6 +4445,9 @@ uint64_t editor::Catalog::getChangedUpdateFlags(ComponentType compType, void* ol
             case PropertyType::UInt:
                 changed = *static_cast<unsigned int*>(oldProp.ref) != *static_cast<unsigned int*>(newProp.ref);
                 break;
+            case PropertyType::UInt16:
+                changed = *static_cast<uint16_t*>(oldProp.ref) != *static_cast<uint16_t*>(newProp.ref);
+                break;
             case PropertyType::String:
                 changed = *static_cast<std::string*>(oldProp.ref) != *static_cast<std::string*>(newProp.ref);
                 break;
@@ -5327,6 +5340,12 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
         case PropertyType::UInt: {
             unsigned int* source = Catalog::getPropertyRef<unsigned int>(sourceRegistry, sourceEntity, compType, property);
             unsigned int* target = Catalog::getPropertyRef<unsigned int>(targetRegistry, targetEntity, compType, property);
+            if (source && target) *target = *source;
+            break;
+        }
+        case PropertyType::UInt16: {
+            uint16_t* source = Catalog::getPropertyRef<uint16_t>(sourceRegistry, sourceEntity, compType, property);
+            uint16_t* target = Catalog::getPropertyRef<uint16_t>(targetRegistry, targetEntity, compType, property);
             if (source && target) *target = *source;
             break;
         }

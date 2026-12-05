@@ -45,6 +45,7 @@ namespace doriax{
 
 	struct JoltCallbackScope;
 	class JoltActivationListener;
+	class JoltCharacterCollision;
 	class JoltCharacterListener;
 	class JoltContactListener;
 	class JoltSoftBodyContactListener;
@@ -85,6 +86,7 @@ namespace doriax{
 		bool useLockedInterfaces3D() const;
 
 		JoltActivationListener* activationListener3D;
+		JoltCharacterCollision* characterCollision3D;
 		JoltCharacterListener* characterListener3D;
 		JoltContactListener* contactListener3D;
 		JoltSoftBodyContactListener* softBodyListener3D;
@@ -104,8 +106,6 @@ namespace doriax{
 		std::vector<JPH::Ragdoll*> ragdolls3D;
 		JPH::CollisionGroup::GroupID nextRagdollGroup3D = 1;
 		float interpolationAlpha3D = 1.0f;
-
-		JPH::CharacterVsCharacterCollisionSimple characterCollision3D;
 
 		JPH::BroadPhaseLayerInterfaceMask* broad_phase_layer_interface;
 		JPH::ObjectVsBroadPhaseLayerFilterMask* object_vs_broadphase_layer_filter;
@@ -303,6 +303,8 @@ namespace doriax{
 		// switches a built ragdoll, after the step if one runs
 		void setRagdoll3DMode(Ragdoll3DComponent& ragdoll, Ragdoll3DMode mode);
 		// filter bits of a built one, after the step if one runs
+		void applyBody3DFilter(Body3DComponent& body);
+		void applyCharacter3DFilter(Character3DComponent& character);
 		void applySoftBody3DFilter(SoftBody3DComponent& softBody);
 		void applyRagdoll3DFilter(Ragdoll3DComponent& ragdoll);
 		// gives the bones written last frame their animated pose back

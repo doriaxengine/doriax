@@ -1483,6 +1483,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("waterAngularDrag", &Body3DComponent::waterAngularDrag, &Body3DComponent::waterAngularDrag)
         .addProperty("allowedDOFs", &Body3DComponent::allowedDOFs, &Body3DComponent::allowedDOFs)
         .addProperty("sensor", &Body3DComponent::sensor, &Body3DComponent::sensor)
+        .addProperty("categoryBits", &Body3DComponent::categoryBits, &Body3DComponent::categoryBits)
+        .addProperty("maskBits", &Body3DComponent::maskBits, &Body3DComponent::maskBits)
         .addProperty("needReloadBody", &Body3DComponent::needReloadBody, &Body3DComponent::needReloadBody)
         .addProperty("needUpdateShapes", &Body3DComponent::needUpdateShapes, &Body3DComponent::needUpdateShapes)
         .endClass();
@@ -1547,6 +1549,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("airControl", &Character3DComponent::airControl, &Character3DComponent::airControl)
         .addProperty("innerBody", &Character3DComponent::innerBody, &Character3DComponent::innerBody)
         .addProperty("kinematic", &Character3DComponent::kinematic, &Character3DComponent::kinematic)
+        .addProperty("categoryBits", &Character3DComponent::categoryBits, &Character3DComponent::categoryBits)
+        .addProperty("maskBits", &Character3DComponent::maskBits, &Character3DComponent::maskBits)
         .addProperty("moveVelocity", &Character3DComponent::moveVelocity, &Character3DComponent::moveVelocity)
         .addProperty("needReloadCharacter", &Character3DComponent::needReloadCharacter, &Character3DComponent::needReloadCharacter)
         .endClass();

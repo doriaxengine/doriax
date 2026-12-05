@@ -163,6 +163,7 @@ namespace doriax::editor{
         Quat,
         Int,
         UInt,
+        UInt16,
         Material,
         Texture,
         Font,

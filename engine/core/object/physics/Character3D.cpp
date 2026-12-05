@@ -232,3 +232,27 @@ bool Character3D::isKinematic() const{
 void Character3D::setKinematic(bool kinematic){
     getComponent<Character3DComponent>().kinematic = kinematic;
 }
+
+void Character3D::setBitsFilter(uint16_t category, uint16_t mask){
+    Character3DComponent& character = getComponent<Character3DComponent>();
+    character.categoryBits = category;
+    character.maskBits = mask;
+
+    scene->getSystem<PhysicsSystem>()->applyCharacter3DFilter(character);
+}
+
+uint16_t Character3D::getCategoryBitsFilter() const{
+    return getComponent<Character3DComponent>().categoryBits;
+}
+
+void Character3D::setCategoryBitsFilter(uint16_t category){
+    setBitsFilter(category, getComponent<Character3DComponent>().maskBits);
+}
+
+uint16_t Character3D::getMaskBitsFilter() const{
+    return getComponent<Character3DComponent>().maskBits;
+}
+
+void Character3D::setMaskBitsFilter(uint16_t mask){
+    setBitsFilter(getComponent<Character3DComponent>().categoryBits, mask);
+}

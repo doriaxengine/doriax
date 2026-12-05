@@ -740,6 +740,10 @@ std::string editor::Factory::formatPropertyValue(const PropertyData& property, c
             unsigned int* value = static_cast<unsigned int*>(property.ref);
             return formatUInt(*value);
         }
+        case PropertyType::UInt16: {
+            uint16_t* value = static_cast<uint16_t*>(property.ref);
+            return formatUInt(*value);
+        }
         case PropertyType::Entity: {
             Entity* value = static_cast<Entity*>(property.ref);
             return formatUInt(*value);
@@ -2000,6 +2004,10 @@ std::string editor::Factory::createBody3DComponent(int indentSpaces, EntityRegis
     code << ind << "body3d.waterAngularDrag = " << formatFloat(body.waterAngularDrag) << ";\n";
     // The bit mask, rather than six OR'd enumerators in the generated source.
     code << ind << "body3d.allowedDOFs = " << static_cast<unsigned int>(body.allowedDOFs) << ";\n";
+    if (body.categoryBits != 1)
+        code << ind << "body3d.categoryBits = " << formatUInt(body.categoryBits) << ";\n";
+    if (body.maskBits != 0xFFFF)
+        code << ind << "body3d.maskBits = " << formatUInt(body.maskBits) << ";\n";
     code << ind << "body3d.needReloadBody = " << formatBool(body.needReloadBody) << ";\n";
     code << ind << "body3d.needUpdateShapes = " << formatBool(body.needUpdateShapes) << ";\n";
     code << ind << "body3d.newBody = " << formatBool(body.newBody) << ";\n";
@@ -2156,6 +2164,10 @@ std::string editor::Factory::createCharacter3DComponent(int indentSpaces, Entity
     code << ind << "character3d.gravityFactor = " << formatFloat(character.gravityFactor) << ";\n";
     code << ind << "character3d.airControl = " << formatFloat(character.airControl) << ";\n";
     code << ind << "character3d.innerBody = " << formatBool(character.innerBody) << ";\n";
+    if (character.categoryBits != 1)
+        code << ind << "character3d.categoryBits = " << formatUInt(character.categoryBits) << ";\n";
+    if (character.maskBits != 0xFFFF)
+        code << ind << "character3d.maskBits = " << formatUInt(character.maskBits) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "Character3DComponent", "character3d", assignExisting);
     return code.str();
 }

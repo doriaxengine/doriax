@@ -649,51 +649,26 @@ void Body3D::setWaterAngularDrag(float waterAngularDrag){
 
 void Body3D::setBitsFilter(uint16_t category, uint16_t mask){
     Body3DComponent& body = getComponent<Body3DComponent>();
+    body.categoryBits = category;
+    body.maskBits = mask;
 
-    checkBody(body);
-    getBodyInterface().SetObjectLayer(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
+    scene->getSystem<PhysicsSystem>()->applyBody3DFilter(body);
 }
 
 uint16_t Body3D::getCategoryBitsFilter() const{
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    JPH::ObjectLayer objectLayer = getBodyInterface().GetObjectLayer(body.body);
-
-    return JPH::ObjectLayerPairFilterMask::sGetGroup(objectLayer);
+    return getComponent<Body3DComponent>().categoryBits;
 }
 
 void Body3D::setCategoryBitsFilter(uint16_t category){
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    JPH::BodyInterface &body_interface = getBodyInterface();
-
-    JPH::ObjectLayer objectLayer = body_interface.GetObjectLayer(body.body);
-    uint32_t mask = JPH::ObjectLayerPairFilterMask::sGetMask(objectLayer);
-
-    body_interface.SetObjectLayer(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(category, mask));
+    setBitsFilter(category, getComponent<Body3DComponent>().maskBits);
 }
 
 uint16_t Body3D::getMaskBitsFilter() const{
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    JPH::ObjectLayer objectLayer = getBodyInterface().GetObjectLayer(body.body);
-
-    return JPH::ObjectLayerPairFilterMask::sGetMask(objectLayer);
+    return getComponent<Body3DComponent>().maskBits;
 }
 
 void Body3D::setMaskBitsFilter(uint16_t mask){
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    JPH::BodyInterface &body_interface = getBodyInterface();
-
-    JPH::ObjectLayer objectLayer = body_interface.GetObjectLayer(body.body);
-    uint32_t group = JPH::ObjectLayerPairFilterMask::sGetGroup(objectLayer);
-
-    body_interface.SetObjectLayer(body.body, JPH::ObjectLayerPairFilterMask::sGetObjectLayer(group, mask));
+    setBitsFilter(getComponent<Body3DComponent>().categoryBits, mask);
 }
 
 uint32_t Body3D::getCollisionGroupID() const{

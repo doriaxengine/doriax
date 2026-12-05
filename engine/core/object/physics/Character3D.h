@@ -86,6 +86,15 @@ namespace doriax{
         // a kinematic character only follows its Transform
         bool isKinematic() const;
         void setKinematic(bool kinematic);
+
+        // collides where each one's category is in the other's mask
+        void setBitsFilter(uint16_t category, uint16_t mask);
+
+        uint16_t getCategoryBitsFilter() const;
+        void setCategoryBitsFilter(uint16_t category);
+
+        uint16_t getMaskBitsFilter() const;
+        void setMaskBitsFilter(uint16_t mask);
     };
 }
 

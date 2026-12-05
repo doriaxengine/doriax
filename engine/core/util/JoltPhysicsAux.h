@@ -25,6 +25,9 @@
 #include "Jolt/Physics/Collision/RayCast.h"
 #include "Jolt/Physics/Collision/CastResult.h"
 #include "Jolt/Physics/Collision/CollideShape.h"
+#include "Jolt/Physics/Collision/CollisionDispatch.h"
+#include "Jolt/Physics/Collision/ShapeCast.h"
+#include "Jolt/Geometry/RayAABox.h"
 
 #include "Jolt/Physics/Collision/Shape/BoxShape.h"
 #include "Jolt/Physics/Collision/Shape/SphereShape.h"
@@ -229,6 +232,85 @@ namespace doriax{
 			}
 			JoltCallbackScope scope(physicsSystem);
 			physicsSystem->onBodyDeactivated3D(Body3D(scene, inBodyUserData));
+		}
+	};
+
+	// characters meet the ones their bits allow, as bodies do
+	class JoltCharacterCollision : public JPH::CharacterVsCharacterCollisionSimple{
+	private:
+		Scene* scene;
+
+		// each one's category in the other's mask
+		bool collide(const JPH::CharacterVirtual* character, const JPH::CharacterVirtual* other) const{
+			Character3DComponent* a = scene->findComponent<Character3DComponent>(static_cast<Entity>(character->GetUserData()));
+			Character3DComponent* b = scene->findComponent<Character3DComponent>(static_cast<Entity>(other->GetUserData()));
+			return !a || !b || ((a->categoryBits & b->maskBits) && (b->categoryBits & a->maskBits));
+		}
+
+	public:
+		JoltCharacterCollision(Scene* scene){
+			this->scene = scene;
+		}
+
+		// the loops of Jolt's simple version, with the bits test
+		virtual void CollideCharacter(const JPH::CharacterVirtual *inCharacter, JPH::RMat44Arg inCenterOfMassTransform, const JPH::CollideShapeSettings &inCollideShapeSettings, JPH::RVec3Arg inBaseOffset, JPH::CollideShapeCollector &ioCollector) const override{
+			const JPH::Mat44 transform1 = inCenterOfMassTransform.PostTranslated(-inBaseOffset).ToMat44();
+			const JPH::Shape* shape1 = inCharacter->GetShape();
+			const JPH::AABox bounds1 = shape1->GetWorldSpaceBounds(transform1, JPH::Vec3::sOne());
+			JPH::CollideShapeSettings settings = inCollideShapeSettings;
+
+			for (const JPH::CharacterVirtual* other : mCharacters){
+				if (other == inCharacter || ioCollector.ShouldEarlyOut()){
+					continue;
+				}
+
+				const JPH::Mat44 transform2 = other->GetCenterOfMassTransform().PostTranslated(-inBaseOffset).ToMat44();
+				// as far as its padding
+				settings.mMaxSeparationDistance = inCollideShapeSettings.mMaxSeparationDistance + other->GetCharacterPadding();
+
+				// bounds before the bits, only near ones look them up
+				const JPH::Shape* shape2 = other->GetShape();
+				JPH::AABox bounds2 = shape2->GetWorldSpaceBounds(transform2, JPH::Vec3::sOne());
+				bounds2.ExpandBy(JPH::Vec3::sReplicate(settings.mMaxSeparationDistance));
+				if (!bounds1.Overlaps(bounds2) || !collide(inCharacter, other)){
+					continue;
+				}
+
+				// how the collector knows the character
+				ioCollector.SetUserData(reinterpret_cast<JPH::uint64>(other));
+				JPH::CollisionDispatch::sCollideShapeVsShape(shape1, shape2, JPH::Vec3::sOne(), JPH::Vec3::sOne(), transform1, transform2, JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), settings, ioCollector);
+			}
+
+			ioCollector.SetUserData(0);
+		}
+
+		virtual void CastCharacter(const JPH::CharacterVirtual *inCharacter, JPH::RMat44Arg inCenterOfMassTransform, JPH::Vec3Arg inDirection, const JPH::ShapeCastSettings &inShapeCastSettings, JPH::RVec3Arg inBaseOffset, JPH::CastShapeCollector &ioCollector) const override{
+			const JPH::Mat44 transform1 = inCenterOfMassTransform.PostTranslated(-inBaseOffset).ToMat44();
+			const JPH::ShapeCast shapeCast(inCharacter->GetShape(), JPH::Vec3::sOne(), transform1, inDirection);
+			const JPH::Vec3 origin = shapeCast.mShapeWorldBounds.GetCenter();
+			const JPH::Vec3 extents = shapeCast.mShapeWorldBounds.GetExtent() + JPH::Vec3::sReplicate(inShapeCastSettings.mExtraConvexRadius);
+			JPH::ShapeCastSettings settings = inShapeCastSettings;
+
+			for (const JPH::CharacterVirtual* other : mCharacters){
+				if (other == inCharacter || ioCollector.ShouldEarlyOut()){
+					continue;
+				}
+
+				const JPH::Mat44 transform2 = other->GetCenterOfMassTransform().PostTranslated(-inBaseOffset).ToMat44();
+				settings.mExtraConvexRadius = inShapeCastSettings.mExtraConvexRadius + other->GetCharacterPadding();
+
+				const JPH::Shape* shape2 = other->GetShape();
+				JPH::AABox bounds2 = shape2->GetWorldSpaceBounds(transform2, JPH::Vec3::sOne());
+				bounds2.ExpandBy(extents + JPH::Vec3::sReplicate(other->GetCharacterPadding()));
+				if (!JPH::RayAABoxHits(origin, inDirection, bounds2.mMin, bounds2.mMax) || !collide(inCharacter, other)){
+					continue;
+				}
+
+				ioCollector.SetUserData(reinterpret_cast<JPH::uint64>(other));
+				JPH::CollisionDispatch::sCastShapeVsShapeWorldSpace(shapeCast, settings, shape2, JPH::Vec3::sOne(), { }, transform2, JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), ioCollector);
+			}
+
+			ioCollector.SetUserData(0);
 		}
 	};
 

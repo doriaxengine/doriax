@@ -912,6 +912,8 @@ std::string editor::Properties::formatPropertyLabelValue(const PropertyData& pro
             return std::to_string(*static_cast<int*>(prop.ref));
         case PropertyType::UInt:
             return std::to_string(*static_cast<unsigned int*>(prop.ref));
+        case PropertyType::UInt16:
+            return std::to_string(*static_cast<uint16_t*>(prop.ref));
         case PropertyType::Entity:
         case PropertyType::EntityReference:
             return std::to_string(*static_cast<Entity*>(prop.ref));
@@ -2426,12 +2428,17 @@ bool editor::Properties::propertyHeader(std::string label, float secondColSize, 
     return button;
 }
 
-// a grid of the 20 user layers for a mask property
+// a grid of the 20 user layers, or of a physics filter's 16 bits
 void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& id, const std::string& label, SceneProject* sceneProject, const std::vector<Entity>& entities, uint32_t defaultMask, const std::string& help){
     Scene* scene = sceneProject->scene;
+    const bool bits = Catalog::findProperty(scene, entities[0], cpType, id).type == PropertyType::UInt16;
+    const int count = bits ? 16 : 20;
+    auto readMask = [&](Entity entity) -> uint32_t {
+        return bits ? *Catalog::getPropertyRef<uint16_t>(scene, entity, cpType, id) : *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id);
+    };
     // a Transform with no layers shows the ones it follows
     auto shownMask = [&](Entity entity){
-        const uint32_t mask = *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id);
+        const uint32_t mask = readMask(entity);
         return (mask || cpType != ComponentType::Transform) ? mask : scene->getComponent<Transform>(entity).layersInHierarchy;
     };
 
@@ -2440,7 +2447,7 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     uint32_t any = 0;
     bool changed = false;
     for (Entity entity : entities){
-        const uint32_t mask = *Catalog::getPropertyRef<uint32_t>(scene, entity, cpType, id);
+        const uint32_t mask = readMask(entity);
         lit &= mask;
         any |= shownMask(entity);
         changed = changed || mask != defaultMask;
@@ -2452,15 +2459,15 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     ImGui::PushFont(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f);
     const float spacing = 1.0f;
     const ImVec2 size(ImGui::CalcTextSize("20").x + 4.0f, ImGui::GetFontSize() + 4.0f);
-    // ten a row when they fit, else five
-    const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * 10.0f + spacing * 9.0f) ? 10 : 5;
+    // two rows when they fit, else four
+    const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * (count / 2) + spacing * (count / 2 - 1)) ? count / 2 : count / 4;
     const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
 
     // the reset button's baseline would make the first row taller
     ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    for (int layer = 0; layer < 20; layer++){
+    for (int layer = 0; layer < count; layer++){
         if (layer % perRow != 0)
             ImGui::SameLine();
         const bool colored = (any >> layer) & 1;
@@ -2478,7 +2485,10 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
 
     if (hovered >= 0 && ImGui::BeginTooltip()){
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-        ImGui::Text("Layer %d", hovered + 1);
+        if (bits)
+            ImGui::Text("%s %d: 0x%04X", label.c_str(), hovered + 1, 1u << hovered);
+        else
+            ImGui::Text("Layer %d", hovered + 1);
         ImGui::TextDisabled("%s", help.c_str());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
@@ -2490,7 +2500,10 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
         MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
         for (Entity entity : entities){
             const uint32_t value = (clicked < 0) ? defaultMask : (add ? (shownMask(entity) | bit) : (shownMask(entity) & ~bit));
-            multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, entity, cpType, id, value);
+            if (bits)
+                multiCmd->addPropertyCmd<uint16_t>(project, sceneProject->id, entity, cpType, id, (uint16_t)value);
+            else
+                multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, entity, cpType, id, value);
         }
         multiCmd->setNoMerge();
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
@@ -11447,6 +11460,12 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
         endTable();
     }
 
+    ImGui::SeparatorText("Collision");
+    beginTable(cpType, getLabelSize("Category"), "body3d_collision");
+    layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
+    layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories it collides with, if their mask includes its category too.");
+    endTable();
+
     ImGui::SeparatorText("Shapes");
     ImGui::Text("Shapes: %zu", body.numShapes);
 
@@ -12085,6 +12104,12 @@ void editor::Properties::drawCharacter3DComponent(ComponentType cpType, ScenePro
     propertyRow(RowPropertyType::FloatPositive, cpType, "maxStrength", "Max Strength", sceneProject, entities, settingsStrength);
     propertyRow(RowPropertyType::FloatPositive, cpType, "padding", "Padding", sceneProject, entities, settingsPadding);
     propertyRow(RowPropertyType::Bool, cpType, "innerBody", "Inner Body", sceneProject, entities, settingsInnerBody);
+    endTable();
+
+    ImGui::SeparatorText("Collision");
+    beginTable(cpType, getLabelSize("Category"), "character3d_collision");
+    layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
+    layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories it collides with, if their mask includes its category too. A team that leaves its own category out passes through its members.");
     endTable();
 }
 
