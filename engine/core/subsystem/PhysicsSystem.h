@@ -76,6 +76,7 @@ namespace doriax{
 #endif
 #ifdef DORIAX_PHYSICS_3D
 		bool lock3DBodies;
+		bool world3DReady = false;
 		bool steppingWorld3D = false;
 		bool warnedStepErrors3D = false;
 		// in a Jolt callback that may hold bodies: what changes the world waits
@@ -127,6 +128,8 @@ namespace doriax{
 		static float maxScaleXY(const Vector2& scale);
 #endif
 #ifdef DORIAX_PHYSICS_3D
+		// at the first 3D use, its pools take about 12 MB
+		void ensureWorld3D();
 		void updateBody3DPosition(Signature signature, Entity entity, Body3DComponent& body, float stepTime = 0.0f);
 		// wakes what may start or stop touching it
 		void setObjectLayer3D(JPH::BodyID id, JPH::ObjectLayer layer);

@@ -971,35 +971,40 @@ PhysicsSystem::PhysicsSystem(Scene* scene): SubSystem(scene){
     // Jolt globals are initialized once per process (see helper).
     ensureJoltGlobalInit();
 
-    const unsigned int cNumBodyMutexes = 0;
-
+    // the Jolt world waits for its first use (see ensureWorld3D)
     broad_phase_layer_interface = new JoltBroadPhaseLayerInterface(MAX_BROADPHASELAYER_3D);
     object_vs_broadphase_layer_filter = new JoltObjectVsBroadPhaseLayerFilter(*broad_phase_layer_interface);
     object_vs_object_layer_filter = new JoltObjectLayerPairFilter();
-
-    // Now we can create the actual physics system.
-    world3D.Init(MAX_BODIES_3D, cNumBodyMutexes, MAX_BODY_PAIRS_3D, MAX_CONTACT_CONSTRAINTS_3D, *broad_phase_layer_interface, *object_vs_broadphase_layer_filter, *object_vs_object_layer_filter);
-    world3D.SetGravity(JPH::Vec3(this->gravity3D.x, this->gravity3D.y, this->gravity3D.z));
 
     // Shared across all scenes (created once); physics updates are sequential on the main thread.
     temp_allocator = &sharedPhysicsTempAllocator();
     job_system = &sharedPhysicsJobSystem();
 
     activationListener3D = new JoltActivationListener(scene, this);
-    world3D.SetBodyActivationListener(activationListener3D);
-
     contactListener3D = new JoltContactListener(scene, this);
-    world3D.SetContactListener(contactListener3D);
-
     softBodyListener3D = new JoltSoftBodyContactListener(scene);
-    world3D.SetSoftBodyContactListener(softBodyListener3D);
-
     characterCollision3D = new JoltCharacterCollision(scene);
     characterListener3D = new JoltCharacterListener(scene, this);
 
     lock3DBodies = true;
 #endif
 }
+
+#ifdef DORIAX_PHYSICS_3D
+void PhysicsSystem::ensureWorld3D(){
+    if (world3DReady){
+        return;
+    }
+    world3DReady = true;
+
+    const unsigned int cNumBodyMutexes = 0;
+    world3D.Init(MAX_BODIES_3D, cNumBodyMutexes, MAX_BODY_PAIRS_3D, MAX_CONTACT_CONSTRAINTS_3D, *broad_phase_layer_interface, *object_vs_broadphase_layer_filter, *object_vs_object_layer_filter);
+    world3D.SetGravity(JPH::Vec3(gravity3D.x, gravity3D.y, gravity3D.z));
+    world3D.SetBodyActivationListener(activationListener3D);
+    world3D.SetContactListener(contactListener3D);
+    world3D.SetSoftBodyContactListener(softBodyListener3D);
+}
+#endif
 
 #ifdef DORIAX_PHYSICS_2D
 void PhysicsSystem::ensureWorld2D(){
@@ -1231,15 +1236,18 @@ bool PhysicsSystem::useLockedInterfaces3D() const{
 }
 
 JPH::BodyInterface& PhysicsSystem::getBodyInterface3D(){
+    ensureWorld3D();
     return useLockedInterfaces3D() ? world3D.GetBodyInterface() : world3D.GetBodyInterfaceNoLock();
 }
 
 const JPH::BodyLockInterface& PhysicsSystem::getBodyLockInterface3D(){
+    ensureWorld3D();
     return useLockedInterfaces3D() ? static_cast<const JPH::BodyLockInterface&>(world3D.GetBodyLockInterface())
                                    : static_cast<const JPH::BodyLockInterface&>(world3D.GetBodyLockInterfaceNoLock());
 }
 
 const JPH::NarrowPhaseQuery& PhysicsSystem::getNarrowPhaseQuery3D(){
+    ensureWorld3D();
     return useLockedInterfaces3D() ? world3D.GetNarrowPhaseQuery() : world3D.GetNarrowPhaseQueryNoLock();
 }
 
@@ -1248,6 +1256,9 @@ bool PhysicsSystem::isSteppingWorld3D() const{
 }
 
 void PhysicsSystem::flushPendingDestroys3D(){
+    if (!world3DReady){
+        return;
+    }
     for (const JPH::Ref<JPH::TwoBodyConstraint>& constraint : pendingJointDestroy3D){
         world3D.RemoveConstraint(constraint);
     }
@@ -2399,6 +2410,7 @@ b2WorldId PhysicsSystem::getWorld2D() const{
 
 #ifdef DORIAX_PHYSICS_3D
 JPH::PhysicsSystem* PhysicsSystem::getWorld3D(){
+    ensureWorld3D();
     return &world3D;
 }
 #endif
@@ -2660,6 +2672,7 @@ bool PhysicsSystem::loadCharacter3D(Entity entity){
     Transform* transform = scene->findComponent<Transform>(entity);
     const Vector3 position = transform ? transform->worldPosition : Vector3::ZERO;
 
+    ensureWorld3D();
     character.character = new JPH::CharacterVirtual(settings, JPH::RVec3(position.x, position.y, position.z), JPH::Quat::sIdentity(), entity, &world3D);
     character.character->SetListener(characterListener3D);
     character.character->SetCharacterVsCharacterCollision(characterCollision3D);
@@ -2736,6 +2749,8 @@ bool PhysicsSystem::setCharacter3DShape(Entity entity, Character3DComponent& cha
     const JPH::ObjectLayer layer = getObjectLayer3D(character.categoryBits, character.maskBits);
     // SetShape finds the ground with the new capsule
     const JPH::Plane previousSupport = jcharacter->GetSupportingVolume();
+    // the last step may have left it without one
+    jcharacter->SetListener(characterListener3D);
     jcharacter->SetSupportingVolume(getCharacter3DSupportingVolume(character, radius, entityWorldScale(scene, entity), jcharacter->GetCharacterPadding()));
     if (!jcharacter->SetShape(shape, maxPenetration,
             world3D.GetDefaultBroadPhaseLayerFilter(layer), world3D.GetDefaultLayerFilter(layer),
@@ -3263,7 +3278,10 @@ void PhysicsSystem::setObjectLayer3D(JPH::BodyID id, JPH::ObjectLayer layer){
     getBodyInterface3D().SetObjectLayer(id, layer);
     // bodies resting on it are a speculative distance away
     bounds.ExpandBy(JPH::Vec3::sReplicate(world3D.GetPhysicsSettings().mSpeculativeContactDistance));
-    pendingWake3D.push_back(bounds);
+    // toggled while paused, once
+    if (std::find(pendingWake3D.begin(), pendingWake3D.end(), bounds) == pendingWake3D.end()){
+        pendingWake3D.push_back(bounds);
+    }
 }
 
 void PhysicsSystem::applyBody3DFilter(Body3DComponent& body){
@@ -3662,6 +3680,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
     settings->CalculateBodyIndexToConstraintIndex();
     settings->CalculateConstraintIndexToBodyIdxPair();
 
+    ensureWorld3D();
     JPH::Ragdoll* instance = settings->CreateRagdoll(nextRagdollGroup3D++, entity, &world3D);
     if (!instance){
         Log::error("Cannot create 3D ragdoll for entity %u: MAX_BODIES_3D reached", entity);
@@ -6326,6 +6345,9 @@ void PhysicsSystem::load(){
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
+    // each run warns again
+    warnedStepErrors3D = false;
+
     auto bodies3d = scene->getComponentArray<Body3DComponent>();
     for (size_t i = 0; i < bodies3d->size(); i++){
         loadAndPlaceBody3D(bodies3d->getEntity(i));
@@ -6590,16 +6612,18 @@ void PhysicsSystem::fixedUpdate(double dt){
 
     // waking runs scripts, here no component is held
     if (!pendingWake3D.empty()){
+        // a throwing subscriber leaves none behind
+        std::vector<JPH::AABox> wake;
+        wake.swap(pendingWake3D);
         // any layer, what rested there may have left it out
-        for (const JPH::AABox& bounds : pendingWake3D){
+        for (const JPH::AABox& bounds : wake){
             getBodyInterface3D().ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
         }
-        pendingWake3D.clear();
         // what they removed leaves before the step
         flushPendingDestroys3D();
     }
 
-    if (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0){
+    if (world3DReady && (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0)){
 		applyBuoyancy3D(fixedStep);
 
 		const int cCollisionSteps = 1;

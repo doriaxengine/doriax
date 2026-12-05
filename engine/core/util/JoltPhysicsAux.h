@@ -380,7 +380,8 @@ namespace doriax{
 		}
 
 		void add(Kind kind, const JPH::CharacterVirtual* character, const JPH::CharacterContact& contact){
-			const bool heard = kind == Kind::ADDED ? !physicsSystem->onContactAdded3D.empty() : !physicsSystem->onContactPersisted3D.empty();
+			// kept for either event, a new contact is never persisted
+			const bool heard = !physicsSystem->onContactAdded3D.empty() || !physicsSystem->onContactPersisted3D.empty();
 			if (!heard || contact.mIsSensorB || !reports(character)){
 				return;
 			}
