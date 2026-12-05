@@ -131,7 +131,8 @@ set(DORIAX_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 
 # Warnings from vendored code are not ours to fix and only hide our own
 if(MSVC)
-    set(EXTERNAL_WARNING_FLAG /w)
+    set(EXTERNAL_WARNING_FLAG /W1)
+    add_compile_options(/utf-8)
 else()
     set(EXTERNAL_WARNING_FLAG -w)
 endif()
