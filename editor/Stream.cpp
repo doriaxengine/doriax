@@ -2369,7 +2369,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
     if (node["physics3D"]) {
         project->setPhysics3DEnabled(node["physics3D"].as<bool>());
     }
-    if (node["capacities"]) {
+    if (node["capacities"] && node["capacities"].IsMap()) {
         const YAML::Node& capacitiesNode = node["capacities"];
         SceneMaxValues capacities;
         if (capacitiesNode["maxSubmeshes"]) capacities.maxSubmeshes = capacitiesNode["maxSubmeshes"].as<unsigned int>();

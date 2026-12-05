@@ -283,7 +283,7 @@ int Body2D::createPolygonShape(std::vector<Vector2> vertices){
     shape.numVertices = vertices.size();
     for (size_t i = 0; i < shape.numVertices; i++){
         if (!shape.vertices.validIndex(i)){
-            Log::warn("Polygon shape vertices truncated from %zu to %zu", shape.numVertices, i);
+            Log::warn("Polygon shape vertices truncated from %zu to %zu (MAX_SHAPE_POINTS_2D)", shape.numVertices, i);
             shape.numVertices = i;
             break;
         }
@@ -344,7 +344,7 @@ int Body2D::createChainShape(std::vector<Vector2> vertices, bool loop){
     shape.numVertices = vertices.size();
     for (size_t i = 0; i < shape.numVertices; i++){
         if (!shape.vertices.validIndex(i)){
-            Log::warn("Chain shape vertices truncated from %zu to %zu", shape.numVertices, i);
+            Log::warn("Chain shape vertices truncated from %zu to %zu (MAX_SHAPE_POINTS_2D)", shape.numVertices, i);
             shape.numVertices = i;
             break;
         }

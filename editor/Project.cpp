@@ -2724,7 +2724,19 @@ bool editor::Project::isPhysics3DEnabled() const{
 }
 
 void editor::Project::setCapacities(const SceneMaxValues& capacities){
-    this->capacities = capacities;
+    // only what is raised above the engine default is kept
+    auto raised = [](unsigned int value, unsigned int engineDefault) { return value > engineDefault ? value : 0u; };
+    this->capacities.maxSubmeshes = raised(capacities.maxSubmeshes, MAX_SUBMESHES);
+    this->capacities.maxTilemapTilesRect = raised(capacities.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT);
+    this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
+    this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
+    this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
+    this->capacities.maxBones = raised(capacities.maxBones, MAX_BONES);
+    this->capacities.maxShapes2D = raised(capacities.maxShapes2D, MAX_SHAPES_2D);
+    this->capacities.maxShapePoints2D = raised(capacities.maxShapePoints2D, MAX_SHAPE_POINTS_2D);
+    this->capacities.maxShapes3D = raised(capacities.maxShapes3D, MAX_SHAPES_3D);
+    this->capacities.maxShapeVertices3D = raised(capacities.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D);
+    this->capacities.maxShapeIndices3D = raised(capacities.maxShapeIndices3D, MAX_SHAPE_INDICES_3D);
 }
 
 const editor::SceneMaxValues& editor::Project::getCapacities() const{

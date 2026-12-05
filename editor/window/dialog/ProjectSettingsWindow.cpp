@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cctype>
 #include <cstring>
+#include <limits>
 
 namespace doriax::editor {
 
@@ -481,7 +482,7 @@ static void drawIntSetting(const char* label, const char* id, int& value, int de
 
 // 0 keeps the engine default, the least an export gets
 static void drawCapacitySetting(const char* label, const char* id, unsigned int& value, unsigned int engineDefault, const char* macro) {
-    int shown = (int)std::max(value, engineDefault);
+    int shown = (int)std::min(std::max(value, engineDefault), (unsigned int)std::numeric_limits<int>::max());
     drawIntSetting(label, id, shown, (int)engineDefault, (int)engineDefault, macro);
     value = ((unsigned int)shown > engineDefault) ? (unsigned int)shown : 0;
 }

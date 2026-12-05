@@ -127,6 +127,10 @@ namespace doriax{
 
         // continuous collision has only the hit point and normal
         static bool PreContinuous(b2ShapeId shapeIdA, b2ShapeId shapeIdB, b2Vec2 point, b2Vec2 normal, void* context){
+            if (((Scene*)context)->getSystem<PhysicsSystem>()->preSolve2D.empty()){
+                return true;
+            }
+
             b2Manifold manifold = {};
             manifold.normal = normal;
             manifold.pointCount = 1;

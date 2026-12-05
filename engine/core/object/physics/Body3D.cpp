@@ -253,7 +253,7 @@ int Body3D::createConvexHullShape(Vector3 position, Quaternion rotation, std::ve
     shape.numVertices = vertices.size();
     for (size_t i = 0; i < shape.numVertices; i++){
         if (!shape.vertices.validIndex(i)){
-            Log::warn("Convex hull vertices truncated from %zu to %zu", shape.numVertices, i);
+            Log::warn("Convex hull vertices truncated from %zu to %zu (MAX_SHAPE_VERTICES_3D)", shape.numVertices, i);
             shape.numVertices = i;
             break;
         }
@@ -293,7 +293,7 @@ int Body3D::createMeshShape(Vector3 position, Quaternion rotation, std::vector<V
     shape.numVertices = vertices.size();
     for (size_t i = 0; i < shape.numVertices; i++){
         if (!shape.vertices.validIndex(i)){
-            Log::warn("Mesh shape vertices truncated from %zu to %zu", shape.numVertices, i);
+            Log::warn("Mesh shape vertices truncated from %zu to %zu (MAX_SHAPE_VERTICES_3D)", shape.numVertices, i);
             shape.numVertices = i;
             break;
         }
@@ -302,7 +302,7 @@ int Body3D::createMeshShape(Vector3 position, Quaternion rotation, std::vector<V
     shape.numIndices = indices.size();
     for (size_t i = 0; i < shape.numIndices; i++){
         if (!shape.indices.validIndex(i)){
-            Log::warn("Mesh shape indices truncated from %zu to %zu", shape.numIndices, i);
+            Log::warn("Mesh shape indices truncated from %zu to %zu (MAX_SHAPE_INDICES_3D)", shape.numIndices, i);
             shape.numIndices = i;
             break;
         }
