@@ -565,7 +565,8 @@ RayReturn Ray::intersects(Scene* scene, RayFilter raytest, bool onlyStatic, uint
     if (raytest == RayFilter::BODY_3D){
 
         std::shared_ptr<PhysicsSystem> physicsSystem = scene->getSystem<PhysicsSystem>();
-        JPH::PhysicsSystem* world = physicsSystem->getWorld3D();
+        // no world, nothing to hit
+        JPH::PhysicsSystem* world = physicsSystem->hasWorld3D() ? physicsSystem->getWorld3D() : nullptr;
 
         if (world){
             JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
@@ -624,7 +625,7 @@ RayReturn Ray::intersects(Scene* scene, uint8_t broadPhaseLayer3D, uint16_t cate
 
 RayReturn Ray::intersects(Scene* scene, uint8_t broadPhaseLayer3D, uint16_t categoryBits, uint16_t maskBits, const std::vector<Entity>* ignoreEntities) const{
     std::shared_ptr<PhysicsSystem> physicsSystem = scene->getSystem<PhysicsSystem>();
-    JPH::PhysicsSystem* world = physicsSystem->getWorld3D();
+    JPH::PhysicsSystem* world = physicsSystem->hasWorld3D() ? physicsSystem->getWorld3D() : nullptr;
 
     if (world && broadPhaseLayer3D < MAX_BROADPHASELAYER_3D){
         JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));

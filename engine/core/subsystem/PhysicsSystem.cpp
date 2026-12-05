@@ -1255,6 +1255,10 @@ bool PhysicsSystem::isSteppingWorld3D() const{
     return steppingWorld3D;
 }
 
+bool PhysicsSystem::hasWorld3D() const{
+    return world3DReady;
+}
+
 void PhysicsSystem::flushPendingDestroys3D(){
     if (!world3DReady){
         return;

@@ -217,6 +217,8 @@ namespace doriax{
         // phase and the constraint list locked for the whole step, so a body or joint
         // cannot be created then (refused, retried next update) and teardown is queued.
         bool isSteppingWorld3D() const;
+        // false until the first 3D body, character, ragdoll or world access
+        bool hasWorld3D() const;
 
 		static JPH::EMotionQuality getBody3DMotionQualityToJolt(Body3DMotionQuality motionQuality);
 #endif

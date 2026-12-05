@@ -472,6 +472,10 @@ namespace doriax{
 			events.swap(pending);
 
 			for (const Pending& event : events){
+				// queued for either event, only one may be heard
+				if ((event.kind == Kind::ADDED && physicsSystem->onContactAdded3D.empty()) || (event.kind == Kind::PERSISTED && physicsSystem->onContactPersisted3D.empty())){
+					continue;
+				}
 				Character3DComponent* character = scene->findComponent<Character3DComponent>(event.character);
 				if (!character || character->character != event.source){
 					continue;
