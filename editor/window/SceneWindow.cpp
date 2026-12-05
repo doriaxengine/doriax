@@ -1060,9 +1060,28 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // A captured cursor reports a virtual position that leaves the viewport,
         // so the mouse follows window focus like the keyboard below.
         const bool capturedMouse = Engine::getMouseMode() == MouseMode::CAPTURED;
-        bool forwardMouse = capturedMouse
-            ? ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
-            : isMouseInWindow;
+        const bool viewportFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && Backend::isAppFocused();
+        bool forwardMouse = capturedMouse ? viewportFocused : isMouseInWindow;
+
+        if (viewportFocused) {
+            Backend::setGameViewFocused(true);
+            // Keeps the hidden cursor from wandering onto another panel and clicking it
+            if (capturedMouse) {
+                Backend::setCapturedMouseBounds(windowPos, ImVec2(windowPos.x + windowSize.x, windowPos.y + windowSize.y));
+            }
+        }
+
+        // Focus lost while captured hands the cursor to the editor (EditorFrame); the
+        // click that brings it back recaptures the cursor and is kept from the game
+        bool& suppressMouse = suppressPlayMouseUntilRelease[sceneProject->id];
+        if (capturedMouse && viewportFocused && !playViewportFocused[sceneProject->id] && ImGui::IsAnyMouseDown()) {
+            suppressMouse = true;
+        }
+        playViewportFocused[sceneProject->id] = viewportFocused;
+        if (suppressMouse) {
+            if (ImGui::IsAnyMouseDown()) forwardMouse = false;
+            else suppressMouse = false;
+        }
 
         // A drag that leaves the viewport keeps being forwarded until its button comes up
         if (playMouseSceneId == sceneProject->id) {
@@ -1074,9 +1093,21 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
+        // Focus loss leaves io.MousePos at -FLT_MAX, which would reach the game as an
+        // infinite move (and NaN deltas); held buttons are released by the branch below
+        if (!ImGui::IsMousePosValid()) {
+            forwardMouse = false;
+        }
+
         if (forwardMouse) {
             float x = mousePos.x - windowPos.x;
             float y = mousePos.y - windowPos.y;
+            // ImGui sees the cursor held at the viewport edge; the game gets the motion past it
+            if (capturedMouse) {
+                const ImVec2 overflow = Backend::getCapturedMouseOverflow();
+                x += overflow.x;
+                y += overflow.y;
+            }
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
@@ -1143,6 +1174,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             return;
         }
     } else {
+        playViewportFocused[sceneProject->id] = false;
+        suppressPlayMouseUntilRelease[sceneProject->id] = false;
         // Play stopped, paused or detached with input still held
         if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
         if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);

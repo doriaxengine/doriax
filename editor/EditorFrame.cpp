@@ -106,12 +106,15 @@ bool EditorFrame::detectActivity(bool& redrawRequested){
 bool EditorFrame::run(EditorFrameState& state){
     Project* project = app->getProject();
     app->setWindowFocused(state.focused);
+    Backend::setAppFocused(state.focused);
     const bool playSessionActive = project->isPlaySessionActive();
 
     // Hand the cursor back to the editor while a play session isn't actively
     // running (paused, detached or loading) so a game-held cursor lock can't trap the mouse.
+    // Same while another panel has focus: the game gets no input then, so a hidden,
+    // captured cursor would leave no way to reach Escape or click back into the game.
     Backend::setMouseControlSuspended(
-        playSessionActive && !project->isGameInputActive());
+        playSessionActive && (!project->isGameInputActive() || !Backend::isGameViewFocused()));
 
     const bool idleFrame = !state.forceRedraw && isIdle();
 
@@ -148,6 +151,9 @@ bool EditorFrame::run(EditorFrameState& state){
 
     renderer->newFrame();
     platformNewFrame();
+    // Scene windows claim these again while they draw; this frame's relative motion already used them
+    Backend::clearCapturedMouseBounds();
+    Backend::setGameViewFocused(false);
     ImGui::NewFrame();
 
     if (frameReady){
