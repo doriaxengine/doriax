@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "math/Vector3.h"
+#include <cstdint>
 
 #ifdef DORIAX_PHYSICS_3D
 #include "Jolt/Jolt.h"

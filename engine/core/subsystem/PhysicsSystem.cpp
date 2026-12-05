@@ -6590,12 +6590,11 @@ void PhysicsSystem::fixedUpdate(double dt){
 
     // waking runs scripts, here no component is held
     if (!pendingWake3D.empty()){
-        std::vector<JPH::AABox> wake;
-        wake.swap(pendingWake3D);
         // any layer, what rested there may have left it out
-        for (const JPH::AABox& bounds : wake){
+        for (const JPH::AABox& bounds : pendingWake3D){
             getBodyInterface3D().ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
         }
+        pendingWake3D.clear();
         // what they removed leaves before the step
         flushPendingDestroys3D();
     }
