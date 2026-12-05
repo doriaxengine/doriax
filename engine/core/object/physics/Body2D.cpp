@@ -94,7 +94,7 @@ static void changeSurfaceMaterial(b2BodyId bodyId, const Shape2D& shape, F chang
 
 static int appendShape2D(Body2DComponent& body){
     if (!body.shapes.validIndex(body.numShapes)){
-        Log::error("Cannot add more shapes in this body");
+        Log::error("Cannot add more than %u shapes to a 2D body (MAX_SHAPES_2D)", (unsigned int)body.shapes.size());
         return -1;
     }
 

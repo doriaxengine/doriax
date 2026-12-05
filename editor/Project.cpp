@@ -2723,6 +2723,14 @@ bool editor::Project::isPhysics3DEnabled() const{
     return physics3DEnabled;
 }
 
+void editor::Project::setCapacities(const SceneMaxValues& capacities){
+    this->capacities = capacities;
+}
+
+const editor::SceneMaxValues& editor::Project::getCapacities() const{
+    return capacities;
+}
+
 static bool isInsideRoot(const std::filesystem::path& path, const std::filesystem::path& root){
     std::error_code ec;
     std::filesystem::path relativePath = std::filesystem::relative(path, root, ec);
@@ -5444,6 +5452,7 @@ void editor::Project::resetConfigs() {
     logicLanguage = defaultLogicLanguage;
     physics2DEnabled = defaultPhysics2DEnabled;
     physics3DEnabled = defaultPhysics3DEnabled;
+    capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
     versionControlMetadata = defaultVersionControlMetadata;
     shaderOverrides = {};

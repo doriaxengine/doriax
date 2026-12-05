@@ -479,6 +479,13 @@ static void drawIntSetting(const char* label, const char* id, int& value, int de
     endSettingsRow(tooltip);
 }
 
+// 0 keeps the engine default, the least an export gets
+static void drawCapacitySetting(const char* label, const char* id, unsigned int& value, unsigned int engineDefault, const char* macro) {
+    int shown = (int)std::max(value, engineDefault);
+    drawIntSetting(label, id, shown, (int)engineDefault, (int)engineDefault, macro);
+    value = ((unsigned int)shown > engineDefault) ? (unsigned int)shown : 0;
+}
+
 static void drawSecondsSetting(const char* label, const char* id, float& value, float defaultValue, const char* tooltip = nullptr) {
     if (beginSettingsRow(label, value != defaultValue)) {
         value = defaultValue;
@@ -847,6 +854,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_logicLanguageIndex = project->getLogicLanguage() == LogicLanguage::CPP ? 1 : 0;
     m_physics2DEnabled = project->isPhysics2DEnabled();
     m_physics3DEnabled = project->isPhysics3DEnabled();
+    m_capacities = project->getCapacities();
 
     const ApplicationSettings& application = project->getApplicationSettings();
     snprintf(m_applicationNameBuffer, sizeof(m_applicationNameBuffer), "%s", application.name.c_str());
@@ -1323,30 +1331,54 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
 }
 
 void ProjectSettingsWindow::drawBuildSettings() {
-    drawSettingsPanel("##BuildSettingsPanel", [this]() {
-        if (beginSettingsRow("2D Physics", m_physics2DEnabled != Project::defaultPhysics2DEnabled)) {
-            m_physics2DEnabled = Project::defaultPhysics2DEnabled;
+    if (beginSettingsPanel("##BuildSettingsPanel")) {
+        if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen) && beginSettingsTable("##BuildSettingsTable")) {
+            if (beginSettingsRow("2D Physics", m_physics2DEnabled != Project::defaultPhysics2DEnabled)) {
+                m_physics2DEnabled = Project::defaultPhysics2DEnabled;
+            }
+            ImGui::Checkbox("##Physics2D", &m_physics2DEnabled);
+            endSettingsRow("Box2D-based 2D physics. When off, Box2D is left out of exported builds, along with any 2D bodies and joints the scenes still use. Play always runs with both backends available.");
+
+            if (beginSettingsRow("3D Physics", m_physics3DEnabled != Project::defaultPhysics3DEnabled)) {
+                m_physics3DEnabled = Project::defaultPhysics3DEnabled;
+            }
+            ImGui::Checkbox("##Physics3D", &m_physics3DEnabled);
+            endSettingsRow("Jolt-based 3D physics. When off, Jolt is left out of exported builds, along with any 3D bodies and joints the scenes still use. Play always runs with both backends available.");
+
+            drawComboSetting("C++ Standard", "##CxxStandard", cxxStandardNames, cxxStandardCount, m_cxxStandardIndex,
+                findCxxStandardIndex(Project::defaultCxxStandard),
+                "Language standard for C++ scripts in Play and exported games. Saved with the project. "
+                "Exports also compile the engine with this standard. "
+                "Choose a compatible compiler in Editor Settings > Desktop.");
+
+            drawComboSetting("Logic Graphs", "##LogicLanguage", logicLanguageNames, 2, m_logicLanguageIndex,
+                Project::defaultLogicLanguage == LogicLanguage::CPP ? 1 : 0,
+                "What logic graphs are written as. Lua runs at once; C++ is compiled with the C++ scripts "
+                "when Play starts and needs the build tools. A graph can set its own in its window.");
+            ImGui::EndTable();
         }
-        ImGui::Checkbox("##Physics2D", &m_physics2DEnabled);
-        endSettingsRow("Box2D-based 2D physics. When off, Box2D is left out of exported builds, along with any 2D bodies and joints the scenes still use. Play always runs with both backends available.");
 
-        if (beginSettingsRow("3D Physics", m_physics3DEnabled != Project::defaultPhysics3DEnabled)) {
-            m_physics3DEnabled = Project::defaultPhysics3DEnabled;
+        if (ImGui::CollapsingHeader("Capacities")) {
+            drawSectionNote("Exports size these from what the scenes and bundles hold. Raise one when a script "
+                "makes more at runtime, like a body with six shapes. Play has no such limits.");
+            if (beginSettingsTable("##CapacitiesSettingsTable")) {
+                SceneMaxValues& c = m_capacities;
+                drawCapacitySetting("Submeshes per Mesh", "##MaxSubmeshes", c.maxSubmeshes, MAX_SUBMESHES, "MAX_SUBMESHES");
+                drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
+                drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
+                drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
+                drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");
+                drawCapacitySetting("Bones per Skin", "##MaxBones", c.maxBones, MAX_BONES, "MAX_BONES");
+                drawCapacitySetting("Shapes per 2D Body", "##MaxShapes2D", c.maxShapes2D, MAX_SHAPES_2D, "MAX_SHAPES_2D");
+                drawCapacitySetting("Points per 2D Shape", "##MaxShapePoints2D", c.maxShapePoints2D, MAX_SHAPE_POINTS_2D, "MAX_SHAPE_POINTS_2D");
+                drawCapacitySetting("Shapes per 3D Body", "##MaxShapes3D", c.maxShapes3D, MAX_SHAPES_3D, "MAX_SHAPES_3D");
+                drawCapacitySetting("Vertices per 3D Shape", "##MaxShapeVertices3D", c.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D, "MAX_SHAPE_VERTICES_3D");
+                drawCapacitySetting("Indices per 3D Shape", "##MaxShapeIndices3D", c.maxShapeIndices3D, MAX_SHAPE_INDICES_3D, "MAX_SHAPE_INDICES_3D");
+                ImGui::EndTable();
+            }
         }
-        ImGui::Checkbox("##Physics3D", &m_physics3DEnabled);
-        endSettingsRow("Jolt-based 3D physics. When off, Jolt is left out of exported builds, along with any 3D bodies and joints the scenes still use. Play always runs with both backends available.");
-
-        drawComboSetting("C++ Standard", "##CxxStandard", cxxStandardNames, cxxStandardCount, m_cxxStandardIndex,
-            findCxxStandardIndex(Project::defaultCxxStandard),
-            "Language standard for C++ scripts in Play and exported games. Saved with the project. "
-            "Exports also compile the engine with this standard. "
-            "Choose a compatible compiler in Editor Settings > Desktop.");
-
-        drawComboSetting("Logic Graphs", "##LogicLanguage", logicLanguageNames, 2, m_logicLanguageIndex,
-            Project::defaultLogicLanguage == LogicLanguage::CPP ? 1 : 0,
-            "What logic graphs are written as. Lua runs at once; C++ is compiled with the C++ scripts "
-            "when Play starts and needs the build tools. A graph can set its own in its window.");
-    });
+    }
+    endSettingsPanel();
 }
 
 void ProjectSettingsWindow::drawPlatformsSettings() {
@@ -1752,6 +1784,7 @@ bool ProjectSettingsWindow::applySettings() {
     m_project->setLogicLanguage(m_logicLanguageIndex == 1 ? LogicLanguage::CPP : LogicLanguage::LUA);
     m_project->setPhysics2DEnabled(m_physics2DEnabled);
     m_project->setPhysics3DEnabled(m_physics3DEnabled);
+    m_project->setCapacities(m_capacities);
 
     // The project already carries the values applied above
     const std::string inheritedName = m_project->getApplicationName();

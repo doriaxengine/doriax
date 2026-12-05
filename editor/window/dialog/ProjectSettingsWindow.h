@@ -52,6 +52,7 @@ namespace doriax::editor {
         int m_logicLanguageIndex = 0;
         bool m_physics2DEnabled = true;
         bool m_physics3DEnabled = true;
+        SceneMaxValues m_capacities;
         bool m_packNativeResources = false;
         bool m_versionControlMetadata = true;
         char m_webApplicationNameBuffer[256] = {0};

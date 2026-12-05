@@ -2031,6 +2031,22 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (project->isPhysics3DEnabled() != Project::defaultPhysics3DEnabled) {
         root["physics3D"] = project->isPhysics3DEnabled();
     }
+    const SceneMaxValues& capacities = project->getCapacities();
+    YAML::Node capacitiesNode;
+    if (capacities.maxSubmeshes) capacitiesNode["maxSubmeshes"] = capacities.maxSubmeshes;
+    if (capacities.maxTilemapTilesRect) capacitiesNode["maxTilemapTilesRect"] = capacities.maxTilemapTilesRect;
+    if (capacities.maxTilemapTiles) capacitiesNode["maxTilemapTiles"] = capacities.maxTilemapTiles;
+    if (capacities.maxExternalBuffers) capacitiesNode["maxExternalBuffers"] = capacities.maxExternalBuffers;
+    if (capacities.maxSpriteFrames) capacitiesNode["maxSpriteFrames"] = capacities.maxSpriteFrames;
+    if (capacities.maxBones) capacitiesNode["maxBones"] = capacities.maxBones;
+    if (capacities.maxShapes2D) capacitiesNode["maxShapes2D"] = capacities.maxShapes2D;
+    if (capacities.maxShapePoints2D) capacitiesNode["maxShapePoints2D"] = capacities.maxShapePoints2D;
+    if (capacities.maxShapes3D) capacitiesNode["maxShapes3D"] = capacities.maxShapes3D;
+    if (capacities.maxShapeVertices3D) capacitiesNode["maxShapeVertices3D"] = capacities.maxShapeVertices3D;
+    if (capacities.maxShapeIndices3D) capacitiesNode["maxShapeIndices3D"] = capacities.maxShapeIndices3D;
+    if (capacitiesNode.size() > 0) {
+        root["capacities"] = capacitiesNode;
+    }
     if (project->shouldPackNativeResources() != Project::defaultPackNativeResources) {
         root["packNativeResources"] = project->shouldPackNativeResources();
     }
@@ -2352,6 +2368,22 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
     }
     if (node["physics3D"]) {
         project->setPhysics3DEnabled(node["physics3D"].as<bool>());
+    }
+    if (node["capacities"]) {
+        const YAML::Node& capacitiesNode = node["capacities"];
+        SceneMaxValues capacities;
+        if (capacitiesNode["maxSubmeshes"]) capacities.maxSubmeshes = capacitiesNode["maxSubmeshes"].as<unsigned int>();
+        if (capacitiesNode["maxTilemapTilesRect"]) capacities.maxTilemapTilesRect = capacitiesNode["maxTilemapTilesRect"].as<unsigned int>();
+        if (capacitiesNode["maxTilemapTiles"]) capacities.maxTilemapTiles = capacitiesNode["maxTilemapTiles"].as<unsigned int>();
+        if (capacitiesNode["maxExternalBuffers"]) capacities.maxExternalBuffers = capacitiesNode["maxExternalBuffers"].as<unsigned int>();
+        if (capacitiesNode["maxSpriteFrames"]) capacities.maxSpriteFrames = capacitiesNode["maxSpriteFrames"].as<unsigned int>();
+        if (capacitiesNode["maxBones"]) capacities.maxBones = capacitiesNode["maxBones"].as<unsigned int>();
+        if (capacitiesNode["maxShapes2D"]) capacities.maxShapes2D = capacitiesNode["maxShapes2D"].as<unsigned int>();
+        if (capacitiesNode["maxShapePoints2D"]) capacities.maxShapePoints2D = capacitiesNode["maxShapePoints2D"].as<unsigned int>();
+        if (capacitiesNode["maxShapes3D"]) capacities.maxShapes3D = capacitiesNode["maxShapes3D"].as<unsigned int>();
+        if (capacitiesNode["maxShapeVertices3D"]) capacities.maxShapeVertices3D = capacitiesNode["maxShapeVertices3D"].as<unsigned int>();
+        if (capacitiesNode["maxShapeIndices3D"]) capacities.maxShapeIndices3D = capacitiesNode["maxShapeIndices3D"].as<unsigned int>();
+        project->setCapacities(capacities);
     }
 
     // Backward compatibility: the compiler and job count used to live here before

@@ -39,7 +39,7 @@ BodyType getJoltToBodyType(JPH::EMotionType type){
 
 static int appendShape3D(Body3DComponent& body){
     if (!body.shapes.validIndex(body.numShapes)){
-        Log::error("Cannot add more shapes in this body");
+        Log::error("Cannot add more than %u shapes to a 3D body (MAX_SHAPES_3D)", (unsigned int)body.shapes.size());
         return -1;
     }
 

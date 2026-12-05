@@ -1809,6 +1809,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     agentsContent += "\nBoth modes link the editor's engine library, which always has Box2D and Jolt. "
                      "Project Settings > Build > 2D/3D Physics (`physics2D`/`physics3D` in `project.yaml`) only affects the export, which rebuilds the engine without a disabled backend; "
                      "code that must build either way guards on `DORIAX_PHYSICS_2D`/`DORIAX_PHYSICS_3D`. `RayFilter::BOUNDS` ray casts against mesh bounds and needs neither.\n";
+    agentsContent += "The editor grows component arrays (shapes per body, submeshes, sprite frames, bones) as needed; the export fixes them to what the scenes and bundles hold. "
+                     "More made by script at runtime, like a body given six shapes, needs Project Settings > Build > Capacities (`capacities` in `project.yaml`).\n";
     agentsContent += "\n" + agentsEnd;
 
     // Only replace our marked section. Unmarked files may contain user edits,

@@ -353,6 +353,7 @@ namespace doriax::editor{
         LogicLanguage logicLanguage;  // what logic graphs are written as, unless one sets its own
         bool physics2DEnabled;  // Box2D in exported builds; Play always has it
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
+        SceneMaxValues capacities;  // export floors, for what scripts make at runtime
         bool packNativeResources;
         bool versionControlMetadata;
         ShaderOverrides shaderOverrides;
@@ -693,6 +694,9 @@ namespace doriax::editor{
 
         void setPhysics3DEnabled(bool enabled);
         bool isPhysics3DEnabled() const;
+
+        void setCapacities(const SceneMaxValues& capacities);
+        const SceneMaxValues& getCapacities() const;
 
         // Absolute roots stored references are relative to: assets for textures, models,
         // sounds and fonts ("asset://"), Lua for script entries ("lua://").

@@ -2725,6 +2725,8 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
     }
     // a script can spawn a bundle that no scene places
     merge(project->getBundleMaxValues());
+    // what scripts make beyond that, as the project declares
+    merge(project->getCapacities());
 
     // Floor each capacity at the engine default declared in core/Engine.h: growing past the
     // default sizes big models correctly, while never shrinking below the known-safe baseline.
