@@ -2678,6 +2678,9 @@ bool PhysicsSystem::loadCharacter3D(Entity entity){
 
     ensureWorld3D();
     character.character = new JPH::CharacterVirtual(settings, JPH::RVec3(position.x, position.y, position.z), JPH::Quat::sIdentity(), entity, &world3D);
+    if (settings->mInnerBodyShape && character.character->GetInnerBodyID().IsInvalid()){
+        Log::error("Cannot create the inner body of 3D Character for entity %u: MAX_BODIES_3D reached", entity);
+    }
     character.character->SetListener(characterListener3D);
     character.character->SetCharacterVsCharacterCollision(characterCollision3D);
     characterCollision3D->Add(character.character);
@@ -2822,8 +2825,20 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     if (moved){
         jcharacter->SetPosition(JPH::RVec3(placed.x, placed.y, placed.z));
     }
+    // a layer changed near it can take its ground away
+    bool layerNear = false;
+    if (!pendingWake3D.empty()){
+        JPH::AABox bounds = jcharacter->GetShape()->GetWorldSpaceBounds(jcharacter->GetCenterOfMassTransform(), JPH::Vec3::sOne());
+        bounds.ExpandBy(JPH::Vec3::sReplicate(character->padding + character->stepDown));
+        for (const JPH::AABox& wake : pendingWake3D){
+            if (wake.Overlaps(bounds)){
+                layerNear = true;
+                break;
+            }
+        }
+    }
     // and finds its contacts again, as with new bits
-    if (moved || filtered){
+    if (moved || filtered || layerNear){
         refreshCharacter3DContacts(jcharacter);
     }
 
@@ -2908,9 +2923,6 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     if (character && character->character == jcharacter && (!transform || transform->worldPosition == placed)){
         updateTransformFromCharacter3D(entity, *character, 1.0f);
     }
-
-    // last, as their scripts can remove the character
-    characterListener3D->dispatchContacts();
 }
 
 bool PhysicsSystem::needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody){
@@ -6352,9 +6364,16 @@ void PhysicsSystem::load(){
     // each run warns again
     warnedStepErrors3D = false;
 
+    // bits edited since a body was made, before any callback
     auto bodies3d = scene->getComponentArray<Body3DComponent>();
     for (size_t i = 0; i < bodies3d->size(); i++){
-        loadAndPlaceBody3D(bodies3d->getEntity(i));
+        Entity entity = bodies3d->getEntity(i);
+        loadAndPlaceBody3D(entity);
+        // its activation can run a script that removes it
+        Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
+        if (body && (body->categoryBits != body->loadedCategoryBits || body->maskBits != body->loadedMaskBits)){
+            applyBody3DFilter(*body);
+        }
     }
 
     auto joints3d = scene->getComponentArray<Joint3DComponent>();
@@ -6366,11 +6385,31 @@ void PhysicsSystem::load(){
         }
     }
 
+    auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
+    for (size_t i = 0; i < softBodies3d->size(); i++){
+        SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        if (softBody.categoryBits != softBody.loadedCategoryBits || softBody.maskBits != softBody.loadedMaskBits){
+            applySoftBody3DFilter(softBody);
+        }
+    }
+    auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
+    for (size_t i = 0; i < ragdolls3d->size(); i++){
+        Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
+            applyRagdoll3DFilter(ragdoll);
+        }
+    }
+
     auto characters3d = scene->getComponentArray<Character3DComponent>();
     for (size_t i = 0; i < characters3d->size(); i++){
-        Character3DComponent& character = characters3d->getComponentFromIndex(i);
-        if (needsCharacterLoad3D(characters3d->getEntity(i), character)){
-            loadCharacter3D(characters3d->getEntity(i));
+        Entity entity = characters3d->getEntity(i);
+        if (needsCharacterLoad3D(entity, characters3d->getComponentFromIndex(i))){
+            loadCharacter3D(entity);
+        }
+        // a load runs scripts too, and its ground is found again
+        Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
+        if (character && (character->categoryBits != character->loadedCategoryBits || character->maskBits != character->loadedMaskBits)){
+            applyCharacter3DFilter(*character, true);
         }
     }
 #endif
@@ -6582,7 +6621,7 @@ void PhysicsSystem::fixedUpdate(double dt){
             updateCharacter3D(entity, fixedStep);
         }
     }
-    // what kinematic characters and setters found
+    // after all moved, a setter's contact and the step's are one
     characterListener3D->dispatchContacts();
 
     for (int i = 0; i < softBodies3d->size(); i++){

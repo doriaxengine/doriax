@@ -445,7 +445,9 @@ namespace doriax{
 		}
 
 		virtual void OnContactRemoved(const JPH::CharacterVirtual *inCharacter, const JPH::BodyID &inBodyID2, const JPH::SubShapeID &inSubShapeID2) override{
-			if (physicsSystem->onContactRemoved3D.empty() || !reports(inCharacter)){
+			// kept unheard too, it parts a contact from the next one
+			const bool heard = !physicsSystem->onContactAdded3D.empty() || !physicsSystem->onContactPersisted3D.empty() || !physicsSystem->onContactRemoved3D.empty();
+			if (!heard || !reports(inCharacter)){
 				return;
 			}
 			pending.push_back({Kind::REMOVED, inCharacter, static_cast<Entity>(inCharacter->GetUserData()), inBodyID2, inSubShapeID2, JPH::RVec3::sZero(), JPH::Vec3::sZero(), 0.0f});
@@ -472,8 +474,9 @@ namespace doriax{
 			events.swap(pending);
 
 			for (const Pending& event : events){
-				// queued for either event, only one may be heard
-				if ((event.kind == Kind::ADDED && physicsSystem->onContactAdded3D.empty()) || (event.kind == Kind::PERSISTED && physicsSystem->onContactPersisted3D.empty())){
+				// queued for any event, only some may be heard
+				if ((event.kind == Kind::ADDED && physicsSystem->onContactAdded3D.empty()) || (event.kind == Kind::PERSISTED && physicsSystem->onContactPersisted3D.empty())
+						|| (event.kind == Kind::REMOVED && physicsSystem->onContactRemoved3D.empty())){
 					continue;
 				}
 				Character3DComponent* character = scene->findComponent<Character3DComponent>(event.character);

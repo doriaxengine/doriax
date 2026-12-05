@@ -103,7 +103,7 @@
 #define MAX_BROADPHASELAYER_3D 6
 #endif
 
-// 3D bodies per scene, soft bodies and ragdoll parts too
+// 3D bodies per scene, ragdoll parts and inner bodies too
 #ifndef MAX_BODIES_3D
 #define MAX_BODIES_3D 10240
 #endif
