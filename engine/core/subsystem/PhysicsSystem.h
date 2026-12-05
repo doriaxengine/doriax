@@ -145,6 +145,7 @@ namespace doriax{
 		// contacts under it hold the character up, a ramp it walks always does
 		JPH::Plane getCharacter3DSupportingVolume(const Character3DComponent& character, float radius, const Vector3& scale, float padding);
 		void refreshCharacter3DContacts(JPH::CharacterVirtual* character);
+		bool nearLayerChange3D(const Character3DComponent& character) const;
 		void updateCharacter3D(Entity entity, float stepTime);
 		// not built yet, asked again, or failed at another scale
 		bool needsCharacterLoad3D(Entity entity, const Character3DComponent& character);

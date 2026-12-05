@@ -2798,6 +2798,23 @@ void PhysicsSystem::updateCharacter3DSupport(Character3DComponent& character){
     character.character->SetSupportingVolume(getCharacter3DSupportingVolume(character, character.radius, character.loadedScale, character.character->GetCharacterPadding()));
 }
 
+// a layer changed near it can take its ground away
+bool PhysicsSystem::nearLayerChange3D(const Character3DComponent& character) const{
+    if (pendingWake3D.empty() || !character.character){
+        return false;
+    }
+    const JPH::CharacterVirtual* jcharacter = character.character;
+    JPH::AABox bounds = jcharacter->GetShape()->GetWorldSpaceBounds(jcharacter->GetCenterOfMassTransform(), JPH::Vec3::sOne());
+    bounds.ExpandBy(JPH::Vec3::sReplicate(std::max(character.padding, 0.0f) + std::max(character.stepDown, 0.0f)));
+    for (const JPH::AABox& wake : pendingWake3D){
+        if (wake.Overlaps(bounds)){
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     Character3DComponent* character = &scene->getComponent<Character3DComponent>(entity);
     JPH::CharacterVirtual* jcharacter = character->character;
@@ -2825,20 +2842,8 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     if (moved){
         jcharacter->SetPosition(JPH::RVec3(placed.x, placed.y, placed.z));
     }
-    // a layer changed near it can take its ground away
-    bool layerNear = false;
-    if (!pendingWake3D.empty()){
-        JPH::AABox bounds = jcharacter->GetShape()->GetWorldSpaceBounds(jcharacter->GetCenterOfMassTransform(), JPH::Vec3::sOne());
-        bounds.ExpandBy(JPH::Vec3::sReplicate(character->padding + character->stepDown));
-        for (const JPH::AABox& wake : pendingWake3D){
-            if (wake.Overlaps(bounds)){
-                layerNear = true;
-                break;
-            }
-        }
-    }
     // and finds its contacts again, as with new bits
-    if (moved || filtered || layerNear){
+    if (moved || filtered || nearLayerChange3D(*character)){
         refreshCharacter3DContacts(jcharacter);
     }
 
@@ -6410,6 +6415,8 @@ void PhysicsSystem::load(){
         Character3DComponent* character = scene->findComponent<Character3DComponent>(entity);
         if (character && (character->categoryBits != character->loadedCategoryBits || character->maskBits != character->loadedMaskBits)){
             applyCharacter3DFilter(*character, true);
+        }else if (character && nearLayerChange3D(*character)){
+            refreshCharacter3DContacts(character->character);
         }
     }
 #endif
