@@ -571,9 +571,9 @@ RayReturn Ray::intersects(Scene* scene, RayFilter raytest, bool onlyStatic, uint
             JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
             JPH::RayCastResult hit;
 
-            JPH::ObjectLayer objectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(categoryBits, maskBits);
+            JPH::ObjectLayer objectLayer = getObjectLayer3D(categoryBits, maskBits);
 
-            if (physicsSystem->getNarrowPhaseQuery3D().CastRay(JPH::RRayCast(ray), hit, { }, JPH::DefaultObjectLayerFilter(JPH::ObjectLayerPairFilterMask(), objectLayer), OnlyStaticBodyFilter(onlyStatic, ignoreEntities))){
+            if (physicsSystem->getNarrowPhaseQuery3D().CastRay(JPH::RRayCast(ray), hit, { }, world->GetDefaultLayerFilter(objectLayer), OnlyStaticBodyFilter(onlyStatic, ignoreEntities))){
                 JPH::Vec3 normal;
                 Entity entity = NULL_ENTITY;
                 size_t shapeIndex = 0;
@@ -630,9 +630,9 @@ RayReturn Ray::intersects(Scene* scene, uint8_t broadPhaseLayer3D, uint16_t cate
         JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
         JPH::RayCastResult hit;
 
-        JPH::ObjectLayer objectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(categoryBits, maskBits);
+        JPH::ObjectLayer objectLayer = getObjectLayer3D(categoryBits, maskBits);
 
-        if (physicsSystem->getNarrowPhaseQuery3D().CastRay(JPH::RRayCast(ray), hit, JPH::SpecifiedBroadPhaseLayerFilter(JPH::BroadPhaseLayer(broadPhaseLayer3D)), JPH::DefaultObjectLayerFilter(JPH::ObjectLayerPairFilterMask(), objectLayer), OnlyStaticBodyFilter(false, ignoreEntities))){
+        if (physicsSystem->getNarrowPhaseQuery3D().CastRay(JPH::RRayCast(ray), hit, JPH::SpecifiedBroadPhaseLayerFilter(JPH::BroadPhaseLayer(broadPhaseLayer3D)), world->GetDefaultLayerFilter(objectLayer), OnlyStaticBodyFilter(false, ignoreEntities))){
             JPH::Vec3 normal;
             Entity entity = NULL_ENTITY;
             size_t shapeIndex = 0;

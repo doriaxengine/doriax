@@ -103,6 +103,8 @@ namespace doriax{
 		std::vector<JPH::Ref<JPH::TwoBodyConstraint>> pendingJointDestroy3D;
 		std::vector<JPH::CharacterVirtual*> pendingCharacterDestroy3D;
 		std::vector<JPH::Ragdoll*> pendingRagdollDestroy3D;
+		// around filter changes, woken before the next step
+		std::vector<JPH::AABox> pendingWake3D;
 		std::vector<JPH::Ragdoll*> ragdolls3D;
 		JPH::CollisionGroup::GroupID nextRagdollGroup3D = 1;
 		float interpolationAlpha3D = 1.0f;
@@ -306,7 +308,7 @@ namespace doriax{
 		void setRagdoll3DMode(Ragdoll3DComponent& ragdoll, Ragdoll3DMode mode);
 		// filter bits of a built one, after the step if one runs
 		void applyBody3DFilter(Body3DComponent& body);
-		void applyCharacter3DFilter(Character3DComponent& character);
+		void applyCharacter3DFilter(Character3DComponent& character, bool refresh = true);
 		void applySoftBody3DFilter(SoftBody3DComponent& softBody);
 		void applyRagdoll3DFilter(Ragdoll3DComponent& ragdoll);
 		// gives the bones written last frame their animated pose back

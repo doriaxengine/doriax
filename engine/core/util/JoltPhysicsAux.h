@@ -75,6 +75,45 @@
 
 namespace doriax{
 
+	// every bit is Jolt's invalid layer, stored as category 0, mask 1
+	inline JPH::ObjectLayer getObjectLayer3D(uint16_t categoryBits, uint16_t maskBits){
+		if (categoryBits == 0xFFFF && maskBits == 0xFFFF){
+			return JPH::ObjectLayerPairFilterMask::sGetObjectLayer(0, 1);
+		}
+		// with no category it meets nothing, whatever its mask
+		return JPH::ObjectLayerPairFilterMask::sGetObjectLayer(categoryBits, categoryBits ? maskBits : 0);
+	}
+
+	inline JPH::ObjectLayer readObjectLayer3D(JPH::ObjectLayer layer){
+		return layer == JPH::ObjectLayerPairFilterMask::sGetObjectLayer(0, 1) ? JPH::ObjectLayerPairFilterMask::sGetObjectLayer(0xFFFF, 0xFFFF) : layer;
+	}
+
+	// Jolt's mask filters, with every bit read back
+	class JoltObjectLayerPairFilter : public JPH::ObjectLayerPairFilterMask{
+	public:
+		virtual bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override{
+			return ObjectLayerPairFilterMask::ShouldCollide(readObjectLayer3D(inObject1), readObjectLayer3D(inObject2));
+		}
+	};
+
+	class JoltBroadPhaseLayerInterface : public JPH::BroadPhaseLayerInterfaceMask{
+	public:
+		using BroadPhaseLayerInterfaceMask::BroadPhaseLayerInterfaceMask;
+
+		virtual JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const override{
+			return BroadPhaseLayerInterfaceMask::GetBroadPhaseLayer(readObjectLayer3D(inLayer));
+		}
+	};
+
+	class JoltObjectVsBroadPhaseLayerFilter : public JPH::ObjectVsBroadPhaseLayerFilterMask{
+	public:
+		using ObjectVsBroadPhaseLayerFilterMask::ObjectVsBroadPhaseLayerFilterMask;
+
+		virtual bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override{
+			return ObjectVsBroadPhaseLayerFilterMask::ShouldCollide(readObjectLayer3D(inLayer1), inLayer2);
+		}
+	};
+
 	class OnlyStaticBodyFilter : public JPH::BodyFilter{
 	private:
 		bool onlyStatic;
@@ -342,10 +381,23 @@ namespace doriax{
 
 		void add(Kind kind, const JPH::CharacterVirtual* character, const JPH::CharacterContact& contact){
 			const bool heard = kind == Kind::ADDED ? !physicsSystem->onContactAdded3D.empty() : !physicsSystem->onContactPersisted3D.empty();
-			if (heard && !contact.mIsSensorB && reports(character)){
-				pending.push_back({kind, character, static_cast<Entity>(character->GetUserData()), contact.mBodyB, contact.mSubShapeIDB,
-					contact.mPosition, -contact.mContactNormal, contact.mDistance});
+			if (!heard || contact.mIsSensorB || !reports(character)){
+				return;
 			}
+			// a refresh before the move finds it too, one event is reported
+			for (auto event = pending.rbegin(); event != pending.rend(); ++event){
+				if (event->source == character && event->body == contact.mBodyB && event->subShape == contact.mSubShapeIDB){
+					if (event->kind == Kind::REMOVED){
+						break;
+					}
+					event->position = contact.mPosition;
+					event->normal = -contact.mContactNormal;
+					event->distance = contact.mDistance;
+					return;
+				}
+			}
+			pending.push_back({kind, character, static_cast<Entity>(character->GetUserData()), contact.mBodyB, contact.mSubShapeIDB,
+				contact.mPosition, -contact.mContactNormal, contact.mDistance});
 		}
 
 		size_t shapeIndex(const JPH::BodyID& id, const JPH::SubShapeID& subShape) const{
