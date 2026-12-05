@@ -77,6 +77,7 @@ namespace doriax{
 #ifdef DORIAX_PHYSICS_3D
 		bool lock3DBodies;
 		bool steppingWorld3D = false;
+		bool warnedStepErrors3D = false;
 		// in a Jolt callback that may hold bodies: what changes the world waits
 		bool insideCallback3D = false;
 
@@ -92,7 +93,7 @@ namespace doriax{
 		JoltSoftBodyContactListener* softBodyListener3D;
 
         // Process-wide singletons shared by every scene; not owned here.
-        JPH::TempAllocatorImpl* temp_allocator;
+        JPH::TempAllocator* temp_allocator;
         JPH::JobSystemThreadPool* job_system;
 
 		JPH::PhysicsSystem world3D;

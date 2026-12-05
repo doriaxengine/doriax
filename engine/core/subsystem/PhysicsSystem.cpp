@@ -108,12 +108,14 @@ namespace {
 
     // One temp allocator + job pool shared by every scene's 3D world. Updates run
     // sequentially on the main thread, so a single pool avoids a per-scene thread pool
-    // and 10 MiB buffer.
+    // and temp buffer.
     // Intentionally leaked, like Jolt's Factory: the editor keeps its App (and every
     // Scene) in a static, so ~PhysicsSystem runs during static destruction and must not
     // find these already gone.
-    JPH::TempAllocatorImpl& sharedPhysicsTempAllocator(){
-        static JPH::TempAllocatorImpl* instance = new JPH::TempAllocatorImpl(10 * 1024 * 1024);
+    // room for a step's contacts, malloc past it
+    JPH::TempAllocator& sharedPhysicsTempAllocator(){
+        static JPH::TempAllocatorImplWithMallocFallback* instance =
+            new JPH::TempAllocatorImplWithMallocFallback(16 * 1024 * 1024);
         return *instance;
     }
     JPH::JobSystemThreadPool& sharedPhysicsJobSystem(){
@@ -969,17 +971,14 @@ PhysicsSystem::PhysicsSystem(Scene* scene): SubSystem(scene){
     // Jolt globals are initialized once per process (see helper).
     ensureJoltGlobalInit();
 
-    const unsigned int cMaxBodies = 1024;
     const unsigned int cNumBodyMutexes = 0;
-    const unsigned int cMaxBodyPairs = 1024;
-    const unsigned int cMaxContactConstraints = 1024;
 
     broad_phase_layer_interface = new JoltBroadPhaseLayerInterface(MAX_BROADPHASELAYER_3D);
     object_vs_broadphase_layer_filter = new JoltObjectVsBroadPhaseLayerFilter(*broad_phase_layer_interface);
     object_vs_object_layer_filter = new JoltObjectLayerPairFilter();
 
     // Now we can create the actual physics system.
-    world3D.Init(cMaxBodies, cNumBodyMutexes, cMaxBodyPairs, cMaxContactConstraints, *broad_phase_layer_interface, *object_vs_broadphase_layer_filter, *object_vs_object_layer_filter);
+    world3D.Init(MAX_BODIES_3D, cNumBodyMutexes, MAX_BODY_PAIRS_3D, MAX_CONTACT_CONSTRAINTS_3D, *broad_phase_layer_interface, *object_vs_broadphase_layer_filter, *object_vs_object_layer_filter);
     world3D.SetGravity(JPH::Vec3(this->gravity3D.x, this->gravity3D.y, this->gravity3D.z));
 
     // Shared across all scenes (created once); physics updates are sequential on the main thread.
@@ -2283,7 +2282,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
 
     JPH::Body* jbody = body_interface.CreateBody(settings);
     if (!jbody){
-        Log::error("Cannot create 3D Body for entity %u: body limit reached", entity);
+        Log::error("Cannot create 3D Body for entity %u: MAX_BODIES_3D reached", entity);
         return false;
     }
     jbody->SetUserData(entity);
@@ -3077,7 +3076,7 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     JPH::BodyInterface& body_interface = getBodyInterface3D();
     JPH::Body* jbody = body_interface.CreateSoftBody(settings);
     if (!jbody){
-        Log::error("Cannot create 3D soft body for entity %u: body limit reached", entity);
+        Log::error("Cannot create 3D soft body for entity %u: MAX_BODIES_3D reached", entity);
         return false;
     }
     softBody.body = jbody->GetID();
@@ -3665,7 +3664,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
 
     JPH::Ragdoll* instance = settings->CreateRagdoll(nextRagdollGroup3D++, entity, &world3D);
     if (!instance){
-        Log::error("Cannot create 3D ragdoll for entity %u: body limit reached", entity);
+        Log::error("Cannot create 3D ragdoll for entity %u: MAX_BODIES_3D reached", entity);
         return false;
     }
     JPH::BodyInterface& body_interface = getBodyInterface3D();
@@ -6615,7 +6614,12 @@ void PhysicsSystem::fixedUpdate(double dt){
 		};
 
 		StepScope stepScope(this);
-		world3D.Update(fixedStep, cCollisionSteps, temp_allocator, job_system);
+		JPH::EPhysicsUpdateError stepErrors = world3D.Update(fixedStep, cCollisionSteps, temp_allocator, job_system);
+		// past the limits Jolt drops contacts
+		if (stepErrors != JPH::EPhysicsUpdateError::None && !warnedStepErrors3D){
+			warnedStepErrors3D = true;
+			Log::warn("Too many 3D contacts, some were ignored (MAX_BODY_PAIRS_3D, MAX_CONTACT_CONSTRAINTS_3D)");
+		}
 	}else{
 		// characters queued outside a step
 		flushPendingDestroys3D();

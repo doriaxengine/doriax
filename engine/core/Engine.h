@@ -103,6 +103,21 @@
 #define MAX_BROADPHASELAYER_3D 6
 #endif
 
+// 3D bodies per scene, soft bodies and ragdoll parts too
+#ifndef MAX_BODIES_3D
+#define MAX_BODIES_3D 10240
+#endif
+
+// pairs of bodies whose bounds touch in one step
+#ifndef MAX_BODY_PAIRS_3D
+#define MAX_BODY_PAIRS_3D 65536
+#endif
+
+// pairs of bodies in contact in one step
+#ifndef MAX_CONTACT_CONSTRAINTS_3D
+#define MAX_CONTACT_CONSTRAINTS_3D 20480
+#endif
+
 #ifndef MAX_SHAPES_2D
 #define MAX_SHAPES_2D 4
 #endif
