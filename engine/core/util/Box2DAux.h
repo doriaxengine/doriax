@@ -54,6 +54,11 @@ namespace doriax{
         }
 
         static bool callPreSolve(Scene* scene, b2ShapeId shapeIdA, b2ShapeId shapeIdB, const b2Manifold* manifold){
+            // nothing listens, so every contact stays
+            if (scene->getSystem<PhysicsSystem>()->preSolve2D.empty()){
+                return true;
+            }
+
             size_t shapeIndexA = reinterpret_cast<size_t>(b2Shape_GetUserData(shapeIdA));
             size_t shapeIndexB = reinterpret_cast<size_t>(b2Shape_GetUserData(shapeIdB));
 
@@ -91,6 +96,10 @@ namespace doriax{
 
         static bool CollisionFilter(b2ShapeId shapeIdA, b2ShapeId shapeIdB, void* context){
             Scene* scene = (Scene*)context;
+
+            if (scene->getSystem<PhysicsSystem>()->shouldCollide2D.empty()){
+                return true;
+            }
 
             size_t shapeIndexA = reinterpret_cast<size_t>(b2Shape_GetUserData(shapeIdA));
             size_t shapeIndexB = reinterpret_cast<size_t>(b2Shape_GetUserData(shapeIdB));
