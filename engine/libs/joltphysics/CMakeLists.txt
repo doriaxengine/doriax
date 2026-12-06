@@ -670,7 +670,9 @@ endfunction()
 
 # Add the compiler commandline flags to select the right instruction sets
 if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "MSVC")
-	if ("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x86" OR "${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x64")
+	# Ninja and NMake have no VS platform: ask the compiler
+	if ("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x86" OR "${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x64"
+			OR (NOT CMAKE_VS_PLATFORM_NAME AND "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" MATCHES "^([xX]64|[xX]86)$"))
 		if (USE_AVX512)
 			target_compile_options(joltphysics PUBLIC /arch:AVX512)
 		elseif (USE_AVX2)
@@ -692,7 +694,7 @@ else()
 			# Note that this does not require the browser to actually support SSE 4.2 it merely means that it can translate those instructions to WASM SIMD instructions
 			target_compile_options(joltphysics PUBLIC -msimd128 -msse4.2)
 		endif()
-	elseif ("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "AMD64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "x86" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "i386")
+	elseif ("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "AMD64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "amd64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "x86" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "i386")
 		# x86 and x86_64
 		# On 32-bit builds we need to default to using SSE instructions, the x87 FPU instructions have higher intermediate precision
 		# which will cause problems in the collision detection code (the effect is similar to leaving FMA on, search for

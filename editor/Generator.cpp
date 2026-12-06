@@ -1142,6 +1142,10 @@ static void writeVsCodeFiles(const fs::path& projectPath, const std::string& int
     }
     OrderedJson defines = OrderedJson::array({"DORIAX_PHYSICS_2D", "DORIAX_PHYSICS_3D", "JPH_OBJECT_LAYER_BITS=" + std::to_string(JPH_OBJECT_LAYER_BITS),
                                 "DORIAX_SHARED", "DORIAX_EDITOR", "JPH_SHARED_LIBRARY", "DORIAX_EDITOR_PLUGIN"});
+#if defined(JPH_USE_SSE4_1) && defined(JPH_USE_SSE4_2)
+    defines.push_back("JPH_USE_SSE4_1");
+    defines.push_back("JPH_USE_SSE4_2");
+#endif
     if (getEditorConfigType() == "Release") {
         defines.push_back("NDEBUG");
     }
@@ -1499,6 +1503,15 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
 
     cmakeContent += "# libdoriax is the editor's shared engine build: match its linkage and data layouts\n";
     cmakeContent += "add_compile_definitions(DORIAX_SHARED DORIAX_EDITOR JPH_SHARED_LIBRARY)\n\n";
+
+#if defined(JPH_USE_SSE4_1) && defined(JPH_USE_SSE4_2)
+    // plugins inline the engine's Jolt math: same SSE 4.2
+    cmakeContent += "# The engine's Jolt runs on SSE 4.2: its inline code here has to match\n";
+    cmakeContent += "add_compile_definitions(JPH_USE_SSE4_1 JPH_USE_SSE4_2)\n";
+    cmakeContent += "if(NOT CMAKE_CXX_COMPILER_ID STREQUAL \"MSVC\")\n";
+    cmakeContent += "    add_compile_options(-msse4.2 -mpopcnt)\n";
+    cmakeContent += "endif()\n\n";
+#endif
 
     cmakeContent += getEditorPluginAbiCheck();
     cmakeContent += "if(DORIAX_EDITOR_PLUGIN)\n";
