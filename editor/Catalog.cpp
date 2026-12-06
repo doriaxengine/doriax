@@ -778,6 +778,8 @@ namespace {
         makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::motorFrequency>("motorFrequency", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
         makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::motorDamping>("motorDamping", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
         makeFastProperty<Ragdoll2DComponent, float, &Ragdoll2DComponent::jointFriction>("jointFriction", PropertyType::Float, UpdateFlags_Ragdoll2D_Mode),
+        makeFastProperty<Ragdoll2DComponent, uint16_t, &Ragdoll2DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_Ragdoll2D),
+        makeFastProperty<Ragdoll2DComponent, uint16_t, &Ragdoll2DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_Ragdoll2D),
         makeFastProperty<Ragdoll2DComponent, std::vector<Ragdoll2DPart>, &Ragdoll2DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll2D),
     };
 
