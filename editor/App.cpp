@@ -1910,12 +1910,14 @@ void editor::App::show(){
     }
 
     ImGuiIO& io = ImGui::GetIO();
-    bool isUndo = !io.WantTextInput && (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift);
-    bool isRedo = !io.WantTextInput && ((io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && io.KeyShift));
+    // keys of a played scene are not editor shortcuts
+    const bool playKeys = sceneWindow->hasPlayKeys();
+    bool isUndo = !playKeys && !io.WantTextInput && (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift);
+    bool isRedo = !playKeys && !io.WantTextInput && ((io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && io.KeyShift));
 
     const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     if (!popupOpen) {
-        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
+        if (!playKeys && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (ImGui::GetIO().KeyShift) {
                 // Save scenes, scripts, and project configuration together.
                 saveAllFunc();
@@ -1924,7 +1926,7 @@ void editor::App::show(){
             }
         }
 
-        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
+        if (!playKeys && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
             // CTRL+O opens a project
             openProjectFunc();
         }
@@ -1973,7 +1975,7 @@ void editor::App::show(){
                 sceneWindow->toggleFullscreen(selectedSceneId);
             }
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_F1)) executeMenuCommand({static_cast<uint32_t>(AppMenuCommand::Documentation), {}});
+        if (!playKeys && ImGui::IsKeyPressed(ImGuiKey_F1)) executeMenuCommand({static_cast<uint32_t>(AppMenuCommand::Documentation), {}});
     }
 
     if (isDroppedExternalPaths) {
@@ -2004,7 +2006,7 @@ void editor::App::show(){
 
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D)) duplicateSelection();
 
-        if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) propertiesWindow->focusNameInput();
+        if (!playKeys && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) propertiesWindow->focusNameInput();
     }
 
     if (!popupOpen && graphEditorWindow->isFocused()) {

@@ -270,6 +270,10 @@ bool editor::SceneWindow::isFullscreen() const {
     return fullscreenSceneId != NULL_PROJECT_SCENE;
 }
 
+bool editor::SceneWindow::hasPlayKeys() const {
+    return playKeysSceneId != 0;
+}
+
 bool editor::SceneWindow::viewThroughCamera(uint32_t sceneId, Entity cameraEntity) {
     SceneProject* sceneProject = project->getScene(sceneId);
     if (!sceneProject || !sceneProject->scene || !sceneProject->sceneRender) {
@@ -983,6 +987,7 @@ void editor::SceneWindow::releasePlayKeys(int mods){
         Engine::systemKeyUp(key, false, mods);
     }
     playPressedKeys.clear();
+    playKeysSceneId = 0;
 }
 
 // Gives the cursor back and lets ImGui see the mouse again. NoMouse is global, so

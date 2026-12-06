@@ -123,6 +123,7 @@ namespace doriax::editor {
         void requestPlayFocus(uint32_t sceneId);
         void toggleFullscreen(uint32_t sceneId);
         bool isFullscreen() const;
+        bool hasPlayKeys() const;
         void beginStructureVisibilityUpdate(uint32_t sceneId);
         void setStructureSelectionParent(uint32_t sceneId, Entity entity, Entity selectionParent);
 
