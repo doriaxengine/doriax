@@ -1069,10 +1069,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         if (viewportFocused) {
             Backend::setGameViewFocused(true);
-            // keeps the hidden cursor off the other panels
-            if (capturedMouse) {
-                Backend::setCapturedMouseBounds(windowPos, windowSize);
-            }
+            // keeps a captured cursor, even a new one, off other panels
+            Backend::setCapturedMouseBounds(windowPos, windowSize);
         }
 
         // the click that recaptures the cursor is not game input

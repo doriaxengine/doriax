@@ -2955,6 +2955,10 @@ void editor::Backend::disableMouseCursor() {
         backend->virtualMouseX = hasPosition ? io.MousePos.x : WindowLinux::getWidth() * 0.5;
         backend->virtualMouseY = hasPosition ? io.MousePos.y : WindowLinux::getHeight() * 0.5;
         seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
+        // inside the game view before the first move
+        clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
+        io.AddMousePosEvent(static_cast<float>(backend->virtualMouseX),
+                            static_cast<float>(backend->virtualMouseY));
         WindowLinux::setPointer(true, false, WindowLinux::invisibleCursor());
         WindowLinux::centerPointer();
     }
