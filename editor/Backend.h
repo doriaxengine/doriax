@@ -51,6 +51,7 @@ namespace doriax::editor{
                 capturedBoundsActive = max.x > min.x + 2.0f && max.y > min.y + 2.0f;
             }
             static void clearCapturedMouseBounds(){ capturedBoundsActive = false; }
+            static void resetCapturedMouseOverflow(){ capturedOverflowX = capturedOverflowY = 0.0; }
             static void clampCapturedMouse(double& x, double& y){
                 if (!capturedBoundsActive) return;
                 // one pixel inside, so the clamped position still hit-tests as the viewport

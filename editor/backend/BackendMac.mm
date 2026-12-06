@@ -1136,6 +1136,9 @@ void editor::Backend::setMouseControlSuspended(bool suspended) {
 
 void editor::Backend::setMouseMode(MouseMode mode) {
     if (!backend) return;
+    // a new capture drops the old edge overflow
+    if (mode == MouseMode::CAPTURED && backend->gameMouseMode != mode)
+        resetCapturedMouseOverflow();
     backend->gameMouseMode = mode;
     if (backend->mouseControlSuspended || !backend->applicationActive) return;
     switch (mode) {
