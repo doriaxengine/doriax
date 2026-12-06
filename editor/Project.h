@@ -387,6 +387,7 @@ namespace doriax::editor{
 
         std::vector<SceneProject> scenes;
         int sceneTypeChanges = 0;  // queued by setSceneType
+        int stopCleanups = 0;      // queued by finalizeStop
 
         // Scenes project.yaml lists that could not be loaded, the position they held
         // in that list and the view state kept for them. They never become a

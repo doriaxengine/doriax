@@ -6064,6 +6064,10 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             });
         }
     }
+
+    // the stop ends once the tasks above have run
+    stopCleanups++;
+    editor::getEditorHost().enqueueMainThreadTask([this]() { stopCleanups--; });
 }
 
 // Lock files are never deleted, or two editors could lock different files at one path.
@@ -10425,6 +10429,10 @@ bool editor::Project::isAnySceneSaving() const{
 
 // Play startup runs until a cancel is done too
 bool editor::Project::isAnySceneLoading() const{
+    // and a stop until its cleanup has run
+    if (stopCleanups > 0) {
+        return true;
+    }
     for (const auto& sceneProject : scenes) {
         if (sceneProject.playState == ScenePlayState::LOADING || sceneProject.playState == ScenePlayState::CANCELLING) {
             return true;
@@ -11337,8 +11345,8 @@ void editor::Project::restorePlayBundleInstances(SceneProject* sceneProject) {
 }
 
 void editor::Project::start(uint32_t sceneId) {
-    // a scene type change or a save lands first
-    if (isSceneTypeChanging() || isAnySceneSaving()) {
+    // a scene type change, a save or a stop lands first
+    if (isSceneTypeChanging() || isAnySceneSaving() || stopCleanups > 0) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { start(sceneId); });
         return;
     }
