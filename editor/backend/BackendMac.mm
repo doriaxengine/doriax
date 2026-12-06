@@ -1014,7 +1014,7 @@ int editor::Backend::init(int argc, char* argv[]) {
                 const bool frameSync = app.isBenchmarkMode() ? false : (playSessionActive
                     ? activeProject->isVSyncEnabled()
                     : AppSettings::getEditorVSyncEnabled());
-                // a captured cursor also goes back while the game view has no focus
+                // a captured cursor goes back while the view lacks focus
                 const bool capturedUnfocused =
                     Engine::getMouseMode() == MouseMode::CAPTURED && !isGameViewFocused();
                 setMouseControlSuspended(playSessionActive &&

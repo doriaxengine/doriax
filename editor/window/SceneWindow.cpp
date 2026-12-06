@@ -95,6 +95,8 @@ void editor::SceneWindow::resetProjectState() {
     lookActive.clear();
     lookReturnPos.clear();
     focusCanvasOnNextFrame.clear();
+    playViewportFocused.clear();
+    suppressPlayMouseUntilRelease.clear();
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
     height.clear();
@@ -122,6 +124,8 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     lookActive.erase(sceneId);
     lookReturnPos.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
+    playViewportFocused.erase(sceneId);
+    suppressPlayMouseUntilRelease.erase(sceneId);
     if (fullscreenSceneId == sceneId) {
         fullscreenSceneId = NULL_PROJECT_SCENE;
     }
@@ -1065,7 +1069,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         if (viewportFocused) {
             Backend::setGameViewFocused(true);
-            // Keeps the hidden cursor from wandering onto another panel and clicking it
+            // keeps the hidden cursor off the other panels
             if (capturedMouse) {
                 Backend::setCapturedMouseBounds(windowPos, ImVec2(windowPos.x + windowSize.x, windowPos.y + windowSize.y));
             }
@@ -1092,8 +1096,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
-        // Focus loss leaves io.MousePos at -FLT_MAX, which would reach the game as an
-        // infinite move (and NaN deltas); held buttons are released by the branch below
+        // -FLT_MAX after focus loss would give the game NaN deltas
         if (!ImGui::IsMousePosValid()) {
             forwardMouse = false;
         }
@@ -1101,7 +1104,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         if (forwardMouse) {
             float x = mousePos.x - windowPos.x;
             float y = mousePos.y - windowPos.y;
-            // ImGui sees the cursor held at the viewport edge; the game gets the motion past it
+            // the game also gets the motion held at the edge
             if (capturedMouse) {
                 const ImVec2 overflow = Backend::getCapturedMouseOverflow();
                 x += overflow.x;

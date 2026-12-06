@@ -150,7 +150,7 @@ bool EditorFrame::run(EditorFrameState& state){
 
     renderer->newFrame();
     platformNewFrame();
-    // Scene windows claim these again while they draw; this frame's relative motion already used them
+    // scene windows claim these again while they draw
     Backend::clearCapturedMouseBounds();
     Backend::setGameViewFocused(false);
     ImGui::NewFrame();

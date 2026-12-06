@@ -37,12 +37,7 @@ namespace doriax::editor{
             static void setMouseControlSuspended(bool suspended);
             static void setGameCursorInSceneRect(bool inSceneRect);
 
-            // While the game holds a captured cursor, the hidden virtual cursor is kept inside
-            // the viewport that owns it, so a click can't land on (and focus) another panel.
-            // SceneWindow sets the rect every frame it forwards input to the game;
-            // EditorFrame clears it before drawing, so a viewport that stops claiming it frees the cursor.
-            // Motion past the edge is not lost: it builds up in the overflow, which SceneWindow
-            // adds back to the position it sends the game, so mouse-look keeps turning.
+            // keeps a captured cursor inside the focused game view
             static void setCapturedMouseBounds(ImVec2 min, ImVec2 max){
                 capturedBoundsMin = min;
                 capturedBoundsMax = max;
@@ -52,7 +47,7 @@ namespace doriax::editor{
             static void resetCapturedMouseOverflow(){ capturedOverflowX = capturedOverflowY = 0.0; }
             static void clampCapturedMouse(double& x, double& y){
                 if (!capturedBoundsActive) return;
-                // one pixel inside, so the clamped position still hit-tests as the viewport
+                // one pixel in, so it still hovers the viewport
                 const double cx = std::clamp(x, (double)capturedBoundsMin.x + 1.0, (double)capturedBoundsMax.x - 1.0);
                 const double cy = std::clamp(y, (double)capturedBoundsMin.y + 1.0, (double)capturedBoundsMax.y - 1.0);
                 capturedOverflowX += x - cx;
@@ -60,14 +55,12 @@ namespace doriax::editor{
                 x = cx;
                 y = cy;
             }
-            // Total motion the clamp has held back, in the same units as io.MousePos
+            // motion held back at the edge, in io.MousePos units
             static ImVec2 getCapturedMouseOverflow(){
                 return ImVec2((float)capturedOverflowX, (float)capturedOverflowY);
             }
 
-            // Whether the playing game viewport held ImGui focus on the last drawn frame.
-            // Clicking another panel (or hiding the viewport tab) gives the cursor back to
-            // the editor; clicking the viewport again reapplies the game's mouse mode.
+            // the game view had focus on the last drawn frame
             static void setGameViewFocused(bool focused){ gameViewFocused = focused; }
             static bool isGameViewFocused(){ return gameViewFocused; }
 
