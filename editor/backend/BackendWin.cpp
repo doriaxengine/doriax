@@ -311,6 +311,9 @@ void applyRelativeMouseData() {
         static_cast<float>(backend->virtualMouseX),
         static_cast<float>(backend->virtualMouseY));
     io.WantSetMousePos = true;
+    // the clipped OS cursor may be over another viewport
+    if (const ImGuiID viewport = editor::Backend::getCapturedMouseViewport())
+        io.AddMouseViewportEvent(viewport);
 }
 
 void pollGamepads() {

@@ -18,6 +18,7 @@ namespace doriax::editor{
             static inline bool capturedBoundsActive = false;
             static inline ImVec2 capturedBoundsMin;
             static inline ImVec2 capturedBoundsMax;
+            static inline ImGuiID capturedViewport = 0;
             static inline double capturedOverflowX = 0.0;
             static inline double capturedOverflowY = 0.0;
             static inline ImVec2 gameMousePos;
@@ -40,11 +41,14 @@ namespace doriax::editor{
             static void setGameCursorInSceneRect(bool inSceneRect);
 
             // keeps a captured cursor inside the focused game view
-            static void setCapturedMouseBounds(ImVec2 pos, ImVec2 size){
+            static void setCapturedMouseBounds(ImVec2 pos, ImVec2 size, ImGuiID viewport){
                 capturedBoundsMin = pos;
                 capturedBoundsMax = ImVec2(pos.x + size.x, pos.y + size.y);
+                capturedViewport = viewport;
                 capturedBoundsActive = size.x > 2.0f && size.y > 2.0f;
             }
+            // the viewport a captured cursor stays in, 0 when none
+            static ImGuiID getCapturedMouseViewport(){ return capturedBoundsActive ? capturedViewport : 0; }
             static void clearCapturedMouseBounds(){ capturedBoundsActive = false; }
             // resumes the game's last position, else starts at the cursor
             static void seedCapturedMouse(double x, double y){
