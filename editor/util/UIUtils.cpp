@@ -546,15 +546,16 @@ static bool isDragging(ImGuiID id) {
     return g.ActiveIdSource != ImGuiInputSource_Mouse || ImGui::IsMouseDragging(ImGuiMouseButton_Left, dragDistance());
 }
 
-// In the text box or opening it: click, Ctrl+click or key
+// In the text box, or opening it by click or key
 static bool inTextBox(ImGuiID id) {
     const ImGuiContext& g = *GImGui;
     if (!id)
         return false;
     if (g.ActiveId == id)
         return g.TempInputId == id || (g.IO.MouseReleased[ImGuiMouseButton_Left] && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, dragDistance()));
+    const bool clicked = (g.IO.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) || ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     const bool keys = g.NavActivateId == id && (g.NavActivateFlags & ImGuiActivateFlags_PreferInput);
-    return keys || (g.HoveredIdPreviousFrame == id && g.IO.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+    return keys || (g.HoveredIdPreviousFrame == id && clicked);
 }
 
 // Held by mouse or keys, or clicked now: a click moves it
@@ -567,19 +568,28 @@ static bool isSliding(ImGuiID id) {
     return g.HoveredIdPreviousFrame == id && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !g.IO.KeyCtrl;
 }
 
-// Decimals of a %f format, -1 for other formats
-static int formatDecimals(const char* format) {
+// The dot and first letter around a %f format's precision
+static std::pair<const char*, const char*> findPrecision(const char* format) {
     const char* start = ImParseFormatFindStart(format);
     const char* end = ImParseFormatFindEnd(start);
-    return (*start == '%' && end[-1] == 'f') ? ImParseFormatPrecision(start, 6) : -1;
+    if (*start != '%' || end[-1] != 'f')
+        return {nullptr, nullptr};
+    const char* letter = std::find_if(start + 1, end, [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; });
+    return {std::find(start, letter, '.'), letter};
+}
+
+// Decimals of a %f format, -1 for other formats
+static int formatDecimals(const char* format) {
+    const auto [dot, letter] = findPrecision(format);
+    if (!letter)
+        return -1;
+    return (dot == letter) ? 6 : std::atoi(dot + 1); // %f prints six
 }
 
 // The same %f format printing the given decimals
 static std::string withDecimals(const char* format, int decimals) {
-    const char* start = ImParseFormatFindStart(format);
-    const char* end = ImParseFormatFindEnd(start);
-    const char* dot = std::find(start, end - 1, '.');
-    return std::string(format, dot) + "." + std::to_string(decimals) + (end - 1);
+    const auto [dot, letter] = findPrecision(format);
+    return std::string(format, dot) + "." + std::to_string(decimals) + letter;
 }
 
 // Leaves out the trailing zeros of the value's decimals
