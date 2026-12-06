@@ -626,9 +626,6 @@ bool renderEditorFrame() {
     // A screen-change notification can rebuild the list between frames.
     normalizeMonitorDpiScale();
     applyRelativeMouseData();
-    // scene windows claim these again while they draw
-    editor::Backend::clearCapturedMouseBounds();
-    editor::Backend::setGameViewFocused(false);
     ImGui::NewFrame();
 
     editor::App& app = editor::Backend::getApp();
@@ -1042,9 +1039,6 @@ int editor::Backend::init(int argc, char* argv[]) {
                 // A screen-change notification can rebuild the list between frames.
                 normalizeMonitorDpiScale();
                 applyRelativeMouseData();
-                // scene windows claim these again while they draw
-                clearCapturedMouseBounds();
-                setGameViewFocused(false);
                 ImGui::NewFrame();
 
                 if (visible && renderRequested) app.engineRender();

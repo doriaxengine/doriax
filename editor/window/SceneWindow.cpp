@@ -2324,6 +2324,9 @@ void editor::SceneWindow::show() {
 
     windowFocused = false;
     bool gameCursorInSceneRect = false;
+    // the playing view claims these again while it draws
+    Backend::clearCapturedMouseBounds();
+    Backend::setGameViewFocused(false);
 
     int openedScenesCount = 0;
     for (const auto& s : project->getScenes()) {

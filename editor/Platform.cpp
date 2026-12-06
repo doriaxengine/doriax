@@ -76,6 +76,10 @@ bool editor::Platform::isTouchDevice(){
 }
 
 void editor::Platform::setMouseMode(MouseMode mode){
+    // a capture waits until the game view has focus
+    if (mode == MouseMode::CAPTURED && !Backend::isGameViewFocused()) {
+        Backend::setMouseControlSuspended(true);
+    }
     Backend::setMouseMode(mode);
 }
 

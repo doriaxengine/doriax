@@ -150,9 +150,6 @@ bool EditorFrame::run(EditorFrameState& state){
 
     renderer->newFrame();
     platformNewFrame();
-    // scene windows claim these again while they draw
-    Backend::clearCapturedMouseBounds();
-    Backend::setGameViewFocused(false);
     ImGui::NewFrame();
 
     if (frameReady){
