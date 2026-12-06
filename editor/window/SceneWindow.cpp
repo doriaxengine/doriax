@@ -2430,6 +2430,8 @@ void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject, bool cap
         if (overView) {
             fullscreenMousePos = mousePos;
             fullscreenMouseTime = ImGui::GetTime();
+        } else {
+            fullscreenMouseTime = 0.0;
         }
     } else {
         // X11 loses it there: the bar waits a moment
