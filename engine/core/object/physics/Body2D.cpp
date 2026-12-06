@@ -92,6 +92,24 @@ static void changeSurfaceMaterial(b2BodyId bodyId, const Shape2D& shape, F chang
     }
 }
 
+// a chain keeps its filter on every segment
+template<typename F>
+static void changeFilter(const Shape2D& shape, F change){
+    auto apply = [&](b2ShapeId shapeId){
+        b2Filter filter = b2Shape_GetFilter(shapeId);
+        change(filter);
+        b2Shape_SetFilter(shapeId, filter);
+    };
+    forEachBox2DShape(shape, apply);
+    if (b2Chain_IsValid(shape.chain)){
+        std::vector<b2ShapeId> segments(b2Chain_GetSegmentCount(shape.chain));
+        b2Chain_GetSegments(shape.chain, segments.data(), (int)segments.size());
+        for (b2ShapeId segment : segments){
+            apply(segment);
+        }
+    }
+}
+
 static int appendShape2D(Body2DComponent& body){
     if (!body.shapes.validIndex(body.numShapes)){
         Log::error("Cannot add more than %u shapes to a 2D body (MAX_SHAPES_2D)", (unsigned int)body.shapes.size());
@@ -1087,12 +1105,9 @@ void Body2D::setBitsFilter(size_t shapeIndex, uint16_t categoryBits, uint16_t ma
         body.shapes[shapeIndex].maskBits = maskBits;
         if (deferShapeChange(body)) return;
 
-        forEachBox2DShape(body.shapes[shapeIndex], [&](b2ShapeId shapeId){
-            b2Filter filter = b2Shape_GetFilter(shapeId);
+        changeFilter(body.shapes[shapeIndex], [&](b2Filter& filter){
             filter.categoryBits = categoryBits;
             filter.maskBits = maskBits;
-
-            b2Shape_SetFilter(shapeId, filter);
         });
     }else{
         Log::error("Cannot find shape %i of body", shapeIndex);
@@ -1118,12 +1133,8 @@ void Body2D::setCategoryBitsFilter(size_t shapeIndex, uint16_t categoryBits){
         body.shapes[shapeIndex].categoryBits = categoryBits;
         if (deferShapeChange(body)) return;
 
-        forEachBox2DShape(body.shapes[shapeIndex], [&](b2ShapeId shapeId){
-            b2Filter filter = b2Shape_GetFilter(shapeId);
-
+        changeFilter(body.shapes[shapeIndex], [&](b2Filter& filter){
             filter.categoryBits = categoryBits;
-
-            b2Shape_SetFilter(shapeId, filter);
         });
     }else{
         Log::error("Cannot find shape %i of body", shapeIndex);
@@ -1137,12 +1148,8 @@ void Body2D::setMaskBitsFilter(size_t shapeIndex, uint16_t maskBits){
         body.shapes[shapeIndex].maskBits = maskBits;
         if (deferShapeChange(body)) return;
 
-        forEachBox2DShape(body.shapes[shapeIndex], [&](b2ShapeId shapeId){
-            b2Filter filter = b2Shape_GetFilter(shapeId);
-
+        changeFilter(body.shapes[shapeIndex], [&](b2Filter& filter){
             filter.maskBits = maskBits;
-
-            b2Shape_SetFilter(shapeId, filter);
         });
     }else{
         Log::error("Cannot find shape %i of body", shapeIndex);
@@ -1156,12 +1163,8 @@ void Body2D::setGroupIndexFilter(size_t shapeIndex, int16_t groupIndex){
         body.shapes[shapeIndex].groupIndex = groupIndex;
         if (deferShapeChange(body)) return;
 
-        forEachBox2DShape(body.shapes[shapeIndex], [&](b2ShapeId shapeId){
-            b2Filter filter = b2Shape_GetFilter(shapeId);
-
+        changeFilter(body.shapes[shapeIndex], [&](b2Filter& filter){
             filter.groupIndex = groupIndex;
-
-            b2Shape_SetFilter(shapeId, filter);
         });
     }else{
         Log::error("Cannot find shape %i of body", shapeIndex);
