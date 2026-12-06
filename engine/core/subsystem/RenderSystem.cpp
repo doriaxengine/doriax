@@ -9342,20 +9342,6 @@ void RenderSystem::destroyCamera(CameraComponent& camera, bool entityDestroyed){
     }
 }
 
-// Rect::fitOnRect moves the origin without shrinking the opposite edge, which widens a
-// scissor that starts outside the bounds
-static Rect intersectScissor(const Rect& rect, const Rect& bounds){
-    float boundsRight = bounds.getX() + bounds.getWidth();
-    float boundsTop = bounds.getY() + bounds.getHeight();
-
-    float left = std::min(std::max(rect.getX(), bounds.getX()), boundsRight);
-    float bottom = std::min(std::max(rect.getY(), bounds.getY()), boundsTop);
-    float right = std::max(std::min(rect.getX() + rect.getWidth(), boundsRight), left);
-    float top = std::max(std::min(rect.getY() + rect.getHeight(), boundsTop), bottom);
-
-    return Rect(left, bottom, right - left, top - bottom);
-}
-
 Rect RenderSystem::getScissorRect(UILayoutComponent& layout, ImageComponent& img, Transform& transform, const Rect& passViewport){
     // the scissor is in the pass target pixels, so it follows the viewport the color pass
     // applied: offscreen targets start at (0,0), a swapchain keeps the letterbox offset
@@ -9426,7 +9412,8 @@ Rect RenderSystem::getScissorRect(UILayoutComponent& layout, ImageComponent& img
         }
     }
 
-    return intersectScissor(Rect(minX, minY, maxX - minX, maxY - minY), passViewport);
+    Rect scissor(minX, minY, maxX - minX, maxY - minY);
+    return scissor.fitOnRect(passViewport);
 }
 
 void RenderSystem::updateTransform(Transform& transform, Entity entity){
@@ -13390,7 +13377,7 @@ void RenderSystem::draw(){
                     layout.scissor = getScissorRect(layout, img, transform, colorPassViewport);
                     // applied or not: a clipped away element still passes the empty rect down
                     if (inheritsScissor){
-                        layout.scissor = intersectScissor(layout.scissor, parentScissor);
+                        layout.scissor.fitOnRect(parentScissor);
                     }
                     layout.scissorActive = true;
                 }

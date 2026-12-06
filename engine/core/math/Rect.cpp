@@ -3,6 +3,8 @@
 // (c) Eduardo Doria and contributors
 // SPDX-License-Identifier: MIT
 
+#include <algorithm>
+
 using namespace doriax;
 
 Rect::Rect(){
@@ -123,24 +125,21 @@ void Rect::setRect(Rect rect){
     setRect(rect.getX(), rect.getY(), rect.getWidth(), rect.getHeight());
 }
 
+// Intersection with rect: an edge outside is cut, so moving the origin also shrinks the
+// size. A rect that misses it ends empty on its nearest edge.
 Rect& Rect::fitOnRect(Rect rect){
-    if (x < rect.getX())
-        x = rect.getX();
+    float boundsRight = rect.getX() + rect.getWidth();
+    float boundsBottom = rect.getY() + rect.getHeight();
 
-    if (y < rect.getY())
-        y = rect.getY();
+    float left = std::min(std::max(x, rect.getX()), boundsRight);
+    float top = std::min(std::max(y, rect.getY()), boundsBottom);
+    float right = std::max(std::min(x + width, boundsRight), left);
+    float bottom = std::max(std::min(y + height, boundsBottom), top);
 
-    if (x + width >= rect.getX() + rect.getWidth())
-        width = rect.getX() + rect.getWidth() - x;
-
-    if (y + height >= rect.getY() + rect.getHeight())
-        height = rect.getY() + rect.getHeight() - y;
-
-    if (width < 0)
-        width = 0;
-
-    if (height < 0)
-        height = 0;
+    x = left;
+    y = top;
+    width = right - left;
+    height = bottom - top;
 
     return *this;
 }
