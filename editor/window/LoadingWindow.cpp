@@ -129,7 +129,7 @@ void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress, bool
         if (!open) {
             ImGui::CloseCurrentPopup();
             wasShowing = false;
-        } else if (progress.hasActiveBuilds) {
+        } else {
             // Create a formatted string first, then use it with TreeNode
             char buildingText[256];
             snprintf(buildingText, sizeof(buildingText), "Building %d %s", progress.totalBuilds, progress.totalBuilds == 1 ? "resource" : "resources");
