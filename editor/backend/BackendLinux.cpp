@@ -1840,9 +1840,7 @@ void processEvent(XEvent& event) {
                 if (event.xmotion.x == centerX && event.xmotion.y == centerY) break;
                 backend->virtualMouseX += event.xmotion.x - centerX;
                 backend->virtualMouseY += event.xmotion.y - centerY;
-                editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
-                io.AddMousePosEvent(static_cast<float>(backend->virtualMouseX),
-                                    static_cast<float>(backend->virtualMouseY));
+                // updateMouseData clamps it and hands it to ImGui
                 XWarpPointer(backend->display, None, window->handle,
                              0, 0, 0, 0, centerX, centerY);
             } else {
