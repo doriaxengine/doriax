@@ -233,7 +233,10 @@ void editor::SceneWindow::requestPlayFocus(uint32_t sceneId) {
 
     project->setSelectedSceneId(sceneId);
     focusCanvasOnNextFrame[sceneId] = true;
-    focusSceneWindow(*sceneProject);
+    // the full screen view is already in front
+    if (sceneId != fullscreenSceneId) {
+        focusSceneWindow(*sceneProject);
+    }
 }
 
 void editor::SceneWindow::toggleFullscreen(uint32_t sceneId) {
@@ -251,7 +254,8 @@ void editor::SceneWindow::toggleFullscreen(uint32_t sceneId) {
     fullscreenSceneId = sceneId;
     fullscreenStartTime = ImGui::GetTime();
     fullscreenBarVisible = false;
-    fullscreenMouseY = FLT_MAX;
+    fullscreenBarFocused = false;
+    fullscreenMouseTime = 0.0;
     focusCanvasOnNextFrame[sceneId] = true;
 }
 
@@ -2356,7 +2360,7 @@ void editor::SceneWindow::drawPlayAspectButton() {
     }
 }
 
-void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
+void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject, bool captured) {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiStyle& style = ImGui::GetStyle();
     const bool isPaused = sceneProject.playState == ScenePlayState::PAUSED;
@@ -2366,22 +2370,36 @@ void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
     for (const char* icon : icons) {
         barSize.x += ImGui::CalcTextSize(icon).x + style.FramePadding.x * 2.0f;
     }
-    const ImVec2 barMin(viewport->Pos.x + std::floor((viewport->Size.x - barSize.x) * 0.5f), viewport->Pos.y);
+    barSize = ImVec2(std::ceil(barSize.x), std::ceil(barSize.y));
+    const ImVec2 viewMin = viewport->Pos;
+    const ImVec2 viewMax(viewMin.x + viewport->Size.x, viewMin.y + viewport->Size.y);
+    const ImVec2 barMin(viewMin.x + std::floor((viewport->Size.x - barSize.x) * 0.5f), viewMin.y);
 
-    // a captured cursor reaches the edge while the project holds it
-    const bool captured = Engine::getMouseMode() == MouseMode::CAPTURED && Backend::isGameViewFocused();
     const ImVec2 mousePos = ImGui::GetMousePos();
-    if (captured) {
+    const bool anyMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+
+    // a click on the bar gives the keyboard back to the project
+    if (fullscreenBarFocused && !anyMouseDown) {
+        focusCanvasOnNextFrame[sceneProject.id] = true;
+        fullscreenBarFocused = false;
+    }
+
+    if (captured || !Backend::getApp().isWindowFocused()) {
         fullscreenBarVisible = false;
-    } else if (!ImGui::IsMousePosValid(&mousePos)) {
-        // gone over the top edge, as into a title bar
-        fullscreenBarVisible = fullscreenBarVisible || fullscreenMouseY <= viewport->Pos.y + viewport->Size.y * 0.25f;
-    } else {
-        const bool anyMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+    } else if (ImGui::IsMousePosValid(&mousePos)) {
+        // Windows and macOS keep the position over the title bar
+        const bool overTitle = mousePos.y < viewMin.y && mousePos.y >= viewMin.y - Theme::dpi(48.0f);
+        const bool overView = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         const float reach = fullscreenBarVisible ? barSize.y + Theme::dpi(12.0f) : Theme::dpi(4.0f);
-        const ImVec2 reachMax(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + reach);
-        fullscreenBarVisible = ImGui::IsMouseHoveringRect(viewport->Pos, reachMax, false) && (fullscreenBarVisible || !anyMouseDown);
-        fullscreenMouseY = mousePos.y;
+        const bool atTop = mousePos.x >= viewMin.x && mousePos.x < viewMax.x && mousePos.y < viewMin.y + reach;
+        fullscreenBarVisible = atTop && (overTitle || (overView && mousePos.y >= viewMin.y)) && (fullscreenBarVisible || !anyMouseDown);
+        fullscreenMousePos = mousePos;
+        fullscreenMouseTime = ImGui::GetTime();
+    } else {
+        // X11 loses it there: the bar waits a moment
+        const float top = fullscreenMousePos.y - viewMin.y;
+        const bool overTop = top <= viewport->Size.y * 0.25f && top <= fullscreenMousePos.x - viewMin.x && top <= viewMax.x - fullscreenMousePos.x;
+        fullscreenBarVisible = (fullscreenBarVisible || (overTop && !anyMouseDown)) && ImGui::GetTime() - fullscreenMouseTime < 3.0;
     }
     if (!fullscreenBarVisible) {
         return;
@@ -2391,15 +2409,14 @@ void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
     ImGui::BeginChild("##FullscreenBar", barSize, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
+    fullscreenBarFocused = ImGui::IsWindowFocused();
 
-    bool used = false;
     if (ImGui::Button(icons[0])) {
         if (isPaused) {
             project->resume(sceneProject.id);
         } else {
             project->pause(sceneProject.id);
         }
-        used = true;
     }
     ImGui::SetItemTooltip(isPaused ? "Resume (F5)" : "Pause (F6)");
     ImGui::SameLine();
@@ -2414,11 +2431,6 @@ void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
     ImGui::SetItemTooltip("Exit full screen (F11)");
 
     ImGui::EndChild();
-
-    // the keyboard goes back to the project
-    if (used) {
-        focusCanvasOnNextFrame[sceneProject.id] = true;
-    }
 }
 
 void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect) {
@@ -2454,11 +2466,14 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
     }
 
     showCanvas(sceneProject, gameCursorInSceneRect);
-    showFullscreenBar(sceneProject);
+
+    // a captured cursor reaches the top edge while the project holds it
+    const bool captured = Engine::getMouseMode() == MouseMode::CAPTURED && Backend::isGameViewFocused();
+    showFullscreenBar(sceneProject, captured);
 
     // Escape belongs to the game
     if (ImGui::GetTime() - fullscreenStartTime < 3.0 && !fullscreenBarVisible) {
-        const char* hint = "Press F11 or move the mouse to the top edge to exit full screen";
+        const char* hint = captured ? "Press F11 to exit full screen" : "Press F11 or move the mouse to the top edge to exit full screen";
         const ImVec2 textSize = ImGui::CalcTextSize(hint);
         const ImVec2 padding(Theme::dpi(14.0f), Theme::dpi(8.0f));
         const ImVec2 hintMin(viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5f - padding.x, viewport->Pos.y + Theme::dpi(24.0f));
