@@ -1064,7 +1064,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // A captured cursor reports a virtual position that leaves the viewport,
         // so the mouse follows window focus like the keyboard below.
         const bool capturedMouse = Engine::getMouseMode() == MouseMode::CAPTURED;
-        const bool viewportFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && Backend::getApp().isWindowFocused();
+        const bool appFocused = Backend::getApp().isWindowFocused();
+        // leaving the editor frees it until the view is clicked
+        if (capturedMouse && !appFocused && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
+            ImGui::SetWindowFocus(nullptr);
+        }
+        const bool viewportFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && appFocused;
         bool forwardMouse = capturedMouse ? viewportFocused : isMouseInWindow;
 
         if (viewportFocused) {
