@@ -259,6 +259,7 @@ void applyRelativeMouseData() {
     // like ImGui's coordinates (unlike scrollingDeltaY).
     backend->virtualMouseY += backend->rawMouseY;
     backend->rawMouseX = backend->rawMouseY = 0.0;
+    editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
 
     // imgui_impl_osx posts an absolute position per move event, frozen at the
     // lock point while captured. WantSetMousePos drops those queued positions
