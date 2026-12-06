@@ -99,6 +99,7 @@ void editor::SceneWindow::resetProjectState() {
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
     height.clear();
+    panelSize.clear();
     framebufferScale.clear();
     canvasDpiScale.clear();
     hasNotification.clear();
@@ -129,6 +130,7 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     }
     width.erase(sceneId);
     height.erase(sceneId);
+    panelSize.erase(sceneId);
     framebufferScale.erase(sceneId);
     canvasDpiScale.erase(sceneId);
     hasNotification.erase(sceneId);
@@ -2130,30 +2132,20 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     const Entity previewCameraEntity = isCameraPreview ? sceneProject.sceneRender->getPreviewCameraEntity() : NULL_ENTITY;
 
     // the play view keeps the chosen proportion, with bars around it
-    ImVec2 canvasSize(0.0f, 0.0f);
-    const Vector2 playAspect = project->getPlayAspect();
-    const ImVec2 panelSize = ImGui::GetContentRegionAvail();
-    if ((!isStopped || isCameraPreview) && playAspect.x > 0.0f && playAspect.y > 0.0f && panelSize.x >= 1.0f && panelSize.y >= 1.0f) {
-        const float ratio = playAspect.x / playAspect.y;
-        canvasSize = panelSize;
-        if (panelSize.x / panelSize.y > ratio) {
-            canvasSize.x = std::max(1.0f, std::round(panelSize.y * ratio));
-        } else {
-            canvasSize.y = std::max(1.0f, std::round(panelSize.x / ratio));
-        }
-
-        const ImVec2 panelMin = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddRectFilled(panelMin, ImVec2(panelMin.x + panelSize.x, panelMin.y + panelSize.y), IM_COL32(0, 0, 0, 255));
-        ImGui::SetCursorScreenPos(ImVec2(panelMin.x + std::floor((panelSize.x - canvasSize.x) * 0.5f), panelMin.y + std::floor((panelSize.y - canvasSize.y) * 0.5f)));
-
-        // a click on the bars leaves the keyboard with the view
-        const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right);
-        if (mouseDown && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(panelMin, ImVec2(panelMin.x + panelSize.x, panelMin.y + panelSize.y))) {
-            focusCanvasOnNextFrame[sceneProject.id] = true;
-        }
+    const bool playView = sceneProject.playState == ScenePlayState::LOADING || sceneProject.playState == ScenePlayState::PLAYING
+        || sceneProject.playState == ScenePlayState::PAUSED;
+    const ImVec2 panelMin = ImGui::GetCursorScreenPos();
+    const ImVec2 panel = ImGui::GetContentRegionAvail();
+    const ImVec2 panelMax(panelMin.x + panel.x, panelMin.y + panel.y);
+    const ImVec2 canvasSize = (playView || isCameraPreview) ? fitPlayAspect(panel) : panel;
+    const bool hasBars = canvasSize.x != panel.x || canvasSize.y != panel.y;
+    panelSize[sceneProject.id] = panel;
+    if (hasBars) {
+        ImGui::GetWindowDrawList()->AddRectFilled(panelMin, panelMax, IM_COL32(0, 0, 0, 255));
+        ImGui::SetCursorScreenPos(ImVec2(panelMin.x + std::floor((panel.x - canvasSize.x) * 0.5f), panelMin.y + std::floor((panel.y - canvasSize.y) * 0.5f)));
     }
 
-    ImGui::BeginChild(("Canvas" + std::to_string(sceneProject.id)).c_str(), canvasSize);
+    ImGui::BeginChild(("Canvas" + std::to_string(sceneProject.id)).c_str(), hasBars ? canvasSize : ImVec2(0.0f, 0.0f));
     {
         if (focusCanvasOnNextFrame[sceneProject.id]) {
             ImGui::SetWindowFocus();
@@ -2299,6 +2291,40 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
         }
     }
     ImGui::EndChild();
+
+    // a click on the bars leaves the keyboard with the view
+    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
+    if (hasBars && clicked && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(panelMin, panelMax)) {
+        focusCanvasOnNextFrame[sceneProject.id] = true;
+    }
+}
+
+// The part of a panel the play view takes, all of it with no proportion chosen
+ImVec2 editor::SceneWindow::fitPlayAspect(const ImVec2& panel) const {
+    const Vector2 aspect = project->getPlayAspect();
+    if (aspect.x <= 0.0f || aspect.y <= 0.0f || panel.x < 1.0f || panel.y < 1.0f) {
+        return panel;
+    }
+
+    const float ratio = aspect.x / aspect.y;
+    if (panel.x / panel.y > ratio) {
+        return ImVec2(std::clamp(std::round(panel.y * ratio), 1.0f, panel.x), panel.y);
+    }
+    return ImVec2(panel.x, std::clamp(std::round(panel.x / ratio), 1.0f, panel.y));
+}
+
+bool editor::SceneWindow::getPlaySize(uint32_t sceneId, int& playWidth, int& playHeight) const {
+    auto it = panelSize.find(sceneId);
+    if (it == panelSize.end()) {
+        return false;
+    }
+
+    const ImVec2 size = fitPlayAspect(it->second);
+    const ImVec2 scale = canvasEngineScale(sceneId);
+    playWidth = (int)std::lround((float)(int)size.x * scale.x);
+    playHeight = (int)std::lround((float)(int)size.y * scale.y);
+
+    return playWidth > 0 && playHeight > 0;
 }
 
 void editor::SceneWindow::drawPlayAspectButton() {
@@ -2353,8 +2379,11 @@ void editor::SceneWindow::drawPlayAspectButton() {
         ImGui::TextUnformatted("Custom");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(Theme::dpi(120.0f));
-        if (UIUtils::dragFloat2("##PlayAspectCustom", &custom.x, 0.1f, 0.1f, 100.0f, "%g", ImGuiSliderFlags_AlwaysClamp)) {
-            setAspect(custom);
+        if (UIUtils::dragFloat2("##PlayAspectCustom", &custom.x, 0.1f, 0.1f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+            project->setPlayAspect(custom);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            project->saveWorkspaceFile();
         }
         ImGui::EndPopup();
     }

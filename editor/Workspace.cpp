@@ -9,6 +9,7 @@
 #include "render/SceneRender3D.h"
 #include "util/TextEncoding.h"
 
+#include <cmath>
 #include <fstream>
 
 namespace fs = std::filesystem;
@@ -154,7 +155,10 @@ void Workspace::load(const fs::path& projectPath) {
     readSection("the play aspect", source, [&]() {
         const YAML::Node aspectNode = root["playAspect"];
         if (!aspectNode || !aspectNode.IsSequence() || aspectNode.size() != 2) return;
-        playAspect = Vector2(aspectNode[0].as<float>(), aspectNode[1].as<float>());
+        const Vector2 aspect(aspectNode[0].as<float>(), aspectNode[1].as<float>());
+        if (std::isfinite(aspect.x) && std::isfinite(aspect.y) && aspect.x > 0.0f && aspect.y > 0.0f) {
+            playAspect = aspect;
+        }
     });
 
     if (root["scenes"] && root["scenes"].IsMap()) {

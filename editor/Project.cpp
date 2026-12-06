@@ -10732,6 +10732,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 LuaBinding::clearLoadedProjectModules();
 
                 // Apply project display settings before scripts read the canvas size.
+                editor::getEditorHost().applyPlayViewSize(sceneId);
                 Engine::setCanvasSize(canvasWidth, canvasHeight);
                 Engine::setScalingMode(scalingMode);
                 Engine::setTextureStrategy(textureStrategy);

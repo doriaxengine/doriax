@@ -2343,6 +2343,7 @@ void editor::App::loadStartupProject() {
         }
 
         project.setVSyncEnabled(false);
+        project.setPlayAspect(Vector2(0, 0));
         if (SceneProject* selected = project.getScene(benchmarkSceneId)) {
             selected->displaySettings.showGrid3D = false;
             selected->displaySettings.showOrigin = false;
@@ -2427,16 +2428,6 @@ void editor::App::engineRender(){
     if (projectLoading) {
         SystemRender::executeQueue();
         return;
-    }
-
-    // scripts start with the size of the play view
-    for (auto& sceneProject : project.getScenes()) {
-        if (sceneProject.playState != ScenePlayState::LOADING) continue;
-        const int width = sceneWindow->getWidth(sceneProject.id);
-        const int height = sceneWindow->getHeight(sceneProject.id);
-        if (width != 0 && height != 0 && Platform::setSizes(width, height)) {
-            Engine::systemViewChanged();
-        }
     }
 
     processMainThreadTasks();
@@ -2954,6 +2945,14 @@ void editor::App::prepareForProjectSwitch() {
     terrainEditWindow->resetProjectState();
     tilemapEditWindow->resetProjectState();
     dockspaceNeedsRebuild = true;
+}
+
+void editor::App::applyPlayViewSize(uint32_t sceneId) {
+    int width = 0;
+    int height = 0;
+    if (sceneWindow && sceneWindow->getPlaySize(sceneId, width, height)) {
+        Platform::setSizes(width, height);
+    }
 }
 
 void editor::App::requestScenePlayFocus(uint32_t sceneId) {

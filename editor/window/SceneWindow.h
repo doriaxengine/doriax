@@ -69,6 +69,7 @@ namespace doriax::editor {
 
         std::map<uint32_t, int> width;
         std::map<uint32_t, int> height;
+        std::map<uint32_t, ImVec2> panelSize;
         std::map<uint32_t, ImVec2> framebufferScale;
         std::map<uint32_t, float> canvasDpiScale;
 
@@ -86,6 +87,7 @@ namespace doriax::editor {
         void showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenBar(SceneProject& sceneProject, bool captured);
         void drawPlayAspectButton();
+        ImVec2 fitPlayAspect(const ImVec2& panel) const;
         void exitFullscreen();
         void sceneEventHandler(SceneProject* sceneProject);
         void forwardPlayKeyboardInput(ImGuiIO& io, int mods);
@@ -132,6 +134,8 @@ namespace doriax::editor {
         int getWidth(uint32_t sceneId) const;
         int getHeight(uint32_t sceneId) const;
         float getOverlayScale(uint32_t sceneId) const;
+        // The size a scene starts to play in, known before its view is laid out
+        bool getPlaySize(uint32_t sceneId, int& playWidth, int& playHeight) const;
 
         template<typename T>
         void drawSceneProperty(SceneProject* sceneProject, const std::string& propertyName, const char* label, ScenePropertyType inputType, float minValue = 0.0f, float maxValue = 1.0f, float col2Size = -1.0f) {
