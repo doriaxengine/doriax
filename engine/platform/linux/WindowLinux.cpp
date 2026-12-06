@@ -462,8 +462,9 @@ void WindowLinux::setPointer(bool relative, bool confined, Cursor cursor) {
     gRelativeMouse = false;
 
     if (relative || confined) {
+        // the editor's other windows report here too
         const int result = XGrabPointer(
-            gDisplay, gWindow, True,
+            gDisplay, gWindow, False,
             PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
             GrabModeAsync, GrabModeAsync,
             confined ? gWindow : None, cursor, CurrentTime);
