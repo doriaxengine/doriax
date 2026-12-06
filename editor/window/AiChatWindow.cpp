@@ -1331,9 +1331,12 @@ void AiChatWindow::drawProposals(const std::vector<ai::ActionProposal>& proposal
         if (proposal.executing) {
             ImGui::TextDisabled("Running...");
         } else {
+            // the same wait as the automatic runs
+            ImGui::BeginDisabled(ai::EditorActionExecutor::mustWait(project, proposal.toolName, proposal.arguments));
             if (ImGui::Button(ICON_FA_CHECK " Approve")) {
                 executeProposal(proposal.id);
             }
+            ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button(ICON_FA_XMARK " Dismiss")) {
                 service.removeProposal(proposal.id);
@@ -2738,8 +2741,8 @@ void AiChatWindow::autoRunProposals() {
             bool eligible = (mode == ai::ApprovalMode::FullAgent) ||
                             (mode == ai::ApprovalMode::SafeAutoRun && proposal.readOnly);
             if (eligible) {
-                if (ai::EditorActionExecutor::mustWait(project, proposal.toolName)) {
-                    return; // runs after the scene save, type change or Play start
+                if (ai::EditorActionExecutor::mustWait(project, proposal.toolName, proposal.arguments)) {
+                    return; // runs after a scene save, type change, Play start or stop
                 }
                 nextId = proposal.id;
                 break;

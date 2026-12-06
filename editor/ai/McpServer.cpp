@@ -475,7 +475,7 @@ ActionResult McpServer::runOnMainThread(const std::string& name, const Json& arg
         } else if (req.is_connection_closed()) {
             reason = "The client disconnected.";
         } else if (!call->claimed && std::chrono::steady_clock::now() - queuedAt > kQueueTimeout) {
-            reason = "The editor was busy (for example loading a project) and did not start this call in time. Try again.";
+            reason = "The editor was busy (for example loading a project or starting a scene) and did not start this call in time. Try again.";
         }
         if (reason.empty()) continue;
 
@@ -500,6 +500,8 @@ ActionResult McpServer::runOnMainThread(const std::string& name, const Json& arg
 // Main thread. Past the frame budget, the call waits for the next frame so a
 // batch of calls cannot freeze the editor.
 void McpServer::runCall(const std::shared_ptr<PendingCall>& call) {
+    // given up by its waiter
+    if (call->claimed) return;
     const auto now = std::chrono::steady_clock::now();
     if (ImGui::GetFrameCount() != budgetFrame) {
         budgetFrame = ImGui::GetFrameCount();
@@ -508,8 +510,8 @@ void McpServer::runCall(const std::shared_ptr<PendingCall>& call) {
         getEditorHost().enqueueMainThreadTask([this, call]() { runCall(call); });
         return;
     }
-    // Waits for the scene save, type change or Play start instead of failing
-    if (EditorActionExecutor::mustWait(project, call->name)) {
+    // Waits for a save, type change, Play start or stop
+    if (EditorActionExecutor::mustWait(project, call->name, call->arguments)) {
         getEditorHost().enqueueMainThreadTask([this, call]() { runCall(call); });
         return;
     }

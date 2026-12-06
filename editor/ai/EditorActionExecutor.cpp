@@ -2482,10 +2482,13 @@ bool EditorActionExecutor::isBlockedBySave(Project* project, const std::string& 
     return project->isAnySceneSaving() && !EditorActionRegistry::isReadOnly(name);
 }
 
-bool EditorActionExecutor::mustWait(Project* project, const std::string& name) {
-    // stop can still cancel a starting scene
+bool EditorActionExecutor::mustWait(Project* project, const std::string& name, const Json& arguments) {
+    // a stop can still cancel a starting scene
+    const auto action = arguments.find("action");
+    const bool stop = name == "control_play_mode" && action != arguments.end() && action->is_string() &&
+                      lower(action->get<std::string>()) == "stop";
     return isBlockedBySave(project, name) || project->isSceneTypeChanging() ||
-           (project->isAnySceneLoading() && name != "control_play_mode");
+           (project->isAnySceneLoading() && !stop);
 }
 
 ActionResult EditorActionExecutor::execute(const std::string& name,

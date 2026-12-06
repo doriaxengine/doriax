@@ -30,8 +30,8 @@ public:
     static void logFailure(const ActionResult& result, const std::string& source);
     // Changes can't run while a save thread reads the scene
     static bool isBlockedBySave(Project* project, const std::string& name);
-    // a scene save, type change or Play start finishes first
-    static bool mustWait(Project* project, const std::string& name);
+    // a scene save, type change, Play start or stop finishes first
+    static bool mustWait(Project* project, const std::string& name, const Json& arguments);
 
 private:
     Project* project;
