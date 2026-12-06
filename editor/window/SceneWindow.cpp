@@ -1091,7 +1091,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
 
         // A drag that leaves the viewport keeps being forwarded until its button comes up
-        if (playMouseSceneId == sceneProject->id) {
+        if (!capturedMouse && playMouseSceneId == sceneProject->id) {
             for (int button : playPressedMouseButtons) {
                 if (ImGui::IsMouseDown(button)) {
                     forwardMouse = true;
