@@ -95,6 +95,7 @@ void editor::SceneWindow::resetProjectState() {
     lookActive.clear();
     lookReturnPos.clear();
     focusCanvasOnNextFrame.clear();
+    playFocusFrame.clear();
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
     height.clear();
@@ -122,6 +123,7 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     lookActive.erase(sceneId);
     lookReturnPos.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
+    playFocusFrame.erase(sceneId);
     if (fullscreenSceneId == sceneId) {
         fullscreenSceneId = NULL_PROJECT_SCENE;
     }
@@ -987,10 +989,14 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
 }
 
 void editor::SceneWindow::releasePlayMouseButtons(int mods){
+    float x = playMousePos.x;
+    float y = playMousePos.y;
     // The engine drops events outside the view rect, so keep the synthetic release inside it
-    const Rect view = Engine::getViewRect();
-    const float x = std::clamp(playMousePos.x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
-    const float y = std::clamp(playMousePos.y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
+    if (Engine::getMouseMode() != MouseMode::CAPTURED && !Engine::isAllowEventsOutCanvas()) {
+        const Rect view = Engine::getViewRect();
+        x = std::clamp(x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
+        y = std::clamp(y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
+    }
     for (int button : playPressedMouseButtons){
         if (project->isSimulateTouch()) {
             Engine::systemTouchEnd(0, x, y);
@@ -1060,12 +1066,29 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // A captured cursor reports a virtual position that leaves the viewport,
         // so the mouse follows window focus like the keyboard below.
         const bool capturedMouse = Engine::getMouseMode() == MouseMode::CAPTURED;
-        bool forwardMouse = capturedMouse
-            ? ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
-            : isMouseInWindow;
+        const bool appFocused = Backend::getApp().isWindowFocused();
+        // leaving the editor frees it until the view is clicked
+        if (capturedMouse && !appFocused && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
+            ImGui::SetWindowFocus(nullptr);
+        }
+        const bool viewportFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && appFocused;
+        bool forwardMouse = capturedMouse ? viewportFocused : isMouseInWindow;
+
+        if (viewportFocused) {
+            Backend::setGameViewFocused(true);
+            // keeps a captured cursor, even a new one, off other panels
+            Backend::setCapturedMouseBounds(windowPos, windowSize, ImGui::GetWindowViewport()->ID);
+        }
+
+        // a refocused view waits a frame for the cursor to come back
+        const int frame = ImGui::GetFrameCount();
+        if (capturedMouse && viewportFocused && playFocusFrame[sceneProject->id] != frame - 1) {
+            forwardMouse = false;
+        }
+        if (viewportFocused) playFocusFrame[sceneProject->id] = frame;
 
         // A drag that leaves the viewport keeps being forwarded until its button comes up
-        if (playMouseSceneId == sceneProject->id) {
+        if (!capturedMouse && playMouseSceneId == sceneProject->id) {
             for (int button : playPressedMouseButtons) {
                 if (ImGui::IsMouseDown(button)) {
                     forwardMouse = true;
@@ -1074,9 +1097,21 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
+        // -FLT_MAX after focus loss would give the game NaN deltas
+        if (!ImGui::IsMousePosValid()) {
+            forwardMouse = false;
+        }
+
         if (forwardMouse) {
             float x = mousePos.x - windowPos.x;
             float y = mousePos.y - windowPos.y;
+            // the game also gets the motion held at the edge
+            if (capturedMouse) {
+                const ImVec2 overflow = Backend::getCapturedMouseOverflow();
+                x += overflow.x;
+                y += overflow.y;
+            }
+            const ImVec2 viewPos(x, y);
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
@@ -1087,9 +1122,13 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 (x >= view.getX() && x <= view.getX() + view.getWidth() &&
                  y >= view.getY() && y <= view.getY() + view.getHeight());
 
+            // the game position, which keeps moving past a capture's edge
+            const bool moved = x != playMousePos.x || y != playMousePos.y;
             if (accepted) {
                 playMouseSceneId = sceneProject->id;
                 playMousePos = ImVec2(x, y);
+                // a later capture continues from here
+                Backend::setGameMousePos(viewPos);
             }
 
             if (project->isSimulateTouch()) {
@@ -1097,7 +1136,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     Engine::systemTouchStart(0, x, y);
                     if (accepted) playPressedMouseButtons.insert(ImGuiMouseButton_Left);
-                } else if (playPressedMouseButtons.count(ImGuiMouseButton_Left) && (mouseDelta.x != 0 || mouseDelta.y != 0)) {
+                } else if (playPressedMouseButtons.count(ImGuiMouseButton_Left) && moved) {
                     Engine::systemTouchMove(0, x, y);
                 }
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && playPressedMouseButtons.count(ImGuiMouseButton_Left)) {
@@ -1116,7 +1155,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                         Engine::systemMouseDown(i, x, y, mods);
                         if (accepted) playPressedMouseButtons.insert(i);
                     }
-                    if (ImGui::IsMouseReleased(i)) {
+                    // only releases of presses the game got, not a recapture click
+                    if (ImGui::IsMouseReleased(i) && playPressedMouseButtons.count(i)) {
                         Engine::systemMouseUp(i, x, y, mods);
                         if (accepted) playPressedMouseButtons.erase(i);
                     }
@@ -2289,6 +2329,13 @@ void editor::SceneWindow::show() {
 
     windowFocused = false;
     bool gameCursorInSceneRect = false;
+    // the playing view claims these again while it draws
+    Backend::clearCapturedMouseBounds();
+    Backend::setGameViewFocused(false);
+    // a new play session's first capture starts at the cursor
+    if (!project->isPlaySessionActive()) {
+        Backend::clearGameMousePos();
+    }
 
     int openedScenesCount = 0;
     for (const auto& s : project->getScenes()) {

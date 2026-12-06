@@ -59,6 +59,9 @@ namespace doriax::editor {
         uint32_t playMouseSceneId = 0;
         ImVec2 playMousePos = ImVec2(0, 0);
 
+        // last frame the play view had focus
+        std::map<uint32_t, int> playFocusFrame;
+
         std::map<uint32_t, int> width;
         std::map<uint32_t, int> height;
         std::map<uint32_t, ImVec2> framebufferScale;

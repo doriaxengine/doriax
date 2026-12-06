@@ -297,6 +297,7 @@ void applyRelativeMouseData() {
     backend->virtualMouseX += backend->rawMouseX;
     backend->virtualMouseY += backend->rawMouseY;
     backend->rawMouseX = backend->rawMouseY = 0;
+    editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
 
     // WM_MOUSEMOVE still queues the physical cursor position while raw input is
     // active. If a key event follows it, ImGui's input trickling can defer the
@@ -310,6 +311,9 @@ void applyRelativeMouseData() {
         static_cast<float>(backend->virtualMouseX),
         static_cast<float>(backend->virtualMouseY));
     io.WantSetMousePos = true;
+    // the clipped OS cursor may be over another viewport
+    if (const ImGuiID viewport = editor::Backend::getCapturedMouseViewport())
+        io.AddMouseViewportEvent(viewport);
 }
 
 void pollGamepads() {
@@ -1017,6 +1021,7 @@ void editor::Backend::disableMouseCursor() {
             backend->virtualMouseX = position.x;
             backend->virtualMouseY = position.y;
         }
+        seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
     }
     // Saves the cursor position and clips it to the client area
     WindowWin::setRelativeMouse(true, true);

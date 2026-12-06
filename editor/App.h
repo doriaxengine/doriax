@@ -108,6 +108,9 @@ namespace doriax::editor{
         float footerFramerate = 0.0f;
         float footerDeltaMs = 0.0f;
 
+        // the editor or a dragged-out panel has OS focus
+        bool windowFocused = true;
+
         // Branch in the footer and change marks in the code editor
         GitMonitor gitMonitor;
 
@@ -353,6 +356,7 @@ namespace doriax::editor{
 
         // Each frame, from the backend loop
         void setWindowFocused(bool focused);
+        bool isWindowFocused() const { return windowFocused; }
 
         static std::filesystem::path getUserCacheBaseDir();
         static std::filesystem::path getUserShaderCacheDir();

@@ -462,8 +462,9 @@ void WindowLinux::setPointer(bool relative, bool confined, Cursor cursor) {
     gRelativeMouse = false;
 
     if (relative || confined) {
+        // relative motion over other editor windows comes here too
         const int result = XGrabPointer(
-            gDisplay, gWindow, True,
+            gDisplay, gWindow, relative ? False : True,
             PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
             GrabModeAsync, GrabModeAsync,
             confined ? gWindow : None, cursor, CurrentTime);

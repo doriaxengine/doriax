@@ -2865,10 +2865,7 @@ void editor::App::setWakeCallback(std::function<void()> cb) {
 }
 
 void editor::App::setWindowFocused(bool focused) {
-    // A panel dragged out into its own OS window counts too
-    for (const ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports) {
-        focused = focused || (viewport->Flags & ImGuiViewportFlags_IsFocused) != 0;
-    }
+    windowFocused = focused;
     gitMonitor.setFocused(focused);
 }
 

@@ -243,6 +243,7 @@ void captureEditorCursor() {
         ? io.MousePos.x : backend->view.bounds.size.width * 0.5;
     backend->virtualMouseY = io.MousePos.y > -FLT_MAX
         ? io.MousePos.y : backend->view.bounds.size.height * 0.5;
+    editor::Backend::seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
     backend->rawMouseX = backend->rawMouseY = 0.0;
     WindowMac::setCursorCaptured(true, true);
     WindowMac::setCursorHidden(true);
@@ -259,6 +260,7 @@ void applyRelativeMouseData() {
     // like ImGui's coordinates (unlike scrollingDeltaY).
     backend->virtualMouseY += backend->rawMouseY;
     backend->rawMouseX = backend->rawMouseY = 0.0;
+    editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
 
     // imgui_impl_osx posts an absolute position per move event, frozen at the
     // lock point while captured. WantSetMousePos drops those queued positions
@@ -1010,8 +1012,11 @@ int editor::Backend::init(int argc, char* argv[]) {
                 const bool frameSync = app.isBenchmarkMode() ? false : (playSessionActive
                     ? activeProject->isVSyncEnabled()
                     : AppSettings::getEditorVSyncEnabled());
+                // a captured cursor goes back while the view lacks focus
+                const bool capturedUnfocused =
+                    Engine::getMouseMode() == MouseMode::CAPTURED && !isGameViewFocused();
                 setMouseControlSuspended(playSessionActive &&
-                    !activeProject->isGameInputActive());
+                    (!activeProject->isGameInputActive() || capturedUnfocused));
 
                 const bool desiredFrameSync = focused && frameSync;
                 if (desiredFrameSync != currentFrameSync) {

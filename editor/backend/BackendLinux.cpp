@@ -249,6 +249,14 @@ NativeWindow* findWindow(Window handle) {
     return it == backend->windows.end() ? nullptr : it->second;
 }
 
+// a panel dragged out into its own window counts too
+bool isAnyWindowFocused() {
+    for (const auto& [handle, window] : backend->windows) {
+        if (window->focused) return true;
+    }
+    return false;
+}
+
 ImGuiViewport* findViewport(NativeWindow* window) {
     return window ? ImGui::FindViewportByPlatformHandle(window) : nullptr;
 }
@@ -1404,7 +1412,15 @@ void updateMouseCursor() {
 
 void updateMouseData() {
     ImGuiIO& io = ImGui::GetIO();
-    if (io.WantSetMousePos && !WindowLinux::isRelativeMouse()) {
+    // the virtual cursor replaces queued positions, as on Win32
+    if (WindowLinux::isRelativeMouse()) {
+        editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
+        io.MousePos = ImVec2(static_cast<float>(backend->virtualMouseX),
+                             static_cast<float>(backend->virtualMouseY));
+        io.WantSetMousePos = true;
+        return;
+    }
+    if (io.WantSetMousePos) {
         int x = static_cast<int>(io.MousePos.x);
         int y = static_cast<int>(io.MousePos.y);
         if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
@@ -1773,21 +1789,21 @@ void processEvent(XEvent& event) {
             window->focused = true;
             if (window->inputContext) XSetICFocus(window->inputContext);
             io.AddFocusEvent(true);
-            if (window == backend->mainWindow) {
-                // XWayland may not send RESOURCE_MANAGER PropertyNotify.
-                applyDesktopUiScaleToMonitors();
-                if (!backend->mouseControlSuspended &&
-                    (backend->gameMouseMode == MouseMode::CAPTURED ||
-                     backend->gameMouseMode == MouseMode::CONFINED))
-                    editor::Backend::setMouseMode(backend->gameMouseMode);
-            }
+            // XWayland may not send RESOURCE_MANAGER PropertyNotify.
+            if (window == backend->mainWindow) applyDesktopUiScaleToMonitors();
+            // confinement is to the main window, so only it restores it
+            if (!backend->mouseControlSuspended &&
+                (backend->gameMouseMode == MouseMode::CAPTURED ||
+                 (backend->gameMouseMode == MouseMode::CONFINED && window == backend->mainWindow)))
+                editor::Backend::setMouseMode(backend->gameMouseMode);
             break;
         case FocusOut:
             backend->redrawRequested = true;
             window->focused = false;
             if (window->inputContext) XUnsetICFocus(window->inputContext);
             io.AddFocusEvent(false);
-            if (window == backend->mainWindow) {
+            // a dragged-out window losing focus counts too
+            if (!isAnyWindowFocused()) {
                 WindowLinux::releasePointer();
                 WindowLinux::discardSavedPointer();
             }
@@ -1825,8 +1841,7 @@ void processEvent(XEvent& event) {
                 if (event.xmotion.x == centerX && event.xmotion.y == centerY) break;
                 backend->virtualMouseX += event.xmotion.x - centerX;
                 backend->virtualMouseY += event.xmotion.y - centerY;
-                io.AddMousePosEvent(static_cast<float>(backend->virtualMouseX),
-                                    static_cast<float>(backend->virtualMouseY));
+                // updateMouseData clamps it and hands it to ImGui
                 XWarpPointer(backend->display, None, window->handle,
                              0, 0, 0, 0, centerX, centerY);
             } else {
@@ -2852,7 +2867,7 @@ int editor::Backend::init(int argc, char* argv[]) {
         state.framePeriod = backend->framePeriod;
         state.forceRedraw = forceRedraw;
         state.minimized = isWindowMinimized(backend->mainWindow);
-        state.focused = backend->mainWindow->focused;
+        state.focused = isAnyWindowFocused();
         getWindowSize(backend->mainWindow, state.width, state.height);
         if (!backend->editorFrame.run(state))
             backend->shouldClose = true;
@@ -2953,6 +2968,7 @@ void editor::Backend::disableMouseCursor() {
         const bool hasPosition = io.MousePos.x > -FLT_MAX && io.MousePos.y > -FLT_MAX;
         backend->virtualMouseX = hasPosition ? io.MousePos.x : WindowLinux::getWidth() * 0.5;
         backend->virtualMouseY = hasPosition ? io.MousePos.y : WindowLinux::getHeight() * 0.5;
+        seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
         WindowLinux::setPointer(true, false, WindowLinux::invisibleCursor());
         WindowLinux::centerPointer();
     }
