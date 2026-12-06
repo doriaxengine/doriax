@@ -28,7 +28,7 @@ namespace doriax{
     struct DORIAX_API Material{
         // --- start shader part
         Vector4 baseColorFactor = Vector4(1.0f, 1.0f, 1.0f, 1.0f);  // linear color
-        float metallicFactor = 1.0f;
+        float metallicFactor = 0.0f;
         float roughnessFactor = 1.0f;
         float alphaCutoff = 0.5f;
         uint8_t _pad_28[4];

@@ -186,6 +186,8 @@ void MeshSystem::setImageDecodeMaxDimension(int dimension){
 
 void MeshSystem::applyDefaultGLTFMaterial(Material& material) {
     material = Material();
+    // glTF's default is metallic
+    material.metallicFactor = 1.0f;
 }
 
 void MeshSystem::applyDefaultObjMaterial(Submesh& submesh) {
