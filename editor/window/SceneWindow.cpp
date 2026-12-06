@@ -1107,8 +1107,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 x += overflow.x;
                 y += overflow.y;
             }
-            // a later capture continues from here
-            Backend::setGameMousePos(ImVec2(x, y));
+            const ImVec2 viewPos(x, y);
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
@@ -1124,6 +1123,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             if (accepted) {
                 playMouseSceneId = sceneProject->id;
                 playMousePos = ImVec2(x, y);
+                // a later capture continues from here
+                Backend::setGameMousePos(viewPos);
             }
 
             if (project->isSimulateTouch()) {
