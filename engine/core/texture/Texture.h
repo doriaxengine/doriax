@@ -52,6 +52,7 @@ namespace doriax{
             bool alphaBorderAuto;
 
             void reloadAlphaBorder(bool wasFixed);
+            void takePooledRender();
 
         public:
             Texture();

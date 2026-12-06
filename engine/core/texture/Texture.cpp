@@ -476,6 +476,13 @@ TextureLoadResult Texture::load() {
     return result;
 }
 
+// the sampler is part of the pool key
+void Texture::takePooledRender(){
+    if (!framebuffer && !loadFromPath && !id.empty()){
+        render = TexturePool::get(getRenderId());
+    }
+}
+
 void Texture::retryLoad(){
     if (loadFromPath && !framebuffer)
         needLoad = true;
@@ -628,7 +635,8 @@ unsigned int Texture::getHeight() const{
 bool Texture::isTransparent() const{
     if (!data){
         // a copy that took its render from the pool has no data
-        return render && render->isTransparent();
+        std::shared_ptr<TextureRender> pooled = (render || id.empty()) ? render : TexturePool::get(getRenderId());
+        return pooled && pooled->isTransparent();
     }
     return getData().isTransparent();
 }
@@ -649,8 +657,8 @@ void Texture::releaseData(){
 
 bool Texture::empty() const{
     if (!needLoad && !data && !render && !framebuffer)
-        // a pooled id still draws after its pixels were released
-        return id.empty() || !TexturePool::get(getRenderId());
+        // an id draws from the pool, or from the pixels load() takes
+        return id.empty() || (!TexturePool::get(getRenderId()) && !hasTexturePixels(TextureDataPool::get(id), numFaces));
 
     return false;
 }
@@ -678,7 +686,10 @@ void Texture::setMinFilter(TextureFilter filter){
     if (framebuffer){
         framebuffer->setMinFilter(filter);
     }
-    minFilter = filter;
+    if (minFilter != filter){
+        minFilter = filter;
+        takePooledRender();
+    }
 }
 
 TextureFilter Texture::getMinFilter() const{
@@ -692,7 +703,10 @@ void Texture::setMagFilter(TextureFilter filter){
     if (framebuffer){
         framebuffer->setMagFilter(filter);
     }
-    magFilter = filter;
+    if (magFilter != filter){
+        magFilter = filter;
+        takePooledRender();
+    }
 }
 
 TextureFilter Texture::getMagFilter() const{
@@ -706,7 +720,10 @@ void Texture::setWrapU(TextureWrap wrapU){
     if (framebuffer){
         framebuffer->setWrapU(wrapU);
     }
-    this->wrapU = wrapU;
+    if (this->wrapU != wrapU){
+        this->wrapU = wrapU;
+        takePooledRender();
+    }
 }
 
 TextureWrap Texture::getWrapU() const{
@@ -720,7 +737,10 @@ void Texture::setWrapV(TextureWrap wrapV){
     if (framebuffer){
         framebuffer->setWrapV(wrapV);
     }
-    this->wrapV = wrapV;
+    if (this->wrapV != wrapV){
+        this->wrapV = wrapV;
+        takePooledRender();
+    }
 }
 
 void Texture::setSvgScale(float scale){
