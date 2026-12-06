@@ -1185,6 +1185,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("seed", &TerrainFoliageLayer::seed, &TerrainFoliageLayer::seed)
         .addProperty("castShadows", &TerrainFoliageLayer::castShadows, &TerrainFoliageLayer::castShadows)
         .addProperty("windSway", &TerrainFoliageLayer::windSway, &TerrainFoliageLayer::windSway)
+        .addProperty("shader", &TerrainFoliageLayer::shader, &TerrainFoliageLayer::shader)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

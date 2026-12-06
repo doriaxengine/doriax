@@ -1707,6 +1707,17 @@ void editor::Project::applyCustomShaderPathChange(const std::function<bool(std::
                 changed = true;
             }
         }
+
+        auto terrains = registry->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); ++i) {
+            TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            for (TerrainFoliageLayer& layer : terrain.foliageLayers) {
+                if (!layer.shader.empty() && transform(layer.shader)) {
+                    terrain.needUpdateFoliage = true;
+                    changed = true;
+                }
+            }
+        }
         return changed;
     };
 

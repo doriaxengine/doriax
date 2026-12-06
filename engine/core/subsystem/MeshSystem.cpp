@@ -4006,14 +4006,14 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
             instmesh.fadeEnd = fadeEnd;
             instmesh.cullNearDistance = preview ? 0.0f : std::clamp(layer.minDrawDistance * distanceScale, 0.0f, drawDistance);
             mesh.castShadows = layer.castShadows;
-            // wind sway uses the engine's wind shader
+            // the layer's shader, else the engine's wind when it sways
             static const std::string windShader = "shaders/wind.glsl";
-            const bool sway = layer.windSway > 0.0f;
+            const std::string& layerShader = (layer.shader.empty() && layer.windSway > 0.0f) ? windShader : layer.shader;
             const float swayHeight = mesh.verticesAABB.getMaximum().y;
             for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
                 std::string& shader = mesh.submeshes[s].material.shader;
-                if (sway ? shader.empty() : shader == windShader){
-                    shader = sway ? windShader : std::string();
+                if (shader != layerShader){
+                    shader = layerShader;
                     mesh.needReload = true;
                 }
                 ShaderUniformValues& values = mesh.submeshes[s].material.shaderUniforms;

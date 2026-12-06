@@ -758,7 +758,7 @@ const std::vector<ToolDefinition>& cachedTools() {
         },
         {
             "set_terrain_foliage_layer",
-            "Add, change or remove one foliage layer of a terrain as one undoable step. A foliage layer scatters a single-mesh model (the geometry must sit on the file's root node) where its density map is painted; instances are resolved at runtime around the camera. Omit layer_index to append a new layer; give it to change that layer, or with remove to delete it. Fields left out keep their value (or the default on a new layer). Paths must be inside the assets directory.",
+            "Add, change or remove one foliage layer of a terrain as one undoable step. A foliage layer scatters a single-mesh model (the geometry must sit on the file's root node) where its density map is painted; instances are resolved at runtime around the camera. Omit layer_index to append a new layer; give it to change that layer, or with remove to delete it. Fields left out keep their value (or the default on a new layer). Model and map paths must be inside the assets directory.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"entity_id", integerSchema("Terrain entity id")},
@@ -780,7 +780,8 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"min_draw_distance", numberSchema("Distance from the camera inside which instances are skipped (0 = none). A copy of a layer with a simpler mesh, min_draw_distance near the original's draw_distance and a longer draw_distance becomes its far level of detail")},
                 {"seed", integerSchema("Random seed of the scatter")},
                 {"cast_shadows", boolSchema("Whether the instances cast shadows")},
-                {"wind_sway", numberSchema("How far the tips bend in 10 m/s of scene wind (scene property wind), 0 = still")}
+                {"wind_sway", numberSchema("How far the tips bend in 10 m/s of scene wind (scene property wind), 0 = still")},
+                {"shader_path", stringSchema("Project-relative mesh shader file (.glsl or .shader) the instances draw with, or an engine one. Empty draws with the engine's wind shader when wind_sway is above 0")}
             }),
             false
         },

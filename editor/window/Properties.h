@@ -311,10 +311,6 @@ namespace doriax::editor{
         void drawCustomShaderRow(ComponentType cpType, ShaderType shaderType, SceneProject* sceneProject, std::vector<Entity> entities);
         // a material's shader file
         void drawMaterialShaderRow(SceneProject* sceneProject, const std::vector<Entity>& entities, unsigned int submesh, const std::function<void()>& onChanged);
-        // a shader file slot with its buttons
-        void drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
-                               const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
-                               const std::string& inheritedShader = std::string());
         // texture parameters, at prefix + "shaderTextures[name]"
         void drawShaderTextureRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities,
                                    const ShaderEffectAnnotations& annotations, const std::string& prefix, const std::function<void()>& onChanged);
@@ -439,6 +435,11 @@ namespace doriax::editor{
         void setOpen(bool open);
         bool isOpen() const;
         void focusNameInput();
+
+        // a shader file slot with its buttons
+        void drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
+                               const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
+                               const std::string& inheritedShader = std::string());
     };
 
 }

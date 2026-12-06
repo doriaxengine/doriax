@@ -28,6 +28,7 @@
 #include "util/TerrainNoise.h"
 #include "util/UIUtils.h"
 #include "util/Util.h"
+#include "window/Properties.h"
 #include "window/ResourcesWindow.h"
 #include "window/Widgets.h"
 
@@ -3117,6 +3118,10 @@ void editor::TerrainEditWindow::show(){
         if (layerCount > 0 && !layersChanged){
             TerrainFoliageLayer layer = terrain.foliageLayers[selectedFoliageLayer];
             drawFoliageMesh(layer);
+            terrainPropertyRow("Shader", "Mesh shader file of the instances. Without one, a layer that sways uses the engine's wind shader.");
+            const std::string shaderName = layer.meshPath.empty() ? "Foliage" : fs::path(layer.meshPath).stem().string();
+            Backend::getApp().getPropertiesWindow()->drawShaderFileRow(ShaderType::MESH, layer.shader, shaderName,
+                [&](const std::string& shader){ setFoliageLayerProperty("shader", shader); }, "foliage_shader");
             drawMapSettings(TerrainMapRef(TerrainMapTarget::DensityMap, selectedFoliageLayer), "Density map", densityMapResolution);
             terrainPropertyRow("Paint");
             ImGui::BeginDisabled(terrain.foliageLayers[selectedFoliageLayer].densityMap.empty());

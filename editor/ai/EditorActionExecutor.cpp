@@ -2445,6 +2445,8 @@ bool setShaderParameterValue(const std::string& property, const Json& args, Shad
     return true;
 }
 
+std::string shaderFileError(Project* project, const std::string& shader);
+
 } // namespace
 
 EditorActionExecutor::EditorActionExecutor(Project* project, ResourcesWindow* resourcesWindow, const HttpClient* httpClient)
@@ -4451,6 +4453,13 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
         if (arguments.contains("cast_shadows")) {
             if (!arguments["cast_shadows"].is_boolean()) return failResult("cast_shadows must be a boolean.");
             layer.castShadows = arguments["cast_shadows"].get<bool>();
+        }
+        if (arguments.contains("shader_path")) {
+            if (!arguments["shader_path"].is_string()) return failResult("shader_path must be a string.");
+            const std::string shader = arguments["shader_path"].get<std::string>();
+            const std::string fileError = shader.empty() ? std::string() : shaderFileError(project, shader);
+            if (!fileError.empty()) return failResult("shader_path " + fileError);
+            layer.shader = shader;
         }
         if (layer.minScale > layer.maxScale) return failResult("min_scale must not exceed max_scale.");
         message = "Set terrain foliage layer " + std::to_string(index) + " through the command history.";

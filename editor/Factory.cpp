@@ -1424,6 +1424,8 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
         code << ind << var << ".seed = " << formatUInt(layer.seed) << ";\n";
         code << ind << var << ".castShadows = " << formatBool(layer.castShadows) << ";\n";
         code << ind << var << ".windSway = " << formatFloat(layer.windSway) << ";\n";
+        if (!layer.shader.empty())
+            code << ind << var << ".shader = " << formatString(layer.shader) << ";\n";
         code << ind << "terrain.foliageLayers.push_back(" << var << ");\n";
     }
     code << ind << "terrain.needUpdateTerrain = true;\n";

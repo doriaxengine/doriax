@@ -132,6 +132,7 @@ namespace doriax{
         unsigned int seed = 0;
         bool castShadows = true; // off spares grass-scale scatter the shadow cascades
         float windSway = 0; // tips bend this far at 10 m/s of scene wind
+        std::string shader; // mesh shader file of the instances
     };
 
     struct DORIAX_API TerrainComponent{

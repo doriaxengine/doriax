@@ -6256,6 +6256,7 @@ YAML::Node editor::Stream::encodeTerrainFoliageLayer(const TerrainFoliageLayer& 
     node["seed"] = layer.seed;
     node["castShadows"] = layer.castShadows;
     node["windSway"] = layer.windSway;
+    if (!layer.shader.empty()) node["shader"] = layer.shader;
     return node;
 }
 
@@ -6277,6 +6278,7 @@ TerrainFoliageLayer editor::Stream::decodeTerrainFoliageLayer(const YAML::Node& 
     layer.drawDistance = decodeFinite(node["drawDistance"], layer.drawDistance);
     layer.minDrawDistance = decodeFinite(node["minDrawDistance"], layer.minDrawDistance);
     layer.windSway = decodeFinite(node["windSway"], layer.windSway);
+    if (node["shader"]) layer.shader = node["shader"].as<std::string>();
     return layer;
 }
 

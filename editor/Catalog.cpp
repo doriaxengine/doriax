@@ -1562,6 +1562,7 @@ namespace {
         if (fieldName == ".seed") return {PropertyType::UInt, UpdateFlags_Terrain_Foliage, &def.seed, &layer.seed};
         if (fieldName == ".castShadows") return {PropertyType::Bool, UpdateFlags_Terrain_Foliage, &def.castShadows, &layer.castShadows};
         if (fieldName == ".windSway") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.windSway, &layer.windSway};
+        if (fieldName == ".shader") return {PropertyType::String, UpdateFlags_Terrain_Foliage, &def.shader, &layer.shader};
 
         return PropertyData();
     }
@@ -2836,6 +2837,7 @@ namespace {
             field(".seed", PropertyType::UInt, (void*)&defLayer.seed, layer ? (void*)&layer->seed : nullptr);
             field(".castShadows", PropertyType::Bool, (void*)&defLayer.castShadows, layer ? (void*)&layer->castShadows : nullptr);
             field(".windSway", PropertyType::Float, (void*)&defLayer.windSway, layer ? (void*)&layer->windSway : nullptr);
+            field(".shader", PropertyType::String, (void*)&defLayer.shader, layer ? (void*)&layer->shader : nullptr);
         }
     }
 
