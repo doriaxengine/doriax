@@ -2060,6 +2060,11 @@ void UISystem::getPanelEdges(const PanelComponent& panel, const UILayoutComponen
     edgeLeft = Rect(minX, minY, width, height);
 }
 
+// A rect its panel cuts away entirely is empty, and contains() would still take its edge
+static bool containsPointer(Rect uiRect, float x, float y){
+    return uiRect.getWidth() > 0 && uiRect.getHeight() > 0 && uiRect.contains(Vector2(x, y));
+}
+
 Rect UISystem::fitOnPanel(Rect uiRect, Entity parentPanel){
     Transform& paneltransform =  scene->getComponent<Transform>(parentPanel);
     UILayoutComponent& panellayout =  scene->getComponent<UILayoutComponent>(parentPanel);
@@ -3319,13 +3324,13 @@ bool UISystem::eventOnPointerDown(float x, float y){
                         uirect = fitOnPanel(uirect, layout->panel);
                     }
 
-                    if (uirect.contains(Vector2(x, y)) && !layout->ignoreEvents){ //TODO: inside to polygon
+                    if (containsPointer(uirect, x, y) && !layout->ignoreEvents){ //TODO: inside to polygon
                         lastUIFromPointer = entity;
                         lastPanelFromPointer = layout->panel;
                     }
 
                     if (signature.test(scene->getComponentId<PanelComponent>())){
-                        if (uirect.contains(Vector2(x, y)) && !layout->ignoreEvents){
+                        if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
                             lastPanelFromPointer = entity;
                         }
                     }
@@ -3409,7 +3414,7 @@ bool UISystem::eventOnPointerUp(float x, float y){
                 uirect = fitOnPanel(uirect, layout->panel);
             }
 
-            if (uirect.contains(Vector2(x, y)) && !layout->ignoreEvents){
+            if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
                 currentUIFromPointer = entity;
             }
         }
@@ -3693,7 +3698,7 @@ bool UISystem::eventOnPointerMove(float x, float y){
                         uirect = fitOnPanel(uirect, layout.panel);
                     }
 
-                    if (uirect.contains(Vector2(x, y)) && !layout.ignoreEvents){
+                    if (containsPointer(uirect, x, y) && !layout.ignoreEvents){
                         currentUIFromPointerHover = entity;
                         cursor = CursorType::ARROW;
 
