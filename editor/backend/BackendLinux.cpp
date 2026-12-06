@@ -1412,7 +1412,15 @@ void updateMouseCursor() {
 
 void updateMouseData() {
     ImGuiIO& io = ImGui::GetIO();
-    if (io.WantSetMousePos && !WindowLinux::isRelativeMouse()) {
+    // the virtual cursor replaces queued positions, as on Win32
+    if (WindowLinux::isRelativeMouse()) {
+        editor::Backend::clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
+        io.MousePos = ImVec2(static_cast<float>(backend->virtualMouseX),
+                             static_cast<float>(backend->virtualMouseY));
+        io.WantSetMousePos = true;
+        return;
+    }
+    if (io.WantSetMousePos) {
         int x = static_cast<int>(io.MousePos.x);
         int y = static_cast<int>(io.MousePos.y);
         if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
@@ -2963,10 +2971,6 @@ void editor::Backend::disableMouseCursor() {
         backend->virtualMouseX = hasPosition ? io.MousePos.x : WindowLinux::getWidth() * 0.5;
         backend->virtualMouseY = hasPosition ? io.MousePos.y : WindowLinux::getHeight() * 0.5;
         seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
-        // inside the game view before the first move
-        clampCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
-        io.AddMousePosEvent(static_cast<float>(backend->virtualMouseX),
-                            static_cast<float>(backend->virtualMouseY));
         WindowLinux::setPointer(true, false, WindowLinux::invisibleCursor());
         WindowLinux::centerPointer();
     }
