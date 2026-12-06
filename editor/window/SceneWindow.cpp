@@ -95,7 +95,7 @@ void editor::SceneWindow::resetProjectState() {
     lookActive.clear();
     lookReturnPos.clear();
     focusCanvasOnNextFrame.clear();
-    playViewportFocused.clear();
+    playFocusFrame.clear();
     suppressPlayMouseUntilRelease.clear();
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
@@ -124,7 +124,7 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     lookActive.erase(sceneId);
     lookReturnPos.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
-    playViewportFocused.erase(sceneId);
+    playFocusFrame.erase(sceneId);
     suppressPlayMouseUntilRelease.erase(sceneId);
     if (fullscreenSceneId == sceneId) {
         fullscreenSceneId = NULL_PROJECT_SCENE;
@@ -1079,11 +1079,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
 
         // the click that recaptures the cursor is not game input
+        const int frame = ImGui::GetFrameCount();
         bool& suppressMouse = suppressPlayMouseUntilRelease[sceneProject->id];
-        if (capturedMouse && viewportFocused && !playViewportFocused[sceneProject->id]) {
+        if (capturedMouse && viewportFocused && playFocusFrame[sceneProject->id] != frame - 1) {
             suppressMouse = true;
         }
-        playViewportFocused[sceneProject->id] = viewportFocused;
+        if (viewportFocused) playFocusFrame[sceneProject->id] = frame;
         if (suppressMouse) {
             forwardMouse = false;
             if (!ImGui::IsAnyMouseDown()) suppressMouse = false;
@@ -1181,8 +1182,6 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             return;
         }
     } else {
-        playViewportFocused[sceneProject->id] = false;
-        suppressPlayMouseUntilRelease[sceneProject->id] = false;
         // Play stopped, paused or detached with input still held
         if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
         if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);
