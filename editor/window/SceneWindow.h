@@ -46,6 +46,8 @@ namespace doriax::editor {
 
         uint32_t fullscreenSceneId = NULL_PROJECT_SCENE;
         double fullscreenStartTime = 0.0;
+        bool fullscreenBarVisible = false;
+        float fullscreenMouseY = 0.0f;
 
         // Engine keys sent down during play but not yet released, and the
         // scene the play session belongs to. Engine Input state is static,
@@ -79,6 +81,7 @@ namespace doriax::editor {
         void closeSceneInternal(uint32_t sceneId);
         void showCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
+        void showFullscreenBar(SceneProject& sceneProject);
         void exitFullscreen();
         void sceneEventHandler(SceneProject* sceneProject);
         void forwardPlayKeyboardInput(ImGuiIO& io, int mods);

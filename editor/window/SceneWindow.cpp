@@ -250,6 +250,8 @@ void editor::SceneWindow::toggleFullscreen(uint32_t sceneId) {
 
     fullscreenSceneId = sceneId;
     fullscreenStartTime = ImGui::GetTime();
+    fullscreenBarVisible = false;
+    fullscreenMouseY = FLT_MAX;
     focusCanvasOnNextFrame[sceneId] = true;
 }
 
@@ -2271,6 +2273,71 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     ImGui::EndChild();
 }
 
+void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const bool isPaused = sceneProject.playState == ScenePlayState::PAUSED;
+
+    const char* icons[] = { isPaused ? ICON_FA_PLAY : ICON_FA_PAUSE, ICON_FA_STOP, ICON_FA_MINIMIZE };
+    ImVec2 barSize(style.WindowPadding.x * 2.0f + style.ItemSpacing.x * 2.0f, style.WindowPadding.y * 2.0f + ImGui::GetFrameHeight());
+    for (const char* icon : icons) {
+        barSize.x += ImGui::CalcTextSize(icon).x + style.FramePadding.x * 2.0f;
+    }
+    const ImVec2 barMin(viewport->Pos.x + std::floor((viewport->Size.x - barSize.x) * 0.5f), viewport->Pos.y);
+
+    // a captured cursor reaches the edge while the project holds it
+    const bool captured = Engine::getMouseMode() == MouseMode::CAPTURED && Backend::isGameViewFocused();
+    const ImVec2 mousePos = ImGui::GetMousePos();
+    if (captured) {
+        fullscreenBarVisible = false;
+    } else if (!ImGui::IsMousePosValid(&mousePos)) {
+        // gone over the top edge, as into a title bar
+        fullscreenBarVisible = fullscreenBarVisible || fullscreenMouseY <= viewport->Pos.y + viewport->Size.y * 0.25f;
+    } else {
+        const bool anyMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+        const float reach = fullscreenBarVisible ? barSize.y + Theme::dpi(12.0f) : Theme::dpi(4.0f);
+        const ImVec2 reachMax(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + reach);
+        fullscreenBarVisible = ImGui::IsMouseHoveringRect(viewport->Pos, reachMax, false) && (fullscreenBarVisible || !anyMouseDown);
+        fullscreenMouseY = mousePos.y;
+    }
+    if (!fullscreenBarVisible) {
+        return;
+    }
+
+    ImGui::SetCursorScreenPos(barMin);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+    ImGui::BeginChild("##FullscreenBar", barSize, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleColor();
+
+    bool used = false;
+    if (ImGui::Button(icons[0])) {
+        if (isPaused) {
+            project->resume(sceneProject.id);
+        } else {
+            project->pause(sceneProject.id);
+        }
+        used = true;
+    }
+    ImGui::SetItemTooltip(isPaused ? "Resume (F5)" : "Pause (F6)");
+    ImGui::SameLine();
+    if (ImGui::Button(icons[1])) {
+        project->stop(sceneProject.id);
+    }
+    ImGui::SetItemTooltip("Stop (F7)");
+    ImGui::SameLine();
+    if (ImGui::Button(icons[2])) {
+        exitFullscreen();
+    }
+    ImGui::SetItemTooltip("Exit full screen (F11)");
+
+    ImGui::EndChild();
+
+    // the keyboard goes back to the project
+    if (used) {
+        focusCanvasOnNextFrame[sceneProject.id] = true;
+    }
+}
+
 void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect) {
     // Its docked tab can be hidden behind another one
     sceneProject.isVisible = true;
@@ -2304,10 +2371,11 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
     }
 
     showCanvas(sceneProject, gameCursorInSceneRect);
+    showFullscreenBar(sceneProject);
 
     // Escape belongs to the game
-    if (ImGui::GetTime() - fullscreenStartTime < 3.0) {
-        const char* hint = "Press F11 to exit full screen";
+    if (ImGui::GetTime() - fullscreenStartTime < 3.0 && !fullscreenBarVisible) {
+        const char* hint = "Press F11 or move the mouse to the top edge to exit full screen";
         const ImVec2 textSize = ImGui::CalcTextSize(hint);
         const ImVec2 padding(Theme::dpi(14.0f), Theme::dpi(8.0f));
         const ImVec2 hintMin(viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5f - padding.x, viewport->Pos.y + Theme::dpi(24.0f));
