@@ -6,7 +6,6 @@
 #include "Theme.h"
 #include "resources/icons/doriax-logo_png.h"
 #include "imgui.h"
-#include "imgui_internal.h"
 #include <algorithm>
 #include <vector>
 

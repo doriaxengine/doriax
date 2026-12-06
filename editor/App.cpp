@@ -8,6 +8,7 @@
 #include "Backend.h"
 #include "Engine.h"
 #include "render/SystemRender.h"
+#include "thread/ResourceProgress.h"
 
 #include "external/IconsFontAwesome6.h"
 #include "command/CommandHandle.h"
