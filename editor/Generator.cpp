@@ -1516,6 +1516,10 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += getEditorPluginAbiCheck();
     cmakeContent += "if(DORIAX_EDITOR_PLUGIN)\n";
     cmakeContent += "    add_compile_definitions(DORIAX_EDITOR_PLUGIN)\n";
+    cmakeContent += "    # GCC's unique symbols tie a reloaded build to the first one\n";
+    cmakeContent += "    if(CMAKE_CXX_COMPILER_ID STREQUAL \"GNU\" AND NOT WIN32 AND NOT APPLE)\n";
+    cmakeContent += "        add_compile_options(-fno-gnu-unique)\n";
+    cmakeContent += "    endif()\n";
     cmakeContent += "endif()\n\n";
 
     // Match the engine DLL shipped beside this editor, which DORIAX_LIB_DIR defaults
