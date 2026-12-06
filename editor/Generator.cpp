@@ -1509,7 +1509,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "# The engine's Jolt runs on SSE 4.2: its inline code here has to match\n";
     cmakeContent += "add_compile_definitions(JPH_USE_SSE4_1 JPH_USE_SSE4_2)\n";
     cmakeContent += "if(NOT CMAKE_CXX_COMPILER_ID STREQUAL \"MSVC\")\n";
-    cmakeContent += "    add_compile_options(-msse4.2 -mpopcnt)\n";
+    cmakeContent += "    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-msse4.2> $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-mpopcnt>)\n";
     cmakeContent += "endif()\n\n";
 #endif
 
