@@ -2899,6 +2899,21 @@ bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderDat
 }
 
 namespace {
+    // tiled maps alias without mipmaps and blur at low angles
+    TextureFilter terrainMinFilter(TextureFilter filter){
+        return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
+    }
+
+    // the material maps repeat by the base tiling
+    void setTerrainMaterialFilters(Material& material){
+        for (Texture* texture : {&material.baseColorTexture, &material.metallicRoughnessTexture, &material.occlusionTexture,
+                                 &material.emissiveTexture, &material.normalTexture}){
+            if (!texture->empty() && !texture->isFramebuffer()){
+                texture->setMinFilter(terrainMinFilter(texture->getMinFilter()));
+            }
+        }
+    }
+
     // The loader parses the scale back out of the suffix, so the cache key carries it
     std::string terrainSourceKey(const Texture& texture){
         const std::string path = texture.getPath(0);
@@ -2979,12 +2994,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         }
     }
 
-    // Tiled surface maps alias badly at distance without mipmaps. A color-only terrain
-    // keeps whatever filter its layer textures ask for, so its look is unchanged.
-    TextureFilter minFilter = sampled->getMinFilter();
-    if (minFilter == TextureFilter::LINEAR && hasTerrainSurfaceLayers(terrain)){
-        minFilter = TextureFilter::LINEAR_MIPMAP_LINEAR;
-    }
+    const TextureFilter minFilter = terrainMinFilter(sampled->getMinFilter());
 
     auto matches = [&](const TerrainDetailArray& other){
         return other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&
@@ -3865,6 +3875,9 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         }
         if (mesh.submeshes[i].hasMorphTarget){
             mesh.submeshes[i].slotVSMorphTarget = shaderData.getUniformBlockIndex(UniformBlockType::VS_MORPHTARGET);
+        }
+        if (terrain){
+            setTerrainMaterialFilters(mesh.submeshes[i].material);
         }
         if (!loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights)){
             return false;
@@ -5463,6 +5476,9 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             if (mesh.submeshes[i].needUpdateTexture || needUpdateFramebuffer){
                 ShaderData& shaderData = mesh.submeshes[i].shader.get()->shaderData;
+                if (terrain){
+                    setTerrainMaterialFilters(mesh.submeshes[i].material);
+                }
                 if (loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights) &&
                         loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
                     // and other parameter values
