@@ -1518,7 +1518,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "    add_compile_definitions(DORIAX_EDITOR_PLUGIN)\n";
     cmakeContent += "    # GCC's unique symbols tie a reloaded build to the first one\n";
     cmakeContent += "    if(CMAKE_CXX_COMPILER_ID STREQUAL \"GNU\" AND NOT WIN32 AND NOT APPLE)\n";
-    cmakeContent += "        add_compile_options(-fno-gnu-unique)\n";
+    cmakeContent += "        add_compile_options($<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fno-gnu-unique>)\n";
     cmakeContent += "    endif()\n";
     cmakeContent += "endif()\n\n";
 
