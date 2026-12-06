@@ -249,6 +249,14 @@ NativeWindow* findWindow(Window handle) {
     return it == backend->windows.end() ? nullptr : it->second;
 }
 
+// a panel dragged out into its own window counts too
+bool isAnyWindowFocused() {
+    for (const auto& [handle, window] : backend->windows) {
+        if (window->focused) return true;
+    }
+    return false;
+}
+
 ImGuiViewport* findViewport(NativeWindow* window) {
     return window ? ImGui::FindViewportByPlatformHandle(window) : nullptr;
 }
@@ -2853,7 +2861,7 @@ int editor::Backend::init(int argc, char* argv[]) {
         state.framePeriod = backend->framePeriod;
         state.forceRedraw = forceRedraw;
         state.minimized = isWindowMinimized(backend->mainWindow);
-        state.focused = backend->mainWindow->focused;
+        state.focused = isAnyWindowFocused();
         getWindowSize(backend->mainWindow, state.width, state.height);
         if (!backend->editorFrame.run(state))
             backend->shouldClose = true;
