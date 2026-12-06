@@ -3621,11 +3621,9 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         Log::warn("Terrain cannot be an InstancedMesh");
     }
 
-    if (mesh.autoTransparency){
-        // Recompute from every current submesh below. This also clears a stale
-        // transparent flag when a model is reloaded with OPAQUE/MASK materials.
-        mesh.transparent = false;
-    }
+    // Recomputed from every current submesh below. This also clears a stale
+    // transparent flag when a model is reloaded with OPAQUE/MASK materials.
+    bool transparent = false;
 
     std::map<std::string, Buffer*> buffers;
     std::map<std::string, BufferRender*> bufferNameToRender;
@@ -3921,8 +3919,8 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
 
         const bool alphaBlend = usesAlphaBlend(mesh.submeshes[i].material);
         mesh.submeshes[i].alphaBlend = alphaBlend;
-        if (mesh.autoTransparency && !mesh.transparent && alphaBlend){
-            mesh.transparent = true;
+        if (alphaBlend){
+            transparent = true;
         }
     
         unsigned int indexCount = 0;
@@ -4244,6 +4242,11 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             }
         }
         //----------End G-buffer shader---------------
+    }
+
+    // a load still waiting keeps the flag it had
+    if (mesh.autoTransparency){
+        mesh.transparent = transparent;
     }
 
     mesh.needReload = false;
