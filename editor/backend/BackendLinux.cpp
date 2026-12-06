@@ -1789,21 +1789,20 @@ void processEvent(XEvent& event) {
             window->focused = true;
             if (window->inputContext) XSetICFocus(window->inputContext);
             io.AddFocusEvent(true);
-            if (window == backend->mainWindow) {
-                // XWayland may not send RESOURCE_MANAGER PropertyNotify.
-                applyDesktopUiScaleToMonitors();
-                if (!backend->mouseControlSuspended &&
-                    (backend->gameMouseMode == MouseMode::CAPTURED ||
-                     backend->gameMouseMode == MouseMode::CONFINED))
-                    editor::Backend::setMouseMode(backend->gameMouseMode);
-            }
+            // XWayland may not send RESOURCE_MANAGER PropertyNotify.
+            if (window == backend->mainWindow) applyDesktopUiScaleToMonitors();
+            if (!backend->mouseControlSuspended &&
+                (backend->gameMouseMode == MouseMode::CAPTURED ||
+                 backend->gameMouseMode == MouseMode::CONFINED))
+                editor::Backend::setMouseMode(backend->gameMouseMode);
             break;
         case FocusOut:
             backend->redrawRequested = true;
             window->focused = false;
             if (window->inputContext) XUnsetICFocus(window->inputContext);
             io.AddFocusEvent(false);
-            if (window == backend->mainWindow) {
+            // a dragged-out window losing focus counts too
+            if (!isAnyWindowFocused()) {
                 WindowLinux::releasePointer();
                 WindowLinux::discardSavedPointer();
             }
