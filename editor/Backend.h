@@ -33,8 +33,7 @@ namespace doriax::editor{
             // Temporarily hands the OS cursor back to the editor (visible + free) while a
             // play session is paused or loading, without discarding the game's requested
             // mouse mode. The mode is reapplied when the suspension is lifted (resume).
-            // Driven from the main loop. Window focus is intentionally not a factor here:
-            // Platform backends release a captured cursor on focus loss.
+            // Driven from the main loop, also while a captured game view lacks focus.
             static void setMouseControlSuspended(bool suspended);
             static void setGameCursorInSceneRect(bool inSceneRect);
 

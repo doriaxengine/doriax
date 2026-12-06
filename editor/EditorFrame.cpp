@@ -110,10 +110,10 @@ bool EditorFrame::run(EditorFrameState& state){
 
     // Hand the cursor back to the editor while a play session isn't actively
     // running (paused, detached or loading) so a game-held cursor lock can't trap the mouse.
-    // Same while another panel has focus: the game gets no input then, so a hidden,
-    // captured cursor would leave no way to reach Escape or click back into the game.
+    // A captured one also goes back while the game view has no focus.
+    const bool capturedUnfocused = Engine::getMouseMode() == MouseMode::CAPTURED && !Backend::isGameViewFocused();
     Backend::setMouseControlSuspended(
-        playSessionActive && (!project->isGameInputActive() || !Backend::isGameViewFocused()));
+        playSessionActive && (!project->isGameInputActive() || capturedUnfocused));
 
     const bool idleFrame = !state.forceRedraw && isIdle();
 
