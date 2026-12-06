@@ -33,8 +33,10 @@ void LoadingWindow::show() {
     }
 
     bool dragDropActive = ImGui::IsDragDropActive();
+    // a modal would take the focus, and Play its held keys
+    bool playing = app.getProject()->isAnyScenePlaying();
 
-    if (hasBuilds && !dragDropActive) {
+    if (hasBuilds && !dragDropActive && !playing) {
         if (!wasShowing) {
             ImGui::OpenPopup("Loading");
             wasShowing = true;
@@ -47,7 +49,35 @@ void LoadingWindow::show() {
             ImGui::CloseCurrentPopup();
             wasShowing = false;
         }
+        if (hasBuilds && playing) {
+            drawPlayOverlay(ResourceProgress::getOverallProgress());
+        }
     }
+}
+
+void LoadingWindow::drawPlayOverlay(const OverallBuildProgress& progress) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float margin = Theme::dpi(16.0f);
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - margin, viewport->WorkPos.y + viewport->WorkSize.y - margin),
+                            ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    ImGui::SetNextWindowSize(ImVec2(Theme::dpi(260.0f), 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.85f);
+
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDecoration |
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoBringToFrontOnFocus |
+        ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoInputs;
+
+    if (ImGui::Begin("##PlayLoading", nullptr, flags)) {
+        ImGui::Text("Loading %d resources", progress.totalBuilds);
+        ImGui::ProgressBar(progress.totalProgress, ImVec2(-1.0f, 0.0f), "");
+    }
+    ImGui::End();
 }
 
 void LoadingWindow::drawProjectOverlay(const std::string& status) {
