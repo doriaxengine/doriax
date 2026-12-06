@@ -1175,6 +1175,12 @@ namespace {
         if (propertyName.compare(fieldPos, 12, "sensorEvents") == 0 && fieldPos + 12 == propertyName.size()) {
             return {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defaultShape.sensorEvents, (void*)&shape.sensorEvents};
         }
+        if (propertyName.compare(fieldPos, 12, "categoryBits") == 0 && fieldPos + 12 == propertyName.size()) {
+            return {PropertyType::UInt16, UpdateFlags_Body2D, (void*)&defaultShape.categoryBits, (void*)&shape.categoryBits};
+        }
+        if (propertyName.compare(fieldPos, 8, "maskBits") == 0 && fieldPos + 8 == propertyName.size()) {
+            return {PropertyType::UInt16, UpdateFlags_Body2D, (void*)&defaultShape.maskBits, (void*)&shape.maskBits};
+        }
 
         constexpr const char* verticesPrefix = "vertices[";
         if (propertyName.compare(fieldPos, 9, verticesPrefix) == 0) {
@@ -3021,6 +3027,8 @@ namespace {
             ps["shapes[" + idx + "].contactEvents"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defShape.contactEvents, compRef ? (void*)&shape.contactEvents : nullptr};
             ps["shapes[" + idx + "].preSolveEvents"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defShape.preSolveEvents, compRef ? (void*)&shape.preSolveEvents : nullptr};
             ps["shapes[" + idx + "].sensorEvents"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defShape.sensorEvents, compRef ? (void*)&shape.sensorEvents : nullptr};
+            ps["shapes[" + idx + "].categoryBits"] = {PropertyType::UInt16, UpdateFlags_Body2D, (void*)&defShape.categoryBits, compRef ? (void*)&shape.categoryBits : nullptr};
+            ps["shapes[" + idx + "].maskBits"] = {PropertyType::UInt16, UpdateFlags_Body2D, (void*)&defShape.maskBits, compRef ? (void*)&shape.maskBits : nullptr};
 
             for (int v = 0; v < (compRef ? (int)shape.numVertices : 1); v++) {
                 std::string vidx = compRef ? std::to_string(v) : "";

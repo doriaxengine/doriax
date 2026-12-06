@@ -2429,8 +2429,14 @@ bool editor::Properties::propertyHeader(std::string label, float secondColSize, 
 }
 
 // a grid of the 20 user layers, or of a physics filter's 16 bits
-void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& id, const std::string& label, SceneProject* sceneProject, const std::vector<Entity>& entities, uint32_t defaultMask, const std::string& help){
+void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& id, const std::string& label, SceneProject* sceneProject, std::vector<Entity> entities, uint32_t defaultMask, const std::string& help){
     Scene* scene = sceneProject->scene;
+    // a shape index some selected bodies don't have
+    entities.erase(std::remove_if(entities.begin(), entities.end(), [&](Entity entity){
+        return !Catalog::findProperty(scene, entity, cpType, id).ref;
+    }), entities.end());
+    if (entities.empty())
+        return;
     const bool bits = Catalog::findProperty(scene, entities[0], cpType, id).type == PropertyType::UInt16;
     const int count = bits ? 16 : 20;
     auto readMask = [&](Entity entity) -> uint32_t {
@@ -11290,6 +11296,8 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                 propertyRow(RowPropertyType::Bool, cpType, shapeKey + ".sensorEvents", "Sensor Events", sceneProject, entities);
             }
         }
+        layerMaskRow(cpType, shapeKey + ".categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
+        layerMaskRow(cpType, shapeKey + ".maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories it collides with, if their mask includes its category too.");
         if (shape.type == Shape2DType::POLYGON && shape.source == Shape2DSource::NONE){
             ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::SubtleText);
             propertyHeader("Reset shape");
