@@ -2910,7 +2910,8 @@ ActionResult EditorActionExecutor::createEntity(const Json& arguments) {
     }
 
     return okResult("Created entity through the command history.",
-                    Json{{"scene_id", sceneId}, {"entity_id", cmd->getEntity()}});
+                    Json{{"scene_id", sceneId}, {"entity_id", cmd->getEntity()},
+                         {"name", sceneProject->scene->getEntityName(cmd->getEntity())}});
 }
 
 ActionResult EditorActionExecutor::setEntityTransform(const Json& arguments) {
