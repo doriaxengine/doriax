@@ -7,6 +7,7 @@
 #include "editor/Out.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
@@ -137,12 +138,32 @@ std::string editor::CommandRunner::findNinja() {
 }
 #endif
 
+// "origin : [subcategory] error [code]: text", as MSBuild, GCC and Clang print
+static bool isCanonicalError(const std::string& line) {
+    size_t pos = 0;
+    while ((pos = line.find(" error", pos)) != std::string::npos) {
+        const bool hasOrigin = line.find(':') < pos;
+        pos += 6;
+        if (!hasOrigin || pos >= line.size() || (line[pos] != ' ' && line[pos] != ':')) continue;
+
+        // a code has digits, as C2065 or LNK1104
+        size_t next = line.find_first_not_of(' ', pos);
+        const size_t code = next;
+        bool hasDigit = false;
+        while (next < line.size() && std::isalnum(static_cast<unsigned char>(line[next]))) {
+            hasDigit = hasDigit || std::isdigit(static_cast<unsigned char>(line[next]));
+            next++;
+        }
+        if (next > code && !hasDigit) continue;
+
+        next = line.find_first_not_of(' ', next);
+        if (next != std::string::npos && line[next] == ':') return true;
+    }
+    return false;
+}
+
 void editor::CommandRunner::collectBuildError(const std::string& line, std::vector<std::string>& errors) {
-    // MSVC, MSBuild, GCC and Clang
-    static const char* const markers[] = {": error C", ": fatal error C", "error LNK", ": error MSB", ": error:", "fatal error:"};
-    const bool isError = std::any_of(std::begin(markers), std::end(markers), [&line](const char* marker) {
-        return line.find(marker) != std::string::npos;
-    });
+    const bool isError = isCanonicalError(line) || line.find("fatal error:") != std::string::npos;
     if (!isError || errors.size() >= 20) return;
 
     // MSBuild repeats each error at the end with " [project.vcxproj]"

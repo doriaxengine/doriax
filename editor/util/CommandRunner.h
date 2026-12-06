@@ -51,7 +51,7 @@ namespace doriax::editor {
         // Windows SDK and CRT libraries. Returns "" when not needed / not found.
         static std::string msvcEnvPrefix(const std::string& generator);
 
-        // Adds line to errors if it is a compiler, linker or MSBuild error (up to 20, no repeats)
+        // Adds line to errors if it is an error of a build tool (up to 20, no repeats)
         static void collectBuildError(const std::string& line, std::vector<std::string>& errors);
 
 #ifdef _WIN32
