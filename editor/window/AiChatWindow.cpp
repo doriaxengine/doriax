@@ -2739,7 +2739,7 @@ void AiChatWindow::autoRunProposals() {
                             (mode == ai::ApprovalMode::SafeAutoRun && proposal.readOnly);
             if (eligible) {
                 if (ai::EditorActionExecutor::mustWait(project, proposal.toolName)) {
-                    return; // runs after the scene save or type change
+                    return; // runs after the scene save, type change or Play start
                 }
                 nextId = proposal.id;
                 break;

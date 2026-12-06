@@ -2483,7 +2483,9 @@ bool EditorActionExecutor::isBlockedBySave(Project* project, const std::string& 
 }
 
 bool EditorActionExecutor::mustWait(Project* project, const std::string& name) {
-    return isBlockedBySave(project, name) || project->isSceneTypeChanging();
+    // stop can still cancel a starting scene
+    return isBlockedBySave(project, name) || project->isSceneTypeChanging() ||
+           (project->isAnySceneLoading() && name != "control_play_mode");
 }
 
 ActionResult EditorActionExecutor::execute(const std::string& name,

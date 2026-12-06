@@ -508,7 +508,7 @@ void McpServer::runCall(const std::shared_ptr<PendingCall>& call) {
         getEditorHost().enqueueMainThreadTask([this, call]() { runCall(call); });
         return;
     }
-    // Waits for the scene save or type change instead of failing
+    // Waits for the scene save, type change or Play start instead of failing
     if (EditorActionExecutor::mustWait(project, call->name)) {
         getEditorHost().enqueueMainThreadTask([this, call]() { runCall(call); });
         return;

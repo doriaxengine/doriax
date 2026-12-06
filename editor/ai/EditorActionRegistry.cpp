@@ -566,7 +566,7 @@ const std::vector<ToolDefinition>& cachedTools() {
         },
         {
             "control_play_mode",
-            "Start, pause, resume, or stop play mode for a scene.",
+            "Start, pause, resume, or stop play mode for a scene. Calls after a start wait until the scene runs or its build fails; stop cancels a start.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"action", stringSchema("start, pause, resume, or stop")}
