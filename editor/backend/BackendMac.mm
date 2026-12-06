@@ -625,6 +625,9 @@ bool renderEditorFrame() {
     // A screen-change notification can rebuild the list between frames.
     normalizeMonitorDpiScale();
     applyRelativeMouseData();
+    // scene windows claim these again while they draw
+    editor::Backend::clearCapturedMouseBounds();
+    editor::Backend::setGameViewFocused(false);
     ImGui::NewFrame();
 
     editor::App& app = editor::Backend::getApp();
@@ -1011,8 +1014,11 @@ int editor::Backend::init(int argc, char* argv[]) {
                 const bool frameSync = app.isBenchmarkMode() ? false : (playSessionActive
                     ? activeProject->isVSyncEnabled()
                     : AppSettings::getEditorVSyncEnabled());
+                // a captured cursor also goes back while the game view has no focus
+                const bool capturedUnfocused =
+                    Engine::getMouseMode() == MouseMode::CAPTURED && !isGameViewFocused();
                 setMouseControlSuspended(playSessionActive &&
-                    !activeProject->isGameInputActive());
+                    (!activeProject->isGameInputActive() || capturedUnfocused));
 
                 const bool desiredFrameSync = focused && frameSync;
                 if (desiredFrameSync != currentFrameSync) {
@@ -1035,6 +1041,9 @@ int editor::Backend::init(int argc, char* argv[]) {
                 // A screen-change notification can rebuild the list between frames.
                 normalizeMonitorDpiScale();
                 applyRelativeMouseData();
+                // scene windows claim these again while they draw
+                clearCapturedMouseBounds();
+                setGameViewFocused(false);
                 ImGui::NewFrame();
 
                 if (visible && renderRequested) app.engineRender();
