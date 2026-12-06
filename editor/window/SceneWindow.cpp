@@ -1119,6 +1119,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 (x >= view.getX() && x <= view.getX() + view.getWidth() &&
                  y >= view.getY() && y <= view.getY() + view.getHeight());
 
+            // the game position, which keeps moving past a capture's edge
+            const bool moved = x != playMousePos.x || y != playMousePos.y;
             if (accepted) {
                 playMouseSceneId = sceneProject->id;
                 playMousePos = ImVec2(x, y);
@@ -1129,7 +1131,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     Engine::systemTouchStart(0, x, y);
                     if (accepted) playPressedMouseButtons.insert(ImGuiMouseButton_Left);
-                } else if (playPressedMouseButtons.count(ImGuiMouseButton_Left) && (mouseDelta.x != 0 || mouseDelta.y != 0)) {
+                } else if (playPressedMouseButtons.count(ImGuiMouseButton_Left) && moved) {
                     Engine::systemTouchMove(0, x, y);
                 }
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && playPressedMouseButtons.count(ImGuiMouseButton_Left)) {
