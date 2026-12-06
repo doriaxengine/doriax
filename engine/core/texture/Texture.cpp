@@ -649,7 +649,8 @@ void Texture::releaseData(){
 
 bool Texture::empty() const{
     if (!needLoad && !data && !render && !framebuffer)
-        return true;
+        // a pooled id still draws after its pixels were released
+        return id.empty() || !TexturePool::get(getRenderId());
 
     return false;
 }
