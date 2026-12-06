@@ -492,7 +492,7 @@ static void drawSecondsSetting(const char* label, const char* id, float& value, 
         value = defaultValue;
     }
     ImGui::SetNextItemWidth(tooltip ? -helpMarkerWidth() : -1.0f);
-    UIUtils::inputFloat(id, &value, 0.1f, 1.0f, "%.2f s");
+    UIUtils::inputFloat(id, &value, 0.1f, 1.0f, "%.3f s");
     value = std::isfinite(value) ? std::max(value, 0.0f) : defaultValue;
     endSettingsRow(tooltip);
 }
@@ -1457,7 +1457,7 @@ void ProjectSettingsWindow::drawWebSettings() {
         m_webMaxPixelRatio = defaults.maxPixelRatio;
     }
     ImGui::SetNextItemWidth(-helpMarkerWidth());
-    UIUtils::inputFloat("##WebMaxPixelRatio", &m_webMaxPixelRatio, 0.25f, 1.0f, "%.2f");
+    UIUtils::inputFloat("##WebMaxPixelRatio", &m_webMaxPixelRatio, 0.25f, 1.0f);
     m_webMaxPixelRatio = std::isfinite(m_webMaxPixelRatio) ? std::max(m_webMaxPixelRatio, 1.0f) : defaults.maxPixelRatio;
     endSettingsRow("Most pixels drawn per CSS pixel on phones and HiDPI screens. Higher is sharper and costs more GPU time. 1 ignores the screen density.");
 

@@ -2639,7 +2639,7 @@ void editor::TerrainEditWindow::drawLayerSurface(TerrainComponent& terrain, int 
         terrainPropertyRow(label, tooltip, true);
         ImGui::PushID(label);
         float value = layer.*factor;
-        if (UIUtils::sliderFloat("##factor", &value, 0.0f, maxValue, "%.2f", ImGuiSliderFlags_AlwaysClamp)){
+        if (UIUtils::sliderFloat("##factor", &value, 0.0f, maxValue, "%.3f", ImGuiSliderFlags_AlwaysClamp)){
             edit([&](TerrainSurfaceLayer& target){ target.*factor = value; }, true);
         }
         ImGui::PopID();
@@ -3262,7 +3262,7 @@ void editor::TerrainEditWindow::show(){
             "Brush size in world units. Adjust with [ and ] while painting.";
         terrainPropertyRow("Size", sizeTooltip);
         brushSize = std::clamp(brushSize, MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
-        UIUtils::sliderFloatInput("##brush_size", &brushSize, MIN_BRUSH_SIZE, MAX_BRUSH_SIZE, "%.2f");
+        UIUtils::sliderFloatInput("##brush_size", &brushSize, MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
         ImGui::BeginDisabled(placementBrush);
         terrainPropertyRow("Strength", "Brush flow while held. Adjust with Shift+[ and Shift+] while painting.");
         float strength = std::clamp(brushStrength, MIN_BRUSH_STRENGTH, MAX_BRUSH_STRENGTH) * 100.0f;
@@ -3289,7 +3289,7 @@ void editor::TerrainEditWindow::show(){
         }
         if (brushMode == TerrainBrushMode::Noise){
             terrainPropertyRow("Noise size", "Width of one noise feature in world units.");
-            UIUtils::sliderFloatInput("##noise_size", &noiseSize, 0.1f, 50.0f, "%.2f");
+            UIUtils::sliderFloatInput("##noise_size", &noiseSize, 0.1f, 50.0f);
         }
         if (brushMode == TerrainBrushMode::Terrace){
             terrainPropertyRow("Terrace steps", "How many flat levels the height range is cut into.");

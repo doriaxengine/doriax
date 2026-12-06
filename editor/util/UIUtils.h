@@ -27,13 +27,15 @@ namespace doriax::editor {
         static bool sliderFloatInput(const char* id, float* value, float minValue, float maxValue, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
 
         // ImGui number widgets that also take typed math, e.g. 288*3 gives 864
-        static bool dragFloat(const char* label, float* value, float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
+        // inset: room the number leaves clear on each side
+        static bool dragFloat(const char* label, float* value, float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0, float inset = 0.0f);
         static bool dragFloat2(const char* label, float value[2], float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
         static bool dragFloat3(const char* label, float value[3], float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
         static bool dragFloat4(const char* label, float value[4], float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
         static bool dragFloatRange2(const char* label, float* currentMin, float* currentMax, float speed = 1.0f, float minValue = 0.0f, float maxValue = 0.0f, const char* format = "%.3f", const char* formatMax = nullptr, ImGuiSliderFlags flags = 0);
         static bool dragInt(const char* label, int* value, float speed = 1.0f, int minValue = 0, int maxValue = 0, const char* format = "%d", ImGuiSliderFlags flags = 0);
-        static bool dragScalar(const char* label, ImGuiDataType dataType, void* data, float speed = 1.0f, const void* minValue = nullptr, const void* maxValue = nullptr, const char* format = nullptr, ImGuiSliderFlags flags = 0);
+        static bool dragInt2(const char* label, int value[2], float speed = 1.0f, int minValue = 0, int maxValue = 0, const char* format = "%d", ImGuiSliderFlags flags = 0);
+        static bool dragScalar(const char* label, ImGuiDataType dataType, void* data, float speed = 1.0f, const void* minValue = nullptr, const void* maxValue = nullptr, const char* format = nullptr, ImGuiSliderFlags flags = 0, float inset = 0.0f);
         static bool dragScalarN(const char* label, ImGuiDataType dataType, void* data, int components, float speed = 1.0f, const void* minValue = nullptr, const void* maxValue = nullptr, const char* format = nullptr, ImGuiSliderFlags flags = 0);
         static bool sliderFloat(const char* label, float* value, float minValue, float maxValue, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
         static bool sliderInt(const char* label, int* value, int minValue, int maxValue, const char* format = "%d", ImGuiSliderFlags flags = 0);

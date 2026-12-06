@@ -1109,23 +1109,6 @@ Vector3 editor::Properties::getDisplayedEulerAngles(const Quaternion& value, con
     return euler;
 }
 
-// last decimal goes when the value would reach the axis bar
-std::string editor::Properties::fitFormat(const char* format, float value) const{
-    constexpr float barSpace = 5.0f;
-
-    char text[64];
-    ImFormatString(text, IM_ARRAYSIZE(text), format, value);
-
-    const char* start = ImParseFormatFindStart(format);
-    const char* end = ImParseFormatFindEnd(start);
-    const int decimals = ImParseFormatPrecision(format, 0);
-    if (decimals < 1 || end[-1] != 'f' || ImGui::CalcTextSize(text).x + 2.0f * barSpace <= ImGui::CalcItemWidth()){
-        return format;
-    }
-
-    return std::string(format, start) + "%." + std::to_string(decimals - 1) + "f" + end;
-}
-
 bool editor::Properties::compareVectorFloat(const float* a, const float* b, size_t elements, const float threshold){
     for (size_t i = 0; i < elements; ++i) {
         if (fabs(a[i] - b[i]) > threshold) {
@@ -2613,6 +2596,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Get draw list for drawing inside input fields
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float colorBarWidth = 4.0f; // Width of the colored bar
+        const float barInset = settings.showColors ? colorBarWidth + 4.0f : 0.0f; // bar, its margin and a gap
 
         if (difX)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
@@ -2620,7 +2604,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.x).c_str())){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 Vector2 nextValue(newValue.x, eValue[entity].y);
                 if (clampNonNegativeTilePosition){
@@ -2656,7 +2640,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.y).c_str())){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 Vector2 nextValue(eValue[entity].x, newValue.y);
                 if (clampNonNegativeTilePosition){
@@ -2784,6 +2768,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Get draw list for drawing inside input fields
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float colorBarWidth = 4.0f; // Width of the colored bar
+        const float barInset = settings.showColors ? colorBarWidth + 4.0f : 0.0f; // bar, its margin and a gap
 
         if (difX)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
@@ -2791,7 +2776,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, min, max, fitFormat(settings.format, newValue.x).c_str(), ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(newValue.x, eValue[entity].y, eValue[entity].z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2822,7 +2807,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, min, max, fitFormat(settings.format, newValue.y).c_str(), ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(eValue[entity].x, newValue.y, eValue[entity].z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2853,7 +2838,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, min, max, fitFormat(settings.format, newValue.z).c_str(), ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(eValue[entity].x, eValue[entity].y, newValue.z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2933,6 +2918,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Get draw list for drawing inside input fields
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float colorBarWidth = 4.0f; // Width of the colored bar
+        const float barInset = settings.showColors ? colorBarWidth + 4.0f : 0.0f; // bar, its margin and a gap
 
         if (difX)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
@@ -2940,7 +2926,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.x).c_str())){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(newValue.x, eValue[entity].y, eValue[entity].z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2971,7 +2957,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.y).c_str())){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, newValue.y, eValue[entity].z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3002,7 +2988,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.z).c_str())){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, eValue[entity].y, newValue.z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3033,7 +3019,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosW = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_w_"+id).c_str(), &(newValue.w), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.w).c_str())){
+        if (UIUtils::dragFloat(("##input_w_"+id).c_str(), &(newValue.w), settings.stepSize, 0.0f, 0.0f, settings.format, 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, eValue[entity].y, eValue[entity].z, newValue.w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3113,6 +3099,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Get draw list for drawing inside input fields
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float colorBarWidth = 4.0f; // Width of the colored bar
+        const float barInset = settings.showColors ? colorBarWidth + 4.0f : 0.0f; // bar, its margin and a gap
 
         std::string newFormat = std::string(settings.format) + "°";
 
@@ -3122,7 +3109,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.x).c_str())){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(newValue.x, eValue[entity].y, eValue[entity].z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3153,7 +3140,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.y).c_str())){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, newValue.y, eValue[entity].z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3184,7 +3171,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.z).c_str())){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, eValue[entity].y, newValue.z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -7657,7 +7644,6 @@ void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject*
 
     if (camera.type == CameraType::CAMERA_PERSPECTIVE) {
         RowSettings fovSettings;
-        fovSettings.format = "%.3f";
         fovSettings.stepSize = 0.01f;
         propertyRow(RowPropertyType::Float, cpType, "yfov", "Y FOV", sceneProject, entities, fovSettings);
 
@@ -7752,7 +7738,6 @@ void editor::Properties::drawAudioComponent(ComponentType cpType, SceneProject* 
     compactSettings.secondColSize = 7 * ImGui::GetFontSize();
 
     RowSettings floatSettings = compactSettings;
-    floatSettings.format = "%.3f";
     floatSettings.stepSize = 0.01f;
 
     RowSettings doubleSettings = floatSettings;
@@ -9016,7 +9001,6 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     planarSettings.help = "Reflects the scene, not only the sky. Draws the scene a second time at half resolution.";
     RowSettings distortionSettings = floatSettings;
     distortionSettings.stepSize = 0.005f;
-    distortionSettings.format = "%.3f";
     distortionSettings.help = "How much the ripples bend the planar reflection.";
     propertyRow(RowPropertyType::FloatPositive, cpType, "reflectivity", "Reflectivity", sceneProject, entities, unitSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "specularIntensity", "Specular", sceneProject, entities, unitSettings);
@@ -11474,7 +11458,6 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
         dragSettings.help = "How much the water slows the body down.";
         RowSettings angularDragSettings;
         angularDragSettings.stepSize = 0.001f;
-        angularDragSettings.format = "%.3f";
         angularDragSettings.help = "How much the water slows the body rotation.";
         propertyRow(RowPropertyType::FloatPositive, cpType, "buoyancy", "Buoyancy", sceneProject, entities, buoyancySettings);
         if (body.buoyancy > 0.0f) {
@@ -12106,7 +12089,6 @@ void editor::Properties::drawCharacter3DComponent(ComponentType cpType, ScenePro
 
     RowSettings settingsPadding;
     settingsPadding.stepSize = 0.001f;
-    settingsPadding.format = "%.3f";
 
     RowSettings settingsInnerBody;
     settingsInnerBody.help = "A body in the capsule, so rays and sensors find it.";
@@ -12161,7 +12143,6 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
 
     RowSettings settingsRadius;
     settingsRadius.stepSize = 0.001f;
-    settingsRadius.format = "%.3f";
     settingsRadius.help = "Keeps the vertices this far from what they touch.";
 
     RowSettings settingsIterations;
@@ -12222,7 +12203,7 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
             propertyHeader("Brush Size");
             float radius = render3D->getPinBrushRadius();
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderFloat("##pin_brush_size", &radius, 2.0f, 200.0f, "%.0f px")){
+            if (UIUtils::sliderFloat("##pin_brush_size", &radius, 2.0f, 200.0f, "%.0f px")){
                 render3D->setPinBrushRadius(radius);
             }
             propertyHeader("Backfaces");
@@ -12780,7 +12761,7 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     // a quad has too few points to bend, a grid over its bounds gives it more
     static int gridCells[2] = {8, 2};
     ImGui::SetNextItemWidth(8 * ImGui::GetFontSize());
-    ImGui::DragInt2("##skin2d_grid", gridCells, 0.1f, 1, 64);
+    UIUtils::dragInt2("##skin2d_grid", gridCells, 0.1f, 1, 64);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Columns and rows");
     ImGui::SameLine();
     ImGui::BeginDisabled(sceneProject->playState != ScenePlayState::STOPPED);

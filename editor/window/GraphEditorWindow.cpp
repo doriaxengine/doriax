@@ -1440,7 +1440,7 @@ void editor::GraphEditorWindow::drawParameters(Instance& instance) {
                             values[0] = on ? 1.0f : 0.0f;
                     } else if (parameter->type == "int") {
                         int value = (int)std::lround(values[0]);
-                        if ((set = ImGui::DragInt(field("Default"), &value)))
+                        if ((set = UIUtils::dragInt(field("Default"), &value)))
                             values[0] = (float)value;
                     } else if (parameter->type == "color3") {
                         set = ImGui::ColorEdit3(field("Default"), values.data(), UIUtils::colorSwatchFlagsHDR);
@@ -1485,7 +1485,7 @@ void editor::GraphEditorWindow::drawParameters(Instance& instance) {
                     set = ImGui::ColorEdit4(field("Default"), values.data(), UIUtils::colorSwatchFlagsHDR);
                 } else if (parameter->type == "int") {
                     int value = (int)std::lround(values[0]);
-                    if ((set = ImGui::DragInt(field("Default"), &value)))
+                    if ((set = UIUtils::dragInt(field("Default"), &value)))
                         values[0] = (float)value;
                 } else if (parameter->hasRange && count == 1) {
                     set = UIUtils::sliderFloat(field("Default"), values.data(), parameter->minValue, parameter->maxValue);
@@ -1660,7 +1660,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                 set = ImGui::ColorEdit4(id, numbers.data(), UIUtils::colorSwatchFlagsHDR);
             } else if (outType == "int") {
                 int number = (int)std::lround(numbers[0]);
-                if ((set = ImGui::DragInt(id, &number)))
+                if ((set = UIUtils::dragInt(id, &number)))
                     numbers[0] = (float)number;
             } else {
                 set = UIUtils::dragScalarN(id, ImGuiDataType_Float, numbers.data(), (int)numbers.size(), 0.01f);
@@ -1730,7 +1730,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                     numbers[0] = on ? 1.0f : 0.0f;
             } else if (pin.type == "int") {
                 int number = (int)std::lround(numbers[0]);
-                if ((set = ImGui::DragInt(id, &number)))
+                if ((set = UIUtils::dragInt(id, &number)))
                     numbers[0] = (float)number;
             } else {
                 set = UIUtils::dragScalarN(id, ImGuiDataType_Float, numbers.data(), count, 0.01f);

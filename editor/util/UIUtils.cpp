@@ -533,23 +533,59 @@ static ImGuiID inputFieldId(const char* label, bool stepButtons, ImGuiInputTextF
     return id;
 }
 
+// Drags start at half the usual distance, as in ImGui
+static float dragDistance() {
+    return GImGui->IO.MouseDragThreshold * 0.5f;
+}
+
 // Moved past the click distance, where ImGui no longer opens the text box
 static bool isDragging(ImGuiID id) {
     const ImGuiContext& g = *GImGui;
-    if (g.ActiveId != id || g.TempInputId == id)
+    if (!id || g.ActiveId != id || g.TempInputId == id)
         return false;
-    return g.ActiveIdSource != ImGuiInputSource_Mouse || ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, g.IO.MouseDragThreshold * 0.5f);
+    return g.ActiveIdSource != ImGuiInputSource_Mouse || ImGui::IsMouseDragging(ImGuiMouseButton_Left, dragDistance());
 }
 
-// Format without the trailing zeros of the value's decimals
-static std::string trimmedFormat(const char* format, ImGuiDataType type, const void* data) {
-    int decimals = ImParseFormatPrecision(format, 0);
-    if (decimals < 1 || (type != ImGuiDataType_Float && type != ImGuiDataType_Double))
-        return format;
+// In the text box or opening it: click, Ctrl+click or key
+static bool inTextBox(ImGuiID id) {
+    const ImGuiContext& g = *GImGui;
+    if (!id)
+        return false;
+    if (g.ActiveId == id)
+        return g.TempInputId == id || (g.IO.MouseReleased[ImGuiMouseButton_Left] && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, dragDistance()));
+    const bool keys = g.NavActivateId == id && (g.NavActivateFlags & ImGuiActivateFlags_PreferInput);
+    return keys || (g.HoveredIdPreviousFrame == id && g.IO.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+}
 
+// Held by mouse or keys, or clicked now: a click moves it
+static bool isSliding(ImGuiID id) {
+    const ImGuiContext& g = *GImGui;
+    if (!id)
+        return false;
+    if (g.ActiveId == id)
+        return g.TempInputId != id && (g.ActiveIdSource != ImGuiInputSource_Mouse || g.IO.MouseDown[ImGuiMouseButton_Left]);
+    return g.HoveredIdPreviousFrame == id && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !g.IO.KeyCtrl;
+}
+
+// Decimals of a %f format, -1 for other formats
+static int formatDecimals(const char* format) {
     const char* start = ImParseFormatFindStart(format);
     const char* end = ImParseFormatFindEnd(start);
-    if (end[-1] != 'f')
+    return (*start == '%' && end[-1] == 'f') ? ImParseFormatPrecision(start, 6) : -1;
+}
+
+// The same %f format printing the given decimals
+static std::string withDecimals(const char* format, int decimals) {
+    const char* start = ImParseFormatFindStart(format);
+    const char* end = ImParseFormatFindEnd(start);
+    const char* dot = std::find(start, end - 1, '.');
+    return std::string(format, dot) + "." + std::to_string(decimals) + (end - 1);
+}
+
+// Leaves out the trailing zeros of the value's decimals
+static std::string trimmedFormat(const char* format, ImGuiDataType type, const void* data) {
+    int decimals = formatDecimals(format);
+    if (decimals < 1 || (type != ImGuiDataType_Float && type != ImGuiDataType_Double))
         return format;
 
     char text[64];
@@ -557,20 +593,45 @@ static std::string trimmedFormat(const char* format, ImGuiDataType type, const v
     int last = ImFormatString(text, IM_ARRAYSIZE(text), "%.*f", decimals, value) - 1;
     while (decimals > 0 && last > 0 && text[last--] == '0')
         decimals--;
-    return std::string(format, start) + "%." + std::to_string(decimals) + "f" + end;
+    return withDecimals(format, decimals);
 }
 
-bool UIUtils::dragScalar(const char* label, ImGuiDataType dataType, void* data, float speed, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags) {
+// Fewer decimals until the text clears inset on both sides
+static std::string fittedFormat(std::string format, ImGuiDataType type, const void* data, float inset) {
+    char text[64];
+    for (int decimals = formatDecimals(format.c_str()); decimals > 0; decimals--) {
+        ImGui::DataTypeFormatString(text, IM_ARRAYSIZE(text), type, data, format.c_str());
+        if (ImGui::CalcTextSize(text).x + 2.0f * inset <= ImGui::CalcItemWidth())
+            break;
+        format = withDecimals(format.c_str(), decimals - 1);
+    }
+    return format;
+}
+
+// Rounds to the format's decimals, as a slide does
+static void roundToFormat(ImGuiDataType type, void* data, const char* format) {
+    char number[32];
+    char text[64];
+    ImGui::DataTypeFormatString(text, IM_ARRAYSIZE(text), type, data, ImParseFormatTrimDecorations(format, number, IM_ARRAYSIZE(number)));
+    ImGui::DataTypeApplyFromText(text, type, data, format);
+}
+
+bool UIUtils::dragScalar(const char* label, ImGuiDataType dataType, void* data, float speed, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags, float inset) {
     const bool clamp = dragClampsInput(flags, dataType, minValue, maxValue);
     const NumberField field = numberField(dragFieldId(label, flags), true, dataType, data, format, clamp ? minValue : nullptr, clamp ? maxValue : nullptr);
-    // A drag keeps every decimal, so the digits hold their place
-    const std::string shown = isDragging(ImGui::GetID(label)) ? field.format : trimmedFormat(field.format, dataType, data);
+    // A text box gets every decimal, the field those that fit
+    const std::string fitted = inTextBox(field.id) ? field.format : fittedFormat(field.format, dataType, data, inset);
+    // A drag keeps its zeros, so the digits hold their place
+    const std::string shown = isDragging(field.id) ? fitted : trimmedFormat(fitted.c_str(), dataType, data);
     const bool changed = ImGui::DragScalar(label, dataType, data, speed, minValue, maxValue, shown.c_str(), flags);
     return finishFields(&field, 1, changed);
 }
 
 // ImGui's own row, with each field through dragScalar
 bool UIUtils::dragScalarN(const char* label, ImGuiDataType dataType, void* data, int components, float speed, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags) {
+    if (ImGui::GetCurrentWindow()->SkipItems)
+        return false;
+
     const size_t size = ImGui::DataTypeGetInfo(dataType)->Size;
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
     bool changed = false;
@@ -597,8 +658,8 @@ bool UIUtils::dragScalarN(const char* label, ImGuiDataType dataType, void* data,
     return changed;
 }
 
-bool UIUtils::dragFloat(const char* label, float* value, float speed, float minValue, float maxValue, const char* format, ImGuiSliderFlags flags) {
-    return dragScalar(label, ImGuiDataType_Float, value, speed, &minValue, &maxValue, format, flags);
+bool UIUtils::dragFloat(const char* label, float* value, float speed, float minValue, float maxValue, const char* format, ImGuiSliderFlags flags, float inset) {
+    return dragScalar(label, ImGuiDataType_Float, value, speed, &minValue, &maxValue, format, flags, inset);
 }
 
 bool UIUtils::dragFloat2(const char* label, float value[2], float speed, float minValue, float maxValue, const char* format, ImGuiSliderFlags flags) {
@@ -617,8 +678,15 @@ bool UIUtils::dragInt(const char* label, int* value, float speed, int minValue, 
     return dragScalar(label, ImGuiDataType_S32, value, speed, &minValue, &maxValue, format, flags);
 }
 
+bool UIUtils::dragInt2(const char* label, int value[2], float speed, int minValue, int maxValue, const char* format, ImGuiSliderFlags flags) {
+    return dragScalarN(label, ImGuiDataType_S32, value, 2, speed, &minValue, &maxValue, format, flags);
+}
+
 // ImGui's own pair, each end limited by the other
 bool UIUtils::dragFloatRange2(const char* label, float* currentMin, float* currentMax, float speed, float minValue, float maxValue, const char* format, const char* formatMax, ImGuiSliderFlags flags) {
+    if (ImGui::GetCurrentWindow()->SkipItems)
+        return false;
+
     const bool unbounded = minValue >= maxValue;
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
 
@@ -648,10 +716,15 @@ bool UIUtils::sliderScalar(const char* label, ImGuiDataType dataType, void* data
     // Sliders clamp typed values only with ClampOnInput
     const bool clamp = (flags & ImGuiSliderFlags_ClampOnInput) != 0;
     const NumberField field = numberField(dragFieldId(label, flags), true, dataType, data, format, clamp ? minValue : nullptr, clamp ? maxValue : nullptr);
-    // The starting click has the short format, so it rounds a frame later
-    const bool sliding = ImGui::GetActiveID() == ImGui::GetID(label);
-    const std::string shown = sliding ? field.format : trimmedFormat(field.format, dataType, data);
-    const bool changed = ImGui::SliderScalar(label, dataType, data, minValue, maxValue, shown.c_str(), sliding ? flags : flags | ImGuiSliderFlags_NoRoundToFormat);
+    // Slides round to every decimal, log sliders map with them
+    const bool exact = isSliding(field.id) || (flags & ImGuiSliderFlags_Logarithmic);
+    const std::string shown = exact ? field.format : trimmedFormat(field.format, dataType, data);
+    bool changed = ImGui::SliderScalar(label, dataType, data, minValue, maxValue, shown.c_str(), exact ? flags : flags | ImGuiSliderFlags_NoRoundToFormat);
+    // A click with no hover frame before it rounds here
+    if (changed && !exact && isSliding(field.id) && !(flags & ImGuiSliderFlags_NoRoundToFormat)) {
+        roundToFormat(dataType, data, field.format);
+        changed = memcmp(data, &field.before, ImGui::DataTypeGetInfo(dataType)->Size) != 0;
+    }
     return finishFields(&field, 1, changed);
 }
 
