@@ -25,6 +25,10 @@ static const char* textureStrategyNames[] = { "Fit", "Resize", "None" };
 static const TextureStrategy textureStrategyValues[] = { TextureStrategy::FIT, TextureStrategy::RESIZE, TextureStrategy::NONE };
 static const int textureStrategyCount = sizeof(textureStrategyValues) / sizeof(textureStrategyValues[0]);
 
+static const char* anisotropyNames[] = { "Off", "2x", "4x", "8x", "16x" };
+static const unsigned int anisotropyValues[] = { 1, 2, 4, 8, 16 };
+static const int anisotropyCount = sizeof(anisotropyValues) / sizeof(anisotropyValues[0]);
+
 static const char* windowModeNames[] = { "Windowed", "Maximized", "Fullscreen" };
 static const WindowMode windowModeValues[] = { WindowMode::WINDOWED, WindowMode::MAXIMIZED, WindowMode::FULLSCREEN };
 static const int windowModeCount = sizeof(windowModeValues) / sizeof(windowModeValues[0]);
@@ -128,6 +132,15 @@ static int findTextureStrategyIndex(TextureStrategy strategy) {
         if (textureStrategyValues[i] == strategy) return i;
     }
     return 0;
+}
+
+// the level at or under it
+static int findAnisotropyIndex(unsigned int maxAnisotropy) {
+    int index = 0;
+    for (int i = 0; i < anisotropyCount; i++) {
+        if (anisotropyValues[i] <= maxAnisotropy) index = i;
+    }
+    return index;
 }
 
 static int findWindowModeIndex(WindowMode mode) {
@@ -840,6 +853,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_canvasHeight = project->getCanvasHeight();
     m_scalingModeIndex = findScalingIndex(project->getScalingMode());
     m_textureStrategyIndex = findTextureStrategyIndex(project->getTextureStrategy());
+    m_anisotropyIndex = findAnisotropyIndex(project->getMaxAnisotropy());
     m_vsyncEnabled = project->isVSyncEnabled();
     m_windowModeIndex = findWindowModeIndex(project->getWindowMode());
     m_windowWidth = (int)project->getWindowWidth();
@@ -1221,6 +1235,9 @@ void ProjectSettingsWindow::drawCanvasSettings() {
 
         drawComboSetting("Texture Strategy", "##TextureStrategy", textureStrategyNames, textureStrategyCount, m_textureStrategyIndex, findTextureStrategyIndex(Project::defaultTextureStrategy),
             "Only very old GPUs need power-of-two textures. Resize blurs the edges of atlas tiles. The editor applies a change when the project is reopened.");
+
+        drawComboSetting("Anisotropic Filtering", "##AnisotropicFiltering", anisotropyNames, anisotropyCount, m_anisotropyIndex, findAnisotropyIndex(Project::defaultMaxAnisotropy),
+            "Samples taken by textures with the Linear Mipmap Anisotropic filter, as terrain layers are by default. More keeps surfaces sharp at low angles and costs GPU time. The editor applies a change when the project is reopened.");
     });
 }
 
@@ -1748,6 +1765,7 @@ bool ProjectSettingsWindow::applySettings() {
     m_project->setCanvasSize(m_canvasWidth, m_canvasHeight);
     m_project->setScalingMode(scalingModeValues[m_scalingModeIndex]);
     m_project->setTextureStrategy(textureStrategyValues[m_textureStrategyIndex]);
+    m_project->setMaxAnisotropy(anisotropyValues[m_anisotropyIndex]);
     m_project->setVSyncEnabled(m_vsyncEnabled);
     m_project->setWindowMode(windowModeValues[m_windowModeIndex]);
     m_project->setWindowSize(m_windowWidth, m_windowHeight);

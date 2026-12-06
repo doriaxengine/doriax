@@ -339,6 +339,7 @@ namespace doriax::editor{
         unsigned int canvasHeight;
         Scaling scalingMode;
         TextureStrategy textureStrategy;
+        unsigned int maxAnisotropy;
         bool vsyncEnabled;
         WindowMode windowMode;
         unsigned int windowWidth;
@@ -610,6 +611,7 @@ namespace doriax::editor{
         static constexpr unsigned int defaultCanvasHeight = 720;
         static constexpr Scaling defaultScalingMode = Scaling::FITWIDTH;
         static constexpr TextureStrategy defaultTextureStrategy = TextureStrategy::NONE;
+        static constexpr unsigned int defaultMaxAnisotropy = 4;
         static constexpr bool defaultVSyncEnabled = true;
         static constexpr WindowMode defaultWindowMode = WindowMode::WINDOWED;
         static constexpr unsigned int defaultWindowWidth = defaultCanvasWidth;
@@ -647,6 +649,9 @@ namespace doriax::editor{
 
         void setTextureStrategy(TextureStrategy textureStrategy);
         TextureStrategy getTextureStrategy() const;
+
+        void setMaxAnisotropy(unsigned int maxAnisotropy);
+        unsigned int getMaxAnisotropy() const;
 
         void setVSyncEnabled(bool enabled);
         bool isVSyncEnabled() const;

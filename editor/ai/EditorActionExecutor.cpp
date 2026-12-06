@@ -7849,6 +7849,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         }
         project->setTextureStrategy(textureStrategy);
     }
+    if (arguments.contains("max_anisotropy")) project->setMaxAnisotropy(arguments["max_anisotropy"].get<unsigned int>());
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
                                arguments.value("canvas_height", project->getCanvasHeight()));
@@ -7878,6 +7879,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         {"canvas", {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}}},
         {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
         {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
+        {"max_anisotropy", project->getMaxAnisotropy()},
         {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
         {"vsync", project->isVSyncEnabled()},
         {"loading", loadingSettingsJson(project->getLoadingSettings())},

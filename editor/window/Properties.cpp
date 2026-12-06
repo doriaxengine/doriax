@@ -252,7 +252,8 @@ static std::vector<editor::EnumEntry> entriesTextureMinFilter = {
     { (int)TextureFilter::NEAREST_MIPMAP_NEAREST, "Nearest Mipmap Nearest" },
     { (int)TextureFilter::NEAREST_MIPMAP_LINEAR, "Nearest Mipmap Linear" },
     { (int)TextureFilter::LINEAR_MIPMAP_NEAREST, "Linear Mipmap Nearest" },
-    { (int)TextureFilter::LINEAR_MIPMAP_LINEAR, "Linear Mipmap Linear" }
+    { (int)TextureFilter::LINEAR_MIPMAP_LINEAR, "Linear Mipmap Linear" },
+    { (int)TextureFilter::LINEAR_MIPMAP_ANISOTROPIC, "Linear Mipmap Anisotropic" }
 };
 
 static std::vector<editor::EnumEntry> entriesTextureWrap = {

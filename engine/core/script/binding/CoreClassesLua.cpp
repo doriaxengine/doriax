@@ -417,6 +417,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addVariable("NEAREST_MIPMAP_LINEAR", TextureFilter::NEAREST_MIPMAP_LINEAR)
         .addVariable("LINEAR_MIPMAP_NEAREST", TextureFilter::LINEAR_MIPMAP_NEAREST)
         .addVariable("LINEAR_MIPMAP_LINEAR", TextureFilter::LINEAR_MIPMAP_LINEAR)
+        .addVariable("LINEAR_MIPMAP_ANISOTROPIC", TextureFilter::LINEAR_MIPMAP_ANISOTROPIC)
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
@@ -708,6 +709,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("integerScaleRenderSize", &Engine::getIntegerScaleRenderSize)
         .addStaticProperty("scalingMode", &Engine::getScalingMode, &Engine::setScalingMode)
         .addStaticProperty("textureStrategy", &Engine::getTextureStrategy, &Engine::setTextureStrategy)
+        .addStaticProperty("maxAnisotropy", &Engine::getMaxAnisotropy, &Engine::setMaxAnisotropy)
         .addStaticProperty("callMouseInTouchEvent", &Engine::isCallMouseInTouchEvent, &Engine::setCallMouseInTouchEvent)
         .addStaticProperty("callTouchInMouseEvent", &Engine::isCallTouchInMouseEvent, &Engine::setCallTouchInMouseEvent)
         .addStaticFunction("setCallTouchInMouseEvent", &Engine::setCallTouchInMouseEvent)

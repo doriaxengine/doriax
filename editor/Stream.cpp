@@ -657,6 +657,7 @@ std::string editor::Stream::textureFilterToString(TextureFilter filter) {
         case TextureFilter::NEAREST_MIPMAP_LINEAR: return "nearest_mipmap_linear";
         case TextureFilter::LINEAR_MIPMAP_NEAREST: return "linear_mipmap_nearest";
         case TextureFilter::LINEAR_MIPMAP_LINEAR: return "linear_mipmap_linear";
+        case TextureFilter::LINEAR_MIPMAP_ANISOTROPIC: return "linear_mipmap_anisotropic";
         default: return "linear";
     }
 }
@@ -668,6 +669,7 @@ TextureFilter editor::Stream::stringToTextureFilter(const std::string& str) {
     if (str == "nearest_mipmap_linear") return TextureFilter::NEAREST_MIPMAP_LINEAR;
     if (str == "linear_mipmap_nearest") return TextureFilter::LINEAR_MIPMAP_NEAREST;
     if (str == "linear_mipmap_linear") return TextureFilter::LINEAR_MIPMAP_LINEAR;
+    if (str == "linear_mipmap_anisotropic") return TextureFilter::LINEAR_MIPMAP_ANISOTROPIC;
     return TextureFilter::LINEAR;
 }
 
@@ -1993,6 +1995,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
 
     root["scalingMode"] = scalingModeToString(project->getScalingMode());
     root["textureStrategy"] = textureStrategyToString(project->getTextureStrategy());
+    root["maxAnisotropy"] = project->getMaxAnisotropy();
     root["vsync"] = project->isVSyncEnabled();
 
     root["windowMode"] = windowModeToString(project->getWindowMode());
@@ -2305,6 +2308,10 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["textureStrategy"]) {
         project->setTextureStrategy(stringToTextureStrategy(node["textureStrategy"].as<std::string>()));
+    }
+
+    if (node["maxAnisotropy"]) {
+        project->setMaxAnisotropy(node["maxAnisotropy"].as<unsigned int>());
     }
 
     if (node["vsync"].IsDefined()) {

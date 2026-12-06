@@ -567,6 +567,7 @@ std::string editor::Factory::formatTextureFilter(TextureFilter filter) {
         case TextureFilter::NEAREST_MIPMAP_LINEAR: return "TextureFilter::NEAREST_MIPMAP_LINEAR";
         case TextureFilter::LINEAR_MIPMAP_NEAREST: return "TextureFilter::LINEAR_MIPMAP_NEAREST";
         case TextureFilter::LINEAR_MIPMAP_LINEAR: return "TextureFilter::LINEAR_MIPMAP_LINEAR";
+        case TextureFilter::LINEAR_MIPMAP_ANISOTROPIC: return "TextureFilter::LINEAR_MIPMAP_ANISOTROPIC";
         default: return "TextureFilter::LINEAR";
     }
 }

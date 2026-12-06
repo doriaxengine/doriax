@@ -235,7 +235,8 @@ namespace doriax{
         NEAREST_MIPMAP_NEAREST,
         NEAREST_MIPMAP_LINEAR,
         LINEAR_MIPMAP_NEAREST,
-        LINEAR_MIPMAP_LINEAR
+        LINEAR_MIPMAP_LINEAR,
+        LINEAR_MIPMAP_ANISOTROPIC // trilinear with Engine::setMaxAnisotropy samples
     };
 
     enum class TextureWrap{

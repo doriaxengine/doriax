@@ -72,6 +72,7 @@ Vector2 Engine::integerRenderSize;
 
 Scaling Engine::scalingMode = Scaling::FITWIDTH;
 TextureStrategy Engine::textureStrategy = TextureStrategy::NONE;
+unsigned int Engine::maxAnisotropy = 4;
 
 bool Engine::callMouseInTouchEvent = false;
 bool Engine::callTouchInMouseEvent = false;
@@ -460,6 +461,14 @@ void Engine::setTextureStrategy(TextureStrategy textureStrategy){
 
 TextureStrategy Engine::getTextureStrategy(){
     return textureStrategy;
+}
+
+void Engine::setMaxAnisotropy(unsigned int maxAnisotropy){
+    Engine::maxAnisotropy = std::clamp(maxAnisotropy, 1u, 16u);
+}
+
+unsigned int Engine::getMaxAnisotropy(){
+    return maxAnisotropy;
 }
 
 void Engine::setCallMouseInTouchEvent(bool callMouseInTouchEvent){

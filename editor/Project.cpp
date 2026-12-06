@@ -2596,6 +2596,14 @@ TextureStrategy editor::Project::getTextureStrategy() const{
     return textureStrategy;
 }
 
+void editor::Project::setMaxAnisotropy(unsigned int maxAnisotropy){
+    this->maxAnisotropy = std::clamp(maxAnisotropy, 1u, 16u);
+}
+
+unsigned int editor::Project::getMaxAnisotropy() const{
+    return maxAnisotropy;
+}
+
 void editor::Project::setVSyncEnabled(bool enabled){
     this->vsyncEnabled = enabled;
 }
@@ -5428,6 +5436,7 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
 void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setScalingMode(Scaling::NATIVE);
     Engine::setTextureStrategy(textureStrategy);
+    Engine::setMaxAnisotropy(maxAnisotropy);
     Engine::setMouseCursor(CursorType::ARROW);
     Engine::setMouseMode(MouseMode::NORMAL);
     // a game may have turned it off
@@ -5469,6 +5478,7 @@ void editor::Project::resetConfigs() {
     canvasHeight = defaultCanvasHeight;
     scalingMode = defaultScalingMode;
     textureStrategy = defaultTextureStrategy;
+    maxAnisotropy = defaultMaxAnisotropy;
     vsyncEnabled = defaultVSyncEnabled;
     windowMode = defaultWindowMode;
     windowWidth = defaultWindowWidth;
@@ -6534,8 +6544,9 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         Stream::decodeProject(this, projectNode, workspace);
         setUnresolvedSceneStates(workspace.statesForUnresolvedScenes(this));
 
-        // unlike the other settings it applies while editing too, textures are shared with Play
+        // unlike the other settings they apply while editing too, textures are shared with Play
         Engine::setTextureStrategy(textureStrategy);
+        Engine::setMaxAnisotropy(maxAnisotropy);
         editor::getEditorHost().reportLoadingProgress("Finishing project load...");
 
         // Guarantee a non-empty name: project.yaml files without a "name" field
@@ -6954,7 +6965,7 @@ void editor::Project::configureGenerator() {
 
     std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
-    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
+    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
 }
 
 void editor::Project::updateGeneratedSources() {
@@ -10641,7 +10652,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
-        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
+        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
         }
@@ -10736,6 +10747,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 Engine::setCanvasSize(canvasWidth, canvasHeight);
                 Engine::setScalingMode(scalingMode);
                 Engine::setTextureStrategy(textureStrategy);
+                Engine::setMaxAnisotropy(maxAnisotropy);
                 Engine::systemViewChanged();
 
                 // asyncLoading is only for exports, the editor always loads asynchronously

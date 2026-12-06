@@ -27,6 +27,7 @@ namespace doriax::editor {
         int m_canvasHeight = 0;
         int m_scalingModeIndex = 0;
         int m_textureStrategyIndex = 0;
+        int m_anisotropyIndex = 0;
         bool m_vsyncEnabled = true;
         int m_windowModeIndex = 0;
         int m_windowWidth = 0;

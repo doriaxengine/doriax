@@ -20,6 +20,7 @@ namespace doriax{
         sg_image_type getTextureType(TextureType textureType);
         sg_filter getFilter(TextureFilter textureFilter);
         sg_filter getFilterMipmap(TextureFilter textureFilter);
+        uint32_t getMaxAnisotropy(TextureFilter minFilter, TextureFilter magFilter);
         sg_wrap getWrap(TextureWrap textureWrap);
 
         sg_image generateMipmaps(const sg_image_desc* desc_);

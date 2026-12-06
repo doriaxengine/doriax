@@ -117,13 +117,15 @@ sg_filter SokolTexture::getFilter(TextureFilter textureFilter){
         return SG_FILTER_NEAREST;
     }else if (textureFilter == TextureFilter::NEAREST_MIPMAP_LINEAR){
         return SG_FILTER_NEAREST;
+    }else if (textureFilter == TextureFilter::LINEAR_MIPMAP_ANISOTROPIC){
+        return SG_FILTER_LINEAR;
     }
 
     return _SG_FILTER_DEFAULT;
 }
 
 sg_filter SokolTexture::getFilterMipmap(TextureFilter textureFilter){
-    if (textureFilter == TextureFilter::LINEAR_MIPMAP_LINEAR){
+    if (textureFilter == TextureFilter::LINEAR_MIPMAP_LINEAR || textureFilter == TextureFilter::LINEAR_MIPMAP_ANISOTROPIC){
         return SG_FILTER_LINEAR;
     }else if (textureFilter == TextureFilter::LINEAR_MIPMAP_NEAREST){
         return SG_FILTER_NEAREST;
@@ -134,6 +136,15 @@ sg_filter SokolTexture::getFilterMipmap(TextureFilter textureFilter){
     }
 
     return _SG_FILTER_DEFAULT;
+}
+
+// sokol takes more than one sample only with every filter linear
+uint32_t SokolTexture::getMaxAnisotropy(TextureFilter minFilter, TextureFilter magFilter){
+    if (minFilter == TextureFilter::LINEAR_MIPMAP_ANISOTROPIC && getFilter(magFilter) == SG_FILTER_LINEAR){
+        return Engine::getMaxAnisotropy();
+    }
+
+    return 1;
 }
 
 sg_wrap SokolTexture::getWrap(TextureWrap textureWrap){
@@ -328,6 +339,7 @@ bool SokolTexture::createTexture(
     sampler_desc.min_filter = getFilter(minFilter);
     sampler_desc.mag_filter = getFilter(magFilter);
     sampler_desc.mipmap_filter = getFilterMipmap(minFilter);
+    sampler_desc.max_anisotropy = getMaxAnisotropy(minFilter, magFilter);
     sampler_desc.wrap_u = getWrap(wrapU);
     sampler_desc.wrap_v = getWrap(wrapV);
 
@@ -485,6 +497,7 @@ bool SokolTexture::createTextureCubeWithMips(
     sampler_desc.min_filter = getFilter(minFilter);
     sampler_desc.mag_filter = getFilter(magFilter);
     sampler_desc.mipmap_filter = getFilterMipmap(minFilter);
+    sampler_desc.max_anisotropy = getMaxAnisotropy(minFilter, magFilter);
     sampler_desc.wrap_u = getWrap(wrapU);
     sampler_desc.wrap_v = getWrap(wrapV);
 
@@ -549,6 +562,7 @@ bool SokolTexture::createFramebufferTexture(
     sampler_desc.min_filter = getFilter(minFilter);
     sampler_desc.mag_filter = getFilter(magFilter);
     sampler_desc.mipmap_filter = getFilterMipmap(minFilter);
+    sampler_desc.max_anisotropy = getMaxAnisotropy(minFilter, magFilter);
     sampler_desc.wrap_u = getWrap(wrapU);
     sampler_desc.wrap_v = getWrap(wrapV);
     if (shadowMap){
