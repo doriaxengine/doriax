@@ -21,7 +21,6 @@ namespace doriax::editor{
             static inline double capturedOverflowX = 0.0;
             static inline double capturedOverflowY = 0.0;
             static inline bool gameViewFocused = false;
-            static inline bool appFocused = true;
 
         public:
             static int init(int argc, char **argv);
@@ -72,11 +71,6 @@ namespace doriax::editor{
             // the editor; clicking the viewport again reapplies the game's mouse mode.
             static void setGameViewFocused(bool focused){ gameViewFocused = focused; }
             static bool isGameViewFocused(){ return gameViewFocused; }
-
-            // OS focus of the editor window. ImGui keeps its window focus across Alt-Tab,
-            // so the game view checks this too: an unfocused editor gives the game no mouse.
-            static void setAppFocused(bool focused){ appFocused = focused; }
-            static bool isAppFocused(){ return appFocused; }
 
             static void closeWindow();
 

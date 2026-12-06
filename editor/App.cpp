@@ -2869,6 +2869,7 @@ void editor::App::setWindowFocused(bool focused) {
     for (const ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports) {
         focused = focused || (viewport->Flags & ImGuiViewportFlags_IsFocused) != 0;
     }
+    windowFocused = focused;
     gitMonitor.setFocused(focused);
 }
 
