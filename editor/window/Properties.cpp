@@ -5365,7 +5365,7 @@ void editor::Properties::drawMaterialShaderRow(SceneProject* sceneProject, const
 // a shader file slot
 void editor::Properties::drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
                                            const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
-                                           const std::string& inheritedShader){
+                                           const std::string& inheritedShader, const char* inheritedFrom){
     const std::filesystem::path projectPath = project->getProjectPath();
     const bool exists = !current.empty() && std::filesystem::exists(projectPath / current);
     const bool engineShader = !exists && ProjectUtils::isEngineShader(current);
@@ -5396,7 +5396,7 @@ void editor::Properties::drawShaderFileRow(ShaderType shaderType, const std::str
 
     if (current.empty() && !inheritedShader.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-        ImGui::TextWrapped("%s (scene default)", inheritedShader.c_str());
+        ImGui::TextWrapped("%s (%s)", inheritedShader.c_str(), inheritedFrom);
         ImGui::PopStyleColor();
     } else if (current.empty())
         ImGui::TextDisabled("None");
@@ -5770,6 +5770,12 @@ std::vector<editor::ShaderParameterDeclaration> editor::Properties::collectShare
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
         for (unsigned int s = 0; s < mesh.numSubmeshes; s++)
             addSource(mesh.submeshes[s].material.shader);
+    }
+    // foliage layers, before or without their instances
+    auto terrains = scene->getComponentArray<TerrainComponent>();
+    for (size_t i = 0; i < terrains->size(); i++) {
+        for (const TerrainFoliageLayer& layer : terrains->getComponentFromIndex(i).foliageLayers)
+            addSource(getFoliageLayerShader(layer));
     }
     for (const PostProcessPass& pass : scene->getPostProcessPasses())
         addSource(pass.shader);

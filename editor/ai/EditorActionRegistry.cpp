@@ -781,7 +781,7 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"seed", integerSchema("Random seed of the scatter")},
                 {"cast_shadows", boolSchema("Whether the instances cast shadows")},
                 {"wind_sway", numberSchema("How far the tips bend in 10 m/s of scene wind (scene property wind), 0 = still")},
-                {"shader_path", stringSchema("Project-relative mesh shader file (.glsl or .shader) the instances draw with, or an engine one. Empty draws with the engine's wind shader when wind_sway is above 0")}
+                {"shader_path", stringSchema("Project-relative mesh shader file (.glsl or .shader) the instances draw with, or an engine one. Empty draws with the engine's wind shader when wind_sway is above 0. The layer sets the file's windSway and windSwayHeight parameters; its other parameters keep their declared defaults, and its offsets are not clamped")}
             }),
             false
         },

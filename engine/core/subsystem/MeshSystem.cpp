@@ -3937,6 +3937,7 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
 
     // Each chunk entity parses the mesh for itself, so a new grid spreads its loads over frames.
     int meshLoadBudget = 2;
+    const std::string layerShader = getFoliageLayerShader(layer);
 
     for (int offsetZ = 0; offsetZ < ringSide; offsetZ++){
         for (int offsetX = 0; offsetX < ringSide; offsetX++){
@@ -4007,9 +4008,6 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
             instmesh.fadeEnd = fadeEnd;
             instmesh.cullNearDistance = preview ? 0.0f : std::clamp(layer.minDrawDistance * distanceScale, 0.0f, drawDistance);
             mesh.castShadows = layer.castShadows;
-            // the layer's shader, else the engine's wind when it sways
-            static const std::string windShader = "shaders/wind.glsl";
-            const std::string& layerShader = (layer.shader.empty() && layer.windSway > 0.0f) ? windShader : layer.shader;
             const float swayHeight = mesh.verticesAABB.getMaximum().y;
             for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
                 std::string& shader = mesh.submeshes[s].material.shader;
@@ -4018,14 +4016,16 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
                     mesh.needReload = true;
                 }
                 ShaderUniformValues& values = mesh.submeshes[s].material.shaderUniforms;
-                if (ShaderUniforms::get(values, "windSway").x != layer.windSway || ShaderUniforms::get(values, "windSwayHeight").x != swayHeight){
+                // set even at 0, or the file's own default would sway it
+                if (!ShaderUniforms::has(values, "windSway") || ShaderUniforms::get(values, "windSway").x != layer.windSway ||
+                        ShaderUniforms::get(values, "windSwayHeight").x != swayHeight){
                     ShaderUniforms::set(values, "windSway", Vector4(layer.windSway, 0.0f, 0.0f, 0.0f));
                     ShaderUniforms::set(values, "windSwayHeight", Vector4(swayHeight, 0.0f, 0.0f, 0.0f));
                     mesh.needUpdateShaderUniforms = true;
                 }
             }
-            // its reach in 20 m/s of wind
-            const float reach = layer.windSway * 4.0f;
+            // the wind's reach in 20 m/s; a layer's own shader is unclamped
+            const float reach = layer.shader.empty() ? layer.windSway * 4.0f : 0.0f;
             if (mesh.vertexOffsetMax != reach){
                 mesh.vertexOffsetMax = reach;
                 mesh.needUpdateAABB = true;

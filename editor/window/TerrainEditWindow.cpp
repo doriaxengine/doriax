@@ -2696,6 +2696,37 @@ void editor::TerrainEditWindow::drawLayerSurface(TerrainComponent& terrain, int 
     }
 }
 
+void editor::TerrainEditWindow::drawFoliageShader(const TerrainFoliageLayer& layer){
+    terrainPropertyRow("Shader", "Mesh shader file of the instances. Without one, a layer that sways uses the engine's wind shader.");
+    SceneProject* sceneProject = getTargetSceneProject();
+    if (!sceneProject){
+        return;
+    }
+    Scene* scene = sceneProject->scene;
+    const std::string shader = getFoliageLayerShader(layer);
+    const bool sways = layer.shader.empty() && !shader.empty();
+    auto setShader = [&](const std::string& path){
+        endStroke();
+        const std::string property = "foliageLayers[" + std::to_string(selectedFoliageLayer) + "].shader";
+        CommandHandle::get(sceneProject->id)->addCommandNoMerge(new PropertyCmd<std::string>(
+            project, sceneProject->id, selectedEntity, ComponentType::TerrainComponent, property, path));
+    };
+    const std::string name = layer.meshPath.empty() ? "Foliage" : fs::path(layer.meshPath).stem().string();
+    Backend::getApp().getPropertiesWindow()->drawShaderFileRow(ShaderType::MESH, layer.shader, name, setShader, "foliage_shader",
+        sways ? shader : scene->getDefaultCustomShader(ShaderType::MESH), sways ? "wind sway" : "scene default");
+
+    // a failed shader draws the instances with the built-in
+    for (Entity chunk : scene->getSystem<MeshSystem>()->getFoliageEntities(selectedEntity)){
+        const MeshComponent* mesh = scene->findComponent<MeshComponent>(chunk);
+        if (mesh && mesh->numSubmeshes > 0 && mesh->submeshes[0].material.shader == shader &&
+                Catalog::isCustomShaderBuildFailed(scene, chunk, ComponentType::MeshComponent)){
+            terrainPropertyRow("");
+            ImGui::TextDisabled("Shader failed to build");
+            break;
+        }
+    }
+}
+
 void editor::TerrainEditWindow::drawFoliageMesh(const TerrainFoliageLayer& layer){
     terrainPropertyRow("Mesh", "Choose a model or drag one from Resources.");
     ImGui::BeginGroup();
@@ -3118,10 +3149,7 @@ void editor::TerrainEditWindow::show(){
         if (layerCount > 0 && !layersChanged){
             TerrainFoliageLayer layer = terrain.foliageLayers[selectedFoliageLayer];
             drawFoliageMesh(layer);
-            terrainPropertyRow("Shader", "Mesh shader file of the instances. Without one, a layer that sways uses the engine's wind shader.");
-            const std::string shaderName = layer.meshPath.empty() ? "Foliage" : fs::path(layer.meshPath).stem().string();
-            Backend::getApp().getPropertiesWindow()->drawShaderFileRow(ShaderType::MESH, layer.shader, shaderName,
-                [&](const std::string& shader){ setFoliageLayerProperty("shader", shader); }, "foliage_shader");
+            drawFoliageShader(layer);
             drawMapSettings(TerrainMapRef(TerrainMapTarget::DensityMap, selectedFoliageLayer), "Density map", densityMapResolution);
             terrainPropertyRow("Paint");
             ImGui::BeginDisabled(terrain.foliageLayers[selectedFoliageLayer].densityMap.empty());

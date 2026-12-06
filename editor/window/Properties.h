@@ -439,7 +439,7 @@ namespace doriax::editor{
         // a shader file slot with its buttons
         void drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
                                const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
-                               const std::string& inheritedShader = std::string());
+                               const std::string& inheritedShader = std::string(), const char* inheritedFrom = "scene default");
     };
 
 }

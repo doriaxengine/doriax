@@ -206,6 +206,7 @@ namespace doriax::editor{
         // Brush-local coordinates in [-1, 1], rotated by brushRotation
         float sampleBrushMask(float localX, float localY) const;
         void drawFoliageMesh(const TerrainFoliageLayer& layer);
+        void drawFoliageShader(const TerrainFoliageLayer& layer);
         void drawPlacementAsset();
         std::string makeEditableTextureId(uint32_t sceneId, Entity entity, const TerrainMapRef& ref);
         std::string makeEditableTexturePath(Project* project, uint32_t sceneId, Entity entity, const TerrainMapRef& ref);

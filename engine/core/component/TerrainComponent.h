@@ -210,6 +210,11 @@ namespace doriax{
         fn(layer.heightTexture);
     }
 
+    // A layer's own shader file, else the engine's wind while it sways
+    inline std::string getFoliageLayerShader(const TerrainFoliageLayer& layer){
+        return (layer.shader.empty() && layer.windSway > 0.0f) ? std::string("shaders/wind.glsl") : layer.shader;
+    }
+
     // A layer with its own surface, or its own tiling, needs the wider terrain shader
     inline bool hasTerrainSurfaceLayers(const TerrainComponent& terrain){
         for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers){
