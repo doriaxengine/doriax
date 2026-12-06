@@ -57,6 +57,7 @@ public:
     const TerrainEditorSettings& getTerrainEditorSettings() const { return terrainEditorSettings; }
 
     bool isSimulateTouch() const { return simulateTouch; }
+    Vector2 getPlayAspect() const { return playAspect; }
 
     // Keyed by project-relative path, so reordering scenes never rewrites this file
     const SceneState* getSceneState(const std::filesystem::path& sceneFilepath) const;
@@ -77,6 +78,7 @@ private:
     bool terrainDefined = false;
 
     bool simulateTouch = false;
+    Vector2 playAspect = Vector2(0, 0);
 
     std::map<std::string, SceneState> sceneStates;
     bool adoptedLegacy = false;

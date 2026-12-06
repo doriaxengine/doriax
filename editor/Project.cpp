@@ -3729,6 +3729,14 @@ void editor::Project::setSimulateTouch(bool simulateTouch){
     this->simulateTouch = simulateTouch;
 }
 
+Vector2 editor::Project::getPlayAspect() const{
+    return playAspect;
+}
+
+void editor::Project::setPlayAspect(const Vector2& playAspect){
+    this->playAspect = playAspect;
+}
+
 editor::CommandHistory* editor::Project::getProjectCommandHistory(){
     return &projectHistory;
 }
@@ -5497,6 +5505,7 @@ void editor::Project::resetConfigs() {
     loadingSettings = {};
     terrainEditorSettings = {};
     simulateTouch = false;
+    playAspect = Vector2(0, 0);
     projectPath.clear();
     materialFileLinks.clear();
     tabs.clear();

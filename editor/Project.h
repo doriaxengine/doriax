@@ -372,6 +372,7 @@ namespace doriax::editor{
         LoadingSettings loadingSettings;
         TerrainEditorSettings terrainEditorSettings;
         bool simulateTouch;
+        Vector2 playAspect;
 
         // True while project.yaml holds the only copy of this user's editor state
         bool workspaceMigrationPending = false;
@@ -770,6 +771,10 @@ namespace doriax::editor{
         // Play acts as a touch device: the mouse is one finger and isTouchDevice() is true
         bool isSimulateTouch() const;
         void setSimulateTouch(bool simulateTouch);
+
+        // Width and height proportion of the play view, zero to fill the panel
+        Vector2 getPlayAspect() const;
+        void setPlayAspect(const Vector2& playAspect);
 
         CommandHistory* getProjectCommandHistory();
 

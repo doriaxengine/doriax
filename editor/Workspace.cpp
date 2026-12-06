@@ -89,6 +89,7 @@ void Workspace::clear() {
     terrainEditorSettings = TerrainEditorSettings();
     terrainDefined = false;
     simulateTouch = false;
+    playAspect = Vector2(0, 0);
     sceneStates.clear();
     adoptedLegacy = false;
 }
@@ -148,6 +149,12 @@ void Workspace::load(const fs::path& projectPath) {
     readSection("touch simulation", source, [&]() {
         if (!root["simulateTouch"]) return;
         simulateTouch = root["simulateTouch"].as<bool>();
+    });
+
+    readSection("the play aspect", source, [&]() {
+        const YAML::Node aspectNode = root["playAspect"];
+        if (!aspectNode || !aspectNode.IsSequence() || aspectNode.size() != 2) return;
+        playAspect = Vector2(aspectNode[0].as<float>(), aspectNode[1].as<float>());
     });
 
     if (root["scenes"] && root["scenes"].IsMap()) {
@@ -265,6 +272,12 @@ bool Workspace::save(const Project* project) {
 
     root["terrainEditor"] = Stream::encodeTerrainEditorSettings(project->getTerrainEditorSettings());
     root["simulateTouch"] = project->isSimulateTouch();
+
+    YAML::Node aspectNode(YAML::NodeType::Sequence);
+    aspectNode.SetStyle(YAML::EmitterStyle::Flow);
+    aspectNode.push_back(project->getPlayAspect().x);
+    aspectNode.push_back(project->getPlayAspect().y);
+    root["playAspect"] = aspectNode;
 
     YAML::Node scenesNode(YAML::NodeType::Map);
     for (const SceneProject& sceneProject : project->getScenes()) {

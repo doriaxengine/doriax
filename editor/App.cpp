@@ -2429,6 +2429,16 @@ void editor::App::engineRender(){
         return;
     }
 
+    // scripts start with the size of the play view
+    for (auto& sceneProject : project.getScenes()) {
+        if (sceneProject.playState != ScenePlayState::LOADING) continue;
+        const int width = sceneWindow->getWidth(sceneProject.id);
+        const int height = sceneWindow->getHeight(sceneProject.id);
+        if (width != 0 && height != 0 && Platform::setSizes(width, height)) {
+            Engine::systemViewChanged();
+        }
+    }
+
     processMainThreadTasks();
     project.refreshLinkedMaterials();
     project.refreshFbxImports();

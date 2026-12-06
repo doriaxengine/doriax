@@ -82,6 +82,7 @@ namespace doriax::editor {
         void showCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenBar(SceneProject& sceneProject);
+        void drawPlayAspectButton();
         void exitFullscreen();
         void sceneEventHandler(SceneProject* sceneProject);
         void forwardPlayKeyboardInput(ImGuiIO& io, int mods);

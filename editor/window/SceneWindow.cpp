@@ -2125,7 +2125,31 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     const bool isCameraPreview = isStopped && sceneProject.sceneRender->isPreviewCameraActive();
     const Entity previewCameraEntity = isCameraPreview ? sceneProject.sceneRender->getPreviewCameraEntity() : NULL_ENTITY;
 
-    ImGui::BeginChild(("Canvas" + std::to_string(sceneProject.id)).c_str());
+    // the play view keeps the chosen proportion, with bars around it
+    ImVec2 canvasSize(0.0f, 0.0f);
+    const Vector2 playAspect = project->getPlayAspect();
+    const ImVec2 panelSize = ImGui::GetContentRegionAvail();
+    if ((!isStopped || isCameraPreview) && playAspect.x > 0.0f && playAspect.y > 0.0f && panelSize.x >= 1.0f && panelSize.y >= 1.0f) {
+        const float ratio = playAspect.x / playAspect.y;
+        canvasSize = panelSize;
+        if (panelSize.x / panelSize.y > ratio) {
+            canvasSize.x = std::max(1.0f, std::round(panelSize.y * ratio));
+        } else {
+            canvasSize.y = std::max(1.0f, std::round(panelSize.x / ratio));
+        }
+
+        const ImVec2 panelMin = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddRectFilled(panelMin, ImVec2(panelMin.x + panelSize.x, panelMin.y + panelSize.y), IM_COL32(0, 0, 0, 255));
+        ImGui::SetCursorScreenPos(ImVec2(panelMin.x + std::floor((panelSize.x - canvasSize.x) * 0.5f), panelMin.y + std::floor((panelSize.y - canvasSize.y) * 0.5f)));
+
+        // a click on the bars leaves the keyboard with the view
+        const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        if (mouseDown && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(panelMin, ImVec2(panelMin.x + panelSize.x, panelMin.y + panelSize.y))) {
+            focusCanvasOnNextFrame[sceneProject.id] = true;
+        }
+    }
+
+    ImGui::BeginChild(("Canvas" + std::to_string(sceneProject.id)).c_str(), canvasSize);
     {
         if (focusCanvasOnNextFrame[sceneProject.id]) {
             ImGui::SetWindowFocus();
@@ -2271,6 +2295,65 @@ void editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
         }
     }
     ImGui::EndChild();
+}
+
+void editor::SceneWindow::drawPlayAspectButton() {
+    static const Vector2 presets[] = {
+        Vector2(16, 9), Vector2(16, 10), Vector2(21, 9), Vector2(4, 3), Vector2(3, 2), Vector2(1, 1),
+        Vector2(9, 16), Vector2(9, 19.5f), Vector2(3, 4)
+    };
+    const size_t firstPortrait = 6;
+
+    auto aspectLabel = [](const Vector2& aspect) {
+        char label[32];
+        snprintf(label, sizeof(label), "%g:%g", aspect.x, aspect.y);
+        return std::string(label);
+    };
+    auto setAspect = [this](const Vector2& aspect) {
+        project->setPlayAspect(aspect);
+        project->saveWorkspaceFile();
+    };
+
+    const Vector2 playAspect = project->getPlayAspect();
+    const bool fixedAspect = playAspect.x > 0.0f && playAspect.y > 0.0f;
+
+    std::string buttonLabel = ICON_FA_DISPLAY;
+    if (fixedAspect) {
+        buttonLabel += " " + aspectLabel(playAspect);
+    }
+    buttonLabel += "###PlayAspect";
+
+    if (fixedAspect) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
+    if (ImGui::Button(buttonLabel.c_str())) {
+        ImGui::OpenPopup("PlayAspectPopup");
+    }
+    if (fixedAspect) ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("Aspect ratio of the play view");
+
+    if (ImGui::BeginPopup("PlayAspectPopup")) {
+        if (ImGui::MenuItem("Free", nullptr, !fixedAspect)) {
+            setAspect(Vector2(0, 0));
+        }
+        ImGui::Separator();
+        for (size_t i = 0; i < IM_ARRAYSIZE(presets); i++) {
+            if (i == firstPortrait) {
+                ImGui::Separator();
+            }
+            if (ImGui::MenuItem(aspectLabel(presets[i]).c_str(), nullptr, fixedAspect && playAspect == presets[i])) {
+                setAspect(presets[i]);
+            }
+        }
+        ImGui::Separator();
+        Vector2 custom = fixedAspect ? playAspect : Vector2(16, 9);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Custom");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(Theme::dpi(120.0f));
+        if (UIUtils::dragFloat2("##PlayAspectCustom", &custom.x, 0.1f, 0.1f, 100.0f, "%g", ImGuiSliderFlags_AlwaysClamp)) {
+            setAspect(custom);
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void editor::SceneWindow::showFullscreenBar(SceneProject& sceneProject) {
@@ -2545,6 +2628,9 @@ void editor::SceneWindow::show() {
             if (simulateTouch) ImGui::PopStyleColor();
             ImGui::SetItemTooltip("Play as a touch device (the mouse acts as one finger)");
             ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            drawPlayAspectButton();
 
             ImGui::SameLine(0, Theme::dpi(10.0f));
             ImGui::Dummy(ImVec2(1.0f, Theme::dpi(20.0f)));
