@@ -753,6 +753,8 @@ endif()
 if(WIN32)
     if(MSVC)
         add_compile_options(/bigobj)
+        # Sources are UTF-8 without a BOM
+        add_compile_options(/utf-8)
         # Without it MSBuild compiles the files of a target one at a time
         if(CMAKE_GENERATOR MATCHES "Visual Studio")
             add_compile_options(/MP)
@@ -842,7 +844,8 @@ add_subdirectory(libs/meshoptimizer)
 
 # Set again here because standalone builds skip the root CMakeLists
 if(MSVC)
-    set(EXTERNAL_WARNING_FLAG /w)
+    # Not /w: Visual Studio projects warn D9025 on it
+    set(EXTERNAL_WARNING_FLAG /W0)
 else()
     set(EXTERNAL_WARNING_FLAG -w)
 endif()

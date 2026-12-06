@@ -97,6 +97,8 @@ if(WIN32)
  
     if(MSVC)
         set(PLATFORM_PROPERTIES_FLAGS LINK_FLAGS "/ENTRY:mainCRTStartup")
+        # Sources are UTF-8 without a BOM
+        add_compile_options(/utf-8)
         if(DORIAX_SHARED)
             set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
         else()
@@ -131,8 +133,8 @@ set(DORIAX_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 
 # Warnings from vendored code are not ours to fix and only hide our own
 if(MSVC)
-    set(EXTERNAL_WARNING_FLAG /W1)
-    add_compile_options(/utf-8)
+    # Not /w: Visual Studio projects warn D9025 on it
+    set(EXTERNAL_WARNING_FLAG /W0)
 else()
     set(EXTERNAL_WARNING_FLAG -w)
 endif()
