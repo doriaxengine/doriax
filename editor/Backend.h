@@ -20,6 +20,7 @@ namespace doriax::editor{
             static inline ImVec2 capturedBoundsMax;
             static inline double capturedOverflowX = 0.0;
             static inline double capturedOverflowY = 0.0;
+            static inline ImVec2 gameMousePos;
             static inline bool gameViewFocused = false;
 
         public:
@@ -44,7 +45,11 @@ namespace doriax::editor{
                 capturedBoundsActive = size.x > 2.0f && size.y > 2.0f;
             }
             static void clearCapturedMouseBounds(){ capturedBoundsActive = false; }
-            static void resetCapturedMouseOverflow(){ capturedOverflowX = capturedOverflowY = 0.0; }
+            // a capture continues from the last position the game got
+            static void seedCapturedMouse(double x, double y){
+                capturedOverflowX = gameMousePos.x - x;
+                capturedOverflowY = gameMousePos.y - y;
+            }
             static void clampCapturedMouse(double& x, double& y){
                 if (!capturedBoundsActive) return;
                 // one pixel in, so it still hovers the viewport
@@ -59,6 +64,7 @@ namespace doriax::editor{
             static ImVec2 getCapturedMouseOverflow(){
                 return ImVec2((float)capturedOverflowX, (float)capturedOverflowY);
             }
+            static void setGameMousePos(ImVec2 pos){ gameMousePos = pos; }
 
             // the game view had focus on the last drawn frame
             static void setGameViewFocused(bool focused){ gameViewFocused = focused; }

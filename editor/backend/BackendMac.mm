@@ -243,6 +243,7 @@ void captureEditorCursor() {
         ? io.MousePos.x : backend->view.bounds.size.width * 0.5;
     backend->virtualMouseY = io.MousePos.y > -FLT_MAX
         ? io.MousePos.y : backend->view.bounds.size.height * 0.5;
+    editor::Backend::seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
     backend->rawMouseX = backend->rawMouseY = 0.0;
     WindowMac::setCursorCaptured(true, true);
     WindowMac::setCursorHidden(true);
@@ -1145,9 +1146,6 @@ void editor::Backend::setMouseControlSuspended(bool suspended) {
 
 void editor::Backend::setMouseMode(MouseMode mode) {
     if (!backend) return;
-    // a new capture drops the old edge overflow
-    if (mode == MouseMode::CAPTURED && backend->gameMouseMode != mode)
-        resetCapturedMouseOverflow();
     backend->gameMouseMode = mode;
     if (backend->mouseControlSuspended || !backend->applicationActive) return;
     switch (mode) {

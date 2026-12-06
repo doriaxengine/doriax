@@ -2954,6 +2954,7 @@ void editor::Backend::disableMouseCursor() {
         const bool hasPosition = io.MousePos.x > -FLT_MAX && io.MousePos.y > -FLT_MAX;
         backend->virtualMouseX = hasPosition ? io.MousePos.x : WindowLinux::getWidth() * 0.5;
         backend->virtualMouseY = hasPosition ? io.MousePos.y : WindowLinux::getHeight() * 0.5;
+        seedCapturedMouse(backend->virtualMouseX, backend->virtualMouseY);
         WindowLinux::setPointer(true, false, WindowLinux::invisibleCursor());
         WindowLinux::centerPointer();
     }
@@ -2972,9 +2973,6 @@ void editor::Backend::setMouseControlSuspended(bool suspended) {
 }
 
 void editor::Backend::setMouseMode(MouseMode mode) {
-    // a new capture drops the old edge overflow
-    if (mode == MouseMode::CAPTURED && backend->gameMouseMode != mode)
-        resetCapturedMouseOverflow();
     backend->gameMouseMode = mode;
     if (backend->mouseControlSuspended) return;
     switch (mode) {

@@ -1110,6 +1110,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 x += overflow.x;
                 y += overflow.y;
             }
+            // a later capture continues from here
+            Backend::setGameMousePos(ImVec2(windowPos.x + x, windowPos.y + y));
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
