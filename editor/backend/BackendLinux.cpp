@@ -1791,9 +1791,10 @@ void processEvent(XEvent& event) {
             io.AddFocusEvent(true);
             // XWayland may not send RESOURCE_MANAGER PropertyNotify.
             if (window == backend->mainWindow) applyDesktopUiScaleToMonitors();
+            // confinement is to the main window, so only it restores it
             if (!backend->mouseControlSuspended &&
                 (backend->gameMouseMode == MouseMode::CAPTURED ||
-                 backend->gameMouseMode == MouseMode::CONFINED))
+                 (backend->gameMouseMode == MouseMode::CONFINED && window == backend->mainWindow)))
                 editor::Backend::setMouseMode(backend->gameMouseMode);
             break;
         case FocusOut:
