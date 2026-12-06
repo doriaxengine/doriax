@@ -1071,16 +1071,15 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
-        // Focus lost while captured hands the cursor to the editor (EditorFrame); the
-        // click that brings it back recaptures the cursor and is kept from the game
+        // the click that recaptures the cursor is not game input
         bool& suppressMouse = suppressPlayMouseUntilRelease[sceneProject->id];
-        if (capturedMouse && viewportFocused && !playViewportFocused[sceneProject->id] && ImGui::IsAnyMouseDown()) {
+        if (capturedMouse && viewportFocused && !playViewportFocused[sceneProject->id]) {
             suppressMouse = true;
         }
         playViewportFocused[sceneProject->id] = viewportFocused;
         if (suppressMouse) {
-            if (ImGui::IsAnyMouseDown()) forwardMouse = false;
-            else suppressMouse = false;
+            forwardMouse = false;
+            if (!ImGui::IsAnyMouseDown()) suppressMouse = false;
         }
 
         // A drag that leaves the viewport keeps being forwarded until its button comes up
