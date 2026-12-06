@@ -6019,6 +6019,8 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         sceneProject->scene->getSystem<UISystem>()->setFocus(NULL_ENTITY);
 
         sceneProject->playState = ScenePlayState::STOPPED;
+        // the editing view draws at its own size from the first frame
+        editor::getEditorHost().applySceneViewSize(sceneProject->id, false);
 
         Entity cameraEntity = sceneProject->scene->getCamera();
         if (cameraEntity != NULL_ENTITY && sceneProject->scene->isEntityCreated(cameraEntity)) {
@@ -10743,7 +10745,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 LuaBinding::clearLoadedProjectModules();
 
                 // Apply project display settings before scripts read the canvas size.
-                editor::getEditorHost().applyPlayViewSize(sceneId);
+                editor::getEditorHost().applySceneViewSize(sceneId, true);
                 Engine::setCanvasSize(canvasWidth, canvasHeight);
                 Engine::setScalingMode(scalingMode);
                 Engine::setTextureStrategy(textureStrategy);

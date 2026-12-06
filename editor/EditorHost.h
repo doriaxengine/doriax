@@ -37,8 +37,8 @@ namespace doriax::editor {
         virtual void flushSceneMaterialWrites(uint32_t sceneId);
         virtual void saveAllCodeEditors();
         virtual void requestScenePlayFocus(uint32_t sceneId);
-        // Gives the engine the size of the scene's play view
-        virtual void applyPlayViewSize(uint32_t sceneId);
+        // Gives the engine the size of the scene's play or editing view
+        virtual void applySceneViewSize(uint32_t sceneId, bool playView);
         // Runs the change between frames; false if another one is pending
         virtual bool requestProjectChange(std::function<void()> change);
 

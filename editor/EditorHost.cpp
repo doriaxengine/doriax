@@ -62,7 +62,7 @@ void EditorHost::saveAllCodeEditors() {
 void EditorHost::requestScenePlayFocus(uint32_t) {
 }
 
-void EditorHost::applyPlayViewSize(uint32_t) {
+void EditorHost::applySceneViewSize(uint32_t, bool) {
 }
 
 bool EditorHost::requestProjectChange(std::function<void()> change) {

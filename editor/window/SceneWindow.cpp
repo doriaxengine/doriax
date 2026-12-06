@@ -2145,7 +2145,10 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     const bool playView = isPlaying || sceneProject.playState == ScenePlayState::PAUSED || stopping;
     const ImVec2 canvasSize = (playView || isCameraPreview) ? fitPlayAspect(panel) : panel;
     const bool hasBars = canvasSize.x != panel.x || canvasSize.y != panel.y;
-    panelSize[sceneProject.id] = panel;
+    // a minimized editor keeps the last one
+    if (panel.x >= 1.0f && panel.y >= 1.0f) {
+        panelSize[sceneProject.id] = panel;
+    }
     if (hasBars) {
         ImGui::GetWindowDrawList()->AddRectFilled(panelMin, panelMax, IM_COL32(0, 0, 0, 255));
         ImGui::SetCursorScreenPos(ImVec2(panelMin.x + std::floor((panel.x - canvasSize.x) * 0.5f), panelMin.y + std::floor((panel.y - canvasSize.y) * 0.5f)));
@@ -2322,13 +2325,13 @@ ImVec2 editor::SceneWindow::fitPlayAspect(const ImVec2& panel) const {
     return ImVec2(panel.x, std::clamp(std::round(panel.x / ratio), 1.0f, panel.y));
 }
 
-void editor::SceneWindow::fitPlayView(uint32_t sceneId) {
+void editor::SceneWindow::sizeView(uint32_t sceneId, bool playView) {
     auto it = panelSize.find(sceneId);
     if (it == panelSize.end()) {
         return;
     }
 
-    const ImVec2 size = fitPlayAspect(it->second);
+    const ImVec2 size = playView ? fitPlayAspect(it->second) : it->second;
     width[sceneId] = (int)size.x;
     height[sceneId] = (int)size.y;
 }

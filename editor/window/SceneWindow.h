@@ -135,8 +135,8 @@ namespace doriax::editor {
         int getWidth(uint32_t sceneId) const;
         int getHeight(uint32_t sceneId) const;
         float getOverlayScale(uint32_t sceneId) const;
-        // Sizes a starting scene as the play view, before its first layout
-        void fitPlayView(uint32_t sceneId);
+        // Sizes a scene's view for play or for editing, before the layout that shows it
+        void sizeView(uint32_t sceneId, bool playView);
 
         template<typename T>
         void drawSceneProperty(SceneProject* sceneProject, const std::string& propertyName, const char* label, ScenePropertyType inputType, float minValue = 0.0f, float maxValue = 1.0f, float col2Size = -1.0f) {

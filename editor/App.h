@@ -327,7 +327,7 @@ namespace doriax::editor{
         void flushSceneMaterialWrites(uint32_t sceneId) override;
         void saveAllCodeEditors() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
-        void applyPlayViewSize(uint32_t sceneId) override;
+        void applySceneViewSize(uint32_t sceneId, bool playView) override;
 
         void registerAlert(std::string title, std::string message) override;
         void registerAlert(std::string title, std::string message, std::string note); // note is rendered highlighted below the message

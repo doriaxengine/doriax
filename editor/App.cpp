@@ -2949,12 +2949,12 @@ void editor::App::prepareForProjectSwitch() {
     dockspaceNeedsRebuild = true;
 }
 
-void editor::App::applyPlayViewSize(uint32_t sceneId) {
+void editor::App::applySceneViewSize(uint32_t sceneId, bool playView) {
     if (!sceneWindow) {
         return;
     }
 
-    sceneWindow->fitPlayView(sceneId);
+    sceneWindow->sizeView(sceneId, playView);
     const int width = sceneWindow->getWidth(sceneId);
     const int height = sceneWindow->getHeight(sceneId);
     if (width != 0 && height != 0) {
