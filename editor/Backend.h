@@ -16,8 +16,8 @@ namespace doriax::editor{
             static std::string title;
 
             static inline bool capturedBoundsActive = false;
-            static inline ImVec2 capturedBoundsMin{0.0f, 0.0f};
-            static inline ImVec2 capturedBoundsMax{0.0f, 0.0f};
+            static inline ImVec2 capturedBoundsMin;
+            static inline ImVec2 capturedBoundsMax;
             static inline double capturedOverflowX = 0.0;
             static inline double capturedOverflowY = 0.0;
             static inline bool gameViewFocused = false;
@@ -38,10 +38,10 @@ namespace doriax::editor{
             static void setGameCursorInSceneRect(bool inSceneRect);
 
             // keeps a captured cursor inside the focused game view
-            static void setCapturedMouseBounds(ImVec2 min, ImVec2 max){
-                capturedBoundsMin = min;
-                capturedBoundsMax = max;
-                capturedBoundsActive = max.x > min.x + 2.0f && max.y > min.y + 2.0f;
+            static void setCapturedMouseBounds(ImVec2 pos, ImVec2 size){
+                capturedBoundsMin = pos;
+                capturedBoundsMax = ImVec2(pos.x + size.x, pos.y + size.y);
+                capturedBoundsActive = size.x > 2.0f && size.y > 2.0f;
             }
             static void clearCapturedMouseBounds(){ capturedBoundsActive = false; }
             static void resetCapturedMouseOverflow(){ capturedOverflowX = capturedOverflowY = 0.0; }
