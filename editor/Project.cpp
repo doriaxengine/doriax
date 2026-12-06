@@ -11795,7 +11795,7 @@ void editor::Project::waitForPlaySessionToFinish() {
     while (true) {
         {
             std::scoped_lock lock(playSessionMutex);
-            if (!activePlaySession) {
+            if (!activePlaySession && stopCleanups == 0) {
                 return;
             }
         }
