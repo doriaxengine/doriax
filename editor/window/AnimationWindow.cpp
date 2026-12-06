@@ -1573,7 +1573,7 @@ void editor::AnimationWindow::drawToolbar(float width, AnimationComponent& anim,
     // transition preview), so its range must come from that clip too.
     ImGui::SetNextItemWidth(60);
     float maxTime = sceneIsStopped ? std::max(kAuthoringMaxTime, clipDuration) : clipDuration;
-    if (UIUtils::dragFloat("##anim_time", &currentTime, 0.01f, 0.0f, maxTime, "%.2fs")) {
+    if (UIUtils::dragFloat("##anim_time", &currentTime, 0.01f, 0.0f, maxTime, "%.3fs")) {
         if (sceneIsStopped && canPreview) {
             seekPreview(scene, sceneProject, currentTime);
         } else {
@@ -1664,7 +1664,7 @@ void editor::AnimationWindow::drawToolbar(float width, AnimationComponent& anim,
     ImGui::SameLine();
     if (snapToGrid) {
         ImGui::SetNextItemWidth(50);
-        UIUtils::dragFloat("##snap_int", &snapInterval, 0.01f, 0.01f, 1.0f, "%.2f");
+        UIUtils::dragFloat("##snap_int", &snapInterval, 0.01f, 0.01f, 1.0f);
     }
 
     if (selectedFrameIndex >= 0 && selectedFrameIndex < (int)anim.actions.size()) {

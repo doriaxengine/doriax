@@ -276,7 +276,7 @@ namespace {
         } else if (pin.type == "number" || LogicNodes::getComponentCount(pin.type) > 1) {
             std::vector<float> numbers = current.numbers;
             numbers.resize(LogicNodes::getComponentCount(pin.type), 0.0f);
-            if (ImGui::DragScalarN(id, ImGuiDataType_Float, numbers.data(), (int)numbers.size(), 0.01f)) {
+            if (UIUtils::dragScalarN(id, ImGuiDataType_Float, numbers.data(), (int)numbers.size(), 0.01f)) {
                 node.inputs[pin.name] = GraphValue(numbers);
                 changed = true;
             }
@@ -1447,7 +1447,7 @@ void editor::GraphEditorWindow::drawParameters(Instance& instance) {
                     } else if (parameter->type == "color4") {
                         set = ImGui::ColorEdit4(field("Default"), values.data(), UIUtils::colorSwatchFlagsHDR);
                     } else {
-                        set = ImGui::DragScalarN(field("Default"), ImGuiDataType_Float, values.data(), (int)values.size(), 0.01f);
+                        set = UIUtils::dragScalarN(field("Default"), ImGuiDataType_Float, values.data(), (int)values.size(), 0.01f);
                     }
                     if (set) {
                         parameter->value = GraphValue(values);
@@ -1488,9 +1488,9 @@ void editor::GraphEditorWindow::drawParameters(Instance& instance) {
                     if ((set = ImGui::DragInt(field("Default"), &value)))
                         values[0] = (float)value;
                 } else if (parameter->hasRange && count == 1) {
-                    set = ImGui::SliderFloat(field("Default"), values.data(), parameter->minValue, parameter->maxValue);
+                    set = UIUtils::sliderFloat(field("Default"), values.data(), parameter->minValue, parameter->maxValue);
                 } else {
-                    set = ImGui::DragScalarN(field("Default"), ImGuiDataType_Float, values.data(), count, 0.01f);
+                    set = UIUtils::dragScalarN(field("Default"), ImGuiDataType_Float, values.data(), count, 0.01f);
                 }
                 if (set) {
                     parameter->value = GraphValue(values);
@@ -1500,7 +1500,7 @@ void editor::GraphEditorWindow::drawParameters(Instance& instance) {
                     changed |= ImGui::Checkbox(field("Range"), &parameter->hasRange);
                     if (parameter->hasRange) {
                         float range[2] = {parameter->minValue, parameter->maxValue};
-                        if (ImGui::DragFloat2(field("Limits"), range, 0.01f)) {
+                        if (UIUtils::dragFloat2(field("Limits"), range, 0.01f)) {
                             parameter->minValue = range[0];
                             parameter->maxValue = range[1];
                             changed = true;
@@ -1646,7 +1646,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             ImGui::EndDisabled();
         } else if (setting.type == "number" && logic) {
             float number = value.number();
-            if (ImGui::DragFloat(id, &number, 0.01f)) {
+            if (UIUtils::dragFloat(id, &number, 0.01f)) {
                 node->settings[setting.name] = GraphValue(number);
                 changed = true;
             }
@@ -1663,7 +1663,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                 if ((set = ImGui::DragInt(id, &number)))
                     numbers[0] = (float)number;
             } else {
-                set = ImGui::DragScalarN(id, ImGuiDataType_Float, numbers.data(), (int)numbers.size(), 0.01f);
+                set = UIUtils::dragScalarN(id, ImGuiDataType_Float, numbers.data(), (int)numbers.size(), 0.01f);
             }
             if (set) {
                 node->settings[setting.name] = GraphValue(numbers);
@@ -1733,7 +1733,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                 if ((set = ImGui::DragInt(id, &number)))
                     numbers[0] = (float)number;
             } else {
-                set = ImGui::DragScalarN(id, ImGuiDataType_Float, numbers.data(), count, 0.01f);
+                set = UIUtils::dragScalarN(id, ImGuiDataType_Float, numbers.data(), count, 0.01f);
             }
             if (set) {
                 node->inputs[pin.name] = GraphValue(numbers);

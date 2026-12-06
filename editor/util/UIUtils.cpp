@@ -533,30 +533,68 @@ static ImGuiID inputFieldId(const char* label, bool stepButtons, ImGuiInputTextF
     return id;
 }
 
+// Moved past the click distance, where ImGui no longer opens the text box
+static bool isDragging(ImGuiID id) {
+    const ImGuiContext& g = *GImGui;
+    if (g.ActiveId != id || g.TempInputId == id)
+        return false;
+    return g.ActiveIdSource != ImGuiInputSource_Mouse || ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, g.IO.MouseDragThreshold * 0.5f);
+}
+
+// Format without the trailing zeros of the value's decimals
+static std::string trimmedFormat(const char* format, ImGuiDataType type, const void* data) {
+    int decimals = ImParseFormatPrecision(format, 0);
+    if (decimals < 1 || (type != ImGuiDataType_Float && type != ImGuiDataType_Double))
+        return format;
+
+    const char* start = ImParseFormatFindStart(format);
+    const char* end = ImParseFormatFindEnd(start);
+    if (end[-1] != 'f')
+        return format;
+
+    char text[64];
+    const double value = (type == ImGuiDataType_Float) ? *static_cast<const float*>(data) : *static_cast<const double*>(data);
+    int last = ImFormatString(text, IM_ARRAYSIZE(text), "%.*f", decimals, value) - 1;
+    while (decimals > 0 && last > 0 && text[last--] == '0')
+        decimals--;
+    return std::string(format, start) + "%." + std::to_string(decimals) + "f" + end;
+}
+
 bool UIUtils::dragScalar(const char* label, ImGuiDataType dataType, void* data, float speed, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags) {
     const bool clamp = dragClampsInput(flags, dataType, minValue, maxValue);
     const NumberField field = numberField(dragFieldId(label, flags), true, dataType, data, format, clamp ? minValue : nullptr, clamp ? maxValue : nullptr);
-    const bool changed = ImGui::DragScalar(label, dataType, data, speed, minValue, maxValue, format, flags);
+    // A drag keeps every decimal, so the digits hold their place
+    const std::string shown = isDragging(ImGui::GetID(label)) ? field.format : trimmedFormat(field.format, dataType, data);
+    const bool changed = ImGui::DragScalar(label, dataType, data, speed, minValue, maxValue, shown.c_str(), flags);
     return finishFields(&field, 1, changed);
 }
 
+// ImGui's own row, with each field through dragScalar
 bool UIUtils::dragScalarN(const char* label, ImGuiDataType dataType, void* data, int components, float speed, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags) {
-    if (components > 4)
-        return ImGui::DragScalarN(label, dataType, data, components, speed, minValue, maxValue, format, flags);
-
-    NumberField fields[4];
-    const bool clamp = dragClampsInput(flags, dataType, minValue, maxValue);
     const size_t size = ImGui::DataTypeGetInfo(dataType)->Size;
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    bool changed = false;
+
+    ImGui::BeginGroup();
     ImGui::PushID(label);
+    ImGui::PushMultiItemsWidths(components, ImGui::CalcItemWidth());
     for (int i = 0; i < components; i++) {
         ImGui::PushID(i);
-        fields[i] = numberField(dragFieldId("", flags), true, dataType, static_cast<char*>(data) + size * i, format, clamp ? minValue : nullptr, clamp ? maxValue : nullptr);
+        if (i > 0)
+            ImGui::SameLine(0.0f, spacing);
+        changed |= dragScalar("", dataType, static_cast<char*>(data) + size * i, speed, minValue, maxValue, format, flags);
         ImGui::PopID();
+        ImGui::PopItemWidth();
     }
     ImGui::PopID();
 
-    const bool changed = ImGui::DragScalarN(label, dataType, data, components, speed, minValue, maxValue, format, flags);
-    return finishFields(fields, components, changed);
+    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+    if (label != labelEnd) {
+        ImGui::SameLine(0.0f, spacing);
+        ImGui::TextUnformatted(label, labelEnd);
+    }
+    ImGui::EndGroup();
+    return changed;
 }
 
 bool UIUtils::dragFloat(const char* label, float* value, float speed, float minValue, float maxValue, const char* format, ImGuiSliderFlags flags) {
@@ -579,33 +617,41 @@ bool UIUtils::dragInt(const char* label, int* value, float speed, int minValue, 
     return dragScalar(label, ImGuiDataType_S32, value, speed, &minValue, &maxValue, format, flags);
 }
 
+// ImGui's own pair, each end limited by the other
 bool UIUtils::dragFloatRange2(const char* label, float* currentMin, float* currentMax, float speed, float minValue, float maxValue, const char* format, const char* formatMax, ImGuiSliderFlags flags) {
-    // Same limits ImGui gives each end
     const bool unbounded = minValue >= maxValue;
-    float minMin = unbounded ? -FLT_MAX : minValue;
-    float minMax = unbounded ? *currentMax : std::min(maxValue, *currentMax);
-    float maxMin = unbounded ? *currentMin : std::max(minValue, *currentMin);
-    float maxMax = unbounded ? FLT_MAX : maxValue;
-    const ImGuiSliderFlags minFlags = flags | ((minMin == minMax) ? ImGuiSliderFlags_ReadOnly : 0);
-    const ImGuiSliderFlags maxFlags = flags | ((maxMin == maxMax) ? ImGuiSliderFlags_ReadOnly : 0);
-    const bool clampMin = dragClampsInput(minFlags, ImGuiDataType_Float, &minMin, &minMax);
-    const bool clampMax = dragClampsInput(maxFlags, ImGuiDataType_Float, &maxMin, &maxMax);
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
 
-    NumberField fields[2];
     ImGui::PushID(label);
-    fields[0] = numberField(dragFieldId("##min", minFlags), true, ImGuiDataType_Float, currentMin, format, clampMin ? &minMin : nullptr, clampMin ? &minMax : nullptr);
-    fields[1] = numberField(dragFieldId("##max", maxFlags), true, ImGuiDataType_Float, currentMax, formatMax ? formatMax : format, clampMax ? &maxMin : nullptr, clampMax ? &maxMax : nullptr);
-    ImGui::PopID();
+    ImGui::BeginGroup();
+    ImGui::PushMultiItemsWidths(2, ImGui::CalcItemWidth());
 
-    const bool changed = ImGui::DragFloatRange2(label, currentMin, currentMax, speed, minValue, maxValue, format, formatMax, flags);
-    return finishFields(fields, 2, changed);
+    float low = unbounded ? -FLT_MAX : minValue;
+    float high = unbounded ? *currentMax : std::min(maxValue, *currentMax);
+    bool changed = dragFloat("##min", currentMin, speed, low, high, format, flags | ((low == high) ? ImGuiSliderFlags_ReadOnly : 0));
+    ImGui::PopItemWidth();
+    ImGui::SameLine(0.0f, spacing);
+
+    low = unbounded ? *currentMin : std::max(minValue, *currentMin);
+    high = unbounded ? FLT_MAX : maxValue;
+    changed |= dragFloat("##max", currentMax, speed, low, high, formatMax ? formatMax : format, flags | ((low == high) ? ImGuiSliderFlags_ReadOnly : 0));
+    ImGui::PopItemWidth();
+    ImGui::SameLine(0.0f, spacing);
+
+    ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
+    ImGui::EndGroup();
+    ImGui::PopID();
+    return changed;
 }
 
 bool UIUtils::sliderScalar(const char* label, ImGuiDataType dataType, void* data, const void* minValue, const void* maxValue, const char* format, ImGuiSliderFlags flags) {
     // Sliders clamp typed values only with ClampOnInput
     const bool clamp = (flags & ImGuiSliderFlags_ClampOnInput) != 0;
     const NumberField field = numberField(dragFieldId(label, flags), true, dataType, data, format, clamp ? minValue : nullptr, clamp ? maxValue : nullptr);
-    const bool changed = ImGui::SliderScalar(label, dataType, data, minValue, maxValue, format, flags);
+    // The starting click has the short format, so it rounds a frame later
+    const bool sliding = ImGui::GetActiveID() == ImGui::GetID(label);
+    const std::string shown = sliding ? field.format : trimmedFormat(field.format, dataType, data);
+    const bool changed = ImGui::SliderScalar(label, dataType, data, minValue, maxValue, shown.c_str(), sliding ? flags : flags | ImGuiSliderFlags_NoRoundToFormat);
     return finishFields(&field, 1, changed);
 }
 
@@ -619,7 +665,7 @@ bool UIUtils::sliderInt(const char* label, int* value, int minValue, int maxValu
 
 bool UIUtils::inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step, const void* stepFast, const char* format, ImGuiInputTextFlags flags) {
     const NumberField field = numberField(inputFieldId(label, step != nullptr, flags), false, dataType, data, format);
-    const bool changed = ImGui::InputScalar(label, dataType, data, step, stepFast, format, flags);
+    const bool changed = ImGui::InputScalar(label, dataType, data, step, stepFast, trimmedFormat(field.format, dataType, data).c_str(), flags);
     if (!applyTypedMath(field))
         return changed;
 

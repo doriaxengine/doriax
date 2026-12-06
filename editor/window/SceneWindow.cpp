@@ -2752,7 +2752,7 @@ void editor::SceneWindow::show() {
                         drawFloatSettingRow(
                             ICON_FA_CAMERA " Editor camera near", "EditorCameraNear",
                             editorCamera->getNearClip(), DEFAULT_EDITOR_CAMERA_NEAR,
-                            0.01f, 0.01f, 100.0f, "%.2f", validateNearClip,
+                            0.01f, 0.01f, 100.0f, "%.3f", validateNearClip,
                             [&](float v) { editorCamera->setNearClip(v); });
 
                         drawFloatSettingRow(

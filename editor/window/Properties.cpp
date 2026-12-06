@@ -1109,6 +1109,23 @@ Vector3 editor::Properties::getDisplayedEulerAngles(const Quaternion& value, con
     return euler;
 }
 
+// last decimal goes when the value would reach the axis bar
+std::string editor::Properties::fitFormat(const char* format, float value) const{
+    constexpr float barSpace = 5.0f;
+
+    char text[64];
+    ImFormatString(text, IM_ARRAYSIZE(text), format, value);
+
+    const char* start = ImParseFormatFindStart(format);
+    const char* end = ImParseFormatFindEnd(start);
+    const int decimals = ImParseFormatPrecision(format, 0);
+    if (decimals < 1 || end[-1] != 'f' || ImGui::CalcTextSize(text).x + 2.0f * barSpace <= ImGui::CalcItemWidth()){
+        return format;
+    }
+
+    return std::string(format, start) + "%." + std::to_string(decimals - 1) + "f" + end;
+}
+
 bool editor::Properties::compareVectorFloat(const float* a, const float* b, size_t elements, const float threshold){
     for (size_t i = 0; i < elements; ++i) {
         if (fabs(a[i] - b[i]) > threshold) {
@@ -1652,7 +1669,7 @@ void editor::Properties::drawTextureSettingsPopup(const char* popupId, Component
         float svgDefaultScale = defaults.getSvgScale();
 
         bool resetScale = propertyHeader("SVG Scale", 6 * ImGui::GetFontSize(), std::fabs(svgCurrentScale - svgDefaultScale) > 1e-4f, false);
-        if (UIUtils::dragFloat("##texset_svgscale", &editScale, 0.05f, 0.1f, 16.0f, "%.2fx")) {
+        if (UIUtils::dragFloat("##texset_svgscale", &editScale, 0.05f, 0.1f, 16.0f, "%.3fx")) {
             svgScaleEditing[editKey] = editScale;
         }
         if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -2603,7 +2620,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.x).c_str())){
             for (Entity& entity : entities){
                 Vector2 nextValue(newValue.x, eValue[entity].y);
                 if (clampNonNegativeTilePosition){
@@ -2639,7 +2656,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.y).c_str())){
             for (Entity& entity : entities){
                 Vector2 nextValue(eValue[entity].x, newValue.y);
                 if (clampNonNegativeTilePosition){
@@ -2774,7 +2791,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, min, max, fitFormat(settings.format, newValue.x).c_str(), ImGuiSliderFlags_ClampOnInput)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(newValue.x, eValue[entity].y, eValue[entity].z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2805,7 +2822,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, min, max, fitFormat(settings.format, newValue.y).c_str(), ImGuiSliderFlags_ClampOnInput)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(eValue[entity].x, newValue.y, eValue[entity].z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2836,7 +2853,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, min, max, settings.format, ImGuiSliderFlags_ClampOnInput)){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, min, max, fitFormat(settings.format, newValue.z).c_str(), ImGuiSliderFlags_ClampOnInput)){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, id, Vector3(eValue[entity].x, eValue[entity].y, newValue.z), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2923,7 +2940,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.x).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(newValue.x, eValue[entity].y, eValue[entity].z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2954,7 +2971,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.y).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, newValue.y, eValue[entity].z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -2985,7 +3002,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.z).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, eValue[entity].y, newValue.z, eValue[entity].w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3016,7 +3033,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosW = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_w_"+id).c_str(), &(newValue.w), settings.stepSize, 0.0f, 0.0f, settings.format)){
+        if (UIUtils::dragFloat(("##input_w_"+id).c_str(), &(newValue.w), settings.stepSize, 0.0f, 0.0f, fitFormat(settings.format, newValue.w).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Vector4>(project, sceneProject->id, entity, cpType, id, Vector4(eValue[entity].x, eValue[entity].y, eValue[entity].z, newValue.w), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3097,13 +3114,15 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float colorBarWidth = 4.0f; // Width of the colored bar
 
+        std::string newFormat = std::string(settings.format) + "°";
+
         if (difX)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
 
         // Store cursor position before drawing the input
         ImVec2 inputPosX = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, (std::string(settings.format) + "°").c_str())){
+        if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.x).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(newValue.x, eValue[entity].y, eValue[entity].z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3134,7 +3153,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosY = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, "%.2f°")){
+        if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.y).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, newValue.y, eValue[entity].z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3165,7 +3184,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         // Store cursor position before drawing the input
         ImVec2 inputPosZ = ImGui::GetCursorScreenPos();
 
-        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, "%.2f°")){
+        if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, fitFormat(newFormat.c_str(), newValue.z).c_str())){
             for (Entity& entity : entities){
                 cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, eValue[entity].y, newValue.z, order), settings.onValueChanged);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -6173,12 +6192,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
         switch (shapeParams.geometryType) {
             case 0: // Plane
                 propertyHeader("Width", secondColSize);
-                if (UIUtils::dragFloat("##plane_width", &shapeParams.planeWidth, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##plane_width", &shapeParams.planeWidth, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Depth", secondColSize);
-                if (UIUtils::dragFloat("##plane_depth", &shapeParams.planeDepth, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##plane_depth", &shapeParams.planeDepth, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6196,17 +6215,17 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 1: // Box
                 propertyHeader("Width", secondColSize);
-                if (UIUtils::dragFloat("##box_width", &shapeParams.boxWidth, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##box_width", &shapeParams.boxWidth, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Height", secondColSize);
-                if (UIUtils::dragFloat("##box_height", &shapeParams.boxHeight, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##box_height", &shapeParams.boxHeight, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Depth", secondColSize);
-                if (UIUtils::dragFloat("##box_depth", &shapeParams.boxDepth, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##box_depth", &shapeParams.boxDepth, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6218,7 +6237,7 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 2: // Sphere
                 propertyHeader("Radius", secondColSize);
-                if (UIUtils::dragFloat("##sphere_radius", &shapeParams.sphereRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##sphere_radius", &shapeParams.sphereRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6235,17 +6254,17 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 3: // Cylinder
                 propertyHeader("Base Radius", secondColSize);
-                if (UIUtils::dragFloat("##cylinder_base_radius", &shapeParams.cylinderBaseRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##cylinder_base_radius", &shapeParams.cylinderBaseRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Top Radius", secondColSize);
-                if (UIUtils::dragFloat("##cylinder_top_radius", &shapeParams.cylinderTopRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##cylinder_top_radius", &shapeParams.cylinderTopRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Height", secondColSize);
-                if (UIUtils::dragFloat("##cylinder_height", &shapeParams.cylinderHeight, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##cylinder_height", &shapeParams.cylinderHeight, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6262,17 +6281,17 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 4: // Capsule
                 propertyHeader("Base Radius", secondColSize);
-                if (UIUtils::dragFloat("##capsule_base_radius", &shapeParams.capsuleBaseRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##capsule_base_radius", &shapeParams.capsuleBaseRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Top Radius", secondColSize);
-                if (UIUtils::dragFloat("##capsule_top_radius", &shapeParams.capsuleTopRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##capsule_top_radius", &shapeParams.capsuleTopRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Height", secondColSize);
-                if (UIUtils::dragFloat("##capsule_height", &shapeParams.capsuleHeight, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##capsule_height", &shapeParams.capsuleHeight, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6289,12 +6308,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 5: // Torus
                 propertyHeader("Radius", secondColSize);
-                if (UIUtils::dragFloat("##torus_radius", &shapeParams.torusRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##torus_radius", &shapeParams.torusRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Ring Radius", secondColSize);
-                if (UIUtils::dragFloat("##torus_ring_radius", &shapeParams.torusRingRadius, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##torus_ring_radius", &shapeParams.torusRingRadius, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -6311,12 +6330,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
             case 6: // Wall
                 propertyHeader("Width", secondColSize);
-                if (UIUtils::dragFloat("##wall_width", &shapeParams.wallWidth, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##wall_width", &shapeParams.wallWidth, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Height", secondColSize);
-                if (UIUtils::dragFloat("##wall_height", &shapeParams.wallHeight, 0.1f, 0.1f, 100.0f, "%.2f")) {
+                if (UIUtils::dragFloat("##wall_height", &shapeParams.wallHeight, 0.1f, 0.1f, 100.0f)) {
                     updatedPreview = true;
                 }
 
@@ -8756,7 +8775,7 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
             float deleteButtonWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
             float value[2] = {occluder.points[i].x, occluder.points[i].y};
             ImGui::SetNextItemWidth(std::max(0.0f, ImGui::GetContentRegionAvail().x - deleteButtonWidth - ImGui::GetStyle().ItemSpacing.x));
-            if (UIUtils::dragFloat2("##occluder2d_point", value, 1.0f, 0.0f, 0.0f, "%.2f")){
+            if (UIUtils::dragFloat2("##occluder2d_point", value)){
                 std::vector<Vector2> newPoints = occluder.points;
                 newPoints[i] = Vector2(value[0], value[1]);
                 setPoints(newPoints, true);
@@ -12576,7 +12595,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
     // shorter bones get no part, and hang from the one above
     static float minBoneSize = 0.0f;
     ImGui::SetNextItemWidth(6 * ImGui::GetFontSize());
-    ImGui::DragFloat("##ragdoll2d_min_bone", &minBoneSize, 1.0f, 0.0f, 10000.0f, "%.0f");
+    UIUtils::dragFloat("##ragdoll2d_min_bone", &minBoneSize, 1.0f, 0.0f, 10000.0f, "%.0f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bones shorter than this get no part");
     ImGui::SameLine();
     if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Generate Parts")){
@@ -12845,13 +12864,13 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     propertyHeader("Radius");
     float radius = render2D->getWeightBrushRadius();
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::DragFloat("##skin2d_radius", &radius, 1.0f, 2.0f, 500.0f, "%.0f px")){
+    if (UIUtils::dragFloat("##skin2d_radius", &radius, 1.0f, 2.0f, 500.0f, "%.0f px")){
         render2D->setWeightBrushRadius(radius);
     }
     propertyHeader("Strength");
     float strength = render2D->getWeightBrushStrength();
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::DragFloat("##skin2d_strength", &strength, 0.01f, 0.01f, 1.0f, "%.2f")){
+    if (UIUtils::dragFloat("##skin2d_strength", &strength, 0.01f, 0.01f, 1.0f)){
         render2D->setWeightBrushStrength(strength);
     }
     endTable();
@@ -12920,7 +12939,7 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
     // like the Physics Asset tools, smaller bones join their parent
     static float minBoneSize = 0.15f;
     ImGui::SetNextItemWidth(6 * ImGui::GetFontSize());
-    ImGui::DragFloat("##ragdoll_min_bone", &minBoneSize, 0.005f, 0.0f, 2.0f, "%.2f m");
+    UIUtils::dragFloat("##ragdoll_min_bone", &minBoneSize, 0.005f, 0.0f, 2.0f, "%.3f m");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bones smaller than this join their parent's part");
     ImGui::SameLine();
     if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Generate Parts")){
@@ -14509,7 +14528,7 @@ void editor::Properties::drawAnimationComponent(ComponentType cpType, SceneProje
                 ImGui::SetNextItemWidth(-1);
                 if (durDif)
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-                if (UIUtils::dragFloat("##input_duration", &newDurValue, 0.01f, 0.0f, 0.0f, "%.2f")){
+                if (UIUtils::dragFloat("##input_duration", &newDurValue, 0.01f)){
                     for (Entity& entity : entities){
                         cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, durationId, newDurValue,
                             [sceneProject]() { sceneProject->isModified = true; });
