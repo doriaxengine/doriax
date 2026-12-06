@@ -193,7 +193,6 @@ void MeshSystem::applyDefaultGLTFMaterial(Material& material) {
 void MeshSystem::applyDefaultObjMaterial(Submesh& submesh) {
     submesh.attributes.clear();
     submesh.material = Material();
-    submesh.material.metallicFactor = 0.0f;
     submesh.material.alphaMode = MaterialAlphaMode::ALPHA_OPAQUE;
     submesh.textureShadow = false;
 }

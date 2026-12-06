@@ -21,7 +21,7 @@ editor::DirectionRender::DirectionRender(){
 
     // Setup lighting
     light->setDirection(-0.4, -0.5, -0.5);
-    light->setIntensity(6.0);
+    light->setIntensity(3.0);
     light->setType(LightType::DIRECTIONAL);
 
     // Create arrow shaft (cylinder)
