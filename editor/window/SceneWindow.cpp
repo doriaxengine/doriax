@@ -989,10 +989,14 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
 }
 
 void editor::SceneWindow::releasePlayMouseButtons(int mods){
+    float x = playMousePos.x;
+    float y = playMousePos.y;
     // The engine drops events outside the view rect, so keep the synthetic release inside it
-    const Rect view = Engine::getViewRect();
-    const float x = std::clamp(playMousePos.x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
-    const float y = std::clamp(playMousePos.y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
+    if (Engine::getMouseMode() != MouseMode::CAPTURED && !Engine::isAllowEventsOutCanvas()) {
+        const Rect view = Engine::getViewRect();
+        x = std::clamp(x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
+        y = std::clamp(y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
+    }
     for (int button : playPressedMouseButtons){
         if (project->isSimulateTouch()) {
             Engine::systemTouchEnd(0, x, y);
