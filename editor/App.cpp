@@ -891,7 +891,8 @@ void editor::App::showFooter(){
 
         const float fps = footerFramerate;
         const float deltaMs = footerDeltaMs;
-        const size_t queuedResources = Engine::getQueuedResourceCount();
+        // the queue holds only the loads still waiting for a thread
+        const size_t loadingResources = std::max(Engine::getQueuedResourceCount(), (size_t)ResourceProgress::getActiveBuildCount());
         SceneProject* selectedScene = project.getSelectedScene();
         const bool hasSelectedScene = selectedScene != nullptr;
         // of the scene, or of the one that runs with the debugger
@@ -947,8 +948,8 @@ void editor::App::showFooter(){
         } else if (isCancelling) {
             ImGui::TextColored(ImVec4(0.8f, 0.7f, 0.4f, 1.0f), ICON_FA_STOP " Stopping");
             statusShown = true;
-        } else if (queuedResources > 0) {
-            ImGui::Text(ICON_FA_SPINNER " Loading resources: %zu", queuedResources);
+        } else if (loadingResources > 0) {
+            ImGui::Text(ICON_FA_SPINNER " Loading resources: %zu", loadingResources);
             statusShown = true;
         } else {
              if (selectedScene) {

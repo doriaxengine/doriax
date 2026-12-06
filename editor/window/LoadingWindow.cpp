@@ -32,7 +32,7 @@ void LoadingWindow::show() {
         app.requestRedraw();
     }
 
-    // a modal would take the focus, and Play its held keys
+    // a modal would take Play's keys, the footer counts the loads
     bool playing = app.getProject()->isPlaySessionActive();
     bool modal = progress.hasActiveBuilds && !ImGui::IsDragDropActive() && !playing;
 
@@ -43,38 +43,6 @@ void LoadingWindow::show() {
     if (wasShowing) {
         drawProgressModal(progress, modal);
     }
-    if (progress.hasActiveBuilds && playing) {
-        drawPlayOverlay(progress);
-    }
-}
-
-void LoadingWindow::drawPlayOverlay(const OverallBuildProgress& progress) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float margin = Theme::dpi(16.0f);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - margin, viewport->WorkPos.y + viewport->WorkSize.y - margin),
-                            ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowSize(ImVec2(Theme::dpi(260.0f), 0.0f));
-    ImGui::SetNextWindowViewport(viewport->ID);
-    ImGui::SetNextWindowBgAlpha(0.85f);
-
-    const ImGuiWindowFlags flags =
-        ImGuiWindowFlags_NoDecoration |
-        ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoDocking |
-        ImGuiWindowFlags_NoFocusOnAppearing |
-        ImGuiWindowFlags_NoNav |
-        ImGuiWindowFlags_NoInputs;
-
-    if (ImGui::Begin("##PlayLoading", nullptr, flags)) {
-        // over the panels and a fullscreen Play, under menus and alerts
-        if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-        }
-        ImGui::Text("Loading %d %s", progress.totalBuilds, progress.totalBuilds == 1 ? "resource" : "resources");
-        ImGui::ProgressBar(progress.totalProgress, ImVec2(-1.0f, 0.0f), "");
-    }
-    ImGui::End();
 }
 
 void LoadingWindow::drawProjectOverlay(const std::string& status) {

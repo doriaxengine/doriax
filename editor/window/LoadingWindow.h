@@ -24,7 +24,6 @@ namespace doriax::editor {
     private:
         void drawProjectOverlay(const std::string& status);
         void drawProgressModal(const OverallBuildProgress& progress, bool open);
-        void drawPlayOverlay(const OverallBuildProgress& progress);
     };
 
 }
