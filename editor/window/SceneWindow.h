@@ -47,7 +47,6 @@ namespace doriax::editor {
         uint32_t fullscreenSceneId = NULL_PROJECT_SCENE;
         double fullscreenStartTime = 0.0;
         bool fullscreenBarVisible = false;
-        bool fullscreenBarFocused = false;
         // last valid pointer position in full screen
         ImVec2 fullscreenMousePos = ImVec2(0, 0);
         double fullscreenMouseTime = 0.0;
@@ -83,7 +82,8 @@ namespace doriax::editor {
 
         void handleCloseScene(uint32_t sceneId);
         void closeSceneInternal(uint32_t sceneId);
-        void showCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
+        // true while its view has the keyboard
+        bool showCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenCanvas(SceneProject& sceneProject, bool& gameCursorInSceneRect);
         void showFullscreenBar(SceneProject& sceneProject, bool captured);
         void drawPlayAspectButton();
