@@ -1412,10 +1412,12 @@ void UISystem::createUIPolygon(PolygonComponent& polygon, UIComponent& ui, UILay
     }
 
     // Generation texcoords
+    // lowest(), not min(): min() is the smallest positive float, so points all below
+    // zero on an axis would keep a max of about zero
     float min_X = std::numeric_limits<float>::max();
-    float max_X = std::numeric_limits<float>::min();
+    float max_X = std::numeric_limits<float>::lowest();
     float min_Y = std::numeric_limits<float>::max();
-    float max_Y = std::numeric_limits<float>::min();
+    float max_Y = std::numeric_limits<float>::lowest();
 
     Attribute* attVertex = ui.buffer.getAttribute(AttributeType::POSITION);
 
