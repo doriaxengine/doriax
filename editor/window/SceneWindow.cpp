@@ -1115,7 +1115,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 y += overflow.y;
             }
             // a later capture continues from here
-            Backend::setGameMousePos(ImVec2(windowPos.x + x, windowPos.y + y));
+            Backend::setGameMousePos(ImVec2(x, y));
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
@@ -2331,6 +2331,10 @@ void editor::SceneWindow::show() {
     // the playing view claims these again while it draws
     Backend::clearCapturedMouseBounds();
     Backend::setGameViewFocused(false);
+    // a new play session's first capture starts at the cursor
+    if (!project->isPlaySessionActive()) {
+        Backend::clearGameMousePos();
+    }
 
     int openedScenesCount = 0;
     for (const auto& s : project->getScenes()) {
