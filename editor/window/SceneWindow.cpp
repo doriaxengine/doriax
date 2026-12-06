@@ -96,7 +96,6 @@ void editor::SceneWindow::resetProjectState() {
     lookReturnPos.clear();
     focusCanvasOnNextFrame.clear();
     playFocusFrame.clear();
-    suppressPlayMouseUntilRelease.clear();
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
     height.clear();
@@ -125,7 +124,6 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     lookReturnPos.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
     playFocusFrame.erase(sceneId);
-    suppressPlayMouseUntilRelease.erase(sceneId);
     if (fullscreenSceneId == sceneId) {
         fullscreenSceneId = NULL_PROJECT_SCENE;
     }
@@ -1078,17 +1076,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             Backend::setCapturedMouseBounds(windowPos, windowSize, ImGui::GetWindowViewport()->ID);
         }
 
-        // the click that recaptures the cursor is not game input
+        // a refocused view waits a frame for the cursor to come back
         const int frame = ImGui::GetFrameCount();
-        bool& suppressMouse = suppressPlayMouseUntilRelease[sceneProject->id];
         if (capturedMouse && viewportFocused && playFocusFrame[sceneProject->id] != frame - 1) {
-            suppressMouse = true;
+            forwardMouse = false;
         }
         if (viewportFocused) playFocusFrame[sceneProject->id] = frame;
-        if (suppressMouse) {
-            forwardMouse = false;
-            if (!ImGui::IsAnyMouseDown()) suppressMouse = false;
-        }
 
         // A drag that leaves the viewport keeps being forwarded until its button comes up
         if (!capturedMouse && playMouseSceneId == sceneProject->id) {
@@ -1155,7 +1148,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                         Engine::systemMouseDown(i, x, y, mods);
                         if (accepted) playPressedMouseButtons.insert(i);
                     }
-                    if (ImGui::IsMouseReleased(i)) {
+                    // only releases of presses the game got, not a recapture click
+                    if (ImGui::IsMouseReleased(i) && playPressedMouseButtons.count(i)) {
                         Engine::systemMouseUp(i, x, y, mods);
                         if (accepted) playPressedMouseButtons.erase(i);
                     }
