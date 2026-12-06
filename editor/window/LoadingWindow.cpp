@@ -25,33 +25,26 @@ void LoadingWindow::show() {
         return;
     }
 
-    bool hasBuilds = ResourceProgress::hasActiveBuilds();
+    OverallBuildProgress progress = ResourceProgress::getOverallProgress();
 
     // Build progress comes from worker threads, so nothing else keeps the loop awake
-    if (hasBuilds) {
+    if (progress.hasActiveBuilds) {
         app.requestRedraw();
     }
 
-    bool dragDropActive = ImGui::IsDragDropActive();
     // a modal would take the focus, and Play its held keys
-    bool playing = app.getProject()->isAnyScenePlaying();
+    bool playing = app.getProject()->isPlaySessionActive();
+    bool modal = progress.hasActiveBuilds && !ImGui::IsDragDropActive() && !playing;
 
-    if (hasBuilds && !dragDropActive && !playing) {
-        if (!wasShowing) {
-            ImGui::OpenPopup("Loading");
-            wasShowing = true;
-        }
-
-        OverallBuildProgress overallProgress = ResourceProgress::getOverallProgress();
-        drawProgressModal(overallProgress);
-    } else {
-        if (wasShowing) {
-            ImGui::CloseCurrentPopup();
-            wasShowing = false;
-        }
-        if (hasBuilds && playing) {
-            drawPlayOverlay(ResourceProgress::getOverallProgress());
-        }
+    if (modal && !wasShowing) {
+        ImGui::OpenPopup("Loading");
+        wasShowing = true;
+    }
+    if (wasShowing) {
+        drawProgressModal(progress, modal);
+    }
+    if (progress.hasActiveBuilds && playing) {
+        drawPlayOverlay(progress);
     }
 }
 
@@ -61,6 +54,7 @@ void LoadingWindow::drawPlayOverlay(const OverallBuildProgress& progress) {
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - margin, viewport->WorkPos.y + viewport->WorkSize.y - margin),
                             ImGuiCond_Always, ImVec2(1.0f, 1.0f));
     ImGui::SetNextWindowSize(ImVec2(Theme::dpi(260.0f), 0.0f));
+    ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowBgAlpha(0.85f);
 
     const ImGuiWindowFlags flags =
@@ -69,12 +63,15 @@ void LoadingWindow::drawPlayOverlay(const OverallBuildProgress& progress) {
         ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoDocking |
         ImGuiWindowFlags_NoFocusOnAppearing |
-        ImGuiWindowFlags_NoBringToFrontOnFocus |
         ImGuiWindowFlags_NoNav |
         ImGuiWindowFlags_NoInputs;
 
     if (ImGui::Begin("##PlayLoading", nullptr, flags)) {
-        ImGui::Text("Loading %d resources", progress.totalBuilds);
+        // over the panels and a fullscreen Play, under menus and alerts
+        if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        }
+        ImGui::Text("Loading %d %s", progress.totalBuilds, progress.totalBuilds == 1 ? "resource" : "resources");
         ImGui::ProgressBar(progress.totalProgress, ImVec2(-1.0f, 0.0f), "");
     }
     ImGui::End();
@@ -144,7 +141,7 @@ void LoadingWindow::drawProjectOverlay(const std::string& status) {
     ImGui::PopStyleVar(3);
 }
 
-void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress) {
+void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress, bool open) {
     // Center the modal
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -161,10 +158,14 @@ void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress) {
                             ImGuiWindowFlags_AlwaysAutoResize;
 
     if (ImGui::BeginPopupModal("Loading", nullptr, flags)) {
-        if (progress.hasActiveBuilds) {
+        // only a close from inside takes it off the popup stack
+        if (!open) {
+            ImGui::CloseCurrentPopup();
+            wasShowing = false;
+        } else if (progress.hasActiveBuilds) {
             // Create a formatted string first, then use it with TreeNode
             char buildingText[256];
-            snprintf(buildingText, sizeof(buildingText), "Building %d resources", progress.totalBuilds);
+            snprintf(buildingText, sizeof(buildingText), "Building %d %s", progress.totalBuilds, progress.totalBuilds == 1 ? "resource" : "resources");
 
             if (ImGui::TreeNode("resource_list", "%s", buildingText)) {
                 // Get all active builds for the dropdown
@@ -192,5 +193,7 @@ void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress) {
         }
 
         ImGui::EndPopup();
+    } else {
+        wasShowing = false;
     }
 }
