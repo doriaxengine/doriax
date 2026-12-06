@@ -2130,12 +2130,14 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     const bool isCameraPreview = isStopped && sceneProject.sceneRender->isPreviewCameraActive();
     const Entity previewCameraEntity = isCameraPreview ? sceneProject.sceneRender->getPreviewCameraEntity() : NULL_ENTITY;
 
-    // the play view keeps the chosen proportion, with bars around it
-    const bool playView = sceneProject.playState == ScenePlayState::LOADING || sceneProject.playState == ScenePlayState::PLAYING
-        || sceneProject.playState == ScenePlayState::PAUSED;
     const ImVec2 panelMin = ImGui::GetCursorScreenPos();
     const ImVec2 panel = ImGui::GetContentRegionAvail();
     const ImVec2 panelMax(panelMin.x + panel.x, panelMin.y + panel.y);
+    // a stop keeps the play view until the editing view draws again
+    const bool stopping = sceneProject.playState == ScenePlayState::CANCELLING
+        && (width[sceneProject.id] != (int)panel.x || height[sceneProject.id] != (int)panel.y);
+    // the play view keeps the chosen proportion, with bars around it
+    const bool playView = isPlaying || sceneProject.playState == ScenePlayState::PAUSED || stopping;
     const ImVec2 canvasSize = (playView || isCameraPreview) ? fitPlayAspect(panel) : panel;
     const bool hasBars = canvasSize.x != panel.x || canvasSize.y != panel.y;
     panelSize[sceneProject.id] = panel;
@@ -2315,18 +2317,15 @@ ImVec2 editor::SceneWindow::fitPlayAspect(const ImVec2& panel) const {
     return ImVec2(panel.x, std::clamp(std::round(panel.x / ratio), 1.0f, panel.y));
 }
 
-bool editor::SceneWindow::getPlaySize(uint32_t sceneId, int& playWidth, int& playHeight) const {
+void editor::SceneWindow::fitPlayView(uint32_t sceneId) {
     auto it = panelSize.find(sceneId);
     if (it == panelSize.end()) {
-        return false;
+        return;
     }
 
     const ImVec2 size = fitPlayAspect(it->second);
-    const ImVec2 scale = canvasEngineScale(sceneId);
-    playWidth = (int)std::lround((float)(int)size.x * scale.x);
-    playHeight = (int)std::lround((float)(int)size.y * scale.y);
-
-    return playWidth > 0 && playHeight > 0;
+    width[sceneId] = (int)size.x;
+    height[sceneId] = (int)size.y;
 }
 
 void editor::SceneWindow::drawPlayAspectButton() {

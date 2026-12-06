@@ -2948,9 +2948,14 @@ void editor::App::prepareForProjectSwitch() {
 }
 
 void editor::App::applyPlayViewSize(uint32_t sceneId) {
-    int width = 0;
-    int height = 0;
-    if (sceneWindow && sceneWindow->getPlaySize(sceneId, width, height)) {
+    if (!sceneWindow) {
+        return;
+    }
+
+    sceneWindow->fitPlayView(sceneId);
+    const int width = sceneWindow->getWidth(sceneId);
+    const int height = sceneWindow->getHeight(sceneId);
+    if (width != 0 && height != 0) {
         Platform::setSizes(width, height);
     }
 }
