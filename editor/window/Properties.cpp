@@ -176,7 +176,8 @@ static std::vector<editor::EnumEntry> entriesPivotPreset = {
     { (int)PivotPreset::TOP_LEFT, "Top Left" },
     { (int)PivotPreset::BOTTOM_LEFT, "Bottom Left" },
     { (int)PivotPreset::TOP_RIGHT, "Top Right" },
-    { (int)PivotPreset::BOTTOM_RIGHT, "Bottom Right" }
+    { (int)PivotPreset::BOTTOM_RIGHT, "Bottom Right" },
+    { (int)PivotPreset::CUSTOM, "Custom" }
 };
 
 static std::vector<editor::EnumEntry> entriesAnchorPreset = {
@@ -7331,10 +7332,25 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
     RowSettings settingsPivot;
     settingsPivot.enumEntries = &entriesPivotPreset;
 
+    RowSettings settingsPivotPoint;
+    settingsPivotPoint.stepSize = 0.01f;
+    settingsPivotPoint.secondColSize = 6 * ImGui::GetFontSize();
+    settingsPivotPoint.help = "Share of the size: (0, 0) is the bottom-left corner, (0.5, 0.5) the center";
+
+    bool customPivot = true;
+    for (const Entity& entity : entities){
+        if (sceneProject->scene->getComponent<SpriteComponent>(entity).pivotPreset != PivotPreset::CUSTOM){
+            customPivot = false;
+        }
+    }
+
     beginTable(cpType, getLabelSize("Texture Scale"));
     propertyRow(RowPropertyType::UInt, cpType, "width", "Width", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "height", "Height", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::Enum, cpType, "pivotPreset", "Pivot", sceneProject, entities, settingsPivot);
+    if (customPivot){
+        propertyRow(RowPropertyType::Vector2, cpType, "pivot", "Pivot Point", sceneProject, entities, settingsPivotPoint);
+    }
     propertyRow(RowPropertyType::Float, cpType, "textureScaleFactor", "Texture Scale", sceneProject, entities, settingsTexScale);
     propertyRowWithAutoButton(RowPropertyType::Bool, cpType, "flipY", "Flip Y", "automaticFlipY", "Automatic Flip Y", sceneProject, entities);
 

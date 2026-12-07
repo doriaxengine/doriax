@@ -19,7 +19,8 @@ namespace doriax{
         TOP_LEFT,
         BOTTOM_LEFT,
         TOP_RIGHT,
-        BOTTOM_RIGHT
+        BOTTOM_RIGHT,
+        CUSTOM
     };
 
     struct DORIAX_API SpriteComponent{
@@ -35,6 +36,8 @@ namespace doriax{
         HybridArray<SpriteFrameData, MAX_SPRITE_FRAMES> framesRect;
 
         PivotPreset pivotPreset = PivotPreset::BOTTOM_LEFT;
+        // share of the size from the bottom left, for CUSTOM
+        Vector2 pivot = Vector2(0.0f, 0.0f);
 
         // Frame chosen before the texture size was known, in pixels
         Rect pendingFrameRect;

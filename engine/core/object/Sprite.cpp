@@ -174,6 +174,24 @@ PivotPreset Sprite::getPivotPreset() const{
     return spritecomp.pivotPreset;
 }
 
+void Sprite::setPivot(Vector2 pivot){
+    SpriteComponent& spritecomp = getComponent<SpriteComponent>();
+
+    spritecomp.pivotPreset = PivotPreset::CUSTOM;
+    spritecomp.pivot = pivot;
+    spritecomp.needUpdateSprite = true;
+}
+
+void Sprite::setPivot(float x, float y){
+    setPivot(Vector2(x, y));
+}
+
+Vector2 Sprite::getPivot() const{
+    SpriteComponent& spritecomp = getComponent<SpriteComponent>();
+
+    return spritecomp.pivot;
+}
+
 void Sprite::addFrame(int id, const std::string& name, Rect rect){
     SpriteComponent& spritecomp = getComponent<SpriteComponent>();
     if (spritecomp.framesRect.validIndex(id)){

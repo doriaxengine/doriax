@@ -1198,6 +1198,8 @@ std::string editor::Stream::pivotPresetToString(PivotPreset preset) {
             return "top_right";
         case PivotPreset::BOTTOM_RIGHT:
             return "bottom_right";
+        case PivotPreset::CUSTOM:
+            return "custom";
         default:
             return "bottom_left";
     }
@@ -1213,6 +1215,7 @@ PivotPreset editor::Stream::stringToPivotPreset(const std::string& str) {
     if (str == "bottom_left") return PivotPreset::BOTTOM_LEFT;
     if (str == "top_right") return PivotPreset::TOP_RIGHT;
     if (str == "bottom_right") return PivotPreset::BOTTOM_RIGHT;
+    if (str == "custom") return PivotPreset::CUSTOM;
     return PivotPreset::BOTTOM_LEFT;
 }
 
@@ -6078,6 +6081,8 @@ YAML::Node editor::Stream::encodeSpriteComponent(const SpriteComponent& sprite) 
     node["flipY"] = sprite.flipY;
     node["textureScaleFactor"] = sprite.textureScaleFactor;
     node["pivotPreset"] = pivotPresetToString(sprite.pivotPreset);
+    if (sprite.pivotPreset == PivotPreset::CUSTOM)
+        node["pivot"] = encodeVector2(sprite.pivot);
     //node["needUpdateSprite"] = sprite.needUpdateSprite;
 
     YAML::Node framesNode;
@@ -6110,6 +6115,7 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     if (node["flipY"]) sprite.flipY = node["flipY"].as<bool>();
     if (node["textureScaleFactor"]) sprite.textureScaleFactor = node["textureScaleFactor"].as<float>();
     if (node["pivotPreset"]) sprite.pivotPreset = stringToPivotPreset(node["pivotPreset"].as<std::string>());
+    sprite.pivot = node["pivot"] ? decodeVector2(node["pivot"]) : Vector2(0.0f, 0.0f);
     //if (node["needUpdateSprite"]) sprite.needUpdateSprite = node["needUpdateSprite"].as<bool>();
 
     if (node["framesRect"]) {

@@ -129,6 +129,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addVariable("BOTTOM_LEFT", PivotPreset::BOTTOM_LEFT)
         .addVariable("TOP_RIGHT", PivotPreset::TOP_RIGHT)
         .addVariable("BOTTOM_RIGHT", PivotPreset::BOTTOM_RIGHT)
+        .addVariable("CUSTOM", PivotPreset::CUSTOM)
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
@@ -1109,6 +1110,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("textureScaleFactor", &SpriteComponent::textureScaleFactor, &SpriteComponent::textureScaleFactor)
         .addProperty("numFramesRect", &SpriteComponent::numFramesRect)
         .addProperty("pivotPreset", &SpriteComponent::pivotPreset, &SpriteComponent::pivotPreset)
+        .addProperty("pivot", &SpriteComponent::pivot, &SpriteComponent::pivot)
         .addProperty("needUpdateSprite", &SpriteComponent::needUpdateSprite, &SpriteComponent::needUpdateSprite)
         .addProperty("needUpdateBatch", &SpriteComponent::needUpdateBatch, &SpriteComponent::needUpdateBatch)
         .endClass();

@@ -271,6 +271,7 @@ std::string editor::Factory::formatPivotPreset(PivotPreset preset) {
         case PivotPreset::BOTTOM_LEFT: return "PivotPreset::BOTTOM_LEFT";
         case PivotPreset::TOP_RIGHT: return "PivotPreset::TOP_RIGHT";
         case PivotPreset::BOTTOM_RIGHT: return "PivotPreset::BOTTOM_RIGHT";
+        case PivotPreset::CUSTOM: return "PivotPreset::CUSTOM";
         default: return "PivotPreset::BOTTOM_LEFT";
     }
 }
@@ -1293,6 +1294,8 @@ std::string editor::Factory::createSpriteComponent(int indentSpaces, EntityRegis
     code << ind << "sprite.automaticFlipY = " << formatBool(sprite.automaticFlipY) << ";\n";
     code << ind << "sprite.flipY = " << formatBool(sprite.flipY) << ";\n";
     code << ind << "sprite.pivotPreset = " << formatPivotPreset(sprite.pivotPreset) << ";\n";
+    if (sprite.pivotPreset == PivotPreset::CUSTOM)
+        code << ind << "sprite.pivot = " << formatVector2(sprite.pivot) << ";\n";
     code << ind << "sprite.textureScaleFactor = " << formatFloat(sprite.textureScaleFactor) << ";\n";
     float texW = 0.0f, texH = 0.0f;
     MeshComponent* meshComp = scene->findComponent<MeshComponent>(entity);

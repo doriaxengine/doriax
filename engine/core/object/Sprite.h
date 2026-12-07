@@ -52,6 +52,11 @@ namespace doriax{
         void setPivotPreset(PivotPreset pivotPreset);
         PivotPreset getPivotPreset() const;
 
+        // share of the size from the bottom left, sets CUSTOM
+        void setPivot(Vector2 pivot);
+        void setPivot(float x, float y);
+        Vector2 getPivot() const;
+
         void addFrame(int id, const std::string& name, Rect rect);
         void addFrame(const std::string& name, float x, float y, float width, float height);
         void addFrame(float x, float y, float width, float height);

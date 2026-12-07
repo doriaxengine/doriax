@@ -1059,6 +1059,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("textureRect", &Sprite::getTextureRect, (void(Sprite::*)(Rect))&Sprite::setTextureRect)
         .addFunction("setTextureRect",(void(Sprite::*)(float, float, float, float)) &Sprite::setTextureRect)
         .addProperty("pivotPreset", &Sprite::getPivotPreset, &Sprite::setPivotPreset)
+        .addProperty("pivot", &Sprite::getPivot, (void(Sprite::*)(Vector2))&Sprite::setPivot)
+        .addFunction("setPivot", (void(Sprite::*)(float, float))&Sprite::setPivot)
         .addFunction("addFrame", 
             luabridge::overload<int, const std::string&, Rect>(&Sprite::addFrame),
             luabridge::overload<const std::string&, float, float, float, float>(&Sprite::addFrame),

@@ -442,10 +442,14 @@ std::vector<std::pair<MeshComponent*, int>> MeshSystem::findMorphTargets(Entity 
 }
 
 // the quad spans (-pivot) to (size - pivot) in local space
-static Vector2 getSpritePivot(PivotPreset preset, float width, float height, bool uiCamera){
+static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float height, bool uiCamera){
+    PivotPreset preset = sprite.pivotPreset;
     Vector2 pivotPos = Vector2(0, 0);
 
-    if (preset == PivotPreset::BOTTOM_RIGHT){
+    if (preset == PivotPreset::CUSTOM){
+        pivotPos.x = width * sprite.pivot.x;
+        pivotPos.y = height * sprite.pivot.y;
+    }else if (preset == PivotPreset::BOTTOM_RIGHT){
         pivotPos.x = width;
     }else if (preset == PivotPreset::TOP_RIGHT){
         pivotPos.x = width;
@@ -566,7 +570,7 @@ bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, Came
         sprite.height = texHeight;
     }
 
-    Vector2 pivotPos = getSpritePivot(sprite.pivotPreset, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI);
+    Vector2 pivotPos = getSpritePivot(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI);
 
     mesh.buffer.addVector3(attVertex, Vector3(-pivotPos.x, -pivotPos.y, 0));
     mesh.buffer.addVector3(attVertex, Vector3(sprite.width-pivotPos.x, -pivotPos.y, 0));
@@ -6929,7 +6933,7 @@ void MeshSystem::prepareSpriteBounds(){
             if (width == 0 || height == 0)
                 continue; // the size comes with the texture
         }
-        Vector2 pivot = getSpritePivot(sprite.pivotPreset, width, height, uiCamera);
+        Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
         mesh->verticesAABB = AABB(Vector3(-pivot.x, -pivot.y, 0), Vector3(width - pivot.x, height - pivot.y, 0));
         mesh->aabb = mesh->verticesAABB;
         mesh->needUpdateAABB = true;
