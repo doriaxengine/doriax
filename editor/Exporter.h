@@ -172,8 +172,8 @@ namespace doriax::editor {
         // The CMake of the plugins, before and after the target exists
         std::string buildPluginSourcesCMake() const;
         std::string buildPluginTargetCMake() const;
-        // The web parts as one script the build runs before the engine
-        std::string buildWebPluginsScript(const fs::path& sdkRoot) const;
+        // Web parts as one script run before the engine, or none
+        bool buildWebPluginsScript(const fs::path& sdkRoot, std::string& script);
         // The android parts as Gradle modules the app depends on
         bool writeAndroidPlugins(const std::vector<NativePluginInfo>& androidPlugins, unsigned int minSdk, unsigned int compileSdk,
                                  std::string& appGradle);

@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -135,7 +136,8 @@ namespace doriax {
             entry.fit = [](const std::vector<PluginValue>& values){
                 (void)values;
                 const int fits[] = {0, plugin_detail::fit<Args>(values[I])...};
-                int total = 0;
+                // one more than any number of values gets
+                int total = 1;
                 for (int fit : fits){
                     if (fit < 0) return -1;
                     total += fit;
@@ -226,6 +228,10 @@ namespace doriax {
         virtual bool hasPlugin(const std::string& plugin) = 0;
         // nil when the plugin has no such method, or it failed
         virtual PluginValue call(const std::string& plugin, const std::string& method, const std::vector<PluginValue>& args) = 0;
+
+        // Engine pauses, for plugins the platform doesn't tell
+        virtual void onPause() {}
+        virtual void onResume() {}
     };
 
     // Plugins of the build, the platform's and C++ ones
@@ -238,16 +244,21 @@ namespace doriax {
         static std::vector<std::function<void()>> pendingEvents;
 
         static std::map<std::string, std::unique_ptr<Plugin>> plugins;
+        // missing plugins already warned about
+        static std::set<std::string> warnedPlugins;
 
         // Called by Engine
         static void dispatchEvents();
         static void clearSubscriptions();
         static void removeSubscriptionsByTag(const std::string& substring);
+
+    public:
+        // C++ plugins end and events drop: at shutdown, at Play stop
         static void reset();
+        // The app paused or resumed, from Engine and from Play
         static void pausePlugins();
         static void resumePlugins();
 
-    public:
         // Names of the plugins in this build, sorted
         static std::vector<std::string> getPlugins();
         static bool has(const std::string& plugin);

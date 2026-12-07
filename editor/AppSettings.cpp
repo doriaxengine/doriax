@@ -5,6 +5,7 @@
 #include "Out.h"
 #include "ai/SecretStore.h"
 #include "util/TextEncoding.h"
+#include "util/FileUtils.h"
 #include <fstream>
 #include <algorithm>
 #include <cmath>
@@ -95,12 +96,20 @@ ScriptDebugInfo debugInfoFromString(const std::string& value) {
     return ScriptDebugInfo::SYMBOLS;
 }
 
+// One spelling per folder, without a trailing separator
+std::filesystem::path trustKey(const std::filesystem::path& path) {
+    std::filesystem::path key = path.lexically_normal();
+    if (key.has_relative_path() && key.filename().empty()) key = key.parent_path();
+    return key;
+}
+
 } // namespace
 
 // Initialize static members
 std::filesystem::path AppSettings::configFilePath;
 YAML::Node AppSettings::settingsData;
 std::vector<std::filesystem::path> AppSettings::recentProjects;
+std::vector<std::filesystem::path> AppSettings::trustedProjects;
 std::filesystem::path AppSettings::lastProjectPath;
 std::string AppSettings::lastCMakeCCompiler;
 std::string AppSettings::lastCMakeCxxCompiler;
@@ -216,6 +225,14 @@ bool AppSettings::loadSettings() {
                 if (!pathStr.empty() && std::filesystem::exists(pathStr)) {
                     recentProjects.push_back(std::filesystem::path(pathStr));
                 }
+            }
+        }
+
+        trustedProjects.clear();
+        if (settingsData["trusted_projects"] && settingsData["trusted_projects"].IsSequence()) {
+            for (const auto& path : settingsData["trusted_projects"]) {
+                const std::string text = path.as<std::string>();
+                if (!text.empty()) trustedProjects.push_back(trustKey(FileUtils::pathFromUtf8(text)));
             }
         }
         
@@ -360,6 +377,16 @@ bool AppSettings::saveSettings() {
             recentProjectsNode.push_back(path.string());
         }
         settingsData["recent_projects"] = recentProjectsNode;
+
+        if (trustedProjects.empty()) {
+            settingsData.remove("trusted_projects");
+        } else {
+            YAML::Node trustedNode(YAML::NodeType::Sequence);
+            for (const auto& path : trustedProjects) {
+                trustedNode.push_back(FileUtils::pathToUtf8(path));
+            }
+            settingsData["trusted_projects"] = trustedNode;
+        }
 
         // Last compiler kit
         if (!lastCMakeCCompiler.empty() || !lastCMakeCxxCompiler.empty() || !lastCMakeGenerator.empty()) {
@@ -586,6 +613,22 @@ void AppSettings::addToRecentProjects(const std::filesystem::path& path, bool ne
 
 void AppSettings::clearRecentProjects() {
     recentProjects.clear();
+    saveSettings();
+}
+
+bool AppSettings::isTrustedProject(const std::filesystem::path& projectPath) {
+    if (projectPath.empty()) return false;
+    return std::find(trustedProjects.begin(), trustedProjects.end(), trustKey(projectPath)) != trustedProjects.end();
+}
+
+void AppSettings::setTrustedProject(const std::filesystem::path& projectPath, bool trusted) {
+    if (projectPath.empty() || isTrustedProject(projectPath) == trusted) return;
+    const std::filesystem::path key = trustKey(projectPath);
+    if (trusted) {
+        trustedProjects.push_back(key);
+    } else {
+        trustedProjects.erase(std::remove(trustedProjects.begin(), trustedProjects.end(), key), trustedProjects.end());
+    }
     saveSettings();
 }
 

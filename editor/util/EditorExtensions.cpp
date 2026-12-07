@@ -4,6 +4,7 @@
 #include "EditorExtensions.h"
 
 #include "Project.h"
+#include "AppSettings.h"
 #include "Out.h"
 #include "Theme.h"
 #include "util/FileUtils.h"
@@ -45,32 +46,35 @@ namespace {
         return extension;
     }
 
-    // The arguments as print() writes them
-    std::string joinArguments(lua_State* L) {
-        std::string text;
+    // print()'s text; Lua builds it, as __tostring can raise
+    std::string logLine(lua_State* L) {
+        const std::string& plugin = getExtension(L)->plugin;
         const int count = lua_gettop(L);
+        luaL_Buffer buffer;
+        luaL_buffinit(L, &buffer);
         for (int i = 1; i <= count; i++) {
-            size_t length = 0;
-            const char* part = luaL_tolstring(L, i, &length);
-            if (i > 1) text += "\t";
-            text.append(part, length);
-            lua_pop(L, 1);
+            if (i > 1) luaL_addchar(&buffer, '\t');
+            luaL_tolstring(L, i, nullptr);
+            luaL_addvalue(&buffer);
         }
-        return text;
+        luaL_pushresult(&buffer);
+        size_t length = 0;
+        const char* text = lua_tolstring(L, -1, &length);
+        return "[" + plugin + "] " + std::string(text, length);
     }
 
     int luaLog(lua_State* L) {
-        editor::Out::info("[" + getExtension(L)->plugin + "] " + joinArguments(L));
+        editor::Out::info(logLine(L));
         return 0;
     }
 
     int luaWarn(lua_State* L) {
-        editor::Out::warning("[" + getExtension(L)->plugin + "] " + joinArguments(L));
+        editor::Out::warning(logLine(L));
         return 0;
     }
 
     int luaError(lua_State* L) {
-        editor::Out::error("[" + getExtension(L)->plugin + "] " + joinArguments(L));
+        editor::Out::error(logLine(L));
         return 0;
     }
 
@@ -78,6 +82,11 @@ namespace {
         const char* path = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
         if (getManager(L)->isDrawing()) return luaL_error(L, "Editor.addMenuItem can't run while a window draws");
+        // "Group/Item", with no empty names
+        const size_t length = std::strlen(path);
+        if (length == 0 || path[0] == '/' || path[length - 1] == '/' || std::strstr(path, "//")) {
+            return luaL_error(L, "Editor.addMenuItem(\"%s\"): every part of the path needs a name", path);
+        }
         lua_pushvalue(L, 2);
         const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
         getExtension(L)->menuItems.push_back({path, callback});
@@ -247,6 +256,38 @@ namespace {
         }
     }
 
+    bool isArraySchema(const Json& schema) {
+        const auto type = schema.find("type");
+        if (type == schema.end()) return false;
+        if (type->is_string()) return *type == "array";
+        if (!type->is_array()) return false;
+        bool array = false, object = false;
+        for (const Json& name : *type) {
+            array = array || name == "array";
+            object = object || name == "object";
+        }
+        return array && !object;
+    }
+
+    // An empty table is {}, which the tool's schema can tell is []
+    void fixEmptyArrays(Json& value, const Json& schema, int depth) {
+        if (depth > maxJsonDepth || !schema.is_object()) return;
+        if (value.is_object() && value.empty() && isArraySchema(schema)) {
+            value = Json::array();
+        } else if (value.is_object()) {
+            const auto properties = schema.find("properties");
+            if (properties == schema.end() || !properties->is_object()) return;
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                const auto property = properties->find(it.key());
+                if (property != properties->end()) fixEmptyArrays(it.value(), *property, depth + 1);
+            }
+        } else if (value.is_array()) {
+            const auto items = schema.find("items");
+            if (items == schema.end()) return;
+            for (Json& item : value) fixEmptyArrays(item, *items, depth + 1);
+        }
+    }
+
     // Editor.call(tool, args): data and message, or nil and message
     int luaCall(lua_State* L) {
         const char* name = luaL_checkstring(L, 1);
@@ -258,8 +299,10 @@ namespace {
             if (!lua_isnoneornil(L, 2)) {
                 if (!lua_istable(L, 2) || !toJson(L, 2, 0, arguments, error)) {
                     if (error.empty()) error = "the arguments must be a table";
-                } else if (arguments.is_array() && arguments.empty()) {
-                    arguments = Json::object();
+                } else if (!arguments.is_object()) {
+                    error = "the arguments must be a table of named values";
+                } else {
+                    fixEmptyArrays(arguments, editor::ai::EditorActionRegistry::getTool(name).parameters, 0);
                 }
             }
             editor::EditorExtensions* manager = getManager(L);
@@ -436,15 +479,25 @@ namespace {
         const char* label = luaL_checkstring(L, 1);
         int index = static_cast<int>(luaL_optinteger(L, 2, 1)) - 1;
         luaL_checktype(L, 3, LUA_TTABLE);
-        std::vector<std::string> items;
+        // the texts first, in Lua, as __tostring can raise
         const lua_Unsigned length = lua_rawlen(L, 3);
+        lua_createtable(L, static_cast<int>(std::min<lua_Unsigned>(length, 1024)), 0);
+        const int texts = lua_gettop(L);
         for (lua_Unsigned i = 1; i <= length; i++) {
             lua_rawgeti(L, 3, static_cast<lua_Integer>(i));
-            size_t textLength = 0;
-            const char* text = luaL_tolstring(L, -1, &textLength);
-            items.emplace_back(text, textLength);
-            lua_pop(L, 2);
+            luaL_tolstring(L, -1, nullptr);
+            lua_rawseti(L, texts, static_cast<lua_Integer>(i));
+            lua_pop(L, 1);
         }
+        std::vector<std::string> items;
+        for (lua_Unsigned i = 1; i <= length; i++) {
+            lua_rawgeti(L, texts, static_cast<lua_Integer>(i));
+            size_t textLength = 0;
+            const char* text = lua_tolstring(L, -1, &textLength);
+            items.emplace_back(text, textLength);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
         bool changed = false;
         const char* preview = (index >= 0 && index < static_cast<int>(items.size())) ? items[index].c_str() : "";
         if (ImGui::BeginCombo(label, preview)) {
@@ -534,11 +587,17 @@ bool editor::EditorExtensions::isDrawing() const {
 }
 
 bool editor::EditorExtensions::hasExtensions() const {
-    return !extensions.empty();
+    return !extensions.empty() || !untrustedPlugins.empty();
 }
 
 void editor::EditorExtensions::reload() {
     reloadRequested = true;
+}
+
+std::vector<std::string> editor::EditorExtensions::takeTrustRequest() {
+    if (trustAsked || untrustedPlugins.empty()) return {};
+    trustAsked = true;
+    return untrustedPlugins;
 }
 
 void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourcesWindow) {
@@ -547,12 +606,25 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 
     const fs::path projectPath = project ? project->getProjectPath() : fs::path();
     const std::set<std::string> disabled = project ? project->getDisabledPlugins() : std::set<std::string>();
-    if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins) {
+    const bool trusted = AppSettings::isTrustedProject(projectPath);
+    if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || trusted != loadedTrusted) {
         reloadRequested = false;
+        // the same project keeps its windows open
+        std::map<std::string, std::set<std::string>> openWindows;
+        if (projectPath == loadedProjectPath) {
+            for (const auto& extension : extensions) {
+                for (const Window& window : extension->windows) {
+                    if (window.open) openWindows[extension->plugin].insert(window.title);
+                }
+            }
+        } else {
+            trustAsked = false;
+        }
         unload();
         loadedProjectPath = projectPath;
         loadedDisabledPlugins = disabled;
-        if (!projectPath.empty()) load();
+        loadedTrusted = trusted;
+        if (!projectPath.empty()) load(openWindows);
         return;
     }
 
@@ -568,16 +640,26 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 }
 
-void editor::EditorExtensions::load() {
+void editor::EditorExtensions::load(const std::map<std::string, std::set<std::string>>& openWindows) {
     for (NativePluginInfo& plugin : NativePlugins::scan(loadedProjectPath)) {
         if (!plugin.hasEditor || loadedDisabledPlugins.count(plugin.name)) continue;
         if (!plugin.error.empty()) {
             Out::warning("Plugin " + plugin.name + " is left out of the editor: " + NativePlugins::descriptorName + " " + plugin.error);
             continue;
         }
+        // their Lua can do anything: it waits for the user's trust
+        if (!loadedTrusted) {
+            untrustedPlugins.push_back(plugin.name);
+            continue;
+        }
         auto extension = std::make_unique<Extension>();
         extension->plugin = plugin.name;
         extension->dir = plugin.getEditorDir();
+        // open before the reload; start() opens them again by title
+        const auto open = openWindows.find(plugin.name);
+        if (open != openWindows.end()) {
+            for (const std::string& title : open->second) extension->windows.push_back({title, 0, true, ""});
+        }
         start(*extension);
         extensions.push_back(std::move(extension));
     }
@@ -588,9 +670,22 @@ void editor::EditorExtensions::unload() {
         stop(*extension);
     }
     extensions.clear();
+    untrustedPlugins.clear();
 }
 
 void editor::EditorExtensions::start(Extension& extension) {
+    extension.scriptsTime = getScriptsTime(extension.dir);
+    const fs::path script = extension.dir / NativePlugins::editorScriptName;
+    std::ifstream in(script, std::ios::binary);
+    if (!in) {
+        // its windows wait for the script, showing why
+        const std::string error = "Plugin " + extension.plugin + ": can't read " + NativePlugins::editorDirName + "/" + NativePlugins::editorScriptName;
+        Out::error(error);
+        for (Window& window : extension.windows) window.error = error;
+        return;
+    }
+    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
     // windows stay open across reloads
     std::set<std::string> openWindows;
     for (const Window& window : extension.windows) {
@@ -598,7 +693,6 @@ void editor::EditorExtensions::start(Extension& extension) {
     }
     extension.menuItems.clear();
     extension.windows.clear();
-    extension.scriptsTime = getScriptsTime(extension.dir);
 
     lua_State* L = luaL_newstate();
     if (!L) {
@@ -627,9 +721,6 @@ void editor::EditorExtensions::start(Extension& extension) {
     lua_pushcfunction(L, luaLog);
     lua_setglobal(L, "print");
 
-    const fs::path script = extension.dir / NativePlugins::editorScriptName;
-    std::ifstream in(script, std::ios::binary);
-    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const std::string chunkName = "@" + extension.plugin + "/" + NativePlugins::editorDirName + "/" + NativePlugins::editorScriptName;
 
     lua_pushcfunction(L, traceback);
@@ -704,6 +795,11 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         return item;
     };
 
+    if (!untrustedPlugins.empty()) {
+        menu.children.push_back(command("Run Editor Extensions...", "trust", false));
+        return menu;
+    }
+
     for (size_t e = 0; e < extensions.size(); e++) {
         const Extension& extension = *extensions[e];
         for (size_t i = 0; i < extension.menuItems.size(); i++) {
@@ -747,6 +843,11 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
 void editor::EditorExtensions::runCommand(const std::string& payload) {
     if (payload == "reload") {
         reload();
+        return;
+    }
+    if (payload == "trust") {
+        // asked again on the next frame
+        trustAsked = false;
         return;
     }
 

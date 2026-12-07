@@ -2083,6 +2083,20 @@ void editor::App::show(){
     if (!projectLoading && !pendingProjectChange) {
         extensions.update(&project, resourcesWindow);
         extensions.drawWindows();
+
+        // editor parts run once the user trusts the project
+        const std::vector<std::string> waiting = alert.needShow ? std::vector<std::string>() : extensions.takeTrustRequest();
+        if (!waiting.empty()) {
+            std::string names;
+            for (const std::string& name : waiting) names += (names.empty() ? "" : ", ") + name;
+            const std::filesystem::path projectPath = project.getProjectPath();
+            registerConfirmAlert("Editor Extensions",
+                "This project has editor extensions: " + names + ".\n\n"
+                "They are Lua scripts that run in the editor with full access to this computer,\n"
+                "as any program does. Run them only if you trust where the project came from.\n\n"
+                "Run them now, and whenever this project opens?",
+                [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
+        }
     }
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {

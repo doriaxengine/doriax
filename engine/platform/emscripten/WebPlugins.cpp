@@ -29,7 +29,12 @@ EM_JS(char*, doriax_web_plugins_names, (), {
 });
 
 EM_JS(int, doriax_web_plugins_has, (const char* plugin), {
-    return (typeof DoriaxPlugin !== 'undefined' && DoriaxPlugin.plugins.hasOwnProperty(UTF8ToString(plugin))) ? 1 : 0;
+    return (typeof DoriaxPlugin !== 'undefined'
+        && Object.prototype.hasOwnProperty.call(DoriaxPlugin.plugins, UTF8ToString(plugin))) ? 1 : 0;
+});
+
+EM_JS(void, doriax_web_plugins_pause, (int paused), {
+    if (typeof DoriaxPlugin !== 'undefined') DoriaxPlugin.setPaused(paused !== 0);
 });
 
 // The base class's own methods stay out of reach
@@ -124,6 +129,15 @@ namespace {
             }
             auto value = output.find("value");
             return (value != output.end()) ? fromJson(*value) : PluginValue();
+        }
+
+        // every pause of the game: hidden page, ads, the portal
+        virtual void onPause() override {
+            doriax_web_plugins_pause(1);
+        }
+
+        virtual void onResume() override {
+            doriax_web_plugins_pause(0);
         }
     };
 

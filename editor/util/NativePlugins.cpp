@@ -222,7 +222,10 @@ namespace {
         if (!reader.list(node["embed"], key + ".embed", [](const std::string& value) {
                 return isInnerPath(value) && isPlain(value, "_+-./ ");
             }, part.embed)) return false;
-        for (const std::string& embed : part.embed) {
+        for (std::string& embed : part.embed) {
+            // ./Frameworks//A.xcframework/ is Frameworks/A.xcframework
+            embed = editor::FileUtils::pathToGenericUtf8(editor::FileUtils::pathFromUtf8(embed).lexically_normal());
+            while (embed.size() > 1 && embed.back() == '/') embed.pop_back();
             const fs::path bundle = editor::FileUtils::pathFromUtf8(embed);
             if (bundle.extension() != ".framework" && bundle.extension() != ".xcframework") {
                 return reader.fail(key + ".embed takes .framework and .xcframework folders: \"" + embed + "\"");

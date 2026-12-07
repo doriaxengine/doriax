@@ -74,6 +74,9 @@ private:
     static std::vector<std::filesystem::path> recentProjects;
     static std::filesystem::path lastProjectPath;
 
+    // Projects whose editor extensions the user lets run
+    static std::vector<std::filesystem::path> trustedProjects;
+
     // Last compiler kit chosen in Editor Settings, so new projects inherit it
     // instead of silently defaulting each time.
     static std::string lastCMakeCCompiler;
@@ -147,6 +150,10 @@ public:
     static std::vector<std::filesystem::path> getRecentProjects();
     static void addToRecentProjects(const std::filesystem::path& path, bool needSave = true);
     static void clearRecentProjects();
+
+    // Editor extensions run only in projects the user trusts
+    static bool isTrustedProject(const std::filesystem::path& projectPath);
+    static void setTrustedProject(const std::filesystem::path& projectPath, bool trusted);
 
     // Last compiler kit (empty strings = Default toolchain)
     static std::string getLastCMakeCCompiler();

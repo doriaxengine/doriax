@@ -160,7 +160,9 @@ namespace {
                 if (fs::is_symlink(targetStatus) && fs::read_symlink(target, statusEc) == link) continue;
                 fs::remove_all(target, statusEc);
                 std::error_code linkEc;
-                fs::create_symlink(link, target, linkEc);
+                // Windows tells links to folders apart
+                if (fs::is_directory(it->path(), statusEc)) fs::create_directory_symlink(link, target, linkEc);
+                else fs::create_symlink(link, target, linkEc);
                 if (linkEc) {
                     // a link the system can't make goes as its target
                     fs::copy(it->path(), target, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
@@ -194,6 +196,41 @@ namespace {
             fs::remove_all(path, ec);
             if (ec) return;
         }
+    }
+
+    // The app on platform/apple, which plain macOS builds don't use
+    std::string applePartCMakeCondition(bool ios) {
+        if (ios) return "CMAKE_SYSTEM_NAME STREQUAL \"iOS\"";
+        return "CMAKE_SYSTEM_NAME STREQUAL \"Darwin\" AND APP_BACKEND STREQUAL \"apple\" "
+               "AND GRAPHIC_BACKEND STREQUAL \"metal\" AND CMAKE_GENERATOR STREQUAL \"Xcode\"";
+    }
+
+    // Sources of an Apple part, as Xcode takes them
+    std::vector<fs::path> appleSourceFiles(const fs::path& dir, const std::set<std::string>& extensions) {
+        std::vector<fs::path> files;
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            const fs::path relative = it->path().lexically_relative(dir);
+            std::string extension = it->path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
+            std::error_code typeEc;
+            if (it->is_directory(typeEc)) {
+                const std::string name = it->path().filename().string();
+                if (name.empty() || name[0] == '.' || relative == "Resources" || extension == ".framework"
+                        || extension == ".xcframework" || extension == ".bundle" || extension == ".xcassets") {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
+            if (it->is_regular_file(typeEc) && extensions.count(extension) && it->path().filename().string()[0] != '.') {
+                files.push_back(relative);
+            }
+        }
+        std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
+            return a.generic_string() < b.generic_string();
+        });
+        return files;
     }
 
     // what Android Studio or Xcode leave in a workspace they build
@@ -723,7 +760,17 @@ namespace {
     void addXcodeSettingList(std::string& pbx, const std::string& configurationId, const std::string& key,
                              const std::vector<std::string>& entries) {
         if (entries.empty()) return;
-        const PbxRange settings = findPbxBuildSettings(pbx, configurationId);
+        PbxRange settings = findPbxBuildSettings(pbx, configurationId);
+        // a single value becomes the list's first entry
+        const std::string line = "\t\t\t\t" + key + " = ";
+        const size_t start = pbx.find(line, settings.start);
+        if (start < settings.end && pbx.compare(start + line.size(), 2, "(\n") != 0) {
+            const size_t valueStart = start + line.size();
+            const size_t valueEnd = pbx.find(";\n", valueStart);
+            const std::string value = pbx.substr(valueStart, valueEnd - valueStart);
+            pbx.replace(valueStart, valueEnd - valueStart, "(\n\t\t\t\t\t" + value + ",\n\t\t\t\t)");
+            settings = findPbxBuildSettings(pbx, configurationId);
+        }
         if (addPbxListEntries(pbx, settings, key, entries)) return;
         std::string list = "\t\t\t\t" + key + " = (\n\t\t\t\t\t\"$(inherited)\",\n";
         for (const std::string& entry : entries) list += "\t\t\t\t\t" + entry + ",\n";
@@ -807,35 +854,86 @@ namespace {
         }
     }
 
+    // The last '>' of the element that starts at start
+    size_t plistElementEnd(const std::string& plist, size_t start) {
+        const size_t nameEnd = plist.find_first_of(" />", start + 1);
+        if (nameEnd == std::string::npos) return std::string::npos;
+        const std::string name = plist.substr(start + 1, nameEnd - start - 1);
+        size_t end = plist.find('>', start);
+        if (end == std::string::npos || plist[end - 1] == '/') return end;
+        // nested arrays and dicts close at the depth they opened
+        int depth = 1;
+        while (depth > 0) {
+            const size_t at = plist.find('<', end + 1);
+            if (at == std::string::npos) return std::string::npos;
+            end = plist.find('>', at);
+            if (end == std::string::npos) return std::string::npos;
+            const std::string tag = plist.substr(at, end + 1 - at);
+            if (tag == "</" + name + ">") depth--;
+            else if ((tag == "<" + name + ">" || tag.rfind("<" + name + " ", 0) == 0) && tag[tag.size() - 2] != '/') depth++;
+        }
+        return end;
+    }
+
+    // The value of a top-level key, from its '<' to its last '>'
+    bool findPlistValue(const std::string& plist, const std::string& key, size_t& keyPos, size_t& valueStart, size_t& valueEnd) {
+        const std::string keyTag = "\n\t<key>" + escapeXmlAttribute(key) + "</key>";
+        keyPos = plist.find(keyTag);
+        if (keyPos == std::string::npos) return false;
+        valueStart = plist.find('<', keyPos + keyTag.size());
+        if (valueStart == std::string::npos) return false;
+        valueEnd = plistElementEnd(plist, valueStart);
+        return valueEnd != std::string::npos;
+    }
+
     // Removes a top-level key and its value, whatever its type
     void removePlistKey(std::string& plist, const std::string& key) {
-        const std::string keyTag = "\n\t<key>" + escapeXmlAttribute(key) + "</key>";
-        const size_t keyPos = plist.find(keyTag);
-        if (keyPos == std::string::npos) return;
-
-        size_t valueStart = plist.find('<', keyPos + keyTag.size());
-        if (valueStart == std::string::npos) return;
-        const size_t nameEnd = plist.find_first_of(" />", valueStart + 1);
-        const std::string name = plist.substr(valueStart + 1, nameEnd - valueStart - 1);
-        size_t valueEnd = plist.find('>', valueStart);
-        if (valueEnd == std::string::npos) return;
-        if (plist[valueEnd - 1] != '/') {
-            // nested arrays and dicts close at the depth they opened
-            int depth = 1;
-            size_t at = valueEnd;
-            while (depth > 0) {
-                at = plist.find('<', at + 1);
-                if (at == std::string::npos) return;
-                const size_t tagEnd = plist.find('>', at);
-                const std::string tag = plist.substr(at, tagEnd + 1 - at);
-                if (tag == "</" + name + ">") depth--;
-                else if ((tag == "<" + name + ">" || tag.rfind("<" + name + " ", 0) == 0) && tag[tag.size() - 2] != '/') depth++;
-                valueEnd = tagEnd;
-            }
-        }
+        size_t keyPos = 0, valueStart = 0, valueEnd = 0;
+        if (!findPlistValue(plist, key, keyPos, valueStart, valueEnd)) return;
         size_t eraseEnd = plist.find('\n', valueEnd);
         eraseEnd = (eraseEnd == std::string::npos) ? plist.size() : eraseEnd;
         plist.erase(keyPos, eraseEnd - keyPos);
+    }
+
+    // Whitespace between tags doesn't count
+    std::string compactXml(const std::string& xml) {
+        std::string out;
+        for (size_t i = 0; i < xml.size();) {
+            const size_t next = xml.find_first_not_of(" \t\r\n", i);
+            if (next != i) {
+                const bool betweenTags = (out.empty() || out.back() == '>') && (next == std::string::npos || xml[next] == '<');
+                if (!betweenTags) out.append(xml, i, (next == std::string::npos ? xml.size() : next) - i);
+                if (next == std::string::npos) break;
+                i = next;
+            }
+            out += xml[i++];
+        }
+        return out;
+    }
+
+    // Adds what a top-level array lacks; false for no array
+    bool appendPlistArray(std::string& plist, const std::string& key, const editor::PluginPlistValue& value) {
+        size_t keyPos = 0, valueStart = 0, valueEnd = 0;
+        if (!findPlistValue(plist, key, keyPos, valueStart, valueEnd) || plist.compare(valueStart, 7, "<array>") != 0) return false;
+        const size_t closeStart = valueEnd + 1 - std::strlen("</array>");
+        // the closing tag on a line of its own, as plists are written
+        const size_t closeLine = plist.rfind('\n', closeStart) + 1;
+        if (plist.find_first_not_of('\t', closeLine) != closeStart) return false;
+
+        std::set<std::string> items;
+        for (size_t at = plist.find('<', valueStart + 1); at < closeStart; at = plist.find('<', at + 1)) {
+            const size_t end = plistElementEnd(plist, at);
+            if (end == std::string::npos || end > closeStart) return false;
+            items.insert(compactXml(plist.substr(at, end + 1 - at)));
+            at = end;
+        }
+        std::string added;
+        for (const editor::PluginPlistValue& item : value.items) {
+            const std::string xml = plistValueXml(item, "\t\t");
+            if (items.insert(compactXml(xml)).second) added += xml;
+        }
+        plist.insert(closeLine, added);
+        return true;
     }
 
     void setPlistValue(std::string& plist, const std::string& key, const std::string& valueXml) {
@@ -2440,6 +2538,12 @@ bool editor::Exporter::copyCppScripts() try {
                 it.disable_recursion_pending();
                 continue;
             }
+            // cpp headers stay for scripts beside the part
+            if (entry.is_directory() && NativePlugins::isPartDir(entry.path())
+                && entry.path().filename() != NativePlugins::cppDirName) {
+                it.disable_recursion_pending();
+                continue;
+            }
             if (!entry.is_regular_file() || !isCppHeaderFile(entry.path())
                 || !copiedPaths.insert(entry.path().string()).second) {
                 continue;
@@ -2472,7 +2576,8 @@ bool editor::Exporter::copyCppScripts() try {
                 if (!FileUtils::isNarrowPath(it->path())) continue;
                 const std::string name = it->path().filename().string();
                 const fs::path relPath = projectRelativePath(it->path());
-                if ((it->is_directory() && (name.empty() || name[0] == '.' || name == "build"))
+                // plugin parts build where their platform does
+                if ((it->is_directory() && (name.empty() || name[0] == '.' || name == "build" || NativePlugins::isPartDir(it->path())))
                     || isExportDir(*it)) {
                     it.disable_recursion_pending();
                     continue;
@@ -3405,8 +3510,8 @@ bool editor::Exporter::copyPlugins() try {
     }
 
     if (config.mode != ExportMode::Desktop) {
-        const fs::path sdkRoot = findSdkRoot();
-        const std::string webScript = buildWebPluginsScript(sdkRoot);
+        std::string webScript;
+        if (!buildWebPluginsScript(findSdkRoot(), webScript)) return false;
         if (!webScript.empty()) {
             const fs::path webScriptPath = pluginsRoot / "web-plugins.js";
             std::error_code ec;
@@ -3425,14 +3530,16 @@ bool editor::Exporter::copyPlugins() try {
         for (const NativePluginInfo& plugin : plugins) {
             for (const PluginApplePart* part : {&plugin.ios, &plugin.macos}) {
                 const fs::path dir = (part == &plugin.ios) ? plugin.getIOSDir() : plugin.getMacOSDir();
-                if (part->present && !NativePlugins::listFiles(dir, {".swift"}).empty()) swift = true;
+                if (part->present && !appleSourceFiles(dir, {".swift"}).empty()) swift = true;
             }
         }
         if (swift) {
             std::string header = "// Written by the Doriax export: what the Swift code of plugins sees\n";
+            header += "#import <TargetConditionals.h>\n";
             header += "#import \"DoriaxPlugin.h\"\n";
             if (project->getIOSProjectSettings().storeKitEnabled) {
-                header += "#import \"../../platform/apple/ios/StoreKitAdapter.h\"\n";
+                // the macOS app has no StoreKit adapter
+                header += "#if TARGET_OS_IPHONE\n#import \"../../platform/apple/ios/StoreKitAdapter.h\"\n#endif\n";
             }
             const fs::path headerPath = pluginsRoot / "Plugins-Bridging-Header.h";
             std::error_code ec;
@@ -3474,17 +3581,22 @@ bool editor::Exporter::copyPlugins() try {
     return false;
 }
 
-std::string editor::Exporter::buildWebPluginsScript(const fs::path& sdkRoot) const {
+bool editor::Exporter::buildWebPluginsScript(const fs::path& sdkRoot, std::string& script) {
+    script.clear();
     std::string pluginsScript;
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.hasWeb) continue;
         const std::vector<fs::path> files = NativePlugins::listFiles(plugin.getWebDir(), {".js"});
         if (files.empty() && plugin.webClass.empty()) continue;
 
-        // Its own scope, so plugins can't clash
-        pluginsScript += "\n// " + plugin.name + "\n(function() {\n";
+        // Its own scope; one that fails leaves the others
+        pluginsScript += "\n// " + plugin.name + "\ntry {\n(function() {\n";
         for (const fs::path& file : files) {
             std::ifstream in(plugin.getWebDir() / file, std::ios::binary);
+            if (!in) {
+                setError("Failed to read " + FileUtils::pathToGenericUtf8(file) + " of the " + plugin.name + " plugin");
+                return false;
+            }
             std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             normalizeNewlines(content);
             pluginsScript += "// " + FileUtils::pathToGenericUtf8(file) + "\n" + content;
@@ -3493,15 +3605,21 @@ std::string editor::Exporter::buildWebPluginsScript(const fs::path& sdkRoot) con
         if (!plugin.webClass.empty()) {
             pluginsScript += "DoriaxPlugin.register(\"" + plugin.name + "\", " + plugin.webClass + ");\n";
         }
-        pluginsScript += "})();\n";
+        pluginsScript += "})();\n} catch (e) {\n    console.error('Plugin " + plugin.name + " failed to load:', e);\n}\n";
     }
-    if (pluginsScript.empty()) return {};
+    if (pluginsScript.empty()) return true;
 
-    std::ifstream baseIn(sdkRoot / "platform" / "emscripten" / "DoriaxPlugin.js", std::ios::binary);
+    const fs::path basePath = sdkRoot / "platform" / "emscripten" / "DoriaxPlugin.js";
+    std::ifstream baseIn(basePath, std::ios::binary);
+    if (sdkRoot.empty() || !baseIn) {
+        setError("Failed to read the base of web plugins: " + FileUtils::pathToUtf8(basePath));
+        return false;
+    }
     std::string base((std::istreambuf_iterator<char>(baseIn)), std::istreambuf_iterator<char>());
     normalizeNewlines(base);
-    return "// Written by the Doriax export: the web plugins of the project, run before the engine\n\n"
+    script = "// Written by the Doriax export: the web plugins of the project, run before the engine\n\n"
         + base + pluginsScript;
+    return true;
 }
 
 std::string editor::Exporter::buildPluginSourcesCMake() const {
@@ -3512,17 +3630,18 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
     cmake += "        list(REMOVE_ITEM PROJECT_SOURCE ${DORIAX_PLUGIN_FILES})\n";
     cmake += "    endif()\n";
 
-    auto sourceList = [&](const NativePluginInfo& plugin, const char* part, const fs::path& dir, const std::set<std::string>& extensions) {
+    auto sourceList = [&](const NativePluginInfo& plugin, const char* part, const std::vector<fs::path>& files) {
         std::string list;
-        for (const fs::path& file : NativePlugins::listFiles(dir, extensions)) {
+        for (const fs::path& file : files) {
             list += "            \"${PROJECT_ROOT}/" + escapeCMakeCString(getPluginExportPath(plugin, part) + "/" + FileUtils::pathToGenericUtf8(file)) + "\"\n";
         }
         return list;
     };
     for (const NativePluginInfo& plugin : plugins) {
         if (plugin.hasCpp) {
-            const std::string sources = sourceList(plugin, NativePlugins::cppDirName, plugin.getCppDir(), {".cpp", ".cc", ".cxx", ".c"});
-            const std::string appleSources = sourceList(plugin, NativePlugins::cppDirName, plugin.getCppDir(), {".m", ".mm"});
+            const std::string sources = sourceList(plugin, NativePlugins::cppDirName,
+                NativePlugins::listFiles(plugin.getCppDir(), {".cpp", ".cc", ".cxx", ".c"}));
+            const std::string appleSources = sourceList(plugin, NativePlugins::cppDirName, NativePlugins::listFiles(plugin.getCppDir(), {".m", ".mm"}));
             if (!sources.empty() || !appleSources.empty()) {
                 cmake += "    if(" + NativePlugins::getCMakeCondition(plugin.cppPlatforms) + ")\n";
                 if (!sources.empty()) cmake += "        list(APPEND PROJECT_SOURCE\n" + sources + "        )\n";
@@ -3531,14 +3650,14 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
             }
         }
         // Objective-C of Apple parts; Swift needs Xcode
+        if (config.mode != ExportMode::SourceCode) continue;
         for (const PluginApplePart* part : {&plugin.ios, &plugin.macos}) {
             if (!part->present) continue;
             const bool ios = (part == &plugin.ios);
             const std::string sources = sourceList(plugin, ios ? NativePlugins::iosDirName : NativePlugins::macosDirName,
-                ios ? plugin.getIOSDir() : plugin.getMacOSDir(), {".m", ".mm", ".c", ".cpp"});
+                appleSourceFiles(ios ? plugin.getIOSDir() : plugin.getMacOSDir(), {".m", ".mm", ".c", ".cpp", ".cc", ".cxx"}));
             if (sources.empty()) continue;
-            cmake += ios ? "    if(CMAKE_SYSTEM_NAME STREQUAL \"iOS\")\n"
-                         : "    if(CMAKE_SYSTEM_NAME STREQUAL \"Darwin\" AND APP_BACKEND STREQUAL \"apple\")\n";
+            cmake += "    if(" + applePartCMakeCondition(ios) + ")\n";
             cmake += "        list(APPEND PROJECT_SOURCE\n" + sources + "        )\n";
             cmake += "    endif()\n";
         }
@@ -3573,10 +3692,9 @@ std::string editor::Exporter::buildPluginTargetCMake() const {
             cmake += "    endif()\n";
         }
         for (const PluginApplePart* part : {&plugin.ios, &plugin.macos}) {
-            if (!part->present || part->frameworks.empty()) continue;
+            if (config.mode != ExportMode::SourceCode || !part->present || part->frameworks.empty()) continue;
             const bool ios = (part == &plugin.ios);
-            cmake += ios ? "    if(CMAKE_SYSTEM_NAME STREQUAL \"iOS\")\n"
-                         : "    if(CMAKE_SYSTEM_NAME STREQUAL \"Darwin\" AND APP_BACKEND STREQUAL \"apple\")\n";
+            cmake += "    if(" + applePartCMakeCondition(ios) + ")\n";
             cmake += "        target_link_libraries(${APP_NAME} PRIVATE";
             for (const std::string& framework : part->frameworks) cmake += " \"-framework " + framework + "\"";
             cmake += ")\n    endif()\n";
@@ -4230,6 +4348,7 @@ bool editor::Exporter::addXcodeProjectSources(std::string& xcodeProject) {
 
 void editor::Exporter::writePlistPlugins(std::string& plist, bool ios) const {
     std::string classes;
+    std::map<std::string, std::string> setBy;
     for (const NativePluginInfo& plugin : plugins) {
         const PluginApplePart& part = ios ? plugin.ios : plugin.macos;
         if (!part.present) continue;
@@ -4238,6 +4357,14 @@ void editor::Exporter::writePlistPlugins(std::string& plist, bool ios) const {
             classes += "\t\t<string>" + escapeXmlAttribute(part.className) + "</string>\n";
         }
         for (const auto& [key, value] : part.plist) {
+            // lists add to the app's and other plugins', like URL schemes
+            if (value.type == PluginPlistValue::Type::Array && appendPlistArray(plist, key, value)) continue;
+            auto [it, inserted] = setBy.emplace(key, plugin.name);
+            if (!inserted) {
+                Out::warning("The %s and %s plugins both set %s in the %s Info.plist; it gets the value of %s",
+                    it->second.c_str(), plugin.name.c_str(), key.c_str(), ios ? "iOS" : "macOS", plugin.name.c_str());
+                it->second = plugin.name;
+            }
             setPlistValue(plist, key, plistValueXml(value, "\t"));
         }
     }
@@ -4647,10 +4774,15 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
         std::vector<std::string> frameworkPaths, libraryPaths;
         for (const std::string& dir : target.frameworkSearchPaths) frameworkPaths.push_back(xcodeSettingPath("project/" + dir));
         for (const std::string& dir : target.librarySearchPaths) libraryPaths.push_back(xcodeSettingPath("project/" + dir));
+        // static libraries' classes link whole only with -ObjC
+        const bool libraries = !target.packages.empty() || std::any_of(target.files.begin(), target.files.end(), [](const File& file) {
+            return file.role == Role::Library || file.role == Role::Framework;
+        });
         for (const std::string& configurationId : target.configurationIds) {
             addXcodeSettingList(xcodeProject, configurationId, "HEADER_SEARCH_PATHS", headerPaths);
             addXcodeSettingList(xcodeProject, configurationId, "FRAMEWORK_SEARCH_PATHS", frameworkPaths);
             addXcodeSettingList(xcodeProject, configurationId, "LIBRARY_SEARCH_PATHS", libraryPaths);
+            if (libraries) addXcodeSettingList(xcodeProject, configurationId, "OTHER_LDFLAGS", {pbxString("-ObjC")});
             if (target.swift) {
                 // the plugins' header also brings what the app's own Swift needed
                 setXcodeSetting(xcodeProject, configurationId, "SWIFT_OBJC_BRIDGING_HEADER",

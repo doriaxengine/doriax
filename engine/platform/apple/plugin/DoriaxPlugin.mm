@@ -11,6 +11,7 @@
 
 #import <objc/runtime.h>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -149,6 +150,9 @@ static doriax::PluginValue toPluginValue(id value){
 
 namespace {
 
+    // BOOL is a signed char where it isn't bool: Intel Macs
+    constexpr bool charIsBool = !OBJC_BOOL_IS_BOOL;
+
     // A type encoding without its qualifiers, like const
     char baseType(const char* encoding){
         while (*encoding && strchr("rnNoORV", *encoding)) encoding++;
@@ -156,7 +160,21 @@ namespace {
     }
 
     bool isIntegerType(char type){
-        return type && strchr("islqCISLQ", type);
+        return type && (strchr("islqCISLQ", type) || (type == 'c' && !charIsBool));
+    }
+
+    // Whether a selector is in an ARC family, like init
+    bool inFamily(const std::string& selector, const char* family){
+        const size_t start = selector.find_first_not_of('_');
+        const size_t length = strlen(family);
+        if (start == std::string::npos || selector.compare(start, length, family) != 0) return false;
+        const size_t next = start + length;
+        return next >= selector.size() || !islower(static_cast<unsigned char>(selector[next]));
+    }
+
+    // These families return an object the caller owns
+    bool returnsRetained(const std::string& selector){
+        return inFamily(selector, "alloc") || inFamily(selector, "new") || inFamily(selector, "copy") || inFamily(selector, "mutableCopy");
     }
 
     // How well a value fits a parameter: -1 not at all, higher is closer
@@ -164,8 +182,7 @@ namespace {
         const doriax::PluginValueType valueType = value.getType();
         if (type == '@') return 1;
         if (type == 'B') return (valueType == doriax::PluginValueType::BOOLEAN) ? 2 : -1;
-        // BOOL is a char on Intel
-        if (type == 'c') return (valueType == doriax::PluginValueType::BOOLEAN) ? 2 : (valueType == doriax::PluginValueType::INTEGER) ? 1 : -1;
+        if (type == 'c' && charIsBool) return (valueType == doriax::PluginValueType::BOOLEAN) ? 2 : (valueType == doriax::PluginValueType::INTEGER) ? 1 : -1;
         if (isIntegerType(type)) return (valueType == doriax::PluginValueType::INTEGER) ? 2 : (valueType == doriax::PluginValueType::NUMBER) ? 1 : -1;
         if (type == 'f' || type == 'd') return (valueType == doriax::PluginValueType::NUMBER) ? 2 : (valueType == doriax::PluginValueType::INTEGER) ? 1 : -1;
         return -1;
@@ -199,8 +216,11 @@ namespace {
                 const std::string first = selectorName.substr(0, colon);
                 const size_t colons = std::count(selectorName.begin(), selectorName.end(), ':');
                 if (first != name || colons != arity) continue;
-                if ([DoriaxPlugin instancesRespondToSelector:selector] || first.rfind("init", 0) == 0
-                        || first == "dealloc" || first[0] == '.') continue;
+                if ([DoriaxPlugin instancesRespondToSelector:selector] || first == "dealloc" || first[0] == '.') continue;
+                // initializers take self over; a void initSDK is a method
+                char returnType[16] = {};
+                method_getReturnType(list[i], returnType, sizeof(returnType));
+                if (inFamily(first, "init") && baseType(returnType) == '@') continue;
                 methods.push_back(list[i]);
             }
             free(list);
@@ -290,7 +310,11 @@ namespace {
             const char returnType = baseType(signature.methodReturnType);
             switch (returnType){
                 case 'v': return doriax::PluginValue();
-                case 'c': { char value = 0; [invocation getReturnValue:&value]; return doriax::PluginValue(value != 0); }
+                case 'c': {
+                    char value = 0;
+                    [invocation getReturnValue:&value];
+                    return charIsBool ? doriax::PluginValue(value != 0) : doriax::PluginValue(static_cast<int>(value));
+                }
                 case 'B': { bool value = false; [invocation getReturnValue:&value]; return doriax::PluginValue(value); }
                 case 'i': { int value = 0; [invocation getReturnValue:&value]; return doriax::PluginValue(value); }
                 case 's': { short value = 0; [invocation getReturnValue:&value]; return doriax::PluginValue(value); }
@@ -306,6 +330,11 @@ namespace {
                 case '@': {
                     __unsafe_unretained id value = nil;
                     [invocation getReturnValue:&value];
+                    if (returnsRetained(sel_getName(selector))){
+                        // released when this ends, as the call gave it
+                        id owned = (__bridge_transfer id)(__bridge void*)value;
+                        return toPluginValue(owned);
+                    }
                     return toPluginValue(value);
                 }
                 default:

@@ -1545,12 +1545,12 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
             if (libraries.empty()) continue;
             pluginBuildFiles += "if(" + NativePlugins::getCMakeCondition({platform}) + ")\n";
             pluginBuildFiles += "    add_custom_command(TARGET ${DORIAX_TARGET} POST_BUILD\n";
-            pluginBuildFiles += "        COMMAND ${CMAKE_COMMAND} -E make_directory \"${CMAKE_BINARY_DIR}/plugin-bin\"\n";
+            pluginBuildFiles += "        COMMAND ${CMAKE_COMMAND} -E make_directory \"${DORIAX_PLUGIN_BIN_DIR}\"\n";
             pluginBuildFiles += "        COMMAND ${CMAKE_COMMAND} -E copy_if_different\n";
             for (const fs::path& library : libraries) {
                 pluginBuildFiles += "            " + cmakeProjectPath(cppDir + "/bin/" + platform + "/" + FileUtils::pathToGenericUtf8(library)) + "\n";
             }
-            pluginBuildFiles += "            \"${CMAKE_BINARY_DIR}/plugin-bin\"\n";
+            pluginBuildFiles += "            \"${DORIAX_PLUGIN_BIN_DIR}\"\n";
             pluginBuildFiles += "        VERBATIM)\n";
             pluginBuildFiles += "endif()\n";
             hasPluginLibraries = true;
@@ -1562,8 +1562,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
             pluginBuildFiles += "    include(\"${DORIAX_PLUGIN_DIR}/" + std::string(NativePlugins::cppBuildFileName) + "\")\n";
             pluginBuildFiles += "endif()\n";
         }
-        // initPlugins() includes the class headers from the project root
-        if (!plugin.cppClass.empty()) addIncludeDir("${CMAKE_CURRENT_SOURCE_DIR}");
+        // plugin headers are included from the project root
+        addIncludeDir("${CMAKE_CURRENT_SOURCE_DIR}");
     }
 
     std::string includeDirsBlock;
@@ -1786,6 +1786,14 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "# root of script paths; the exported build sets both, so one file serves either.\n";
     cmakeContent += "set(DORIAX_TARGET " + libName + ")\n";
     cmakeContent += "set(DORIAX_SCRIPTS_DIR ${CMAKE_CURRENT_SOURCE_DIR})\n";
+    if (hasPluginLibraries) {
+        cmakeContent += "\n# Plugin libraries: plugin-bin for Play, beside an executable\n";
+        cmakeContent += "if(DORIAX_EDITOR_PLUGIN)\n";
+        cmakeContent += "    set(DORIAX_PLUGIN_BIN_DIR \"${CMAKE_BINARY_DIR}/plugin-bin\")\n";
+        cmakeContent += "else()\n";
+        cmakeContent += "    set(DORIAX_PLUGIN_BIN_DIR \"$<TARGET_FILE_DIR:${DORIAX_TARGET}>\")\n";
+        cmakeContent += "endif()\n";
+    }
     if (!pluginBuildFiles.empty()) {
         cmakeContent += "\n# Build files of the C++ plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
         cmakeContent += pluginBuildFiles + "\n";

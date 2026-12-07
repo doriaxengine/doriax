@@ -66,20 +66,21 @@ var DoriaxPlugin = class {
             DoriaxPlugin.deliver(entry[0], entry[1], entry[2]);
         }
     }
-};
-DoriaxPlugin.plugins = {};
-DoriaxPlugin.pending = [];
-DoriaxPlugin.started = false;
 
-document.addEventListener('visibilitychange', function() {
-    const hidden = document.visibilityState === 'hidden';
-    for (const name in DoriaxPlugin.plugins) {
-        const plugin = DoriaxPlugin.plugins[name];
-        try {
-            if (hidden) plugin.onPause();
-            else plugin.onResume();
-        } catch (e) {
-            console.error('Plugin ' + name + (hidden ? '.onPause' : '.onResume') + ' failed:', e);
+    // Called by the engine when the game pauses or resumes
+    static setPaused(paused) {
+        for (const name of Object.keys(DoriaxPlugin.plugins)) {
+            const plugin = DoriaxPlugin.plugins[name];
+            try {
+                if (paused) plugin.onPause();
+                else plugin.onResume();
+            } catch (e) {
+                console.error('Plugin ' + name + (paused ? '.onPause' : '.onResume') + ' failed:', e);
+            }
         }
     }
-});
+};
+// no prototype, so any name can be a plugin's
+DoriaxPlugin.plugins = Object.create(null);
+DoriaxPlugin.pending = [];
+DoriaxPlugin.started = false;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ProjectSettingsWindow.h"
+#include "AppSettings.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
 #include "util/UIUtils.h"
@@ -950,6 +951,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_androidBillingEnabled = android.billingEnabled;
     m_disabledPlugins = project->getDisabledPlugins();
     m_plugins = NativePlugins::scan(project->getProjectPath());
+    m_trustedProject = AppSettings::isTrustedProject(project->getProjectPath());
 
     m_startSceneId = project->getStartSceneId();
     const SceneProject* startScene = project->getScene(m_startSceneId);
@@ -1501,6 +1503,16 @@ void ProjectSettingsWindow::drawPluginsSettings() {
             }
             ImGui::EndTable();
         }
+        const bool editorParts = std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
+            return plugin.hasEditor;
+        });
+        if (editorParts && beginSettingsTable("##PluginsTrustTable")) {
+            beginSettingsRow("Editor Extensions");
+            ImGui::Checkbox("Run##RunEditorExtensions", &m_trustedProject);
+            endSettingsRow("Lets the Lua of the editor parts run, with full access to this computer. "
+                "Only for a project you trust. Saved in the editor's settings on this computer, not in the project.");
+            ImGui::EndTable();
+        }
     }
     endSettingsPanel();
 }
@@ -1966,6 +1978,7 @@ bool ProjectSettingsWindow::applySettings() {
     applyTextBuffer(android.admobAppId, m_androidAdmobAppIdBuffer);
     android.billingEnabled = m_androidBillingEnabled;
     m_project->setDisabledPlugins(m_disabledPlugins);
+    AppSettings::setTrustedProject(m_project->getProjectPath(), m_trustedProject);
 
     const SceneProject* startScene = m_project->getScene(m_startSceneId);
     if (startScene && !startScene->filepath.empty()) {

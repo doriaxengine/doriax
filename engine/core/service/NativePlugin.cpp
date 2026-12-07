@@ -17,14 +17,6 @@ namespace {
         return System::instance().getNativePluginBackend();
     }
 
-    // Once per plugin: scripts may call every frame
-    void warnMissing(const std::string& plugin){
-        static std::set<std::string> warned;
-        if (warned.insert(plugin).second){
-            Log::warn("Plugin \"%s\" is not in this build. Check NativePlugin::has before calling it.", plugin.c_str());
-        }
-    }
-
     std::string describe(const std::vector<PluginValue>& values){
         if (values.empty())
             return "no arguments";
@@ -144,6 +136,7 @@ std::mutex NativePlugin::eventMutex;
 std::vector<std::function<void()>> NativePlugin::pendingEvents;
 
 std::map<std::string, std::unique_ptr<Plugin>> NativePlugin::plugins;
+std::set<std::string> NativePlugin::warnedPlugins;
 
 FunctionSubscribe<void(std::string, std::string, std::vector<PluginValue>)> NativePlugin::onEvent;
 
@@ -170,20 +163,36 @@ void NativePlugin::removeSubscriptionsByTag(const std::string& substring){
 void NativePlugin::reset(){
     // their onDestroy can still send events
     clearPlugins();
+    warnedPlugins.clear();
 
     std::lock_guard<std::mutex> lock(eventMutex);
     pendingEvents.clear();
 }
 
 void NativePlugin::pausePlugins(){
-    for (auto& entry : plugins){
-        entry.second->onPause();
+    // by name, as a plugin may add or remove others
+    std::vector<std::string> names;
+    for (const auto& entry : plugins){
+        names.push_back(entry.first);
+    }
+    for (const std::string& name : names){
+        if (Plugin* plugin = getPlugin(name)) plugin->onPause();
+    }
+    if (NativePluginBackend* backend = getBackend()){
+        backend->onPause();
     }
 }
 
 void NativePlugin::resumePlugins(){
-    for (auto& entry : plugins){
-        entry.second->onResume();
+    std::vector<std::string> names;
+    for (const auto& entry : plugins){
+        names.push_back(entry.first);
+    }
+    for (const std::string& name : names){
+        if (Plugin* plugin = getPlugin(name)) plugin->onResume();
+    }
+    if (NativePluginBackend* backend = getBackend()){
+        backend->onResume();
     }
 }
 
@@ -213,7 +222,10 @@ PluginValue NativePlugin::callArgs(const std::string& plugin, const std::string&
 
     auto it = plugins.find(plugin);
     if (it == plugins.end()){
-        warnMissing(plugin);
+        // once per plugin: scripts may call every frame
+        if (warnedPlugins.insert(plugin).second){
+            Log::warn("Plugin \"%s\" is not in this build. Check NativePlugin::has before calling it.", plugin.c_str());
+        }
         return PluginValue();
     }
 
@@ -224,6 +236,9 @@ PluginValue NativePlugin::callArgs(const std::string& plugin, const std::string&
         }
     }catch (const std::exception& e){
         Log::error("Plugin %s.%s failed: %s", plugin.c_str(), method.c_str(), e.what());
+        result = PluginValue();
+    }catch (...){
+        Log::error("Plugin %s.%s failed", plugin.c_str(), method.c_str());
         result = PluginValue();
     }
     return result;

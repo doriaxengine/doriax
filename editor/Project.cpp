@@ -11524,6 +11524,7 @@ void editor::Project::pause(uint32_t sceneId) {
     if (session && session->mainSceneId == sceneId) {
         if (sceneProject->playState == ScenePlayState::PLAYING) {
             Engine::onPause.call();
+            NativePlugin::pausePlugins();
 
             std::vector<PlayRuntimeScene> runtimeScenesCopy;
             {
@@ -11542,6 +11543,7 @@ void editor::Project::pause(uint32_t sceneId) {
     }
 
     Engine::onPause.call();
+    NativePlugin::pausePlugins();
 }
 
 void editor::Project::resume(uint32_t sceneId) {
@@ -11564,6 +11566,7 @@ void editor::Project::resume(uint32_t sceneId) {
 
     if (session && session->mainSceneId == sceneId) {
         if (sceneProject->playState == ScenePlayState::PAUSED) {
+            NativePlugin::resumePlugins();
             Engine::onResume.call();
 
             std::vector<PlayRuntimeScene> runtimeScenesCopy;
@@ -11583,6 +11586,7 @@ void editor::Project::resume(uint32_t sceneId) {
         return;
     }
 
+    NativePlugin::resumePlugins();
     Engine::onResume.call();
 }
 
@@ -11700,9 +11704,9 @@ void editor::Project::stop(uint32_t sceneId) {
                 if (entry.runtime && entry.runtime->scene) Engine::clearComponentSubscriptions(entry.runtime->scene);
             }
 
+            // plugins end before their library; nothing carries over
+            NativePlugin::reset();
             if (libraryConnected) {
-                // their code goes with the library
-                NativePlugin::clearPlugins();
                 conector.disconnect();
             }
 
@@ -11779,7 +11783,8 @@ void editor::Project::startDebug() {
 
     // gdb or lldb comes along when there is C++ to debug
     debugger.dropStaleBreakpoints();
-    const bool nativeScripts = debugger.hasNativeBreakpoints() || !collectAllSceneCppScripts().empty();
+    const bool nativeScripts = debugger.hasNativeBreakpoints() || !collectAllSceneCppScripts().empty()
+        || generator.hasCppPluginsFor(NativePlugins::getHostPlatform());
     std::string nativeAdapter;
     if (nativeScripts && build.debugInfo != ScriptDebugInfo::NONE) {
         nativeAdapter = NativeDebugger::findAdapter(kit.cxxCompiler);

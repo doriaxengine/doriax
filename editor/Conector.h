@@ -17,7 +17,7 @@ namespace doriax::editor{
         fs::path loadedLibCopy;
 
         bool fileExists(const fs::path& path);
-        void* loadSharedLibrary(const std::string& libPath);
+        void* loadSharedLibrary(const fs::path& libPath);
         void unloadSharedLibrary(void* libHandle);
 
     public:

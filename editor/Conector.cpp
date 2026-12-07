@@ -5,6 +5,7 @@
 
 #include "editor/Out.h"
 #include "Project.h"
+#include "util/FileUtils.h"
 
 #include <iostream>
 #include <thread>
@@ -67,14 +68,12 @@ bool editor::Conector::fileExists(const fs::path& path) {
     return std::filesystem::exists(path);
 }
 
-void* editor::Conector::loadSharedLibrary(const std::string& libPath) {
+void* editor::Conector::loadSharedLibrary(const fs::path& libPath) {
     #ifdef _WIN32
-        // its folder holds the DLLs of C++ plugins
-        SetDllDirectoryA(fs::path(libPath).parent_path().string().c_str());
-        HMODULE libHandle = LoadLibrary(libPath.c_str());
-        SetDllDirectoryA(nullptr);
+        // its folder first for its DLLs, which C++ plugins put there
+        HMODULE libHandle = LoadLibraryExW(libPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!libHandle) {
-            Out::error("Failed to load library: %s (Error code: %lu)", libPath.c_str(), GetLastError());
+            Out::error("Failed to load library: %s (Error code: %lu)", FileUtils::pathToUtf8(libPath).c_str(), GetLastError());
             return nullptr;
         }
         return libHandle;
@@ -191,7 +190,7 @@ bool editor::Conector::connect(const fs::path& buildPath, std::string libName){
         }
     }
 
-    libHandle = loadSharedLibrary(copyPath.string());
+    libHandle = loadSharedLibrary(copyPath);
     if (!libHandle) {
         std::error_code rmEc;
         fs::remove(copyPath, rmEc);

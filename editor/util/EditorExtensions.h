@@ -6,6 +6,7 @@
 #include "PlatformMenu.h"
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -53,6 +54,8 @@ namespace doriax::editor {
         void update(Project* project, ResourcesWindow* resourcesWindow);
         // Reads the project's plugins again
         void reload();
+        // Plugins waiting for trust, once per project opening
+        std::vector<std::string> takeTrustRequest();
 
         bool hasExtensions() const;
         // The Plugins menu, with payloads for runCommand()
@@ -71,11 +74,16 @@ namespace doriax::editor {
         ResourcesWindow* resourcesWindow = nullptr;
         std::filesystem::path loadedProjectPath;
         std::set<std::string> loadedDisabledPlugins;
+        bool loadedTrusted = false;
+        // editor parts that wait for the project to be trusted
+        std::vector<std::string> untrustedPlugins;
+        bool trustAsked = false;
         bool reloadRequested = false;
         bool drawing = false;
         double nextScriptsCheck = 0;
 
-        void load();
+        // openWindows: titles by plugin, kept from before a reload
+        void load(const std::map<std::string, std::set<std::string>>& openWindows);
         void unload();
         void start(Extension& extension);
         void stop(Extension& extension);
