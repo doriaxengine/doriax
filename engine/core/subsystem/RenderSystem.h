@@ -571,13 +571,8 @@ namespace doriax{
 			bool inside = false;
 		};
 		std::vector<SettledBounds> settledBounds;
-		// the settled sprite of each entity, -1 when none, in pages freed once none of theirs is
-		// settled: entity ids only grow, so a plain array would grow with every sprite ever spawned
-		struct SettledPage{
-			int index[1024];
-			unsigned int count = 0;
-		};
-		std::vector<std::unique_ptr<SettledPage>> settledPages;
+		// the settled sprite of each entity, paged as ids only grow
+		SparseArray settledIndices;
 		std::vector<SpriteState> spriteStates;
 		std::vector<uint32_t> freeSpriteStates;
 		std::map<std::vector<uint32_t>, uint32_t> spriteStateOf;
@@ -955,8 +950,8 @@ namespace doriax{
 		void unsettleSprite(Entity entity);
 		void unsettleSprites();
 		int settledIndex(Entity entity) const{
-			const size_t page = entity >> 10;
-			return (page < settledPages.size() && settledPages[page]) ? settledPages[page]->index[entity & 1023] : -1;
+			const size_t index = settledIndices.find(entity);
+			return (index != SparseArray::NONE) ? (int)index : -1;
 		}
 		void setSettledIndex(Entity entity, int index);
 		void placeSettledSprite(SettledSprite& sprite, SettledBounds& bounds, const Transform& transform);

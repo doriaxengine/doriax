@@ -4241,7 +4241,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     if (includeRuntimeEntities) {
         const std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
         for (Entity entity : scene->getEntityList()) {
-            if (entity >= EntityManager::firstUserEntity() && listed.count(entity) == 0) {
+            if (EntityManager::isUserEntity(entity) && listed.count(entity) == 0) {
                 shaderEntities.push_back(entity);
             }
         }
@@ -5904,7 +5904,7 @@ std::vector<Entity> editor::Project::getPlayCreatedEntities(const SceneProject* 
 
     std::vector<Entity> created;
     for (Entity entity : sceneProject->scene->getEntityList()) {
-        if (entity > EntityManager::lastSystemEntity() && keep.count(entity) == 0) {
+        if (EntityManager::isUserEntity(entity) && keep.count(entity) == 0) {
             created.push_back(entity);
         }
     }

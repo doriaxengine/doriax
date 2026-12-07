@@ -109,8 +109,8 @@ namespace doriax {
         //Entity methods
 
         Entity createEntity();
-        Entity createUserEntity();   // 1001..max
-        Entity createSystemEntity(); // 1..1000
+        Entity createUserEntity();   // 1001..0xFEFFFFFF
+        Entity createSystemEntity(); // 1..1000, then from 0xFF000000
         bool recreateEntity(Entity entity); // for internal editor use only
 
         bool isEntityCreated(Entity entity) const;

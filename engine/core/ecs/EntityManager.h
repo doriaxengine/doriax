@@ -23,8 +23,12 @@ namespace doriax{
         static constexpr Entity FIRST_SYSTEM_ENTITY = 1;
         static constexpr Entity LAST_SYSTEM_ENTITY  = 1000;
         static constexpr Entity FIRST_USER_ENTITY   = LAST_SYSTEM_ENTITY + 1;
+        // more system entities, above every user id
+        static constexpr Entity FIRST_TOP_SYSTEM_ENTITY = 0xFF000000;
+        static constexpr Entity LAST_USER_ENTITY    = FIRST_TOP_SYSTEM_ENTITY - 1;
 
         Entity lastUserEntity = LAST_SYSTEM_ENTITY; // next user entity starts at 1001
+        Entity lastTopSystemEntity = std::numeric_limits<Entity>::max();
 
         // one row per entity, signatures apart from the names
         SparseArray rows;
@@ -114,6 +118,7 @@ namespace doriax{
         static constexpr Entity firstSystemEntity() { return FIRST_SYSTEM_ENTITY; }
         static constexpr Entity lastSystemEntity()  { return LAST_SYSTEM_ENTITY; }
         static constexpr Entity firstUserEntity()   { return FIRST_USER_ENTITY; }
+        static constexpr bool isUserEntity(Entity entity) { return entity >= FIRST_USER_ENTITY && entity <= LAST_USER_ENTITY; }
 
         bool recreateEntity(Entity entity) { // for internal editor use only
             if (!isCreated(entity)){
@@ -135,7 +140,7 @@ namespace doriax{
             return this->lastUserEntity;
         }
 
-        // System entity in range [1,1000], first free slot
+        // First free slot in [1,1000], then from the top range
         Entity createSystemEntity() {
             for (Entity e = FIRST_SYSTEM_ENTITY; e <= LAST_SYSTEM_ENTITY; ++e){
                 if (!rows.contains(e)){
@@ -143,11 +148,22 @@ namespace doriax{
                     return e;
                 }
             }
-            Log::error("No free system entity slot available in range [%u..%u]", FIRST_SYSTEM_ENTITY, LAST_SYSTEM_ENTITY);
+
+            Entity candidate = lastTopSystemEntity;
+            do{
+                candidate = (candidate == std::numeric_limits<Entity>::max()) ? FIRST_TOP_SYSTEM_ENTITY : candidate + 1;
+                if (!rows.contains(candidate)){
+                    getRow(candidate);
+                    lastTopSystemEntity = candidate;
+                    return candidate;
+                }
+            }while (candidate != lastTopSystemEntity);
+
+            Log::error("No free system entity slot available");
             return NULL_ENTITY;
         }
 
-        // User entity in range [1001..max], monotonically increasing, skipping used ids
+        // User entity in range [1001..0xFEFFFFFF], monotonically increasing, skipping used ids
         Entity createUserEntity() {
             if (lastUserEntity < LAST_SYSTEM_ENTITY){
                 lastUserEntity = LAST_SYSTEM_ENTITY;
@@ -155,7 +171,7 @@ namespace doriax{
 
             Entity candidate = lastUserEntity;
             while (true){
-                if (candidate == std::numeric_limits<Entity>::max()){
+                if (candidate >= LAST_USER_ENTITY){
                     Log::error("User entity counter overflow");
                     return NULL_ENTITY;
                 }

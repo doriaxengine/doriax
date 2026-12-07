@@ -5193,30 +5193,15 @@ void RenderSystem::unsettleSprites(){
     while (!settledSprites.empty()){
         unsettleSprite(settledSprites.back().entity);
     }
-    settledPages.clear();
     spriteStates.clear();
     freeSpriteStates.clear();
 }
 
 void RenderSystem::setSettledIndex(Entity entity, int index){
-    const size_t page = entity >> 10;
-    if (page >= settledPages.size()){
-        settledPages.resize(page + 1);
-    }
-    std::unique_ptr<SettledPage>& slot = settledPages[page];
-    if (!slot){
-        slot = std::make_unique<SettledPage>();
-        std::fill(std::begin(slot->index), std::end(slot->index), -1);
-    }
-    int& entry = slot->index[entity & 1023];
-    if (entry < 0 && index >= 0){
-        slot->count++;
-    }else if (entry >= 0 && index < 0){
-        slot->count--;
-    }
-    entry = index;
-    if (slot->count == 0){
-        slot.reset();
+    if (index >= 0){
+        settledIndices.set(entity, (size_t)index);
+    }else{
+        settledIndices.erase(entity);
     }
 }
 
