@@ -52,6 +52,9 @@ public:
     // AndroidServices.cpp
     virtual doriax::AdMobBackend* getAdMobBackend() override;
     virtual doriax::InAppPurchaseBackend* getInAppPurchaseBackend() override;
+
+    // AndroidPlugins.cpp
+    virtual doriax::NativePluginBackend* getNativePluginBackend() override;
 };
 
 #endif /* DoriaxAndroid_H_ */

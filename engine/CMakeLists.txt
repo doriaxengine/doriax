@@ -322,6 +322,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             ${PLATFORM_ROOT}/DoriaxAndroid.cpp
             ${PLATFORM_ROOT}/AndroidMain.cpp
             ${PLATFORM_ROOT}/AndroidServices.cpp
+            ${PLATFORM_ROOT}/AndroidPlugins.cpp
             ${PLATFORM_ROOT}/NativeEngine.cpp
         )
 
@@ -993,6 +994,7 @@ set(DORIAX_SRCS
     core/service/AdMob.cpp
     core/service/InAppPurchase.cpp
     core/service/WebPortal.cpp
+    core/service/NativePlugin.cpp
     core/shader/ShaderData.cpp
     core/shader/ShaderDataSerializer.cpp
     core/shader/ShaderParameters.cpp

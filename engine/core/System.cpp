@@ -270,3 +270,7 @@ InAppPurchaseBackend* System::getInAppPurchaseBackend(){
 WebPortalBackend* System::getWebPortalBackend(){
     return nullptr;
 }
+
+NativePluginBackend* System::getNativePluginBackend(){
+    return nullptr;
+}

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Project.h"
+#include "util/NativePlugins.h"
 #include "imgui.h"
 
 #include <string>
@@ -111,6 +112,9 @@ namespace doriax::editor {
         bool m_androidAdmobEnabled = false;
         char m_androidAdmobAppIdBuffer[128] = {0};
         bool m_androidBillingEnabled = false;
+        // Found in the project when the dialog opens
+        std::vector<NativePluginInfo> m_androidPlugins;
+        std::set<std::string> m_androidDisabledPlugins;
 
         void drawSettings();
         void drawGeneralSettings();

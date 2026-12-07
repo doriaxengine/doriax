@@ -24,7 +24,8 @@ namespace doriax::editor {
         AdMob,
         InAppPurchase,
         WebPortal,
-        Network
+        Network,
+        NativePlugin
     };
 
     struct ScriptEventParam {

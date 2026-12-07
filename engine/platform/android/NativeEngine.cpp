@@ -21,6 +21,7 @@
 #include <math.h>
 
 #include "AndroidServices.h"
+#include "AndroidPlugins.h"
 #include "DoriaxAndroid.h"
 #include "Engine.h"
 #include "Input.h"
@@ -469,6 +470,7 @@ NativeEngine::~NativeEngine() {
 
     if (mJniEnv) {
     releaseServicesJNI(mJniEnv);
+    releasePluginsJNI(mJniEnv);
     mApp->activity->vm->DetachCurrentThread();
     mJniEnv = NULL;
     }
@@ -644,6 +646,7 @@ void NativeEngine::setupJNI(){
     mJniData.hideTextInputRef = env->GetMethodID(mJniData.gameActivityClsRef, "hideTextInput", "()V");
 
     setupServicesJNI(env, mJniData.gameActivityObjRef, mJniData.gameActivityClsRef);
+    setupPluginsJNI(env, mJniData.gameActivityObjRef, mJniData.gameActivityClsRef);
 }
 
 bool NativeEngine::initDisplay() {

@@ -579,6 +579,7 @@
 		7162FD4F25963AE00075B97D /* Engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC7225962A0E0075B97D /* Engine.cpp */; };
 		28E52BA95CCC81E935E8C5C9 /* AdMob.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FFF5659A4A956B408AC2FB6E /* AdMob.cpp */; };
 		F37B1C8358CB5EB3EBE70B3A /* WebPortal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */; };
+		A1D4E7B2905C4F6381B2C7D1 /* NativePlugin.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */; };
 		65776F3A8F4747C0463D2F62 /* ENetTransport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 236E8FA82A518585D8E07D62 /* ENetTransport.cpp */; };
 		46F36CCADC7FD88D816F7F76 /* Network.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C55134AAA7FAB85579BD621 /* Network.cpp */; };
 		FFFEEFC32C4FD8372D78266B /* NetworkSession.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DE91414F8E6642D2471E3990 /* NetworkSession.cpp */; };
@@ -586,6 +587,7 @@
 		A001DA0840617522D145C199 /* WebSocketTransport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 57DD0944EBFD622001FF0034 /* WebSocketTransport.cpp */; };
 		F84CC14AEBB190B5A8922A45 /* AdMob.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FFF5659A4A956B408AC2FB6E /* AdMob.cpp */; };
 		C62CFC18C760189F8AF8A75C /* WebPortal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */; };
+		A1D4E7B2905C4F6381B2C7D2 /* NativePlugin.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */; };
 		ECDEDA9359E7F90584E3DE42 /* ENetTransport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 236E8FA82A518585D8E07D62 /* ENetTransport.cpp */; };
 		9AD233C5853B12E6026C018F /* Network.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C55134AAA7FAB85579BD621 /* Network.cpp */; };
 		97E7D07CE2CB771B232D6299 /* NetworkSession.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DE91414F8E6642D2471E3990 /* NetworkSession.cpp */; };
@@ -2205,7 +2207,9 @@
 		5F15A9476017C7274CB002E4 /* AdMob.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AdMob.h; sourceTree = "<group>"; };
 		FFF5659A4A956B408AC2FB6E /* AdMob.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = AdMob.cpp; sourceTree = "<group>"; };
 		BC761A3673EFC04836605E86 /* WebPortal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebPortal.h; sourceTree = "<group>"; };
+		A1D4E7B2905C4F6381B2C7D3 /* NativePlugin.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NativePlugin.h; sourceTree = "<group>"; };
 		CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WebPortal.cpp; sourceTree = "<group>"; };
+		A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NativePlugin.cpp; sourceTree = "<group>"; };
 		236E8FA82A518585D8E07D62 /* ENetTransport.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ENetTransport.cpp; sourceTree = "<group>"; };
 		C2E2DD521664ECF583A6C97B /* ENetTransport.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ENetTransport.h; sourceTree = "<group>"; };
 		9C55134AAA7FAB85579BD621 /* Network.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Network.cpp; sourceTree = "<group>"; };
@@ -3418,7 +3422,9 @@
 				19E77A849E46C6CCDF490A80 /* InAppPurchase.h */,
 				6C5792484E249F98EB4EF3CB /* InAppPurchase.cpp */,
 				BC761A3673EFC04836605E86 /* WebPortal.h */,
+				A1D4E7B2905C4F6381B2C7D3 /* NativePlugin.h */,
 				CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */,
+				A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */,
 			);
 			path = service;
 			sourceTree = "<group>";
@@ -7547,6 +7553,7 @@
 				713D82AE259D307F00567F9F /* Engine.cpp in Sources */,
 				28E52BA95CCC81E935E8C5C9 /* AdMob.cpp in Sources */,
 				F37B1C8358CB5EB3EBE70B3A /* WebPortal.cpp in Sources */,
+				A1D4E7B2905C4F6381B2C7D1 /* NativePlugin.cpp in Sources */,
 				65776F3A8F4747C0463D2F62 /* ENetTransport.cpp in Sources */,
 				46F36CCADC7FD88D816F7F76 /* Network.cpp in Sources */,
 				FFFEEFC32C4FD8372D78266B /* NetworkSession.cpp in Sources */,
@@ -7780,6 +7787,7 @@
 				7162FD4F25963AE00075B97D /* Engine.cpp in Sources */,
 				F84CC14AEBB190B5A8922A45 /* AdMob.cpp in Sources */,
 				C62CFC18C760189F8AF8A75C /* WebPortal.cpp in Sources */,
+				A1D4E7B2905C4F6381B2C7D2 /* NativePlugin.cpp in Sources */,
 				ECDEDA9359E7F90584E3DE42 /* ENetTransport.cpp in Sources */,
 				9AD233C5853B12E6026C018F /* Network.cpp in Sources */,
 				97E7D07CE2CB771B232D6299 /* NetworkSession.cpp in Sources */,

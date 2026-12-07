@@ -67,6 +67,7 @@ android {
 }
 
 dependencies {
+    implementation project(':plugin-api')
     implementation "androidx.appcompat:appcompat:1.6.1"
     implementation "androidx.games:games-activity:2.0.2"
     implementation "androidx.games:games-frame-pacing:2.0.0"

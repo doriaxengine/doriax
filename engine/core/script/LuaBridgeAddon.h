@@ -9,6 +9,7 @@
 #include "service/AdMob.h"
 #include "service/InAppPurchase.h"
 #include "service/WebPortal.h"
+#include "service/NativePlugin.h"
 #include "networking/NetworkSession.h"
 #include "FileData.h"
 #include "thread/ResourceProgress.h"
@@ -148,6 +149,64 @@ namespace luabridge
     template<> struct Stack<Ragdoll2DShape> : EnumWrapper<Ragdoll2DShape>{};
     template<> struct Stack<Ragdoll3DShape> : EnumWrapper<Ragdoll3DShape>{};
     template<> struct Stack<IK3DType> : EnumWrapper<IK3DType>{};
+
+    // A plugin value is nil, a boolean, a number or a string in Lua
+    template <>
+    struct Stack <PluginValue>
+    {
+        static Result push(lua_State* L, const PluginValue& value)
+        {
+            switch (value.getType()){
+                case PluginValueType::BOOLEAN:
+                    lua_pushboolean(L, value.asBool());
+                    break;
+                case PluginValueType::INTEGER:
+                    lua_pushinteger(L, static_cast<lua_Integer>(value.asInteger()));
+                    break;
+                case PluginValueType::NUMBER:
+                    lua_pushnumber(L, static_cast<lua_Number>(value.asNumber()));
+                    break;
+                case PluginValueType::STRING: {
+                    const std::string text = value.asString();
+                    lua_pushlstring(L, text.data(), text.size());
+                    break;
+                }
+                default:
+                    lua_pushnil(L);
+                    break;
+            }
+
+            return {};
+        }
+
+        static TypeResult<PluginValue> get(lua_State* L, int index)
+        {
+            switch (lua_type(L, index)){
+                case LUA_TNONE:
+                case LUA_TNIL:
+                    return PluginValue();
+                case LUA_TBOOLEAN:
+                    return PluginValue(lua_toboolean(L, index) != 0);
+                case LUA_TNUMBER:
+                    if (lua_isinteger(L, index))
+                        return PluginValue(static_cast<long long>(lua_tointeger(L, index)));
+                    return PluginValue(static_cast<double>(lua_tonumber(L, index)));
+                case LUA_TSTRING: {
+                    size_t length = 0;
+                    const char* text = lua_tolstring(L, index, &length);
+                    return PluginValue(std::string(text, length));
+                }
+                default:
+                    return makeErrorCode(ErrorCode::InvalidTypeCast);
+            }
+        }
+
+        static bool isInstance(lua_State* L, int index)
+        {
+            const int type = lua_type(L, index);
+            return type == LUA_TNONE || type == LUA_TNIL || type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING;
+        }
+    };
 
     template <>
     struct Stack <Touch>

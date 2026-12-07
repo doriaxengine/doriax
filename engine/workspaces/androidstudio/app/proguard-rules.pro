@@ -18,5 +18,12 @@
 
 -keep class org.doriaxengine.doriax.* {*;}
 
+# Plugins are created from their manifest entry and called by method name
+-keepattributes RuntimeVisibleAnnotations
+-keep class * extends org.doriaxengine.doriax.Plugin {
+    <init>();
+    @org.doriaxengine.doriax.PluginMethod <methods>;
+}
+
 # WorkManager, used by Google Mobile Ads, creates its database by reflection
 -keep class * extends androidx.room.RoomDatabase { <init>(); }

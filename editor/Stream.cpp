@@ -2225,6 +2225,13 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (android.admobEnabled != defaults.admobEnabled) androidNode["admobEnabled"] = android.admobEnabled;
         if (!android.admobAppId.empty()) androidNode["admobAppId"] = android.admobAppId;
         if (android.billingEnabled != defaults.billingEnabled) androidNode["billingEnabled"] = android.billingEnabled;
+        if (!android.disabledPlugins.empty()) {
+            YAML::Node disabledNode(YAML::NodeType::Sequence);
+            for (const std::string& plugin : android.disabledPlugins) {
+                disabledNode.push_back(plugin);
+            }
+            androidNode["disabledPlugins"] = disabledNode;
+        }
         if (androidNode.size()) root["android"] = androidNode;
     }
 
@@ -2575,6 +2582,12 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (androidNode["admobEnabled"].IsDefined()) android.admobEnabled = androidNode["admobEnabled"].as<bool>();
         if (androidNode["admobAppId"]) android.admobAppId = androidNode["admobAppId"].as<std::string>();
         if (androidNode["billingEnabled"].IsDefined()) android.billingEnabled = androidNode["billingEnabled"].as<bool>();
+        if (androidNode["disabledPlugins"] && androidNode["disabledPlugins"].IsSequence()) {
+            android.disabledPlugins.clear();
+            for (const auto& pluginNode : androidNode["disabledPlugins"]) {
+                android.disabledPlugins.insert(pluginNode.as<std::string>());
+            }
+        }
     }
 
     if (node["startSceneId"]) {

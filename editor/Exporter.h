@@ -7,6 +7,7 @@
 #include "shader/ShaderBuilder.h"
 #include "ShaderDataSerializer.h"
 #include "util/CommandRunner.h"
+#include "util/NativePlugins.h"
 
 #include <filesystem>
 #include <set>
@@ -157,6 +158,11 @@ namespace doriax::editor {
         bool copyEngine();
         bool writeExportSettingsScript(std::string& cmakeContent);
         bool writeAndroidProjectSettings();
+        // The project's plugins an Android export builds in; fails on an invalid one
+        bool collectAndroidPlugins(std::vector<NativePluginInfo>& plugins);
+        // Copies them into the workspace as Gradle modules the app depends on
+        bool writeAndroidPlugins(const std::vector<NativePluginInfo>& plugins, unsigned int minSdk, unsigned int compileSdk,
+                                 std::string& appGradle);
         bool writeAppleProjectSettings();
         bool addXcodeProjectSources(std::string& xcodeProject);
         bool writeXcodeBuildSettings(std::string& xcodeProject);

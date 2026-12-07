@@ -5,6 +5,7 @@
 #define LUA_FUNCTIONBASE_H
 
 #include <string>
+#include <vector>
 #include "math/Vector3.h"
 
 typedef struct lua_State lua_State;
@@ -25,6 +26,7 @@ namespace doriax{
     enum class WebPortalAdType;
     enum class WebPortalEnvironment;
     struct PurchaseDetails;
+    class PluginValue;
 
     // the base function wrapper class
     class LuaFunctionBase{
@@ -87,6 +89,7 @@ namespace doriax{
         void push_value(lua_State *vm, WebPortalAdType o);
         void push_value(lua_State *vm, WebPortalEnvironment o);
         void push_value(lua_State *vm, const PurchaseDetails& o);
+        void push_value(lua_State *vm, const std::vector<PluginValue>& o);
 
         // other overloads, for stuff like userdata or C functions
 

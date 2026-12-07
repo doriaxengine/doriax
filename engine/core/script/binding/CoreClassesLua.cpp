@@ -18,6 +18,7 @@
 #include "AdMob.h"
 #include "InAppPurchase.h"
 #include "WebPortal.h"
+#include "NativePlugin.h"
 #include "networking/Network.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "Body2D.h"
@@ -322,6 +323,34 @@ namespace {
             lua_pushinteger(L, peers[i]);
             lua_rawseti(L, -2, (lua_Integer)i + 1);
         }
+
+        return 1;
+    }
+
+    // NativePlugin.call(plugin, method, ...)
+    int callLuaPlugin(lua_State* L){
+        const char* plugin = luaL_checkstring(L, 1);
+        const char* method = luaL_checkstring(L, 2);
+
+        int invalid = 0;
+        // a Lua error skips destructors, raised after the values are gone
+        {
+            std::vector<PluginValue> args;
+            for (int i = 3; i <= lua_gettop(L) && invalid == 0; i++){
+                auto value = luabridge::Stack<PluginValue>::get(L, i);
+                if (value){
+                    args.push_back(*value);
+                }else{
+                    invalid = i;
+                }
+            }
+            if (invalid == 0){
+                if (!luabridge::push(L, NativePlugin::callArgs(plugin, method, args)))
+                    lua_pushnil(L);
+            }
+        }
+        if (invalid != 0)
+            return luaL_argerror(L, invalid, "a plugin takes nil, booleans, numbers and strings");
 
         return 1;
     }
@@ -1026,6 +1055,13 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("__call", &FunctionSubscribe<void(WebPortalAdType,std::string,std::string)>::call)
         .addFunction("call", &FunctionSubscribe<void(WebPortalAdType,std::string,std::string)>::call)
         .addFunction("add", (bool (FunctionSubscribe<void(WebPortalAdType,std::string,std::string)>::*)(const std::string&, lua_State*))&FunctionSubscribe<void(WebPortalAdType,std::string,std::string)>::add)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<FunctionSubscribe<void(std::string,std::string,std::vector<PluginValue>)>>("FunctionSubscribe_V_SSVPV")
+        .addFunction("__call", &FunctionSubscribe<void(std::string,std::string,std::vector<PluginValue>)>::call)
+        .addFunction("call", &FunctionSubscribe<void(std::string,std::string,std::vector<PluginValue>)>::call)
+        .addFunction("add", (bool (FunctionSubscribe<void(std::string,std::string,std::vector<PluginValue>)>::*)(const std::string&, lua_State*))&FunctionSubscribe<void(std::string,std::string,std::vector<PluginValue>)>::add)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
@@ -1815,6 +1851,15 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("onDataLoaded", [] () { return &WebPortal::onDataLoaded; }, [] (lua_State* L) { WebPortal::onDataLoaded = L; })
         .addStaticProperty("onDataLoadFailed", [] () { return &WebPortal::onDataLoadFailed; }, [] (lua_State* L) { WebPortal::onDataLoadFailed = L; })
         .addStaticProperty("onDataSaveFailed", [] () { return &WebPortal::onDataSaveFailed; }, [] (lua_State* L) { WebPortal::onDataSaveFailed = L; })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<NativePlugin>("NativePlugin")
+        .addStaticFunction("getPlugins", &NativePlugin::getPlugins)
+        .addStaticFunction("has", &NativePlugin::has)
+        .addStaticFunction("call", &callLuaPlugin)
+
+        .addStaticProperty("onEvent", [] () { return &NativePlugin::onEvent; }, [] (lua_State* L) { NativePlugin::onEvent = L; })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

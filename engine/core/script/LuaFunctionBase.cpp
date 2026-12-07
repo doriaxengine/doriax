@@ -20,6 +20,7 @@
 #include "service/AdMob.h"
 #include "service/InAppPurchase.h"
 #include "service/WebPortal.h"
+#include "service/NativePlugin.h"
 #include "LuaBinding.h"
 #include "Log.h"
 
@@ -235,6 +236,34 @@ void LuaFunctionBase::push_value(lua_State *vm, WebPortalEnvironment o){
 void LuaFunctionBase::push_value(lua_State *vm, const PurchaseDetails& o){
     if (!luabridge::push<PurchaseDetails>(vm, o))
         throw luabridge::makeErrorCode(luabridge::ErrorCode::LuaStackOverflow);
+}
+
+// Plain values in a table; the luabridge stack of PluginValue is in LuaBridgeAddon.h
+void LuaFunctionBase::push_value(lua_State *vm, const std::vector<PluginValue>& o){
+    lua_createtable(vm, static_cast<int>(o.size()), 0);
+    for (size_t i = 0; i < o.size(); i++){
+        const PluginValue& value = o[i];
+        switch (value.getType()){
+            case PluginValueType::BOOLEAN:
+                lua_pushboolean(vm, value.asBool());
+                break;
+            case PluginValueType::INTEGER:
+                lua_pushinteger(vm, static_cast<lua_Integer>(value.asInteger()));
+                break;
+            case PluginValueType::NUMBER:
+                lua_pushnumber(vm, static_cast<lua_Number>(value.asNumber()));
+                break;
+            case PluginValueType::STRING: {
+                const std::string text = value.asString();
+                lua_pushlstring(vm, text.data(), text.size());
+                break;
+            }
+            default:
+                lua_pushnil(vm);
+                break;
+        }
+        lua_rawseti(vm, -2, static_cast<lua_Integer>(i) + 1);
+    }
 }
 
 void LuaFunctionBase::push_value(lua_State *vm, bool b){

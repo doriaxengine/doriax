@@ -22,6 +22,7 @@ namespace doriax {
     class AdMobBackend;
     class InAppPurchaseBackend;
     class WebPortalBackend;
+    class NativePluginBackend;
 
     enum class CursorType{
         ARROW, // default
@@ -145,6 +146,7 @@ namespace doriax {
         virtual AdMobBackend* getAdMobBackend();
         virtual InAppPurchaseBackend* getInAppPurchaseBackend();
         virtual WebPortalBackend* getWebPortalBackend();
+        virtual NativePluginBackend* getNativePluginBackend();
     };
 
 }

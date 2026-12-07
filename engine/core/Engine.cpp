@@ -8,6 +8,7 @@
 #include "service/AdMob.h"
 #include "service/InAppPurchase.h"
 #include "service/WebPortal.h"
+#include "service/NativePlugin.h"
 #include "render/SystemRender.h"
 #include "script/LuaBinding.h"
 #include "manager/SceneManager.h"
@@ -861,6 +862,7 @@ void Engine::removeSubscriptionsByTag(const std::string& substring) {
     AdMob::removeSubscriptionsByTag(substring);
     InAppPurchase::removeSubscriptionsByTag(substring);
     WebPortal::removeSubscriptionsByTag(substring);
+    NativePlugin::removeSubscriptionsByTag(substring);
     Network::removeSubscriptionsByTag(substring);
 }
 
@@ -896,6 +898,7 @@ void Engine::clearAllSubscriptions(bool includeLifecycle) {
     AdMob::clearSubscriptions();
     InAppPurchase::clearSubscriptions();
     WebPortal::clearSubscriptions();
+    NativePlugin::clearSubscriptions();
     Network::clearSubscriptions();
 
     if (includeLifecycle) {
@@ -1230,10 +1233,11 @@ void Engine::runFrame(bool draw){
 
     frameRunning = true;
 
-    // ad and purchase results the platform sent since the last frame
+    // ad, purchase and plugin events the platform sent since the last frame
     AdMob::dispatchEvents();
     InAppPurchase::dispatchEvents();
     WebPortal::dispatchEvents();
+    NativePlugin::dispatchEvents();
 
     // what the peers sent since the last frame
     Network::update();
@@ -1425,6 +1429,8 @@ void Engine::systemShutdown(){
     InAppPurchase::reset();
     WebPortal::clearSubscriptions();
     WebPortal::reset();
+    NativePlugin::clearSubscriptions();
+    NativePlugin::reset();
     Network::clearSubscriptions();
     Network::reset();
 

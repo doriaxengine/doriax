@@ -1,0 +1,19 @@
+// The Plugin class that the Android plugins of a project extend
+apply plugin: 'com.android.library'
+
+def doriaxRootAbs = file("../../..").toString()
+
+android {
+    compileSdk 36
+    defaultConfig {
+        minSdkVersion 24
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = [doriaxRootAbs+'/platform/android/java-plugin']
+        }
+    }
+
+    namespace = 'org.doriaxengine.doriax.plugin'
+}

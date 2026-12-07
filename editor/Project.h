@@ -307,6 +307,8 @@ namespace doriax::editor{
         bool admobEnabled = false;
         std::string admobAppId;
         bool billingEnabled = false;
+        // Names of plugins in the project that exports leave out
+        std::set<std::string> disabledPlugins;
     };
 
     // Google's sample AdMob apps, which only serve test ads. Exports fall back to them.

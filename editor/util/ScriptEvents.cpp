@@ -39,6 +39,7 @@ const std::vector<ScriptEventSourceInfo>& sourceList() {
         {S::InAppPurchase, "In-App Purchase", ICON_FA_CART_SHOPPING, "InAppPurchase.h", "", "REGISTER_EVENT", "", "InAppPurchase"},
         {S::WebPortal, "Web Portal", ICON_FA_GLOBE, "WebPortal.h", "", "REGISTER_EVENT", "", "WebPortal"},
         {S::Network, "Network", ICON_FA_NETWORK_WIRED, "Network.h", "", "REGISTER_EVENT", "", "Network"},
+        {S::NativePlugin, "Plugin", ICON_FA_PLUG, "NativePlugin.h", "", "REGISTER_EVENT", "", "NativePlugin"},
     };
     return sources;
 }
@@ -187,6 +188,9 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Network, "onConnected", "Client", "The server accepted the connection", {}},
         {S::Network, "onConnectionFailed", "Client", "No connection: unreachable, timeout, version, full or protocol", {{"std::string", "reason"}}},
         {S::Network, "onDisconnected", "Client", "The server closed or was lost", {}},
+
+        {S::NativePlugin, "onEvent", nullptr, "A plugin sent an event, with its values",
+         {{"std::string", "plugin"}, {"std::string", "event"}, {"std::vector<doriax::PluginValue>", "values"}}},
     };
     return events;
 }

@@ -1,6 +1,7 @@
 package org.doriaxengine.doriax;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Build.VERSION;
 import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
@@ -35,6 +36,7 @@ public class MainActivity extends GameActivity {
 	// Null when the export leaves AdMob or Google Play Billing out
 	private Object adMobWrapper;
 	private Object billingWrapper;
+	private PluginManager pluginManager;
 	private final List<ActivityListener> activityListeners = new ArrayList<>();
 	private InputConnection textInput;
 	// Held keys, and whether the text input got their press
@@ -84,6 +86,9 @@ public class MainActivity extends GameActivity {
 		userSettings = new UserSettings(this);
 		adMobWrapper = createOptionalWrapper("org.doriaxengine.doriax.AdMobWrapper");
 		billingWrapper = createOptionalWrapper("org.doriaxengine.doriax.BillingWrapper");
+		// The plugins are there for the first call of the engine
+		pluginManager = new PluginManager(this);
+		pluginManager.onCreate();
 
 		// Games get Back as Escape. A callback, since Android 16 no longer sends it as a key
 		getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -172,16 +177,24 @@ public class MainActivity extends GameActivity {
 	}
 
 	@Override
+	protected void onStart() {
+		super.onStart();
+		pluginManager.onStart();
+	}
+
+	@Override
 	protected void onResume() {
 		super.onResume();
 		hideSystemUI();
 		for (ActivityListener listener : activityListeners) {
 			listener.onActivityResume();
 		}
+		pluginManager.onResume();
 	}
 
 	@Override
 	protected void onPause() {
+		pluginManager.onPause();
 		for (ActivityListener listener : activityListeners) {
 			listener.onActivityPause();
 		}
@@ -189,11 +202,36 @@ public class MainActivity extends GameActivity {
 	}
 
 	@Override
+	protected void onStop() {
+		pluginManager.onStop();
+		super.onStop();
+	}
+
+	@Override
 	protected void onDestroy() {
+		pluginManager.onDestroy();
 		for (ActivityListener listener : activityListeners) {
 			listener.onActivityDestroy();
 		}
 		super.onDestroy();
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		pluginManager.onActivityResult(requestCode, resultCode, data);
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		pluginManager.onRequestPermissionsResult(requestCode, permissions, grantResults);
+	}
+
+	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		pluginManager.onNewIntent(intent);
 	}
 
 	public UserSettings getUserSettings() {
@@ -206,5 +244,9 @@ public class MainActivity extends GameActivity {
 
 	public Object getBillingWrapper() {
 		return billingWrapper;
+	}
+
+	public PluginManager getPluginManager() {
+		return pluginManager;
 	}
 }

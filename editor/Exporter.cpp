@@ -10,6 +10,7 @@
 #include "util/Base64.h"
 #include "util/FbxImporter.h"
 #include "util/FileUtils.h"
+#include "util/NativePlugins.h"
 #include "util/ProjectUtils.h"
 #include "util/Util.h"
 #include "util/MsBuildProgress.h"
@@ -1925,6 +1926,10 @@ bool editor::Exporter::copyAssets() try {
             return false;
         }
 
+        // Plugin platform code is built into the app by its own export step
+        if (entry.is_directory() && NativePlugins::isPlatformDir(entry.path())) { it.disable_recursion_pending(); continue; }
+        if (NativePlugins::isDescriptor(entry.path())) continue;
+
         // Skip project support files that should not ship as assets
         if (shouldSkipExportSupportFile(relPath)) continue;
 
@@ -2023,6 +2028,10 @@ bool editor::Exporter::copyLua() try {
         // Skip hidden directories (starting with '.') and build directories
         std::string firstComponent = relPath.begin()->string();
         if (!firstComponent.empty() && (firstComponent[0] == '.' || firstComponent == "build")) { it.disable_recursion_pending(); continue; }
+
+        // Plugin platform code is built into the app by its own export step
+        if (entry.is_directory() && NativePlugins::isPlatformDir(entry.path())) { it.disable_recursion_pending(); continue; }
+        if (NativePlugins::isDescriptor(entry.path())) continue;
 
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;
@@ -2815,6 +2824,14 @@ bool editor::Exporter::writeAndroidProjectSettings() {
         Out::warning("Android Min SDK raised to %u, the lowest Google Play Billing supports", billingMinAndroidSdk);
         minSdk = billingMinAndroidSdk;
     }
+    std::vector<NativePluginInfo> plugins;
+    if (!collectAndroidPlugins(plugins)) return false;
+    for (const NativePluginInfo& plugin : plugins) {
+        if (plugin.androidMinSdk > minSdk) {
+            Out::warning("Android Min SDK raised to %u, the lowest the %s plugin supports", plugin.androidMinSdk, plugin.name.c_str());
+            minSdk = plugin.androidMinSdk;
+        }
+    }
     const unsigned int targetSdk = std::max(android.targetSdk, minSdk);
     // AndroidX libraries of the services need compileSdk 35
     const unsigned int compileSdk = (android.admobEnabled || android.billingEnabled) ? std::max(targetSdk, 35u) : targetSdk;
@@ -2874,6 +2891,7 @@ bool editor::Exporter::writeAndroidProjectSettings() {
             return false;
         }
     }
+    if (!writeAndroidPlugins(plugins, minSdk, compileSdk, gradle)) return false;
     FileUtils::writeIfChanged(buildGradlePath, gradle);
 
     const bool hasLauncherIcon = !android.launcherIcon.empty();
@@ -2937,6 +2955,15 @@ bool editor::Exporter::writeAndroidProjectSettings() {
         manifest += "            android:name=\"com.google.android.gms.ads.APPLICATION_ID\"\n";
         manifest += "            android:value=\"" + escapeXmlAttribute(admobAppId) + "\"/>\n\n";
     }
+    // PluginManager creates the class of each entry
+    bool wrotePlugin = false;
+    for (const NativePluginInfo& plugin : plugins) {
+        if (plugin.androidClass.empty()) continue;
+        manifest += "        <meta-data android:name=\"org.doriaxengine.plugin." + plugin.name + "\" android:value=\""
+            + escapeXmlAttribute(plugin.androidClass) + "\" />\n";
+        wrotePlugin = true;
+    }
+    if (wrotePlugin) manifest += "\n";
     manifest += "        <activity android:name=\".MainActivity\"\n";
     manifest += "            android:label=\"@string/app_name\"\n";
     manifest += "            android:configChanges=\"orientation|keyboardHidden|keyboard|navigation|screenSize\"\n";
@@ -2999,6 +3026,158 @@ bool editor::Exporter::writeAndroidProjectSettings() {
         replaceAll(activity, superOnCreate, "\t\tgetWindow().addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON);\n\n" + superOnCreate);
     }
     FileUtils::writeIfChanged(mainActivityPath, activity);
+
+    return true;
+}
+
+bool editor::Exporter::collectAndroidPlugins(std::vector<NativePluginInfo>& plugins) {
+    const std::set<std::string>& disabled = project->getAndroidProjectSettings().disabledPlugins;
+
+    for (NativePluginInfo& plugin : NativePlugins::scan(project->getProjectPath())) {
+        if (!plugin.hasAndroid || disabled.count(plugin.name)) continue;
+
+        std::error_code ec;
+        const std::string where = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir / NativePlugins::descriptorName, project->getProjectPath(), ec));
+        if (!plugin.error.empty()) {
+            setError("Plugin " + where + " " + plugin.error);
+            return false;
+        }
+        // The export writes the module's own
+        if (fs::exists(plugin.getAndroidDir() / "build.gradle", ec)) {
+            setError("Plugin " + where + " has an android/build.gradle, which the export writes. "
+                "Dependencies go in the android section of " + std::string(NativePlugins::descriptorName));
+            return false;
+        }
+        plugins.push_back(std::move(plugin));
+    }
+
+    return true;
+}
+
+bool editor::Exporter::writeAndroidPlugins(const std::vector<NativePluginInfo>& plugins, unsigned int minSdk, unsigned int compileSdk,
+                                           std::string& appGradle) {
+    const fs::path workspaceDir = config.targetDir / "workspaces" / "androidstudio";
+    const fs::path apiGradlePath = workspaceDir / "plugin-api" / "build.gradle";
+    const fs::path settingsPath = workspaceDir / "settings.gradle";
+    const fs::path rootGradlePath = workspaceDir / "build.gradle";
+
+    auto readText = [&](const fs::path& path, std::string& out) -> bool {
+        std::ifstream ifs(path, std::ios::in | std::ios::binary);
+        if (!ifs) {
+            setError("Failed to read Android export file: " + path.string());
+            return false;
+        }
+        out.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+        normalizeNewlines(out);
+        return true;
+    };
+
+    const std::string compileSdkLine = "compileSdk " + std::to_string(compileSdk);
+    const std::string minSdkLine = "minSdkVersion " + std::to_string(minSdk);
+
+    // A library can't ask for a newer Android than the app it goes into
+    std::string apiGradle;
+    if (!readText(apiGradlePath, apiGradle)) return false;
+    if (apiGradle.find("compileSdk 36") == std::string::npos || apiGradle.find("minSdkVersion 24") == std::string::npos) {
+        setError("Incompatible Android Gradle export template: plugin-api/build.gradle");
+        return false;
+    }
+    replaceAll(apiGradle, "compileSdk 36", compileSdkLine);
+    replaceAll(apiGradle, "minSdkVersion 24", minSdkLine);
+    FileUtils::writeIfChanged(apiGradlePath, apiGradle);
+
+    if (plugins.empty()) return true;
+
+    std::string settings;
+    std::string rootGradle;
+    if (!readText(settingsPath, settings) || !readText(rootGradlePath, rootGradle)) return false;
+
+    settings += "\n\n// Plugins of the project\n";
+    appGradle += "\n\n// Plugins of the project\ndependencies {\n";
+    std::vector<std::string> repositories;
+
+    for (const NativePluginInfo& plugin : plugins) {
+        const std::string module = "plugin-" + plugin.name;
+        const fs::path moduleDir = workspaceDir / "plugins" / plugin.name;
+        const fs::path sourceDir = plugin.getAndroidDir();
+
+        std::error_code ec;
+        if (fs::is_directory(sourceDir, ec)) {
+            copyTreeIfChanged(sourceDir, moduleDir, ec, true, true);
+        } else {
+            fs::create_directories(moduleDir, ec);
+        }
+        if (ec) {
+            setError("Failed to copy the " + plugin.name + " plugin: " + ec.message());
+            return false;
+        }
+
+        bool hasAar = false;
+        if (fs::is_directory(moduleDir / "libs", ec)) {
+            for (const auto& entry : fs::directory_iterator(moduleDir / "libs", ec)) {
+                if (entry.path().extension() == ".aar") hasAar = true;
+            }
+        }
+
+        std::string gradle;
+        gradle += "// Written by the Doriax export from the " + plugin.name + " plugin of the project\n";
+        gradle += "apply plugin: 'com.android.library'\n\n";
+        gradle += "android {\n";
+        gradle += "    namespace = '" + plugin.androidNamespace + "'\n";
+        gradle += "    " + compileSdkLine + "\n";
+        gradle += "    defaultConfig {\n";
+        gradle += "        " + minSdkLine + "\n";
+        if (fs::exists(moduleDir / "proguard-rules.pro", ec)) {
+            gradle += "        consumerProguardFiles 'proguard-rules.pro'\n";
+        }
+        gradle += "    }\n\n";
+        gradle += "    sourceSets {\n";
+        gradle += "        main {\n";
+        if (fs::exists(moduleDir / "AndroidManifest.xml", ec)) {
+            gradle += "            manifest.srcFile 'AndroidManifest.xml'\n";
+        }
+        gradle += "            java.srcDirs = ['java']\n";
+        gradle += "            kotlin.srcDirs = ['java']\n";
+        gradle += "            res.srcDirs = ['res']\n";
+        gradle += "            jniLibs.srcDirs = ['jniLibs']\n";
+        gradle += "        }\n";
+        gradle += "    }\n";
+        gradle += "}\n\n";
+        gradle += "dependencies {\n";
+        gradle += "    implementation project(':plugin-api')\n";
+        gradle += "    implementation fileTree(dir: 'libs', include: ['*.jar'])\n";
+        // A library can't pack an .aar, so the app takes it
+        if (hasAar) gradle += "    compileOnly fileTree(dir: 'libs', include: ['*.aar'])\n";
+        for (const std::string& dependency : plugin.androidDependencies) {
+            gradle += "    implementation '" + dependency + "'\n";
+        }
+        gradle += "}\n";
+        FileUtils::writeIfChanged(moduleDir / "build.gradle", gradle);
+
+        settings += "include ':" + module + "'\n";
+        settings += "project(':" + module + "').projectDir = file('plugins/" + plugin.name + "')\n";
+
+        appGradle += "    implementation project(':" + module + "')\n";
+        if (hasAar) appGradle += "    implementation fileTree(dir: '../plugins/" + plugin.name + "/libs', include: ['*.aar'])\n";
+
+        for (const std::string& repository : plugin.androidRepositories) {
+            if (std::find(repositories.begin(), repositories.end(), repository) == repositories.end()) {
+                repositories.push_back(repository);
+            }
+        }
+    }
+
+    appGradle += "}\n";
+    FileUtils::writeIfChanged(settingsPath, settings);
+
+    if (!repositories.empty()) {
+        rootGradle += "\n\n// Repositories of the project's plugins\nallprojects {\n    repositories {\n";
+        for (const std::string& repository : repositories) {
+            rootGradle += "        maven { url = uri('" + repository + "') }\n";
+        }
+        rootGradle += "    }\n}\n";
+        FileUtils::writeIfChanged(rootGradlePath, rootGradle);
+    }
 
     return true;
 }
