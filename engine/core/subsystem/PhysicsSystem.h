@@ -329,10 +329,10 @@ namespace doriax{
 		// Draws the body in its entity, alpha of the way from its pose before the last step.
 		// The transform sync of the next step then does not undo a pose written to the body.
 #ifdef DORIAX_PHYSICS_2D
-		void updateTransformFromBody2D(Entity entity, Body2DComponent& body, float alpha);
+		void updateTransformFromBody2D(Entity entity, Body2DComponent& body, float alpha, bool writePosition = true, bool writeRotation = true);
 #endif
 #ifdef DORIAX_PHYSICS_3D
-		void updateTransformFromBody3D(Entity entity, Body3DComponent& body, float alpha);
+		void updateTransformFromBody3D(Entity entity, Body3DComponent& body, float alpha, bool writePosition = true, bool writeRotation = true);
 		void updateTransformFromCharacter3D(Entity entity, Character3DComponent& character, float alpha);
 #endif
 
