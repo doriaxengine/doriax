@@ -373,8 +373,8 @@ namespace doriax{
 		static TextureRender emptyShadowDepth;
 		// 1x1 textures kept for their samplers
 		static TextureRender shaderSamplers[9];
-		// mipmapped copies for trilinear shader textures
-		std::unordered_map<std::string, Texture> shaderLevelTextures;
+		// mipmapped copies of textures sampled with another filter
+		std::unordered_map<std::string, Texture> levelTextures;
 
 		static bool emptyTexturesCreated;
 		
@@ -888,14 +888,15 @@ namespace doriax{
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
-		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights);
+		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain);
+		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();
 		// the textures a shader declares
 		bool loadShaderTextures(ShaderTextureValues& textures, ShaderData& shaderData, ObjectRender& render);
 		static TextureRender* getShaderSampler(TextureFilter filter, TextureWrap wrap);
-		bool loadDepthTexture(Material& material, ShaderData& shaderData, ObjectRender& render);
-		bool loadGBufferTextures(Material& material, ShaderData& shaderData, ObjectRender& render);
+		bool loadDepthTexture(Material& material, ShaderData& shaderData, ObjectRender& render, bool terrain);
+		bool loadGBufferTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool terrain);
 		// Every map of every layer is a slice of one array texture, so the whole terrain
 		// costs a single bind slot. Kept here, not on the component, which stays copiable.
 		struct TerrainDetailArray{

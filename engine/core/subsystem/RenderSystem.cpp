@@ -638,10 +638,10 @@ void RenderSystem::destroy(){
 
     unsettleSprites();
 
-    for (auto& copy : shaderLevelTextures){
+    for (auto& copy : levelTextures){
         copy.second.destroy();
     }
-    shaderLevelTextures.clear();
+    levelTextures.clear();
 
     // Before the transform traversal below, which the camera entities are part of.
     while (!mirrorCameras.empty()){
@@ -2572,13 +2572,13 @@ bool RenderSystem::checkPBRTextures(const Material& material, const MeshComponen
     return hasBaseColor || hasOtherPBRTextures;
 }
 
-bool RenderSystem::loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights){
+bool RenderSystem::loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain){
     // the textures the variant declares, as lights, the environment or 2D lights make it read them
     auto bind = [&](Texture& texture, TextureShaderType type, TextureRender* fallback){
         const std::pair<int, int> slot = shaderData.getTextureIndex(type);
         if (slot.first == -1)
             return true;
-        TextureRender* textureRender = texture.getRender(fallback);
+        TextureRender* textureRender = getMaterialTextureRender(texture, fallback, terrain);
         if (textureRender && !textureRender->isCreated())
             return false;
         render.addTexture(slot, ShaderStageType::FRAGMENT, textureRender ? textureRender : fallback);
@@ -2831,7 +2831,7 @@ bool RenderSystem::loadShaderTextures(ShaderTextureValues& textures, ShaderData&
                     textureRender = levels.getRender(nullptr);
                     // nothing else holds the copy, and the pool drops what nothing holds
                     if (textureRender)
-                        shaderLevelTextures[levels.getRenderId()] = levels;
+                        levelTextures[levels.getRenderId()] = levels;
                 }
                 if (!textureRender){
                     textureRender = texture.second.getRender(fallback);
@@ -2849,8 +2849,8 @@ bool RenderSystem::loadShaderTextures(ShaderTextureValues& textures, ShaderData&
     return true;
 }
 
-bool RenderSystem::loadDepthTexture(Material& material, ShaderData& shaderData, ObjectRender& render){
-    TextureRender* textureDepthRender = material.baseColorTexture.getRender(&emptyWhite);
+bool RenderSystem::loadDepthTexture(Material& material, ShaderData& shaderData, ObjectRender& render, bool terrain){
+    TextureRender* textureDepthRender = getMaterialTextureRender(material.baseColorTexture, &emptyWhite, terrain);
     std::pair<int, int> slotTex = shaderData.getTextureIndex(TextureShaderType::DEPTHTEXTURE);
     if (textureDepthRender){
         if (!textureDepthRender->isCreated()){
@@ -2864,11 +2864,11 @@ bool RenderSystem::loadDepthTexture(Material& material, ShaderData& shaderData, 
     return true;
 }
 
-bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderData, ObjectRender& render){
+bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool terrain){
     // base color (albedo + alpha cutout); bound only when the gbuffer variant declares it
     std::pair<int, int> slotBase = shaderData.getTextureIndex(TextureShaderType::BASECOLOR);
     if (slotBase.first != -1){
-        TextureRender* t = material.baseColorTexture.getRender(&emptyWhite);
+        TextureRender* t = getMaterialTextureRender(material.baseColorTexture, &emptyWhite, terrain);
         if (!t || !t->isCreated()){
             return false;
         }
@@ -2878,7 +2878,7 @@ bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderDat
     // metallic-roughness (per-pixel roughness/metallic)
     std::pair<int, int> slotMR = shaderData.getTextureIndex(TextureShaderType::METALLICROUGHNESS);
     if (slotMR.first != -1){
-        TextureRender* t = material.metallicRoughnessTexture.getRender(&emptyWhite);
+        TextureRender* t = getMaterialTextureRender(material.metallicRoughnessTexture, &emptyWhite, terrain);
         if (!t || !t->isCreated()){
             return false;
         }
@@ -2888,7 +2888,7 @@ bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderDat
     // baked occlusion, written to color[3] for the SSR composite
     std::pair<int, int> slotOcclusion = shaderData.getTextureIndex(TextureShaderType::OCCULSION);
     if (slotOcclusion.first != -1){
-        TextureRender* t = material.occlusionTexture.getRender(&emptyWhite);
+        TextureRender* t = getMaterialTextureRender(material.occlusionTexture, &emptyWhite, terrain);
         if (!t || !t->isCreated()){
             return false;
         }
@@ -2902,16 +2902,6 @@ namespace {
     // tiled maps alias without mipmaps and blur at low angles
     TextureFilter terrainMinFilter(TextureFilter filter){
         return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
-    }
-
-    // the material maps repeat by the base tiling
-    void setTerrainMaterialFilters(Material& material){
-        for (Texture* texture : {&material.baseColorTexture, &material.metallicRoughnessTexture, &material.occlusionTexture,
-                                 &material.emissiveTexture, &material.normalTexture}){
-            if (!texture->empty() && !texture->isFramebuffer()){
-                texture->setMinFilter(terrainMinFilter(texture->getMinFilter()));
-            }
-        }
     }
 
     // The loader parses the scale back out of the suffix, so the cache key carries it
@@ -2941,6 +2931,25 @@ namespace {
         const unsigned char* pixels = static_cast<const unsigned char*>(source->getData());
         return pixels[texel * channels + ((channels < 3) ? 0 : channel)];
     }
+}
+
+// a terrain map left at Linear binds a mipmapped copy
+TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain){
+    const TextureFilter minFilter = terrainMinFilter(texture.getMinFilter());
+    if (!terrain || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
+        return texture.getRender(fallback);
+    }
+
+    Texture levels = texture;
+    levels.setMinFilter(minFilter);
+    TextureRender* render = levels.getRender(nullptr);
+    if (!render){
+        return texture.getRender(fallback);
+    }
+    // nothing else holds the copy, and the pool drops what nothing holds
+    levelTextures[levels.getRenderId()] = levels;
+
+    return render;
 }
 
 // Read here rather than through Texture, which would upload a 2D image per layer on top
@@ -3874,10 +3883,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         if (mesh.submeshes[i].hasMorphTarget){
             mesh.submeshes[i].slotVSMorphTarget = shaderData.getUniformBlockIndex(UniformBlockType::VS_MORPHTARGET);
         }
-        if (terrain){
-            setTerrainMaterialFilters(mesh.submeshes[i].material);
-        }
-        if (!loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights)){
+        if (!loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL)){
             return false;
         }
         if (!loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
@@ -4008,7 +4014,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             }
 
             if (sh.depthTexture){
-                if (!loadDepthTexture(mesh.submeshes[i].material, depthShaderData, depthRender)){
+                if (!loadDepthTexture(mesh.submeshes[i].material, depthShaderData, depthRender, terrain != NULL)){
                     return false;
                 }
             }
@@ -4141,7 +4147,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                 mesh.submeshes[i].slotVSGBufferMorphTarget = gbufferShaderData.getUniformBlockIndex(UniformBlockType::DEPTH_VS_MORPHTARGET);
             }
 
-            if (!loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, gbufferRender)){
+            if (!loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, gbufferRender, terrain != NULL)){
                 return false;
             }
             if (!loadShaderTextures(mesh.submeshes[i].material.shaderTextures, gbufferShaderData, gbufferRender)){
@@ -5479,10 +5485,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             if (mesh.submeshes[i].needUpdateTexture || needUpdateFramebuffer){
                 ShaderData& shaderData = mesh.submeshes[i].shader.get()->shaderData;
-                if (terrain){
-                    setTerrainMaterialFilters(mesh.submeshes[i].material);
-                }
-                if (loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights) &&
+                if (loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL) &&
                         loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
                     // and other parameter values
                     if (mesh.submeshes[i].needUpdateTexture)
@@ -5665,7 +5668,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             if (mesh.submeshes[i].needUpdateDepthTexture){
                 ShaderData& depthShaderData = mesh.submeshes[i].depthShader.get()->shaderData;
                 const bool depthTexture = mesh.submeshes[i].depthShaderProperties & (1u << 0);
-                if ((!depthTexture || loadDepthTexture(mesh.submeshes[i].material, depthShaderData, mesh.submeshes[i].depthRender)) &&
+                if ((!depthTexture || loadDepthTexture(mesh.submeshes[i].material, depthShaderData, mesh.submeshes[i].depthRender, terrain != NULL)) &&
                         loadShaderTextures(mesh.submeshes[i].material.shaderTextures, depthShaderData, mesh.submeshes[i].depthRender)){
                     mesh.submeshes[i].needUpdateDepthTexture = false;
                 }
@@ -6055,7 +6058,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
 
         if (mesh.submeshes[i].needUpdateGBufferTexture){
             ShaderData& gbufferShaderData = mesh.submeshes[i].gbufferShader.get()->shaderData;
-            if (loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, mesh.submeshes[i].gbufferRender) &&
+            if (loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, mesh.submeshes[i].gbufferRender, terrain != NULL) &&
                     loadShaderTextures(mesh.submeshes[i].material.shaderTextures, gbufferShaderData, mesh.submeshes[i].gbufferRender)){
                 mesh.submeshes[i].needUpdateGBufferTexture = false;
             }
