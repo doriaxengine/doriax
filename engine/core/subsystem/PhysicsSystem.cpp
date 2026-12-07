@@ -2342,7 +2342,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
         activation = JPH::EActivation::DontActivate;
     }
 
-    // where its entity is, so its activation finds it there
+    // where its entity is, readable before the first step
     JPH::RVec3 position = JPH::RVec3::sZero();
     JPH::Quat rotation = JPH::Quat::sIdentity();
     if (Transform* transform = scene->findComponent<Transform>(entity)){
@@ -6354,7 +6354,7 @@ static JPH::EMotorState getJoint3DMotorStateToJolt(Joint3DMotorState state){
 }
 
 void PhysicsSystem::updateJointMotor3D(Joint3DComponent& joint){
-    // applied later while Jolt steps or runs an activation callback
+    // applied later while Jolt steps or a character moves
     if (steppingWorld3D || insideCallback3D){
         joint.needUpdateMotor = true;
         return;

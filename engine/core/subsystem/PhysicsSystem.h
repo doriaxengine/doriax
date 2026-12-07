@@ -214,7 +214,7 @@ namespace doriax{
         const JPH::BodyLockInterface& getBodyLockInterface3D();
         const JPH::NarrowPhaseQuery& getNarrowPhaseQuery3D();
 
-        // True inside a contact, activation or collision callback. Jolt keeps the broad
+        // True inside a contact or collision callback. Jolt keeps the broad
         // phase and the constraint list locked for the whole step, so a body or joint
         // cannot be created then (refused, retried next update) and teardown is queued.
         bool isSteppingWorld3D() const;

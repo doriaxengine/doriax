@@ -247,6 +247,13 @@ namespace doriax{
         PhysicsSystem* physicsSystem;
 		// heard after the step, Jolt calls with its active list locked
 		std::vector<Pending> pending;
+		// only around the queue, Jolt's workers never wait on a script
+		std::mutex pendingMutex;
+
+		void add(const JPH::BodyID& body, uint64_t userData, bool active){
+			std::lock_guard<std::mutex> lock(pendingMutex);
+			pending.push_back({body, static_cast<Entity>(userData), active});
+		}
 
 	public:
         JoltActivationListener(Scene* scene, PhysicsSystem* physicsSystem){
@@ -255,42 +262,35 @@ namespace doriax{
         }
 
 		virtual void OnBodyActivated(const JPH::BodyID &inBodyID, uint64_t inBodyUserData) override{
-			if (physicsSystem->onBodyActivated3D.empty()){
-				return;
-			}
-
-			std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
-			// a character's inner body is not a Body3D
-			if (isBody3D(scene, inBodyID, inBodyUserData)){
-				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), true});
+			if (!physicsSystem->onBodyActivated3D.empty()){
+				add(inBodyID, inBodyUserData, true);
 			}
 		}
 
 		virtual void OnBodyDeactivated(const JPH::BodyID &inBodyID, uint64_t inBodyUserData) override{
-			if (physicsSystem->onBodyDeactivated3D.empty()){
-				return;
-			}
-
-			std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
-			if (isBody3D(scene, inBodyID, inBodyUserData)){
-				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), false});
+			if (!physicsSystem->onBodyDeactivated3D.empty()){
+				add(inBodyID, inBodyUserData, false);
 			}
 		}
 
 		void clear(){
+			std::lock_guard<std::mutex> lock(pendingMutex);
 			pending.clear();
 		}
 
 		// where nothing is held
 		void dispatchActivations(){
-			if (pending.empty()){
-				return;
-			}
 			std::vector<Pending> events;
-			events.swap(pending);
+			{
+				std::lock_guard<std::mutex> lock(pendingMutex);
+				if (pending.empty()){
+					return;
+				}
+				events.swap(pending);
+			}
 
 			for (const Pending& event : events){
-				// removed or made again since
+				// a character's inner body, or one removed or rebuilt since
 				if (!isBody3D(scene, event.body, event.entity)){
 					continue;
 				}
