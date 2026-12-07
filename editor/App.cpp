@@ -365,6 +365,8 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     uint32_t selectedSceneId = project.getSelectedSceneId();
     bool hasSelectedScene = selectedScene != nullptr;
     bool isProjectBusy = project.isAnyScenePlaying();
+    // native menus bind keys the running scene owns
+    const bool playKeys = sceneWindow->hasPlayKeys();
     bool isPlaying = hasSelectedScene && selectedScene->playState == ScenePlayState::PLAYING;
     bool isPaused = hasSelectedScene && selectedScene->playState == ScenePlayState::PAUSED;
     // a scene that runs with the debugger shares these commands
@@ -396,7 +398,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
 
     bool canUndo = false;
     bool canRedo = false;
-    if (!ImGui::GetIO().WantTextInput) {
+    if (!ImGui::GetIO().WantTextInput && !playKeys) {
         if (lastFocusedWindow == LastFocusedWindow::Resources) {
             canUndo = project.getProjectCommandHistory()->canUndo();
             canRedo = project.getProjectCommandHistory()->canRedo();
@@ -514,7 +516,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     }));
 
     menu.menus.push_back(menuSubmenu("Help", {
-        menuShortcut(AppMenuCommand::Documentation, "Documentation", "F1"),
+        menuShortcut(AppMenuCommand::Documentation, "Documentation", playKeys ? "" : "F1"),
         menuCommand(AppMenuCommand::KeyboardShortcuts, "Keyboard Shortcuts"),
         menuCommand(AppMenuCommand::ReportIssue, "Report an Issue..."),
         menuSeparator(),
@@ -806,6 +808,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n\n"
                 "F1    Documentation",
+                "While a running scene has the keyboard, only the playback keys stay with the editor. "
                 "On macOS, menu shortcuts use Command instead of Ctrl.");
             break;
     }

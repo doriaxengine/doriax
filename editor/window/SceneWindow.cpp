@@ -95,6 +95,7 @@ void editor::SceneWindow::resetProjectState() {
     lookActive.clear();
     lookReturnPos.clear();
     focusCanvasOnNextFrame.clear();
+    canvasWindowId.clear();
     playFocusFrame.clear();
     fullscreenSceneId = NULL_PROJECT_SCENE;
     width.clear();
@@ -124,6 +125,7 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     lookActive.erase(sceneId);
     lookReturnPos.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
+    canvasWindowId.erase(sceneId);
     playFocusFrame.erase(sceneId);
     if (fullscreenSceneId == sceneId) {
         fullscreenSceneId = NULL_PROJECT_SCENE;
@@ -270,8 +272,29 @@ bool editor::SceneWindow::isFullscreen() const {
     return fullscreenSceneId != NULL_PROJECT_SCENE;
 }
 
+// read before the views draw, from the focus as it is now
 bool editor::SceneWindow::hasPlayKeys() const {
-    return playKeysSceneId != 0;
+    ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
+    for (const auto& sceneProject : project->getScenes()) {
+        if (!sceneProject.opened || !sceneProject.isVisible || sceneProject.playState != ScenePlayState::PLAYING ||
+            sceneProject.sceneRender->isCameraDetached()) {
+            continue;
+        }
+
+        // a view about to take the focus has the keys already
+        auto armed = focusCanvasOnNextFrame.find(sceneProject.id);
+        if (armed != focusCanvasOnNextFrame.end() && armed->second) {
+            return true;
+        }
+
+        auto canvas = canvasWindowId.find(sceneProject.id);
+        ImGuiWindow* canvasWindow = canvas != canvasWindowId.end() ? ImGui::FindWindowByID(canvas->second) : nullptr;
+        if (focused && canvasWindow && ImGui::IsWindowChildOf(focused, canvasWindow, true, false)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool editor::SceneWindow::viewThroughCamera(uint32_t sceneId, Entity cameraEntity) {
@@ -968,8 +991,8 @@ void editor::SceneWindow::forwardPlayKeyboardInput(ImGuiIO& io, int mods){
 
     forwardKeyRange(ImGuiKey_0, D_KEY_0, 10);
     forwardKeyRange(ImGuiKey_A, D_KEY_A, 26);
-    // F8 and F11 stay with the editor (a reattach would forward the F8 press)
-    forwardKeyRange(ImGuiKey_F1, D_KEY_F1, 7);
+    // run keys stay with the editor (a resume would forward F5)
+    forwardKeyRange(ImGuiKey_F1, D_KEY_F1, 4);
     forwardKeyRange(ImGuiKey_F9, D_KEY_F9, 2);
     forwardKeyRange(ImGuiKey_F12, D_KEY_F12, 13);
     forwardKeyRange(ImGuiKey_Keypad0, D_KEY_KP_0, 10);
@@ -987,7 +1010,7 @@ void editor::SceneWindow::releasePlayKeys(int mods){
         Engine::systemKeyUp(key, false, mods);
     }
     playPressedKeys.clear();
-    playKeysSceneId = 0;
+    playKeysSceneId = NULL_PROJECT_SCENE;
 }
 
 // Gives the cursor back and lets ImGui see the mouse again. NoMouse is global, so
@@ -1177,14 +1200,20 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         } else if (playMouseSceneId == sceneProject->id) {
             releasePlayMouseButtons(mods);
         }
+        if (playMouseSceneId == sceneProject->id) {
+            playMouseClaimed = true;
+        }
 
         // Keyboard follows window focus, not mouse hover, so held keys keep
         // working while the mouse drifts out of the window. On focus loss the
         // key-up events would never arrive, so release held keys explicitly.
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
             playKeysSceneId = sceneProject->id;
-            // ImGui navigation would take Escape to leave this window, and the game loses the keyboard
-            ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetCurrentWindow()->ID);
+            playKeysClaimed = true;
+            // ImGui navigation leaves on Escape, Alt or Ctrl+Tab
+            for (ImGuiKey key : {ImGuiKey_Escape, ImGuiKey_LeftAlt, ImGuiKey_RightAlt, ImGuiKey_Tab}) {
+                ImGui::SetKeyOwner(key, ImGui::GetCurrentWindow()->ID);
+            }
             forwardPlayKeyboardInput(io, mods);
         } else if (playKeysSceneId == sceneProject->id) {
             releasePlayKeys(mods);
@@ -2156,6 +2185,8 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
 
     ImGui::BeginChild(("Canvas" + std::to_string(sceneProject.id)).c_str(), hasBars ? canvasSize : ImVec2(0.0f, 0.0f));
     {
+        canvasWindowId[sceneProject.id] = ImGui::GetCurrentWindow()->ID;
+
         if (focusCanvasOnNextFrame[sceneProject.id]) {
             ImGui::SetWindowFocus();
             focusCanvasOnNextFrame[sceneProject.id] = false;
@@ -2540,6 +2571,8 @@ void editor::SceneWindow::show() {
     windowFocused = false;
     bool gameCursorInSceneRect = false;
     // the playing view claims these again while it draws
+    playKeysClaimed = false;
+    playMouseClaimed = false;
     Backend::clearCapturedMouseBounds();
     Backend::setGameViewFocused(false);
     // a new play session's first capture starts at the cursor
@@ -3024,6 +3057,14 @@ void editor::SceneWindow::show() {
         if (!isOpen) {
             handleCloseScene(sceneProject.id);
         }
+    }
+
+    // a hidden tab or a stopping scene no longer gets its input
+    if (!playKeysClaimed && playKeysSceneId != NULL_PROJECT_SCENE) {
+        releasePlayKeys(0);
+    }
+    if (!playMouseClaimed && !playPressedMouseButtons.empty()) {
+        releasePlayMouseButtons(0);
     }
 
     Backend::setGameCursorInSceneRect(gameCursorInSceneRect);

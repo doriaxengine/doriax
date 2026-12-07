@@ -43,6 +43,8 @@ namespace doriax::editor {
         std::map<uint32_t, bool> lookActive;
         std::map<uint32_t, ImVec2> lookReturnPos;
         std::map<uint32_t, bool> focusCanvasOnNextFrame;
+        // the child window each scene draws its view in
+        std::map<uint32_t, ImGuiID> canvasWindowId;
 
         uint32_t fullscreenSceneId = NULL_PROJECT_SCENE;
         double fullscreenStartTime = 0.0;
@@ -55,12 +57,15 @@ namespace doriax::editor {
         // scene the play session belongs to. Engine Input state is static,
         // so a missed key-up would stay pressed into the next play session.
         std::set<int> playPressedKeys;
-        uint32_t playKeysSceneId = 0;
+        uint32_t playKeysSceneId = NULL_PROJECT_SCENE;
+        // released when no view takes them in a frame
+        bool playKeysClaimed = false;
 
         // Same for mouse buttons, which stop being forwarded as soon as the
         // pointer leaves the viewport, well before the button comes up.
         std::set<int> playPressedMouseButtons;
-        uint32_t playMouseSceneId = 0;
+        uint32_t playMouseSceneId = NULL_PROJECT_SCENE;
+        bool playMouseClaimed = false;
         ImVec2 playMousePos = ImVec2(0, 0);
 
         // last frame the play view had focus
