@@ -91,7 +91,6 @@ bool editor::ImportEntityBundleCmd::execute(){
     if (rootName.empty()) {
         rootName = "Bundle";
     }
-    scene->setEntityName(rootEntity, ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, rootName));
     sceneProject->entities.push_back(rootEntity);
 
     // Reparent under drop target if provided
@@ -100,6 +99,9 @@ bool editor::ImportEntityBundleCmd::execute(){
             scene->addEntityChild(parent, rootEntity, true);
         }
     }
+
+    Transform* rootTransform = scene->findComponent<Transform>(rootEntity);
+    scene->setEntityName(rootEntity, ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, rootTransform ? rootTransform->parent : NULL_ENTITY, rootName, {rootEntity}));
 
     // Import bundle contents
     importedEntities = project->importEntityBundle(sceneProject, &sceneProject->entities, filepath, rootEntity, needSaveScene);

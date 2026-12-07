@@ -72,8 +72,6 @@ bool editor::CreateEntityCmd::execute(){
         }
     }
 
-    entityName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, entityName);
-
     if (type == EntityCreationType::OBJECT){
 
         scene->addComponent<Transform>(entity, {});
@@ -713,6 +711,9 @@ bool editor::CreateEntityCmd::execute(){
 
     }
 
+    // an action's parent is its target, it stays at the top
+    Entity nameParent = scene->findComponent<Transform>(entity) ? parent : NULL_ENTITY;
+    entityName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, nameParent, entityName, {entity});
     scene->setEntityName(entity, entityName);
 
     if (parent != NULL_ENTITY){

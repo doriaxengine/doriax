@@ -114,11 +114,6 @@ bool editor::DuplicateEntityCmd::execute(){
     lastSelected = project->getSelectedEntities(sceneId);
     project->clearSelectedEntities(sceneId);
 
-    std::unordered_set<std::string> existingNames;
-    for (Entity e : sceneProject->entities) {
-        existingNames.insert(scene->getEntityName(e));
-    }
-
     // Re-parent, reorder, rename, and select top-level duplicates
     for (size_t i = 0; i < topLevel.size() && i < createdTopLevel.size(); i++) {
         Entity duplicated = createdTopLevel[i];
@@ -136,8 +131,9 @@ bool editor::DuplicateEntityCmd::execute(){
                 entities.insert(srcIt + 1, duplicated);
         }
 
-        std::string newName = ProjectUtils::makeUniqueEntityName(scene->getEntityName(topLevel[i]), existingNames);
-        existingNames.insert(newName);
+        Transform* transform = scene->findComponent<Transform>(duplicated);
+        std::string newName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, transform ? transform->parent : NULL_ENTITY,
+                                                                 scene->getEntityName(topLevel[i]), {duplicated});
         scene->setEntityName(duplicated, newName);
         project->addSelectedEntity(sceneId, duplicated);
     }

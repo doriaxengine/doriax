@@ -1092,7 +1092,7 @@ std::string editor::ProjectUtils::makeUniqueEntityName(const std::string& baseNa
     return uniqueName;
 }
 
-std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities) {
+std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, Entity parent, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities) {
     if (!scene || baseName.empty()) {
         return baseName;
     }
@@ -1100,6 +1100,12 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
     std::unordered_set<std::string> existingNames;
     for (Entity sceneEntity : entities) {
         if (ignoredEntities.find(sceneEntity) != ignoredEntities.end()) {
+            continue;
+        }
+
+        // entities out of the hierarchy count as its top level
+        Transform* transform = scene->findComponent<Transform>(sceneEntity);
+        if ((transform ? transform->parent : NULL_ENTITY) != parent) {
             continue;
         }
 

@@ -8146,8 +8146,6 @@ bool editor::Project::createEntityBundle(uint32_t sceneId, fs::path filepath, YA
         rootName = "Bundle";
     }
 
-    std::unordered_set<Entity> ignoredEntities(branchEntities.begin(), branchEntities.end());
-    scene->setEntityName(rootEntity, ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, rootName, ignoredEntities));
     sceneProject->entities.push_back(rootEntity);
 
     Entity firstBundleEntity = NULL_ENTITY;
@@ -8181,6 +8179,12 @@ bool editor::Project::createEntityBundle(uint32_t sceneId, fs::path filepath, YA
         bool hasTransform = false;
         ProjectUtils::moveEntityOrderByTarget(scene, sceneProject->entities, rootEntity, moveTarget, InsertionType::BEFORE, oldParent, oldIndex, hasTransform);
     }
+
+    // named where it was placed, the branch goes under it
+    std::unordered_set<Entity> ignoredEntities(branchEntities.begin(), branchEntities.end());
+    ignoredEntities.insert(rootEntity);
+    Transform* rootPlace = scene->findComponent<Transform>(rootEntity);
+    scene->setEntityName(rootEntity, ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, rootPlace ? rootPlace->parent : NULL_ENTITY, rootName, ignoredEntities));
 
     // Reparent top-level transformed bundle entities under the new root, which takes their placement.
     if (hasTopLevelTransform) {
