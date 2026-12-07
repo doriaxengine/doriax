@@ -1,0 +1,87 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include "PlatformMenu.h"
+
+#include <filesystem>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+typedef struct lua_State lua_State;
+
+namespace doriax::editor {
+
+    class Project;
+    class ResourcesWindow;
+
+    // Runs the Lua of plugins' editor parts: menus, windows, tools
+    class EditorExtensions {
+    public:
+        struct MenuItem {
+            std::string path; // "Group/Item"
+            int callback = 0;
+        };
+
+        struct Window {
+            std::string title;
+            int callback = 0;
+            bool open = false;
+            std::string error; // stops drawing it until a reload
+        };
+
+        struct Extension {
+            std::string plugin;
+            std::filesystem::path dir;
+            lua_State* state = nullptr;
+            std::vector<MenuItem> menuItems;
+            std::vector<Window> windows;
+            // newest write time of its scripts, for the reload on a change
+            std::filesystem::file_time_type scriptsTime;
+        };
+
+        EditorExtensions() = default;
+        ~EditorExtensions();
+
+        EditorExtensions(const EditorExtensions&) = delete;
+        EditorExtensions& operator=(const EditorExtensions&) = delete;
+
+        // Once a frame: follows the project and script changes
+        void update(Project* project, ResourcesWindow* resourcesWindow);
+        // Reads the project's plugins again
+        void reload();
+
+        bool hasExtensions() const;
+        // The Plugins menu, with payloads for runCommand()
+        PlatformMenuItem buildMenu(uint32_t commandId) const;
+        void runCommand(const std::string& payload);
+        void drawWindows();
+
+        // Called from Lua
+        Project* getProject() const;
+        ResourcesWindow* getResourcesWindow() const;
+        bool isDrawing() const;
+
+    private:
+        std::vector<std::unique_ptr<Extension>> extensions;
+        Project* project = nullptr;
+        ResourcesWindow* resourcesWindow = nullptr;
+        std::filesystem::path loadedProjectPath;
+        std::set<std::string> loadedDisabledPlugins;
+        bool reloadRequested = false;
+        bool drawing = false;
+        double nextScriptsCheck = 0;
+
+        void load();
+        void unload();
+        void start(Extension& extension);
+        void stop(Extension& extension);
+        // Runs a Lua function from the registry; logs its error, which it returns
+        std::string runCallback(Extension& extension, int callback);
+        static std::filesystem::file_time_type getScriptsTime(const std::filesystem::path& dir);
+    };
+
+}

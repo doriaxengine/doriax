@@ -588,6 +588,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/PngWriter.cpp
     ${EDITOR_DIR}/util/FbxImporter.cpp
     ${EDITOR_DIR}/util/NativePlugins.cpp
+    ${EDITOR_DIR}/util/EditorExtensions.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
     ${EDITOR_DIR}/util/TerrainMapFileWriter.cpp
     ${EDITOR_DIR}/util/TerrainMapUtils.cpp

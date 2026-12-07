@@ -30,6 +30,7 @@
 #include "window/dialog/ExportWindow.h"
 #include "window/dialog/EditorSettingsWindow.h"
 #include "window/dialog/ProjectSettingsWindow.h"
+#include "util/EditorExtensions.h"
 #include "window/dialog/BundlesWindow.h"
 #include "window/dialog/AboutWindow.h"
 #include "window/dialog/ScenesWindow.h"
@@ -207,6 +208,8 @@ namespace doriax::editor{
         ExportWindow exportWindow;
         EditorSettingsWindow editorSettingsWindow;
         ProjectSettingsWindow projectSettingsWindow;
+        // the editor parts of the project's plugins
+        EditorExtensions extensions;
         BundlesWindow bundlesWindow;
         AboutWindow aboutWindow;
         ScenesWindow scenesWindow;

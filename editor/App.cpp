@@ -290,7 +290,9 @@ enum class AppMenuCommand : uint32_t {
     About,
     Documentation,
     KeyboardShortcuts,
-    ReportIssue
+    ReportIssue,
+    ReloadPlugins,
+    PluginCommand
 };
 
 editor::PlatformMenuItem menuCommand(AppMenuCommand command,
@@ -485,6 +487,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuCommand(AppMenuCommand::ProjectSettings, "Project Settings..."),
         menuCommand(AppMenuCommand::ProjectScenes, "Manage Scenes...", !isProjectBusy),
         menuCommand(AppMenuCommand::ProjectBundles, "Bundles..."),
+        menuCommand(AppMenuCommand::ReloadPlugins, "Reload Plugins"),
         menuSeparator(),
         menuCommand(AppMenuCommand::OpenInScriptEditor, ExternalEditor::getOpenLabel() + (ExternalEditor::isEnabled() ? "" : "..."), !isProjectBusy),
         menuSeparator(),
@@ -514,6 +517,11 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuSeparator(),
         menuCommand(AppMenuCommand::RemoveScene, "Remove Scene from Project", canRemove)
     }));
+
+    // what the editor parts of the project's plugins add
+    if (extensions.hasExtensions()) {
+        menu.menus.push_back(extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand)));
+    }
 
     menu.menus.push_back(menuSubmenu("Help", {
         menuShortcut(AppMenuCommand::Documentation, "Documentation", playKeys ? "" : "F1"),
@@ -685,6 +693,12 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             break;
         case AppMenuCommand::ProjectSettings:
             projectSettingsWindow.open(&project);
+            break;
+        case AppMenuCommand::ReloadPlugins:
+            extensions.reload();
+            break;
+        case AppMenuCommand::PluginCommand:
+            extensions.runCommand(command.payload);
             break;
         case AppMenuCommand::EditorSettings:
             editorSettingsWindow.open(&project);
@@ -2065,6 +2079,11 @@ void editor::App::show(){
     projectSettingsWindow.show();
     bundlesWindow.show();
     scenesWindow.show();
+
+    if (!projectLoading && !pendingProjectChange) {
+        extensions.update(&project, resourcesWindow);
+        extensions.drawWindows();
+    }
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {
         processNextSaveDialog();
