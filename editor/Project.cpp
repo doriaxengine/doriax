@@ -845,7 +845,7 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
     }
 
     // alphaBorderAuto is part of the pool id, so it is set like the system drawing it does
-    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto) {
+    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto, bool terrain = false) {
         if (texture.getPath(0).empty() || texture.isFramebuffer()) {
             return;
         }
@@ -853,6 +853,10 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
         Texture file(texture);
         if (alphaBorderAuto) {
             file.setAlphaBorderAuto(true);
+        }
+        // the copy a terrain draws its maps with
+        if (terrain) {
+            file.setMinFilter(getTerrainMinFilter(file.getMinFilter()));
         }
 
         auto sameRender = [&file](const Texture& other) { return other.getRenderId() == file.getRenderId(); };
@@ -881,14 +885,15 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
         bool bordered = signature.test(registry->getComponentId<SpriteComponent>()) ||
                         signature.test(registry->getComponentId<TilemapComponent>()) ||
                         signature.test(registry->getComponentId<MeshPolygonComponent>());
+        const bool terrain = signature.test(registry->getComponentId<TerrainComponent>());
 
         for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
             Material& material = mesh.submeshes[s].material;
-            addTexture(material.baseColorTexture, bordered);
-            addTexture(material.emissiveTexture, false);
-            addTexture(material.metallicRoughnessTexture, false);
-            addTexture(material.occlusionTexture, false);
-            addTexture(material.normalTexture, false);
+            addTexture(material.baseColorTexture, bordered, terrain);
+            addTexture(material.emissiveTexture, false, terrain);
+            addTexture(material.metallicRoughnessTexture, false, terrain);
+            addTexture(material.occlusionTexture, false, terrain);
+            addTexture(material.normalTexture, false, terrain);
             for (auto& texture : material.shaderTextures) {
                 addTexture(texture.second, false);
             }

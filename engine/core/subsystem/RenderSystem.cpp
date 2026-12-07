@@ -2899,11 +2899,6 @@ bool RenderSystem::loadGBufferTextures(Material& material, ShaderData& shaderDat
 }
 
 namespace {
-    // tiled maps alias without mipmaps and blur at low angles
-    TextureFilter terrainMinFilter(TextureFilter filter){
-        return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
-    }
-
     // The loader parses the scale back out of the suffix, so the cache key carries it
     std::string terrainSourceKey(const Texture& texture){
         const std::string path = texture.getPath(0);
@@ -2935,7 +2930,7 @@ namespace {
 
 // a terrain map left at Linear binds a mipmapped copy
 TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain){
-    const TextureFilter minFilter = terrainMinFilter(texture.getMinFilter());
+    const TextureFilter minFilter = getTerrainMinFilter(texture.getMinFilter());
     if (!terrain || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
         return texture.getRender(fallback);
     }
@@ -3003,7 +2998,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         }
     }
 
-    const TextureFilter minFilter = terrainMinFilter(sampled->getMinFilter());
+    const TextureFilter minFilter = getTerrainMinFilter(sampled->getMinFilter());
 
     auto matches = [&](const TerrainDetailArray& other){
         return other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&

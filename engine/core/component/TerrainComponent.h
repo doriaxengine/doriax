@@ -215,6 +215,11 @@ namespace doriax{
         return (layer.shader.empty() && layer.windSway > 0.0f) ? std::string("shaders/wind.glsl") : layer.shader;
     }
 
+    // Terrain maps tile, so one left at Linear is drawn mipmapped and anisotropic
+    inline TextureFilter getTerrainMinFilter(TextureFilter filter){
+        return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
+    }
+
     // A layer with its own surface, or its own tiling, needs the wider terrain shader
     inline bool hasTerrainSurfaceLayers(const TerrainComponent& terrain){
         for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers){
