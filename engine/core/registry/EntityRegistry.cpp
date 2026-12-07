@@ -400,8 +400,8 @@ void EntityRegistry::clear() {
             destroyEntity(entity);
         }
     }
-    // Reset user counter to just before the user range
-    entityManager.setLastUserEntity(EntityManager::lastSystemEntity());
+    // ids start over, as in a new registry
+    entityManager.resetCounters();
 }
 
 void EntityRegistry::addEntityChild(Entity parent, Entity child, bool changeTransform){

@@ -2865,8 +2865,7 @@ Entity MeshSystem::generateSketetalStructure(Entity entity, ModelComponent& mode
 
     Entity bone;
 
-    // User pool (not System): model-generated entities must not draw from the capped [1..1000]
-    // System range. They stay out of serialization via the editor's entity list, like mesh nodes.
+    // the scene's own pool, kept out of the saved list like mesh nodes
     bone = scene->createEntity();
     if (bone == NULL_ENTITY) {
         return NULL_ENTITY;

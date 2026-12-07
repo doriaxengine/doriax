@@ -113,10 +113,15 @@ namespace doriax{
             return found;
         }
 
+        void resetCounters(){
+            lastUserEntity = LAST_SYSTEM_ENTITY;
+            lastTopSystemEntity = std::numeric_limits<Entity>::max();
+        }
+
     public:
 
         static constexpr Entity firstSystemEntity() { return FIRST_SYSTEM_ENTITY; }
-        static constexpr Entity lastSystemEntity()  { return LAST_SYSTEM_ENTITY; }
+        static constexpr Entity lastSystemEntity()  { return LAST_SYSTEM_ENTITY; } // end of the first range
         static constexpr Entity firstUserEntity()   { return FIRST_USER_ENTITY; }
         static constexpr bool isUserEntity(Entity entity) { return entity >= FIRST_USER_ENTITY && entity <= LAST_USER_ENTITY; }
 
@@ -131,7 +136,7 @@ namespace doriax{
         void setLastUserEntity(Entity entity){
             if (entity < LAST_SYSTEM_ENTITY) {
                 this->lastUserEntity = LAST_SYSTEM_ENTITY;
-            } else {
+            } else if (entity <= LAST_USER_ENTITY) {
                 this->lastUserEntity = entity;
             }
         }

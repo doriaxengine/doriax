@@ -28,6 +28,7 @@
 #include "render/BufferRender.h"
 #include "render/FramebufferRender.h"
 #include "buffer/ExternalBuffer.h"
+#include "ecs/SparseArray.h"
 #include "Engine.h"
 #include <map>
 #include <array>
