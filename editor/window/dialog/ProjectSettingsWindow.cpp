@@ -1237,7 +1237,7 @@ void ProjectSettingsWindow::drawCanvasSettings() {
             "Only very old GPUs need power-of-two textures. Resize blurs the edges of atlas tiles. The editor applies a change when the project is reopened.");
 
         drawComboSetting("Anisotropic Filtering", "##AnisotropicFiltering", anisotropyNames, anisotropyCount, m_anisotropyIndex, findAnisotropyIndex(Project::defaultMaxAnisotropy),
-            "Samples taken by textures with the Linear Mipmap Anisotropic filter, as terrain layers are by default. More keeps surfaces sharp at low angles and costs GPU time. The editor applies a change when the project is reopened.");
+            "Samples taken by textures with the Linear Mipmap Anisotropic filter, as terrain maps are by default. More keeps surfaces sharp at low angles and costs GPU time. The editor applies a change when the project is reopened.");
     });
 }
 

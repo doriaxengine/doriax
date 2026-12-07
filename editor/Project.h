@@ -340,6 +340,7 @@ namespace doriax::editor{
         Scaling scalingMode;
         TextureStrategy textureStrategy;
         unsigned int maxAnisotropy;
+        unsigned int appliedMaxAnisotropy; // used until the project is reopened
         bool vsyncEnabled;
         WindowMode windowMode;
         unsigned int windowWidth;

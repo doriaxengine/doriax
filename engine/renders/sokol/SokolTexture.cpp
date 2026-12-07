@@ -141,7 +141,7 @@ sg_filter SokolTexture::getFilterMipmap(TextureFilter textureFilter){
 // sokol takes more than one sample only with every filter linear
 uint32_t SokolTexture::getMaxAnisotropy(TextureFilter minFilter, TextureFilter magFilter){
     if (minFilter == TextureFilter::LINEAR_MIPMAP_ANISOTROPIC && getFilter(magFilter) == SG_FILTER_LINEAR){
-        return Engine::getMaxAnisotropy();
+        return (uint32_t)Engine::getMaxAnisotropy();
     }
 
     return 1;

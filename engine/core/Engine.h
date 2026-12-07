@@ -253,7 +253,7 @@ namespace doriax {
 
         static Scaling scalingMode;
         static TextureStrategy textureStrategy;
-        static unsigned int maxAnisotropy;
+        static int maxAnisotropy;
         
         static bool callMouseInTouchEvent;
         static bool callTouchInMouseEvent;
@@ -391,8 +391,8 @@ namespace doriax {
         static TextureStrategy getTextureStrategy();
 
         // samples of anisotropic filters, 1 is off; read when a texture loads
-        static void setMaxAnisotropy(unsigned int maxAnisotropy);
-        static unsigned int getMaxAnisotropy();
+        static void setMaxAnisotropy(int maxAnisotropy);
+        static int getMaxAnisotropy();
         
         static void setCallMouseInTouchEvent(bool callMouseInTouchEvent);
         static bool isCallMouseInTouchEvent();

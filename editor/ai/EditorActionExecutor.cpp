@@ -7872,6 +7872,9 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (arguments.contains("web_hide_emscripten_ui")) web.hideEmscriptenUI = arguments["web_hide_emscripten_ui"].get<bool>();
     if (arguments.contains("web_max_pixel_ratio")) web.maxPixelRatio = arguments["web_max_pixel_ratio"].get<float>();
 
+    // the standalone build's main.cpp bakes these settings in
+    project->markGeneratedSourcesDirty();
+
     if (!project->saveProjectFile()) {
         return failResult("Failed to save the project settings.");
     }

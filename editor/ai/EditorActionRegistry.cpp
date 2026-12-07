@@ -1312,7 +1312,7 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"canvas_height", integerSchema("Canvas height in points")},
                 {"scaling_mode", stringSchema("fitwidth, fitheight, letterbox, crop, stretch, or native")},
                 {"texture_strategy", stringSchema("none, fit, or resize. fit pads and resize scales non-power-of-two textures to a power of two. The editor applies it when the project is reopened")},
-                {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain layers are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
+                {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain maps are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
                 {"window_width", integerSchema("Desktop window width in pixels")},
                 {"window_height", integerSchema("Desktop window height in pixels")},
                 {"vsync", boolSchema("Synchronize Play mode and supported desktop builds to the display refresh rate")},
@@ -2112,7 +2112,7 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
                 return fail(std::string("set_project_settings ") + key + " must be a positive integer.");
             }
         }
-        if (arguments.contains("max_anisotropy") && (!arguments["max_anisotropy"].is_number_integer() || arguments["max_anisotropy"].get<int>() < 1 || arguments["max_anisotropy"].get<int>() > 16)) {
+        if (arguments.contains("max_anisotropy") && (!arguments["max_anisotropy"].is_number_integer() || arguments["max_anisotropy"].get<int64_t>() < 1 || arguments["max_anisotropy"].get<int64_t>() > 16)) {
             return fail("set_project_settings max_anisotropy must be an integer from 1 to 16.");
         }
         if (arguments.contains("loading_scene_id") && (!arguments["loading_scene_id"].is_number_integer() || arguments["loading_scene_id"].get<int64_t>() < 0)) {

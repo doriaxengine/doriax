@@ -5436,7 +5436,7 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
 void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setScalingMode(Scaling::NATIVE);
     Engine::setTextureStrategy(textureStrategy);
-    Engine::setMaxAnisotropy(maxAnisotropy);
+    Engine::setMaxAnisotropy(appliedMaxAnisotropy);
     Engine::setMouseCursor(CursorType::ARROW);
     Engine::setMouseMode(MouseMode::NORMAL);
     // a game may have turned it off
@@ -5479,6 +5479,7 @@ void editor::Project::resetConfigs() {
     scalingMode = defaultScalingMode;
     textureStrategy = defaultTextureStrategy;
     maxAnisotropy = defaultMaxAnisotropy;
+    appliedMaxAnisotropy = defaultMaxAnisotropy;
     vsyncEnabled = defaultVSyncEnabled;
     windowMode = defaultWindowMode;
     windowWidth = defaultWindowWidth;
@@ -6548,7 +6549,8 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
 
         // unlike the other settings they apply while editing too, textures are shared with Play
         Engine::setTextureStrategy(textureStrategy);
-        Engine::setMaxAnisotropy(maxAnisotropy);
+        appliedMaxAnisotropy = maxAnisotropy;
+        Engine::setMaxAnisotropy(appliedMaxAnisotropy);
         editor::getEditorHost().reportLoadingProgress("Finishing project load...");
 
         // Guarantee a non-empty name: project.yaml files without a "name" field
@@ -10749,7 +10751,6 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 Engine::setCanvasSize(canvasWidth, canvasHeight);
                 Engine::setScalingMode(scalingMode);
                 Engine::setTextureStrategy(textureStrategy);
-                Engine::setMaxAnisotropy(maxAnisotropy);
                 Engine::systemViewChanged();
 
                 // asyncLoading is only for exports, the editor always loads asynchronously
