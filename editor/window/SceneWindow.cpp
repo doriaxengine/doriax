@@ -276,15 +276,18 @@ bool editor::SceneWindow::isFullscreen() const {
 bool editor::SceneWindow::hasPlayKeys() const {
     ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
     for (const auto& sceneProject : project->getScenes()) {
-        if (!sceneProject.opened || !sceneProject.isVisible || sceneProject.playState != ScenePlayState::PLAYING ||
+        if (!sceneProject.opened || sceneProject.playState != ScenePlayState::PLAYING || !sceneProject.sceneRender ||
             sceneProject.sceneRender->isCameraDetached()) {
             continue;
         }
 
-        // a view about to take the focus has the keys already
+        // a view about to take the focus has the keys, shown or not
         auto armed = focusCanvasOnNextFrame.find(sceneProject.id);
         if (armed != focusCanvasOnNextFrame.end() && armed->second) {
             return true;
+        }
+        if (!sceneProject.isVisible) {
+            continue;
         }
 
         auto canvas = canvasWindowId.find(sceneProject.id);

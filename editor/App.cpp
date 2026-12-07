@@ -382,7 +382,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     bool canRemove = hasSelectedScene && !isProjectBusy && project.getScenes().size() > 1;
 
     bool canSave = false;
-    if (!saveDialogInProgress) {
+    if (!saveDialogInProgress && !playKeys) {
         if (project.isTempProject()) {
             canSave = !isProjectBusy;
         } else if (lastFocusedWindow == LastFocusedWindow::Code) {
