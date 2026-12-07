@@ -69,7 +69,10 @@ bool editor::Conector::fileExists(const fs::path& path) {
 
 void* editor::Conector::loadSharedLibrary(const std::string& libPath) {
     #ifdef _WIN32
+        // its folder holds the DLLs of C++ plugins
+        SetDllDirectoryA(fs::path(libPath).parent_path().string().c_str());
         HMODULE libHandle = LoadLibrary(libPath.c_str());
+        SetDllDirectoryA(nullptr);
         if (!libHandle) {
             Out::error("Failed to load library: %s (Error code: %lu)", libPath.c_str(), GetLastError());
             return nullptr;
@@ -177,6 +180,17 @@ bool editor::Conector::connect(const fs::path& buildPath, std::string libName){
         return false;
     }
 
+    // Libraries of C++ plugins, which the library finds beside itself
+    const fs::path pluginLibraries = buildPath / "plugin-bin";
+    if (fs::is_directory(pluginLibraries, ec)) {
+        for (const auto& entry : fs::directory_iterator(pluginLibraries, ec)) {
+            std::error_code cpEc;
+            if (entry.is_regular_file(cpEc)) {
+                fs::copy_file(entry.path(), copyPath.parent_path() / entry.path().filename(), fs::copy_options::overwrite_existing, cpEc);
+            }
+        }
+    }
+
     libHandle = loadSharedLibrary(copyPath.string());
     if (!libHandle) {
         std::error_code rmEc;
@@ -213,6 +227,12 @@ void editor::Conector::init(Scene* scene){
     }
 
     callLibraryFunction(libHandle, "initScripts", scene);
+}
+
+void editor::Conector::initPlugins(){
+    if (libHandle) {
+        callLibraryFunction(libHandle, "initPlugins");
+    }
 }
 
 void editor::Conector::cleanup(Scene* scene){

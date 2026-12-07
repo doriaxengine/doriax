@@ -8,6 +8,7 @@
 
 #include "Engine.h"
 #include "DoriaxApple.h"
+#import "plugin/DoriaxPlugin.h"
 #import "DoriaxGameController.h"
 
 @implementation Renderer
@@ -41,6 +42,8 @@ static CGSize _screenSize;
 
 - (nonnull instancetype)initWithMetalKitView:(nonnull MTKView *)view withArgs:(NSArray*)args;
 {
+    // the plugins can be called from the start
+    [DoriaxPlugin startPlugins];
     doriax::Engine::systemInit((int)[args count], [self getArray:args], new DoriaxApple());
 
     [DoriaxGameController start];

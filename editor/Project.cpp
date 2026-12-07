@@ -38,6 +38,7 @@
 
 #include "AppSettings.h"
 #include "Out.h"
+#include "service/NativePlugin.h"
 #include "subsystem/MeshSystem.h"
 #include "subsystem/UISystem.h"
 #include "command/CommandHandle.h"
@@ -2733,6 +2734,32 @@ editor::LogicLanguage editor::Project::getLogicLanguage() const{
 
 void editor::Project::setPhysics2DEnabled(bool enabled){
     this->physics2DEnabled = enabled;
+}
+
+void editor::Project::setDisabledPlugins(const std::set<std::string>& plugins){
+    this->disabledPlugins = plugins;
+}
+
+const std::set<std::string>& editor::Project::getDisabledPlugins() const{
+    return disabledPlugins;
+}
+
+std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(bool warnInvalid) const{
+    std::vector<NativePluginInfo> plugins;
+    for (NativePluginInfo& plugin : NativePlugins::scan(getProjectPath())) {
+        if (disabledPlugins.count(plugin.name)) continue;
+        if (!plugin.error.empty()) {
+            if (warnInvalid) {
+                std::error_code ec;
+                Out::warning("Plugin %s is left out: %s %s",
+                    FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, getProjectPath(), ec)).c_str(),
+                    NativePlugins::descriptorName, plugin.error.c_str());
+            }
+            continue;
+        }
+        plugins.push_back(std::move(plugin));
+    }
+    return plugins;
 }
 
 bool editor::Project::isPhysics2DEnabled() const{
@@ -5499,6 +5526,7 @@ void editor::Project::resetConfigs() {
     logicLanguage = defaultLogicLanguage;
     physics2DEnabled = defaultPhysics2DEnabled;
     physics3DEnabled = defaultPhysics3DEnabled;
+    disabledPlugins.clear();
     capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
     versionControlMetadata = defaultVersionControlMetadata;
@@ -6974,6 +7002,7 @@ void editor::Project::configureGenerator() {
 
     std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
+    generator.setPlugins(collectEnabledPlugins(false));
     generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
 }
 
@@ -10665,6 +10694,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
+        generator.setPlugins(collectEnabledPlugins(true));
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
@@ -10675,9 +10705,10 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         if (isCancelled()) { markStartupDone(); return; }
 
-        const bool hasCppScripts = !mergedCppScripts.empty();
+        // C++ plugins build into the same library as the scripts
+        const bool usesLibrary = !mergedCppScripts.empty() || generator.hasCppPluginsFor(NativePlugins::getHostPlatform());
 
-        if (hasCppScripts) {
+        if (usesLibrary) {
             // Default needs a discoverable compatible kit; explicit kits may
             // live outside PATH and are ABI-checked by the generated CMake.
             const bool useDefaultKit = buildSettings.cCompiler.empty() && buildSettings.cxxCompiler.empty() && buildSettings.generator.empty();
@@ -10716,7 +10747,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, hasCppScripts, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -10771,6 +10802,11 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 
+                // before any script, which may call them
+                if (usesLibrary) {
+                    conector.initPlugins();
+                }
+
                 // By index, and guarded: a script here can call addChildScene(), which
                 // initializes another entry and appends to runtimeScenes. Initializing from
                 // the snapshot above would then run a scene's scripts a second time.
@@ -10782,7 +10818,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     entry.initializing = true;
 
                     Scene* scene = entry.runtime->scene;
-                    if (hasCppScripts) {
+                    if (usesLibrary) {
                         conector.init(scene);
                     } else {
                         LuaBinding::initializeLuaScripts(scene);
@@ -11665,6 +11701,8 @@ void editor::Project::stop(uint32_t sceneId) {
             }
 
             if (libraryConnected) {
+                // their code goes with the library
+                NativePlugin::clearPlugins();
                 conector.disconnect();
             }
 

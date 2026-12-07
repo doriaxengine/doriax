@@ -26,24 +26,44 @@ namespace {
         return true;
     }
 
-    // Identifiers between dots, at least two of them
-    bool isJavaName(const std::string& value) {
-        if (value.empty() || value.back() == '.') return false;
+    // Identifiers between separators, at least minParts of them
+    bool isQualifiedName(const std::string& value, const std::string& separator, int minParts) {
+        if (value.empty()) return false;
         size_t start = 0;
         int parts = 0;
-        while (start < value.size()) {
-            const size_t dot = value.find('.', start);
-            const size_t end = (dot == std::string::npos) ? value.size() : dot;
+        while (true) {
+            const size_t next = value.find(separator, start);
+            const size_t end = (next == std::string::npos) ? value.size() : next;
             if (!isIdentifier(value, start, end)) return false;
             parts++;
-            if (dot == std::string::npos) break;
-            start = dot + 1;
+            if (next == std::string::npos) break;
+            start = next + separator.size();
         }
-        return parts >= 2;
+        return parts >= minParts;
     }
 
-    // The values go into Gradle files as written, so nothing that could leave a string
-    bool isGradleSafe(const std::string& value, const std::string& extra) {
+    bool isJavaName(const std::string& value) {
+        return isQualifiedName(value, ".", 2);
+    }
+
+    // An Objective-C class, or a Swift one with its module
+    bool isAppleClassName(const std::string& value) {
+        return isQualifiedName(value, ".", 1) && std::count(value.begin(), value.end(), '.') <= 1;
+    }
+
+    bool isCppClassName(const std::string& value) {
+        return isQualifiedName(value, "::", 1);
+    }
+
+    bool isJavaScriptName(const std::string& value) {
+        if (value.empty() || std::isdigit(static_cast<unsigned char>(value[0]))) return false;
+        return std::all_of(value.begin(), value.end(), [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$';
+        });
+    }
+
+    // Written into build files as is, so nothing that ends a string
+    bool isPlain(const std::string& value, const std::string& extra) {
         if (value.empty()) return false;
         for (char c : value) {
             if (!std::isalnum(static_cast<unsigned char>(c)) && extra.find(c) == std::string::npos) return false;
@@ -53,11 +73,37 @@ namespace {
 
     // group:artifact:version, with what Gradle allows in versions and classifiers
     bool isDependency(const std::string& value) {
-        return isGradleSafe(value, "._-:+@[](),") && std::count(value.begin(), value.end(), ':') >= 2;
+        return isPlain(value, "._-:+@[](),") && std::count(value.begin(), value.end(), ':') >= 2;
     }
 
     bool isRepository(const std::string& value) {
-        return value.rfind("https://", 0) == 0 && isGradleSafe(value, "._-:/~%?=&+@");
+        return value.rfind("https://", 0) == 0 && isPlain(value, "._-:/~%?=&+@");
+    }
+
+    bool isFrameworkName(const std::string& value) {
+        return isPlain(value, "_+-.");
+    }
+
+    bool isProductName(const std::string& value) {
+        return isPlain(value, "_-.");
+    }
+
+    // One to three numbers, as Swift package versions are compared
+    bool isVersion(const std::string& value) {
+        if (value.empty() || value.front() == '.' || value.back() == '.' || value.find("..") != std::string::npos) return false;
+        return isPlain(value, ".") && std::count(value.begin(), value.end(), '.') <= 2
+            && std::all_of(value.begin(), value.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.'; });
+    }
+
+    // Inside its folder: relative, without ..
+    bool isInnerPath(const std::string& value) {
+        if (value.empty()) return false;
+        const fs::path path = editor::FileUtils::pathFromUtf8(value);
+        if (path.is_absolute() || path.has_root_name()) return false;
+        for (const fs::path& part : path) {
+            if (part == "..") return false;
+        }
+        return true;
     }
 
     std::string toLower(std::string value) {
@@ -65,20 +111,157 @@ namespace {
         return value;
     }
 
-    bool readStringList(const YAML::Node& node, const char* key, bool (*valid)(const std::string&),
-                        std::vector<std::string>& out, std::string& error) {
-        if (!node[key]) return true;
-        if (!node[key].IsSequence()) {
-            error = std::string("android.") + key + " must be a list";
+    std::string scalar(const YAML::Node& node) {
+        return (node && node.IsScalar()) ? node.Scalar() : std::string();
+    }
+
+    // Keeps the first error, the one the descriptor shows first
+    struct Reader {
+        std::string& error;
+
+        bool fail(const std::string& message) {
+            if (error.empty()) error = message;
             return false;
         }
-        for (const auto& item : node[key]) {
-            const std::string value = item.IsScalar() ? item.as<std::string>() : "";
-            if (!valid(value)) {
-                error = std::string("android.") + key + " has an invalid entry: \"" + value + "\"";
-                return false;
+
+        bool section(const YAML::Node& node, const std::string& name) {
+            if (node && !node.IsMap() && !node.IsNull()) return fail(name + " must be a map");
+            return true;
+        }
+
+        bool list(const YAML::Node& node, const std::string& key, bool (*valid)(const std::string&),
+                  std::vector<std::string>& out) {
+            if (!node) return true;
+            if (!node.IsSequence()) return fail(key + " must be a list");
+            for (const auto& item : node) {
+                const std::string value = scalar(item);
+                if (!valid(value)) return fail(key + " has an invalid entry: \"" + value + "\"");
+                if (std::find(out.begin(), out.end(), value) == out.end()) out.push_back(value);
             }
-            if (std::find(out.begin(), out.end(), value) == out.end()) out.push_back(value);
+            return true;
+        }
+    };
+
+    bool isPlistInteger(const std::string& text) {
+        size_t start = (!text.empty() && (text[0] == '-' || text[0] == '+')) ? 1 : 0;
+        return start < text.size() && text.size() - start <= 18
+            && std::all_of(text.begin() + start, text.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
+    }
+
+    bool isPlistReal(const std::string& text) {
+        if (text.empty() || text.find_first_not_of("+-.0123456789eE") != std::string::npos) return false;
+        try {
+            size_t used = 0;
+            std::stod(text, &used);
+            return used == text.size();
+        } catch (...) {
+            return false;
+        }
+    }
+
+    // Quoted text is a string; plain text can also be a boolean or a number
+    bool readPlistValue(const YAML::Node& node, editor::PluginPlistValue& value, int depth) {
+        using Type = editor::PluginPlistValue::Type;
+        if (depth > 16) return false;
+        if (node.IsSequence()) {
+            value.type = Type::Array;
+            for (const auto& item : node) {
+                editor::PluginPlistValue itemValue;
+                if (!readPlistValue(item, itemValue, depth + 1)) return false;
+                value.items.push_back(itemValue);
+            }
+            return true;
+        }
+        if (node.IsMap()) {
+            value.type = Type::Dictionary;
+            for (const auto& entry : node) {
+                editor::PluginPlistValue itemValue;
+                if (!entry.first.IsScalar() || !readPlistValue(entry.second, itemValue, depth + 1)) return false;
+                value.keys.push_back(entry.first.Scalar());
+                value.items.push_back(itemValue);
+            }
+            return true;
+        }
+        if (!node.IsScalar()) return false;
+
+        value.text = node.Scalar();
+        value.type = Type::String;
+        if (node.Tag() == "?") {
+            if (value.text == "true" || value.text == "false") value.type = Type::Boolean;
+            else if (isPlistInteger(value.text)) value.type = Type::Integer;
+            else if (isPlistReal(value.text)) value.type = Type::Real;
+        }
+        return true;
+    }
+
+    bool readApplePart(const YAML::Node& node, const std::string& key, const fs::path& partDir,
+                       editor::PluginApplePart& part, Reader& reader) {
+        std::error_code ec;
+        part.present = fs::is_directory(partDir, ec) || node;
+        if (!reader.section(node, key) || !node || !node.IsMap()) return reader.error.empty();
+
+        if (node["class"]) {
+            part.className = scalar(node["class"]);
+            if (!isAppleClassName(part.className)) {
+                return reader.fail(key + ".class must be an Objective-C class, or a Swift one as Module.Class");
+            }
+        }
+
+        std::vector<std::string> frameworks;
+        if (!reader.list(node["frameworks"], key + ".frameworks", isFrameworkName, frameworks)) return false;
+        for (std::string framework : frameworks) {
+            const std::string suffix = ".framework";
+            if (framework.size() > suffix.size() && framework.compare(framework.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                framework.resize(framework.size() - suffix.size());
+            }
+            if (std::find(part.frameworks.begin(), part.frameworks.end(), framework) == part.frameworks.end()) {
+                part.frameworks.push_back(framework);
+            }
+        }
+
+        if (!reader.list(node["embed"], key + ".embed", [](const std::string& value) {
+                return isInnerPath(value) && isPlain(value, "_+-./ ");
+            }, part.embed)) return false;
+        for (const std::string& embed : part.embed) {
+            const fs::path bundle = editor::FileUtils::pathFromUtf8(embed);
+            if (bundle.extension() != ".framework" && bundle.extension() != ".xcframework") {
+                return reader.fail(key + ".embed takes .framework and .xcframework folders: \"" + embed + "\"");
+            }
+            if (!fs::is_directory(partDir / bundle, ec)) {
+                return reader.fail(key + ".embed names " + embed + ", which is not in the " + key + " folder");
+            }
+        }
+
+        const YAML::Node packages = node["packages"];
+        if (packages && !packages.IsSequence()) return reader.fail(key + ".packages must be a list");
+        for (const auto& item : packages ? packages : YAML::Node(YAML::NodeType::Sequence)) {
+            if (!item.IsMap()) return reader.fail(key + ".packages takes maps with url, version and products");
+            editor::PluginSwiftPackage package;
+            package.url = scalar(item["url"]);
+            package.version = scalar(item["version"]);
+            if (!isRepository(package.url)) return reader.fail(key + ".packages has an invalid url: \"" + package.url + "\"");
+            if (!isVersion(package.version)) {
+                return reader.fail(key + ".packages needs a version like 1.2.0 for " + package.url);
+            }
+            if (!reader.list(item["products"], key + ".packages products", isProductName, package.products)) return false;
+            if (package.products.empty()) return reader.fail(key + ".packages names no products of " + package.url);
+            part.packages.push_back(package);
+        }
+
+        const YAML::Node plist = node["plist"];
+        if (plist && !plist.IsMap()) return reader.fail(key + ".plist must be a map of Info.plist keys");
+        // The export writes these itself
+        static const std::set<std::string> reserved = {"CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion",
+            "CFBundleDisplayName", "CFBundleName", "CFBundleExecutable", "CFBundlePackageType", "DoriaxPlugins"};
+        for (const auto& entry : plist ? plist : YAML::Node(YAML::NodeType::Map)) {
+            const std::string plistKey = scalar(entry.first);
+            if (plistKey.empty()) return reader.fail(key + ".plist has an empty key");
+            if (reserved.count(plistKey)) return reader.fail(key + ".plist cannot set " + plistKey + ", which the export writes");
+            editor::PluginPlistValue value;
+            if (!readPlistValue(entry.second, value, 0)) {
+                return reader.fail(key + ".plist " + plistKey + " must be a string, boolean, number, list or map");
+            }
+            part.plist.emplace_back(plistKey, value);
         }
         return true;
     }
@@ -89,8 +272,12 @@ namespace {
 
         std::error_code ec;
         plugin.hasAndroid = fs::is_directory(plugin.getAndroidDir(), ec);
+        plugin.hasWeb = fs::is_directory(plugin.getWebDir(), ec);
+        plugin.hasCpp = fs::is_directory(plugin.getCppDir(), ec);
+        plugin.hasEditor = fs::is_directory(plugin.getEditorDir(), ec);
 
         const std::string folderName = editor::FileUtils::pathToUtf8(dir.filename());
+        Reader reader{plugin.error};
 
         YAML::Node root;
         try {
@@ -114,41 +301,96 @@ namespace {
             }
 
             const YAML::Node android = root["android"];
-            if (android && !android.IsMap() && !android.IsNull()) {
-                plugin.error = "android must be a map";
-                return plugin;
-            }
+            if (!reader.section(android, "android")) return plugin;
             if (android) plugin.hasAndroid = true;
 
             plugin.androidNamespace = "org.doriaxengine.plugins." + toLower(plugin.name);
             if (android && android.IsMap()) {
                 if (android["class"]) {
-                    plugin.androidClass = android["class"].IsScalar() ? android["class"].as<std::string>() : "";
+                    plugin.androidClass = scalar(android["class"]);
                     if (!isJavaName(plugin.androidClass)) {
-                        plugin.error = "android.class must be a Java class with its package, like com.company.MyPlugin";
+                        reader.fail("android.class must be a Java class with its package, like com.company.MyPlugin");
                         return plugin;
                     }
                 }
                 if (android["namespace"]) {
-                    plugin.androidNamespace = android["namespace"].IsScalar() ? android["namespace"].as<std::string>() : "";
+                    plugin.androidNamespace = scalar(android["namespace"]);
                     if (!isJavaName(plugin.androidNamespace)) {
-                        plugin.error = "android.namespace must be a Java package, like com.company.myplugin";
+                        reader.fail("android.namespace must be a Java package, like com.company.myplugin");
                         return plugin;
                     }
                 }
                 if (android["minSdk"]) {
                     const int minSdk = android["minSdk"].as<int>();
                     if (minSdk < 1 || minSdk > 1000) {
-                        plugin.error = "android.minSdk must be an Android API level";
+                        reader.fail("android.minSdk must be an Android API level");
                         return plugin;
                     }
                     plugin.androidMinSdk = static_cast<unsigned int>(minSdk);
                 }
-                if (!readStringList(android, "dependencies", isDependency, plugin.androidDependencies, plugin.error)) return plugin;
-                if (!readStringList(android, "repositories", isRepository, plugin.androidRepositories, plugin.error)) return plugin;
+                if (!reader.list(android["dependencies"], "android.dependencies", isDependency, plugin.androidDependencies)) return plugin;
+                if (!reader.list(android["repositories"], "android.repositories", isRepository, plugin.androidRepositories)) return plugin;
+            }
+
+            if (!readApplePart(root["ios"], "ios", plugin.getIOSDir(), plugin.ios, reader)) return plugin;
+            if (!readApplePart(root["macos"], "macos", plugin.getMacOSDir(), plugin.macos, reader)) return plugin;
+
+            const YAML::Node web = root["web"];
+            if (!reader.section(web, "web")) return plugin;
+            if (web) plugin.hasWeb = true;
+            if (web && web.IsMap() && web["class"]) {
+                plugin.webClass = scalar(web["class"]);
+                if (!isJavaScriptName(plugin.webClass)) {
+                    reader.fail("web.class must be a JavaScript class name");
+                    return plugin;
+                }
+            }
+
+            const YAML::Node cpp = root["cpp"];
+            if (!reader.section(cpp, "cpp")) return plugin;
+            if (cpp) plugin.hasCpp = true;
+            if (cpp && cpp.IsMap()) {
+                if (cpp["class"]) {
+                    plugin.cppClass = scalar(cpp["class"]);
+                    if (!isCppClassName(plugin.cppClass)) {
+                        reader.fail("cpp.class must be a C++ class, like MyPlugin or company::MyPlugin");
+                        return plugin;
+                    }
+                    const size_t colons = plugin.cppClass.rfind("::");
+                    plugin.cppHeader = (colons == std::string::npos ? plugin.cppClass : plugin.cppClass.substr(colons + 2)) + ".h";
+                }
+                if (cpp["header"]) {
+                    plugin.cppHeader = scalar(cpp["header"]);
+                    if (plugin.cppClass.empty() || !isInnerPath(plugin.cppHeader)) {
+                        reader.fail("cpp.header must be a path in the cpp folder, with cpp.class");
+                        return plugin;
+                    }
+                }
+                if (!plugin.cppClass.empty() && !fs::is_regular_file(plugin.getCppDir() / editor::FileUtils::pathFromUtf8(plugin.cppHeader), ec)) {
+                    reader.fail("cpp.header " + plugin.cppHeader + " is not in the cpp folder");
+                    return plugin;
+                }
+                std::vector<std::string> platforms;
+                if (!reader.list(cpp["platforms"], "cpp.platforms", [](const std::string& value) {
+                        const auto& known = editor::NativePlugins::getPlatforms();
+                        return std::find(known.begin(), known.end(), value) != known.end();
+                    }, platforms)) {
+                    plugin.error += "; it takes windows, linux, macos, ios, android and web";
+                    return plugin;
+                }
+                plugin.cppPlatforms.insert(platforms.begin(), platforms.end());
+                if (cpp["platforms"] && plugin.cppPlatforms.empty()) {
+                    reader.fail("cpp.platforms is empty");
+                    return plugin;
+                }
+            }
+
+            if (plugin.hasEditor && !fs::is_regular_file(plugin.getEditorDir() / editor::NativePlugins::editorScriptName, ec)) {
+                reader.fail(std::string("the editor folder has no ") + editor::NativePlugins::editorScriptName);
+                return plugin;
             }
         } catch (const YAML::Exception& e) {
-            plugin.error = std::string("has an invalid value: ") + e.what();
+            reader.fail(std::string("has an invalid value: ") + e.what());
         }
 
         return plugin;
@@ -167,6 +409,45 @@ fs::path editor::NativePluginInfo::getAndroidDir() const {
     return dir / NativePlugins::androidDirName;
 }
 
+fs::path editor::NativePluginInfo::getIOSDir() const {
+    return dir / NativePlugins::iosDirName;
+}
+
+fs::path editor::NativePluginInfo::getMacOSDir() const {
+    return dir / NativePlugins::macosDirName;
+}
+
+fs::path editor::NativePluginInfo::getWebDir() const {
+    return dir / NativePlugins::webDirName;
+}
+
+fs::path editor::NativePluginInfo::getCppDir() const {
+    return dir / NativePlugins::cppDirName;
+}
+
+fs::path editor::NativePluginInfo::getEditorDir() const {
+    return dir / NativePlugins::editorDirName;
+}
+
+bool editor::NativePluginInfo::buildsCppFor(const std::string& platform) const {
+    return hasCpp && (cppPlatforms.empty() || cppPlatforms.count(platform) > 0);
+}
+
+const std::vector<std::string>& editor::NativePlugins::getPlatforms() {
+    static const std::vector<std::string> platforms = {"windows", "linux", "macos", "ios", "android", "web"};
+    return platforms;
+}
+
+std::string editor::NativePlugins::getHostPlatform() {
+#if defined(_WIN32)
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#else
+    return "linux";
+#endif
+}
+
 bool editor::NativePlugins::isNameValid(const std::string& name) {
     return !name.empty() && name.size() <= 64 && std::isalpha(static_cast<unsigned char>(name[0]))
         && isIdentifier(name, 0, name.size());
@@ -176,9 +457,69 @@ bool editor::NativePlugins::isDescriptor(const fs::path& path) {
     return path.filename() == descriptorName;
 }
 
-bool editor::NativePlugins::isPlatformDir(const fs::path& path) {
+bool editor::NativePlugins::isPartDir(const fs::path& path) {
+    const fs::path name = path.filename();
+    if (name != androidDirName && name != iosDirName && name != macosDirName && name != webDirName
+            && name != cppDirName && name != editorDirName) {
+        return false;
+    }
     std::error_code ec;
-    return path.filename() == androidDirName && fs::is_regular_file(path.parent_path() / descriptorName, ec);
+    return fs::is_regular_file(path.parent_path() / descriptorName, ec);
+}
+
+std::string editor::NativePlugins::getPreprocessorCondition(const std::set<std::string>& platforms) {
+    if (platforms.empty() || platforms.size() == getPlatforms().size()) return "1";
+
+    static const std::map<std::string, std::string> conditions = {
+        {"windows", "defined(_WIN32)"},
+        {"linux", "((defined(__linux__) || defined(__FreeBSD__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__))"},
+        {"macos", "(defined(__APPLE__) && !TARGET_OS_IPHONE)"},
+        {"ios", "(defined(__APPLE__) && TARGET_OS_IPHONE)"},
+        {"android", "defined(__ANDROID__)"},
+        {"web", "defined(__EMSCRIPTEN__)"}};
+    std::string condition;
+    for (const std::string& platform : platforms) {
+        if (!condition.empty()) condition += " || ";
+        condition += conditions.at(platform);
+    }
+    return condition;
+}
+
+std::string editor::NativePlugins::getCMakeCondition(const std::set<std::string>& platforms) {
+    if (platforms.empty() || platforms.size() == getPlatforms().size()) return "TRUE";
+
+    static const std::map<std::string, std::string> systems = {
+        {"windows", "Windows"}, {"linux", "Linux|FreeBSD"}, {"macos", "Darwin"},
+        {"ios", "iOS"}, {"android", "Android"}, {"web", "Emscripten"}};
+    std::string names;
+    for (const std::string& platform : platforms) {
+        if (!names.empty()) names += "|";
+        names += systems.at(platform);
+    }
+    return "CMAKE_SYSTEM_NAME MATCHES \"^(" + names + ")$\"";
+}
+
+std::vector<fs::path> editor::NativePlugins::listFiles(const fs::path& dir, const std::set<std::string>& extensions) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return files;
+
+    auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
+    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const fs::path name = it->path().filename();
+        if (name.empty() || name.native()[0] == '.') {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        if (!it->is_regular_file(ec)) continue;
+        if (extensions.empty() || extensions.count(toLower(FileUtils::pathToUtf8(it->path().extension())))) {
+            files.push_back(it->path().lexically_relative(dir));
+        }
+    }
+    std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
+        return a.generic_string() < b.generic_string();
+    });
+    return files;
 }
 
 std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path& projectPath) {
@@ -196,7 +537,7 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
         if (!it->is_directory(ec)) continue;
 
         const fs::path& dir = it->path();
-        if (isSkippedDir(dir) || isPlatformDir(dir)) {
+        if (isSkippedDir(dir) || isPartDir(dir)) {
             it.disable_recursion_pending();
             continue;
         }
@@ -209,7 +550,7 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
         return (a.name != b.name) ? a.name < b.name : a.dir < b.dir;
     });
 
-    // The name is how the game calls a plugin, so it can't repeat
+    // The name is how scripts call a plugin, so it can't repeat
     std::map<std::string, fs::path> names;
     for (NativePluginInfo& plugin : plugins) {
         if (!plugin.error.empty()) continue;

@@ -105,6 +105,8 @@ namespace doriax::editor {
         // C++ files copyGenerated() and copyCppScripts() wrote, relative to the project root,
         // so the Xcode workspace leaves out files an earlier export left there
         std::set<fs::path> cppExportedPaths;
+        // Enabled plugins, from collectPlugins()
+        std::vector<NativePluginInfo> plugins;
 
         // Scales values passed to setProgress so the generation steps (written
         // for the [0,1] SourceCode range) map into [0, 0.5] for Desktop/Web,
@@ -156,13 +158,28 @@ namespace doriax::editor {
         bool copyLua();
         bool copyCppScripts();
         bool copyEngine();
+        // Where the engine sources of this editor are, empty when not found
+        fs::path findSdkRoot() const;
         bool writeExportSettingsScript(std::string& cmakeContent);
         bool writeAndroidProjectSettings();
-        // The project's plugins an Android export builds in; fails on an invalid one
-        bool collectAndroidPlugins(std::vector<NativePluginInfo>& plugins);
-        // Copies them into the workspace as Gradle modules the app depends on
-        bool writeAndroidPlugins(const std::vector<NativePluginInfo>& plugins, unsigned int minSdk, unsigned int compileSdk,
+        // The enabled plugins of the project; fails on an invalid one
+        bool collectPlugins();
+        // Part folders into project/plugins, web parts as one script
+        bool copyPlugins();
+        // project/plugins/<plugin folder>/<part>
+        fs::path getPluginExportDir(const NativePluginInfo& plugin, const char* part) const;
+        std::string getPluginExportPath(const NativePluginInfo& plugin, const char* part) const;
+        // The CMake of the plugins, before and after the target exists
+        std::string buildPluginSourcesCMake() const;
+        std::string buildPluginTargetCMake() const;
+        // The web parts as one script the build runs before the engine
+        std::string buildWebPluginsScript(const fs::path& sdkRoot) const;
+        // The android parts as Gradle modules the app depends on
+        bool writeAndroidPlugins(const std::vector<NativePluginInfo>& androidPlugins, unsigned int minSdk, unsigned int compileSdk,
                                  std::string& appGradle);
+        // Plugin parts in the iOS and macOS targets
+        bool addXcodePluginSettings(std::string& xcodeProject);
+        void writePlistPlugins(std::string& plist, bool ios) const;
         bool writeAppleProjectSettings();
         bool addXcodeProjectSources(std::string& xcodeProject);
         bool writeXcodeBuildSettings(std::string& xcodeProject);

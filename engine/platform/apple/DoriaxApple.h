@@ -59,6 +59,9 @@ public:
     virtual doriax::AdMobBackend* getAdMobBackend() override;
     // iOS builds with DORIAX_STOREKIT only
     virtual doriax::InAppPurchaseBackend* getInAppPurchaseBackend() override;
+
+    // plugin/DoriaxPlugin.mm
+    virtual doriax::NativePluginBackend* getNativePluginBackend() override;
 };
 
 

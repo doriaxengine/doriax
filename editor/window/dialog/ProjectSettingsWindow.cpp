@@ -948,11 +948,8 @@ void ProjectSettingsWindow::open(Project* project) {
     m_androidAdmobEnabled = android.admobEnabled;
     snprintf(m_androidAdmobAppIdBuffer, sizeof(m_androidAdmobAppIdBuffer), "%s", android.admobAppId.c_str());
     m_androidBillingEnabled = android.billingEnabled;
-    m_androidDisabledPlugins = android.disabledPlugins;
-    m_androidPlugins.clear();
-    for (NativePluginInfo& plugin : NativePlugins::scan(m_project->getProjectPath())) {
-        if (plugin.hasAndroid) m_androidPlugins.push_back(std::move(plugin));
-    }
+    m_disabledPlugins = project->getDisabledPlugins();
+    m_plugins = NativePlugins::scan(project->getProjectPath());
 
     m_startSceneId = project->getStartSceneId();
     const SceneProject* startScene = project->getScene(m_startSceneId);
@@ -1043,6 +1040,11 @@ void ProjectSettingsWindow::drawSettings() {
 
         if (ImGui::BeginTabItem("Platforms")) {
             drawPlatformsSettings();
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Plugins")) {
+            drawPluginsSettings();
             ImGui::EndTabItem();
         }
 
@@ -1449,6 +1451,60 @@ void ProjectSettingsWindow::drawPlatformsSettings() {
     endSettingsPanel();
 }
 
+void ProjectSettingsWindow::drawPluginsSettings() {
+    if (beginSettingsPanel("##PluginsSettingsPanel")) {
+        if (m_plugins.empty()) {
+            drawSectionNote("No plugins in the project. A plugin is a folder with a doriax-plugin.yaml, "
+                "holding code for Android, iOS, macOS, the web, C++ or the editor.");
+        } else {
+            drawSectionNote("Folders of the project with a doriax-plugin.yaml. Unchecked ones stay in the project "
+                "but builds leave them out. The list is read when this dialog opens.");
+        }
+        if (!m_plugins.empty() && beginSettingsTable("##PluginsSettingsTable")) {
+            for (size_t i = 0; i < m_plugins.size(); i++) {
+                const NativePluginInfo& plugin = m_plugins[i];
+
+                std::vector<const char*> parts;
+                if (plugin.hasAndroid) parts.push_back("Android");
+                if (plugin.ios.present) parts.push_back("iOS");
+                if (plugin.macos.present) parts.push_back("macOS");
+                if (plugin.hasWeb) parts.push_back("Web");
+                if (plugin.hasCpp) parts.push_back("C++");
+                if (plugin.hasEditor) parts.push_back("Editor");
+                std::string partsText;
+                for (const char* part : parts) {
+                    if (!partsText.empty()) partsText += " \xc2\xb7 ";
+                    partsText += part;
+                }
+                if (partsText.empty()) partsText = "No parts";
+
+                beginSettingsRow(plugin.name.c_str());
+                bool enabled = m_disabledPlugins.count(plugin.name) == 0;
+                const std::string checkboxId = "##PluginEnabled" + std::to_string(i);
+                if (ImGui::Checkbox(checkboxId.c_str(), &enabled)) {
+                    if (enabled) {
+                        m_disabledPlugins.erase(plugin.name);
+                    } else {
+                        m_disabledPlugins.insert(plugin.name);
+                    }
+                }
+                ImGui::SameLine();
+                ImGui::TextUnformatted(partsText.c_str());
+                if (enabled && !plugin.error.empty()) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                    ImGui::TextWrapped("%s %s", NativePlugins::descriptorName, plugin.error.c_str());
+                    ImGui::PopStyleColor();
+                }
+                std::error_code ec;
+                const std::string folder = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, m_project->getProjectPath(), ec));
+                endSettingsRow(("Folder: " + folder).c_str());
+            }
+            ImGui::EndTable();
+        }
+    }
+    endSettingsPanel();
+}
+
 void ProjectSettingsWindow::drawWebSettings() {
     drawOverrideSetting("App Name", "##WebAppName", m_webApplicationNameBuffer, inheritedApplicationName(),
         "Title used by the exported web page. Empty means the shared application name.");
@@ -1751,34 +1807,11 @@ void ProjectSettingsWindow::drawAndroidSettings() {
     endSettingsRow("Compiles in Google Play Billing for the InAppPurchase class.");
 
     unsigned int pluginMinSdk = 0;
-    beginSettingsRow("Plugins");
-    if (m_androidPlugins.empty()) {
-        ImGui::TextDisabled("None in the project");
-    }
-    for (size_t i = 0; i < m_androidPlugins.size(); i++) {
-        const NativePluginInfo& plugin = m_androidPlugins[i];
-        bool enabled = m_androidDisabledPlugins.count(plugin.name) == 0;
-        const std::string label = plugin.name + "##AndroidPlugin_" + std::to_string(i);
-        if (ImGui::Checkbox(label.c_str(), &enabled)) {
-            if (enabled) {
-                m_androidDisabledPlugins.erase(plugin.name);
-            } else {
-                m_androidDisabledPlugins.insert(plugin.name);
-            }
-        }
-        std::error_code ec;
-        ImGui::SetItemTooltip("%s", FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, m_project->getProjectPath(), ec)).c_str());
-        if (!enabled) continue;
-        if (!plugin.error.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
-            ImGui::TextWrapped("%s %s", NativePlugins::descriptorName, plugin.error.c_str());
-            ImGui::PopStyleColor();
-        } else {
+    for (const NativePluginInfo& plugin : m_plugins) {
+        if (plugin.error.empty() && !m_disabledPlugins.count(plugin.name)) {
             pluginMinSdk = std::max(pluginMinSdk, plugin.androidMinSdk);
         }
     }
-    endSettingsRow("Folders of the project with a doriax-plugin.yaml: Java code, libraries and manifest entries that exports build into the app. Unchecked ones are left out.");
-
     const int requiredMinSdk = static_cast<int>(std::max({m_androidAdmobEnabled ? admobMinAndroidSdk : 0u,
         m_androidBillingEnabled ? billingMinAndroidSdk : 0u, pluginMinSdk}));
     if (m_androidMinSdk < requiredMinSdk) {
@@ -1932,7 +1965,7 @@ bool ProjectSettingsWindow::applySettings() {
     android.admobEnabled = m_androidAdmobEnabled;
     applyTextBuffer(android.admobAppId, m_androidAdmobAppIdBuffer);
     android.billingEnabled = m_androidBillingEnabled;
-    android.disabledPlugins = m_androidDisabledPlugins;
+    m_project->setDisabledPlugins(m_disabledPlugins);
 
     const SceneProject* startScene = m_project->getScene(m_startSceneId);
     if (startScene && !startScene->filepath.empty()) {

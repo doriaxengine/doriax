@@ -245,6 +245,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         list(APPEND PLATFORM_SOURCE
             ${PLATFORM_ROOT}/DoriaxWeb.cpp
             ${PLATFORM_ROOT}/WebPortals.cpp
+            ${PLATFORM_ROOT}/WebPlugins.cpp
             ${PLATFORM_ROOT}/main.cpp
         )
 
@@ -524,6 +525,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             add_definitions("-DDORIAX_APPLE")
 
             set(PLATFORM_ROOT ${DORIAX_ROOT}/platform/apple)
+            # DoriaxPlugin.h, for the Objective-C of plugins
+            include_directories(${PLATFORM_ROOT}/plugin)
 
             set(APP_BUNDLE_IDENTIFIER "org.doriax.doriaxengine")
             set(PLATFORM_EXEC_FLAGS MACOSX_BUNDLE)
@@ -547,6 +550,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 ${PLATFORM_ROOT}/Renderer.mm
                 ${PLATFORM_ROOT}/DoriaxApple.h
                 ${PLATFORM_ROOT}/DoriaxApple.mm
+                ${PLATFORM_ROOT}/plugin/DoriaxPlugin.mm
                 ${PLATFORM_ROOT}/DoriaxGameController.h
                 ${PLATFORM_ROOT}/DoriaxGameController.mm
             )
@@ -631,6 +635,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_definitions("-DWITH_MINIAUDIO")
 
         set(PLATFORM_ROOT ${DORIAX_ROOT}/platform/apple)
+        # DoriaxPlugin.h, for the Objective-C of plugins
+        include_directories(${PLATFORM_ROOT}/plugin)
 
         set(APP_BUNDLE_IDENTIFIER "org.doriax.doriaxengine")
 
@@ -653,6 +659,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             ${PLATFORM_ROOT}/Renderer.mm
             ${PLATFORM_ROOT}/DoriaxApple.h
             ${PLATFORM_ROOT}/DoriaxApple.mm
+            ${PLATFORM_ROOT}/plugin/DoriaxPlugin.mm
             ${PLATFORM_ROOT}/DoriaxGameController.h
             ${PLATFORM_ROOT}/DoriaxGameController.mm
         )
@@ -1156,6 +1163,7 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     file(GLOB_RECURSE PROJECT_SOURCE ${PROJECT_ROOT_GLOB}/*.cpp)
+    # @DORIAX_PLUGIN_SOURCES@
 
     # Embed the exported icon into the Windows executable (Explorer, taskbar
     # and window icon). Other platforms set the window icon at runtime instead.
@@ -1265,6 +1273,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     # variable names, into the project CMakeLists.txt it generates.
     set(DORIAX_TARGET ${APP_NAME})
     set(DORIAX_SCRIPTS_DIR ${PROJECT_ROOT}/scripts)
+    # @DORIAX_PLUGIN_TARGET@
     include(${PROJECT_ROOT}/ProjectBuild.cmake OPTIONAL)
 
 endif() # End standalone executable build

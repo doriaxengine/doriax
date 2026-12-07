@@ -195,6 +195,11 @@ int DoriaxWeb::init(int argc, char **argv){
 
     doriax::Engine::systemInit(argc, argv, new DoriaxWeb());
 
+    // events the web plugins sent while they started reach the engine now
+    EM_ASM({
+        if (typeof DoriaxPlugin !== 'undefined') DoriaxPlugin.start();
+    });
+
     // after systemInit: where IndexedDB is denied (a third-party frame, like YouTube Playables) the callback runs at once and logs
     EM_ASM(
 		FS.syncfs(true, function(err) {

@@ -113,8 +113,8 @@ namespace doriax::editor {
         char m_androidAdmobAppIdBuffer[128] = {0};
         bool m_androidBillingEnabled = false;
         // Found in the project when the dialog opens
-        std::vector<NativePluginInfo> m_androidPlugins;
-        std::set<std::string> m_androidDisabledPlugins;
+        std::vector<NativePluginInfo> m_plugins;
+        std::set<std::string> m_disabledPlugins;
 
         void drawSettings();
         void drawGeneralSettings();
@@ -126,6 +126,7 @@ namespace doriax::editor {
 
         // Each platform section draws rows into the table its header opens.
         void drawPlatformsSettings();
+        void drawPluginsSettings();
         void drawWebSettings();
         void drawLinuxSettings();
         void drawWindowsSettings();

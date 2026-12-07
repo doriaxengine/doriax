@@ -1443,11 +1443,13 @@ void Engine::systemPause(){
     // first, so audio the game pauses here stays paused after the resume
     Engine::onPause.call();
     AudioSystem::systemPause();
+    NativePlugin::pausePlugins();
     paused = true;
 }
 
 void Engine::systemResume(){
     AudioSystem::systemResume();
+    NativePlugin::resumePlugins();
     Engine::onResume.call();
     paused = false;
 }
