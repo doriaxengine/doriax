@@ -77,13 +77,14 @@ namespace {
         if (transform.position != localPosition || transform.rotation != localRotation){
             transform.position = localPosition;
             transform.rotation = localRotation;
-            if (position){
-                transform.worldPosition = *position;
-            }
-            if (rotation){
-                transform.worldRotation = *rotation;
-            }
             transform.needUpdate = true;
+        }
+        // also when only the world pose was stale
+        if (position){
+            transform.worldPosition = *position;
+        }
+        if (rotation){
+            transform.worldRotation = *rotation;
         }
     }
 
@@ -1287,7 +1288,7 @@ void PhysicsSystem::flushPendingDestroys3D(){
 #ifdef DORIAX_PHYSICS_2D
 void PhysicsSystem::updateTransformFromBody2D(Entity entity, Body2DComponent& body, float alpha, bool writePosition, bool writeRotation){
     Transform* transform = scene->findComponent<Transform>(entity);
-    if (!transform || !b2Body_IsValid(body.body)){
+    if (!transform || !b2Body_IsValid(body.body) || (!writePosition && !writeRotation)){
         return;
     }
 
@@ -1300,8 +1301,10 @@ void PhysicsSystem::updateTransformFromBody2D(Entity entity, Body2DComponent& bo
         }
     }
 
-    // Box2D does not own Z, it is kept from the current world position
-    Vector3 position(bTransform.p.x * pointsToMeterScale2D, bTransform.p.y * pointsToMeterScale2D, transform->worldPosition.z);
+    // Box2D does not own Z, it is kept from the local position
+    Transform* parent = (transform->parent != NULL_ENTITY) ? scene->findComponent<Transform>(transform->parent) : NULL;
+    float z = parent ? (parent->modelMatrix * transform->position).z : transform->position.z;
+    Vector3 position(bTransform.p.x * pointsToMeterScale2D, bTransform.p.y * pointsToMeterScale2D, z);
     Quaternion rotation(Angle::radToDefault(b2Rot_GetAngle(bTransform.q)), Vector3(0, 0, 1));
 
     setTransformWorldPose(scene, *transform, writePosition ? &position : NULL, writeRotation ? &rotation : NULL);
@@ -1317,7 +1320,7 @@ void PhysicsSystem::updateTransformFromBody2D(Entity entity, Body2DComponent& bo
 #ifdef DORIAX_PHYSICS_3D
 void PhysicsSystem::updateTransformFromBody3D(Entity entity, Body3DComponent& body, float alpha, bool writePosition, bool writeRotation){
     Transform* transform = scene->findComponent<Transform>(entity);
-    if (!transform || body.body.IsInvalid()){
+    if (!transform || body.body.IsInvalid() || (!writePosition && !writeRotation)){
         return;
     }
 
@@ -1388,8 +1391,9 @@ void PhysicsSystem::updateBody2DPosition(Signature signature, Entity entity, Bod
                 bNewAngle = Angle::defaultToRad(transform.worldRotation.getRoll());
             }
             bool moved = bTransform.p != bNewPosition || bAngle != bNewAngle;
+            const bool follow = moved && stepTime > 0.0f && body.type == BodyType::KINEMATIC && !body.newBody;
 
-            if (moved && stepTime > 0.0f && body.type == BodyType::KINEMATIC && !body.newBody){
+            if (follow){
                 // a velocity carries and pushes other bodies, spread over the steps left in the frame
                 float duration = stepTime * Engine::getFixedStepsLeft();
                 if (positionChanged){
@@ -1399,22 +1403,25 @@ void PhysicsSystem::updateBody2DPosition(Signature signature, Entity entity, Bod
                     b2Body_SetAngularVelocity(body.body, b2UnwindAngle(bNewAngle - bAngle) / duration);
                 }
                 b2Body_SetAwake(body.body, true);
-                body.followingTransform = true;
             }else{
                 if (moved){
                     b2Body_SetTransform(body.body, bNewPosition, rotationChanged ? b2MakeRot(bNewAngle) : bTransform.q);
                     b2Body_SetAwake(body.body, true);
                 }
-                if (body.followingTransform){
-                    if (positionChanged){
-                        b2Body_SetLinearVelocity(body.body, b2Vec2_zero);
-                    }
-                    if (rotationChanged){
-                        b2Body_SetAngularVelocity(body.body, 0.0f);
-                    }
-                    body.followingTransform = false;
-                }
+                // what the transform asked for is the body's now
+                body.syncedPosition = transform.worldPosition;
+                body.syncedRotation = transform.worldRotation;
             }
+
+            // a part that stops following stops moving
+            if (body.followingPosition && !(follow && positionChanged)){
+                b2Body_SetLinearVelocity(body.body, b2Vec2_zero);
+            }
+            if (body.followingRotation && !(follow && rotationChanged)){
+                b2Body_SetAngularVelocity(body.body, 0.0f);
+            }
+            body.followingPosition = follow && positionChanged;
+            body.followingRotation = follow && rotationChanged;
 
             // drawn from here to the step's end, a moved part at once
             const b2Transform current = b2Body_GetTransform(body.body);
@@ -1455,37 +1462,43 @@ void PhysicsSystem::updateBody3DPosition(Signature signature, Entity entity, Bod
                 jNewQuat = toValidatedJoltRotation(transform.worldRotation, entity, -1);
             }
             bool moved = jPosition != jNewPosition || jQuat != jNewQuat;
+            const bool follow = moved && stepTime > 0.0f && body.type == BodyType::KINEMATIC && !body.newBody;
 
-            if (moved && stepTime > 0.0f && body.type == BodyType::KINEMATIC && !body.newBody){
+            if (follow){
                 // a velocity carries and pushes other bodies, spread over the steps left in the frame
                 float fraction = 1.0f / Engine::getFixedStepsLeft();
-                JPH::Vec3 stepPosition = jPosition + (jNewPosition - jPosition) * fraction;
-                JPH::Quat stepRotation = jQuat.SLERP(jNewQuat, fraction).Normalized();
-                JPH::Vec3 linearVelocity = body_interface.GetLinearVelocity(body.body);
                 JPH::Vec3 angularVelocity = body_interface.GetAngularVelocity(body.body);
-                body_interface.MoveKinematic(body.body, stepPosition, stepRotation, stepTime);
-                // the part left to physics keeps its velocity
-                if (!positionChanged){
-                    body_interface.SetLinearVelocity(body.body, linearVelocity);
+                // a turn alone keeps its velocity, turning around the origin
+                if (positionChanged || body.followingPosition){
+                    body.keptVelocity = Vector3::ZERO;
+                }else if (!body.followingRotation){
+                    JPH::Vec3 linearVelocity = body_interface.GetLinearVelocity(body.body);
+                    body.keptVelocity = Vector3(linearVelocity.GetX(), linearVelocity.GetY(), linearVelocity.GetZ());
                 }
-                if (!rotationChanged){
+                JPH::Vec3 keptVelocity(body.keptVelocity.x, body.keptVelocity.y, body.keptVelocity.z);
+                JPH::Vec3 stepPosition = positionChanged ? jPosition + (jNewPosition - jPosition) * fraction : jPosition + keptVelocity * stepTime;
+                JPH::Quat stepRotation = jQuat.SLERP(jNewQuat, fraction).Normalized();
+                body_interface.MoveKinematic(body.body, stepPosition, stepRotation, stepTime);
+                // a turn of its own goes on
+                if (!rotationChanged && !body.followingRotation){
                     body_interface.SetAngularVelocity(body.body, angularVelocity);
                 }
-                body.followingTransform = true;
             }else{
                 if (moved){
                     body_interface.SetPositionAndRotation(body.body, jNewPosition, jNewQuat, JPH::EActivation::Activate);
                 }
-                if (body.followingTransform){
-                    if (positionChanged){
-                        body_interface.SetLinearVelocity(body.body, JPH::Vec3::sZero());
-                    }
-                    if (rotationChanged){
-                        body_interface.SetAngularVelocity(body.body, JPH::Vec3::sZero());
-                    }
-                    body.followingTransform = false;
+                if (body.followingPosition || body.followingRotation){
+                    body_interface.SetLinearVelocity(body.body, JPH::Vec3(body.keptVelocity.x, body.keptVelocity.y, body.keptVelocity.z));
                 }
+                if (body.followingRotation){
+                    body_interface.SetAngularVelocity(body.body, JPH::Vec3::sZero());
+                }
+                // what the transform asked for is the body's now
+                body.syncedPosition = transform.worldPosition;
+                body.syncedRotation = transform.worldRotation;
             }
+            body.followingPosition = follow && positionChanged;
+            body.followingRotation = follow && rotationChanged;
 
             // drawn from here to the step's end, a moved part at once
             body_interface.GetPositionAndRotation(body.body, jPosition, jQuat);
@@ -2300,11 +2313,6 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
         }
     }
 
-    body.needReloadBody = false;
-    body.needUpdateShapes = false;
-    body.newBody = true;
-    body.loadedScale = entityWorldScale(scene, entity);
-
     return true;
 }
 
@@ -2332,7 +2340,15 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
         activation = JPH::EActivation::DontActivate;
     }
 
-    JPH::BodyCreationSettings settings(shape, JPH::Vec3(0.0, 0.0, 0.0), JPH::Quat::sIdentity(), joltType, layer);
+    // where its entity is, so its activation finds it there
+    JPH::RVec3 position = JPH::RVec3::sZero();
+    JPH::Quat rotation = JPH::Quat::sIdentity();
+    if (Transform* transform = scene->findComponent<Transform>(entity)){
+        position = JPH::RVec3(transform->worldPosition.x, transform->worldPosition.y, transform->worldPosition.z);
+        rotation = toValidatedJoltRotation(transform->worldRotation, entity, -1);
+    }
+
+    JPH::BodyCreationSettings settings(shape, position, rotation, joltType, layer);
     settings.mMotionQuality = getBody3DMotionQualityToJolt(body.motionQuality);
     settings.mIsSensor = body.sensor;
     settings.mGravityFactor = body.gravityFactor;
@@ -2358,7 +2374,14 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     body.body = jbody->GetID();
     body.loadedCategoryBits = body.categoryBits;
     body.loadedMaskBits = body.maskBits;
+    body.needReloadBody = false;
+    body.needUpdateShapes = false;
+    body.newBody = true;
+    body.loadedScale = entityWorldScale(scene, entity);
+    body.previousPosition = Vector3(position.GetX(), position.GetY(), position.GetZ());
+    body.previousRotation = Quaternion(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
 
+    // last, its activation can run scripts
     body_interface.AddBody(body.body, activation);
 
     return true;
@@ -2513,8 +2536,14 @@ bool PhysicsSystem::loadBody2D(Entity entity){
             bodyDef.type = b2_dynamicBody;
         }
         bodyDef.userData = reinterpret_cast<void*>((uint64_t)entity);
+        // where its entity is, readable before the first step
+        if (Transform* transform = scene->findComponent<Transform>(entity)){
+            bodyDef.position = {transform->worldPosition.x / pointsToMeterScale2D, transform->worldPosition.y / pointsToMeterScale2D};
+            bodyDef.rotation = b2MakeRot(Angle::defaultToRad(transform->worldRotation.getRoll()));
+        }
 
         body.body = b2CreateBody(world2D, &bodyDef);
+        body.previousTransform = b2Body_GetTransform(body.body);
         body.newBody = true;
         body.needReloadBody = false;
         body.needUpdateShapes = true;
@@ -2587,10 +2616,14 @@ bool PhysicsSystem::loadBody3D(Entity entity){
 }
 
 void PhysicsSystem::loadAndPlaceBody3D(Entity entity){
-    Body3DComponent& body = scene->getComponent<Body3DComponent>(entity);
+    if (!loadBody3D(entity)){
+        return;
+    }
 
-    if (loadBody3D(entity) && !body.body.IsInvalid()){
-        updateBody3DPosition(scene->getSignature(entity), entity, body);
+    // its activation can run a script that removes it
+    Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
+    if (body && !body->body.IsInvalid()){
+        updateBody3DPosition(scene->getSignature(entity), entity, *body);
     }
 }
 
@@ -6589,22 +6622,17 @@ void PhysicsSystem::fixedUpdate(double dt){
             // the step's events can name an entity destroyed during it
             Entity entity = reinterpret_cast<uintptr_t>(event->userData);
 
-            // a following body is on its way to the Transform, the last step of the frame puts it there
             Body2DComponent* body = scene->findComponent<Body2DComponent>(entity);
             // a ragdoll part on a bone is not the bone's own Body2D
-            if (body && !B2_ID_EQUALS(event->bodyId, body->body)){
+            if (!body || !B2_ID_EQUALS(event->bodyId, body->body)){
                 continue;
             }
-            if (body && body->followingTransform){
-                if (Engine::getFixedStepsLeft() == 1){
-                    updateBody2DPosition(scene->getSignature(entity), entity, *body);
-                }
-                continue;
+            // a following body is on its way to the Transform, the last step of the frame puts it there
+            if ((body->followingPosition || body->followingRotation) && Engine::getFixedStepsLeft() == 1){
+                updateBody2DPosition(scene->getSignature(entity), entity, *body);
             }
 
-            if (body){
-                updateTransformFromBody2D(entity, *body, 1.0f);
-            }
+            updateTransformFromBody2D(entity, *body, 1.0f, !body->followingPosition, !body->followingRotation);
         }
 
         Box2DAux::manageEvents(scene, world2D);
@@ -6754,14 +6782,11 @@ void PhysicsSystem::fixedUpdate(double dt){
 		Signature signature = scene->getSignature(entity);
 
         // a following body is on its way to the Transform, the last step of the frame puts it there
-        if (body.followingTransform){
-            if (Engine::getFixedStepsLeft() == 1){
-                updateBody3DPosition(signature, entity, body);
-            }
-            continue;
+        if ((body.followingPosition || body.followingRotation) && Engine::getFixedStepsLeft() == 1){
+            updateBody3DPosition(signature, entity, body);
         }
 
-        updateTransformFromBody3D(entity, body, 1.0f);
+        updateTransformFromBody3D(entity, body, 1.0f, !body.followingPosition, !body.followingRotation);
     }
 
     for (int i = 0; i < softBodies3d->size(); i++){

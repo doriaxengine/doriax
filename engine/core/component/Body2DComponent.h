@@ -83,7 +83,9 @@ namespace doriax{
         BodyType type = BodyType::STATIC;
         bool newBody = true;
         Vector2 loadedScale = Vector2::UNIT_SCALE;
-        bool followingTransform = false; // kinematic, moving to its Transform with a velocity
+        // kinematic, moving to its Transform with a velocity
+        bool followingPosition = false;
+        bool followingRotation = false;
 #ifdef DORIAX_PHYSICS_2D
         // pose before the last step, drawn towards the current one
         b2Transform previousTransform = b2Transform_identity;

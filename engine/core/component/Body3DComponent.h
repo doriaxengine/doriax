@@ -122,7 +122,11 @@ namespace doriax{
         Vector3 loadedScale = Vector3::UNIT_SCALE;
         uint16_t loadedCategoryBits = 1;
         uint16_t loadedMaskBits = 0xFFFF;
-        bool followingTransform = false; // kinematic, moving to its Transform with a velocity
+        // kinematic, moving to its Transform with a velocity
+        bool followingPosition = false;
+        bool followingRotation = false;
+        // linear velocity it keeps while only turning to its Transform
+        Vector3 keptVelocity;
         // pose before the last step, drawn towards the current one
         Vector3 previousPosition;
         Quaternion previousRotation;

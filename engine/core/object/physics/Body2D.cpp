@@ -855,7 +855,7 @@ void Body2D::setPosition(Vector2 position){
     // jumps, not interpolated
     body.previousTransform.p = b2Body_GetPosition(body.body);
 
-    scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha());
+    scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha(), true, false);
 }
 
 float Body2D::getAngle() const{
@@ -876,7 +876,7 @@ void Body2D::setAngle(float angle){
     b2Body_SetAwake(body.body, true);
     body.previousTransform.q = b2Body_GetRotation(body.body);
 
-    scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha());
+    scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha(), false, true);
 }
 
 void Body2D::setLinearVelocity(Vector2 linearVelocity){

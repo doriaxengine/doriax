@@ -745,7 +745,7 @@ void Body3D::setPosition(Vector3 position){
     // jumps, not interpolated
     body.previousPosition = getPosition();
 
-    scene->getSystem<PhysicsSystem>()->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha());
+    scene->getSystem<PhysicsSystem>()->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), true, false);
 }
 
 Quaternion Body3D::getRotation() const{
@@ -765,7 +765,7 @@ void Body3D::setRotation(Quaternion rotation){
     getBodyInterface().SetRotation(body.body, physicsSystem->toValidatedJoltRotation(rotation, entity, -1), JPH::EActivation::Activate);
     body.previousRotation = getRotation();
 
-    physicsSystem->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha());
+    physicsSystem->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), false, true);
 }
 
 Vector3 Body3D::getLinearVelocity() const{
@@ -782,6 +782,8 @@ void Body3D::setLinearVelocity(Vector3 linearVelocity){
 
     checkBody(body);
     getBodyInterface().SetLinearVelocity(body.body, JPH::Vec3(linearVelocity.x, linearVelocity.y, linearVelocity.z));
+    // the velocity a turn to its Transform keeps
+    body.keptVelocity = linearVelocity;
 }
 
 void Body3D::setLinearVelocityClamped(Vector3 linearVelocity){
