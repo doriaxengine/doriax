@@ -245,7 +245,7 @@ namespace doriax{
 
         Scene* scene;
         PhysicsSystem* physicsSystem;
-		// woken or put to sleep outside the step
+		// heard after the step, Jolt calls with its active list locked
 		std::vector<Pending> pending;
 
 	public:
@@ -261,16 +261,9 @@ namespace doriax{
 
 			std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
 			// a character's inner body is not a Body3D
-			if (!isBody3D(scene, inBodyID, inBodyUserData)){
-				return;
-			}
-			// the caller may hold components, scripts hear it later
-			if (!physicsSystem->isSteppingWorld3D()){
+			if (isBody3D(scene, inBodyID, inBodyUserData)){
 				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), true});
-				return;
 			}
-			JoltCallbackScope scope(physicsSystem);
-			physicsSystem->onBodyActivated3D(Body3D(scene, inBodyUserData));
 		}
 
 		virtual void OnBodyDeactivated(const JPH::BodyID &inBodyID, uint64_t inBodyUserData) override{
@@ -279,19 +272,20 @@ namespace doriax{
 			}
 
 			std::lock_guard<std::recursive_mutex> lock(joltCallbackMutex);
-			if (!isBody3D(scene, inBodyID, inBodyUserData)){
-				return;
-			}
-			if (!physicsSystem->isSteppingWorld3D()){
+			if (isBody3D(scene, inBodyID, inBodyUserData)){
 				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), false});
-				return;
 			}
-			JoltCallbackScope scope(physicsSystem);
-			physicsSystem->onBodyDeactivated3D(Body3D(scene, inBodyUserData));
 		}
 
-		// where the engine holds no component
+		void clear(){
+			pending.clear();
+		}
+
+		// where nothing is held
 		void dispatchActivations(){
+			if (pending.empty()){
+				return;
+			}
 			std::vector<Pending> events;
 			events.swap(pending);
 
@@ -501,6 +495,10 @@ namespace doriax{
 		// a character destroyed, which an entity made later may reuse the id of
 		void forget(const JPH::CharacterVirtual* character){
 			pending.erase(std::remove_if(pending.begin(), pending.end(), [&](const Pending& event){ return event.source == character; }), pending.end());
+		}
+
+		void clear(){
+			pending.clear();
 		}
 
 		// the contacts since the last call, without what a callback has destroyed since

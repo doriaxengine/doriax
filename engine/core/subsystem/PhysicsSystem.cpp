@@ -1150,6 +1150,9 @@ void PhysicsSystem::clearSubscriptions(){
     onContactPersisted3D.clear();
     onContactRemoved3D.clear();
     shouldCollide3D.clear();
+    // queued for the ones just cleared
+    activationListener3D->clear();
+    characterListener3D->clear();
 #endif
 }
 
@@ -6750,9 +6753,6 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
-    // what woke or slept outside the step, nothing is held here
-    activationListener3D->dispatchActivations();
-
     if (world3DReady && (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0)){
 		applyBuoyancy3D(fixedStep);
 
@@ -6791,6 +6791,10 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
 
         updateTransformFromBody3D(entity, body, 1.0f, !followingPosition, !followingRotation);
+        // one made before the step has been stepped
+        if (!body.body.IsInvalid()){
+            body.newBody = false;
+        }
     }
 
     for (int i = 0; i < softBodies3d->size(); i++){
@@ -6816,6 +6820,9 @@ void PhysicsSystem::fixedUpdate(double dt){
             readRagdoll3D(ragdoll);
         }
     }
+
+    // what woke or slept since the last step, nothing is held here
+    activationListener3D->dispatchActivations();
 #endif
 }
 
