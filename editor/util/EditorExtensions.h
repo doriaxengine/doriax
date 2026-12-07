@@ -57,8 +57,7 @@ namespace doriax::editor {
         // Plugins waiting for trust, once per project opening
         std::vector<std::string> takeTrustRequest();
 
-        bool hasExtensions() const;
-        // The Plugins menu, with payloads for runCommand()
+        // The Plugins menu, with payloads for runCommand(); no children, no menu
         PlatformMenuItem buildMenu(uint32_t commandId) const;
         void runCommand(const std::string& payload);
         void drawWindows();

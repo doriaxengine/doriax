@@ -256,23 +256,10 @@ namespace {
         }
     }
 
-    bool isArraySchema(const Json& schema) {
-        const auto type = schema.find("type");
-        if (type == schema.end()) return false;
-        if (type->is_string()) return *type == "array";
-        if (!type->is_array()) return false;
-        bool array = false, object = false;
-        for (const Json& name : *type) {
-            array = array || name == "array";
-            object = object || name == "object";
-        }
-        return array && !object;
-    }
-
     // An empty table is {}, which the tool's schema can tell is []
     void fixEmptyArrays(Json& value, const Json& schema, int depth) {
         if (depth > maxJsonDepth || !schema.is_object()) return;
-        if (value.is_object() && value.empty() && isArraySchema(schema)) {
+        if (value.is_object() && value.empty() && schema.value("type", Json()) == "array") {
             value = Json::array();
         } else if (value.is_object()) {
             const auto properties = schema.find("properties");
@@ -586,10 +573,6 @@ bool editor::EditorExtensions::isDrawing() const {
     return drawing;
 }
 
-bool editor::EditorExtensions::hasExtensions() const {
-    return !extensions.empty() || !untrustedPlugins.empty();
-}
-
 void editor::EditorExtensions::reload() {
     reloadRequested = true;
 }
@@ -833,18 +816,10 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         }
     }
 
-    PlatformMenuItem separator;
-    separator.type = PlatformMenuItemType::Separator;
-    menu.children.push_back(separator);
-    menu.children.push_back(command("Reload Editor Scripts", "reload", false));
     return menu;
 }
 
 void editor::EditorExtensions::runCommand(const std::string& payload) {
-    if (payload == "reload") {
-        reload();
-        return;
-    }
     if (payload == "trust") {
         // asked again on the next frame
         trustAsked = false;

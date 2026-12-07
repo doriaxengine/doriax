@@ -519,8 +519,9 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     }));
 
     // what the editor parts of the project's plugins add
-    if (extensions.hasExtensions()) {
-        menu.menus.push_back(extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand)));
+    PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand));
+    if (!pluginsMenu.children.empty()) {
+        menu.menus.push_back(std::move(pluginsMenu));
     }
 
     menu.menus.push_back(menuSubmenu("Help", {

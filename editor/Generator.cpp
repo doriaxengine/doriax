@@ -1801,9 +1801,9 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     if (hasPluginLibraries) {
         cmakeContent += "# The libraries of plugins load from beside the library or executable\n";
         cmakeContent += "if(APPLE)\n";
-        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"@loader_path\" \"@loader_path/plugin-bin\")\n";
+        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"@loader_path\")\n";
         cmakeContent += "elseif(UNIX)\n";
-        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"$ORIGIN\" \"$ORIGIN/plugin-bin\")\n";
+        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"$ORIGIN\")\n";
         cmakeContent += "endif()\n\n";
     }
     cmakeContent += "include(${CMAKE_CURRENT_SOURCE_DIR}/ProjectBuild.cmake OPTIONAL)\n";
