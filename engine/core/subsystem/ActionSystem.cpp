@@ -607,7 +607,7 @@ void ActionSystem::setSpriteTextureRect(MeshComponent& mesh, SpriteComponent& sp
         return;
     }
 
-    MeshSystem::setSpriteFrameRect(mesh, sprite, sprite.framesRect[frameId].rect);
+    MeshSystem::setSpriteFrame(mesh, sprite, sprite.framesRect[frameId]);
 }
 
 void ActionSystem::spriteActionStart(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){

@@ -1126,6 +1126,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("numFramesRect", &SpriteComponent::numFramesRect)
         .addProperty("pivotPreset", &SpriteComponent::pivotPreset, &SpriteComponent::pivotPreset)
         .addProperty("pivot", &SpriteComponent::pivot, &SpriteComponent::pivot)
+        .addProperty("frameRegion", &SpriteComponent::frameRegion, &SpriteComponent::frameRegion)
         .addProperty("needUpdateSprite", &SpriteComponent::needUpdateSprite, &SpriteComponent::needUpdateSprite)
         .addProperty("needUpdateBatch", &SpriteComponent::needUpdateBatch, &SpriteComponent::needUpdateBatch)
         .endClass();

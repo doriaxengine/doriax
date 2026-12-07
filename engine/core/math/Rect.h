@@ -29,8 +29,8 @@ namespace doriax {
         float& operator [] ( const size_t i );
         Rect& operator = (const Rect& t);
         Rect& operator = (const Vector4& v);
-        bool operator == (const Rect& t);
-        bool operator != (const Rect& t);
+        bool operator == (const Rect& t) const;
+        bool operator != (const Rect& t) const;
         
         float getX() const;
         void setX(float x);

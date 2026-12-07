@@ -17,7 +17,7 @@ namespace doriax{
     private:
         SpriteAnimation* animation;
 
-        void applyFrameRect(Rect frameRect);
+        void applyFrame(const SpriteFrameData& frame);
 
     public:
         Sprite(Scene* scene);
@@ -58,6 +58,9 @@ namespace doriax{
         Vector2 getPivot() const;
 
         void addFrame(int id, const std::string& name, Rect rect);
+        // region: part of the sprite a trimmed frame fills, 0-1 from the top left
+        void addFrame(int id, const std::string& name, Rect rect, Rect region);
+        void addFrame(const std::string& name, Rect rect, Rect region);
         void addFrame(const std::string& name, float x, float y, float width, float height);
         void addFrame(float x, float y, float width, float height);
         void addFrame(Rect rect);

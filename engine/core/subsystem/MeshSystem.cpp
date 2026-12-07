@@ -572,10 +572,18 @@ bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, Came
 
     Vector2 pivotPos = getSpritePivot(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI);
 
-    mesh.buffer.addVector3(attVertex, Vector3(-pivotPos.x, -pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(sprite.width-pivotPos.x, -pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(sprite.width-pivotPos.x,  sprite.height-pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(-pivotPos.x,  sprite.height-pivotPos.y, 0));
+    // a trimmed frame fills its region of the quad, the image rows run up when flipped
+    const Rect& region = sprite.frameRegion;
+    float regionY = sprite.flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
+    float minX = sprite.width * region.getX() - pivotPos.x;
+    float maxX = sprite.width * (region.getX() + region.getWidth()) - pivotPos.x;
+    float minY = sprite.height * regionY - pivotPos.y;
+    float maxY = sprite.height * (regionY + region.getHeight()) - pivotPos.y;
+
+    mesh.buffer.addVector3(attVertex, Vector3(minX, minY, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(maxX, minY, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(maxX, maxY, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(minX, maxY, 0));
 
     Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
 
@@ -1227,6 +1235,19 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
     sprite.needUpdateFrameRect = false;
     mesh.submeshes[0].textureRect = frameRect;
     sprite.needUpdateBatch = true;
+}
+
+void MeshSystem::setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, const SpriteFrameData& frame){
+    setSpriteFrameRegion(sprite, frame.region);
+    setSpriteFrameRect(mesh, sprite, frame.rect);
+}
+
+// createSprite builds the quad over the region
+void MeshSystem::setSpriteFrameRegion(SpriteComponent& sprite, Rect region){
+    if (sprite.frameRegion != region){
+        sprite.frameRegion = region;
+        sprite.needUpdateSprite = true;
+    }
 }
 
 // createSprite sizes the inset by the frame, mirrored frames only flip the sign

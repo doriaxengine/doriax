@@ -1063,6 +1063,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setPivot", (void(Sprite::*)(float, float))&Sprite::setPivot)
         .addFunction("addFrame", 
             luabridge::overload<int, const std::string&, Rect>(&Sprite::addFrame),
+            luabridge::overload<int, const std::string&, Rect, Rect>(&Sprite::addFrame),
+            luabridge::overload<const std::string&, Rect, Rect>(&Sprite::addFrame),
             luabridge::overload<const std::string&, float, float, float, float>(&Sprite::addFrame),
             luabridge::overload<float, float, float, float>(&Sprite::addFrame),
             luabridge::overload<Rect>(&Sprite::addFrame))
