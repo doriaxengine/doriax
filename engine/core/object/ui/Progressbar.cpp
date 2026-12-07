@@ -57,6 +57,19 @@ ProgressbarType Progressbar::getType() const{
     return progresscomp.type;
 }
 
+void Progressbar::setFillMode(ProgressbarFillMode fillMode){
+    ProgressbarComponent& progresscomp = getComponent<ProgressbarComponent>();
+
+    progresscomp.fillMode = fillMode;
+    progresscomp.needUpdateProgressbar = true;
+}
+
+ProgressbarFillMode Progressbar::getFillMode() const{
+    ProgressbarComponent& progresscomp = getComponent<ProgressbarComponent>();
+
+    return progresscomp.fillMode;
+}
+
 void Progressbar::setValue(float value){
     ProgressbarComponent& progresscomp = getComponent<ProgressbarComponent>();
 

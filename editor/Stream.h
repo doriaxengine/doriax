@@ -96,6 +96,8 @@ namespace doriax::editor {
 
         static std::string progressbarTypeToString(ProgressbarType type);
         static ProgressbarType stringToProgressbarType(const std::string& str);
+        static std::string imageFillDirectionToString(ImageFillDirection direction);
+        static ImageFillDirection stringToImageFillDirection(const std::string& str);
 
         static std::string windowModeToString(WindowMode mode);
         static WindowMode stringToWindowMode(const std::string& str);

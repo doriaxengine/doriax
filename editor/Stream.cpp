@@ -941,6 +941,22 @@ ProgressbarType editor::Stream::stringToProgressbarType(const std::string& str) 
     return ProgressbarType::HORIZONTAL;
 }
 
+std::string editor::Stream::imageFillDirectionToString(ImageFillDirection direction) {
+    switch (direction) {
+        case ImageFillDirection::RIGHT_TO_LEFT: return "right_to_left";
+        case ImageFillDirection::TOP_TO_BOTTOM: return "top_to_bottom";
+        case ImageFillDirection::BOTTOM_TO_TOP: return "bottom_to_top";
+        default: return "left_to_right";
+    }
+}
+
+ImageFillDirection editor::Stream::stringToImageFillDirection(const std::string& str) {
+    if (str == "right_to_left") return ImageFillDirection::RIGHT_TO_LEFT;
+    if (str == "top_to_bottom") return ImageFillDirection::TOP_TO_BOTTOM;
+    if (str == "bottom_to_top") return ImageFillDirection::BOTTOM_TO_TOP;
+    return ImageFillDirection::LEFT_TO_RIGHT;
+}
+
 std::string editor::Stream::webPortalTypeToString(WebPortalType type) {
     switch (type) {
         case WebPortalType::CRAZYGAMES: return "crazygames";
@@ -5778,6 +5794,8 @@ YAML::Node editor::Stream::encodeProgressbarComponent(const ProgressbarComponent
     YAML::Node node;
     node["fill"] = progressbar.fill;
     node["type"] = progressbarTypeToString(progressbar.type);
+    if (progressbar.fillMode == ProgressbarFillMode::CROP)
+        node["fillMode"] = "crop";
     node["value"] = progressbar.value;
     node["fillMarginLeft"] = progressbar.fillMarginLeft;
     node["fillMarginRight"] = progressbar.fillMarginRight;
@@ -5795,6 +5813,7 @@ ProgressbarComponent editor::Stream::decodeProgressbarComponent(const YAML::Node
 
     if (node["fill"]) progressbar.fill = node["fill"].as<Entity>();
     if (node["type"]) progressbar.type = stringToProgressbarType(node["type"].as<std::string>());
+    progressbar.fillMode = node["fillMode"] && node["fillMode"].as<std::string>() == "crop" ? ProgressbarFillMode::CROP : ProgressbarFillMode::STRETCH;
     if (node["value"]) progressbar.value = node["value"].as<float>();
     if (node["fillMarginLeft"]) progressbar.fillMarginLeft = node["fillMarginLeft"].as<int>();
     if (node["fillMarginRight"]) progressbar.fillMarginRight = node["fillMarginRight"].as<int>();
@@ -6050,6 +6069,10 @@ YAML::Node editor::Stream::encodeImageComponent(const ImageComponent& image) {
     node["patchMarginTop"] = image.patchMarginTop;
     node["patchMarginBottom"] = image.patchMarginBottom;
     node["textureScaleFactor"] = image.textureScaleFactor;
+    if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
+        node["fillAmount"] = image.fillAmount;
+        node["fillDirection"] = imageFillDirectionToString(image.fillDirection);
+    }
     //node["needUpdatePatches"] = image.needUpdatePatches;
 
     return node;
@@ -6068,6 +6091,9 @@ ImageComponent editor::Stream::decodeImageComponent(const YAML::Node& node, cons
     if (node["patchMarginTop"]) image.patchMarginTop = node["patchMarginTop"].as<int>();
     if (node["patchMarginBottom"]) image.patchMarginBottom = node["patchMarginBottom"].as<int>();
     if (node["textureScaleFactor"]) image.textureScaleFactor = node["textureScaleFactor"].as<float>();
+    // written only when they differ from the defaults
+    image.fillAmount = node["fillAmount"] ? node["fillAmount"].as<float>() : 1.0f;
+    image.fillDirection = node["fillDirection"] ? stringToImageFillDirection(node["fillDirection"].as<std::string>()) : ImageFillDirection::LEFT_TO_RIGHT;
     //image.needUpdatePatches = node["needUpdatePatches"].as<bool>();
 
     return image;

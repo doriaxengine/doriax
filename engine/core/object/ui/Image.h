@@ -29,6 +29,13 @@ namespace doriax{
         unsigned int getPatchMarginRight() const;
         unsigned int getPatchMarginTop() const;
 
+        // share of the image that is drawn, cut and not squeezed
+        void setFillAmount(float fillAmount);
+        float getFillAmount() const;
+
+        void setFillDirection(ImageFillDirection fillDirection);
+        ImageFillDirection getFillDirection() const;
+
         void setTexture(const std::string& path);
         void setTexture(const std::string& id, TextureData data);
         void setTexture(Framebuffer* framebuffer);

@@ -13,9 +13,16 @@ namespace doriax{
         HORIZONTAL
     };
 
+    // the fill squeezed into the value, or cut by it
+    enum class ProgressbarFillMode{
+        STRETCH,
+        CROP
+    };
+
     struct DORIAX_API ProgressbarComponent{
         Entity fill = NULL_ENTITY;
         ProgressbarType type = ProgressbarType::HORIZONTAL;
+        ProgressbarFillMode fillMode = ProgressbarFillMode::STRETCH;
 
         float value = 0; // from 0 to 1
 

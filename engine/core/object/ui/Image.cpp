@@ -113,6 +113,36 @@ unsigned int Image::getPatchMarginTop() const{
     return img.patchMarginTop;
 }
 
+void Image::setFillAmount(float fillAmount){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (img.fillAmount != fillAmount){
+        img.fillAmount = fillAmount;
+
+        img.needUpdatePatches = true;
+    }
+}
+
+float Image::getFillAmount() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.fillAmount;
+}
+
+void Image::setFillDirection(ImageFillDirection fillDirection){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    img.fillDirection = fillDirection;
+
+    img.needUpdatePatches = true;
+}
+
+ImageFillDirection Image::getFillDirection() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.fillDirection;
+}
+
 void Image::setTexture(const std::string& path){
     UIComponent& ui = getComponent<UIComponent>();
 

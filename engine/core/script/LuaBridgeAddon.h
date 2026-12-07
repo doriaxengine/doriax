@@ -131,6 +131,8 @@ namespace luabridge
 
     template<> struct Stack<ScrollbarType> : EnumWrapper<ScrollbarType>{};
     template<> struct Stack<ProgressbarType> : EnumWrapper<ProgressbarType>{};
+    template<> struct Stack<ProgressbarFillMode> : EnumWrapper<ProgressbarFillMode>{};
+    template<> struct Stack<ImageFillDirection> : EnumWrapper<ImageFillDirection>{};
 
     template<> struct Stack<Shape2DType> : EnumWrapper<Shape2DType>{};
     template<> struct Stack<Shape3DType> : EnumWrapper<Shape3DType>{};

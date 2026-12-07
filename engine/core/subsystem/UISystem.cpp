@@ -61,6 +61,29 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
 UISystem::~UISystem(){
 }
 
+// cuts one axis of the nine patches, texture included
+static void cutPatches(float pos[4], float tex[4], float low, float high){
+    float cutPos[4];
+    float cutTex[4];
+
+    for (int i = 0; i < 4; i++){
+        cutPos[i] = std::clamp(pos[i], low, high);
+        cutTex[i] = tex[i];
+        if (cutPos[i] == pos[i]) continue;
+        for (int p = 0; p < 3; p++){
+            if (pos[p + 1] > pos[p] && cutPos[i] >= pos[p] && cutPos[i] <= pos[p + 1]){
+                cutTex[i] = tex[p] + (tex[p + 1] - tex[p]) * (cutPos[i] - pos[p]) / (pos[p + 1] - pos[p]);
+                break;
+            }
+        }
+    }
+
+    for (int i = 0; i < 4; i++){
+        pos[i] = cutPos[i];
+        tex[i] = cutTex[i];
+    }
+}
+
 bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
     // before the first load, see RenderSystem::loadUI
     ui.texture.setAlphaBorderAuto(true);
@@ -101,32 +124,6 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     ui.indices.clear();
     ui.indices.setUsage(BufferUsage::DYNAMIC);
 
-    Attribute* atrVertex = ui.buffer.getAttribute(AttributeType::POSITION);
-
-    ui.buffer.addVector3(atrVertex, Vector3(0, 0, 0)); //0
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width, 0, 0)); //1
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width,  layout.height, 0)); //2
-    ui.buffer.addVector3(atrVertex, Vector3(0,  layout.height, 0)); //3
-
-    ui.buffer.addVector3(atrVertex, Vector3(img.patchMarginLeft, img.patchMarginTop, 0)); //4
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width-img.patchMarginRight, img.patchMarginTop, 0)); //5
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width-img.patchMarginRight,  layout.height-img.patchMarginBottom, 0)); //6
-    ui.buffer.addVector3(atrVertex, Vector3(img.patchMarginLeft,  layout.height-img.patchMarginBottom, 0)); //7
-
-    ui.buffer.addVector3(atrVertex, Vector3(img.patchMarginLeft, 0, 0)); //8
-    ui.buffer.addVector3(atrVertex, Vector3(0, img.patchMarginTop, 0)); //9
-
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width-img.patchMarginRight, 0, 0)); //10
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width, img.patchMarginTop, 0)); //11
-
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width-img.patchMarginRight, layout.height, 0)); //12
-    ui.buffer.addVector3(atrVertex, Vector3(layout.width, layout.height-img.patchMarginBottom, 0)); //13
-
-    ui.buffer.addVector3(atrVertex, Vector3(img.patchMarginLeft, layout.height, 0)); //14
-    ui.buffer.addVector3(atrVertex, Vector3(0, layout.height-img.patchMarginBottom, 0)); //15
-
-    Attribute* atrTexcoord = ui.buffer.getAttribute(AttributeType::TEXCOORD1);
-
     float texCutRatioW = 0;
     float texCutRatioH = 0;
     if (texWidth != 0 && texHeight != 0){
@@ -139,27 +136,38 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     float y0 = texCutRatioH;
     float y1 = 1.0-texCutRatioH;
 
-    ui.buffer.addVector2(atrTexcoord, Vector2(x0, y0));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1, y0));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1, y1));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x0, y1));
+    // columns and rows of the nine patches
+    float posX[4] = {0, (float)img.patchMarginLeft, (float)(layout.width-img.patchMarginRight), (float)layout.width};
+    float posY[4] = {0, (float)img.patchMarginTop, (float)(layout.height-img.patchMarginBottom), (float)layout.height};
+    float texX[4] = {x0, img.patchMarginLeft/(float)texWidth, x1-(img.patchMarginRight/(float)texWidth), x1};
+    float texY[4] = {y0, img.patchMarginTop/(float)texHeight, y1-(img.patchMarginBottom/(float)texHeight), y1};
 
-    ui.buffer.addVector2(atrTexcoord, Vector2(img.patchMarginLeft/(float)texWidth, img.patchMarginTop/(float)texHeight));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1-(img.patchMarginRight/(float)texWidth), img.patchMarginTop/(float)texHeight));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1-(img.patchMarginRight/(float)texWidth), y1-(img.patchMarginBottom/(float)texHeight)));
-    ui.buffer.addVector2(atrTexcoord, Vector2(img.patchMarginLeft/(float)texWidth, y1-(img.patchMarginBottom/(float)texHeight)));
+    float fill = std::clamp(img.fillAmount, 0.0f, 1.0f);
+    if (fill < 1.0f){
+        if (img.fillDirection == ImageFillDirection::LEFT_TO_RIGHT){
+            cutPatches(posX, texX, 0, layout.width * fill);
+        }else if (img.fillDirection == ImageFillDirection::RIGHT_TO_LEFT){
+            cutPatches(posX, texX, layout.width * (1.0f - fill), layout.width);
+        }else if (img.fillDirection == ImageFillDirection::TOP_TO_BOTTOM){
+            cutPatches(posY, texY, 0, layout.height * fill);
+        }else if (img.fillDirection == ImageFillDirection::BOTTOM_TO_TOP){
+            cutPatches(posY, texY, layout.height * (1.0f - fill), layout.height);
+        }
+    }
 
-    ui.buffer.addVector2(atrTexcoord, Vector2(img.patchMarginLeft/(float)texWidth, y0));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x0, img.patchMarginTop/(float)texHeight));
+    // column and row of each vertex
+    static const int patchX[16] = {0, 3, 3, 0, 1, 2, 2, 1, 1, 0, 2, 3, 2, 3, 1, 0};
+    static const int patchY[16] = {0, 0, 3, 3, 1, 1, 2, 2, 0, 1, 0, 1, 3, 2, 3, 2};
 
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1-(img.patchMarginRight/(float)texWidth), y0));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1, img.patchMarginTop/(float)texHeight));
+    Attribute* atrVertex = ui.buffer.getAttribute(AttributeType::POSITION);
+    Attribute* atrTexcoord = ui.buffer.getAttribute(AttributeType::TEXCOORD1);
 
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1-(img.patchMarginRight/(float)texWidth), y1));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x1, y1-(img.patchMarginBottom/(float)texHeight)));
-
-    ui.buffer.addVector2(atrTexcoord, Vector2((img.patchMarginLeft/(float)texWidth), y1));
-    ui.buffer.addVector2(atrTexcoord, Vector2(x0, y1-(img.patchMarginBottom/(float)texHeight)));
+    for (int i = 0; i < 16; i++){
+        ui.buffer.addVector3(atrVertex, Vector3(posX[patchX[i]], posY[patchY[i]], 0));
+    }
+    for (int i = 0; i < 16; i++){
+        ui.buffer.addVector2(atrTexcoord, Vector2(texX[patchX[i]], texY[patchY[i]]));
+    }
 
     if (ui.flipY){
         for (int i = 0; i < ui.buffer.getCount(); i++){
@@ -886,27 +894,43 @@ void UISystem::updateProgressbar(Entity entity, ProgressbarComponent& progressba
 
     UILayoutComponent& filllayout = scene->getComponent<UILayoutComponent>(progressbar.fill);
 
+    // a cropped fill keeps its size and is cut at the value
+    bool crop = progressbar.fillMode == ProgressbarFillMode::CROP;
+    float size = crop ? 1.0f : progressbar.value;
+
     if (progressbar.type == ProgressbarType::HORIZONTAL){
         filllayout.anchorPointLeft = 0;
         filllayout.anchorPointTop = 0;
-        filllayout.anchorPointRight = progressbar.value;
+        filllayout.anchorPointRight = size;
         filllayout.anchorPointBottom = 1;
         filllayout.anchorOffsetLeft = progressbar.fillMarginLeft;
         filllayout.anchorOffsetTop = progressbar.fillMarginTop;
-        filllayout.anchorOffsetRight = progressbar.value >= 1.0f ? -progressbar.fillMarginRight : 0;
+        filllayout.anchorOffsetRight = size >= 1.0f ? -progressbar.fillMarginRight : 0;
         filllayout.anchorOffsetBottom = -progressbar.fillMarginBottom;
     }else if (progressbar.type == ProgressbarType::VERTICAL){
         filllayout.anchorPointLeft = 0;
-        filllayout.anchorPointTop = 1 - progressbar.value;
+        filllayout.anchorPointTop = 1 - size;
         filllayout.anchorPointRight = 1;
         filllayout.anchorPointBottom = 1;
         filllayout.anchorOffsetLeft = progressbar.fillMarginLeft;
-        filllayout.anchorOffsetTop = progressbar.value >= 1.0f ? progressbar.fillMarginTop : 0;
+        filllayout.anchorOffsetTop = size >= 1.0f ? progressbar.fillMarginTop : 0;
         filllayout.anchorOffsetRight = -progressbar.fillMarginRight;
         filllayout.anchorOffsetBottom = -progressbar.fillMarginBottom;
     }
     filllayout.anchorPreset = AnchorPreset::NONE;
     filllayout.usingAnchors = true;
+
+    if (ImageComponent* fillimg = scene->findComponent<ImageComponent>(progressbar.fill)){
+        float amount = crop ? progressbar.value : 1.0f;
+        ImageFillDirection direction = progressbar.type == ProgressbarType::HORIZONTAL ? ImageFillDirection::LEFT_TO_RIGHT : ImageFillDirection::BOTTOM_TO_TOP;
+        if (fillimg->fillAmount != amount || (crop && fillimg->fillDirection != direction)){
+            fillimg->fillAmount = amount;
+            if (crop){
+                fillimg->fillDirection = direction;
+            }
+            fillimg->needUpdatePatches = true;
+        }
+    }
 }
 
 bool UISystem::textEditHasSelection(const TextEditComponent& textedit) const{

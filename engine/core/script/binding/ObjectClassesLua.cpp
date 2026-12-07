@@ -1221,6 +1221,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<const std::string&,TextureData>(&Image::setTexture),
             luabridge::overload<Framebuffer*>(&Image::setTexture))
         .addProperty("textureScaleFactor", &Image::getTextureScaleFactor, &Image::setTextureScaleFactor)
+        .addProperty("fillAmount", &Image::getFillAmount, &Image::setFillAmount)
+        .addProperty("fillDirection", &Image::getFillDirection, &Image::setFillDirection)
         .addProperty("color", &Image::getColor, (void(Image::*)(Vector4))&Image::setColor)
         .addFunction("setColor", 
             luabridge::overload<const float, const float, const float>(&Image::setColor),
@@ -1342,6 +1344,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("getFillObject", &Progressbar::getFillObject)
         .addProperty("type", &Progressbar::getType, &Progressbar::setType)
+        .addProperty("fillMode", &Progressbar::getFillMode, &Progressbar::setFillMode)
         .addProperty("value", &Progressbar::getValue, &Progressbar::setValue)
         .addFunction("setFillTexture", 
             luabridge::overload<const std::string&>(&Progressbar::setFillTexture),

@@ -58,6 +58,7 @@ namespace doriax::editor{
         static std::string formatContainerType(ContainerType type);
         static std::string formatScrollbarType(ScrollbarType type);
         static std::string formatProgressbarType(ProgressbarType type);
+        static std::string formatImageFillDirection(ImageFillDirection direction);
         static std::string formatLightType(LightType type);
         static std::string formatFogType(FogType type);
         static std::string formatBodyType(BodyType type);

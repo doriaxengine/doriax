@@ -153,6 +153,20 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("ProgressbarFillMode")
+        .addVariable("STRETCH", ProgressbarFillMode::STRETCH)
+        .addVariable("CROP", ProgressbarFillMode::CROP)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("ImageFillDirection")
+        .addVariable("LEFT_TO_RIGHT", ImageFillDirection::LEFT_TO_RIGHT)
+        .addVariable("RIGHT_TO_LEFT", ImageFillDirection::RIGHT_TO_LEFT)
+        .addVariable("TOP_TO_BOTTOM", ImageFillDirection::TOP_TO_BOTTOM)
+        .addVariable("BOTTOM_TO_TOP", ImageFillDirection::BOTTOM_TO_TOP)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .beginNamespace("FogType")
         .addVariable("LINEAR", FogType::LINEAR)
         .addVariable("EXPONENTIAL", FogType::EXPONENTIAL)
@@ -526,6 +540,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .beginClass<ProgressbarComponent>("ProgressbarComponent")
         .addProperty("fill", &ProgressbarComponent::fill)
         .addProperty("type", &ProgressbarComponent::type, &ProgressbarComponent::type)
+        .addProperty("fillMode", &ProgressbarComponent::fillMode, &ProgressbarComponent::fillMode)
         .addProperty("value", &ProgressbarComponent::value, &ProgressbarComponent::value)
         .addProperty("fillMarginLeft", &ProgressbarComponent::fillMarginLeft, &ProgressbarComponent::fillMarginLeft)
         .addProperty("fillMarginRight", &ProgressbarComponent::fillMarginRight, &ProgressbarComponent::fillMarginRight)
@@ -1301,6 +1316,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("patchMarginTop", &ImageComponent::patchMarginTop, &ImageComponent::patchMarginTop)
         .addProperty("patchMarginBottom", &ImageComponent::patchMarginBottom, &ImageComponent::patchMarginBottom)
         .addProperty("textureScaleFactor", &ImageComponent::textureScaleFactor, &ImageComponent::textureScaleFactor)
+        .addProperty("fillAmount", &ImageComponent::fillAmount, &ImageComponent::fillAmount)
+        .addProperty("fillDirection", &ImageComponent::fillDirection, &ImageComponent::fillDirection)
         .addProperty("needUpdatePatches", &ImageComponent::needUpdatePatches, &ImageComponent::needUpdatePatches)
         .endClass();
 

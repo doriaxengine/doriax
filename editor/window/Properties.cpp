@@ -6848,31 +6848,19 @@ void editor::Properties::drawScrollbarComponent(ComponentType cpType, SceneProje
         { (int)ScrollbarType::HORIZONTAL, "Horizontal" }
     };
 
-    RowSettings settings;
-    settings.onValueChanged = [sceneProject, entities](){
-        for (const Entity& entity : entities){
-            if (ScrollbarComponent* scrollbar = sceneProject->scene->findComponent<ScrollbarComponent>(entity)){
-                scrollbar->needUpdateScrollbar = true;
-            }
-        }
-    };
-
     RowSettings settingsEnum;
     settingsEnum.enumEntries = &entriesScrollbarType;
-    settingsEnum.onValueChanged = settings.onValueChanged;
 
     RowSettings settingsFloat;
     settingsFloat.stepSize = 0.01f;
     settingsFloat.secondColSize = 6 * ImGui::GetFontSize();
-    settingsFloat.onValueChanged = settings.onValueChanged;
 
     RowSettings settingsInt;
     settingsInt.stepSize = 1.0f;
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
-    settingsInt.onValueChanged = settings.onValueChanged;
 
     beginTable(cpType, getLabelSize("Bar Size"));
-    propertyRow(RowPropertyType::LocalEntity, cpType, "bar", "Bar", sceneProject, entities, settings);
+    propertyRow(RowPropertyType::LocalEntity, cpType, "bar", "Bar", sceneProject, entities);
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsEnum);
     propertyRow(RowPropertyType::Float_0_1, cpType, "barSize", "Bar Size", sceneProject, entities, settingsFloat);
     propertyRow(RowPropertyType::Float_0_1, cpType, "step", "Step", sceneProject, entities, settingsFloat);
@@ -6892,33 +6880,30 @@ void editor::Properties::drawProgressbarComponent(ComponentType cpType, ScenePro
         { (int)ProgressbarType::VERTICAL, "Vertical" },
         { (int)ProgressbarType::HORIZONTAL, "Horizontal" }
     };
-
-    RowSettings settings;
-    settings.onValueChanged = [sceneProject, entities](){
-        for (const Entity& entity : entities){
-            if (ProgressbarComponent* progressbar = sceneProject->scene->findComponent<ProgressbarComponent>(entity)){
-                progressbar->needUpdateProgressbar = true;
-            }
-        }
+    static std::vector<editor::EnumEntry> entriesProgressbarFillMode = {
+        { (int)ProgressbarFillMode::STRETCH, "Stretch" },
+        { (int)ProgressbarFillMode::CROP, "Crop" }
     };
 
     RowSettings settingsEnum;
     settingsEnum.enumEntries = &entriesProgressbarType;
-    settingsEnum.onValueChanged = settings.onValueChanged;
+
+    RowSettings settingsFillMode;
+    settingsFillMode.enumEntries = &entriesProgressbarFillMode;
+    settingsFillMode.help = "Stretch squeezes the fill texture into the value, Crop cuts it";
 
     RowSettings settingsFloat;
     settingsFloat.stepSize = 0.01f;
     settingsFloat.secondColSize = 6 * ImGui::GetFontSize();
-    settingsFloat.onValueChanged = settings.onValueChanged;
 
     RowSettings settingsInt;
     settingsInt.stepSize = 1.0f;
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
-    settingsInt.onValueChanged = settings.onValueChanged;
 
-    beginTable(cpType, getLabelSize("Value"));
-    propertyRow(RowPropertyType::LocalEntity, cpType, "fill", "Fill", sceneProject, entities, settings);
+    beginTable(cpType, getLabelSize("Fill Mode"));
+    propertyRow(RowPropertyType::LocalEntity, cpType, "fill", "Fill", sceneProject, entities);
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsEnum);
+    propertyRow(RowPropertyType::Enum, cpType, "fillMode", "Fill Mode", sceneProject, entities, settingsFillMode);
     propertyRow(RowPropertyType::Float_0_1, cpType, "value", "Value", sceneProject, entities, settingsFloat);
     endTable();
 
@@ -7315,8 +7300,25 @@ void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* 
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginBottom", "Margin Bottom", sceneProject, entities, settingsInt);
     endTable();
 
-    beginTable(cpType, getLabelSize("Texture Scale"));
+    static std::vector<editor::EnumEntry> entriesFillDirection = {
+        { (int)ImageFillDirection::LEFT_TO_RIGHT, "Left to Right" },
+        { (int)ImageFillDirection::RIGHT_TO_LEFT, "Right to Left" },
+        { (int)ImageFillDirection::TOP_TO_BOTTOM, "Top to Bottom" },
+        { (int)ImageFillDirection::BOTTOM_TO_TOP, "Bottom to Top" }
+    };
+
+    RowSettings settingsFill;
+    settingsFill.stepSize = 0.01f;
+    settingsFill.secondColSize = 6 * ImGui::GetFontSize();
+    settingsFill.help = "Share of the image that is drawn: the rest is cut off, not squeezed";
+
+    RowSettings settingsFillDirection;
+    settingsFillDirection.enumEntries = &entriesFillDirection;
+
+    beginTable(cpType, getLabelSize("Fill Direction"));
     propertyRow(RowPropertyType::Float, cpType, "textureScaleFactor", "Texture Scale", sceneProject, entities, settingsTexScale);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "fillAmount", "Fill Amount", sceneProject, entities, settingsFill);
+    propertyRow(RowPropertyType::Enum, cpType, "fillDirection", "Fill Direction", sceneProject, entities, settingsFillDirection);
     endTable();
 }
 

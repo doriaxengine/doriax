@@ -22,6 +22,9 @@ namespace doriax{
         void setType(ProgressbarType type);
         ProgressbarType getType() const;
 
+        void setFillMode(ProgressbarFillMode fillMode);
+        ProgressbarFillMode getFillMode() const;
+
         void setValue(float value);
         float getValue() const;
 

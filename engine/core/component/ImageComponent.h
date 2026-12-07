@@ -6,6 +6,13 @@
 
 namespace doriax{
 
+    enum class ImageFillDirection{
+        LEFT_TO_RIGHT,
+        RIGHT_TO_LEFT,
+        TOP_TO_BOTTOM,
+        BOTTOM_TO_TOP
+    };
+
     struct DORIAX_API ImageComponent{
         //Nine patch rect
         unsigned int patchMarginLeft = 0;
@@ -14,6 +21,10 @@ namespace doriax{
         unsigned int patchMarginBottom = 0;
 
         float textureScaleFactor = 0.0;
+
+        // share of the image that is drawn, cut and not squeezed
+        float fillAmount = 1.0;
+        ImageFillDirection fillDirection = ImageFillDirection::LEFT_TO_RIGHT;
 
         bool needUpdatePatches = true;
     };

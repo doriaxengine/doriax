@@ -75,6 +75,9 @@ namespace doriax::editor{
         UpdateFlags_Ragdoll2D_Mode      = (uint64_t)1 << 47,
         // binds a skinned polygon to its bones again
         UpdateFlags_Skin2D              = (uint64_t)1 << 48,
+        // lays a progress bar's fill or a scrollbar's bar out again
+        UpdateFlags_Progressbar         = (uint64_t)1 << 49,
+        UpdateFlags_Scrollbar           = (uint64_t)1 << 50,
         // handlers that touch the whole scene, must be masked out when applying all flags
         UpdateFlags_SceneWide = UpdateFlags_Scene_Mesh_Reload | UpdateFlags_Reflection_Probe_Recapture_All
     };

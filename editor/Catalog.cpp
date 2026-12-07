@@ -250,6 +250,8 @@ namespace {
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginTop>("patchMarginTop", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginBottom>("patchMarginBottom", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Image_Patches),
+        makeFastProperty<ImageComponent, float, &ImageComponent::fillAmount>("fillAmount", PropertyType::Float, UpdateFlags_Image_Patches),
+        makeFastProperty<ImageComponent, ImageFillDirection, &ImageComponent::fillDirection>("fillDirection", PropertyType::Enum, UpdateFlags_Image_Patches),
     };
 
     static const FastPropertyDescriptor kButtonProperties[] = {
@@ -270,24 +272,25 @@ namespace {
     };
 
     static const FastPropertyDescriptor kScrollbarProperties[] = {
-        makeFastProperty<ScrollbarComponent, Entity, &ScrollbarComponent::bar>("bar", PropertyType::Entity, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, ScrollbarType, &ScrollbarComponent::type>("type", PropertyType::Enum, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, float, &ScrollbarComponent::barSize>("barSize", PropertyType::Float, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, float, &ScrollbarComponent::step>("step", PropertyType::Float, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginLeft>("barMarginLeft", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginRight>("barMarginRight", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginTop>("barMarginTop", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginBottom>("barMarginBottom", PropertyType::Int, UpdateFlags_None),
+        makeFastProperty<ScrollbarComponent, Entity, &ScrollbarComponent::bar>("bar", PropertyType::Entity, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, ScrollbarType, &ScrollbarComponent::type>("type", PropertyType::Enum, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, float, &ScrollbarComponent::barSize>("barSize", PropertyType::Float, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, float, &ScrollbarComponent::step>("step", PropertyType::Float, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginLeft>("barMarginLeft", PropertyType::Int, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginRight>("barMarginRight", PropertyType::Int, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginTop>("barMarginTop", PropertyType::Int, UpdateFlags_Scrollbar),
+        makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginBottom>("barMarginBottom", PropertyType::Int, UpdateFlags_Scrollbar),
     };
 
     static const FastPropertyDescriptor kProgressbarProperties[] = {
-        makeFastProperty<ProgressbarComponent, Entity, &ProgressbarComponent::fill>("fill", PropertyType::Entity, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, ProgressbarType, &ProgressbarComponent::type>("type", PropertyType::Enum, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, float, &ProgressbarComponent::value>("value", PropertyType::Float, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginLeft>("fillMarginLeft", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginRight>("fillMarginRight", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginTop>("fillMarginTop", PropertyType::Int, UpdateFlags_None),
-        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginBottom>("fillMarginBottom", PropertyType::Int, UpdateFlags_None),
+        makeFastProperty<ProgressbarComponent, Entity, &ProgressbarComponent::fill>("fill", PropertyType::Entity, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, ProgressbarType, &ProgressbarComponent::type>("type", PropertyType::Enum, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, ProgressbarFillMode, &ProgressbarComponent::fillMode>("fillMode", PropertyType::Enum, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, float, &ProgressbarComponent::value>("value", PropertyType::Float, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginLeft>("fillMarginLeft", PropertyType::Int, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginRight>("fillMarginRight", PropertyType::Int, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginTop>("fillMarginTop", PropertyType::Int, UpdateFlags_Progressbar),
+        makeFastProperty<ProgressbarComponent, int, &ProgressbarComponent::fillMarginBottom>("fillMarginBottom", PropertyType::Int, UpdateFlags_Progressbar),
     };
 
     static const FastPropertyDescriptor kPanelProperties[] = {
@@ -4705,6 +4708,16 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
     if (updateFlags & UpdateFlags_Button){
         if (ButtonComponent* button = registry->findComponent<ButtonComponent>(entity)){
             button->needUpdateButton = true;
+        }
+    }
+    if (updateFlags & UpdateFlags_Progressbar){
+        if (ProgressbarComponent* progressbar = registry->findComponent<ProgressbarComponent>(entity)){
+            progressbar->needUpdateProgressbar = true;
+        }
+    }
+    if (updateFlags & UpdateFlags_Scrollbar){
+        if (ScrollbarComponent* scrollbar = registry->findComponent<ScrollbarComponent>(entity)){
+            scrollbar->needUpdateScrollbar = true;
         }
     }
     if (updateFlags & (UpdateFlags_Layout_Sizes | UpdateFlags_Layout_Anchors)){

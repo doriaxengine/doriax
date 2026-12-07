@@ -325,6 +325,15 @@ std::string editor::Factory::formatProgressbarType(ProgressbarType type) {
     }
 }
 
+std::string editor::Factory::formatImageFillDirection(ImageFillDirection direction) {
+    switch (direction) {
+        case ImageFillDirection::RIGHT_TO_LEFT: return "ImageFillDirection::RIGHT_TO_LEFT";
+        case ImageFillDirection::TOP_TO_BOTTOM: return "ImageFillDirection::TOP_TO_BOTTOM";
+        case ImageFillDirection::BOTTOM_TO_TOP: return "ImageFillDirection::BOTTOM_TO_TOP";
+        default: return "ImageFillDirection::LEFT_TO_RIGHT";
+    }
+}
+
 std::string editor::Factory::formatLightType(LightType type) {
     switch (type) {
         case LightType::DIRECTIONAL: return "LightType::DIRECTIONAL";
@@ -1104,6 +1113,8 @@ std::string editor::Factory::createProgressbarComponent(int indentSpaces, Entity
     code << ind << "ProgressbarComponent progressbar;\n";
     code << ind << "progressbar.fill = " << formatEntity(progressbar.fill, entityVarNames) << ";\n";
     code << ind << "progressbar.type = " << formatProgressbarType(progressbar.type) << ";\n";
+    if (progressbar.fillMode == ProgressbarFillMode::CROP)
+        code << ind << "progressbar.fillMode = ProgressbarFillMode::CROP;\n";
     code << ind << "progressbar.value = " << formatFloat(progressbar.value) << ";\n";
     code << ind << "progressbar.fillMarginLeft = " << formatInt(progressbar.fillMarginLeft) << ";\n";
     code << ind << "progressbar.fillMarginRight = " << formatInt(progressbar.fillMarginRight) << ";\n";
@@ -1279,6 +1290,10 @@ std::string editor::Factory::createImageComponent(int indentSpaces, EntityRegist
     code << ind << "image.patchMarginTop = " << formatUInt(image.patchMarginTop) << ";\n";
     code << ind << "image.patchMarginBottom = " << formatUInt(image.patchMarginBottom) << ";\n";
     code << ind << "image.textureScaleFactor = " << formatFloat(image.textureScaleFactor) << ";\n";
+    if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
+        code << ind << "image.fillAmount = " << formatFloat(image.fillAmount) << ";\n";
+        code << ind << "image.fillDirection = " << formatImageFillDirection(image.fillDirection) << ";\n";
+    }
     addComponentCode(code, ind, sceneName, entityName, entity, "ImageComponent", "image", assignExisting);
     return code.str();
 }
