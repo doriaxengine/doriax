@@ -133,17 +133,23 @@ bool editor::DuplicateEntityCmd::execute(){
     }
 
     // Rename them, and bones copied with them: a rig finds bones by name
-    std::unordered_set<Entity> topLevelSet(createdTopLevel.begin(), createdTopLevel.end());
+    // A copy takes no name from one still to be named, so a chain counts in order
+    std::unordered_set<Entity> unnamed(createdTopLevel.begin(), createdTopLevel.end());
     for (Entity duplicated : createdEntities) {
-        const bool bone = scene->findComponent<Bone2DComponent>(duplicated) != nullptr;
-        const bool top = topLevelSet.count(duplicated) > 0;
-        if (!top && !bone) {
+        if (scene->findComponent<Bone2DComponent>(duplicated)) {
+            unnamed.insert(duplicated);
+        }
+    }
+    for (Entity duplicated : createdEntities) {
+        if (unnamed.count(duplicated) == 0) {
             continue;
         }
+        const bool bone = scene->findComponent<Bone2DComponent>(duplicated) != nullptr;
         Transform* transform = scene->findComponent<Transform>(duplicated);
         std::string newName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, transform ? transform->parent : NULL_ENTITY,
-                                                                 scene->getEntityName(duplicated), {duplicated}, bone);
+                                                                 scene->getEntityName(duplicated), unnamed, bone);
         scene->setEntityName(duplicated, newName);
+        unnamed.erase(duplicated);
     }
     for (Entity duplicated : createdTopLevel) {
         project->addSelectedEntity(sceneId, duplicated);

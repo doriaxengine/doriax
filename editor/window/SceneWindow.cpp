@@ -329,7 +329,10 @@ void editor::SceneWindow::stopViewingCamera(uint32_t sceneId) {
 }
 
 void editor::SceneWindow::focusSceneWindow(const SceneProject& sceneProject) const {
-    ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneProject.id)).c_str());
+    const std::string name = "###Scene" + std::to_string(sceneProject.id);
+    // a collapsed floating window draws no view to take the focus
+    ImGui::SetWindowCollapsed(name.c_str(), false);
+    ImGui::SetWindowFocus(name.c_str());
 }
 
 void editor::SceneWindow::requestOpenParentScene(uint32_t childSceneId, uint32_t parentSceneId) {

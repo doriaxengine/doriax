@@ -1102,17 +1102,15 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
         return transform ? transform->parent : NULL_ENTITY;
     };
 
-    // the rig: the first non-bone above the bones, or the top bone
+    // the rig: what holds the topmost bone above, or that bone
     Entity rig = NULL_ENTITY;
     if (bone) {
-        Entity top = NULL_ENTITY;
         rig = parent;
-        while (rig != NULL_ENTITY && scene->findComponent<Bone2DComponent>(rig)) {
-            top = rig;
-            rig = parentOf(rig);
-        }
-        if (rig == NULL_ENTITY) {
-            rig = top;
+        for (Entity current = parent; current != NULL_ENTITY; current = parentOf(current)) {
+            if (scene->findComponent<Bone2DComponent>(current)) {
+                Entity holder = parentOf(current);
+                rig = holder != NULL_ENTITY ? holder : current;
+            }
         }
     }
 

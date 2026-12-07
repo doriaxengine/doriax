@@ -7,6 +7,8 @@
 #include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
 
+#include <algorithm>
+
 using namespace doriax;
 
 Image::Image(Scene* scene): UILayout(scene){
@@ -115,6 +117,9 @@ unsigned int Image::getPatchMarginTop() const{
 
 void Image::setFillAmount(float fillAmount){
     ImageComponent& img = getComponent<ImageComponent>();
+
+    // kept in range, so a value counted past an end comes back at once
+    fillAmount = std::clamp(fillAmount, 0.0f, 1.0f);
 
     if (img.fillAmount != fillAmount){
         img.fillAmount = fillAmount;
