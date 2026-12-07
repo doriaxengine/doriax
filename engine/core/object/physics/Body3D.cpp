@@ -124,7 +124,7 @@ void Body3D::load(){
     body.needReloadBody = true;
     body.needUpdateShapes = true;
 
-    scene->getSystem<PhysicsSystem>()->loadBody3D(entity);
+    scene->getSystem<PhysicsSystem>()->loadAndPlaceBody3D(entity);
 }
 
 int Body3D::createBoxShape(float width, float height, float depth){

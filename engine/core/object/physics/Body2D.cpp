@@ -216,7 +216,7 @@ void Body2D::load(){
     body.needReloadBody = true;
     body.needUpdateShapes = true;
 
-    scene->getSystem<PhysicsSystem>()->loadBody2D(entity);
+    scene->getSystem<PhysicsSystem>()->loadAndPlaceBody2D(entity);
 }
 
 int Body2D::createBoxShape(float width, float height){
