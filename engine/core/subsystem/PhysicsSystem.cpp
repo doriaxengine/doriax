@@ -1381,31 +1381,30 @@ void PhysicsSystem::updateBody2DPosition(Signature signature, Entity entity, Bod
             const bool rotationChanged = body.newBody || transform.worldRotation != body.syncedRotation;
 
             b2Transform bTransform = b2Body_GetTransform(body.body);
-            float bAngle = b2Rot_GetAngle(bTransform.q);
-            b2Vec2 bNewPosition = bTransform.p;
-            float bNewAngle = bAngle;
+            b2Transform bNew = bTransform;
             if (positionChanged){
-                bNewPosition = {transform.worldPosition.x / pointsToMeterScale2D, transform.worldPosition.y / pointsToMeterScale2D};
+                bNew.p = {transform.worldPosition.x / pointsToMeterScale2D, transform.worldPosition.y / pointsToMeterScale2D};
             }
             if (rotationChanged){
-                bNewAngle = Angle::defaultToRad(transform.worldRotation.getRoll());
+                bNew.q = b2MakeRot(Angle::defaultToRad(transform.worldRotation.getRoll()));
             }
-            bool moved = bTransform.p != bNewPosition || bAngle != bNewAngle;
+            // compared as rotations, Box2D angles do not round trip
+            bool moved = bTransform.p != bNew.p || bTransform.q.c != bNew.q.c || bTransform.q.s != bNew.q.s;
             const bool follow = moved && stepTime > 0.0f && body.type == BodyType::KINEMATIC && !body.newBody;
 
             if (follow){
                 // a velocity carries and pushes other bodies, spread over the steps left in the frame
                 float duration = stepTime * Engine::getFixedStepsLeft();
                 if (positionChanged){
-                    b2Body_SetLinearVelocity(body.body, (bNewPosition - bTransform.p) * (1.0f / duration));
+                    b2Body_SetLinearVelocity(body.body, (bNew.p - bTransform.p) * (1.0f / duration));
                 }
                 if (rotationChanged){
-                    b2Body_SetAngularVelocity(body.body, b2UnwindAngle(bNewAngle - bAngle) / duration);
+                    b2Body_SetAngularVelocity(body.body, b2RelativeAngle(bTransform.q, bNew.q) / duration);
                 }
                 b2Body_SetAwake(body.body, true);
             }else{
                 if (moved){
-                    b2Body_SetTransform(body.body, bNewPosition, rotationChanged ? b2MakeRot(bNewAngle) : bTransform.q);
+                    b2Body_SetTransform(body.body, bNew.p, bNew.q);
                     b2Body_SetAwake(body.body, true);
                 }
                 // what the transform asked for is the body's now
@@ -2380,6 +2379,9 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     body.loadedScale = entityWorldScale(scene, entity);
     body.previousPosition = Vector3(position.GetX(), position.GetY(), position.GetZ());
     body.previousRotation = Quaternion(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
+    body.followingPosition = false;
+    body.followingRotation = false;
+    body.keptVelocity = Vector3::ZERO;
 
     // last, its activation can run scripts
     body_interface.AddBody(body.body, activation);
@@ -2544,6 +2546,8 @@ bool PhysicsSystem::loadBody2D(Entity entity){
 
         body.body = b2CreateBody(world2D, &bodyDef);
         body.previousTransform = b2Body_GetTransform(body.body);
+        body.followingPosition = false;
+        body.followingRotation = false;
         body.newBody = true;
         body.needReloadBody = false;
         body.needUpdateShapes = true;
@@ -6628,11 +6632,13 @@ void PhysicsSystem::fixedUpdate(double dt){
                 continue;
             }
             // a following body is on its way to the Transform, the last step of the frame puts it there
-            if ((body->followingPosition || body->followingRotation) && Engine::getFixedStepsLeft() == 1){
+            const bool followingPosition = body->followingPosition;
+            const bool followingRotation = body->followingRotation;
+            if ((followingPosition || followingRotation) && Engine::getFixedStepsLeft() == 1){
                 updateBody2DPosition(scene->getSignature(entity), entity, *body);
             }
 
-            updateTransformFromBody2D(entity, *body, 1.0f, !body->followingPosition, !body->followingRotation);
+            updateTransformFromBody2D(entity, *body, 1.0f, !followingPosition, !followingRotation);
         }
 
         Box2DAux::manageEvents(scene, world2D);
@@ -6782,11 +6788,13 @@ void PhysicsSystem::fixedUpdate(double dt){
 		Signature signature = scene->getSignature(entity);
 
         // a following body is on its way to the Transform, the last step of the frame puts it there
-        if ((body.followingPosition || body.followingRotation) && Engine::getFixedStepsLeft() == 1){
+        const bool followingPosition = body.followingPosition;
+        const bool followingRotation = body.followingRotation;
+        if ((followingPosition || followingRotation) && Engine::getFixedStepsLeft() == 1){
             updateBody3DPosition(signature, entity, body);
         }
 
-        updateTransformFromBody3D(entity, body, 1.0f, !body.followingPosition, !body.followingRotation);
+        updateTransformFromBody3D(entity, body, 1.0f, !followingPosition, !followingRotation);
     }
 
     for (int i = 0; i < softBodies3d->size(); i++){

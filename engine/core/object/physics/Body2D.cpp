@@ -888,6 +888,8 @@ void Body2D::setLinearVelocity(Vector2 linearVelocity){
     checkBody(body);
     // points per second, like positions
     b2Body_SetLinearVelocity(body.body, {linearVelocity.x / pointsToMeterScale, linearVelocity.y / pointsToMeterScale});
+    // kept after a move to its Transform ends
+    body.followingPosition = false;
 }
 
 void Body2D::setAngularVelocity(float angularVelocity){
@@ -897,6 +899,8 @@ void Body2D::setAngularVelocity(float angularVelocity){
 
     checkBody(body);
     b2Body_SetAngularVelocity(body.body, angularVelocity);
+    // kept after a turn to its Transform ends
+    body.followingRotation = false;
 }
 
 void Body2D::setLinearDamping(float linearDamping){

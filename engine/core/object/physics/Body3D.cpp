@@ -782,7 +782,8 @@ void Body3D::setLinearVelocity(Vector3 linearVelocity){
 
     checkBody(body);
     getBodyInterface().SetLinearVelocity(body.body, JPH::Vec3(linearVelocity.x, linearVelocity.y, linearVelocity.z));
-    // the velocity a turn to its Transform keeps
+    // kept by a move or turn to its Transform
+    body.followingPosition = false;
     body.keptVelocity = linearVelocity;
 }
 
@@ -791,6 +792,11 @@ void Body3D::setLinearVelocityClamped(Vector3 linearVelocity){
 
     if (!jbody.IsStatic()){
         jbody.SetLinearVelocityClamped(JPH::Vec3(linearVelocity.x, linearVelocity.y, linearVelocity.z));
+        // kept by a move or turn to its Transform
+        Body3DComponent& body = getComponent<Body3DComponent>();
+        JPH::Vec3 velocity = jbody.GetLinearVelocity();
+        body.followingPosition = false;
+        body.keptVelocity = Vector3(velocity.GetX(), velocity.GetY(), velocity.GetZ());
     }
 }
 
@@ -808,6 +814,8 @@ void Body3D::setAngularVelocity(Vector3 angularVelocity){
 
     checkBody(body);
     getBodyInterface().SetAngularVelocity(body.body, JPH::Vec3(angularVelocity.x, angularVelocity.y, angularVelocity.z));
+    // kept after a turn to its Transform ends
+    body.followingRotation = false;
 }
 
 void Body3D::setAngularVelocityClamped(Vector3 angularVelocity){
@@ -815,6 +823,8 @@ void Body3D::setAngularVelocityClamped(Vector3 angularVelocity){
 
     if (!jbody.IsStatic()){
         jbody.SetAngularVelocityClamped(JPH::Vec3(angularVelocity.x, angularVelocity.y, angularVelocity.z));
+        // kept after a turn to its Transform ends
+        getComponent<Body3DComponent>().followingRotation = false;
     }
 }
 
