@@ -136,7 +136,8 @@ bool editor::DuplicateEntityCmd::execute(){
     // A copy takes no name from one still to be named, so a chain counts in order
     std::unordered_set<Entity> unnamed(createdTopLevel.begin(), createdTopLevel.end());
     for (Entity duplicated : createdEntities) {
-        if (scene->findComponent<Bone2DComponent>(duplicated)) {
+        // a bundle names its own members
+        if (scene->findComponent<Bone2DComponent>(duplicated) && !project->isEntityInBundle(sceneId, duplicated)) {
             unnamed.insert(duplicated);
         }
     }

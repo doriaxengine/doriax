@@ -27,6 +27,10 @@
 #include "component/ActionComponent.h"
 #include "component/AnimationComponent.h"
 #include "component/BoneComponent.h"
+#include "component/Bone2DComponent.h"
+#include "component/BundleComponent.h"
+#include "component/Ragdoll2DComponent.h"
+#include "component/Skin2DComponent.h"
 #include "component/ButtonComponent.h"
 #include "component/ModelComponent.h"
 #include "component/Transform.h"
@@ -1105,8 +1109,20 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
     // the rig: what holds the topmost bone above, or that bone
     Entity rig = NULL_ENTITY;
     if (bone) {
+        std::unordered_set<Entity> skinned;
+        auto skins = scene->getComponentArray<Skin2DComponent>();
+        for (int i = 0; i < skins->size(); i++) {
+            skinned.insert(skins->getComponentFromIndex(i).skeleton);
+        }
+
         rig = parent;
         for (Entity current = parent; current != NULL_ENTITY; current = parentOf(current)) {
+            // a rig hung on another one keeps its own bone names
+            if (skinned.count(current) > 0 || scene->findComponent<Ragdoll2DComponent>(current) ||
+                scene->findComponent<BundleComponent>(current)) {
+                rig = current;
+                break;
+            }
             if (scene->findComponent<Bone2DComponent>(current)) {
                 Entity holder = parentOf(current);
                 rig = holder != NULL_ENTITY ? holder : current;
