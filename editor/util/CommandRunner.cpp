@@ -138,33 +138,52 @@ std::string editor::CommandRunner::findNinja() {
 }
 #endif
 
-// "origin : [subcategory] error [code]: text", as MSBuild, GCC and Clang print
-static bool isCanonicalError(const std::string& line) {
-    size_t pos = 0;
-    while ((pos = line.find(" error", pos)) != std::string::npos) {
-        const bool hasOrigin = line.find(':') < pos;
-        pos += 6;
-        if (!hasOrigin || pos >= line.size() || (line[pos] != ' ' && line[pos] != ':')) continue;
+// "[origin :] [subcategory] category [code]:" starting at pos
+static bool isCategoryAt(const std::string& line, size_t pos, const std::string& category) {
+    if (line.compare(pos, category.size(), category) != 0) return false;
 
-        // a code has digits, as C2065 or LNK1104
-        size_t next = line.find_first_not_of(' ', pos);
-        const size_t code = next;
-        bool hasDigit = false;
-        while (next < line.size() && std::isalnum(static_cast<unsigned char>(line[next]))) {
-            hasDigit = hasDigit || std::isdigit(static_cast<unsigned char>(line[next]));
-            next++;
-        }
-        if (next > code && !hasDigit) continue;
+    // after the origin only words, as "fatal" or "command line"
+    const size_t colon = (pos > 0) ? line.rfind(':', pos - 1) : std::string::npos;
+    const size_t from = (colon == std::string::npos) ? 0 : colon + 1;
+    if (colon != std::string::npos && colon > 0 && line[colon - 1] == ':') return false;
+    for (size_t i = from; i < pos; i++) {
+        if (!std::isalpha(static_cast<unsigned char>(line[i])) && !std::isblank(static_cast<unsigned char>(line[i]))) return false;
+    }
+    if (pos > from && !std::isblank(static_cast<unsigned char>(line[pos - 1]))) return false;
 
-        next = line.find_first_not_of(' ', next);
-        if (next != std::string::npos && line[next] == ':') return true;
+    // without an origin, only "fatal" comes first
+    if (colon == std::string::npos) {
+        const size_t first = line.find_first_not_of(" \t");
+        if (first != pos && (line.compare(first, 6, "fatal ") != 0 || line.find_first_not_of(" \t", first + 6) != pos)) return false;
+    }
+
+    // a code has digits, as C2065 or LNK1104
+    size_t next = pos + category.size();
+    if (next < line.size() && std::isalnum(static_cast<unsigned char>(line[next]))) return false;
+    next = line.find_first_not_of(" \t", next);
+    const size_t code = next;
+    bool hasDigit = false;
+    while (next < line.size() && std::isalnum(static_cast<unsigned char>(line[next]))) {
+        hasDigit = hasDigit || std::isdigit(static_cast<unsigned char>(line[next]));
+        next++;
+    }
+    if (next > code && !hasDigit) return false;
+
+    next = line.find_first_not_of(" \t", next);
+    return next != std::string::npos && line[next] == ':';
+}
+
+// the first category decides, a warning quoting an error is not one
+static bool isBuildError(const std::string& line) {
+    for (size_t pos = 0; pos < line.size(); pos++) {
+        if (isCategoryAt(line, pos, "error")) return true;
+        if (isCategoryAt(line, pos, "warning") || isCategoryAt(line, pos, "note")) return false;
     }
     return false;
 }
 
 void editor::CommandRunner::collectBuildError(const std::string& line, std::vector<std::string>& errors) {
-    const bool isError = isCanonicalError(line) || line.find("fatal error:") != std::string::npos;
-    if (!isError || errors.size() >= 20) return;
+    if (!isBuildError(line) || errors.size() >= 20) return;
 
     // MSBuild repeats each error at the end with " [project.vcxproj]"
     std::string error = line;
