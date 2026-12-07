@@ -114,7 +114,7 @@ bool editor::DuplicateEntityCmd::execute(){
     lastSelected = project->getSelectedEntities(sceneId);
     project->clearSelectedEntities(sceneId);
 
-    // Re-parent, reorder, rename, and select top-level duplicates
+    // Re-parent and reorder all top-level duplicates before naming any
     for (size_t i = 0; i < topLevel.size() && i < createdTopLevel.size(); i++) {
         Entity duplicated = createdTopLevel[i];
 
@@ -130,11 +130,22 @@ bool editor::DuplicateEntityCmd::execute(){
             if (srcIt != entities.end())
                 entities.insert(srcIt + 1, duplicated);
         }
+    }
 
+    // Rename them, and bones copied with them: a rig finds bones by name
+    std::unordered_set<Entity> topLevelSet(createdTopLevel.begin(), createdTopLevel.end());
+    for (Entity duplicated : createdEntities) {
+        const bool bone = scene->findComponent<Bone2DComponent>(duplicated) != nullptr;
+        const bool top = topLevelSet.count(duplicated) > 0;
+        if (!top && !bone) {
+            continue;
+        }
         Transform* transform = scene->findComponent<Transform>(duplicated);
         std::string newName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, transform ? transform->parent : NULL_ENTITY,
-                                                                 scene->getEntityName(topLevel[i]), {duplicated});
+                                                                 scene->getEntityName(duplicated), {duplicated}, bone);
         scene->setEntityName(duplicated, newName);
+    }
+    for (Entity duplicated : createdTopLevel) {
         project->addSelectedEntity(sceneId, duplicated);
     }
     ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);

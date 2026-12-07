@@ -711,14 +711,15 @@ bool editor::CreateEntityCmd::execute(){
 
     }
 
-    // an action's parent is its target, it stays at the top
-    Entity nameParent = scene->findComponent<Transform>(entity) ? parent : NULL_ENTITY;
-    entityName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, nameParent, entityName, {entity});
-    scene->setEntityName(entity, entityName);
-
     if (parent != NULL_ENTITY){
         scene->addEntityChild(parent, entity, false);
     }
+
+    // named where it went; an action's parent is only its target
+    Transform* placed = scene->findComponent<Transform>(entity);
+    entityName = ProjectUtils::makeUniqueEntityName(scene, sceneProject->entities, placed ? placed->parent : NULL_ENTITY,
+                                                    entityName, {entity}, type == EntityCreationType::BONE_2D);
+    scene->setEntityName(entity, entityName);
 
     // Apply all property setters
     for (const auto& [componentType, properties] : propertySetters) {

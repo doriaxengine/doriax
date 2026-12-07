@@ -1092,9 +1092,28 @@ std::string editor::ProjectUtils::makeUniqueEntityName(const std::string& baseNa
     return uniqueName;
 }
 
-std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, Entity parent, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities) {
+std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, Entity parent, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities, bool bone) {
     if (!scene || baseName.empty()) {
         return baseName;
+    }
+
+    auto parentOf = [scene](Entity entity) {
+        Transform* transform = scene->findComponent<Transform>(entity);
+        return transform ? transform->parent : NULL_ENTITY;
+    };
+
+    // the rig: the first non-bone above the bones, or the top bone
+    Entity rig = NULL_ENTITY;
+    if (bone) {
+        Entity top = NULL_ENTITY;
+        rig = parent;
+        while (rig != NULL_ENTITY && scene->findComponent<Bone2DComponent>(rig)) {
+            top = rig;
+            rig = parentOf(rig);
+        }
+        if (rig == NULL_ENTITY) {
+            rig = top;
+        }
     }
 
     std::unordered_set<std::string> existingNames;
@@ -1104,12 +1123,15 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
         }
 
         // entities out of the hierarchy count as its top level
-        Transform* transform = scene->findComponent<Transform>(sceneEntity);
-        if ((transform ? transform->parent : NULL_ENTITY) != parent) {
-            continue;
+        bool taken = parentOf(sceneEntity) == parent;
+        if (!taken && rig != NULL_ENTITY && scene->findComponent<Bone2DComponent>(sceneEntity)) {
+            for (Entity current = sceneEntity; current != NULL_ENTITY && !taken; current = parentOf(current)) {
+                taken = current == rig;
+            }
         }
-
-        existingNames.insert(scene->getEntityName(sceneEntity));
+        if (taken) {
+            existingNames.insert(scene->getEntityName(sceneEntity));
+        }
     }
 
     return makeUniqueEntityName(baseName, existingNames);

@@ -48,8 +48,8 @@ public:
     // Paths of the bundles an entity and its children are instances of
     static std::unordered_set<std::string> getBranchBundles(Scene* scene, Entity entity);
     static std::string makeUniqueEntityName(const std::string& baseName, const std::unordered_set<std::string>& existingNames);
-    // unique among the entities under the same parent
-    static std::string makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, Entity parent, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities = {});
+    // unique among siblings; a 2D bone also among the bones of its rig
+    static std::string makeUniqueEntityName(Scene* scene, const std::vector<Entity>& entities, Entity parent, const std::string& baseName, const std::unordered_set<Entity>& ignoredEntities = {}, bool bone = false);
 
     static size_t getTransformIndex(EntityRegistry* registry, Entity entity);
     static size_t getEntityOrderIndex(EntityRegistry* registry, const std::vector<Entity>& entities, Entity entity);
