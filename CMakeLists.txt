@@ -587,6 +587,8 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/ScriptEvents.cpp
     ${EDITOR_DIR}/util/PngWriter.cpp
     ${EDITOR_DIR}/util/FbxImporter.cpp
+    ${EDITOR_DIR}/util/FileHash.cpp
+    ${EDITOR_DIR}/util/SpriteSheet.cpp
     ${EDITOR_DIR}/util/NativePlugins.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
     ${EDITOR_DIR}/util/TerrainMapFileWriter.cpp
@@ -623,6 +625,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/window/AnimationWindow.cpp
     ${EDITOR_DIR}/window/TerrainEditWindow.cpp
     ${EDITOR_DIR}/window/TilemapEditWindow.cpp
+    ${EDITOR_DIR}/window/SpriteSheetWindow.cpp
     ${EDITOR_DIR}/window/AiChatWindow.cpp
     ${EDITOR_DIR}/window/LoadingWindow.cpp
     ${EDITOR_DIR}/window/dialog/SceneSaveDialog.cpp
@@ -689,6 +692,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/command/type/DeleteFileCmd.cpp
     ${EDITOR_DIR}/command/type/SetMainCameraCmd.cpp
     ${EDITOR_DIR}/command/type/CreateMaterialFileCmd.cpp
+    ${EDITOR_DIR}/command/type/SheetEditCmd.cpp
     ${EDITOR_DIR}/command/type/UnlinkMaterialCmd.cpp
     ${EDITOR_DIR}/command/type/LinkMaterialCmd.cpp
     ${EDITOR_DIR}/command/type/CreateEntityBundleCmd.cpp

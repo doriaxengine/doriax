@@ -21,6 +21,7 @@
 #include "window/AnimationWindow.h"
 #include "window/TerrainEditWindow.h"
 #include "window/TilemapEditWindow.h"
+#include "window/SpriteSheetWindow.h"
 #include "window/AiChatWindow.h"
 
 #include "window/LoadingWindow.h"
@@ -165,6 +166,7 @@ namespace doriax::editor{
         AnimationWindow* animationWindow;
         TerrainEditWindow* terrainEditWindow;
         TilemapEditWindow* tilemapEditWindow;
+        SpriteSheetWindow* spriteSheetWindow;
         AiChatWindow* aiChatWindow;
         ai::McpServer* mcpServer;
 

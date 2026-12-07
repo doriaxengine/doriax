@@ -17,6 +17,8 @@
 
 namespace doriax::editor {
 
+    class CreateEntityCmd;
+
     enum class ScenePropertyType {
         CHECKBOX,
         DRAG_FLOAT,
@@ -100,6 +102,25 @@ namespace doriax::editor {
         void releasePlayMouseButtons(int mods);
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);
+
+        // Several images dropped on a 2D scene, waiting for the sheet they are packed into
+        struct SpriteFromImages {
+            bool open = false;
+            uint32_t sceneId = NULL_PROJECT_SCENE;
+            Vector3 position;
+            std::vector<std::string> images; // in the assets
+            char sheetPath[256] = "";
+            std::string error;
+            bool animation = true;
+            int interval = 100;
+            bool loop = true;
+        };
+        SpriteFromImages spriteFromImages;
+
+        void openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position);
+        void showSpriteFromImages();
+        // A sprite with every frame of a sheet, showing the first; null when it cannot be packed
+        CreateEntityCmd* createSheetSprite(SceneProject* sceneProject, const std::string& sheetPath, const Vector3& position);
         Vector3 getModelDropPosition(SceneProject* sceneProject, float x, float y, Entity hitEntity);
         void handleTileRectDragDrop(SceneProject* sceneProject);
         bool handleViewportGizmoClick(SceneProject* sceneProject, float canvasX, float canvasY, int canvasWidth, int canvasHeight);

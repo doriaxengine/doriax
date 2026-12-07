@@ -129,6 +129,39 @@ Texture editor::ProjectUtils::edgeClampedTexture(const std::string& path) {
     return texture;
 }
 
+void editor::ProjectUtils::addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
+                                              const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd) {
+    if (frames.empty()) {
+        return;
+    }
+
+    const auto toVector4 = [](const Rect& rect) {
+        return Vector4(rect.getX(), rect.getY(), rect.getWidth(), rect.getHeight());
+    };
+    const ComponentType cpType = ComponentType::SpriteComponent;
+    const SpriteComponent& sprite = project->getScene(sceneId)->scene->getComponent<SpriteComponent>(entity);
+
+    unsigned int count = sprite.numFramesRect;
+    for (const SheetFrame* frame : frames) {
+        const std::string prefix = "framesRect[" + std::to_string(count++) + "]";
+        multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, cpType, prefix + ".name", frame->name);
+        multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, prefix + ".rect", toVector4(frame->rect));
+        multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, prefix + ".region", toVector4(frame->region));
+    }
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFramesRect", count);
+
+    if (sprite.numFramesRect > 0) {
+        return;
+    }
+    const SheetFrame* first = frames[0];
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, ComponentType::MeshComponent, "submeshes[0].textureRect",
+        Vector4(first->rect.getX() / packed.width, first->rect.getY() / packed.height,
+                first->rect.getWidth() / packed.width, first->rect.getHeight() / packed.height));
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frameRegion", toVector4(first->region));
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "width", first->width);
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "height", first->height);
+}
+
 bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
     if (component == ComponentType::UIComponent)
         return property == "texture";

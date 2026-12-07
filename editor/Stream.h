@@ -11,6 +11,7 @@
 #include "math/Vector3.h"
 #include "math/Quaternion.h"
 #include "math/Matrix4.h"
+#include "util/SpriteSheet.h"
 
 #include <filesystem>
 #include <unordered_map>
@@ -266,6 +267,12 @@ namespace doriax::editor {
 
         static YAML::Node encodeMaterial(const Material& material, bool embedTextureData = true);
         static Material decodeMaterial(const YAML::Node& node, const Material* oldMaterial = nullptr);
+
+        static YAML::Node encodeSpriteSheet(const SpriteSheet& sheet);
+        static SpriteSheet decodeSpriteSheet(const YAML::Node& node);
+        // the frame table of a packed sheet
+        static YAML::Node encodePackedSheet(const PackedSheet& packed);
+        static PackedSheet decodePackedSheet(const YAML::Node& node);
 
         static YAML::Node encodeComponents(const Entity entity, const EntityRegistry* registry, Signature signature);
         static void decodeComponents(Entity entity, Entity parent, EntityRegistry* registry, const YAML::Node& compNode);

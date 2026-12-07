@@ -9,6 +9,7 @@
 #include "util/ProjectUtils.h"
 
 #include "ImageViewerWindow.h"
+#include "SpriteSheetWindow.h"
 #include "GraphEditorWindow.h"
 
 #include "AppSettings.h"
@@ -163,10 +164,11 @@ std::string editor::ResourcesWindow::thumbnailRequestKey(const fs::path& filePat
     return filePath.lexically_normal().string();
 }
 
-editor::ResourcesWindow::ResourcesWindow(Project* project, CodeEditor* codeEditor, ImageViewerWindow* imageViewerWindow, GraphEditorWindow* graphEditorWindow) {
+editor::ResourcesWindow::ResourcesWindow(Project* project, CodeEditor* codeEditor, ImageViewerWindow* imageViewerWindow, GraphEditorWindow* graphEditorWindow, SpriteSheetWindow* spriteSheetWindow) {
     this->project = project;
     this->codeEditor = codeEditor;
     this->imageViewerWindow = imageViewerWindow;
+    this->spriteSheetWindow = spriteSheetWindow;
     this->graphEditorWindow = graphEditorWindow;
     this->firstOpen = true;
     this->requestSort = true;
@@ -544,6 +546,7 @@ ImU32 editor::ResourcesWindow::fileSeparatorColor(const FileEntry& fe) const{
 
     switch (fe.type) {
         case FileType::IMAGE:
+        case FileType::SHEET:
             return ImGui::GetColorU32(ImVec4(0.25f, 0.55f, 1.00f, 1.0f));
         case FileType::MATERIAL:
             return ImGui::GetColorU32(ImVec4(0.20f, 0.80f, 0.70f, 1.0f));
@@ -994,6 +997,8 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                     const fs::path filePath = currentPath / file.name;
                     if (file.type == FileType::IMAGE)
                         imageViewerWindow->openFile(filePath);
+                    else if (file.type == FileType::SHEET)
+                        spriteSheetWindow->open(filePath);
                     else if (file.type == FileType::GRAPH)
                         graphEditorWindow->openFile(filePath);
                     else if (file.type == FileType::SCENE)
@@ -1297,6 +1302,18 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                 if (FbxImporter::isFbxFile(file.name)){
                     if (ImGui::MenuItem(ICON_FA_ROTATE " Reimport")) {
                         project->importFbxModel(currentPath / file.name, true);
+                    }
+                    ImGui::Separator();
+                }
+                if (file.type == FileType::SHEET){
+                    if (ImGui::MenuItem(ICON_FA_ROTATE " Reimport")) {
+                        project->importSpriteSheet(project->normalizeToAssetsRelative(currentPath / file.name).generic_string(), true);
+                    }
+                    ImGui::Separator();
+                }
+                if (file.isDirectory || SpriteSheet::isSourceImage(file.name)){
+                    if (ImGui::MenuItem(ICON_FA_IMAGES " Create Sprite Sheet")) {
+                        startNewSheet();
                     }
                     ImGui::Separator();
                 }
@@ -1703,6 +1720,8 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
                 fileEntry.icon = sceneIconH;
             }else if (Util::isMaterialFile(fileEntry.extension)){
                 fileEntry.type = FileType::MATERIAL;
+            }else if (SpriteSheet::isSheetFile(entry.path())){
+                fileEntry.type = FileType::SHEET;
             }else if (Util::isBundleFile(fileEntry.extension)){
                 fileEntry.type = FileType::BUNDLE;
                 fileEntry.icon = entityIconH;
@@ -1728,7 +1747,8 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
                 fileEntry.icon = Util::isLogicGraphFile(fileEntry.extension) ? logicIconH : shaderIconH;
             }
 
-            if (fileEntry.type == FileType::IMAGE || fileEntry.type == FileType::MATERIAL || fileEntry.type == FileType::MODEL) {
+            if (fileEntry.type == FileType::IMAGE || fileEntry.type == FileType::MATERIAL || fileEntry.type == FileType::MODEL ||
+                    fileEntry.type == FileType::SHEET) {
                 queueThumbnailGeneration(entry.path(), fileEntry.type);
             }
         } else {
@@ -1810,13 +1830,49 @@ void editor::ResourcesWindow::startNewItem(NewItemType type, const fs::path& dir
     newItemType = type;
     newItemShaderType = shaderType;
     newItemDirectory = directory;
+    newItemSheet = SpriteSheet();
     memset(nameBuffer, 0, sizeof(nameBuffer));
+}
+
+void editor::ResourcesWindow::startNewSheet(){
+    std::vector<std::string> names(selectedFiles.begin(), selectedFiles.end());
+    std::sort(names.begin(), names.end(), naturalLess);
+
+    SpriteSheet sheet;
+    std::vector<std::string> imageNames;
+    for (const std::string& name : names){
+        const fs::path path = currentPath / FileUtils::pathFromUtf8(name);
+        if (!project->isInsideAssetsPath(path)){
+            Backend::getApp().registerOutsideAssetsAlert(path.string());
+            return;
+        }
+        std::error_code ec;
+        const bool folder = fs::is_directory(path, ec);
+        if (!folder && !SpriteSheet::isSourceImage(path)){
+            continue;
+        }
+        sheet.entries.push_back({project->normalizeToAssetsRelative(path).generic_string(), "", folder});
+        if (!folder){
+            imageNames.push_back(SpriteSheet::getDefaultName(name));
+        }
+    }
+
+    // named after what the images share, or else their folder
+    std::string sheetName = getCommonName(imageNames);
+    if (sheetName.empty()){
+        sheetName = FileUtils::pathToUtf8(currentPath.filename());
+    }
+
+    startNewItem(NewItemType::SPRITE_SHEET, currentPath);
+    newItemSheet = sheet;
+    std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", sheetName.c_str());
 }
 
 void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     if (!ImGui::BeginMenu(ICON_FA_PLUS " New")) return;
 
     if (ImGui::MenuItem(ICON_FA_FOLDER " Folder")) startNewItem(NewItemType::FOLDER, directory);
+    if (ImGui::MenuItem(ICON_FA_IMAGES " Sprite Sheet")) startNewItem(NewItemType::SPRITE_SHEET, directory);
 
     ImGui::Separator();
 
@@ -1864,6 +1920,7 @@ void editor::ResourcesWindow::handleNewItem(){
     else if (newItemType == NewItemType::SHADER_GRAPH) popupName = "Create New Shader Graph";
     else if (newItemType == NewItemType::SHADER_FUNCTION) popupName = "Create New Shader Function";
     else if (newItemType == NewItemType::LOGIC_GRAPH) popupName = "Create New Logic Graph";
+    else if (newItemType == NewItemType::SPRITE_SHEET) popupName = "Create New Sprite Sheet";
 
     // Handle new item creation popup
     if (isCreatingNewItem) {
@@ -1928,6 +1985,9 @@ void editor::ResourcesWindow::handleNewItem(){
                 } else if (newItemType == NewItemType::LOGIC_GRAPH) {
                     if (!Util::isLogicGraphFile(itemName)) itemName += ".logic";
                     content = ProjectUtils::getLogicGraphTemplate();
+                } else if (newItemType == NewItemType::SPRITE_SHEET) {
+                    if (!SpriteSheet::isSheetFile(itemName)) itemName += ".sheet";
+                    content = YAML::Dump(Stream::encodeSpriteSheet(newItemSheet)) + "\n";
                 }
 
                 try {
@@ -1954,6 +2014,9 @@ void editor::ResourcesWindow::handleNewItem(){
                             scanDirectory(currentPath);
                             isCreatingNewItem = false;
                             ImGui::CloseCurrentPopup();
+                            if (newItemType == NewItemType::SPRITE_SHEET) {
+                                spriteSheetWindow->open(newItemPath);
+                            }
                         } else {
                             ImGui::OpenPopup("Creation Error");
                         }
@@ -2244,12 +2307,22 @@ void editor::ResourcesWindow::queueThumbnailGeneration(const fs::path& filePath,
 
     fs::path thumbnailPath = project->getThumbnailPath(normalizedPath);
 
-    ThumbnailRequest thumbFile = {normalizedPath, type, 0};
+    // a sheet shows the image it is packed into, which this also makes
+    fs::path imagePath = normalizedPath;
+    if (type == FileType::SHEET) {
+        const std::string sheetPath = project->normalizeToAssetsRelative(normalizedPath).generic_string();
+        if (!project->getPackedSheet(sheetPath)) {
+            return;
+        }
+        imagePath = project->getPackedSheetPath(sheetPath);
+    }
+
+    ThumbnailRequest thumbFile = {normalizedPath, type, 0, imagePath};
     ec.clear();
     if (!forceRegenerate && fs::exists(thumbnailPath, ec) && !ec) {
         std::error_code imageTimeEc;
         std::error_code thumbTimeEc;
-        auto imageTime = fs::last_write_time(normalizedPath, imageTimeEc);
+        auto imageTime = fs::last_write_time(imagePath, imageTimeEc);
         auto thumbTime = fs::last_write_time(thumbnailPath, thumbTimeEc);
         if (!imageTimeEc && !thumbTimeEc && thumbTime >= imageTime) {
             {
@@ -2337,9 +2410,9 @@ void editor::ResourcesWindow::thumbnailWorker() {
 
         try {
         // Generate thumbnail
-        if (thumbFile.type == FileType::IMAGE) {
+        if (thumbFile.type == FileType::IMAGE || thumbFile.type == FileType::SHEET) {
             fs::path thumbnailPath = project->getThumbnailPath(thumbFile.path);
-            bool thumbnailWritten = writeImageThumbnail(thumbFile.path, thumbnailPath);
+            bool thumbnailWritten = writeImageThumbnail(thumbFile.imagePath, thumbnailPath);
 
             if (thumbnailWritten) {
                 {

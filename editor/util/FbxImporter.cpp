@@ -3,6 +3,7 @@
 
 #include "util/FbxImporter.h"
 
+#include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/GlbBuilder.h"
 #include "util/Util.h"
@@ -34,12 +35,6 @@ constexpr const char* IMPORT_EXTRAS_KEY = "doriaxFbxImport";
 
 constexpr size_t MAX_UFBX_WARNINGS = 10;
 
-struct FileStamp {
-    uintmax_t size = 0;
-    fs::file_time_type time;
-    std::string hash;
-};
-
 struct Dependency {
     std::string path; // relative to the FBX when possible
     std::string hash;
@@ -66,58 +61,7 @@ struct CachedInfo {
 
 std::mutex importMutex;
 std::mutex cacheMutex;
-std::unordered_map<std::string, FileStamp> fileStamps;
 std::unordered_map<std::string, CachedInfo> importInfos;
-
-// FNV-1a, since mtimes do not survive a git clone
-std::string hashContents(const fs::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return {};
-    }
-    uint64_t hash = 1469598103934665603ull;
-    std::vector<char> chunk(1 << 20);
-    while (file) {
-        file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-        const std::streamsize count = file.gcount();
-        for (std::streamsize i = 0; i < count; i++) {
-            hash ^= static_cast<unsigned char>(chunk[static_cast<size_t>(i)]);
-            hash *= 1099511628211ull;
-        }
-    }
-    char text[17];
-    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
-    return text;
-}
-
-// Cached until the file's size or mtime changes
-std::string hashFile(const fs::path& path) {
-    std::error_code ec;
-    const uintmax_t size = fs::file_size(path, ec);
-    if (ec) {
-        return {};
-    }
-    const fs::file_time_type time = fs::last_write_time(path, ec);
-    if (ec) {
-        return {};
-    }
-
-    const std::string key = FileUtils::pathToGenericUtf8(path.lexically_normal());
-    {
-        std::lock_guard<std::mutex> lock(cacheMutex);
-        auto it = fileStamps.find(key);
-        if (it != fileStamps.end() && it->second.size == size && it->second.time == time) {
-            return it->second.hash;
-        }
-    }
-
-    std::string hash = hashContents(path);
-    if (!hash.empty()) {
-        std::lock_guard<std::mutex> lock(cacheMutex);
-        fileStamps[key] = {size, time, hash};
-    }
-    return hash;
-}
 
 bool readGlbJson(const fs::path& path, Json& out) {
     std::ifstream file(path, std::ios::binary);

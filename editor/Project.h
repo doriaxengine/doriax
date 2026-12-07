@@ -19,6 +19,7 @@
 #include "util/CxxStandards.h"
 #include "logic/LogicGraphCompiler.h"
 #include "util/ProjectLock.h"
+#include "util/SpriteSheet.h"
 
 #include "yaml-cpp/yaml.h"
 
@@ -486,6 +487,24 @@ namespace doriax::editor{
         // Declared last, so it waits for the scan before the members it uses go
         std::future<std::map<std::filesystem::path, FbxImportFailure>> fbxImportScan;
 
+        // Sheets by their path in the assets, with no frames when one could not be packed
+        std::map<std::string, PackedSheet> packedSheets;
+        std::mutex sheetImportMutex; // one import at a time, on any thread
+        std::chrono::steady_clock::time_point lastSheetCheck;
+        static constexpr double sheetCheckIntervalSec = 1.0;
+        // After the mutex its scan locks, so it waits for the scan before that goes
+        std::future<std::map<std::string, SpriteSheetImporter::Result>> sheetImportScan;
+
+        // Keeps the frames of a pack, reloads its image and reports what went wrong
+        void applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result);
+        // Scenes draw the file as it is now
+        void reloadTextureFile(const std::string& path);
+        // Gives the sprites of a sheet its frames as they are packed now; true when one changed
+        bool syncSheetSprites(EntityRegistry* registry);
+        // The sheets in the assets, by their path there
+        std::vector<std::string> findSpriteSheets() const;
+        bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform);
+
         void queueModelReload(const std::filesystem::path& fbxPath);
         // Reloads the models loaded from an older import; false while one of them is still loading
         bool reloadModelFile(const std::filesystem::path& fbxPath, bool synchronous = false);
@@ -821,6 +840,20 @@ namespace doriax::editor{
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
         bool prepareFbxModelsForExport(std::string& error);
+        // The image a sheet is packed into, in the import directory
+        std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
+        // The frames of a sheet by its path in the assets, which is packed when its image is
+        // missing. Null when it cannot be packed.
+        const PackedSheet* getPackedSheet(const std::string& sheetPath);
+        // The path a texture takes for an asset: a sheet gives the image it is packed into
+        std::string getTextureAssetPath(const std::string& assetPath);
+        // Packs a sheet when its image is missing or stale, or always when forced
+        bool importSpriteSheet(const std::string& sheetPath, bool force = false);
+        // Repacks the sheets that changed and updates the sprites that use them
+        void refreshSpriteSheets();
+        // For exports, with all scenes loaded: packs every sheet in the assets and updates
+        // their sprites. leftOut gets the images that sheets keep out of the export.
+        bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut);
         void updateGeneratedSources();
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project

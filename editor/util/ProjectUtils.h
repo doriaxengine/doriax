@@ -114,6 +114,10 @@ public:
     // A new image for a texture property, see isEdgeClampedSlot; "" clears it
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
+    // Adds frames of a sheet to a sprite; one that shows no frame yet takes the first
+    static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
+                                   const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
+
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);
     // Bones bound with no rest pose take the one they have

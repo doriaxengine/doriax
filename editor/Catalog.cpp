@@ -335,6 +335,7 @@ namespace {
         makeFastProperty<SpriteComponent, float, &SpriteComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Sprite),
         makeFastProperty<SpriteComponent, bool, &SpriteComponent::automaticFlipY>("automaticFlipY", PropertyType::Bool, UpdateFlags_Sprite),
         makeFastProperty<SpriteComponent, bool, &SpriteComponent::flipY>("flipY", PropertyType::Bool, UpdateFlags_Sprite),
+        makeFastProperty<SpriteComponent, Rect, &SpriteComponent::frameRegion>("frameRegion", PropertyType::Vector4, UpdateFlags_Sprite),
     };
 
     static const FastPropertyDescriptor kTilemapTopProperties[] = {
@@ -1442,6 +1443,9 @@ namespace {
         }
         if (propertyName.compare(fieldPos, 4, "rect") == 0 && fieldPos + 4 == propertyName.size()) {
             return {PropertyType::Vector4, UpdateFlags_None, (void*)&defFrame.rect, (void*)&frame.rect};
+        }
+        if (propertyName.compare(fieldPos, 6, "region") == 0 && fieldPos + 6 == propertyName.size()) {
+            return {PropertyType::Vector4, UpdateFlags_None, (void*)&defFrame.region, (void*)&frame.region};
         }
 
         return PropertyData();
@@ -2740,6 +2744,7 @@ namespace {
 
             ps["framesRect[" + idx + "].name"] = {PropertyType::String, UpdateFlags_None, (void*)&defFrame.name, (void*)&frame.name};
             ps["framesRect[" + idx + "].rect"] = {PropertyType::Vector4, UpdateFlags_None, (void*)&defFrame.rect, (void*)&frame.rect};
+            ps["framesRect[" + idx + "].region"] = {PropertyType::Vector4, UpdateFlags_None, (void*)&defFrame.region, (void*)&frame.region};
         }
     }
 

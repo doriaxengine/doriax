@@ -16,6 +16,7 @@
 #include "command/CommandHandle.h"
 #include "command/type/PropertyCmd.h"
 #include "command/type/MultiPropertyCmd.h"
+#include "command/type/CreateEntityCmd.h"
 #include "command/type/UILayoutSizeCmd.h"
 #include "command/type/UnlinkMaterialCmd.h"
 #include "command/type/LinkMaterialCmd.h"
@@ -89,8 +90,69 @@ using namespace doriax;
 // Assets are stored relative to the assets root. A file outside it still previews from
 // its absolute path, but the drop is refused on delivery.
 static std::string droppedAssetPath(editor::Project* project, const std::string& path, bool insideAssets) {
-    return insideAssets ? project->normalizeToAssetsRelative(path).generic_string()
+    return insideAssets ? project->getTextureAssetPath(project->normalizeToAssetsRelative(path).generic_string())
                         : std::filesystem::path(path).generic_string();
+}
+
+// The size of a frame before its trim, in pixels
+static Vector2 getFrameSize(const SpriteFrameData& frame) {
+    const float width = frame.region.getWidth() > 0.0f ? frame.rect.getWidth() / frame.region.getWidth() : frame.rect.getWidth();
+    const float height = frame.region.getHeight() > 0.0f ? frame.rect.getHeight() / frame.region.getHeight() : frame.rect.getHeight();
+    return Vector2(std::round(width), std::round(height));
+}
+
+static Vector4 toVector4(const Rect& rect) {
+    return Vector4(rect.getX(), rect.getY(), rect.getWidth(), rect.getHeight());
+}
+
+// Gives a sprite animation these frames and intervals
+static void addAnimationFramesCmds(editor::MultiPropertyCmd* multiCmd, editor::Project* project, uint32_t sceneId, Entity entity,
+                                   const std::vector<int>& frames, const std::vector<int>& framesTime) {
+    const editor::ComponentType cpType = editor::ComponentType::SpriteAnimationComponent;
+    for (size_t i = 0; i < frames.size(); i++) {
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, "frames[" + std::to_string(i) + "]", frames[i]);
+    }
+    for (size_t i = 0; i < framesTime.size(); i++) {
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, "framesTime[" + std::to_string(i) + "]", framesTime[i]);
+    }
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "framesSize", (unsigned int)frames.size());
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "framesTimeSize", (unsigned int)framesTime.size());
+}
+
+// The sprite animations of a sprite keep showing the same frames after one leaves it
+static void addFrameRemovalCmds(editor::MultiPropertyCmd* multiCmd, editor::Project* project, editor::SceneProject* sceneProject,
+                                Entity sprite, int removedFrame) {
+    Scene* scene = sceneProject->scene;
+    auto animations = scene->getComponentArray<SpriteAnimationComponent>();
+    for (size_t a = 0; a < animations->size(); a++) {
+        const Entity entity = animations->getEntity(a);
+        const ActionComponent* action = scene->findComponent<ActionComponent>(entity);
+        if (!action || action->target != sprite) {
+            continue;
+        }
+
+        const SpriteAnimationComponent& animation = animations->getComponentFromIndex(a);
+        std::vector<int> frames;
+        std::vector<int> framesTime;
+        bool changed = false;
+        for (unsigned int i = 0; i < std::max(animation.framesSize, animation.framesTimeSize); i++) {
+            const bool hasFrame = i < animation.framesSize;
+            if (hasFrame && animation.frames[i] == removedFrame) {
+                changed = true;
+                continue;
+            }
+            if (hasFrame) {
+                frames.push_back(animation.frames[i] > removedFrame ? animation.frames[i] - 1 : animation.frames[i]);
+                changed |= animation.frames[i] > removedFrame;
+            }
+            if (i < animation.framesTimeSize) {
+                framesTime.push_back(animation.framesTime[i]);
+            }
+        }
+        if (changed) {
+            addAnimationFramesCmds(multiCmd, project, sceneProject->id, entity, frames, framesTime);
+        }
+    }
 }
 
 // Redraws the component a dropped texture belongs to, used when a preview is undone.
@@ -7374,8 +7436,24 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
         // Frame count from numFramesRect
         int activeFrameCount = (int)sprite.numFramesRect;
 
-        // Sprite slicer tool button
-        if (ImGui::Button(ICON_FA_GRIP " Slicer Tool", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        // the frames of a sprite sheet come from it, by name
+        const std::string sheetPath = SpriteSheet::getSheetPath(previewTexture.getPath());
+        const bool fromSheet = !sheetPath.empty();
+        const PackedSheet* packedSheet = fromSheet ? project->getPackedSheet(sheetPath) : nullptr;
+
+        if (fromSheet) {
+            ImGui::BeginDisabled(!packedSheet);
+            if (ImGui::Button(ICON_FA_IMAGES " Add from Sheet", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+                sheetFramePicks.clear();
+                ImGui::OpenPopup("##sheet_frame_picker");
+            }
+            ImGui::EndDisabled();
+            if (packedSheet) {
+                drawSheetFramePicker(sceneProject, entities[0], *packedSheet, previewTexture);
+            } else {
+                ImGui::TextDisabled("The sheet could not be packed, see the Output window");
+            }
+        } else if (ImGui::Button(ICON_FA_GRIP " Slicer Tool", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
             textureSlicerToolDialog.open(
                 previewTexture,
                 static_cast<int>(sprite.width),
@@ -7420,6 +7498,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                                 firstFrameRect.getY() / (float)sheetHeight,
                                 firstFrameRect.getWidth() / (float)sheetWidth,
                                 firstFrameRect.getHeight() / (float)sheetHeight));
+                        multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, "frameRegion", toVector4(Rect()));
                     }
 
                     multiCmd->setNoMerge();
@@ -7432,7 +7511,8 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
         propertyHeader("Frames", -1, false, false);
         ImGui::Text("%d", activeFrameCount);
         float spriteFramesArrowWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x;
-        if (drawSummaryAddButton(ICON_FA_PLUS " Add Frame##sprite_frames_add", spriteFramesArrowWidth)) {
+        if (drawSummaryAddButton(ICON_FA_PLUS " Add Frame##sprite_frames_add", spriteFramesArrowWidth, !fromSheet,
+                "The frames of a sprite sheet are added with Add from Sheet")) {
             int freeSlot = (int)sprite.numFramesRect;
             if (sprite.framesRect.validIndex(freeSlot)) {
                 editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
@@ -7451,6 +7531,13 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
         }
         endTable();
 
+        ImGui::BeginDisabled(sprite.numFramesRect < 2);
+        if (ImGui::Button(ICON_FA_FILM " Create Animations", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+            createFrameAnimations(sceneProject, entities[0]);
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("A Sprite Animation for each group of frames named alike, as walk_01 and walk_02");
+
         if (spriteFramesExpanded) {
             // Draw each frame
             RowSettings settingsFrameRect;
@@ -7458,11 +7545,19 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
             settingsFrameRect.format = "%.0f";
             settingsFrameRect.showColors = false;
 
+            RowSettings settingsFrameRegion;
+            settingsFrameRegion.stepSize = 0.01f;
+            settingsFrameRegion.showColors = false;
+            settingsFrameRegion.help = "Part of the sprite a trimmed frame fills: X, Y, width and height from 0 to 1, from the top left";
+
             for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
 
                 ImGui::PushID(i);
 
                 std::string frameLabel = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
+                if (packedSheet && !packedSheet->findFrame(sprite.framesRect[i].name)) {
+                    frameLabel += " (not in the sheet)";
+                }
                 std::string frameGroupStr = "frame_" + std::to_string(i);
                 std::string prefix = "framesRect[" + std::to_string(i) + "]";
 
@@ -7486,8 +7581,9 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                     bool hasValidMeshTextureRect = meshComp && meshComp->numSubmeshes > 0;
                     bool canApplyFrame = hasValidMeshTextureRect && !previewTexture.empty() && previewTexture.getWidth() > 0 && previewTexture.getHeight() > 0;
                     bool canResizeToFrame = sprite.framesRect[i].rect.getWidth() > 0.0f && sprite.framesRect[i].rect.getHeight() > 0.0f;
-                    unsigned int frameWidth = canResizeToFrame ? static_cast<unsigned int>(sprite.framesRect[i].rect.getWidth()) : 0;
-                    unsigned int frameHeight = canResizeToFrame ? static_cast<unsigned int>(sprite.framesRect[i].rect.getHeight()) : 0;
+                    const Vector2 frameSize = getFrameSize(sprite.framesRect[i]);
+                    unsigned int frameWidth = canResizeToFrame ? static_cast<unsigned int>(frameSize.x) : 0;
+                    unsigned int frameHeight = canResizeToFrame ? static_cast<unsigned int>(frameSize.y) : 0;
                     Rect normalizedFrameRect = sprite.framesRect[i].rect;
                     if (canApplyFrame) {
                         normalizedFrameRect = Rect(
@@ -7503,7 +7599,8 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         isAppliedFrame = appliedRect.getX() == normalizedFrameRect.getX()
                                 && appliedRect.getY() == normalizedFrameRect.getY()
                                 && appliedRect.getWidth() == normalizedFrameRect.getWidth()
-                                && appliedRect.getHeight() == normalizedFrameRect.getHeight();
+                                && appliedRect.getHeight() == normalizedFrameRect.getHeight()
+                                && sprite.frameRegion == sprite.framesRect[i].region;
                     }
                         bool isSizedToFrame = canResizeToFrame && sprite.width == frameWidth && sprite.height == frameHeight;
 
@@ -7550,6 +7647,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
                         multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], ComponentType::MeshComponent,
                             "submeshes[0].textureRect", Vector4(normalizedFrameRect.getX(), normalizedFrameRect.getY(), normalizedFrameRect.getWidth(), normalizedFrameRect.getHeight()));
+                        multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, "frameRegion", toVector4(sprite.framesRect[i].region));
                         multiCmd->setNoMerge();
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
@@ -7609,6 +7707,8 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                             multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType,
                                 dstPrefix + ".rect", Vector4(sprite.framesRect[j + 1].rect.getX(), sprite.framesRect[j + 1].rect.getY(),
                                     sprite.framesRect[j + 1].rect.getWidth(), sprite.framesRect[j + 1].rect.getHeight()));
+                            multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType,
+                                dstPrefix + ".region", toVector4(sprite.framesRect[j + 1].region));
                         }
 
                         // Clear last slot
@@ -7616,6 +7716,9 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         std::string lastPrefix = "framesRect[" + std::to_string(lastIdx) + "]";
                         multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entities[0], cpType, lastPrefix + ".name", std::string(""));
                         multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, lastPrefix + ".rect", Vector4(0, 0, 0, 0));
+                        multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, lastPrefix + ".region", toVector4(Rect()));
+
+                        addFrameRemovalCmds(multiCmd, project, sceneProject, entities[0], (int)i);
 
                         // Decrement count
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
@@ -7630,8 +7733,12 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
 
                     // Name and Rect rows
                     if (!deleted && spriteFramesButtonGroups[frameGroupStr]) {
+                        // the name is what ties a frame to its sheet, which gives the rest
+                        ImGui::BeginDisabled(fromSheet);
                         propertyRow(RowPropertyType::String, cpType, prefix + ".name", "Name", sceneProject, entities);
                         propertyRow(RowPropertyType::Vector4, cpType, prefix + ".rect", "Rect", sceneProject, entities, settingsFrameRect);
+                        propertyRow(RowPropertyType::Vector4, cpType, prefix + ".region", "Region", sceneProject, entities, settingsFrameRegion);
+                        ImGui::EndDisabled();
                     }
                 }
 
@@ -7644,6 +7751,164 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
         ImGui::SeparatorText("Sprite Frames");
         ImGui::TextDisabled("Select a single entity to edit sprite frames");
     }
+}
+
+// Lists the frames of the sheet the sprite does not have yet
+void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture){
+    if (!ImGui::BeginPopup("##sheet_frame_picker")) {
+        return;
+    }
+
+    const SpriteComponent& sprite = sceneProject->scene->getComponent<SpriteComponent>(entity);
+    std::vector<const SheetFrame*> available;
+    for (const SheetFrame& frame : packed.frames) {
+        bool used = false;
+        for (unsigned int i = 0; i < sprite.numFramesRect && !used; i++) {
+            used = sprite.framesRect[i].name == frame.name;
+        }
+        if (!used) {
+            available.push_back(&frame);
+        }
+    }
+
+    if (available.empty()) {
+        ImGui::TextDisabled("The sprite has every frame of the sheet");
+        ImGui::EndPopup();
+        return;
+    }
+
+    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
+    ImGui::BeginChild("##sheet_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
+    for (const SheetFrame* frame : available) {
+        ImGui::PushID(frame->name.c_str());
+        drawSpriteFramePreview(&texture, frame->rect, ImVec2(previewSize, previewSize), "##preview");
+        ImGui::SameLine();
+        const bool picked = sheetFramePicks.count(frame->name) > 0;
+        if (ImGui::Selectable(frame->name.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize))) {
+            if (picked) {
+                sheetFramePicks.erase(frame->name);
+            } else {
+                sheetFramePicks.insert(frame->name);
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+
+    if (ImGui::Button("Select All")) {
+        for (const SheetFrame* frame : available) {
+            sheetFramePicks.insert(frame->name);
+        }
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(sheetFramePicks.empty());
+    if (ImGui::Button("Add")) {
+        // in the order of the sheet
+        std::vector<const SheetFrame*> picked;
+        for (const SheetFrame* frame : available) {
+            if (sheetFramePicks.count(frame->name)) {
+                picked.push_back(frame);
+            }
+        }
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        ProjectUtils::addSheetFramesCmds(project, sceneProject->id, entity, packed, picked, multiCmd);
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+
+    ImGui::EndPopup();
+}
+
+// One Sprite Animation under the sprite for each run of frames named alike
+void editor::Properties::createFrameAnimations(SceneProject* sceneProject, Entity entity){
+    const SpriteComponent& sprite = sceneProject->scene->getComponent<SpriteComponent>(entity);
+
+    std::vector<std::pair<std::string, std::vector<int>>> groups;
+    for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+        const std::string name = getCommonName({sprite.framesRect[i].name});
+        if (groups.empty() || groups.back().first != name) {
+            groups.push_back({name, {}});
+        }
+        groups.back().second.push_back((int)i);
+    }
+
+    // one undo step for all of them
+    editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+    for (const auto& [name, frames] : groups) {
+        if (name.empty() || frames.size() < 2) {
+            continue;
+        }
+        auto cmd = std::make_unique<CreateEntityCmd>(project, sceneProject->id, name, EntityCreationType::SPRITE_ANIMATION, entity);
+        const ComponentType cpType = ComponentType::SpriteAnimationComponent;
+        for (size_t i = 0; i < frames.size(); i++) {
+            cmd->addProperty<int>(cpType, "frames[" + std::to_string(i) + "]", frames[i]);
+            cmd->addProperty<int>(cpType, "framesTime[" + std::to_string(i) + "]", 100);
+        }
+        cmd->addProperty<unsigned int>(cpType, "framesSize", (unsigned int)frames.size());
+        cmd->addProperty<unsigned int>(cpType, "framesTimeSize", (unsigned int)frames.size());
+        multiCmd->addCommand(std::move(cmd));
+    }
+    multiCmd->setNoMerge();
+    CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+}
+
+// Lists the frames of the target sprite, to add to the animation in their order
+void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture){
+    if (!ImGui::BeginPopup("##animation_frame_picker")) {
+        return;
+    }
+
+    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
+    ImGui::BeginChild("##animation_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
+    for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+        ImGui::PushID((int)i);
+        if (drawSpriteFramePreview(&texture, sprite.framesRect[i].rect, ImVec2(previewSize, previewSize), "##preview")) {
+            ImGui::SameLine();
+        }
+        const std::string label = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
+        const bool picked = animationFramePicks.count((int)i) > 0;
+        if (ImGui::Selectable(label.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize))) {
+            if (picked) {
+                animationFramePicks.erase((int)i);
+            } else {
+                animationFramePicks.insert((int)i);
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+
+    if (ImGui::Button("Select All")) {
+        for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+            animationFramePicks.insert((int)i);
+        }
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(animationFramePicks.empty());
+    if (ImGui::Button("Add")) {
+        const SpriteAnimationComponent& animation = sceneProject->scene->getComponent<SpriteAnimationComponent>(entity);
+        const ComponentType cpType = ComponentType::SpriteAnimationComponent;
+        unsigned int count = std::max(animation.framesSize, animation.framesTimeSize);
+        // the new frames stay as long as the last one
+        const int interval = animation.framesTimeSize > 0 ? animation.framesTime[animation.framesTimeSize - 1] : 100;
+
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        for (int frame : animationFramePicks) {
+            multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "frames[" + std::to_string(count) + "]", frame);
+            multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "framesTime[" + std::to_string(count) + "]", interval);
+            count++;
+        }
+        multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, cpType, "framesSize", count);
+        multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, cpType, "framesTimeSize", count);
+        multiCmd->setNoMerge();
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+
+    ImGui::EndPopup();
 }
 
 void editor::Properties::drawCameraComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
@@ -14174,6 +14439,48 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
         spriteAnimationFramesExpanded = !spriteAnimationFramesExpanded;
     }
     endTable();
+
+    ImGui::BeginDisabled(!spriteComp || spriteComp->numFramesRect == 0);
+    if (ImGui::Button(ICON_FA_IMAGES " Add Frames", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        animationFramePicks.clear();
+        ImGui::OpenPopup("##animation_frame_picker");
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Picks frames of the target sprite");
+    if (spriteComp) {
+        drawAnimationFramePicker(sceneProject, entity, *spriteComp, previewTexture);
+    }
+
+    if (spriteAnim.framesTimeSize > 0) {
+        beginTable(cpType, getLabelSize("Animation Frames"), "sprite_animation_intervals");
+        propertyHeader("All Intervals", -1, false, false);
+
+        // the same time for every frame, as milliseconds or as frames per second
+        int interval = spriteAnim.framesTime[0];
+        int fps = interval > 0 ? (int)std::lround(1000.0f / interval) : 0;
+        const float fieldWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        ImGui::SetNextItemWidth(fieldWidth);
+        bool changed = UIUtils::dragInt("##all_intervals_ms", &interval, 1.0f, 1, 60000, "%d ms");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(fieldWidth);
+        if (UIUtils::dragInt("##all_intervals_fps", &fps, 0.2f, 1, 240, "%d FPS")) {
+            interval = (int)std::lround(1000.0f / std::max(fps, 1));
+            changed = true;
+        }
+        if (changed) {
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (const Entity& selectedEntity : entities) {
+                if (SpriteAnimationComponent* animComp = sceneProject->scene->findComponent<SpriteAnimationComponent>(selectedEntity)) {
+                    for (unsigned int i = 0; i < animComp->framesTimeSize; i++) {
+                        multiCmd->addPropertyCmd<int>(project, sceneProject->id, selectedEntity, cpType,
+                            "framesTime[" + std::to_string(i) + "]", std::max(interval, 1));
+                    }
+                }
+            }
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }
+        endTable();
+    }
 
     if (!spriteAnimationFramesExpanded || visibleFrameCount == 0) {
         return;

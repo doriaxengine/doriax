@@ -114,7 +114,8 @@ editor::App::App(){
     debuggerWindow = new DebuggerWindow(&project, codeEditor);
     imageViewerWindow = new ImageViewerWindow(&project);
     graphEditorWindow = new GraphEditorWindow(&project);
-    resourcesWindow = new ResourcesWindow(&project, codeEditor, imageViewerWindow, graphEditorWindow);
+    spriteSheetWindow = new SpriteSheetWindow(&project);
+    resourcesWindow = new ResourcesWindow(&project, codeEditor, imageViewerWindow, graphEditorWindow, spriteSheetWindow);
     loadingWindow = new LoadingWindow();
     animationWindow = new AnimationWindow(&project);
     terrainEditWindow = new TerrainEditWindow(&project);
@@ -1899,7 +1900,7 @@ void editor::App::show(){
     }
 
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-        if (resourcesWindow->isFocused()) {
+        if (resourcesWindow->isFocused() || spriteSheetWindow->isFocused()) {
             lastFocusedWindow = LastFocusedWindow::Resources;
         } else if (codeEditor->isFocused()) {
             lastFocusedWindow = LastFocusedWindow::Code;
@@ -1994,7 +1995,10 @@ void editor::App::show(){
         // space to keys events
     }
 
-    if (!popupOpen && !resourcesWindow->isFocused() && !codeEditor->isFocused() && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()){
+    // a sprite sheet is a project file, undone with the file operations
+    const bool projectFocused = resourcesWindow->isFocused() || spriteSheetWindow->isFocused();
+
+    if (!popupOpen && !projectFocused && !codeEditor->isFocused() && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()){
         uint32_t sceneId = project.getSelectedSceneId();
 
         // Update the Undo and Redo button logic:
@@ -2021,7 +2025,7 @@ void editor::App::show(){
         }
     }
 
-    if (!popupOpen && resourcesWindow->isFocused()) {
+    if (!popupOpen && projectFocused) {
         if (isUndo) {
             project.getProjectCommandHistory()->undo();
             resourcesWindow->refreshCurrentDirectory();
@@ -2086,6 +2090,7 @@ void editor::App::show(){
     animationWindow->show();
     terrainEditWindow->show();
     tilemapEditWindow->show();
+    spriteSheetWindow->show();
     propertiesWindow->show();
     aiChatWindow->show();
     codeEditor->show();
@@ -2438,6 +2443,7 @@ void editor::App::engineRender(){
     processMainThreadTasks();
     project.refreshLinkedMaterials();
     project.refreshFbxImports();
+    project.refreshSpriteSheets();
     project.updateGeneratedSources();
     renderedSceneThisFrame = false;
     const uint32_t selectedSceneId = project.getSelectedSceneId();
@@ -2949,6 +2955,7 @@ void editor::App::prepareForProjectSwitch() {
     propertiesWindow->resetProjectState();
     terrainEditWindow->resetProjectState();
     tilemapEditWindow->resetProjectState();
+    spriteSheetWindow->resetProjectState();
     dockspaceNeedsRebuild = true;
 }
 

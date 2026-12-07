@@ -720,6 +720,48 @@ const std::vector<ToolDefinition>& cachedTools() {
             false
         },
         {
+            "write_sprite_sheet",
+            "Create a sprite sheet (.sheet) from separate images, or change an existing one. The editor packs the images into one texture, trimmed and in any layout, and a sprite takes its frames from it by name: the name of each image file without the extension. Use it instead of slicing when the art comes as one image per frame, and to put sprites that are drawn together in one texture, so they share a draw call. The result has texture_path, the packed image a texture property takes, and the frames. Give a sprite the frames with add_sprite_sheet_frames.",
+            objectSchema({
+                {"path", stringSchema("Project-relative path of the sheet inside the assets directory. Must end in .sheet")},
+                {"images", {
+                    {"type", "array"},
+                    {"description", "Project-relative image paths (png, jpg, bmp, tga, gif, psd) inside the assets directory, in frame order. With folders, replaces what the sheet lists; leave both out to keep it"},
+                    {"items", {{"type", "string"}}}
+                }},
+                {"folders", {
+                    {"type", "array"},
+                    {"description", "Project-relative folders inside the assets directory: every image in one is a frame, in file name order, and images added to it later join the sheet"},
+                    {"items", {{"type", "string"}}}
+                }},
+                {"padding", integerSchema("Empty pixels between frames, 0 to 64. Defaults to 2")},
+                {"extrude", integerSchema("Border pixels repeated around each frame, 0 to 16, against lines at the edges of frames that are opaque to the edge. Defaults to 1")},
+                {"max_size", integerSchema("Largest width and height of the packed image. Defaults to 2048")},
+                {"power_of_two", boolSchema("Packed image with a power of two width and height. Defaults to false")},
+                {"trim", boolSchema("Leave the transparent borders of each image out of the packed image; the frame keeps its size. Defaults to true")},
+                {"same_frame_size", boolSchema("Every frame takes the size of the largest image, so frames of different sizes are not stretched in a sprite. Defaults to true")},
+                {"anchor", stringSchema("Where a smaller image is placed in the frame with same_frame_size: center, top_center, bottom_center, left_center, right_center, top_left, bottom_left, top_right or bottom_right. Defaults to bottom_center")},
+                {"export_images", boolSchema("Ship the listed images with an export, for scripts that load them by path. Defaults to true")}
+            }, {"path"}),
+            false
+        },
+        {
+            "add_sprite_sheet_frames",
+            "Give a sprite frames of a sprite sheet: sets the sprite's texture to the sheet's packed image and adds the frames to its SpriteComponent framesRect, where a sprite_animation's frames[i] index them. A sprite that shows no frame yet takes the first and its size.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"entity_id", integerSchema("Sprite entity id")},
+                {"entity_name", stringSchema("Sprite entity name, used only when entity_id is omitted")},
+                {"sheet_path", stringSchema("Project-relative path of the .sheet")},
+                {"frames", {
+                    {"type", "array"},
+                    {"description", "Names of the frames to add, in this order. Omit to add every frame the sprite does not have, in sheet order"},
+                    {"items", {{"type", "string"}}}
+                }}
+            }, {"sheet_path"}),
+            false
+        },
+        {
             "set_terrain_textures",
             "Assign terrain height/blend maps and painted layer maps through undoable property commands. Every path must be inside the assets directory (get_project_summary reports it as assets_dir). A layer blends only its color until layer_pbr turns it into a PBR layer, which brings its own normal, roughness, metallic and occlusion.",
             objectSchema({
@@ -1643,7 +1685,7 @@ std::string EditorActionRegistry::guidance() {
         << essentialGuidance()
         << "Prefer project-relative paths.\n"
         << "Use read_resource_file before editing existing scripts or materials. Use inspect_scene for scene-level settings.\n"
-        << "Create an animation with create_entity animation and add its frames with add_animation_action; each frame points at an action entity: position/rotation/scale/color/alpha_action, or translate/rotate/scale_tracks keyed with set_keyframe_track, whose target is create_entity's parent_id. Frame-by-frame sprite animation is a sprite_animation entity whose parent_id is the sprite: frames[i] are indices into the sprite's SpriteComponent framesRect and framesTime[i] are milliseconds. Each list's entries exist only up to its size (framesSize, framesTimeSize, the sprite's numFramesRect), so set the sizes in one call and the entries in the next. An imported model's own clips play with Model::playAnimation(name, fadeTime) (model:playAnimation in Lua). A single action also runs on its own: TimedActionComponent.loop, TimedActionComponent.pingPong (there and back, so a bob is one position_action), KeyframeTracksComponent.loop, and RotationActionComponent.spin with axis and angle in degrees for full turns. Track values are the target's absolute local values unless KeyframeTracksComponent.relative is set: then they are offsets from the target's pose when the track starts, so one animation works wherever the target is placed and moves anchored UI by its layout offset. ActionComponent.state 0 (Running) starts an action or animation with the scene (Play on start in Properties), ActionComponent.randomStart or startOffset keep copies out of sync, and AnimationComponent.loop repeats an animation. Scripts reach one through a doriax::Animation* property; restart() replays it. A kinematic body moved by an animation carries and pushes other bodies.\n"
+        << "Create an animation with create_entity animation and add its frames with add_animation_action; each frame points at an action entity: position/rotation/scale/color/alpha_action, or translate/rotate/scale_tracks keyed with set_keyframe_track, whose target is create_entity's parent_id. Frame-by-frame sprite animation is a sprite_animation entity whose parent_id is the sprite: frames[i] are indices into the sprite's SpriteComponent framesRect and framesTime[i] are milliseconds. With one image per frame, write_sprite_sheet packs them and add_sprite_sheet_frames gives the sprite its frames. Each list's entries exist only up to its size (framesSize, framesTimeSize, the sprite's numFramesRect), so set the sizes in one call and the entries in the next. An imported model's own clips play with Model::playAnimation(name, fadeTime) (model:playAnimation in Lua). A single action also runs on its own: TimedActionComponent.loop, TimedActionComponent.pingPong (there and back, so a bob is one position_action), KeyframeTracksComponent.loop, and RotationActionComponent.spin with axis and angle in degrees for full turns. Track values are the target's absolute local values unless KeyframeTracksComponent.relative is set: then they are offsets from the target's pose when the track starts, so one animation works wherever the target is placed and moves anchored UI by its layout offset. ActionComponent.state 0 (Running) starts an action or animation with the scene (Play on start in Properties), ActionComponent.randomStart or startOffset keep copies out of sync, and AnimationComponent.loop repeats an animation. Scripts reach one through a doriax::Animation* property; restart() replays it. A kinematic body moved by an animation carries and pushes other bodies.\n"
         << "2D scenes have a dedicated lighting model: create_entity light_2d adds a Light2DComponent (radius/falloff point light) and occluder_2d adds an Occluder2DComponent (shadow caster). Light2D adds on top of the scene's 2D ambient (set_scene_property ambient_light_2d_color/ambient_light_2d_intensity), so dim the ambient to make 2D lights visible. Occluder2D shape AUTO_QUAD derives its outline from a sibling mesh; POLYGON uses its own points. Enable a Light2D's shadows property to cast from occluders. Shadow edge smoothness is per scene: shadows_quality (3D) and shadows_2d_quality (2D) take int_value 0=none/1=low/2=medium/3=high. These are separate from the 3D Light/global_illumination path.\n"
         << "For requested 3D physics or collisions on an existing visible model/mesh, inspect the entity and use add_body3d_shape. It adds Body3DComponent and its collision Shape3D to that SAME entity atomically; never create a separate body entity unless the user explicitly asks for one. A Body3DComponent without at least one shape does not collide. Use dynamic for rigid-body actors and static for floors, terrain, and level geometry; a dynamic body needs a static collision shape under it. Shape dimensions and local position are in mesh-local units and the engine multiplies them by the entity's transform scale on its own, so NEVER pre-divide or pre-multiply a size by the scale to compensate. Never guess a collider size: omit the size arguments so the shape is fitted to the mesh's measured bounds, or read mesh_bounds.local_size from inspect_entity and pass that. If the user says a collider is too big or too small, do not nudge numbers by feel; re-read mesh_bounds and set the shape to the measured local size. Growing a shape's height expands it equally up and down about its centre, so shift the shape position by half the added height to keep the bottom in place. For physics-based jumping of a body, add the body and collision shape before editing the controller, use confirmed Body3D physics APIs, and never describe manually changing an entity transform as physics.\n"
         << "A walking 3D player or NPC is a Character3DComponent on its model entity, with no Body3D: a capsule standing on the entity origin that climbs steps up to stepUp, walks ramps up to maxSlopeAngle and keeps to the ground going down. A script drives it with Character3D moveVelocity (along the ground, kept until changed), jump(speed) and isOnGround(); gravity is applied for it. Characters that should pass through each other, like teammates, share a category bit left out of their maskBits (categoryBits 2, maskBits 65533); they still collide with everything else, and a Ragdoll3DComponent or cape on them needs the same bits set on it too.\n"
@@ -1873,6 +1915,13 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
     if (name == "create_material_file") {
         if (!hasEntitySelector(arguments)) return fail("create_material_file requires entity_id or entity_name.");
         return hasString(arguments, "target_dir") ? ok() : fail("create_material_file requires target_dir.");
+    }
+    if (name == "write_sprite_sheet") {
+        return hasString(arguments, "path") ? ok() : fail("write_sprite_sheet requires path.");
+    }
+    if (name == "add_sprite_sheet_frames") {
+        if (!hasEntitySelector(arguments)) return fail("add_sprite_sheet_frames requires entity_id or entity_name.");
+        return hasString(arguments, "sheet_path") ? ok() : fail("add_sprite_sheet_frames requires sheet_path.");
     }
     if (name == "create_script") {
         if (!hasEntitySelector(arguments)) return fail("create_script requires entity_id or entity_name.");
@@ -2375,6 +2424,12 @@ std::string EditorActionRegistry::describe(const std::string& name, const Json& 
     }
     if (name == "create_material_file") {
         return "Create linked material file";
+    }
+    if (name == "write_sprite_sheet") {
+        return "Write sprite sheet " + arguments.value("path", "");
+    }
+    if (name == "add_sprite_sheet_frames") {
+        return "Add sprite sheet frames";
     }
     if (name == "set_terrain_textures") {
         return "Set terrain textures";

@@ -1630,6 +1630,7 @@ void editor::Project::applyAssetPathChange(const std::function<bool(std::string&
     }
 
     visitAssetPathsInMaterialFiles(transform);
+    visitAssetPathsInSheetFiles(transform);
 }
 
 void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath) {
@@ -1650,9 +1651,15 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
         return;
     }
 
+    // textures name the image a sheet is packed into
+    const bool sheet = SpriteSheet::isSheetFile(oldRelative);
+    const fs::path oldImage = SpriteSheet::getImagePath(oldRelative.generic_string());
+    const fs::path newImage = SpriteSheet::getImagePath(newRelative.generic_string());
+
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         std::string updated;
-        if (!remapRelativeString(oldRelative, newRelative, assetPath, updated)) {
+        if (!remapRelativeString(oldRelative, newRelative, assetPath, updated) &&
+                !(sheet && remapRelativeString(oldImage, newImage, assetPath, updated))) {
             return false;
         }
         assetPath = updated;
@@ -1670,8 +1677,13 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
         return;
     }
 
+    // textures name the image a sheet is packed into
+    const bool sheet = SpriteSheet::isSheetFile(deletedRelative);
+    const fs::path deletedImage = SpriteSheet::getImagePath(deletedRelative.generic_string());
+
     applyAssetPathChange([&](std::string& assetPath) -> bool {
-        if (!matchesRelativeString(deletedRelative, assetPath)) {
+        if (!matchesRelativeString(deletedRelative, assetPath) &&
+                !(sheet && matchesRelativeString(deletedImage, assetPath))) {
             return false;
         }
         assetPath.clear();
@@ -2364,6 +2376,347 @@ void editor::Project::refreshFbxImports() {
             }
             return failures;
         });
+}
+
+fs::path editor::Project::getPackedSheetPath(const std::string& sheetPath) const {
+    return getImportPath() / FileUtils::pathFromUtf8(SpriteSheet::getImagePath(sheetPath));
+}
+
+const editor::PackedSheet* editor::Project::getPackedSheet(const std::string& sheetPath) {
+    auto it = packedSheets.find(sheetPath);
+    if (it == packedSheets.end()) {
+        std::error_code ec;
+        if (!fs::is_regular_file(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)), ec)) {
+            return nullptr;
+        }
+        importSpriteSheet(sheetPath);
+        it = packedSheets.find(sheetPath);
+    }
+    return it->second.width > 0 ? &it->second : nullptr;
+}
+
+std::string editor::Project::getTextureAssetPath(const std::string& assetPath) {
+    if (!SpriteSheet::isSheetFile(assetPath)) {
+        return assetPath;
+    }
+    // the image has to be there for the texture to load
+    getPackedSheet(assetPath);
+    return SpriteSheet::getImagePath(assetPath);
+}
+
+bool editor::Project::importSpriteSheet(const std::string& sheetPath, bool force) {
+    SpriteSheetImporter::Result result;
+    {
+        std::lock_guard<std::mutex> lock(sheetImportMutex);
+        result = SpriteSheetImporter::import(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)),
+            getPackedSheetPath(sheetPath), getAssetsPath(), force);
+    }
+    applySheetImport(sheetPath, result);
+    return result.success;
+}
+
+void editor::Project::applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result) {
+    for (const std::string& warning : result.warnings) {
+        Out::warning("%s: %s", sheetPath.c_str(), warning.c_str());
+    }
+
+    PackedSheet& packed = packedSheets[sheetPath];
+    // also the first pack: a texture set before it has failed to load
+    const bool repacked = packed.sourceId != result.packed.sourceId;
+    if (result.success) {
+        packed = result.packed;
+    } else {
+        Out::error("Cannot pack %s: %s", sheetPath.c_str(), result.error.c_str());
+        // kept by its source, so it is tried again only when that changes
+        packed = PackedSheet();
+        packed.sourceId = result.packed.sourceId;
+    }
+
+    if (repacked && result.success) {
+        reloadTextureFile(SpriteSheet::getImagePath(sheetPath));
+        // the sprites take the new frames at once
+        lastSheetCheck = {};
+    }
+}
+
+void editor::Project::reloadTextureFile(const std::string& path) {
+    TextureDataPool::invalidate(path);
+    TexturePool::invalidate(path);
+
+    for (SceneProject& sceneProject : scenes) {
+        if (!sceneProject.scene) {
+            continue;
+        }
+        auto meshes = sceneProject.scene->getComponentArray<MeshComponent>();
+        for (size_t i = 0; i < meshes->size(); i++) {
+            MeshComponent& mesh = meshes->getComponentFromIndex(i);
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
+                Texture& texture = mesh.submeshes[s].material.baseColorTexture;
+                if (texture.getPath() != path) {
+                    continue;
+                }
+                // its id also holds how the file is loaded
+                TextureDataPool::invalidate(texture.getId());
+                TexturePool::invalidate(texture.getId());
+                texture.destroy();
+                mesh.submeshes[s].needUpdateTexture = true;
+                Catalog::updateSpriteBatch(sceneProject.scene, meshes->getEntity(i));
+                sceneProject.needUpdateRender = true;
+            }
+        }
+    }
+}
+
+// The frame whose rect, over the image size it was packed in, is the texture rect in use.
+// The loaded size settles it when frames of one proportion also match.
+static int findShownFrame(const SpriteComponent& sprite, const Submesh& submesh) {
+    const Rect& shown = submesh.textureRect;
+    if (shown.getWidth() <= 0.0f || shown.getHeight() <= 0.0f) {
+        return -1;
+    }
+
+    const float loadedWidth = static_cast<float>(submesh.material.baseColorTexture.getWidth());
+    int found = -1;
+    for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+        const Rect& rect = sprite.framesRect[i].rect;
+        const float width = rect.getWidth() / shown.getWidth();
+        const float height = rect.getHeight() / shown.getHeight();
+        if (std::fabs(shown.getX() * width - rect.getX()) >= 0.5f || std::fabs(shown.getY() * height - rect.getY()) >= 0.5f) {
+            continue;
+        }
+        if (std::fabs(width - loadedWidth) < 0.5f) {
+            return static_cast<int>(i);
+        }
+        if (found < 0) {
+            found = static_cast<int>(i);
+        }
+    }
+    return found;
+}
+
+bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
+    bool changed = false;
+
+    auto sprites = registry->getComponentArray<SpriteComponent>();
+    for (size_t i = 0; i < sprites->size(); i++) {
+        MeshComponent* mesh = registry->findComponent<MeshComponent>(sprites->getEntity(i));
+        if (!mesh || mesh->numSubmeshes == 0) {
+            continue;
+        }
+        Submesh& submesh = mesh->submeshes[0];
+        const std::string sheetPath = SpriteSheet::getSheetPath(submesh.material.baseColorTexture.getPath());
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
+        if (!packed) {
+            continue;
+        }
+
+        SpriteComponent& sprite = sprites->getComponentFromIndex(i);
+        const int shown = findShownFrame(sprite, submesh);
+        bool spriteChanged = false;
+        for (unsigned int f = 0; f < sprite.numFramesRect; f++) {
+            SpriteFrameData& frame = sprite.framesRect[f];
+            const SheetFrame* source = packed->findFrame(frame.name);
+            // a frame that left the sheet keeps what it had
+            if (!source) {
+                continue;
+            }
+            // the size the frame had before its trim, as it was packed last; none before its first pack
+            const bool packedBefore = !frame.rect.isNormalized();
+            const float oldWidth = frame.rect.getWidth() / frame.region.getWidth();
+            const float oldHeight = frame.rect.getHeight() / frame.region.getHeight();
+            if (frame.rect != source->rect || frame.region != source->region) {
+                frame.rect = source->rect;
+                frame.region = source->region;
+                spriteChanged = true;
+            }
+            if (static_cast<int>(f) != shown) {
+                continue;
+            }
+            // a frame of another size is drawn at the scale the sprite had
+            if (packedBefore && (std::fabs(oldWidth - source->width) >= 0.5f || std::fabs(oldHeight - source->height) >= 0.5f)) {
+                sprite.width = static_cast<unsigned int>(std::lround(sprite.width * source->width / oldWidth));
+                sprite.height = static_cast<unsigned int>(std::lround(sprite.height * source->height / oldHeight));
+                spriteChanged = true;
+            }
+            const Rect textureRect(frame.rect.getX() / packed->width, frame.rect.getY() / packed->height,
+                                   frame.rect.getWidth() / packed->width, frame.rect.getHeight() / packed->height);
+            if (submesh.textureRect != textureRect || sprite.frameRegion != frame.region) {
+                submesh.textureRect = textureRect;
+                sprite.frameRegion = frame.region;
+                spriteChanged = true;
+            }
+        }
+
+        if (spriteChanged) {
+            sprite.needUpdateSprite = true;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+void editor::Project::refreshSpriteSheets() {
+    // A playing scene would restore its snapshot over the frames on Stop
+    if (projectPath.empty() || isAnyScenePlaying()) {
+        return;
+    }
+
+    bool repacked = false;
+    if (sheetImportScan.valid() && sheetImportScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        for (const auto& [sheetPath, result] : sheetImportScan.get()) {
+            applySheetImport(sheetPath, result);
+            repacked = true;
+        }
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!repacked && std::chrono::duration<double>(now - lastSheetCheck).count() < sheetCheckIntervalSec) {
+        return;
+    }
+    lastSheetCheck = now;
+
+    for (SceneProject& sceneProject : scenes) {
+        if (sceneProject.scene && syncSheetSprites(sceneProject.scene)) {
+            sceneProject.isModified = true;
+            sceneProject.needUpdateRender = true;
+        }
+    }
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        if (bundle.registry && syncSheetSprites(bundle.registry.get())) {
+            bundle.isModified = true;
+            saveEntityBundleToDisk(bundlePath);
+        }
+    }
+
+    // sheet -> the source it was last packed from
+    std::map<std::string, std::string> known;
+    for (auto it = packedSheets.begin(); it != packedSheets.end();) {
+        std::error_code ec;
+        if (!fs::is_regular_file(resolveAssetPath(FileUtils::pathFromUtf8(it->first)), ec)) {
+            it = packedSheets.erase(it);
+            continue;
+        }
+        known[it->first] = it->second.sourceId;
+        ++it;
+    }
+    if (sheetImportScan.valid() || known.empty()) {
+        return;
+    }
+
+    // Hashing and packing the images can take a while, so the check runs off the main thread
+    sheetImportScan = std::async(std::launch::async,
+        [this, known, assetsRoot = getAssetsPath(), importRoot = getImportPath()]() {
+            std::map<std::string, SpriteSheetImporter::Result> results;
+            for (const auto& [sheetPath, sourceId] : known) {
+                const fs::path path = assetsRoot / FileUtils::pathFromUtf8(sheetPath);
+                if (SpriteSheetImporter::getSourceId(path, assetsRoot) == sourceId) {
+                    continue;
+                }
+                std::lock_guard<std::mutex> lock(sheetImportMutex);
+                results[sheetPath] = SpriteSheetImporter::import(path,
+                    importRoot / FileUtils::pathFromUtf8(SpriteSheet::getImagePath(sheetPath)), assetsRoot);
+            }
+            return results;
+        });
+}
+
+std::vector<std::string> editor::Project::findSpriteSheets() const {
+    std::vector<std::string> sheets;
+
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(getAssetsPath(), fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        // Hidden and build directories hold no assets
+        const std::string name = it->path().filename().string();
+        if (it->is_directory(ec) && (name.empty() || name[0] == '.' || name == "build")) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (SpriteSheet::isSheetFile(it->path()) && it->is_regular_file(ec)) {
+            sheets.push_back(normalizeToAssetsRelative(it->path()).generic_string());
+        }
+    }
+    return sheets;
+}
+
+bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut) {
+    // Scripts can load any sheet by the path of its image, so none is left unpacked
+    for (const std::string& sheetPath : findSpriteSheets()) {
+        if (!importSpriteSheet(sheetPath)) {
+            error = "Cannot export: " + sheetPath + " could not be packed";
+            return false;
+        }
+
+        try {
+            if (SpriteSheet::load(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath))).exportImages) {
+                continue;
+            }
+        } catch (const std::exception&) {
+            continue;
+        }
+        for (const SheetFrame& frame : packedSheets[sheetPath].frames) {
+            leftOut.insert(frame.image);
+        }
+    }
+
+    // an image left out cannot be what a texture names
+    std::string used;
+    const auto findUsed = [&](std::string& assetPath) {
+        if (leftOut.count(assetPath)) {
+            used = assetPath;
+        }
+        return false;
+    };
+    for (SceneProject& sceneProject : scenes) {
+        if (sceneProject.scene) {
+            syncSheetSprites(sceneProject.scene);
+            visitAssetPathsInRegistry(sceneProject.scene, findUsed);
+        }
+    }
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        if (bundle.registry) {
+            syncSheetSprites(bundle.registry.get());
+            visitAssetPathsInRegistry(bundle.registry.get(), findUsed);
+        }
+    }
+    if (!used.empty()) {
+        error = "Cannot export: " + used + " is used outside its sprite sheet, which keeps its images out of the export. "
+            "Turn on Export Images in the sheet.";
+        return false;
+    }
+    return true;
+}
+
+bool editor::Project::visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform) {
+    bool changed = false;
+
+    for (const std::string& sheetPath : findSpriteSheets()) {
+        const fs::path path = resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
+        SpriteSheet sheet;
+        try {
+            sheet = SpriteSheet::load(path);
+        } catch (const std::exception& e) {
+            Out::warning("Could not read sprite sheet %s: %s", sheetPath.c_str(), e.what());
+            continue;
+        }
+
+        bool sheetChanged = false;
+        for (SpriteSheet::Entry& entry : sheet.entries) {
+            sheetChanged |= transform(entry.path);
+        }
+        if (!sheetChanged) {
+            continue;
+        }
+        // a deleted image or folder leaves the sheet
+        sheet.entries.erase(std::remove_if(sheet.entries.begin(), sheet.entries.end(),
+            [](const SpriteSheet::Entry& entry) { return entry.path.empty(); }), sheet.entries.end());
+        if (!sheet.save(path)) {
+            Out::error("Failed to write sprite sheet: %s", sheetPath.c_str());
+            continue;
+        }
+        changed = true;
+    }
+    return changed;
 }
 
 editor::SceneRender* editor::Project::createSceneRender(SceneType type, Scene* scene) const {
@@ -5070,6 +5423,9 @@ void editor::Project::loadSceneProjectData(SceneProject* sceneProject, const YAM
             linkMaterialFile(sceneProject->id, entity, submeshIndex, normalizedPath);
         }
     }
+
+    // a sheet packed again since the scene was saved has its frames elsewhere
+    syncSheetSprites(sceneProject->scene);
 
     updateSceneCppScripts(sceneProject);
     updateSceneBundles(sceneProject);

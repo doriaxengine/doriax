@@ -99,6 +99,8 @@ namespace doriax::editor {
 
         // Lua sources copyLua() shipped, so copyAssets() can skip them
         std::set<fs::path> luaCopiedSources;
+        // images their sprite sheets keep out of the export, by their path in the assets
+        std::set<std::string> sheetImagesLeftOut;
         // Paths copyLua() wrote, relative to the lua tree, so copyAssets() can keep
         // Android's merged assets root free of paths both trees would ship
         std::set<fs::path> luaExportedPaths;

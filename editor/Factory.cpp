@@ -1327,6 +1327,12 @@ std::string editor::Factory::createSpriteComponent(int indentSpaces, EntityRegis
             rect = Rect(rect.getX() / texW, rect.getY() / texH, rect.getWidth() / texW, rect.getHeight() / texH);
         }
         code << ind << "sprite.framesRect[" << i << "].rect = " << formatRect(rect) << ";\n";
+        if (sprite.framesRect[i].region != Rect()) {
+            code << ind << "sprite.framesRect[" << i << "].region = " << formatRect(sprite.framesRect[i].region) << ";\n";
+        }
+    }
+    if (sprite.frameRegion != Rect()) {
+        code << ind << "sprite.frameRegion = " << formatRect(sprite.frameRegion) << ";\n";
     }
     if (sprite.numFramesRect > 0) {
         code << ind << "sprite.numFramesRect = " << sprite.numFramesRect << ";\n";

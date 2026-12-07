@@ -1814,6 +1814,8 @@ YAML::Node editor::Stream::encodeSpriteFrameData(const SpriteFrameData& frameDat
     YAML::Node node;
     node["name"] = frameData.name;
     node["rect"] = encodeRect(frameData.rect);
+    if (frameData.region != Rect())
+        node["region"] = encodeRect(frameData.region);
     return node;
 }
 
@@ -1821,6 +1823,7 @@ SpriteFrameData editor::Stream::decodeSpriteFrameData(const YAML::Node& node) {
     SpriteFrameData frameData;
     if (node["name"]) frameData.name = node["name"].as<std::string>();
     if (node["rect"]) frameData.rect = decodeRect(node["rect"]);
+    if (node["region"]) frameData.region = decodeRect(node["region"]);
     return frameData;
 }
 
@@ -3995,6 +3998,111 @@ std::vector<Entity> editor::Stream::decodeEntity(const YAML::Node& entityNode, E
     return allEntities;
 }
 
+YAML::Node editor::Stream::encodeSpriteSheet(const SpriteSheet& sheet) {
+    YAML::Node node;
+
+    YAML::Node imagesNode(YAML::NodeType::Sequence);
+    for (const SpriteSheet::Entry& entry : sheet.entries) {
+        YAML::Node entryNode;
+        entryNode[entry.folder ? "folder" : "path"] = entry.path;
+        if (!entry.name.empty()) {
+            entryNode["name"] = entry.name;
+        }
+        imagesNode.push_back(entryNode);
+    }
+    node["images"] = imagesNode;
+
+    node["padding"] = sheet.padding;
+    node["extrude"] = sheet.extrude;
+    node["maxSize"] = sheet.maxSize;
+    node["powerOfTwo"] = sheet.powerOfTwo;
+    node["trim"] = sheet.trim;
+    node["sameFrameSize"] = sheet.sameFrameSize;
+    node["anchor"] = pivotPresetToString(sheet.anchor);
+    node["exportImages"] = sheet.exportImages;
+
+    return node;
+}
+
+editor::SpriteSheet editor::Stream::decodeSpriteSheet(const YAML::Node& node) {
+    SpriteSheet sheet;
+
+    // a new sheet is an empty file
+    if (!node || node.IsNull()) {
+        return sheet;
+    }
+    if (!node.IsMap()) {
+        throw std::runtime_error("The file is not a sprite sheet");
+    }
+
+    if (node["images"] && node["images"].IsSequence()) {
+        for (const YAML::Node& entryNode : node["images"]) {
+            SpriteSheet::Entry entry;
+            entry.folder = entryNode["folder"].IsDefined();
+            const YAML::Node pathNode = entryNode[entry.folder ? "folder" : "path"];
+            if (!pathNode) {
+                continue;
+            }
+            entry.path = pathNode.as<std::string>();
+            if (entryNode["name"]) entry.name = entryNode["name"].as<std::string>();
+            sheet.entries.push_back(entry);
+        }
+    }
+
+    if (node["padding"]) sheet.padding = std::min(node["padding"].as<unsigned int>(), 64u);
+    if (node["extrude"]) sheet.extrude = std::min(node["extrude"].as<unsigned int>(), 16u);
+    if (node["maxSize"]) sheet.maxSize = std::clamp(node["maxSize"].as<unsigned int>(), 16u, 16384u);
+    if (node["powerOfTwo"]) sheet.powerOfTwo = node["powerOfTwo"].as<bool>();
+    if (node["trim"]) sheet.trim = node["trim"].as<bool>();
+    if (node["sameFrameSize"]) sheet.sameFrameSize = node["sameFrameSize"].as<bool>();
+    if (node["anchor"]) sheet.anchor = stringToPivotPreset(node["anchor"].as<std::string>());
+    if (node["exportImages"]) sheet.exportImages = node["exportImages"].as<bool>();
+
+    return sheet;
+}
+
+YAML::Node editor::Stream::encodePackedSheet(const PackedSheet& packed) {
+    YAML::Node node;
+    node["source"] = packed.sourceId;
+    node["width"] = packed.width;
+    node["height"] = packed.height;
+
+    YAML::Node framesNode(YAML::NodeType::Sequence);
+    for (const SheetFrame& frame : packed.frames) {
+        YAML::Node frameNode;
+        frameNode["name"] = frame.name;
+        frameNode["image"] = frame.image;
+        frameNode["rect"] = encodeRect(frame.rect);
+        frameNode["region"] = encodeRect(frame.region);
+        frameNode["width"] = frame.width;
+        frameNode["height"] = frame.height;
+        framesNode.push_back(frameNode);
+    }
+    node["frames"] = framesNode;
+
+    return node;
+}
+
+editor::PackedSheet editor::Stream::decodePackedSheet(const YAML::Node& node) {
+    PackedSheet packed;
+    packed.sourceId = node["source"].as<std::string>();
+    packed.width = node["width"].as<unsigned int>();
+    packed.height = node["height"].as<unsigned int>();
+
+    for (const YAML::Node& frameNode : node["frames"]) {
+        SheetFrame frame;
+        frame.name = frameNode["name"].as<std::string>();
+        frame.image = frameNode["image"].as<std::string>();
+        frame.rect = decodeRect(frameNode["rect"]);
+        frame.region = decodeRect(frameNode["region"]);
+        frame.width = frameNode["width"].as<unsigned int>();
+        frame.height = frameNode["height"].as<unsigned int>();
+        packed.frames.push_back(frame);
+    }
+
+    return packed;
+}
+
 YAML::Node editor::Stream::encodeMaterial(const Material& material, bool embedTextureData) {
     YAML::Node node;
 
@@ -6122,6 +6230,8 @@ YAML::Node editor::Stream::encodeSpriteComponent(const SpriteComponent& sprite) 
     node["pivotPreset"] = pivotPresetToString(sprite.pivotPreset);
     if (sprite.pivotPreset == PivotPreset::CUSTOM)
         node["pivot"] = encodeVector2(sprite.pivot);
+    if (sprite.frameRegion != Rect())
+        node["frameRegion"] = encodeRect(sprite.frameRegion);
     //node["needUpdateSprite"] = sprite.needUpdateSprite;
 
     YAML::Node framesNode;
@@ -6155,6 +6265,7 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     if (node["textureScaleFactor"]) sprite.textureScaleFactor = node["textureScaleFactor"].as<float>();
     if (node["pivotPreset"]) sprite.pivotPreset = stringToPivotPreset(node["pivotPreset"].as<std::string>());
     sprite.pivot = node["pivot"] ? decodeVector2(node["pivot"]) : Vector2(0.0f, 0.0f);
+    sprite.frameRegion = node["frameRegion"] ? decodeRect(node["frameRegion"]) : Rect();
     //if (node["needUpdateSprite"]) sprite.needUpdateSprite = node["needUpdateSprite"].as<bool>();
 
     if (node["framesRect"]) {
