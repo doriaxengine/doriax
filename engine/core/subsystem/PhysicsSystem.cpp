@@ -2383,7 +2383,6 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     body.followingRotation = false;
     body.keptVelocity = Vector3::ZERO;
 
-    // last, its activation can run scripts
     body_interface.AddBody(body.body, activation);
 
     return true;
@@ -2620,14 +2619,10 @@ bool PhysicsSystem::loadBody3D(Entity entity){
 }
 
 void PhysicsSystem::loadAndPlaceBody3D(Entity entity){
-    if (!loadBody3D(entity)){
-        return;
-    }
+    Body3DComponent& body = scene->getComponent<Body3DComponent>(entity);
 
-    // its activation can run a script that removes it
-    Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
-    if (body && !body->body.IsInvalid()){
-        updateBody3DPosition(scene->getSignature(entity), entity, *body);
+    if (loadBody3D(entity) && !body.body.IsInvalid()){
+        updateBody3DPosition(scene->getSignature(entity), entity, body);
     }
 }
 
@@ -6461,7 +6456,6 @@ void PhysicsSystem::load(){
     for (size_t i = 0; i < bodies3d->size(); i++){
         Entity entity = bodies3d->getEntity(i);
         loadAndPlaceBody3D(entity);
-        // its activation can run a script that removes it
         Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
         if (body && (body->categoryBits != body->loadedCategoryBits || body->maskBits != body->loadedMaskBits)){
             applyBody3DFilter(*body);
@@ -6506,6 +6500,9 @@ void PhysicsSystem::load(){
             refreshCharacter3DContacts(character->character);
         }
     }
+
+    // once all are in place
+    activationListener3D->dispatchActivations();
 #endif
 }
 
@@ -6744,18 +6741,17 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
-    // waking runs scripts, here no component is held
     if (!pendingWake3D.empty()){
-        // a throwing subscriber leaves none behind
         std::vector<JPH::AABox> wake;
         wake.swap(pendingWake3D);
         // any layer, what rested there may have left it out
         for (const JPH::AABox& bounds : wake){
             getBodyInterface3D().ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
         }
-        // what they removed leaves before the step
-        flushPendingDestroys3D();
     }
+
+    // what woke or slept outside the step, nothing is held here
+    activationListener3D->dispatchActivations();
 
     if (world3DReady && (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0)){
 		applyBuoyancy3D(fixedStep);

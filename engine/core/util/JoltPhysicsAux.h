@@ -237,8 +237,16 @@ namespace doriax{
 
 	class JoltActivationListener : public JPH::BodyActivationListener{
 	private:
+		struct Pending {
+			JPH::BodyID body;
+			Entity entity;
+			bool active;
+		};
+
         Scene* scene;
         PhysicsSystem* physicsSystem;
+		// woken or put to sleep outside the step
+		std::vector<Pending> pending;
 
 	public:
         JoltActivationListener(Scene* scene, PhysicsSystem* physicsSystem){
@@ -256,6 +264,11 @@ namespace doriax{
 			if (!isBody3D(scene, inBodyID, inBodyUserData)){
 				return;
 			}
+			// the caller may hold components, scripts hear it later
+			if (!physicsSystem->isSteppingWorld3D()){
+				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), true});
+				return;
+			}
 			JoltCallbackScope scope(physicsSystem);
 			physicsSystem->onBodyActivated3D(Body3D(scene, inBodyUserData));
 		}
@@ -269,8 +282,30 @@ namespace doriax{
 			if (!isBody3D(scene, inBodyID, inBodyUserData)){
 				return;
 			}
+			if (!physicsSystem->isSteppingWorld3D()){
+				pending.push_back({inBodyID, static_cast<Entity>(inBodyUserData), false});
+				return;
+			}
 			JoltCallbackScope scope(physicsSystem);
 			physicsSystem->onBodyDeactivated3D(Body3D(scene, inBodyUserData));
+		}
+
+		// where the engine holds no component
+		void dispatchActivations(){
+			std::vector<Pending> events;
+			events.swap(pending);
+
+			for (const Pending& event : events){
+				// removed or made again since
+				if (!isBody3D(scene, event.body, event.entity)){
+					continue;
+				}
+				if (event.active){
+					physicsSystem->onBodyActivated3D(Body3D(scene, event.entity));
+				}else{
+					physicsSystem->onBodyDeactivated3D(Body3D(scene, event.entity));
+				}
+			}
 		}
 	};
 
