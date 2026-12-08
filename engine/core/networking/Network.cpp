@@ -9,6 +9,9 @@
 #ifndef __EMSCRIPTEN__
 #include "ENetTransport.h"
 #endif
+#ifdef DORIAX_STEAM
+#include "SteamTransport.h"
+#endif
 
 using namespace doriax;
 
@@ -101,6 +104,38 @@ bool Network::connect(const std::string& address, uint16_t port){
 #endif
 
     return getSession().connect(std::make_unique<WebSocketTransport>(), address, port);
+}
+
+bool Network::hostSteam(int maxPeers, uint16_t port){
+#ifdef DORIAX_STEAM
+    std::vector<std::unique_ptr<NetworkTransport>> transports;
+    transports.push_back(std::make_unique<SteamTransport>());
+
+    return getSession().host(std::move(transports), port, maxPeers);
+#else
+    Log::error("Network: built without Steam (DORIAX_STEAM)");
+    return false;
+#endif
+}
+
+bool Network::connectSteam(const std::string& steamId, uint16_t port){
+#ifdef DORIAX_STEAM
+    return getSession().connect(std::make_unique<SteamTransport>(), steamId, port);
+#else
+    Log::error("Network: built without Steam (DORIAX_STEAM)");
+    return false;
+#endif
+}
+
+std::string Network::getSteamId(){
+#ifdef DORIAX_STEAM
+    if (!SteamTransport::initSteam()){
+        return "";
+    }
+    return std::to_string(SteamTransport::getLocalSteamId());
+#else
+    return "";
+#endif
 }
 
 void Network::close(){

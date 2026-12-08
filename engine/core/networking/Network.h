@@ -67,6 +67,12 @@ namespace doriax {
         static bool hostOffline();
         // UDP, or WebSocket in web builds and for ws:// addresses
         static bool connect(const std::string& address, uint16_t port = 0);
+        // Through the Steam relays, by SteamID, no ports to open. Needs DORIAX_STEAM
+        // and Steam running. The port is a Steam virtual port, the same on both sides.
+        static bool hostSteam(int maxPeers = 32, uint16_t port = 0);
+        static bool connectSteam(const std::string& steamId, uint16_t port = 0);
+        // SteamID64 of who is logged in, to tell the others; empty without Steam
+        static std::string getSteamId();
         static void close();
         // server only
         static void disconnect(int peer);
