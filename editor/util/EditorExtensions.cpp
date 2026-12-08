@@ -797,9 +797,18 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         return item;
     };
 
+    // the library's editor tools run in an untrusted project too, so their items stay
     if (!untrustedPlugins.empty()) {
         menu.children.push_back(command("Run Editor Extensions...", "trust", false));
-        return menu;
+        bool items = false;
+        for (const auto& extension : extensions) {
+            if (!extension->menuItems.empty()) items = true;
+        }
+        if (items) {
+            PlatformMenuItem separator;
+            separator.type = PlatformMenuItemType::Separator;
+            menu.children.push_back(separator);
+        }
     }
 
     for (size_t e = 0; e < extensions.size(); e++) {
