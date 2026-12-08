@@ -2085,8 +2085,11 @@ void editor::App::show(){
         extensions.update(&project, resourcesWindow);
         extensions.drawWindows();
 
-        // editor parts run once the user trusts the project
-        const std::vector<std::string> waiting = alert.needShow ? std::vector<std::string>() : extensions.takeTrustRequest();
+        // editor parts run once the user trusts the project. Asked with no other dialog open, such as
+        // Export left open while the AI switches projects: two modals that reopen every frame hide each
+        // other and still take all input.
+        const bool dialogOpen = alert.needShow || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const std::vector<std::string> waiting = dialogOpen ? std::vector<std::string>() : extensions.takeTrustRequest();
         if (!waiting.empty()) {
             std::string names;
             for (const std::string& name : waiting) names += (names.empty() ? "" : ", ") + name;
