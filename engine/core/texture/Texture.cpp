@@ -432,8 +432,13 @@ std::vector<std::string> Texture::getLoadedFiles(){
 }
 
 bool Texture::reloadFile(const std::string& path, bool& reshaped){
-    bool taken = false;
     reshaped = false;
+    // only the main thread remakes GPU textures, so none is read
+    if (Engine::isAsyncThread()){
+        return false;
+    }
+
+    bool taken = false;
     for (const auto& [id, files] : TextureDataPool::getFiles()){
         if (TextureData::parseSvgScalePath(files.paths[0]) != path || !canReloadFile(id, files)){
             continue;

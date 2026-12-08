@@ -410,6 +410,8 @@ void SokolTexture::makeTexture(
 void SokolTexture::makeImage(const sg_image_desc& desc){
     if (!canRemake()){
         if (Engine::isAsyncThread()){
+            // a failed one is not remade from here, it goes
+            destroyImage();
             image = SokolCmdQueue::add_command_make_image(desc);
         }else{
             image = sg_make_image(desc);
@@ -640,7 +642,8 @@ bool SokolTexture::createFramebufferTexture(
     return false;
 }
 
-void SokolTexture::destroyTexture(){
+// the view and the image, the sampler stays
+void SokolTexture::destroyImage(){
     if (view.id != SG_INVALID_ID && sg_isvalid()){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_destroy_view(view);
@@ -655,6 +658,13 @@ void SokolTexture::destroyTexture(){
             sg_destroy_image(image);
         }
     }
+
+    image.id = SG_INVALID_ID;
+    view.id = SG_INVALID_ID;
+}
+
+void SokolTexture::destroyTexture(){
+    destroyImage();
     if (sampler.id != SG_INVALID_ID && sg_isvalid()){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_destroy_sampler(sampler);
@@ -663,9 +673,7 @@ void SokolTexture::destroyTexture(){
         }
     }
 
-    image.id = SG_INVALID_ID;
     sampler.id = SG_INVALID_ID;
-    view.id = SG_INVALID_ID;
     colorFormat = ColorFormat::RGBA;
 }
 
