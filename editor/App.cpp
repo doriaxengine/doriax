@@ -1143,6 +1143,13 @@ void editor::App::showAlert(){
                                 ImGuiWindowFlags_Modal;
 
         if (ImGui::BeginPopupModal((alert.title + "##AlertModal").c_str(), nullptr, flags)) {
+            // the agent opened another project before the user answered
+            if (!alert.project.empty() && alert.project != project.getProjectPath()) {
+                alert.needShow = false;
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+                return;
+            }
             ImGui::Text("%s", alert.message.c_str());
             if (!alert.note.empty()) {
                 ImGui::Spacing();
@@ -2100,6 +2107,8 @@ void editor::App::show(){
                 "as any program does. Run them only if you trust where the project came from.\n\n"
                 "Run them now, and whenever this project opens?",
                 [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
+            // its Yes would trust this project, not the one open by then
+            alert.project = projectPath;
         }
     }
 
@@ -3136,6 +3145,7 @@ void editor::App::registerAlert(std::string title, std::string message, std::str
     alert.type = AlertType::Info;
     alert.onYes = nullptr;
     alert.onNo = nullptr;
+    alert.project.clear();
 }
 
 void editor::App::registerOutsideAssetsAlert(const std::string& path) {
@@ -3154,6 +3164,7 @@ void editor::App::registerConfirmAlert(std::string title, std::string message, s
     alert.type = AlertType::Confirm;
     alert.onYes = onYes;
     alert.onNo = onNo;
+    alert.project.clear();
 }
 
 void editor::App::registerThreeButtonAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo, std::function<void()> onCancel) {
@@ -3165,6 +3176,7 @@ void editor::App::registerThreeButtonAlert(std::string title, std::string messag
     alert.onYes = onYes;
     alert.onNo = onNo;
     alert.onCancel = onCancel;
+    alert.project.clear();
 }
 
 void editor::App::registerSaveSceneDialog(uint32_t sceneId, std::function<void(bool)> callback) {

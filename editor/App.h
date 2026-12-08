@@ -67,6 +67,7 @@ namespace doriax::editor{
         std::function<void()> onYes = nullptr;
         std::function<void()> onNo = nullptr;
         std::function<void()> onCancel = nullptr;
+        std::filesystem::path project; // a question about this project, dropped when another opens
     };
 
     enum class SaveDialogType {
