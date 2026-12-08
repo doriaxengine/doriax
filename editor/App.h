@@ -329,6 +329,7 @@ namespace doriax::editor{
         void stopTransientPreviews() override;
         void flushSceneMaterialWrites(uint32_t sceneId) override;
         void saveAllCodeEditors() override;
+        void reloadPlugins() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
         void applySceneViewSize(uint32_t sceneId, bool playView) override;
 

@@ -119,6 +119,8 @@ namespace doriax::editor {
         bool m_trustedProject = false;
         // its row, decided on opening so unticking doesn't hide it
         bool m_showTrustRow = false;
+        // Refresh read the plugins again; OK tells the editor
+        bool m_pluginsRescanned = false;
 
         void drawSettings();
         void drawGeneralSettings();

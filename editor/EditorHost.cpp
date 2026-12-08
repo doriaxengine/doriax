@@ -59,6 +59,9 @@ void EditorHost::flushSceneMaterialWrites(uint32_t) {
 void EditorHost::saveAllCodeEditors() {
 }
 
+void EditorHost::reloadPlugins() {
+}
+
 void EditorHost::requestScenePlayFocus(uint32_t) {
 }
 

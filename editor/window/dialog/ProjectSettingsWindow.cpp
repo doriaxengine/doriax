@@ -3,6 +3,7 @@
 
 #include "ProjectSettingsWindow.h"
 #include "AppSettings.h"
+#include "EditorHost.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
 #include "util/UIUtils.h"
@@ -951,6 +952,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_androidBillingEnabled = android.billingEnabled;
     m_disabledPlugins = project->getDisabledPlugins();
     m_plugins = NativePlugins::scan(project->getProjectPath());
+    m_pluginsRescanned = false;
     m_trustedProject = AppSettings::isTrustedProject(project->getProjectPath());
     // also without editor parts, so a trust can be taken back
     m_showTrustRow = m_trustedProject || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
@@ -1528,8 +1530,8 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                     const float lastPartMaxX = ImGui::GetItemRectMax().x;
                     const float cellMaxX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-                    std::error_code ec;
-                    std::string folder = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, m_project->getProjectPath(), ec));
+                    // lexical: scan() built the folders from the project's
+                    std::string folder = FileUtils::pathToGenericUtf8(plugin.dir.lexically_relative(m_project->getProjectPath()));
                     if (folder.empty() || folder == ".") folder = "<Project root>";
                     const float folderWidth = ImGui::CalcTextSize(folder.c_str()).x;
 
@@ -1558,6 +1560,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
 
             if (ImGui::Button(ICON_FA_ARROWS_ROTATE " Refresh##RefreshPlugins")) {
                 m_plugins = NativePlugins::scan(m_project->getProjectPath());
+                m_pluginsRescanned = true;
                 m_showTrustRow = m_showTrustRow || m_trustedProject
                     || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
                         return plugin.hasEditor;
@@ -2070,6 +2073,11 @@ bool ProjectSettingsWindow::applySettings() {
     android.billingEnabled = m_androidBillingEnabled;
     m_project->setDisabledPlugins(m_disabledPlugins);
     AppSettings::setTrustedProject(m_project->getProjectPath(), m_trustedProject);
+    // plugins Refresh found run their editor parts now, as the list shows
+    if (m_pluginsRescanned) {
+        getEditorHost().reloadPlugins();
+        m_pluginsRescanned = false;
+    }
 
     const SceneProject* startScene = m_project->getScene(m_startSceneId);
     if (startScene && !startScene->filepath.empty()) {

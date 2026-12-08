@@ -696,7 +696,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             projectSettingsWindow.open(&project);
             break;
         case AppMenuCommand::ReloadPlugins:
-            extensions.reload();
+            reloadPlugins();
             break;
         case AppMenuCommand::PluginCommand:
             extensions.runCommand(command.payload);
@@ -3105,6 +3105,10 @@ void editor::App::flushSceneMaterialWrites(uint32_t sceneId) {
     if (propertiesWindow) {
         propertiesWindow->flushDirtyMaterialsForScene(sceneId);
     }
+}
+
+void editor::App::reloadPlugins() {
+    extensions.reload();
 }
 
 void editor::App::saveAllCodeEditors() {
