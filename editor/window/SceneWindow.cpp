@@ -2184,8 +2184,8 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
     if (panel.x >= 1.0f && panel.y >= 1.0f) {
         panelSize[sceneProject.id] = panel;
     }
+    // the bars are the window, unlike a game's own letterbox
     if (hasBars) {
-        ImGui::GetWindowDrawList()->AddRectFilled(panelMin, panelMax, IM_COL32(0, 0, 0, 255));
         ImGui::SetCursorScreenPos(ImVec2(panelMin.x + std::floor((panel.x - canvasSize.x) * 0.5f), panelMin.y + std::floor((panel.y - canvasSize.y) * 0.5f)));
     }
 
@@ -2269,7 +2269,6 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
             ImVec2 imageMax(imageMin.x + imageSize.x, imageMin.y + imageSize.y);
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
-            drawList->AddRectFilled(canvasMin, ImVec2(canvasMin.x + canvasAvail.x, canvasMin.y + canvasAvail.y), IM_COL32(0, 0, 0, 255));
 
             ImGui::SetCursorScreenPos(imageMin);
             Widgets::image(previewTex, imageSize);
