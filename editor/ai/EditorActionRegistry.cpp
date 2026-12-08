@@ -824,7 +824,7 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"entity_name", stringSchema("Entity name, used only when entity_id is omitted")},
                 {"type", stringSchema("lua, cpp_subclass, or cpp_script_class")},
                 {"class_name", stringSchema("Class/module name")},
-                {"target_dir", stringSchema("Safe project-relative target directory. Defaults to scripts")}
+                {"target_dir", stringSchema("Safe project-relative target directory. Defaults to scripts, inside the Lua directory for a Lua script, which loads only from there")}
             }, {"type", "class_name"}),
             false
         },

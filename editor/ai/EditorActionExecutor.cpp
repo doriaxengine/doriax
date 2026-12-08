@@ -4619,9 +4619,16 @@ ActionResult EditorActionExecutor::createScript(const Json& arguments) {
     if (entity == NULL_ENTITY) return failResult("Entity not found.");
 
     const std::string className = sanitizeIdentifier(arguments.value("class_name", "NewScript"), "NewScript");
-    fs::path targetRel = FileUtils::pathFromUtf8(arguments.value("target_dir", std::string("scripts")));
+    // a Lua script loads only from the Lua directory
+    const fs::path luaDir = project->getLuaDir().lexically_normal();
+    const fs::path defaultDir = (type == ScriptType::LUA ? luaDir / "scripts" : fs::path("scripts")).lexically_normal();
+    fs::path targetRel = FileUtils::pathFromUtf8(arguments.value("target_dir", FileUtils::pathToGenericUtf8(defaultDir)));
     if (!PathUtils::isSafeRelativePath(targetRel)) return failResult("target_dir must be a safe project-relative directory.");
     if (isInProjectTrash(project, targetRel)) return failResult("target_dir is in the project trash.");
+    const fs::path inLuaDir = targetRel.lexically_normal().lexically_relative(luaDir);
+    if (type == ScriptType::LUA && (inLuaDir.empty() || *inLuaDir.begin() == "..")) {
+        return failResult("target_dir of a Lua script must be inside the Lua directory (" + FileUtils::pathToGenericUtf8(luaDir) + ").");
+    }
     fs::path targetFull = project->getProjectPath() / targetRel;
     std::error_code ec;
     fs::create_directories(targetFull, ec);
