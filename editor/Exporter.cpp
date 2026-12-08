@@ -4390,6 +4390,7 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
         std::vector<File> files;
         std::vector<std::string> systemFrameworks;
         std::vector<PluginSwiftPackage> packages;
+        std::vector<std::string> packagePlugins; // who asked for each
         std::set<std::string> frameworkSearchPaths;
         std::set<std::string> librarySearchPaths;
         bool apple = false; // code of an ios or macos part, which sees DoriaxPlugin.h
@@ -4439,6 +4440,7 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
                 }
             }
             target.packages.insert(target.packages.end(), part.packages.begin(), part.packages.end());
+            target.packagePlugins.insert(target.packagePlugins.end(), part.packages.size(), plugin.name);
 
             const fs::path partDir = target.ios ? plugin.getIOSDir() : plugin.getMacOSDir();
             const std::string base = getPluginExportPath(plugin, target.ios ? NativePlugins::iosDirName : NativePlugins::macosDirName);
@@ -4581,11 +4583,29 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
         return lower(url);
     };
     std::map<std::string, PluginSwiftPackage> packagesByUrl;
+    std::map<std::string, std::string> packageOwners;
     for (const Target& target : targets) {
-        for (const PluginSwiftPackage& package : target.packages) {
-            auto [it, inserted] = packagesByUrl.emplace(packageKey(package.url), package);
-            if (!inserted && versionParts(package.version) > versionParts(it->second.version)) {
+        for (size_t i = 0; i < target.packages.size(); i++) {
+            const PluginSwiftPackage& package = target.packages[i];
+            const std::string& plugin = target.packagePlugins[i];
+            const std::string key = packageKey(package.url);
+            auto [it, inserted] = packagesByUrl.emplace(key, package);
+            if (inserted) {
+                packageOwners[key] = plugin;
+                continue;
+            }
+            const std::vector<int> asked = versionParts(package.version), kept = versionParts(it->second.version);
+            // each takes versions up to its next major one
+            if (asked[0] != kept[0]) {
+                const std::string& owner = packageOwners[key];
+                setError((owner == plugin ? "The " + plugin + " plugin asks" : "The " + owner + " and " + plugin + " plugins ask")
+                    + " for versions of " + package.url + " that no release meets: " + it->second.version + " and " + package.version
+                    + ", each up to its next major version");
+                return false;
+            }
+            if (asked > kept) {
                 it->second.version = package.version;
+                packageOwners[key] = plugin;
             }
         }
     }

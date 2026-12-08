@@ -115,7 +115,7 @@ namespace doriax::editor {
         // Found in the project when the dialog opens
         std::vector<NativePluginInfo> m_plugins;
         std::set<std::string> m_disabledPlugins;
-        // kept in the editor's settings, not the project
+        // kept in the user's config folder, not the project
         bool m_trustedProject = false;
         // its row, decided on opening so unticking doesn't hide it
         bool m_showTrustRow = false;

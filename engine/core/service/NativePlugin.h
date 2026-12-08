@@ -271,7 +271,8 @@ namespace doriax {
             return callArgs(plugin, method, std::vector<PluginValue>{PluginValue(std::forward<Args>(args))...});
         }
 
-        // A C++ plugin, replacing one of the same name
+        // A C++ plugin, replacing one of the same name; left out where
+        // a platform part of that name answers
         static void addPlugin(const std::string& name, std::unique_ptr<Plugin> plugin);
         static bool removePlugin(const std::string& name);
         static void clearPlugins();

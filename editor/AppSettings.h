@@ -74,7 +74,8 @@ private:
     static std::vector<std::filesystem::path> recentProjects;
     static std::filesystem::path lastProjectPath;
 
-    // Projects whose editor extensions the user lets run
+    // Projects whose editor extensions the user lets run,
+    // kept in the user's config folder only
     static std::vector<std::filesystem::path> trustedProjects;
 
     // Last compiler kit chosen in Editor Settings, so new projects inherit it
@@ -127,6 +128,8 @@ private:
 
     // Private methods
     static void ensureConfigDirectory();
+    static void loadTrustedProjects();
+    static void saveTrustedProjects();
 
 public:
     static std::filesystem::path getExportTargetDir(const std::filesystem::path& projectFile, const std::string& mode);

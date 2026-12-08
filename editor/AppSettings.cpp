@@ -15,7 +15,8 @@ namespace doriax::editor {
 
 namespace {
 
-std::filesystem::path userConfigDirectory() {
+// Empty when the system names none
+std::filesystem::path knownUserConfigDirectory() {
 #if defined(_WIN32)
     if (const char* appData = std::getenv("APPDATA"); appData && *appData) {
         return std::filesystem::path(appData) / "Doriax";
@@ -32,7 +33,18 @@ std::filesystem::path userConfigDirectory() {
         return std::filesystem::path(home) / ".config" / "doriax";
     }
 #endif
-    return std::filesystem::current_path();
+    return {};
+}
+
+std::filesystem::path userConfigDirectory() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::current_path() : dir;
+}
+
+// The user's alone, never beside a project's settings.yaml
+std::filesystem::path trustFilePath() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "trusted_projects.yaml";
 }
 
 bool isWritableDirectory(const std::filesystem::path& dir) {
@@ -166,7 +178,45 @@ bool AppSettings::initialize() {
     }
 
     ensureConfigDirectory();
+    loadTrustedProjects();
     return loadSettings();
+}
+
+void AppSettings::loadTrustedProjects() {
+    trustedProjects.clear();
+    const std::filesystem::path file = trustFilePath();
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return;
+    try {
+        const YAML::Node projects = TextEncoding::loadYamlFile(file)["projects"];
+        if (!projects.IsSequence()) return;
+        for (const auto& path : projects) {
+            const std::string text = path.as<std::string>();
+            if (!text.empty()) trustedProjects.push_back(trustKey(FileUtils::pathFromUtf8(text)));
+        }
+    } catch (const std::exception& e) {
+        Out::error("Failed to read %s: %s", FileUtils::pathToUtf8(file).c_str(), e.what());
+    }
+}
+
+void AppSettings::saveTrustedProjects() {
+    // with no user folder, the trust lasts for this run
+    const std::filesystem::path file = trustFilePath();
+    if (file.empty()) return;
+
+    YAML::Node node;
+    node["projects"] = YAML::Node(YAML::NodeType::Sequence);
+    for (const auto& path : trustedProjects) {
+        node["projects"].push_back(FileUtils::pathToUtf8(path));
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file);
+    if (!out) {
+        Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
+        return;
+    }
+    out << YAML::Dump(node) << "\n";
 }
 
 std::filesystem::path AppSettings::getConfigDirectory() {
@@ -236,13 +286,6 @@ bool AppSettings::loadSettings() {
             }
         }
 
-        trustedProjects.clear();
-        if (settingsData["trusted_projects"] && settingsData["trusted_projects"].IsSequence()) {
-            for (const auto& path : settingsData["trusted_projects"]) {
-                const std::string text = path.as<std::string>();
-                if (!text.empty()) trustedProjects.push_back(trustKey(FileUtils::pathFromUtf8(text)));
-            }
-        }
         
         // Load window settings
         if (settingsData["window"]) {
@@ -385,16 +428,6 @@ bool AppSettings::saveSettings() {
             recentProjectsNode.push_back(path.string());
         }
         settingsData["recent_projects"] = recentProjectsNode;
-
-        if (trustedProjects.empty()) {
-            settingsData.remove("trusted_projects");
-        } else {
-            YAML::Node trustedNode(YAML::NodeType::Sequence);
-            for (const auto& path : trustedProjects) {
-                trustedNode.push_back(FileUtils::pathToUtf8(path));
-            }
-            settingsData["trusted_projects"] = trustedNode;
-        }
 
         // Last compiler kit
         if (!lastCMakeCCompiler.empty() || !lastCMakeCxxCompiler.empty() || !lastCMakeGenerator.empty()) {
@@ -637,7 +670,7 @@ void AppSettings::setTrustedProject(const std::filesystem::path& projectPath, bo
     } else {
         trustedProjects.erase(std::remove(trustedProjects.begin(), trustedProjects.end(), key), trustedProjects.end());
     }
-    saveSettings();
+    saveTrustedProjects();
 }
 
 int AppSettings::getWindowWidth() {

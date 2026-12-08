@@ -1511,7 +1511,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
             beginSettingsRow("Editor Extensions");
             ImGui::Checkbox("Run##RunEditorExtensions", &m_trustedProject);
             endSettingsRow("Lets the Lua of the editor parts run, with full access to this computer. "
-                "Only for a project you trust. Saved in the editor's settings on this computer, not in the project.");
+                "Only for a project you trust. Saved in your user folder on this computer, not in the project.");
             ImGui::EndTable();
         }
     }

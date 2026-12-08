@@ -248,6 +248,11 @@ void NativePlugin::addPlugin(const std::string& name, std::unique_ptr<Plugin> pl
     if (!plugin)
         return;
 
+    // a platform part answers by this name, and starts alone
+    NativePluginBackend* backend = getBackend();
+    if (backend && backend->hasPlugin(name))
+        return;
+
     removePlugin(name);
     plugin->name = name;
     Plugin* added = plugin.get();
