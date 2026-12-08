@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <android/asset_manager.h>
 #include "NativeEngine.h"
+#include "JniUtils.h"
 
 int android_read(void* cookie, char* buf, int size) {
     return AAsset_read((AAsset*)cookie, buf, size);
@@ -40,6 +41,34 @@ int DoriaxAndroid::getScreenHeight(){
 
 bool DoriaxAndroid::isTouchDevice(){
     return true;
+}
+
+std::string DoriaxAndroid::getSystemLanguage(){
+    JNIEnv* env = NativeEngine::getInstance()->getJniEnv();
+
+    // Locale.getDefault() follows the device language, and the per app
+    // language of Android 13 when the player set one
+    std::string tag;
+    jclass localeClass = env->FindClass("java/util/Locale");
+    if (!jni::clearException(env) && localeClass){
+        jmethodID getDefault = env->GetStaticMethodID(localeClass, "getDefault", "()Ljava/util/Locale;");
+        jmethodID getTag = env->GetMethodID(localeClass, "toLanguageTag", "()Ljava/lang/String;");
+
+        if (!jni::clearException(env) && getDefault && getTag){
+            jobject locale = env->CallStaticObjectMethod(localeClass, getDefault);
+            if (!jni::clearException(env) && locale){
+                jstring name = (jstring)env->CallObjectMethod(locale, getTag);
+                if (!jni::clearException(env) && name){
+                    tag = toLanguageTag(jni::toString(env, name));
+                    env->DeleteLocalRef(name);
+                }
+                env->DeleteLocalRef(locale);
+            }
+        }
+        env->DeleteLocalRef(localeClass);
+    }
+
+    return tag.empty() ? "en" : tag;
 }
 
 void DoriaxAndroid::showVirtualKeyboard(std::wstring text){

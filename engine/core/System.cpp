@@ -7,6 +7,16 @@
 #include "Log.h"
 #include <stdlib.h>
 
+#if defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+    #define NOMINMAX
+    #endif
+    #include <windows.h>
+#endif
+
 using namespace doriax;
 
 System* System::systemInstance = nullptr;
@@ -71,6 +81,136 @@ int System::getSampleCount(){
 
 bool System::isTouchDevice(){
     return false;
+}
+
+// ASCII only: <cctype> follows the process locale, which a game may change
+static bool isAsciiLetter(char c){
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+static bool isAsciiDigit(char c){
+    return c >= '0' && c <= '9';
+}
+
+static char toAsciiLower(char c){
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+static char toAsciiUpper(char c){
+    return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+}
+
+std::string System::toLanguageTag(const std::string& locale){
+    // POSIX names carry a codeset and a modifier, as in "pt_BR.UTF-8@euro"
+    const std::string name = locale.substr(0, locale.find_first_of(".@"));
+
+    std::string tag;
+    size_t start = 0;
+    while (start <= name.size()){
+        size_t end = name.find_first_of("-_", start);
+        if (end == std::string::npos)
+            end = name.size();
+
+        std::string subtag = name.substr(start, end - start);
+        if (subtag.empty() || subtag.size() > 8)
+            return "";
+
+        bool letters = true;
+        for (char& c : subtag){
+            if (isAsciiLetter(c))
+                c = toAsciiLower(c);
+            else if (isAsciiDigit(c))
+                letters = false;
+            else
+                return "";
+        }
+
+        if (tag.empty()){
+            // the language itself: two to eight letters; "und" is undetermined,
+            // as Android writes a locale with a region and no language ("und-US")
+            if (subtag.size() < 2 || !letters || subtag == "und")
+                return "";
+        }else{
+            // a one letter subtag opens extensions ("-u-ca-gregory"), which
+            // say nothing about the language
+            if (subtag.size() == 1)
+                break;
+
+            if (letters && subtag.size() == 4){
+                subtag[0] = toAsciiUpper(subtag[0]); // script, "Hans"
+            }else if (letters && subtag.size() == 2){
+                for (char& c : subtag)
+                    c = toAsciiUpper(c); // region, "BR"
+            }
+            tag += "-";
+        }
+
+        tag += subtag;
+        start = end + 1;
+    }
+
+    if (tag == "posix")
+        return "";
+
+    return tag;
+}
+
+std::string System::getSystemLanguage(){
+#if defined(_WIN32)
+    // the language of the Windows interface, which the regional format
+    // (dates, numbers) may not follow
+    ULONG count = 0;
+    ULONG size = 0;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) && size > 0){
+        std::vector<wchar_t> names(size);
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names.data(), &size)){
+            // the first of a list of null terminated names; they are ASCII
+            std::string name;
+            for (const wchar_t* c = names.data(); *c; c++){
+                name += (*c < 0x80) ? (char)*c : '?';
+            }
+
+            std::string tag = toLanguageTag(name);
+            if (!tag.empty())
+                return tag;
+        }
+    }
+#else
+    // As gettext does: LC_ALL, LC_MESSAGES and LANG name the locale, and
+    // LANGUAGE, a priority list such as "pt_BR:pt:en", comes first unless
+    // that locale is "C". setlocale is left alone, input relies on it.
+    std::string tag;
+    for (const char* variable : {"LC_ALL", "LC_MESSAGES", "LANG"}){
+        const char* value = getenv(variable);
+        if (value && *value){
+            tag = toLanguageTag(value);
+            break;
+        }
+    }
+
+    if (!tag.empty()){
+        const char* languages = getenv("LANGUAGE");
+        if (languages){
+            const std::string list = languages;
+            size_t start = 0;
+            while (start <= list.size()){
+                size_t end = list.find(':', start);
+                if (end == std::string::npos)
+                    end = list.size();
+
+                std::string first = toLanguageTag(list.substr(start, end - start));
+                if (!first.empty())
+                    return first;
+
+                start = end + 1;
+            }
+        }
+
+        return tag;
+    }
+#endif
+
+    return "en";
 }
 
 void System::showVirtualKeyboard(std::wstring text){
