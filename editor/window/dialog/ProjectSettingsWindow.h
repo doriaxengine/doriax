@@ -118,6 +118,8 @@ namespace doriax::editor {
         std::set<std::string> m_disabledPlugins;
         // kept in the user's config folder, not the project
         bool m_trustedProject = false;
+        // saved only when changed, as another editor may change it
+        bool m_trustedProjectOnOpen = false;
         // its row, decided on opening so unticking doesn't hide it
         bool m_showTrustRow = false;
         // Refresh or a copy changed the plugins; OK tells the editor

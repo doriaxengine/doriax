@@ -12,6 +12,7 @@
 #include "Log.h"
 
 #include <algorithm>
+#include <android/log.h>
 #include <mutex>
 
 using namespace doriax;
@@ -157,7 +158,8 @@ void setupPluginsJNI(JNIEnv* env, jobject activity, jclass activityClass){
         plugins.callMethod = call;
         plugins.manager = env->NewGlobalRef(manager);
     }else{
-        Log::error("The Java plugin manager does not match the engine, plugins are disabled");
+        // before Engine::systemInit, where Log can't run yet
+        __android_log_print(ANDROID_LOG_ERROR, "Doriax", "The Java plugin manager does not match the engine, plugins are disabled");
     }
 
     if (javaNames) env->DeleteLocalRef(javaNames);

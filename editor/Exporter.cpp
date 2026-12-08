@@ -128,6 +128,13 @@ namespace {
         return true;
     }
 
+    // Where path sits below root by its own name, not where a link
+    // leads; empty when it isn't below root
+    fs::path pathBelow(const fs::path& path, const fs::path& root) {
+        const fs::path relative = path.lexically_relative(root);
+        return (relative.empty() || *relative.begin() == "..") ? fs::path() : relative;
+    }
+
     bool sameFileContents(const fs::path& a, const fs::path& b) {
         std::error_code ec;
         if (!fs::is_regular_file(fs::symlink_status(b, ec)) || fs::file_size(a, ec) != fs::file_size(b, ec)) return false;
@@ -2156,7 +2163,8 @@ bool editor::Exporter::copyGenerated() try {
 
     if (fs::exists(generatedSrc)) {
         for (auto& entry : fs::recursive_directory_iterator(generatedSrc, fs::directory_options::skip_permission_denied)) {
-            fs::path relativePath = fs::relative(entry.path(), generatedSrc);
+            const fs::path relativePath = pathBelow(entry.path(), generatedSrc);
+            if (relativePath.empty()) continue;
 
             if (entry.is_regular_file() && excludedFiles.count(relativePath.filename().string())) {
                 continue;
@@ -2300,7 +2308,7 @@ bool editor::Exporter::copyAssets() try {
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
         const auto& entry = *it;
-        fs::path relPath = fs::relative(entry.path(), assetsSrc);
+        fs::path relPath = pathBelow(entry.path(), assetsSrc);
         if (relPath.empty() || !FileUtils::isNarrowPath(relPath)) continue;
         if (isExportDir(entry)) { it.disable_recursion_pending(); continue; }
 
@@ -2412,7 +2420,7 @@ bool editor::Exporter::copyLua() try {
     for (auto it = fs::recursive_directory_iterator(luaSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
         auto& entry = *it;
-        fs::path relPath = fs::relative(entry.path(), luaSrc);
+        fs::path relPath = pathBelow(entry.path(), luaSrc);
         if (relPath.empty() || !FileUtils::isNarrowPath(relPath)) continue;
         if (isExportDir(entry)) { it.disable_recursion_pending(); continue; }
 
@@ -2478,9 +2486,13 @@ bool editor::Exporter::copyPluginLua() try {
         // only what require loads, as in Play
         for (const fs::path& file : NativePlugins::listFiles(plugin.getLuaDir(), {".lua"})) {
             const fs::path relPath = (FileUtils::pathFromUtf8(plugin.name) / file).lexically_normal();
-            if (luaExportedPaths.count(relPath)) {
+            // require tries both before the plugin, as Play does
+            for (const fs::path& clash : {relPath, fs::path("lua") / relPath}) {
+                if (!luaExportedPaths.count(clash)) continue;
+                std::string module = FileUtils::pathToGenericUtf8(fs::path(relPath).replace_extension());
+                std::replace(module.begin(), module.end(), '/', '.');
                 setError("The " + plugin.name + " plugin's lua/" + FileUtils::pathToGenericUtf8(file) + " and the project's Lua script "
-                    + FileUtils::pathToGenericUtf8(relPath) + " would be the same file; rename one of them");
+                    + FileUtils::pathToGenericUtf8(clash) + " are both the module " + module + "; rename one of them");
                 return false;
             }
             const fs::path destPath = luaDst / relPath;
@@ -2735,7 +2747,14 @@ void editor::Exporter::copyTreeIfChanged(const fs::path& src, const fs::path& ds
         for (auto it = fs::recursive_directory_iterator(srcAdj); it != fs::recursive_directory_iterator(); ++it) {
             const auto& entry = *it;
             if (skipIdeOutput && isIdeOutput(entry.path())) { it.disable_recursion_pending(); continue; }
-            const fs::path target = dstAdj / fs::relative(entry.path(), srcAdj);
+            // by its own name: where a link leads may be outside dst
+            const fs::path relative = pathBelow(entry.path(), srcAdj);
+            if (relative.empty()) continue;
+            if (entry.is_symlink() && entry.is_directory()) {
+                warnLinkedFolder(entry);
+                continue;
+            }
+            const fs::path target = dstAdj / relative;
             if (entry.is_directory()) {
                 fs::create_directories(target);
             } else if (entry.is_regular_file()) {
@@ -2755,7 +2774,7 @@ void editor::Exporter::copyTreeIfChanged(const fs::path& src, const fs::path& ds
             std::vector<fs::path> stale;
             for (const auto& entry : fs::recursive_directory_iterator(dstAdj)) {
                 // also IDE output copied by older exports
-                if (!fs::exists(srcAdj / fs::relative(entry.path(), dstAdj)) || (skipIdeOutput && isIdeOutput(entry.path()))) {
+                if (!fs::exists(srcAdj / entry.path().lexically_relative(dstAdj)) || (skipIdeOutput && isIdeOutput(entry.path()))) {
                     stale.push_back(entry.path());
                 }
             }
@@ -3839,7 +3858,8 @@ bool editor::Exporter::writeAndroidPlugins(const std::vector<NativePluginInfo>& 
     std::vector<std::string> repositories;
 
     for (const NativePluginInfo& plugin : androidPlugins) {
-        const std::string module = "plugin-" + plugin.name;
+        // under :plugins, apart from the workspace's own :plugin-api
+        const std::string module = ":plugins:" + plugin.name;
         const fs::path moduleDir = workspaceDir / "plugins" / plugin.name;
         const fs::path sourceDir = plugin.getAndroidDir();
 
@@ -3896,10 +3916,10 @@ bool editor::Exporter::writeAndroidPlugins(const std::vector<NativePluginInfo>& 
         gradle += "}\n";
         FileUtils::writeIfChanged(moduleDir / "build.gradle", gradle);
 
-        settings += "include ':" + module + "'\n";
-        settings += "project(':" + module + "').projectDir = file('plugins/" + plugin.name + "')\n";
+        settings += "include '" + module + "'\n";
+        settings += "project('" + module + "').projectDir = file('plugins/" + plugin.name + "')\n";
 
-        appGradle += "    implementation project(':" + module + "')\n";
+        appGradle += "    implementation project('" + module + "')\n";
         if (hasAar) appGradle += "    implementation fileTree(dir: '../plugins/" + plugin.name + "/libs', include: ['*.aar'])\n";
 
         for (const std::string& repository : plugin.androidRepositories) {

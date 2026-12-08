@@ -955,7 +955,10 @@ void ProjectSettingsWindow::open(Project* project) {
     m_libraryPlugins = project->getLibraryPlugins();
     m_pendingCopies.clear();
     m_libraryStatus.clear();
+    // another editor may have changed it
+    AppSettings::loadTrustedProjects();
     m_trustedProject = AppSettings::isTrustedProject(project->getProjectPath());
+    m_trustedProjectOnOpen = m_trustedProject;
     // also without editor parts, so a trust can be taken back
     m_showTrustRow = m_trustedProject;
     rescanPlugins();
@@ -2300,7 +2303,10 @@ bool ProjectSettingsWindow::applySettings() {
     m_pendingCopies.clear();
     m_project->setDisabledPlugins(m_disabledPlugins);
     m_project->setLibraryPlugins(m_libraryPlugins);
-    AppSettings::setTrustedProject(m_project->getProjectPath(), m_trustedProject);
+    if (m_trustedProject != m_trustedProjectOnOpen) {
+        AppSettings::setTrustedProject(m_project->getProjectPath(), m_trustedProject);
+        m_trustedProjectOnOpen = m_trustedProject;
+    }
     // what Refresh found or OK copied reaches the editor now
     if (m_pluginsRescanned) {
         getEditorHost().reloadPlugins();
