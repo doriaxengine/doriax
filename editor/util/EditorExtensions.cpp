@@ -278,10 +278,10 @@ namespace {
     // Editor.call(tool, args): data and message, or nil and message
     int luaCall(lua_State* L) {
         const char* name = luaL_checkstring(L, 1);
-        std::string error;
         bool busy = false;
         // C++ objects end before a Lua error unwinds this function
         {
+            std::string error;
             Json arguments = Json::object();
             if (!lua_isnoneornil(L, 2)) {
                 if (!lua_istable(L, 2) || !toJson(L, 2, 0, arguments, error)) {
@@ -322,13 +322,19 @@ namespace {
                     }
                 }
             }
+            if (!busy) {
+                // what luaL_error would raise, with the caller's line first
+                luaL_where(L, 1);
+                lua_pushfstring(L, "Editor.call(\"%s\"): %s", name, error.c_str());
+                lua_concat(L, 2);
+            }
         }
         if (busy) {
             lua_pushnil(L);
             lua_pushstring(L, "the editor is saving, building or starting Play: call again later");
             return 2;
         }
-        return luaL_error(L, "Editor.call(\"%s\"): %s", name, error.c_str());
+        return lua_error(L);
     }
 
     // Editor.tools(): what Editor.call takes
