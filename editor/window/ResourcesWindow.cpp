@@ -153,6 +153,9 @@ editor::FileType editor::ResourcesWindow::classifyThumbnailFileType(const fs::pa
     if (editor::Util::isMaterialFile(extension)) {
         return editor::FileType::MATERIAL;
     }
+    if (editor::SpriteSheet::isSheetFile(filePath)) {
+        return editor::FileType::SHEET;
+    }
     if (editor::Util::isModelFile(extension)) {
         return editor::FileType::MODEL;
     }
@@ -1305,9 +1308,9 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                     }
                     ImGui::Separator();
                 }
-                if (file.type == FileType::SHEET){
+                if (file.type == FileType::SHEET && project->isInsideAssetsPath(currentPath / file.name)){
                     if (ImGui::MenuItem(ICON_FA_ROTATE " Reimport")) {
-                        project->importSpriteSheet(project->normalizeToAssetsRelative(currentPath / file.name).generic_string(), true);
+                        project->importSpriteSheet(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(currentPath / file.name)), true);
                     }
                     ImGui::Separator();
                 }
@@ -1839,11 +1842,11 @@ void editor::ResourcesWindow::startNewSheet(){
     std::sort(names.begin(), names.end(), naturalLess);
 
     SpriteSheet sheet;
-    std::vector<std::string> imageNames;
+    std::vector<std::string> entryNames;
     for (const std::string& name : names){
         const fs::path path = currentPath / FileUtils::pathFromUtf8(name);
         if (!project->isInsideAssetsPath(path)){
-            Backend::getApp().registerOutsideAssetsAlert(path.string());
+            Backend::getApp().registerOutsideAssetsAlert(FileUtils::pathToUtf8(path));
             return;
         }
         std::error_code ec;
@@ -1851,14 +1854,12 @@ void editor::ResourcesWindow::startNewSheet(){
         if (!folder && !SpriteSheet::isSourceImage(path)){
             continue;
         }
-        sheet.entries.push_back({project->normalizeToAssetsRelative(path).generic_string(), "", folder});
-        if (!folder){
-            imageNames.push_back(SpriteSheet::getDefaultName(name));
-        }
+        sheet.entries.push_back({FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path)), "", folder});
+        entryNames.push_back(folder ? name : SpriteSheet::getDefaultName(name));
     }
 
-    // named after what the images share, or else their folder
-    std::string sheetName = getCommonName(imageNames);
+    // named after what the entries share, or else their folder
+    std::string sheetName = getCommonName(entryNames);
     if (sheetName.empty()){
         sheetName = FileUtils::pathToUtf8(currentPath.filename());
     }
@@ -1872,7 +1873,9 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     if (!ImGui::BeginMenu(ICON_FA_PLUS " New")) return;
 
     if (ImGui::MenuItem(ICON_FA_FOLDER " Folder")) startNewItem(NewItemType::FOLDER, directory);
-    if (ImGui::MenuItem(ICON_FA_IMAGES " Sprite Sheet")) startNewItem(NewItemType::SPRITE_SHEET, directory);
+    const bool inAssets = project->isInsideAssetsPath(directory);
+    if (ImGui::MenuItem(ICON_FA_IMAGES " Sprite Sheet", nullptr, false, inAssets)) startNewItem(NewItemType::SPRITE_SHEET, directory);
+    if (!inAssets) ImGui::SetItemTooltip("Sprite sheets must be inside the assets directory");
 
     ImGui::Separator();
 
@@ -2307,14 +2310,16 @@ void editor::ResourcesWindow::queueThumbnailGeneration(const fs::path& filePath,
 
     fs::path thumbnailPath = project->getThumbnailPath(normalizedPath);
 
-    // a sheet shows the image it is packed into, which this also makes
+    // a sheet shows its packed image, once there is one
     fs::path imagePath = normalizedPath;
     if (type == FileType::SHEET) {
-        const std::string sheetPath = project->normalizeToAssetsRelative(normalizedPath).generic_string();
-        if (!project->getPackedSheet(sheetPath)) {
+        if (!project->isInsideAssetsPath(normalizedPath)) {
             return;
         }
-        imagePath = project->getPackedSheetPath(sheetPath);
+        imagePath = project->getPackedSheetPath(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(normalizedPath)));
+        if (!fs::exists(imagePath, ec)) {
+            return;
+        }
     }
 
     ThumbnailRequest thumbFile = {normalizedPath, type, 0, imagePath};

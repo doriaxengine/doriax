@@ -7,6 +7,7 @@
 #include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/TextEncoding.h"
+#include "util/Util.h"
 
 #include "stb_image.h"
 #include "stb_image_write.h"
@@ -18,6 +19,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <unordered_set>
 
 namespace fs = std::filesystem;
@@ -26,8 +29,8 @@ namespace doriax::editor {
 
 namespace {
 
-// Bump when the packing changes, to redo existing imports
-constexpr int IMPORTER_VERSION = 1;
+// bump when the packing changes, to redo imports
+constexpr int IMPORTER_VERSION = 2;
 
 constexpr const char* SHEET_EXTENSION = ".sheet";
 constexpr const char* IMAGE_EXTENSION = ".png";
@@ -38,22 +41,22 @@ struct Source {
     std::string name;
 };
 
-// An image cut to its visible pixels, RGBA
+// an image cut to its visible pixels, RGBA
 struct Picture {
-    int width = 0;  // of the whole image
+    int width = 0;
     int height = 0;
     int trimX = 0;
     int trimY = 0;
     int trimWidth = 0;
     int trimHeight = 0;
     std::vector<unsigned char> pixels;
-    // where the packer placed it, extruded border included
+    // its cell in the sheet
     int x = 0;
     int y = 0;
 };
 
 std::string lowerExtension(const fs::path& path) {
-    std::string extension = path.extension().string();
+    std::string extension = FileUtils::pathToUtf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension;
@@ -65,45 +68,23 @@ fs::path getTablePath(const fs::path& imagePath) {
     return tablePath;
 }
 
-// A folder gives its images in name order, and a name is packed once
+// a name is packed once
 std::vector<Source> resolveSources(const SpriteSheet& sheet, const fs::path& assetsRoot, std::vector<std::string>* warnings) {
     std::vector<Source> sources;
     std::unordered_set<std::string> names;
 
-    auto add = [&](const fs::path& file, const std::string& name) {
+    for (const SpriteSheet::Entry& entry : sheet.resolve(assetsRoot, warnings)) {
         Source source;
-        source.file = file;
-        source.image = FileUtils::pathToGenericUtf8(file.lexically_relative(assetsRoot));
-        source.name = name.empty() ? SpriteSheet::getDefaultName(source.image) : name;
+        source.file = assetsRoot / FileUtils::pathFromUtf8(entry.path);
+        source.image = entry.path;
+        source.name = entry.name.empty() ? SpriteSheet::getDefaultName(entry.path) : entry.name;
         if (!names.insert(source.name).second) {
             if (warnings) {
                 warnings->push_back("Frame \"" + source.name + "\" is in the sheet more than once, only the first is packed");
             }
-            return;
-        }
-        sources.push_back(std::move(source));
-    };
-
-    for (const SpriteSheet::Entry& entry : sheet.entries) {
-        const fs::path path = assetsRoot / FileUtils::pathFromUtf8(entry.path);
-        if (!entry.folder) {
-            add(path, entry.name);
             continue;
         }
-
-        std::vector<fs::path> files;
-        std::error_code ec;
-        for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-            if (it->is_regular_file(ec) && SpriteSheet::isSourceImage(it->path())) {
-                files.push_back(it->path());
-            }
-        }
-        std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
-            return naturalLess(FileUtils::pathToUtf8(a.filename()), FileUtils::pathToUtf8(b.filename()));
-        });
-        for (const fs::path& file : files) {
-            add(file, "");
-        }
+        sources.push_back(std::move(source));
     }
     return sources;
 }
@@ -117,8 +98,12 @@ std::string makeSourceId(const SpriteSheet& sheet, const std::vector<Source>& so
 }
 
 bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
+    // read here, stbi_load would not take every path on Windows
+    std::ifstream stream(file, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     int channels = 0;
-    unsigned char* loaded = stbi_load(file.string().c_str(), &picture.width, &picture.height, &channels, 4);
+    unsigned char* loaded = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()),
+                                                  &picture.width, &picture.height, &channels, 4);
     if (!loaded) {
         return false;
     }
@@ -142,7 +127,7 @@ bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
                 }
             }
         }
-        // nothing visible: one pixel keeps the frame
+        // nothing visible keeps one pixel
         if (maxX < 0) {
             minX = minY = maxX = maxY = 0;
         }
@@ -163,9 +148,8 @@ bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
     return true;
 }
 
-// qsort inside stb_rect_pack leaves equal sizes in any order, so the cells go in one
-// at a time in an order of our own: the same sheet packs the same on every machine
-bool packPictures(std::vector<Picture>& pictures, const std::vector<size_t>& order, int border, int width, int height) {
+// one at a time: stb sorts equal sizes in any order
+bool packPictures(std::vector<Picture>& pictures, const std::vector<size_t>& order, int border, int origin, int width, int height) {
     stbrp_context context;
     std::vector<stbrp_node> nodes(static_cast<size_t>(width));
     stbrp_init_target(&context, width, height, nodes.data(), static_cast<int>(nodes.size()));
@@ -179,17 +163,20 @@ bool packPictures(std::vector<Picture>& pictures, const std::vector<size_t>& ord
         if (!stbrp_pack_rects(&context, &rect, 1)) {
             return false;
         }
-        picture.x = rect.x;
-        picture.y = rect.y;
+        picture.x = rect.x + origin;
+        picture.y = rect.y + origin;
     }
     return true;
 }
 
-// Grows a power of two image until every picture fits, false past maxSize
+// grows a power of two image until all fit, false past maxSize
 bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& width, int& height) {
     const int extrude = static_cast<int>(sheet.extrude);
-    // a cell is the picture, its extruded border and the padding after it
-    const int border = extrude * 2 + static_cast<int>(sheet.padding);
+    const int padding = static_cast<int>(sheet.padding);
+    // a cell: the picture, its border and padding
+    const int border = extrude * 2 + padding;
+    // a pixel rect in the first two pixels would read as UVs
+    const int origin = std::max(0, 2 - extrude);
     const int maxSize = static_cast<int>(sheet.maxSize);
 
     std::vector<size_t> order(pictures.size());
@@ -197,10 +184,10 @@ bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& w
     int minHeight = 1;
     for (size_t i = 0; i < pictures.size(); i++) {
         order[i] = i;
-        minWidth = std::max(minWidth, pictures[i].trimWidth + extrude * 2);
-        minHeight = std::max(minHeight, pictures[i].trimHeight + extrude * 2);
+        minWidth = std::max(minWidth, origin + pictures[i].trimWidth + extrude * 2);
+        minHeight = std::max(minHeight, origin + pictures[i].trimHeight + extrude * 2);
     }
-    // the sources are already in a fixed order, which breaks the ties
+    // ties keep the order of the sources
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         if (pictures[a].trimHeight != pictures[b].trimHeight) {
             return pictures[a].trimHeight > pictures[b].trimHeight;
@@ -211,9 +198,9 @@ bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& w
     width = 1;
     height = 1;
     while (true) {
-        const bool largeEnough = width >= minWidth && height >= minHeight;
-        // the padding after the last cell of a row needs no pixels
-        if (largeEnough && packPictures(pictures, order, border, width + static_cast<int>(sheet.padding), height + static_cast<int>(sheet.padding))) {
+        // the padding after the last cell of a row takes no pixels
+        if (width >= minWidth && height >= minHeight &&
+                packPictures(pictures, order, border, origin, width - origin + padding, height - origin + padding)) {
             break;
         }
         if (width >= maxSize && height >= maxSize) {
@@ -234,7 +221,7 @@ bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& w
     return true;
 }
 
-// The border repeats the edge, so a frame filtered at its edge blends with itself
+// the border repeats the edge, which filtering blends in
 void drawPicture(const Picture& picture, int extrude, std::vector<unsigned char>& pixels, int width) {
     for (int y = -extrude; y < picture.trimHeight + extrude; y++) {
         const int sourceY = std::clamp(y, 0, picture.trimHeight - 1);
@@ -246,7 +233,7 @@ void drawPicture(const Picture& picture, int extrude, std::vector<unsigned char>
     }
 }
 
-// Where an image goes in a frame larger than it
+// where an image goes in a frame larger than it
 int anchorOffset(int space, bool start, bool end) {
     return start ? 0 : (end ? space : space / 2);
 }
@@ -313,6 +300,29 @@ bool SpriteSheet::isSourceImage(const fs::path& path) {
     return extensions.count(lowerExtension(path)) > 0;
 }
 
+std::string SpriteSheet::getDefaultName(const std::string& path) {
+    return FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).stem());
+}
+
+std::vector<std::string> SpriteSheet::findAll(const fs::path& assetsRoot) {
+    std::vector<std::string> sheets;
+
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(assetsRoot, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        // hidden and build directories hold no assets
+        const std::string name = FileUtils::pathToUtf8(it->path().filename());
+        if (it->is_directory(ec) && (name.empty() || name[0] == '.' || name == "build")) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (isSheetFile(it->path()) && it->is_regular_file(ec)) {
+            sheets.push_back(FileUtils::pathToGenericUtf8(it->path().lexically_relative(assetsRoot)));
+        }
+    }
+    return sheets;
+}
+
 SpriteSheet SpriteSheet::load(const fs::path& path) {
     return Stream::decodeSpriteSheet(TextEncoding::loadYamlFile(path));
 }
@@ -321,14 +331,41 @@ bool SpriteSheet::save(const fs::path& path) const {
     return FileUtils::writeFileReplacing(path, YAML::Dump(Stream::encodeSpriteSheet(*this)) + "\n");
 }
 
+std::vector<SpriteSheet::Entry> SpriteSheet::resolve(const fs::path& assetsRoot, std::vector<std::string>* warnings) const {
+    std::vector<Entry> images;
+
+    for (const Entry& entry : entries) {
+        const fs::path relative = FileUtils::pathFromUtf8(entry.path).lexically_normal();
+        if (!Util::isSafeRelativePath(relative)) {
+            if (warnings) {
+                warnings->push_back(entry.path + " is outside the assets, it is left out of the sheet");
+            }
+            continue;
+        }
+        if (!entry.folder) {
+            images.push_back(entry);
+            continue;
+        }
+
+        std::vector<std::string> files;
+        std::error_code ec;
+        for (fs::directory_iterator it(assetsRoot / relative, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->is_regular_file(ec) && isSourceImage(it->path())) {
+                files.push_back(FileUtils::pathToGenericUtf8(relative / it->path().filename()));
+            }
+        }
+        std::sort(files.begin(), files.end(), naturalLess);
+        for (const std::string& file : files) {
+            images.push_back({file, "", false});
+        }
+    }
+    return images;
+}
+
 bool SpriteSheet::hasImage(const std::string& path) const {
     return std::any_of(entries.begin(), entries.end(), [&](const Entry& entry) {
         return !entry.folder && entry.path == path;
     });
-}
-
-std::string SpriteSheet::getDefaultName(const std::string& path) {
-    return FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).stem());
 }
 
 const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
@@ -338,6 +375,10 @@ const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
         }
     }
     return nullptr;
+}
+
+std::vector<fs::path> SpriteSheetImporter::getFiles(const fs::path& imagePath) {
+    return {imagePath, getTablePath(imagePath)};
 }
 
 bool SpriteSheetImporter::readPacked(const fs::path& imagePath, PackedSheet& packed) {
@@ -410,7 +451,7 @@ SpriteSheetImporter::Result SpriteSheetImporter::import(const fs::path& sheetPat
     result.packed.width = static_cast<unsigned int>(width);
     result.packed.height = static_cast<unsigned int>(height);
 
-    // an empty sheet is still an image, of one clear pixel
+    // an empty sheet is one clear pixel
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4, 0);
     for (size_t i = 0; i < pictures.size(); i++) {
         const Picture& picture = pictures[i];
@@ -428,6 +469,7 @@ SpriteSheetImporter::Result SpriteSheetImporter::import(const fs::path& sheetPat
     }
 
     result.success = true;
+    result.written = true;
     return result;
 }
 
@@ -443,14 +485,13 @@ std::string getCommonName(const std::vector<std::string>& names) {
         }
         common.resize(length);
     }
-    // the frame number and its separator are not part of the name
+    // without the frame number and its separator
     while (!common.empty() && (std::isdigit(static_cast<unsigned char>(common.back())) || std::ispunct(static_cast<unsigned char>(common.back())))) {
         common.pop_back();
     }
     return common;
 }
 
-// Names that only differ in case or leading zeros still get a fixed order
 bool naturalLess(const std::string& a, const std::string& b) {
     size_t i = 0;
     size_t j = 0;
@@ -462,7 +503,7 @@ bool naturalLess(const std::string& a, const std::string& b) {
             size_t endB = j;
             while (endA < a.size() && std::isdigit(static_cast<unsigned char>(a[endA]))) endA++;
             while (endB < b.size() && std::isdigit(static_cast<unsigned char>(b[endB]))) endB++;
-            // without the leading zeros, the longer number is the larger
+            // without leading zeros, the longer number is larger
             while (i < endA - 1 && a[i] == '0') i++;
             while (j < endB - 1 && b[j] == '0') j++;
             if (endA - i != endB - j) {
@@ -484,6 +525,7 @@ bool naturalLess(const std::string& a, const std::string& b) {
         i++;
         j++;
     }
+    // a fixed order for names that differ only in case or zeros
     if (a.size() - i != b.size() - j) {
         return a.size() - i < b.size() - j;
     }

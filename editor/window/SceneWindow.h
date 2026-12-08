@@ -103,7 +103,7 @@ namespace doriax::editor {
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);
 
-        // Several images dropped on a 2D scene, waiting for the sheet they are packed into
+        // images dropped on a 2D scene, before their sheet
         struct SpriteFromImages {
             bool open = false;
             uint32_t sceneId = NULL_PROJECT_SCENE;
@@ -119,7 +119,7 @@ namespace doriax::editor {
 
         void openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position);
         void showSpriteFromImages();
-        // A sprite with every frame of a sheet, showing the first; null when it cannot be packed
+        // every frame of a sheet; null when it cannot be packed
         CreateEntityCmd* createSheetSprite(SceneProject* sceneProject, const std::string& sheetPath, const Vector3& position);
         Vector3 getModelDropPosition(SceneProject* sceneProject, float x, float y, Entity hitEntity);
         void handleTileRectDragDrop(SceneProject* sceneProject);

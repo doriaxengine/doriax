@@ -12,6 +12,7 @@ namespace doriax::editor {
     class CodeEditor;
     class GraphEditorWindow;
     class ImageViewerWindow;
+    class ResourcesWindow;
     class Properties;
 
     class EditorHost {
@@ -56,6 +57,7 @@ namespace doriax::editor {
         virtual CodeEditor* getCodeEditor() const;
         virtual ImageViewerWindow* getImageViewerWindow() const;
         virtual GraphEditorWindow* getGraphEditorWindow() const;
+        virtual ResourcesWindow* getResourcesWindow() const;
     };
 
     void setEditorHost(EditorHost* host);

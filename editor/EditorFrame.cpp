@@ -145,7 +145,7 @@ bool EditorFrame::run(EditorFrameState& state){
     const bool renderRequested = state.forceRedraw || playSessionActive ||
                                  !idleFrame || state.redrawRequested ||
                                  app->hasPendingMainThreadTasks() || frameRequest ||
-                                 textFocused;
+                                 textFocused || project->hasPendingImports();
     const bool frameReady = !state.minimized && renderRequested && renderer->beginFrame();
 
     renderer->newFrame();

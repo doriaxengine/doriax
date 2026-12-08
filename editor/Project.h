@@ -487,22 +487,36 @@ namespace doriax::editor{
         // Declared last, so it waits for the scan before the members it uses go
         std::future<std::map<std::filesystem::path, FbxImportFailure>> fbxImportScan;
 
-        // Sheets by their path in the assets, with no frames when one could not be packed
-        std::map<std::string, PackedSheet> packedSheets;
-        std::mutex sheetImportMutex; // one import at a time, on any thread
+        struct SheetImport {
+            PackedSheet packed;
+            // of the packing the sprites may still have
+            unsigned int previousWidth = 0;
+            unsigned int previousHeight = 0;
+            uint64_t generation = 0;
+        };
+        // by their path in the assets
+        std::map<std::string, SheetImport> sheetImports;
+        uint64_t sheetGeneration = 0;
+        std::mutex sheetImportMutex; // one import at a time
         std::chrono::steady_clock::time_point lastSheetCheck;
         static constexpr double sheetCheckIntervalSec = 1.0;
-        // After the mutex its scan locks, so it waits for the scan before that goes
+        bool sheetScanAll = true;
+        std::map<std::string, uint64_t> sheetScanBase; // generations the scan began with
+        // after the mutex its scan locks
         std::future<std::map<std::string, SpriteSheetImporter::Result>> sheetImportScan;
 
-        // Keeps the frames of a pack, reloads its image and reports what went wrong
+        // packs the sheets whose source changed; any thread
+        std::map<std::string, SpriteSheetImporter::Result> packSpriteSheets(const std::filesystem::path& assetsRoot,
+            const std::filesystem::path& importRoot, const std::map<std::string, std::string>& known, bool all);
         void applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result);
-        // Scenes draw the file as it is now
+        void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
+        // in every scene and bundle
         void reloadTextureFile(const std::string& path);
-        // Gives the sprites of a sheet its frames as they are packed now; true when one changed
+        // the frames as packed now; true when one changed
         bool syncSheetSprites(EntityRegistry* registry);
-        // The sheets in the assets, by their path there
-        std::vector<std::string> findSpriteSheets() const;
+        void syncSheetSprites();
+        // an empty new path removes them
+        void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
         bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform);
 
         void queueModelReload(const std::filesystem::path& fbxPath);
@@ -840,19 +854,21 @@ namespace doriax::editor{
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
         bool prepareFbxModelsForExport(std::string& error);
-        // The image a sheet is packed into, in the import directory
+        // the image a sheet is packed into
         std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
-        // The frames of a sheet by its path in the assets, which is packed when its image is
-        // missing. Null when it cannot be packed.
+        // packed on first use, null when it cannot be
         const PackedSheet* getPackedSheet(const std::string& sheetPath);
-        // The path a texture takes for an asset: a sheet gives the image it is packed into
+        // changes with every import of the sheet
+        uint64_t getSheetGeneration(const std::string& sheetPath) const;
+        // a sheet gives the image it is packed into
         std::string getTextureAssetPath(const std::string& assetPath);
-        // Packs a sheet when its image is missing or stale, or always when forced
+        // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
-        // Repacks the sheets that changed and updates the sprites that use them
+        // repacks changed sheets and updates their sprites
         void refreshSpriteSheets();
-        // For exports, with all scenes loaded: packs every sheet in the assets and updates
-        // their sprites. leftOut gets the images that sheets keep out of the export.
+        // a scan runs, whose results the next frames apply
+        bool hasPendingImports() const;
+        // with all scenes loaded; leftOut gets the images kept out
         bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut);
         void updateGeneratedSources();
         void markGeneratedSourcesDirty();

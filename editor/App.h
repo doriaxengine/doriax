@@ -383,7 +383,7 @@ namespace doriax::editor{
         CodeEditor* getCodeEditor() const override;
         ImageViewerWindow* getImageViewerWindow() const override;
         GraphEditorWindow* getGraphEditorWindow() const override;
-        ResourcesWindow* getResourcesWindow() const;
+        ResourcesWindow* getResourcesWindow() const override;
         AnimationWindow* getAnimationWindow() const;
         Structure* getStructureWindow() const;
         TerrainEditWindow* getTerrainEditWindow() const;

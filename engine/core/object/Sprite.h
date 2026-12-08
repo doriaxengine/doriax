@@ -58,7 +58,7 @@ namespace doriax{
         Vector2 getPivot() const;
 
         void addFrame(int id, const std::string& name, Rect rect);
-        // region: part of the sprite a trimmed frame fills, 0-1 from the top left
+        // region: the part of the sprite it fills, 0-1 from the top left
         void addFrame(int id, const std::string& name, Rect rect, Rect region);
         void addFrame(const std::string& name, Rect rect, Rect region);
         void addFrame(const std::string& name, float x, float y, float width, float height);

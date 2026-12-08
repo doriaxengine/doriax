@@ -506,25 +506,20 @@ void editor::SceneWindow::openSpriteFromImages(SceneProject* sceneProject, const
             Backend::getApp().registerOutsideAssetsAlert(file);
             return;
         }
-        if (SpriteSheet::isSourceImage(path)) {
-            spriteFromImages.images.push_back(project->normalizeToAssetsRelative(path).generic_string());
-            names.push_back(SpriteSheet::getDefaultName(file));
-        }
+        spriteFromImages.images.push_back(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path)));
+        names.push_back(SpriteSheet::getDefaultName(file));
     }
-    if (spriteFromImages.images.size() < 2) {
-        return;
-    }
-    // "walk_2" before "walk_10", as the frames of the animation
+    // "walk_2" before "walk_10"
     std::sort(spriteFromImages.images.begin(), spriteFromImages.images.end(), naturalLess);
 
-    // named after what the images share, or else their folder
+    // named after what the images share, or their folder
     const fs::path folder = FileUtils::pathFromUtf8(spriteFromImages.images[0]).parent_path();
     std::string name = getCommonName(names);
     if (name.empty()) {
         name = folder.empty() ? "sprites" : FileUtils::pathToUtf8(folder.filename());
     }
     std::snprintf(spriteFromImages.sheetPath, sizeof(spriteFromImages.sheetPath), "%s",
-        (folder / FileUtils::pathFromUtf8(name + ".sheet")).generic_string().c_str());
+        FileUtils::pathToGenericUtf8(folder / FileUtils::pathFromUtf8(name + ".sheet")).c_str());
     spriteFromImages.open = true;
 }
 
@@ -568,14 +563,15 @@ void editor::SceneWindow::showSpriteFromImages() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Create", ImVec2(buttonWidth, 0))) {
-        std::string sheetPath = dialog.sheetPath;
-        if (!SpriteSheet::isSheetFile(sheetPath)) {
-            sheetPath += ".sheet";
+        std::string typed = dialog.sheetPath;
+        if (!SpriteSheet::isSheetFile(typed)) {
+            typed += ".sheet";
         }
-        const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
+        const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(typed)).lexically_normal();
+        const std::string sheetPath = FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(sheetFile));
         SceneProject* sceneProject = project->getScene(dialog.sceneId);
         std::error_code ec;
-        if (sheetPath == ".sheet" || !project->isInsideAssetsPath(sheetFile)) {
+        if (!SpriteSheet::isSheetFile(sheetFile) || !project->isInsideAssetsPath(sheetFile)) {
             dialog.error = "The sheet needs a name inside the assets";
         } else if (fs::exists(sheetFile, ec)) {
             dialog.error = "A file with this name already exists";
@@ -592,7 +588,8 @@ void editor::SceneWindow::showSpriteFromImages() {
                 CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
 
                 if (dialog.animation) {
-                    const unsigned int count = (unsigned int)dialog.images.size();
+                    // failed or repeated names are no frames
+                    const unsigned int count = (unsigned int)project->getPackedSheet(sheetPath)->frames.size();
                     const ComponentType cpType = ComponentType::SpriteAnimationComponent;
                     CreateEntityCmd* animation = new CreateEntityCmd(project, sceneProject->id,
                         FileUtils::pathToUtf8(sheetFile.stem()), EntityCreationType::SPRITE_ANIMATION, cmd->getEntity());
@@ -656,6 +653,11 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 if (isSheet) {
                     droppedAssetPath = project->getTextureAssetPath(droppedAssetPath);
                 }
+                // several images make a sheet
+                std::vector<std::string> sheetImages;
+                std::copy_if(receivedStrings.begin(), receivedStrings.end(), std::back_inserter(sheetImages), [](const std::string& file) {
+                    return SpriteSheet::isSourceImage(FileUtils::pathFromUtf8(file));
+                });
                 bool isFont = Util::isFontFile(droppedRelativePath);
                 bool isImage = isSheet || Util::isImageFile(droppedRelativePath);
                 bool isMaterial = Util::isMaterialFile(droppedRelativePath);
@@ -917,8 +919,8 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                 tempImage = nullptr;
 
                                 focusSceneWindow(*sceneProject);
-                            } else if (payload->IsDelivery() && sceneProject->sceneType == SceneType::SCENE_2D && receivedStrings.size() > 1 && !isSheet) {
-                                openSpriteFromImages(sceneProject, receivedStrings, rreturn.point);
+                            } else if (payload->IsDelivery() && sceneProject->sceneType == SceneType::SCENE_2D && sheetImages.size() > 1 && !isSheet) {
+                                openSpriteFromImages(sceneProject, sheetImages, rreturn.point);
 
                                 delete tempImage;
                                 tempImage = nullptr;

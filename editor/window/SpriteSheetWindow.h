@@ -27,18 +27,17 @@ namespace doriax::editor {
         bool focused = false;
         bool focusRequested = false;
 
-        std::string sheetPath; // in the assets, empty with no sheet open
+        std::string sheetPath; // in the assets
         SpriteSheet sheet;     // as the file has it
-        SpriteSheet edited;    // with the change a widget is making
-        std::filesystem::file_time_type sheetTime;
+        SpriteSheet edited;    // with the change a widget makes
+        uint64_t generation = 0; // of the import loaded
         std::string loadError;
 
         Texture preview;
-        std::string previewSource; // the pack the preview shows
         int hoveredFrame = -1;
 
-        bool load();
-        // Saves the edited sheet as one undo step
+        void load();
+        // one undo step
         void applyEdit();
         void addPaths(const std::vector<std::string>& paths);
 

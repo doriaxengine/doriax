@@ -164,7 +164,7 @@ namespace doriax::editor {
         NewItemType newItemType = NewItemType::FOLDER;
         ShaderType newItemShaderType = ShaderType::MESH;
         fs::path newItemDirectory;
-        SpriteSheet newItemSheet; // the selected images, for a new sprite sheet
+        SpriteSheet newItemSheet; // what a new sheet lists
 
         std::filesystem::file_time_type lastWriteTime;
         float timeSinceLastCheck;

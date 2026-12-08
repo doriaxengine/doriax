@@ -1677,7 +1677,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
 
             // Every FBX model needs its current import before the sources describe it
             ok = ok && project->prepareFbxModelsForExport(error);
-            // and every sprite its frames as its sheet is packed now
+            // and every sprite the frames packed now
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut);
 
@@ -1964,9 +1964,9 @@ bool editor::Exporter::copyAssets() try {
             continue;
         }
 
-        // A sprite sheet ships as the image it is packed into, which textures name
+        // a sprite sheet ships as the image textures name
         if (SpriteSheet::isSheetFile(entry.path())) {
-            const std::string sheetPath = relPath.generic_string();
+            const std::string sheetPath = FileUtils::pathToGenericUtf8(relPath);
             const fs::path imageRelPath = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(sheetPath));
             if (fs::exists(assetsSrc / imageRelPath)) {
                 setError("Cannot export: " + imageRelPath.generic_string() + " would replace the image of " +
@@ -1978,7 +1978,7 @@ bool editor::Exporter::copyAssets() try {
             fs::copy_file(project->getPackedSheetPath(sheetPath), imagePath, fs::copy_options::overwrite_existing);
             continue;
         }
-        if (sheetImagesLeftOut.count(relPath.generic_string())) continue;
+        if (sheetImagesLeftOut.count(FileUtils::pathToGenericUtf8(relPath))) continue;
 
         // Graphs are what the editor builds shaders and scripts from
         if (Util::isGraphFile(entry.path().string())) continue;

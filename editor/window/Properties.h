@@ -123,7 +123,7 @@ namespace doriax::editor{
         std::map<std::string, bool> materialButtonGroups;
         std::map<std::string, bool> spriteFramesButtonGroups;
         bool spriteFramesExpanded = false;
-        // what is ticked in the Add from Sheet and Add Frames popups
+        // ticked in the frame pickers
         std::set<std::string> sheetFramePicks;
         std::set<int> animationFramePicks;
 

@@ -736,7 +736,7 @@ const std::vector<ToolDefinition>& cachedTools() {
                 }},
                 {"padding", integerSchema("Empty pixels between frames, 0 to 64. Defaults to 2")},
                 {"extrude", integerSchema("Border pixels repeated around each frame, 0 to 16, against lines at the edges of frames that are opaque to the edge. Defaults to 1")},
-                {"max_size", integerSchema("Largest width and height of the packed image. Defaults to 2048")},
+                {"max_size", integerSchema("Largest width and height of the packed image, a power of two; others round down. Defaults to 2048")},
                 {"power_of_two", boolSchema("Packed image with a power of two width and height. Defaults to false")},
                 {"trim", boolSchema("Leave the transparent borders of each image out of the packed image; the frame keeps its size. Defaults to true")},
                 {"same_frame_size", boolSchema("Every frame takes the size of the largest image, so frames of different sizes are not stretched in a sprite. Defaults to true")},

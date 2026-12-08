@@ -478,6 +478,16 @@ static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float 
     return pivotPos;
 }
 
+// a trimmed frame fills only its region of the quad
+static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
+    Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
+    const Rect& region = sprite.frameRegion;
+    // image rows run up when flipped
+    float regionY = sprite.flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
+    min = Vector2(width * region.getX() - pivot.x, height * regionY - pivot.y);
+    max = Vector2(width * (region.getX() + region.getWidth()) - pivot.x, height * (regionY + region.getHeight()) - pivot.y);
+}
+
 // flat meshes draw both sides: a UI camera is y-down, which reverses their winding
 static void disableFaceCulling(MeshComponent& mesh){
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
@@ -570,20 +580,13 @@ bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, Came
         sprite.height = texHeight;
     }
 
-    Vector2 pivotPos = getSpritePivot(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI);
+    Vector2 quadMin, quadMax;
+    getSpriteQuad(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI, quadMin, quadMax);
 
-    // a trimmed frame fills its region of the quad, the image rows run up when flipped
-    const Rect& region = sprite.frameRegion;
-    float regionY = sprite.flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
-    float minX = sprite.width * region.getX() - pivotPos.x;
-    float maxX = sprite.width * (region.getX() + region.getWidth()) - pivotPos.x;
-    float minY = sprite.height * regionY - pivotPos.y;
-    float maxY = sprite.height * (regionY + region.getHeight()) - pivotPos.y;
-
-    mesh.buffer.addVector3(attVertex, Vector3(minX, minY, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(maxX, minY, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(maxX, maxY, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(minX, maxY, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMin.x, quadMin.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMax.x, quadMin.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMax.x, quadMax.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMin.x, quadMax.y, 0));
 
     Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
 
@@ -1242,7 +1245,6 @@ void MeshSystem::setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, co
     setSpriteFrameRect(mesh, sprite, frame.rect);
 }
 
-// createSprite builds the quad over the region
 void MeshSystem::setSpriteFrameRegion(SpriteComponent& sprite, Rect region){
     if (sprite.frameRegion != region){
         sprite.frameRegion = region;
@@ -6980,8 +6982,9 @@ void MeshSystem::prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCa
             if (width == 0 || height == 0)
                 return; // the size comes with the texture
         }
-        Vector2 pivot = getSpritePivot(*sprite, width, height, uiCamera);
-        box = AABB(Vector3(-pivot.x, -pivot.y, 0), Vector3(width - pivot.x, height - pivot.y, 0));
+        Vector2 quadMin, quadMax;
+        getSpriteQuad(*sprite, width, height, uiCamera, quadMin, quadMax);
+        box = AABB(Vector3(quadMin.x, quadMin.y, 0), Vector3(quadMax.x, quadMax.y, 0));
     }else if (const TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity)){
         if (tilemap->needUpdateTilemap)
             box = getTilemapBox(*tilemap);

@@ -4230,7 +4230,8 @@ ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
     const fs::path full = project->getProjectPath() / rel;
     const std::string sheetPath = assetPathFromAi(project, rel);
 
-    const bool exists = fs::exists(full);
+    std::error_code ec;
+    const bool exists = fs::exists(full, ec);
     SpriteSheet before;
     if (exists) {
         try {
@@ -4263,7 +4264,7 @@ ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
         }
     }
 
-    // The settings go through the file's own reader, which holds their limits and names
+    // the sheet reader checks and limits them
     static const std::pair<const char*, const char*> settings[] = {
         {"padding", "padding"}, {"extrude", "extrude"}, {"max_size", "maxSize"}, {"power_of_two", "powerOfTwo"},
         {"trim", "trim"}, {"same_frame_size", "sameFrameSize"}, {"anchor", "anchor"}, {"export_images", "exportImages"}
@@ -4273,7 +4274,7 @@ ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
         if (!arguments.contains(argument)) continue;
         const Json& value = arguments[argument];
         if (value.is_boolean()) node[key] = value.get<bool>();
-        else if (value.is_number_integer() && value.get<int>() >= 0) node[key] = value.get<int>();
+        else if (value.is_number_unsigned()) node[key] = std::min<uint64_t>(value.get<uint64_t>(), 1u << 20);
         else if (value.is_string()) node[key] = value.get<std::string>();
         else return failResult(std::string(argument) + " has the wrong type.");
     }
@@ -4286,10 +4287,10 @@ ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
     if (exists) {
         project->getProjectCommandHistory()->addCommandNoMerge(new SheetEditCmd(project, sheetPath, before, sheet));
     } else {
-        std::error_code ec;
         fs::create_directories(full.parent_path(), ec);
         project->getProjectCommandHistory()->addCommandNoMerge(
             new CreateFileCmd(project, full, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
+        project->importSpriteSheet(sheetPath);
     }
     if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
 
@@ -4324,30 +4325,34 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
     if (!packed) return failResult("The sheet could not be packed; read_output_log has the reason.");
 
-    const auto hasFrame = [&](const std::string& name) {
-        for (unsigned int i = 0; i < sprite->numFramesRect; i++) {
-            if (sprite->framesRect[i].name == name) return true;
-        }
-        return false;
-    };
+    // each name once, after the ones the sprite has
+    std::set<std::string> names;
+    for (unsigned int i = 0; i < sprite->numFramesRect; i++) {
+        names.insert(sprite->framesRect[i].name);
+    }
     std::vector<const SheetFrame*> frames;
     if (arguments.contains("frames")) {
         if (!arguments["frames"].is_array()) return failResult("frames must be an array of frame names.");
         for (const Json& item : arguments["frames"]) {
             const SheetFrame* frame = item.is_string() ? packed->findFrame(item.get<std::string>()) : nullptr;
             if (!frame) return failResult("The sheet has no frame " + item.dump() + ".");
-            if (!hasFrame(frame->name)) frames.push_back(frame);
+            if (names.insert(frame->name).second) frames.push_back(frame);
         }
     } else {
         for (const SheetFrame& frame : packed->frames) {
-            if (!hasFrame(frame.name)) frames.push_back(&frame);
+            if (names.insert(frame.name).second) frames.push_back(&frame);
         }
     }
 
-    auto* multiCmd = new MultiPropertyCmd();
     const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
     const std::string textureProperty = "submeshes[0].material.baseColorTexture";
-    if (mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath) {
+    const bool newTexture = mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath;
+    if (frames.empty() && !newTexture) {
+        return okResult("The sprite already has these frames.", Json{{"frame_count", sprite->numFramesRect}});
+    }
+
+    auto* multiCmd = new MultiPropertyCmd();
+    if (newTexture) {
         multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, ComponentType::MeshComponent, textureProperty,
             ProjectUtils::slotTexture(sceneProject->scene, entity, ComponentType::MeshComponent, textureProperty, imagePath));
     }

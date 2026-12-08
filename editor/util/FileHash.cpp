@@ -49,10 +49,13 @@ std::string hashContents(const fs::path& path) {
         return {};
     }
     uint64_t hash = FNV_OFFSET;
-    std::vector<char> chunk(1 << 20);
+    std::vector<char> chunk(1 << 16);
     while (file) {
         file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
         hashBytes(hash, chunk.data(), static_cast<size_t>(file.gcount()));
+    }
+    if (file.bad()) {
+        return {};
     }
     return toHex(hash);
 }

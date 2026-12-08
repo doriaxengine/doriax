@@ -4,6 +4,7 @@
 #include "RenameFileCmd.h"
 
 #include "util/Util.h"
+#include "util/SpriteSheet.h"
 
 using namespace doriax;
 
@@ -58,7 +59,7 @@ bool editor::RenameFileCmd::execute(){
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);
                 }
-                if (isDir || Util::isAssetFile(extension)) {
+                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs)) {
                     project->remapAssetFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isShaderFile(extension)) {
@@ -100,7 +101,7 @@ void editor::RenameFileCmd::undo(){
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);
                 }
-                if (isDir || Util::isAssetFile(extension)) {
+                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs)) {
                     project->remapAssetFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isShaderFile(extension)) {

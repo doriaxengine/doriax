@@ -114,7 +114,7 @@ public:
     // A new image for a texture property, see isEdgeClampedSlot; "" clears it
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
-    // Adds frames of a sheet to a sprite; one that shows no frame yet takes the first
+    // a sprite with no frame takes the first one
     static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
                                    const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
 

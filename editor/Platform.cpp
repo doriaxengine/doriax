@@ -55,7 +55,7 @@ std::string editor::Platform::getImportPath(){
     return project->getImportPath().string();
 }
 
-// An asset the editor makes, as a packed sprite sheet, is read from the import directory
+// a packed sprite sheet is read from the import directory
 FILE* editor::Platform::platformFopen(const char* fname, const char* mode){
     FILE* file = System::platformFopen(fname, mode);
     if (file || mode[0] != 'r'){

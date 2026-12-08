@@ -4051,11 +4051,23 @@ editor::SpriteSheet editor::Stream::decodeSpriteSheet(const YAML::Node& node) {
 
     if (node["padding"]) sheet.padding = std::min(node["padding"].as<unsigned int>(), 64u);
     if (node["extrude"]) sheet.extrude = std::min(node["extrude"].as<unsigned int>(), 16u);
-    if (node["maxSize"]) sheet.maxSize = std::clamp(node["maxSize"].as<unsigned int>(), 16u, 16384u);
+    if (node["maxSize"]) {
+        // the largest power of two in it
+        sheet.maxSize = std::clamp(node["maxSize"].as<unsigned int>(), 16u, 16384u);
+        while (sheet.maxSize & (sheet.maxSize - 1)) {
+            sheet.maxSize &= sheet.maxSize - 1;
+        }
+    }
     if (node["powerOfTwo"]) sheet.powerOfTwo = node["powerOfTwo"].as<bool>();
     if (node["trim"]) sheet.trim = node["trim"].as<bool>();
     if (node["sameFrameSize"]) sheet.sameFrameSize = node["sameFrameSize"].as<bool>();
-    if (node["anchor"]) sheet.anchor = stringToPivotPreset(node["anchor"].as<std::string>());
+    if (node["anchor"]) {
+        const std::string anchor = node["anchor"].as<std::string>();
+        sheet.anchor = stringToPivotPreset(anchor);
+        if (sheet.anchor == PivotPreset::CUSTOM || pivotPresetToString(sheet.anchor) != anchor) {
+            throw std::runtime_error("Unknown sprite sheet anchor: " + anchor);
+        }
+    }
     if (node["exportImages"]) sheet.exportImages = node["exportImages"].as<bool>();
 
     return sheet;

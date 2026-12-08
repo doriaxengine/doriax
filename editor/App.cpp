@@ -1995,7 +1995,7 @@ void editor::App::show(){
         // space to keys events
     }
 
-    // a sprite sheet is a project file, undone with the file operations
+    // sheets are undone with the project files
     const bool projectFocused = resourcesWindow->isFocused() || spriteSheetWindow->isFocused();
 
     if (!popupOpen && !projectFocused && !codeEditor->isFocused() && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()){

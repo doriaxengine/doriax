@@ -69,7 +69,7 @@ const char* anchorLabel(PivotPreset anchor){
     return anchorEntries[0].label;
 }
 
-// The frame of a packed sheet, fitted in a square
+// a frame fitted in a square
 void drawFrameImage(TextureRender* render, const editor::PackedSheet& packed, const editor::SheetFrame& frame, float size){
     const float scale = size / std::max(frame.rect.getWidth(), frame.rect.getHeight());
     const ImVec2 imageSize(frame.rect.getWidth() * scale, frame.rect.getHeight() * scale);
@@ -96,30 +96,32 @@ void editor::SpriteSheetWindow::resetProjectState() {
     edited = SpriteSheet();
     loadError.clear();
     preview = Texture();
-    previewSource.clear();
 }
 
 void editor::SpriteSheetWindow::open(const fs::path& path) {
-    sheetPath = project->normalizeToAssetsRelative(path).generic_string();
-    previewSource.clear();
+    if (!project->isInsideAssetsPath(path)) {
+        Backend::getApp().registerOutsideAssetsAlert(FileUtils::pathToUtf8(path));
+        return;
+    }
+    sheetPath = FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path));
     load();
     windowOpen = true;
     focusRequested = true;
 }
 
-bool editor::SpriteSheetWindow::load() {
-    const fs::path path = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
-    std::error_code ec;
-    sheetTime = fs::last_write_time(path, ec);
+// the sheet and its packed image as they are now
+void editor::SpriteSheetWindow::load() {
+    project->getPackedSheet(sheetPath);
+    generation = project->getSheetGeneration(sheetPath);
+    preview = Texture(SpriteSheet::getImagePath(sheetPath));
     try {
-        sheet = SpriteSheet::load(path);
+        sheet = SpriteSheet::load(project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)));
         loadError.clear();
     } catch (const std::exception& e) {
         sheet = SpriteSheet();
         loadError = e.what();
     }
     edited = sheet;
-    return loadError.empty();
 }
 
 void editor::SpriteSheetWindow::applyEdit() {
@@ -136,7 +138,7 @@ void editor::SpriteSheetWindow::addPaths(const std::vector<std::string>& paths) 
             continue;
         }
 
-        const std::string relative = project->normalizeToAssetsRelative(path).generic_string();
+        const std::string relative = FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path));
         std::error_code ec;
         if (fs::is_directory(path, ec)) {
             const bool listed = std::any_of(edited.entries.begin(), edited.entries.end(), [&](const SpriteSheet::Entry& entry) {
@@ -277,9 +279,11 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
             ImGui::InputText("##name", buffer, sizeof(buffer));
             ImGui::SetItemTooltip("%s", entry.path.c_str());
             if (ImGui::IsItemDeactivatedAfterEdit() && name != buffer && buffer[0] != '\0') {
-                const bool taken = std::any_of(sheet.entries.begin(), sheet.entries.end(), [&](const SpriteSheet::Entry& other) {
-                    return !other.folder && (other.name.empty() ? SpriteSheet::getDefaultName(other.path) : other.name) == buffer;
-                });
+                // frames of folders too
+                const bool taken = (packed && packed->findFrame(buffer)) ||
+                    std::any_of(sheet.entries.begin(), sheet.entries.end(), [&](const SpriteSheet::Entry& other) {
+                        return !other.folder && (other.name.empty() ? SpriteSheet::getDefaultName(other.path) : other.name) == buffer;
+                    });
                 if (taken) {
                     Out::warning("Sprite sheet already has a frame named \"%s\"", buffer);
                 } else {
@@ -318,7 +322,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
         ImGui::PopID();
     }
 
-    // the preview outlines the frames of the entry under the mouse
+    // outlined in the preview
     hoveredFrame = hovered;
 
     if (moveFrom >= 0) {
@@ -353,7 +357,7 @@ void editor::SpriteSheetWindow::drawPreview(const PackedSheet* packed) {
     drawList->AddRectFilled(imageMin, imageMax, IM_COL32(105, 105, 105, 255));
     drawList->AddImage(Backend::getImGuiTexture(render), imageMin, imageMax);
 
-    // the frames an entry gives: its own, or those of the images in its folder
+    // the frames of the entry, or of its folder
     const SpriteSheet::Entry* entry = (hoveredFrame >= 0 && hoveredFrame < static_cast<int>(sheet.entries.size()))
         ? &sheet.entries[hoveredFrame] : nullptr;
     for (const SheetFrame& frame : packed->frames) {
@@ -389,12 +393,11 @@ void editor::SpriteSheetWindow::show() {
     }
     focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
-    // undo, or an edit outside the editor, changed the file
-    const fs::path path = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
+    // imported again, as after undo or an outside edit
     std::error_code ec;
-    if (!sheetPath.empty() && !fs::is_regular_file(path, ec)) {
+    if (!sheetPath.empty() && !fs::is_regular_file(project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)), ec)) {
         sheetPath.clear();
-    } else if (!sheetPath.empty() && fs::last_write_time(path, ec) != sheetTime && !ImGui::IsAnyItemActive()) {
+    } else if (!sheetPath.empty() && project->getSheetGeneration(sheetPath) != generation && !ImGui::IsAnyItemActive()) {
         load();
     }
 
@@ -410,10 +413,6 @@ void editor::SpriteSheetWindow::show() {
     }
 
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
-    if (packed && packed->sourceId != previewSource) {
-        preview = Texture(SpriteSheet::getImagePath(sheetPath));
-        previewSource = packed->sourceId;
-    }
 
     const float sideWidth = std::min(ImGui::GetFontSize() * 24.0f, ImGui::GetContentRegionAvail().x * 0.5f);
     ImGui::BeginChild("##sheet_side", ImVec2(sideWidth, 0.0f));

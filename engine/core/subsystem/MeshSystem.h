@@ -195,7 +195,7 @@ namespace doriax{
 
         // Frames are authored in pixels, textureRect is in UV space
         static void setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite, Rect frameRect);
-        // the rect with the region its trimmed frame fills
+        // the rect and the region a trimmed frame fills
         static void setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, const SpriteFrameData& frame);
         static void setSpriteFrameRegion(SpriteComponent& sprite, Rect region);
         // true when a frame of another size needs the sprite rebuilt for its texture scale factor
