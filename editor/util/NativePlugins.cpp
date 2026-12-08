@@ -115,6 +115,22 @@ namespace {
         return (node && node.IsScalar()) ? node.Scalar() : std::string();
     }
 
+    // Windows and macOS find a Cpp folder as cpp; Linux and the builds of exports don't
+    std::string findMiscasedPartDir(const fs::path& dir) {
+        static const char* const parts[] = {editor::NativePlugins::androidDirName, editor::NativePlugins::iosDirName,
+            editor::NativePlugins::macosDirName, editor::NativePlugins::webDirName, editor::NativePlugins::cppDirName,
+            editor::NativePlugins::editorDirName, editor::NativePlugins::luaDirName};
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_directory(ec)) continue;
+            const std::string name = editor::FileUtils::pathToUtf8(it->path().filename());
+            for (const char* part : parts) {
+                if (name != part && toLower(name) == part) return name;
+            }
+        }
+        return std::string();
+    }
+
     // Keeps the first error, the one the descriptor shows first
     struct Reader {
         std::string& error;
@@ -309,6 +325,11 @@ namespace {
                     reader.fail("version must be like 1.2.0");
                     return plugin;
                 }
+            }
+            const std::string miscased = findMiscasedPartDir(dir);
+            if (!miscased.empty()) {
+                reader.fail("the " + miscased + " folder must be named " + toLower(miscased));
+                return plugin;
             }
 
             const YAML::Node android = root["android"];
