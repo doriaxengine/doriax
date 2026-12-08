@@ -4370,10 +4370,37 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
 
 std::string editor::Exporter::buildPluginTargetCMake() const {
     std::string cmake = "# Build files of the plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
+
+    // Xcode signs the macOS app whole, after the build, and refuses unsigned code in it
+    const std::set<std::string> sharedLibraries = {".dylib", ".so"};
+    const bool signsLibraries = std::any_of(plugins.begin(), plugins.end(), [&](const NativePluginInfo& plugin) {
+        return plugin.buildsCppFor("macos") && !NativePlugins::listFiles(plugin.getCppDir() / "bin" / "macos", sharedLibraries).empty();
+    });
+    if (signsLibraries) {
+        cmake += "    if(" + applePartCMakeCondition(false) + ")\n";
+        cmake += "        # Signs a plugin library in the app with the identity Xcode signs the app with\n";
+        cmake += "        set(DORIAX_PLUGIN_SIGN_SCRIPT \"${CMAKE_BINARY_DIR}/sign-plugin-library.cmake\")\n";
+        cmake += "        file(WRITE \"${DORIAX_PLUGIN_SIGN_SCRIPT}\" [=[\n"
+                 "if(\"$ENV{CODE_SIGNING_ALLOWED}\" STREQUAL \"NO\")\n"
+                 "    return()\n"
+                 "endif()\n"
+                 "set(identity \"$ENV{EXPANDED_CODE_SIGN_IDENTITY}\")\n"
+                 "if(identity STREQUAL \"\")\n"
+                 "    set(identity \"-\")\n"
+                 "endif()\n"
+                 "execute_process(COMMAND codesign --force --sign \"${identity}\" --timestamp=none \"${LIBRARY}\" RESULT_VARIABLE result)\n"
+                 "if(NOT result EQUAL 0)\n"
+                 "    message(FATAL_ERROR \"Failed to sign ${LIBRARY}\")\n"
+                 "endif()\n"
+                 "]=])\n";
+        cmake += "    endif()\n";
+    }
+
     for (const NativePluginInfo& plugin : plugins) {
         for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
             if (!plugin.buildsCppFor(platform)) continue;
-            const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
+            const fs::path binDir = plugin.getCppDir() / "bin" / platform;
+            const std::vector<fs::path> libraries = NativePlugins::listFiles(binDir, {});
             if (libraries.empty()) continue;
             cmake += "    if(" + NativePlugins::getCMakeCondition({platform}) + ")\n";
             cmake += "        add_custom_command(TARGET ${APP_NAME} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different\n";
@@ -4382,6 +4409,18 @@ std::string editor::Exporter::buildPluginTargetCMake() const {
                     + FileUtils::pathToGenericUtf8(library)) + "\"\n";
             }
             cmake += "            \"$<TARGET_FILE_DIR:${APP_NAME}>\" VERBATIM)\n";
+            // in the app bundle, the copies take the app's signature before Xcode signs it
+            const std::vector<fs::path> codeFiles = (platform == "macos") ? NativePlugins::listFiles(binDir, sharedLibraries) : std::vector<fs::path>();
+            if (!codeFiles.empty()) {
+                cmake += "        if(" + applePartCMakeCondition(false) + ")\n";
+                cmake += "            add_custom_command(TARGET ${APP_NAME} POST_BUILD\n";
+                for (const fs::path& library : codeFiles) {
+                    cmake += "                COMMAND ${CMAKE_COMMAND} \"-DLIBRARY=$<TARGET_FILE_DIR:${APP_NAME}>/"
+                        + escapeCMakeCString(FileUtils::pathToGenericUtf8(library.filename())) + "\" -P \"${DORIAX_PLUGIN_SIGN_SCRIPT}\"\n";
+                }
+                cmake += "                VERBATIM)\n";
+                cmake += "        endif()\n";
+            }
             if (platform == "linux") cmake += "        set_property(TARGET ${APP_NAME} APPEND PROPERTY BUILD_RPATH \"$ORIGIN\")\n";
             if (platform == "macos") cmake += "        set_property(TARGET ${APP_NAME} APPEND PROPERTY BUILD_RPATH \"@executable_path\")\n";
             cmake += "    endif()\n";
