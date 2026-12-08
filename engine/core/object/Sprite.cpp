@@ -149,7 +149,8 @@ void Sprite::setTextureRect(Rect textureRect){
         spritecomp.needUpdateSprite = true;
     }
 
-    // An explicit UV rectangle supersedes a frame waiting for its texture size.
+    // An explicit UV rectangle supersedes a frame in pixels.
+    spritecomp.pixelFrameRect = Rect();
     spritecomp.needUpdateFrameRect = false;
     mesh.submeshes[0].textureRect = textureRect;
     spritecomp.needUpdateBatch = true;

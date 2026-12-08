@@ -1204,6 +1204,8 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
     // The first slot exists before createSprite sets numSubmeshes, so scripts can
     // select a frame while configuring a newly constructed sprite.
 
+    sprite.pixelFrameRect = frameRect.isNormalized() ? Rect() : frameRect;
+
     if (!frameRect.isNormalized()){
         Texture& texture = mesh.submeshes[0].material.baseColorTexture;
 
@@ -1212,7 +1214,6 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
         }
 
         if (texture.getWidth() == 0 || texture.getHeight() == 0){
-            sprite.pendingFrameRect = frameRect;
             sprite.needUpdateFrameRect = true;
             return;
         }
@@ -6741,7 +6742,7 @@ bool MeshSystem::createOrUpdateSprite(SpriteComponent& sprite, MeshComponent& me
     }
 
     if (sprite.needUpdateFrameRect){
-        setSpriteFrameRect(mesh, sprite, sprite.pendingFrameRect);
+        setSpriteFrameRect(mesh, sprite, sprite.pixelFrameRect);
     }
 
     return true;

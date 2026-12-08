@@ -4539,12 +4539,12 @@ bool editor::Project::reloadChangedTextures() {
 
     // a few each frame, and one decode at most
     bool reloaded = false;
-    for (int checks = 0; checks < 32 && !textureChecks.empty() && !reloaded; checks++) {
+    for (int checks = 0; checks < 32 && !textureChecks.empty(); checks++) {
         const std::string file = std::move(textureChecks.back());
         textureChecks.pop_back();
 
         std::error_code ec;
-        fs::file_time_type time = fs::last_write_time(FileData::getSystemPath(file), ec);
+        fs::file_time_type time = fs::last_write_time(FileUtils::pathFromUtf8(FileData::getSystemPath(file)), ec);
         if (ec)
             continue;
 
@@ -4553,10 +4553,13 @@ bool editor::Project::reloadChangedTextures() {
         if (added || known->second == time || FileUtils::isBeingWritten(time))
             continue;
 
+        // one that fails to read is tried again when it changes
         known->second = time;
-        if (Texture::reloadFile(file))
+        bool reshaped = false;
+        reloaded = Texture::reloadFile(file, reshaped);
+        if (reshaped)
             flagTextureUsers(file);
-        reloaded = true;
+        break;
     }
 
     // idle scenes draw only when asked
@@ -4581,8 +4584,12 @@ void editor::Project::flagTextureUsers(const std::string& path) {
             for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
                 if (mesh.submeshes[s].material.baseColorTexture.getPath() == path) {
                     mesh.needReload = true;
-                    if (SpriteComponent* sprite = scene->findComponent<SpriteComponent>(meshes->getEntity(i)))
+                    if (SpriteComponent* sprite = scene->findComponent<SpriteComponent>(meshes->getEntity(i))) {
                         sprite->needUpdateSprite = true;
+                        // a frame in pixels, normalized by the new size
+                        if (!sprite->pixelFrameRect.isNormalized())
+                            sprite->needUpdateFrameRect = true;
+                    }
                     break;
                 }
             }
@@ -5639,6 +5646,9 @@ void editor::Project::resetConfigs() {
     materialFileLinks.clear();
     tabs.clear();
     lastMaterialRefreshTime = std::chrono::steady_clock::time_point{};
+    textureFileTimes.clear();
+    textureChecks.clear();
+    nextTextureRound = std::chrono::steady_clock::time_point{};
     projectHistory.clear();
 
     editor::getEditorHost().updateWindowTitle(name);

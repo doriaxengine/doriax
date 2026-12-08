@@ -2747,6 +2747,7 @@ void editor::ResourcesWindow::show() {
     }
 
     // Process completed thumbnails
+    bool thumbnailsDone = false;
     while (true) {
         ThumbnailRequest thumbFile;
         {
@@ -2776,10 +2777,14 @@ void editor::ResourcesWindow::show() {
                     file.hasThumbnail = false;
                     file.thumbnailPath.clear();
                 }
+                thumbnailsDone = true;
                 break;
             }
         }
     }
+    // made by a worker, so an idle loop would not draw them
+    if (thumbnailsDone)
+        Backend::getApp().requestRedraw();
 
     timeSinceLastCheck += ImGui::GetIO().DeltaTime;
     if (timeSinceLastCheck >= 1.0f) {

@@ -18,6 +18,8 @@ namespace doriax{
     class DORIAX_API Texture{
         private:
             static bool hasTexturePixels(const std::shared_ptr<std::array<TextureData,6>>& data, size_t numFaces);
+            // a 2D texture from a file, its pixels only on the GPU
+            static bool canReloadFile(const std::string& id, const TextureFiles& files);
             static std::string buildCubeTextureId(const std::string paths[6]);
 
             std::string buildPathTextureId() const;
@@ -83,10 +85,11 @@ namespace doriax{
 
             virtual ~Texture();
 
-            // the files of 2D textures on the GPU
+            // the files of 2D textures on the GPU, which reloadFile takes
             static std::vector<std::string> getLoadedFiles();
-            // in place; true when size or transparency changed too
-            static bool reloadFile(const std::string& path);
+            // in place, true if a texture took it
+            // reshaped: its size or transparency changed
+            static bool reloadFile(const std::string& path, bool& reshaped);
 
             TextureLoadResult load();
             // Re-arm a file-backed texture after an asynchronous or synchronous

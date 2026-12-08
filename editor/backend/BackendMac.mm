@@ -1026,9 +1026,11 @@ int editor::Backend::init(int argc, char* argv[]) {
                     currentFrameSync = desiredFrameSync;
                 }
 
+                // Consumed apart from the test below, which short-circuits
+                const bool frameRequest = app.consumeFrameRequest();
                 const bool renderRequested = playSessionActive || !idleFrame ||
                     backend->redrawRequested ||
-                    app.hasPendingMainThreadTasks();
+                    app.hasPendingMainThreadTasks() || frameRequest;
 
                 if (visible && renderRequested)
                     acquireMainWindowDrawable();

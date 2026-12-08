@@ -210,24 +210,28 @@ bool TexturePool::contains(const std::string& id){
 	return false;
 }
 
-void TexturePool::replace(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>>& data){
+bool TexturePool::replace(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>>& data){
 	int numFaces = (type == TextureType::TEXTURE_CUBE) ? 6 : 1;
 
 	void* data_array[6];
 	size_t size_array[6];
 
 	if (!data || !getFaces(*data, numFaces, data_array, size_array)){
-		return;
+		return false;
 	}
 
+	bool replaced = false;
 	TextureData& face = data->at(0);
 	for (const std::string& key : getKeys(id)){
 		std::shared_ptr<TextureRender>& render = getMap()[key];
 		if (render && render->replaceTexture(key, face.getWidth(), face.getHeight(), face.getColorFormat(), type, numFaces, data_array, size_array)){
 			render->setTransparent(face.isTransparent());
 			getInvalidated().erase(key);
+			replaced = true;
 		}
 	}
+
+	return replaced;
 }
 
 void TexturePool::clear(){

@@ -15,6 +15,7 @@
 #include <mutex>
 #include <future>
 #include <unordered_map>
+#include <vector>
 #include <atomic>
 
 namespace doriax{
@@ -48,11 +49,15 @@ namespace doriax{
         static std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> pendingBuilds;
         // kept for the session, an id comes back from the same files
         static std::map<std::string, TextureFiles> files;
+        // each array a file id was read into, copies hold the old ones
+        static std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> fileCopies;
         static std::mutex cacheMutex;
         static std::atomic<bool> shutdownRequested;
 
         static bool hasTexturePixels(const std::shared_ptr<std::array<TextureData,6>>& data, size_t numFaces);
         static size_t getTextureFaces(std::array<TextureData,6>& data);
+        // with cacheMutex held
+        static void addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
         static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool trackProgress);
         static std::string getTextureDisplayName(const std::string& path);
@@ -69,6 +74,8 @@ namespace doriax{
         static std::map<std::string, TextureFiles> getFiles();
         // null when the id was not read from files or they fail now
         static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);
+        // copies take data's size and transparency; true if changed
+        static bool updateFileCopies(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
         static void requestShutdown();
         // re-allows async loads after a recreated view

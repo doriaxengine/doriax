@@ -29,6 +29,7 @@ namespace doriax{
                     const std::string& label, int width, int height,
                     ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]);
         void makeImage(const sg_image_desc& desc);
+        bool canRemake();
         void createTextureView(const char* label);
         bool createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap);
 

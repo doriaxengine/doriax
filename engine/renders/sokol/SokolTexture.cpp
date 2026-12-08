@@ -315,10 +315,13 @@ bool SokolTexture::createTexture(
     mipmaps = sampler_desc.mipmap_filter == SG_FILTER_LINEAR || sampler_desc.mipmap_filter == SG_FILTER_NEAREST;
     makeTexture(label, width, height, colorFormat, type, numFaces, data, size);
 
-    if (Engine::isAsyncThread()){
-        sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
-    }else{
-        sampler = sg_make_sampler(sampler_desc);
+    // a failed texture made again keeps its sampler
+    if (sampler.id == SG_INVALID_ID){
+        if (Engine::isAsyncThread()){
+            sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
+        }else{
+            sampler = sg_make_sampler(sampler_desc);
+        }
     }
 
     if (image.id != SG_INVALID_ID && sampler.id != SG_INVALID_ID && view.id != SG_INVALID_ID)
@@ -330,8 +333,7 @@ bool SokolTexture::createTexture(
 bool SokolTexture::replaceTexture(
             const std::string& label, int width, int height,
             ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
-    // only the main thread touches sokol here
-    if (Engine::isAsyncThread())
+    if (!canRemake())
         return false;
 
     makeTexture(label, width, height, colorFormat, type, numFaces, data, size);
@@ -406,7 +408,7 @@ void SokolTexture::makeTexture(
 
 // remade under the same handles, so bindings see it
 void SokolTexture::makeImage(const sg_image_desc& desc){
-    if (!isCreated()){
+    if (!canRemake()){
         if (Engine::isAsyncThread()){
             image = SokolCmdQueue::add_command_make_image(desc);
         }else{
@@ -424,6 +426,18 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
     sg_uninit_image(image);
     sg_init_image(image, &desc);
     sg_init_view(view, &view_desc);
+}
+
+// made on this thread, valid or failed: not one still queued
+bool SokolTexture::canRemake(){
+    if (Engine::isAsyncThread() || image.id == SG_INVALID_ID || view.id == SG_INVALID_ID || !sg_isvalid())
+        return false;
+
+    const sg_resource_state imageState = sg_query_image_state(image);
+    const sg_resource_state viewState = sg_query_view_state(view);
+
+    return (imageState == SG_RESOURCESTATE_VALID || imageState == SG_RESOURCESTATE_FAILED) &&
+           (viewState == SG_RESOURCESTATE_VALID || viewState == SG_RESOURCESTATE_FAILED);
 }
 
 bool SokolTexture::createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap){

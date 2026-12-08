@@ -8,6 +8,7 @@
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <vector>
 
@@ -15,6 +16,7 @@ using namespace doriax;
 
 std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> TextureDataPool::pendingBuilds;
 std::map<std::string, TextureFiles> TextureDataPool::files;
+std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> TextureDataPool::fileCopies;
 std::mutex TextureDataPool::cacheMutex;
 std::atomic<bool> TextureDataPool::shutdownRequested{false};
 
@@ -124,6 +126,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
                 try {
                     shared = future.get();
                     pendingBuilds.erase(it);
+                    addFileCopy(id, shared);
 
                     result.state = ResourceLoadState::Finished;
                     result.data = shared;
@@ -167,13 +170,14 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         );
 
     } else {
-        {
-            std::lock_guard<std::mutex> lock(cacheMutex);
-            files[id] = {paths, numFaces, fixAlphaBorder};
-        }
         // Synchronous loading remains the same
         try {
             shared = loadTextureInternal(id, paths, numFaces, fixAlphaBorder, false);
+            {
+                std::lock_guard<std::mutex> lock(cacheMutex);
+                files[id] = {paths, numFaces, fixAlphaBorder};
+                addFileCopy(id, shared);
+            }
 
             result.state = ResourceLoadState::Finished;
             result.data = shared;
@@ -212,6 +216,38 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
         // logged where it failed
         return nullptr;
     }
+}
+
+void TextureDataPool::addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data) {
+    auto& copies = fileCopies[id];
+    copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& copy) { return copy.expired(); }), copies.end());
+    copies.push_back(data);
+}
+
+bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data) {
+    TextureData& info = data->at(0);
+    bool changed = false;
+    bool found = false;
+
+    std::lock_guard<std::mutex> lock(cacheMutex);
+    for (const auto& copy : fileCopies[id]) {
+        if (std::shared_ptr<std::array<TextureData,6>> held = copy.lock()) {
+            TextureData& face = held->at(0);
+            changed = changed || face.getOriginalWidth() != info.getOriginalWidth() ||
+                face.getOriginalHeight() != info.getOriginalHeight() || face.isTransparent() != info.isTransparent();
+            face = info;
+            found = true;
+        }
+    }
+
+    // copies with no data of their own read it here
+    if (!get(id)) {
+        getMap()[id] = data;
+        addFileCopy(id, data);
+    }
+
+    // nothing to compare with
+    return changed || !found;
 }
 
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool trackProgress) {
@@ -476,6 +512,7 @@ void TextureDataPool::clear(){
 		}
 		pendingBuilds.clear();
 		files.clear();
+		fileCopies.clear();
 	}
 	getMap().clear();
 }

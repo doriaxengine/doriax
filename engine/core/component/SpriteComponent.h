@@ -39,8 +39,9 @@ namespace doriax{
         // share of the size from the bottom left, for CUSTOM
         Vector2 pivot = Vector2(0.0f, 0.0f);
 
-        // Frame chosen before the texture size was known, in pixels
-        Rect pendingFrameRect;
+        // Frame chosen in pixels, normalized again when
+        // the texture size arrives or changes
+        Rect pixelFrameRect;
         bool needUpdateFrameRect = false;
 
         bool needUpdateSprite = true;

@@ -6145,9 +6145,9 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
         sprite = *oldSprite;
     }
 
-    // Pending frames are runtime requests, not part of the serialized sprite.
+    // Pixel frames are runtime requests, not part of the serialized sprite.
     // In particular, Stop must not apply a play-time frame over the restored UVs.
-    sprite.pendingFrameRect = Rect();
+    sprite.pixelFrameRect = Rect();
     sprite.needUpdateFrameRect = false;
 
     if (node["width"]) sprite.width = node["width"].as<unsigned int>();

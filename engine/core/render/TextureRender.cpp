@@ -34,7 +34,7 @@ bool TextureRender::createTexture(
 bool TextureRender::replaceTexture(
                 const std::string& label, int width, int height,
                 ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
-    if (Engine::isViewLoaded() && isCreated())
+    if (Engine::isViewLoaded())
         return backend.replaceTexture(label, width, height, colorFormat, type, numFaces, data, size);
     else
         return false;

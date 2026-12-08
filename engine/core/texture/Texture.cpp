@@ -415,10 +415,15 @@ std::string Texture::buildPathTextureId() const {
     return pathId;
 }
 
+// pixels kept on the CPU are their keeper's, as terrain maps
+bool Texture::canReloadFile(const std::string& id, const TextureFiles& files){
+    return files.numFaces == 1 && TexturePool::contains(id) && !hasTexturePixels(TextureDataPool::get(id), 1);
+}
+
 std::vector<std::string> Texture::getLoadedFiles(){
     std::set<std::string> loaded;
     for (const auto& [id, files] : TextureDataPool::getFiles()){
-        if (files.numFaces == 1 && TexturePool::contains(id)){
+        if (canReloadFile(id, files)){
             loaded.insert(TextureData::parseSvgScalePath(files.paths[0]));
         }
     }
@@ -426,39 +431,26 @@ std::vector<std::string> Texture::getLoadedFiles(){
     return std::vector<std::string>(loaded.begin(), loaded.end());
 }
 
-bool Texture::reloadFile(const std::string& path){
-    bool changed = false;
+bool Texture::reloadFile(const std::string& path, bool& reshaped){
+    bool taken = false;
+    reshaped = false;
     for (const auto& [id, files] : TextureDataPool::getFiles()){
-        if (files.numFaces != 1 || TextureData::parseSvgScalePath(files.paths[0]) != path || !TexturePool::contains(id)){
-            continue;
-        }
-
-        // pixels kept on the CPU are their keeper's, as terrain maps
-        std::shared_ptr<std::array<TextureData,6>> shared = TextureDataPool::get(id);
-        if (hasTexturePixels(shared, 1)){
+        if (TextureData::parseSvgScalePath(files.paths[0]) != path || !canReloadFile(id, files)){
             continue;
         }
 
         std::shared_ptr<std::array<TextureData,6>> data = TextureDataPool::reloadFromFile(id);
-        if (!data){
+        if (!data || !TexturePool::replace(id, TextureType::TEXTURE_2D, data)){
             continue;
         }
 
-        TexturePool::replace(id, TextureType::TEXTURE_2D, data);
-
-        // the copy holders share: new size, no pixels
-        TextureData& face = data->at(0);
-        face.releaseImageData();
-        if (shared){
-            TextureData& old = shared->at(0);
-            changed = changed || old.getOriginalWidth() != face.getOriginalWidth() || old.getOriginalHeight() != face.getOriginalHeight() || old.isTransparent() != face.isTransparent();
-            old = face;
-        }else{
-            changed = true;
-        }
+        // the copies keep the new size, not the pixels
+        data->at(0).releaseImageData();
+        reshaped = TextureDataPool::updateFileCopies(id, data) || reshaped;
+        taken = true;
     }
 
-    return changed;
+    return taken;
 }
 
 TextureLoadResult Texture::load() {
