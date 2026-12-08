@@ -414,9 +414,12 @@ namespace {
         return name.empty() || name.native()[0] == '.' || name == "build" || fs::is_regular_file(dir / "doriax.py", ec);
     }
 
-    // The plugins in root and below; skip is left out, like the project
-    void scanFolder(const fs::path& root, const fs::path& skip, std::vector<editor::NativePluginInfo>& plugins) {
+    // The plugins in folder and below; skip is left out, like the project
+    void scanFolder(const fs::path& folder, const fs::path& skip, std::vector<editor::NativePluginInfo>& plugins) {
+        // a plugin at the root keeps its folder name
+        const fs::path root = folder.has_filename() ? folder : folder.parent_path();
         std::error_code ec;
+        if (!skip.empty() && fs::equivalent(root, skip, ec)) return;
         if (fs::is_regular_file(root / editor::NativePlugins::descriptorName, ec)) {
             plugins.push_back(load(root));
         }
@@ -572,18 +575,26 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
                                                                   std::vector<std::string>* folderErrors) {
     if (folderErrors) folderErrors->assign(libraryFolders.size(), std::string());
 
-    // Scripts call plugins by name, so it can't repeat, in any case
-    auto sortAndCheck = [&](std::vector<NativePluginInfo>& plugins) {
+    // in path order, whatever order the disk lists them in
+    auto sortByDir = [](std::vector<NativePluginInfo>& plugins) {
         std::sort(plugins.begin(), plugins.end(), [](const NativePluginInfo& a, const NativePluginInfo& b) {
-            return (a.name != b.name) ? a.name < b.name : a.dir < b.dir;
+            return a.dir < b.dir;
+        });
+    };
+    // Scripts call plugins by name, so it can't repeat, in any case;
+    // the first valid one keeps it, and comes first of that name
+    auto checkNames = [&](std::vector<NativePluginInfo>& plugins) {
+        std::stable_sort(plugins.begin(), plugins.end(), [](const NativePluginInfo& a, const NativePluginInfo& b) {
+            const std::string aName = toLower(a.name), bName = toLower(b.name);
+            return (aName != bName) ? aName < bName : a.error.empty() && !b.error.empty();
         });
         std::map<std::string, fs::path> names;
         for (NativePluginInfo& plugin : plugins) {
             if (!plugin.error.empty()) continue;
             auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
             if (!inserted) {
-                plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(getProjectRelativePath(found->second, projectPath))
-                    + ", ignoring letter case";
+                const fs::path other = plugin.library ? found->second : getProjectRelativePath(found->second, projectPath);
+                plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(other) + ", ignoring letter case";
             }
         }
     };
@@ -592,9 +603,20 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
     std::error_code ec;
     if (!projectPath.empty() && fs::is_directory(projectPath, ec)) {
         scanFolder(projectPath, fs::path(), plugins);
-        sortAndCheck(plugins);
+        sortByDir(plugins);
+        checkNames(plugins);
     }
 
+    // a folder reached twice, as through overlapping folders, counts once
+    std::set<fs::path> seen;
+    auto firstVisit = [&](const fs::path& dir) {
+        std::error_code canonicalEc;
+        const fs::path canonical = fs::weakly_canonical(dir, canonicalEc);
+        return seen.insert(canonicalEc ? dir.lexically_normal() : canonical).second;
+    };
+    for (const NativePluginInfo& plugin : plugins) firstVisit(plugin.dir);
+
+    // an earlier folder wins a name, the library folder first
     std::vector<NativePluginInfo> library;
     for (size_t i = 0; i < libraryFolders.size(); i++) {
         const fs::path& folder = libraryFolders[i];
@@ -603,10 +625,15 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
             continue;
         }
         // the project, inside a library folder, has its plugins already
-        scanFolder(folder, projectPath, library);
+        std::vector<NativePluginInfo> found;
+        scanFolder(folder, projectPath, found);
+        sortByDir(found);
+        for (NativePluginInfo& plugin : found) {
+            if (firstVisit(plugin.dir)) library.push_back(std::move(plugin));
+        }
     }
     for (NativePluginInfo& plugin : library) plugin.library = true;
-    sortAndCheck(library);
+    checkNames(library);
 
     plugins.insert(plugins.end(), library.begin(), library.end());
     return plugins;
@@ -623,9 +650,11 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::select(const std::v
         if (!disabled.count(plugin.name)) selected.push_back(plugin);
     }
 
-    std::set<std::string> found;
+    std::set<std::string> found, taken;
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.library || projectNames.count(toLower(plugin.name))) continue;
+        // the library's first of a name is the one used
+        if (!taken.insert(toLower(plugin.name)).second) continue;
         found.insert(plugin.name);
         // nothing of an editor tool ships, so it runs in every project
         if (libraryPlugins.count(plugin.name) || (plugin.error.empty() && plugin.isEditorTool() && !disabled.count(plugin.name))) {

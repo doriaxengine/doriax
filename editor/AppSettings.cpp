@@ -231,9 +231,12 @@ bool AppSettings::initialize() {
     return loadSettings();
 }
 
+// Without a user folder, the lists in memory are all there is
 void AppSettings::loadTrustedProjects() {
+    const std::filesystem::path file = trustFilePath();
+    if (file.empty()) return;
     trustedProjects.clear();
-    for (const std::filesystem::path& path : readUserPathList(trustFilePath(), "projects")) {
+    for (const std::filesystem::path& path : readUserPathList(file, "projects")) {
         trustedProjects.push_back(trustKey(path));
     }
 }
@@ -243,7 +246,8 @@ void AppSettings::saveTrustedProjects() {
 }
 
 void AppSettings::loadPluginLibrary() {
-    extraPluginLibraryFolders = readUserPathList(pluginLibraryFilePath(), "folders");
+    const std::filesystem::path file = pluginLibraryFilePath();
+    if (!file.empty()) extraPluginLibraryFolders = readUserPathList(file, "folders");
 }
 
 std::filesystem::path AppSettings::getDefaultPluginLibraryFolder() {

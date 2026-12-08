@@ -10769,7 +10769,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, usesLibrary, playPlugins = std::move(playPlugins), playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -10824,13 +10824,9 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 
-                // before any script, which may call them or require their Lua
+                // before any script, which may call them
                 if (usesLibrary) {
                     conector.initPlugins();
-                }
-                LuaBinding::clearModuleRoots();
-                for (const NativePluginInfo& plugin : playPlugins) {
-                    if (plugin.hasLua) LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
                 }
 
                 // By index, and guarded: a script here can call addChildScene(), which
@@ -11732,7 +11728,6 @@ void editor::Project::stop(uint32_t sceneId) {
 
             // plugins end before their library; nothing carries over
             NativePlugin::reset();
-            LuaBinding::clearModuleRoots();
             if (libraryConnected) {
                 conector.disconnect();
             }

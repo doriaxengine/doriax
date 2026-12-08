@@ -2392,7 +2392,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         mainContent += "    // DORIAX_LOGIC_SCRIPTS_END\n\n";
     }
 
-    // exports copy lua parts into the Lua folder; Play sets its own
+    // exports copy lua parts into the Lua folder; the editor sets its own
     if (!luaPluginDirs.empty()) {
         mainContent += "    // DORIAX_PLUGIN_LUA_BEGIN\n";
         mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";

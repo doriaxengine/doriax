@@ -77,6 +77,8 @@ namespace doriax::editor {
         std::vector<NativePluginInfo> m_libraryPlugins;
         std::vector<std::string> m_libraryFolderErrors;
         std::string m_libraryStatus;
+        // Refresh read the folders again; OK tells the editor
+        bool m_libraryRescanned = false;
 
         ai::Settings m_aiSettings;
         std::map<std::string, KeyEntry> m_aiKeys;           // account id -> typed key

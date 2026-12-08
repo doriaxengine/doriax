@@ -2475,7 +2475,8 @@ bool editor::Exporter::copyPluginLua() try {
     const fs::path luaDst = getExportProjectRoot() / "lua";
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.hasLua) continue;
-        for (const fs::path& file : NativePlugins::listFiles(plugin.getLuaDir(), {})) {
+        // only what require loads, as in Play
+        for (const fs::path& file : NativePlugins::listFiles(plugin.getLuaDir(), {".lua"})) {
             const fs::path relPath = (FileUtils::pathFromUtf8(plugin.name) / file).lexically_normal();
             if (luaExportedPaths.count(relPath)) {
                 setError("The " + plugin.name + " plugin's lua/" + FileUtils::pathToGenericUtf8(file) + " and the project's Lua script "
@@ -3536,7 +3537,10 @@ bool editor::Exporter::collectPlugins() {
     // Each part copies into a folder of its own
     std::vector<std::pair<fs::path, std::string>> targets;
     for (const NativePluginInfo& plugin : plugins) {
-        for (const char* part : {NativePlugins::cppDirName, NativePlugins::iosDirName, NativePlugins::macosDirName}) {
+        const std::pair<const char*, bool> parts[] = {{NativePlugins::cppDirName, plugin.hasCpp},
+            {NativePlugins::iosDirName, plugin.ios.present}, {NativePlugins::macosDirName, plugin.macos.present}};
+        for (const auto& [part, present] : parts) {
+            if (!present) continue;
             const fs::path target = fs::path(FileUtils::pathFromUtf8(getPluginExportPath(plugin, part)));
             for (const auto& [other, otherName] : targets) {
                 if (isInsidePath(target, other) || isInsidePath(other, target)) {

@@ -120,11 +120,13 @@ namespace doriax::editor {
         bool m_trustedProject = false;
         // its row, decided on opening so unticking doesn't hide it
         bool m_showTrustRow = false;
-        // Refresh read the plugins again; OK tells the editor
+        // Refresh or a copy changed the plugins; OK tells the editor
         bool m_pluginsRescanned = false;
         // The plugin library ones the project uses, by version
         std::map<std::string, std::string> m_libraryPlugins;
-        // What Copy to Project did
+        // Library plugin folders Copy to Project takes in on OK
+        std::set<std::filesystem::path> m_pendingCopies;
+        // Why Copy to Project can't
         std::string m_libraryStatus;
 
         void drawSettings();
@@ -141,7 +143,7 @@ namespace doriax::editor {
         // Reads the plugins of the project and of the library again
         void rescanPlugins();
         // A library plugin into the project's plugins folder, as its own
-        void copyPluginToProject(const NativePluginInfo& plugin);
+        bool copyPluginToProject(const NativePluginInfo& plugin);
         void drawWebSettings();
         void drawLinuxSettings();
         void drawWindowsSettings();

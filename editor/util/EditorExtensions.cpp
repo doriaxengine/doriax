@@ -588,11 +588,14 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     this->resourcesWindow = resourcesWindow;
 
     const fs::path projectPath = project ? project->getProjectPath() : fs::path();
+    // another editor may have changed them
+    if (projectPath != loadedProjectPath) {
+        AppSettings::loadTrustedProjects();
+        AppSettings::loadPluginLibrary();
+    }
     const std::set<std::string> disabled = project ? project->getDisabledPlugins() : std::set<std::string>();
     const std::map<std::string, std::string> library = project ? project->getLibraryPlugins() : std::map<std::string, std::string>();
     const std::vector<fs::path> libraryFolders = AppSettings::getPluginLibraryFolders();
-    // another editor may have changed them
-    if (projectPath != loadedProjectPath) AppSettings::loadTrustedProjects();
     const bool trusted = AppSettings::isTrustedProject(projectPath);
     if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || library != loadedLibraryPlugins
             || libraryFolders != loadedLibraryFolders || trusted != loadedTrusted) {
@@ -636,6 +639,10 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
     const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(loadedProjectPath, loadedLibraryFolders),
         loadedDisabledPlugins, loadedLibraryPlugins);
     for (const NativePluginInfo& plugin : plugins) {
+        // the editor runs scripts too, to read their properties
+        if (plugin.hasLua && plugin.error.empty()) {
+            LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
+        }
         if (!plugin.hasEditor) continue;
         if (!plugin.error.empty()) {
             Out::warning("Plugin " + plugin.name + " is left out of the editor: " + NativePlugins::descriptorName + " " + plugin.error);
@@ -665,6 +672,7 @@ void editor::EditorExtensions::unload() {
     }
     extensions.clear();
     untrustedPlugins.clear();
+    LuaBinding::clearModuleRoots();
 }
 
 void editor::EditorExtensions::start(Extension& extension) {

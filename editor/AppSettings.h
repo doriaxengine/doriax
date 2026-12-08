@@ -131,7 +131,6 @@ private:
     // Private methods
     static void ensureConfigDirectory();
     static void saveTrustedProjects();
-    static void loadPluginLibrary();
 
 public:
     static std::filesystem::path getExportTargetDir(const std::filesystem::path& projectFile, const std::string& mode);
@@ -158,6 +157,7 @@ public:
 
     // Editor extensions run only in projects the user trusts
     static bool isTrustedProject(const std::filesystem::path& projectPath);
+    static void setTrustedProject(const std::filesystem::path& projectPath, bool trusted);
     // Reads them again, for what other editors changed
     static void loadTrustedProjects();
 
@@ -166,7 +166,8 @@ public:
     static std::vector<std::filesystem::path> getPluginLibraryFolders();
     static const std::vector<std::filesystem::path>& getExtraPluginLibraryFolders();
     static void setExtraPluginLibraryFolders(const std::vector<std::filesystem::path>& folders);
-    static void setTrustedProject(const std::filesystem::path& projectPath, bool trusted);
+    // Reads the extra folders again, for what other editors changed
+    static void loadPluginLibrary();
 
     // Last compiler kit (empty strings = Default toolchain)
     static std::string getLastCMakeCCompiler();

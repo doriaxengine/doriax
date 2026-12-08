@@ -4,6 +4,7 @@
 #include "LuaBinding.h"
 #include "LuaDebugger.h"
 
+#include <mutex>
 #include <set>
 #include <tuple>
 
@@ -99,6 +100,8 @@ using namespace doriax;
 lua_State *LuaBinding::luastate = NULL;
 std::function<std::string(const std::string&)> LuaBinding::scriptPathResolver;
 std::vector<std::pair<std::string, std::string>> LuaBinding::moduleRoots;
+// the editor sets them while Play's startup thread loads scripts
+static std::mutex moduleRootsMutex;
 unsigned int LuaBinding::luaStateGeneration = 0;
 
 // modules the engine itself loads, anything after this is project code
@@ -384,10 +387,12 @@ void LuaBinding::setScriptPathResolver(std::function<std::string(const std::stri
 }
 
 void LuaBinding::addModuleRoot(const std::string& prefix, const std::string& dir) {
+    std::lock_guard<std::mutex> lock(moduleRootsMutex);
     moduleRoots.emplace_back(prefix, dir);
 }
 
 void LuaBinding::clearModuleRoots() {
+    std::lock_guard<std::mutex> lock(moduleRootsMutex);
     moduleRoots.clear();
 }
 
@@ -444,7 +449,12 @@ int LuaBinding::moduleLoader(lua_State *L) {
     }
 
     const std::string module = filename;
-    for (const auto& [prefix, dir] : moduleRoots) {
+    std::vector<std::pair<std::string, std::string>> roots;
+    {
+        std::lock_guard<std::mutex> lock(moduleRootsMutex);
+        roots = moduleRoots;
+    }
+    for (const auto& [prefix, dir] : roots) {
         if (module.size() <= prefix.size() || module.compare(0, prefix.size(), prefix) != 0
                 || module.compare(prefix.size(), separator.size(), separator) != 0) {
             continue;
