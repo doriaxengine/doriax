@@ -15,6 +15,8 @@
     #define NOMINMAX
     #endif
     #include <windows.h>
+#elif defined(__APPLE__)
+    #include <CoreFoundation/CoreFoundation.h>
 #endif
 
 using namespace doriax;
@@ -83,7 +85,7 @@ bool System::isTouchDevice(){
     return false;
 }
 
-// ASCII only: <cctype> follows the process locale, which a game may change
+// ASCII only, <cctype> follows the process locale
 static bool isAsciiLetter(char c){
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
@@ -101,7 +103,7 @@ static char toAsciiUpper(char c){
 }
 
 std::string System::toLanguageTag(const std::string& locale){
-    // POSIX names carry a codeset and a modifier, as in "pt_BR.UTF-8@euro"
+    // no codeset or modifier, as in "pt_BR.UTF-8@euro"
     const std::string name = locale.substr(0, locale.find_first_of(".@"));
 
     std::string tag;
@@ -126,13 +128,11 @@ std::string System::toLanguageTag(const std::string& locale){
         }
 
         if (tag.empty()){
-            // the language itself: two to eight letters; "und" is undetermined,
-            // as Android writes a locale with a region and no language ("und-US")
+            // Android gives "und-US" for a region with no language
             if (subtag.size() < 2 || !letters || subtag == "und")
                 return "";
         }else{
-            // a one letter subtag opens extensions ("-u-ca-gregory"), which
-            // say nothing about the language
+            // extensions ("-u-ca-gregory") are not the language
             if (subtag.size() == 1)
                 break;
 
@@ -157,14 +157,13 @@ std::string System::toLanguageTag(const std::string& locale){
 
 std::string System::getSystemLanguage(){
 #if defined(_WIN32)
-    // the language of the Windows interface, which the regional format
-    // (dates, numbers) may not follow
+    // interface language, not the regional format
     ULONG count = 0;
     ULONG size = 0;
     if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) && size > 0){
         std::vector<wchar_t> names(size);
         if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names.data(), &size)){
-            // the first of a list of null terminated names; they are ASCII
+            // first of a double null terminated list
             std::string name;
             for (const wchar_t* c = names.data(); *c; c++){
                 name += (*c < 0x80) ? (char)*c : '?';
@@ -175,10 +174,24 @@ std::string System::getSystemLanguage(){
                 return tag;
         }
     }
+#elif defined(__APPLE__)
+    // apps opened from the Finder get no LANG
+    CFArrayRef languages = CFLocaleCopyPreferredLanguages();
+    if (languages){
+        std::string tag;
+        char name[128];
+        if (CFArrayGetCount(languages) > 0){
+            CFStringRef first = (CFStringRef)CFArrayGetValueAtIndex(languages, 0);
+            if (CFStringGetCString(first, name, sizeof(name), kCFStringEncodingUTF8))
+                tag = toLanguageTag(name);
+        }
+        CFRelease(languages);
+
+        if (!tag.empty())
+            return tag;
+    }
 #else
-    // As gettext does: LC_ALL, LC_MESSAGES and LANG name the locale, and
-    // LANGUAGE, a priority list such as "pt_BR:pt:en", comes first unless
-    // that locale is "C". setlocale is left alone, input relies on it.
+    // gettext order, LANGUAGE first unless the locale is C
     std::string tag;
     for (const char* variable : {"LC_ALL", "LC_MESSAGES", "LANG"}){
         const char* value = getenv(variable);

@@ -1096,6 +1096,11 @@ elseif(WIN32)
     target_link_libraries(doriax PUBLIC ws2_32 winmm)
 endif()
 
+# Preferred languages of System
+if(APPLE)
+    target_link_libraries(doriax PUBLIC "-framework CoreFoundation")
+endif()
+
 target_link_libraries(
     doriax
 

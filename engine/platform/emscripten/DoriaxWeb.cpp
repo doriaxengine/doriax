@@ -129,7 +129,7 @@ bool DoriaxWeb::isTouchDevice(){
 }
 
 std::string DoriaxWeb::getSystemLanguage(){
-    // the first of the languages the browser sends to sites, as a BCP 47 tag
+    // first language the browser sends to sites
     char* value = (char*)EM_ASM_INT({
         if (typeof navigator === 'undefined') return null;
         var lang = (navigator.languages && navigator.languages[0]) || navigator.language;

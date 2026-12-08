@@ -46,8 +46,7 @@ bool DoriaxAndroid::isTouchDevice(){
 std::string DoriaxAndroid::getSystemLanguage(){
     JNIEnv* env = NativeEngine::getInstance()->getJniEnv();
 
-    // Locale.getDefault() follows the device language, and the per app
-    // language of Android 13 when the player set one
+    // per-app language too, where the player set one
     std::string tag;
     jclass localeClass = env->FindClass("java/util/Locale");
     if (!jni::clearException(env) && localeClass){

@@ -17,9 +17,6 @@ namespace doriax {
         int getScreenHeight() override;
 
         int getSampleCount() override;
-        // NSLocale; the base class reads the environment, which apps opened
-        // from the Finder do not get
-        std::string getSystemLanguage() override;
 
 #if defined(SOKOL_METAL) || defined(SOKOL_VULKAN)
         // The GL backend renders into the default framebuffer, which the base
