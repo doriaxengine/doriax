@@ -553,13 +553,14 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
         return (a.name != b.name) ? a.name < b.name : a.dir < b.dir;
     });
 
-    // The name is how scripts call a plugin, so it can't repeat
+    // Scripts call plugins by name, so it can't repeat, in any case
     std::map<std::string, fs::path> names;
     for (NativePluginInfo& plugin : plugins) {
         if (!plugin.error.empty()) continue;
-        auto [found, inserted] = names.emplace(plugin.name, plugin.dir);
+        auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
         if (!inserted) {
-            plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(fs::relative(found->second, projectPath, ec));
+            plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(fs::relative(found->second, projectPath, ec))
+                + ", ignoring letter case";
         }
     }
 

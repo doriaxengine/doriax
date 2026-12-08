@@ -10,6 +10,7 @@ import android.util.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +106,8 @@ public final class PluginManager {
 					found.add(candidate);
 				}
 			}
+			// getMethods() has no order: ties go one way everywhere
+			found.sort(Comparator.comparing(Method::toString));
 			candidates = found.toArray(new Method[0]);
 			methods.put(key, candidates);
 		}
@@ -134,7 +137,9 @@ public final class PluginManager {
 			if (arg == null) {
 				if (type.isPrimitive()) return -1;
 			} else if (arg instanceof Boolean) {
-				if (type != boolean.class && !type.isInstance(arg)) return -1;
+				if (type == boolean.class || type == Boolean.class) score += 2;
+				else if (type.isInstance(arg)) score += 1;
+				else return -1;
 			} else if (arg instanceof Number) {
 				if (isDecimal(type)) {
 					score += (arg instanceof Double) ? 2 : 1;
@@ -145,7 +150,9 @@ public final class PluginManager {
 				} else {
 					return -1;
 				}
-			} else if (!type.isInstance(arg)) {
+			} else if (type.isInstance(arg)) {
+				score += (type == arg.getClass()) ? 2 : 1;
+			} else {
 				return -1;
 			}
 		}

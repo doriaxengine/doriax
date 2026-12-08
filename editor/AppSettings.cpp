@@ -96,11 +96,19 @@ ScriptDebugInfo debugInfoFromString(const std::string& value) {
     return ScriptDebugInfo::SYMBOLS;
 }
 
-// One spelling per folder, without a trailing separator
+// One key per folder, through links and relative paths
 std::filesystem::path trustKey(const std::filesystem::path& path) {
-    std::filesystem::path key = path.lexically_normal();
-    if (key.has_relative_path() && key.filename().empty()) key = key.parent_path();
-    return key;
+    // asked every frame for the same project
+    static std::filesystem::path lastPath, lastKey;
+    if (path != lastPath) {
+        std::error_code ec;
+        std::filesystem::path key = std::filesystem::weakly_canonical(path, ec);
+        if (ec) key = path.lexically_normal();
+        if (key.has_relative_path() && key.filename().empty()) key = key.parent_path();
+        lastPath = path;
+        lastKey = key;
+    }
+    return lastKey;
 }
 
 } // namespace

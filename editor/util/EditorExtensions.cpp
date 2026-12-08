@@ -600,6 +600,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
                     if (window.open) openWindows[extension->plugin].insert(window.title);
                 }
             }
+            // turned off by the user, so not asked again
+            if (loadedTrusted && !trusted) trustAsked = true;
         } else {
             trustAsked = false;
         }

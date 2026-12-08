@@ -70,8 +70,12 @@ bool editor::Conector::fileExists(const fs::path& path) {
 
 void* editor::Conector::loadSharedLibrary(const fs::path& libPath) {
     #ifdef _WIN32
-        // its folder first for its DLLs, which C++ plugins put there
-        HMODULE libHandle = LoadLibraryExW(libPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+        // its folder first, for plugin DLLs; absolute, with backslashes
+        std::error_code ec;
+        fs::path nativePath = fs::absolute(libPath, ec);
+        if (ec) nativePath = libPath;
+        nativePath.make_preferred();
+        HMODULE libHandle = LoadLibraryExW(nativePath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!libHandle) {
             Out::error("Failed to load library: %s (Error code: %lu)", FileUtils::pathToUtf8(libPath).c_str(), GetLastError());
             return nullptr;

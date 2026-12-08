@@ -1506,7 +1506,8 @@ void ProjectSettingsWindow::drawPluginsSettings() {
         const bool editorParts = std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
             return plugin.hasEditor;
         });
-        if (editorParts && beginSettingsTable("##PluginsTrustTable")) {
+        // also without editor parts, so a trust can be taken back
+        if ((editorParts || m_trustedProject) && beginSettingsTable("##PluginsTrustTable")) {
             beginSettingsRow("Editor Extensions");
             ImGui::Checkbox("Run##RunEditorExtensions", &m_trustedProject);
             endSettingsRow("Lets the Lua of the editor parts run, with full access to this computer. "
