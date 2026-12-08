@@ -4274,7 +4274,7 @@ ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
         if (!arguments.contains(argument)) continue;
         const Json& value = arguments[argument];
         if (value.is_boolean()) node[key] = value.get<bool>();
-        else if (value.is_number_unsigned()) node[key] = std::min<uint64_t>(value.get<uint64_t>(), 1u << 20);
+        else if (value.is_number_integer() && value.get<int64_t>() >= 0) node[key] = std::min<uint64_t>(value.get<uint64_t>(), 1u << 20);
         else if (value.is_string()) node[key] = value.get<std::string>();
         else return failResult(std::string(argument) + " has the wrong type.");
     }

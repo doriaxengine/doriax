@@ -583,6 +583,7 @@ void editor::SceneWindow::showSpriteFromImages() {
             fs::create_directories(sheetFile.parent_path(), ec);
             project->getProjectCommandHistory()->addCommand(
                 new CreateFileCmd(project, sheetFile, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
+            project->importSpriteSheet(sheetPath);
 
             if (CreateEntityCmd* cmd = createSheetSprite(sceneProject, sheetPath, dialog.position)) {
                 CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
@@ -640,13 +641,13 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
         if (peekPayload && peekPayload->IsDataType("resource_files")) {
             std::vector<std::string> receivedStrings = editor::Util::getStringsFromPayload(peekPayload);
             if (receivedStrings.size() > 0) {
-                const std::string droppedRelativePath = std::filesystem::relative(receivedStrings[0], project->getProjectPath()).generic_string();
+                const fs::path droppedPath = FileUtils::pathFromUtf8(receivedStrings[0]);
+                const std::string droppedRelativePath = FileUtils::pathToGenericUtf8(std::filesystem::relative(droppedPath, project->getProjectPath()));
                 // Fonts, images and models are stored relative to the assets root, material
                 // files stay project-relative. Outside the root a drop previews but is refused.
-                const bool insideAssets = project->isInsideAssetsPath(receivedStrings[0]);
-                std::string droppedAssetPath = insideAssets
-                    ? project->normalizeToAssetsRelative(receivedStrings[0]).generic_string()
-                    : std::filesystem::path(receivedStrings[0]).generic_string();
+                const bool insideAssets = project->isInsideAssetsPath(droppedPath);
+                std::string droppedAssetPath = FileUtils::pathToGenericUtf8(insideAssets
+                    ? project->normalizeToAssetsRelative(droppedPath) : droppedPath);
                 // a sprite sheet is dropped as the image it is packed into
                 const bool isSheet = insideAssets && SpriteSheet::isSheetFile(droppedRelativePath);
                 const std::string droppedSheetPath = droppedAssetPath;

@@ -149,7 +149,11 @@ namespace doriax::editor{
 
         std::map<std::string, bool> textureCubeSingleMode;
 
-        std::unordered_map<std::string, Texture> thumbnailTextures;
+        struct Thumbnail {
+            Texture texture;
+            std::filesystem::file_time_type time;  // of the file read
+        };
+        std::unordered_map<std::string, Thumbnail> thumbnailTextures;
 
         // Scroll under the pinned header, per scene and entity (NULL_ENTITY is the scene itself)
         static constexpr Entity SCROLL_MULTI_SELECTION = UINT32_MAX;

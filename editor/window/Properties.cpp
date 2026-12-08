@@ -7,6 +7,7 @@
 #include "imgui_internal.h"
 
 #include "util/Util.h"
+#include "util/FileUtils.h"
 #include "util/UIUtils.h"
 #include "util/FileDialogs.h"
 #include "util/TextEncoding.h"
@@ -71,6 +72,7 @@
 #include "render/SceneRender3D.h"
 #include "action/Action.h"
 #include "pool/TexturePool.h"
+#include "pool/TextureDataPool.h"
 #include "yaml-cpp/yaml.h"
 #include "soloud.h"
 #include "soloud_wav.h"
@@ -90,8 +92,9 @@ using namespace doriax;
 // Assets are stored relative to the assets root. A file outside it still previews from
 // its absolute path, but the drop is refused on delivery.
 static std::string droppedAssetPath(editor::Project* project, const std::string& path, bool insideAssets) {
-    return insideAssets ? project->getTextureAssetPath(project->normalizeToAssetsRelative(path).generic_string())
-                        : std::filesystem::path(path).generic_string();
+    const std::filesystem::path file = editor::FileUtils::pathFromUtf8(path);
+    return insideAssets ? project->getTextureAssetPath(editor::FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(file)))
+                        : editor::FileUtils::pathToGenericUtf8(file);
 }
 
 // in pixels, before the trim
@@ -1231,21 +1234,26 @@ Texture* editor::Properties::findThumbnail(const std::string& path) {
     const std::filesystem::path thumbnailPath = project->getThumbnailPath(texPath);
     const std::string thumbPathStr = thumbnailPath.string();
 
+    std::error_code thumbEc;
+    const std::filesystem::file_time_type thumbTime = std::filesystem::last_write_time(thumbnailPath, thumbEc);
+    const bool thumbnailExists = !thumbEc;
+
     // Fast path: return from cache if already loaded
     auto thumbIt = thumbnailTextures.find(thumbPathStr);
-    if (thumbIt != thumbnailTextures.end() && !thumbIt->second.empty()) {
-        return &thumbIt->second;
+    if (thumbIt != thumbnailTextures.end() && !thumbIt->second.texture.empty()) {
+        if (!thumbnailExists || thumbIt->second.time == thumbTime) {
+            return &thumbIt->second.texture;
+        }
+        // written again, as when a sheet repacks; the pool is shared
+        TextureDataPool::invalidate(thumbPathStr);
+        TexturePool::invalidate(thumbPathStr);
     }
-
-    std::error_code thumbEc;
-    const bool thumbnailExists = std::filesystem::exists(thumbnailPath, thumbEc) && !thumbEc;
 
     if (thumbnailExists) {
         TextureData thumbData(thumbnailPath.string().c_str());
         if (thumbData.getData() && thumbData.getSize() > 0) {
-            Texture thumbTexture(thumbPathStr, thumbData);
-            thumbnailTextures[thumbPathStr] = thumbTexture;
-            return &thumbnailTextures[thumbPathStr];
+            thumbnailTextures[thumbPathStr] = {Texture(thumbPathStr, thumbData), thumbTime};
+            return &thumbnailTextures[thumbPathStr].texture;
         }
     }
 
@@ -4069,7 +4077,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             std::string path = editor::FileDialogs::openFileDialog(project->getAssetsPath().string(), FILE_DIALOG_IMAGE | FILE_DIALOG_SHEET);
             if (!path.empty()) {
                 std::filesystem::path assetsPath = project->getAssetsPath();
-                std::filesystem::path filePath = std::filesystem::absolute(path);
+                std::filesystem::path filePath = std::filesystem::absolute(FileUtils::pathFromUtf8(path));
 
                 // References are stored relative to the assets root
                 std::error_code ec;
@@ -4077,7 +4085,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 if (ec || relative.empty() || *relative.begin() == "..") {
                     ImGui::OpenPopup("File Import Error");
                 }else{
-                    const std::string texturePath = project->getTextureAssetPath(relative.generic_string());
+                    const std::string texturePath = project->getTextureAssetPath(FileUtils::pathToGenericUtf8(relative));
                     for (Entity& entity : entities){
                         Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, texturePath);
                         cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, settings.onValueChanged);

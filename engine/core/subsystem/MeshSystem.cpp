@@ -476,8 +476,10 @@ static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float 
 static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
     Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
     const Rect& region = sprite.frameRegion;
+    // as changeFlipY sets it, which bounds come before
+    const bool flipY = sprite.automaticFlipY ? !uiCamera : sprite.flipY;
     // image rows run up when flipped
-    float regionY = sprite.flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
+    float regionY = flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
     min = Vector2(width * region.getX() - pivot.x, height * regionY - pivot.y);
     max = Vector2(width * (region.getX() + region.getWidth()) - pivot.x, height * (regionY + region.getHeight()) - pivot.y);
 }

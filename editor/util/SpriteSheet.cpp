@@ -179,6 +179,13 @@ bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& w
     const int origin = std::max(0, 2 - extrude);
     const int maxSize = static_cast<int>(sheet.maxSize);
 
+    // an empty sheet is one clear pixel
+    width = 1;
+    height = 1;
+    if (pictures.empty()) {
+        return true;
+    }
+
     std::vector<size_t> order(pictures.size());
     int minWidth = 1;
     int minHeight = 1;
@@ -195,8 +202,6 @@ bool findLayout(std::vector<Picture>& pictures, const SpriteSheet& sheet, int& w
         return pictures[a].trimWidth > pictures[b].trimWidth;
     });
 
-    width = 1;
-    height = 1;
     while (true) {
         // the padding after the last cell of a row takes no pixels
         if (width >= minWidth && height >= minHeight &&
@@ -324,7 +329,16 @@ std::vector<std::string> SpriteSheet::findAll(const fs::path& assetsRoot) {
 }
 
 SpriteSheet SpriteSheet::load(const fs::path& path) {
-    return Stream::decodeSpriteSheet(TextEncoding::loadYamlFile(path));
+    SpriteSheet sheet = Stream::decodeSpriteSheet(TextEncoding::loadYamlFile(path));
+    // a hand-edited path reads as the editor writes it
+    for (Entry& entry : sheet.entries) {
+        fs::path normal = FileUtils::pathFromUtf8(entry.path).lexically_normal();
+        if (normal.filename().empty() && normal.has_parent_path()) {
+            normal = normal.parent_path();
+        }
+        entry.path = FileUtils::pathToGenericUtf8(normal);
+    }
+    return sheet;
 }
 
 bool SpriteSheet::save(const fs::path& path) const {
@@ -451,7 +465,6 @@ SpriteSheetImporter::Result SpriteSheetImporter::import(const fs::path& sheetPat
     result.packed.width = static_cast<unsigned int>(width);
     result.packed.height = static_cast<unsigned int>(height);
 
-    // an empty sheet is one clear pixel
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4, 0);
     for (size_t i = 0; i < pictures.size(); i++) {
         const Picture& picture = pictures[i];
