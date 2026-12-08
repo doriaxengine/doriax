@@ -1459,60 +1459,150 @@ void ProjectSettingsWindow::drawPlatformsSettings() {
 
 void ProjectSettingsWindow::drawPluginsSettings() {
     if (beginSettingsPanel("##PluginsSettingsPanel")) {
-        if (m_plugins.empty()) {
-            drawSectionNote("No plugins in the project. A plugin is a folder with a doriax-plugin.yaml, "
-                "holding code for Android, iOS, macOS, the web, C++ or the editor.");
-        } else {
-            drawSectionNote("Folders of the project with a doriax-plugin.yaml. Unchecked ones stay in the project "
-                "but builds leave them out. The list is read when this dialog opens.");
-        }
-        if (!m_plugins.empty() && beginSettingsTable("##PluginsSettingsTable")) {
-            for (size_t i = 0; i < m_plugins.size(); i++) {
-                const NativePluginInfo& plugin = m_plugins[i];
+        const ImGuiStyle& style = ImGui::GetStyle();
 
-                std::vector<const char*> parts;
-                if (plugin.hasAndroid) parts.push_back("Android");
-                if (plugin.ios.present) parts.push_back("iOS");
-                if (plugin.macos.present) parts.push_back("macOS");
-                if (plugin.hasWeb) parts.push_back("Web");
-                if (plugin.hasCpp) parts.push_back("C++");
-                if (plugin.hasEditor) parts.push_back("Editor");
-                std::string partsText;
-                for (const char* part : parts) {
-                    if (!partsText.empty()) partsText += " \xc2\xb7 ";
-                    partsText += part;
-                }
-                if (partsText.empty()) partsText = "No parts";
-
-                beginSettingsRow(plugin.name.c_str());
-                bool enabled = m_disabledPlugins.count(plugin.name) == 0;
-                const std::string checkboxId = "##PluginEnabled" + std::to_string(i);
-                if (ImGui::Checkbox(checkboxId.c_str(), &enabled)) {
-                    if (enabled) {
-                        m_disabledPlugins.erase(plugin.name);
-                    } else {
-                        m_disabledPlugins.insert(plugin.name);
-                    }
-                }
-                ImGui::SameLine();
-                ImGui::TextUnformatted(partsText.c_str());
-                if (enabled && !plugin.error.empty()) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
-                    ImGui::TextWrapped("%s %s", NativePlugins::descriptorName, plugin.error.c_str());
-                    ImGui::PopStyleColor();
-                }
-                std::error_code ec;
-                const std::string folder = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, m_project->getProjectPath(), ec));
-                endSettingsRow(("Folder: " + folder).c_str());
+        if (ImGui::CollapsingHeader("Project Plugins", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (m_plugins.empty()) {
+                drawSectionNote("No plugins in the project. A plugin is a folder with a doriax-plugin.yaml, "
+                    "holding code for Android, iOS, macOS, the web, C++ or the editor.");
+            } else {
+                drawSectionNote("Folders of the project with a doriax-plugin.yaml. Unchecked ones stay in the project, "
+                    "but builds and the editor leave them out.");
             }
-            ImGui::EndTable();
+
+            if (!m_plugins.empty() && beginSettingsTable("##PluginsSettingsTable")) {
+                const float textIndent = ImGui::GetFrameHeight() + style.ItemSpacing.x;
+
+                for (size_t i = 0; i < m_plugins.size(); i++) {
+                    const NativePluginInfo& plugin = m_plugins[i];
+                    ImGui::PushID(static_cast<int>(i));
+
+                    bool enabled = m_disabledPlugins.count(plugin.name) == 0;
+                    if (beginSettingsRow(plugin.name.c_str(), !enabled, "Enable plugin")) {
+                        enabled = true;
+                        m_disabledPlugins.erase(plugin.name);
+                    }
+
+                    if (ImGui::Checkbox("##PluginEnabled", &enabled)) {
+                        if (enabled) {
+                            m_disabledPlugins.erase(plugin.name);
+                        } else {
+                            m_disabledPlugins.insert(plugin.name);
+                        }
+                    }
+
+                    struct PartBadge {
+                        const char* label;
+                        bool editorPart;
+                    };
+                    std::vector<PartBadge> parts;
+                    if (plugin.hasAndroid) parts.push_back({"Android", false});
+                    if (plugin.ios.present) parts.push_back({"iOS", false});
+                    if (plugin.macos.present) parts.push_back({"macOS", false});
+                    if (plugin.hasWeb) parts.push_back({"Web", false});
+                    if (plugin.hasCpp) parts.push_back({"C++", false});
+                    if (plugin.hasEditor) parts.push_back({"Editor", true});
+
+                    ImGui::SameLine();
+                    if (parts.empty()) {
+                        ImGui::TextDisabled("No parts");
+                    } else {
+                        for (size_t p = 0; p < parts.size(); p++) {
+                            if (p > 0) {
+                                ImGui::SameLine(0.0f, 0.0f);
+                                ImGui::TextDisabled(" \xc2\xb7 ");
+                                ImGui::SameLine(0.0f, 0.0f);
+                            }
+                            const bool blockedEditor = enabled && parts[p].editorPart && !m_trustedProject;
+                            if (!enabled) {
+                                ImGui::TextDisabled("%s", parts[p].label);
+                            } else if (blockedEditor) {
+                                ImGui::TextDisabled("Editor (not trusted)");
+                                ImGui::SetItemTooltip("Allow editor extensions below to run this plugin's editor Lua scripts.");
+                            } else {
+                                ImGui::TextUnformatted(parts[p].label);
+                            }
+                        }
+                    }
+
+                    const float lastPartMaxX = ImGui::GetItemRectMax().x;
+                    const float cellMaxX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+
+                    std::error_code ec;
+                    std::string folder = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, m_project->getProjectPath(), ec));
+                    if (folder.empty() || folder == ".") folder = "<Project root>";
+                    const float folderWidth = ImGui::CalcTextSize(folder.c_str()).x;
+
+                    if (cellMaxX - lastPartMaxX >= folderWidth + style.ItemSpacing.x * 2.0f) {
+                        ImGui::SameLine(0.0f, cellMaxX - folderWidth - lastPartMaxX);
+                        ImGui::TextDisabled("%s", folder.c_str());
+                    } else {
+                        ImGui::Indent(textIndent);
+                        ImGui::TextDisabled("%s", folder.c_str());
+                        ImGui::Unindent(textIndent);
+                    }
+
+                    if (enabled && !plugin.error.empty()) {
+                        ImGui::Indent(textIndent);
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                        ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
+                        ImGui::PopStyleColor();
+                        ImGui::Unindent(textIndent);
+                    }
+
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+                ImGui::Spacing();
+            }
+
+            if (ImGui::Button(ICON_FA_ARROWS_ROTATE " Refresh##RefreshPlugins")) {
+                m_plugins = NativePlugins::scan(m_project->getProjectPath());
+                m_showTrustRow = m_showTrustRow || m_trustedProject
+                    || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
+                        return plugin.hasEditor;
+                    });
+            }
+            ImGui::SetItemTooltip("Rescan the project folder for plugins and doriax-plugin.yaml changes.");
         }
-        if (m_showTrustRow && beginSettingsTable("##PluginsTrustTable")) {
-            beginSettingsRow("Editor Extensions");
-            ImGui::Checkbox("Run##RunEditorExtensions", &m_trustedProject);
-            endSettingsRow("Lets the Lua of the editor parts run, with full access to this computer. "
-                "Only for a project you trust. Saved in your user folder on this computer, not in the project.");
-            ImGui::EndTable();
+
+        if (m_showTrustRow) {
+            ImGui::Spacing();
+            if (ImGui::CollapsingHeader("Editor Extensions", ImGuiTreeNodeFlags_DefaultOpen)) {
+                drawSectionNote("Editor parts are Lua scripts that run inside the editor with full access to this computer. "
+                    "Only allow them for a project you trust. Saved in your user folder on this computer, not in the project.");
+
+                if (beginSettingsTable("##PluginsTrustTable")) {
+                    beginSettingsRow("Project Trust");
+                    ImGui::Checkbox("Allow editor extensions to run##RunEditorExtensions", &m_trustedProject);
+
+                    std::string activeEditorPlugins;
+                    bool hasAnyEditorPlugin = false;
+                    for (const NativePluginInfo& plugin : m_plugins) {
+                        if (!plugin.hasEditor) continue;
+                        hasAnyEditorPlugin = true;
+                        if (m_disabledPlugins.count(plugin.name) == 0 && plugin.error.empty()) {
+                            if (!activeEditorPlugins.empty()) activeEditorPlugins += ", ";
+                            activeEditorPlugins += plugin.name;
+                        }
+                    }
+
+                    beginSettingsRow("Status");
+                    if (!activeEditorPlugins.empty()) {
+                        if (m_trustedProject) {
+                            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), ICON_FA_CIRCLE_CHECK " Active: %s", activeEditorPlugins.c_str());
+                        } else {
+                            ImGui::TextDisabled("Blocked until trusted: %s", activeEditorPlugins.c_str());
+                        }
+                    } else if (hasAnyEditorPlugin) {
+                        ImGui::TextDisabled("No enabled editor plugins above");
+                    } else {
+                        ImGui::TextDisabled("No editor parts in this project");
+                    }
+
+                    ImGui::EndTable();
+                }
+            }
         }
     }
     endSettingsPanel();
