@@ -117,6 +117,9 @@ namespace doriax::editor {
 
         // Files with these extensions (all when empty), sorted, relative
         static std::vector<std::filesystem::path> listFiles(const std::filesystem::path& dir, const std::set<std::string>& extensions);
+
+        // As the project holds it: a linked plugin stays at its link
+        static std::filesystem::path getProjectRelativePath(const std::filesystem::path& path, const std::filesystem::path& projectPath);
     };
 
 }

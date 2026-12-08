@@ -1521,7 +1521,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     bool hasPluginLibraries = false;
     for (const NativePluginInfo& plugin : cppPlugins) {
         std::error_code ec;
-        const std::string cppDir = FileUtils::pathToGenericUtf8(fs::relative(plugin.getCppDir(), projectPath, ec));
+        const std::string cppDir = FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.getCppDir(), projectPath));
         const std::string condition = NativePlugins::getCMakeCondition(plugin.cppPlatforms);
         auto sourceList = [&](const std::set<std::string>& extensions) {
             std::string list;
@@ -1836,9 +1836,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     std::string pluginIncludes;
     for (const NativePluginInfo& plugin : cppPlugins) {
         if (plugin.cppClass.empty()) continue;
-        std::error_code ec;
         const std::string header = FileUtils::pathToGenericUtf8(
-            fs::relative(plugin.getCppDir() / FileUtils::pathFromUtf8(plugin.cppHeader), projectPath, ec));
+            NativePlugins::getProjectRelativePath(plugin.getCppDir() / FileUtils::pathFromUtf8(plugin.cppHeader), projectPath));
         pluginIncludes += "#if " + NativePlugins::getPreprocessorCondition(plugin.cppPlatforms) + "\n";
         pluginIncludes += "#include \"" + header + "\"\n";
         pluginIncludes += "#endif\n";

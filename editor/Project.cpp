@@ -2750,9 +2750,8 @@ std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(boo
         if (disabledPlugins.count(plugin.name)) continue;
         if (!plugin.error.empty()) {
             if (warnInvalid) {
-                std::error_code ec;
                 Out::warning("Plugin %s is left out: %s %s",
-                    FileUtils::pathToGenericUtf8(fs::relative(plugin.dir, getProjectPath(), ec)).c_str(),
+                    FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.dir, getProjectPath())).c_str(),
                     NativePlugins::descriptorName, plugin.error.c_str());
             }
             continue;

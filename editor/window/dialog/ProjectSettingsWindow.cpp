@@ -1530,8 +1530,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                     const float lastPartMaxX = ImGui::GetItemRectMax().x;
                     const float cellMaxX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-                    // lexical: scan() built the folders from the project's
-                    std::string folder = FileUtils::pathToGenericUtf8(plugin.dir.lexically_relative(m_project->getProjectPath()));
+                    std::string folder = FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.dir, m_project->getProjectPath()));
                     if (folder.empty() || folder == ".") folder = "<Project root>";
                     const float folderWidth = ImGui::CalcTextSize(folder.c_str()).x;
 

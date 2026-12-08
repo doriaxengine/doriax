@@ -3452,13 +3452,14 @@ bool editor::Exporter::collectPlugins() {
     for (NativePluginInfo& plugin : NativePlugins::scan(project->getProjectPath())) {
         if (disabled.count(plugin.name)) continue;
 
-        std::error_code ec;
-        const std::string where = FileUtils::pathToGenericUtf8(fs::relative(plugin.dir / NativePlugins::descriptorName, project->getProjectPath(), ec));
+        const std::string where = FileUtils::pathToGenericUtf8(
+            NativePlugins::getProjectRelativePath(plugin.dir / NativePlugins::descriptorName, project->getProjectPath()));
         if (!plugin.error.empty()) {
             setError("Plugin " + where + " " + plugin.error);
             return false;
         }
         // The export writes the module's own
+        std::error_code ec;
         if (plugin.hasAndroid && fs::exists(plugin.getAndroidDir() / "build.gradle", ec)) {
             setError("Plugin " + where + " has an android/build.gradle, which the export writes. "
                 "Dependencies go in the android section of " + std::string(NativePlugins::descriptorName));
@@ -3475,8 +3476,7 @@ fs::path editor::Exporter::getPluginExportDir(const NativePluginInfo& plugin, co
 }
 
 std::string editor::Exporter::getPluginExportPath(const NativePluginInfo& plugin, const char* part) const {
-    std::error_code ec;
-    const fs::path relative = fs::relative(plugin.dir, project->getProjectPath(), ec);
+    const fs::path relative = NativePlugins::getProjectRelativePath(plugin.dir, project->getProjectPath());
     return FileUtils::pathToGenericUtf8((fs::path("plugins") / relative / part).lexically_normal());
 }
 

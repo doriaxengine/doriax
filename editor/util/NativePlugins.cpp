@@ -525,6 +525,10 @@ std::vector<fs::path> editor::NativePlugins::listFiles(const fs::path& dir, cons
     return files;
 }
 
+fs::path editor::NativePlugins::getProjectRelativePath(const fs::path& path, const fs::path& projectPath) {
+    return path.lexically_relative(projectPath);
+}
+
 std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path& projectPath) {
     std::vector<NativePluginInfo> plugins;
 
@@ -559,7 +563,7 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
         if (!plugin.error.empty()) continue;
         auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
         if (!inserted) {
-            plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(fs::relative(found->second, projectPath, ec))
+            plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(getProjectRelativePath(found->second, projectPath))
                 + ", ignoring letter case";
         }
     }
