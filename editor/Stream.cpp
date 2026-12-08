@@ -4250,7 +4250,7 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         const bool isText = signature.test(registry->getComponentId<TextComponent>());
         bool isGenerated = isGeneratedUI(registry, signature);
         UIComponent ui = registry->getComponent<UIComponent>(entity);
-        compNode[Catalog::getComponentName(ComponentType::UIComponent, true)] = encodeUIComponent(ui, !isGenerated, !isText);
+        compNode[Catalog::getComponentName(ComponentType::UIComponent, true)] = encodeUIComponent(ui, !isGenerated, isText);
     }
 
     if (signature.test(registry->getComponentId<ButtonComponent>())) {
@@ -5624,7 +5624,7 @@ MeshComponent editor::Stream::decodeMeshComponent(const YAML::Node& node, const 
     return mesh;
 }
 
-YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeBuffers, bool embedTextureData) {
+YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeBuffers, bool fontAtlas) {
     YAML::Node node;
     //node["loaded"] = ui.loaded;
     //node["loadCalled"] = ui.loadCalled;
@@ -5647,7 +5647,9 @@ YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeB
     node["aabb"] = encodeAABB(ui.aabb);
     node["worldAABB"] = encodeAABB(ui.worldAABB);
 
-    node["texture"] = encodeTexture(ui.texture, embedTextureData);
+    // a text makes its atlas again from the font
+    if (!fontAtlas)
+        node["texture"] = encodeTexture(ui.texture);
     node["color"] = encodeVector4(ui.color);
     // FunctionSubscribe fields are not serializable
 
@@ -5659,7 +5661,7 @@ YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeB
 
     if (!ui.shader.empty())
         node["shader"] = ui.shader;
-    encodeShaderTextures(node, "shaderTextures", ui.shaderTextures, embedTextureData);
+    encodeShaderTextures(node, "shaderTextures", ui.shaderTextures, !fontAtlas);
     if (!ui.shaderUniforms.empty())
         node["shaderUniforms"] = encodeShaderUniforms(ui.shaderUniforms);
 
@@ -5953,7 +5955,7 @@ YAML::Node editor::Stream::encodeUILayoutComponent(const UILayoutComponent& layo
     node["usingAnchors"] = layout.usingAnchors;
     node["panel"] = layout.panel;
     node["containerBoxIndex"] = layout.containerBoxIndex;
-    node["scissor"] = encodeRect(layout.scissor);
+    //node["scissor"] = encodeRect(layout.scissor);
     node["ignoreScissor"] = layout.ignoreScissor;
     node["ignoreEvents"] = layout.ignoreEvents;
     //node["needUpdateSizes"] = layout.needUpdateSizes;
@@ -5986,7 +5988,7 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
     if (node["usingAnchors"]) layout.usingAnchors = node["usingAnchors"].as<bool>();
     if (node["panel"]) layout.panel = node["panel"].as<Entity>();
     if (node["containerBoxIndex"]) layout.containerBoxIndex = node["containerBoxIndex"].as<int>();
-    if (node["scissor"]) layout.scissor = decodeRect(node["scissor"]);
+    //layout.scissor = decodeRect(node["scissor"]);
     if (node["ignoreScissor"]) layout.ignoreScissor = node["ignoreScissor"].as<bool>();
     if (node["ignoreEvents"]) layout.ignoreEvents = node["ignoreEvents"].as<bool>();
     //layout.needUpdateSizes = node["needUpdateSizes"].as<bool>();

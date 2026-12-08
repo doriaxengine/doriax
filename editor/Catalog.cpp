@@ -4968,7 +4968,7 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
             bool generated = Stream::isGeneratedUI(sourceRegistry, signature);
             bool text = signature.test(sourceRegistry->getComponentId<TextComponent>());
             decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeUIComponent,
-                Stream::encodeUIComponent(sourceRegistry->getComponent<UIComponent>(sourceEntity), !generated, !text), UpdateFlags_UI_Reload);
+                Stream::encodeUIComponent(sourceRegistry->getComponent<UIComponent>(sourceEntity), !generated, text), UpdateFlags_UI_Reload);
             break;
         }
 

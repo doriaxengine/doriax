@@ -276,7 +276,7 @@ namespace doriax::editor {
         static YAML::Node encodeMeshComponent(const MeshComponent& mesh, bool encodeBuffers = true, bool embedTextureData = true);
         static MeshComponent decodeMeshComponent(const YAML::Node& node, const MeshComponent* oldMesh = nullptr);
 
-        static YAML::Node encodeUIComponent(const UIComponent& ui, bool encodeBuffers = true, bool embedTextureData = true);
+        static YAML::Node encodeUIComponent(const UIComponent& ui, bool encodeBuffers = true, bool fontAtlas = false);
         static UIComponent decodeUIComponent(const YAML::Node& node, const UIComponent* oldUI = nullptr);
 
         static YAML::Node encodeButtonComponent(const ButtonComponent& button);
