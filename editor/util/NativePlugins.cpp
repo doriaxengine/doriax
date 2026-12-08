@@ -168,7 +168,7 @@ namespace {
         if (text.empty() || text.find_first_not_of("+-.0123456789eE") != std::string::npos) return false;
         try {
             size_t used = 0;
-            std::stod(text, &used);
+            (void)std::stod(text, &used);
             return used == text.size();
         } catch (...) {
             return false;
