@@ -146,6 +146,8 @@ namespace doriax::editor {
         static bool setEmbeddedTextureData(Texture& texture, const std::string& preferredId, int width, int height, ColorFormat format, int channels, const std::vector<unsigned char>& pixels);
 
         static YAML::Node encodeTexture(const Texture& texture, bool embedData = true);
+        // only the sampler fields that differ from the defaults
+        static YAML::Node encodeTextureSampler(const Texture& texture);
         static Texture decodeTexture(const YAML::Node& node);
 
         static YAML::Node encodeBuffer(const Buffer& buffer);

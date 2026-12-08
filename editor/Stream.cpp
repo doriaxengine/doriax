@@ -1448,12 +1448,7 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
 
     if (!hasTexture(texture)) {
         // an empty slot keeps its sampler, as sprites and UI clamp
-        const Texture defaults;
-        if (texture.getMinFilter() != defaults.getMinFilter()) node["minFilter"] = textureFilterToString(texture.getMinFilter());
-        if (texture.getMagFilter() != defaults.getMagFilter()) node["magFilter"] = textureFilterToString(texture.getMagFilter());
-        if (texture.getWrapU() != defaults.getWrapU()) node["wrapU"] = textureWrapToString(texture.getWrapU());
-        if (texture.getWrapV() != defaults.getWrapV()) node["wrapV"] = textureWrapToString(texture.getWrapV());
-        return node;
+        return encodeTextureSampler(texture);
     }
     if (texture.isFramebuffer())
         return node;
@@ -1516,6 +1511,17 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
     if (texture.getSvgScale() != 1.0f) node["svgScale"] = texture.getSvgScale();
     if (texture.getAlphaBorder() != TextureAlphaBorder::AUTO) node["alphaBorder"] = textureAlphaBorderToString(texture.getAlphaBorder());
     node["releaseDataAfterLoad"] = texture.isReleaseDataAfterLoad();
+    return node;
+}
+
+YAML::Node editor::Stream::encodeTextureSampler(const Texture& texture) {
+    YAML::Node node;
+
+    const Texture defaults;
+    if (texture.getMinFilter() != defaults.getMinFilter()) node["minFilter"] = textureFilterToString(texture.getMinFilter());
+    if (texture.getMagFilter() != defaults.getMagFilter()) node["magFilter"] = textureFilterToString(texture.getMagFilter());
+    if (texture.getWrapU() != defaults.getWrapU()) node["wrapU"] = textureWrapToString(texture.getWrapU());
+    if (texture.getWrapV() != defaults.getWrapV()) node["wrapV"] = textureWrapToString(texture.getWrapV());
     return node;
 }
 
@@ -5647,9 +5653,8 @@ YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeB
     node["aabb"] = encodeAABB(ui.aabb);
     node["worldAABB"] = encodeAABB(ui.worldAABB);
 
-    // a text makes its atlas again from the font
-    if (!fontAtlas)
-        node["texture"] = encodeTexture(ui.texture);
+    // a text remakes its atlas from the font, keeping the sampler
+    node["texture"] = fontAtlas ? encodeTextureSampler(ui.texture) : encodeTexture(ui.texture);
     node["color"] = encodeVector4(ui.color);
     // FunctionSubscribe fields are not serializable
 
@@ -5661,7 +5666,7 @@ YAML::Node editor::Stream::encodeUIComponent(const UIComponent& ui, bool encodeB
 
     if (!ui.shader.empty())
         node["shader"] = ui.shader;
-    encodeShaderTextures(node, "shaderTextures", ui.shaderTextures, !fontAtlas);
+    encodeShaderTextures(node, "shaderTextures", ui.shaderTextures);
     if (!ui.shaderUniforms.empty())
         node["shaderUniforms"] = encodeShaderUniforms(ui.shaderUniforms);
 
