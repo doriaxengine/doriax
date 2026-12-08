@@ -39,6 +39,20 @@ int SystemMac::getSampleCount() {
     return 1;
 }
 
+std::string SystemMac::getSystemLanguage() {
+    // The player's list, not NSBundle's preferredLocalizations, which only
+    // offers the languages the app bundle declares
+    std::string tag;
+    @autoreleasepool {
+        NSString* language = [NSLocale preferredLanguages].firstObject;
+        const char* name = language ? [language UTF8String] : nullptr;
+        if (name)
+            tag = toLanguageTag(name);
+    }
+
+    return tag.empty() ? "en" : tag;
+}
+
 #if defined(SOKOL_METAL)
 sg_environment SystemMac::getSokolEnvironment() {
     MTKView* view = (__bridge MTKView*)WindowMac::contentView();

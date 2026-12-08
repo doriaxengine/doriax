@@ -128,6 +128,27 @@ bool DoriaxWeb::isTouchDevice(){
     });
 }
 
+std::string DoriaxWeb::getSystemLanguage(){
+    // the first of the languages the browser sends to sites, as a BCP 47 tag
+    char* value = (char*)EM_ASM_INT({
+        if (typeof navigator === 'undefined') return null;
+        var lang = (navigator.languages && navigator.languages[0]) || navigator.language;
+        if (!lang) return null;
+        var len = lengthBytesUTF8(lang)+1;
+        var buf = _malloc(len);
+        stringToUTF8(lang, buf, len);
+        return buf;
+    });
+
+    std::string tag;
+    if (value){
+        tag = toLanguageTag(value);
+        free(value); //Each call to _malloc() must be paired with free() or heap memory will leak
+    }
+
+    return tag.empty() ? "en" : tag;
+}
+
 int DoriaxWeb::init(int argc, char **argv){
 
     canvas = "#canvas";

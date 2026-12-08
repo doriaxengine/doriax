@@ -98,6 +98,7 @@ public:
     virtual int getSampleCount() override;
 
     virtual bool isTouchDevice() override;
+    virtual std::string getSystemLanguage() override;
 
     virtual bool isFullscreen() override;
     virtual void requestFullscreen() override;

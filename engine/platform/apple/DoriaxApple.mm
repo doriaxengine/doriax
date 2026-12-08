@@ -418,6 +418,20 @@ bool DoriaxApple::isTouchDevice(){
 #endif
 }
 
+std::string DoriaxApple::getSystemLanguage(){
+    // The player's list, not NSBundle's preferredLocalizations, which only
+    // offers the languages the app bundle declares
+    std::string tag;
+    @autoreleasepool {
+        NSString* language = [NSLocale preferredLanguages].firstObject;
+        const char* name = language ? [language UTF8String] : nullptr;
+        if (name)
+            tag = toLanguageTag(name);
+    }
+
+    return tag.empty() ? "en" : tag;
+}
+
 void DoriaxApple::showVirtualKeyboard(std::wstring text){
 #if TARGET_OS_IPHONE
     [Renderer.view becomeFirstResponder];

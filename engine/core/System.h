@@ -61,6 +61,11 @@ namespace doriax {
 
         System() {}
 
+        // A locale name as a platform reports it ("pt_BR.UTF-8", "pt-BR",
+        // "zh-Hans-CN") as a BCP 47 tag; empty for "C", "POSIX", an undetermined
+        // language ("und", "und-US") and anything unusable
+        static std::string toLanguageTag(const std::string& locale);
+
     public:
         std::vector<std::string> args;
 
@@ -79,6 +84,11 @@ namespace doriax {
         // Touch is the main input, as on phones and tablets; a laptop with a touch
         // screen and a mouse is not a touch device
         virtual bool isTouchDevice();
+
+        // The language the player chose for the device, as a BCP 47 tag such as
+        // "pt-BR", "en-US" or "ja"; "en" when the platform reports none. A game
+        // starts in it and keeps the player's own choice in UserSettings.
+        virtual std::string getSystemLanguage();
 
         virtual void showVirtualKeyboard(std::wstring text = L"");
         virtual void hideVirtualKeyboard();
