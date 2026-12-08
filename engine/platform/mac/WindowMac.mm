@@ -221,7 +221,11 @@ void WindowMac::setTitle(const std::string& title) {
 }
 
 void WindowMac::quit() {
-    [NSApp terminate:nil];
+    // After this frame: a script asks from inside one, and the shutdown that
+    // terminate runs at once waits for the frame to end
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp terminate:nil];
+    });
 }
 
 void WindowMac::setMouseCursor(CursorType type) {
