@@ -948,6 +948,11 @@ namespace doriax{
 		// drawn from the vertices its soft body writes, not by its skin
 		bool isSoftBodyMesh(Entity entity);
 		void updateMeshBounds(Entity entity, Signature signature, MeshComponent& mesh, const Transform& transform, bool instanced);
+		void updateWorldBox(Entity entity, MeshComponent& mesh);
+		// visibility and layers from the parent
+		void updateHierarchyState(Transform& transform);
+		// the same down an entity's parents, from the root
+		void updateHierarchyChain(Entity entity);
 		void unsettleSprite(Entity entity);
 		void unsettleSprites();
 		int settledIndex(Entity entity) const{
@@ -1258,6 +1263,7 @@ namespace doriax{
 		void updateTransform(Transform& transform, Entity entity);
 		// world matrices only, needUpdate stays set for the next update
 		void updateTransforms();
+		void updateTransforms(const std::vector<Entity>& entities);
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
 		// gives every IK chain its pose back, before the animation
@@ -1272,6 +1278,7 @@ namespace doriax{
 		void updateBones2D();
 		// mesh world boxes from the current transforms, flags stay set for the next update
 		void updateWorldBounds();
+		void updateWorldBounds(const std::vector<Entity>& entities);
 		// camera views from the current transforms, flags stay set for the next update
 		void updateCameras();
 		void updateCamera(CameraComponent& camera, Transform& transform);

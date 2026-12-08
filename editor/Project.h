@@ -431,6 +431,7 @@ namespace doriax::editor{
 
         SceneProject* createRuntimeCloneFromSource(const SceneProject* source);
         void prepareRuntimeScene(PlayRuntimeScene& entry);
+        void prepareRuntimeScripts(const PlayRuntimeScene& entry);
         // asChild: SceneManager::addChildScene puts the stack on top of the running scenes
         std::shared_ptr<PlaySession> buildRuntimeSceneStack(uint32_t sceneId, std::vector<size_t>& stackIndices, bool asChild = false);
         void retireRuntimeStack(uint32_t sceneId);

@@ -101,9 +101,10 @@ namespace doriax{
         virtual ~Scene();
 
         void load();
-        // world transforms and bounds a script reads in init(), before the first update;
-        // the generated stack start calls it for its new scenes, editor Play starts from updated ones
+        // world poses and boxes a script reads in init()
         void prepareScripts();
+        // the same for entities a running scene gets, as a bundle's
+        void prepareScripts(const std::vector<Entity>& entities);
         void destroy();
         void draw();
         void update(double dt);

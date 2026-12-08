@@ -1051,9 +1051,15 @@ void Scene::load(){
 }
 
 void Scene::prepareScripts(){
-    getSystem<MeshSystem>()->prepareSpriteBounds();
+    getSystem<MeshSystem>()->prepareBounds();
     getSystem<RenderSystem>()->updateTransforms();
     getSystem<RenderSystem>()->updateWorldBounds();
+}
+
+void Scene::prepareScripts(const std::vector<Entity>& entities){
+    getSystem<MeshSystem>()->prepareBounds(entities);
+    getSystem<RenderSystem>()->updateTransforms(entities);
+    getSystem<RenderSystem>()->updateWorldBounds(entities);
 }
 
 void Scene::destroy(){

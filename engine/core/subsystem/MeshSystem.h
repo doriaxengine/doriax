@@ -173,6 +173,8 @@ namespace doriax{
         void updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLayer& layer, TerrainFoliageInstances& instances, const Vector3& viewLocal, bool preview);
         void updateTerrainFoliage(Entity entity, TerrainComponent& terrain, Transform& transform);
 
+        void prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCamera);
+
     public:
         // each polygon point weighed by the 2D bones near it at rest
         static std::vector<Skin2DBone> generateSkin2DBones(Scene* scene, Entity entity, Entity skeleton);
@@ -311,8 +313,9 @@ namespace doriax{
         void cancelAsyncModelLoad(Entity entity, const std::string& filename);
 
         bool createOrUpdateSprite(SpriteComponent& sprite, MeshComponent& mesh);
-        // sprite bounds ahead of the first update, so scripts read them in init()
-        void prepareSpriteBounds();
+        // boxes before the first update, for scripts' init()
+        void prepareBounds();
+        void prepareBounds(const std::vector<Entity>& entities);
         // vertex data on the CPU, so not still waiting to be built or loaded
         static bool hasGeometry(const MeshComponent& mesh);
         bool createOrUpdateTerrain(TerrainComponent& terrain, MeshComponent& mesh, Transform& transform);

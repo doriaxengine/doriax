@@ -4531,6 +4531,20 @@ Entity editor::Project::getSceneCamera(const SceneProject* sceneProject) const {
     }
 }
 
+// camera, poses and boxes before init(), as an export has them
+void editor::Project::prepareRuntimeScripts(const PlayRuntimeScene& entry) {
+    if (entry.initialized || entry.initializing || !entry.runtime || !entry.runtime->scene) return;
+
+    // the edited scene keeps its editor camera for now
+    if (entry.ownedRuntime) {
+        Entity camera = getSceneCamera(entry.runtime);
+        if (camera != NULL_ENTITY) {
+            entry.runtime->scene->setCamera(camera);
+        }
+    }
+    entry.runtime->scene->prepareScripts();
+}
+
 void editor::Project::prepareRuntimeScene(PlayRuntimeScene& entry) {
     if (!entry.runtime || !entry.runtime->scene) return;
 
@@ -10771,6 +10785,11 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 
+                // all first, as in an export: a copy has stale bundle poses
+                for (const auto& entry : runtimeScenesToInitialize) {
+                    prepareRuntimeScripts(entry);
+                }
+
                 // By index, and guarded: a script here can call addChildScene(), which
                 // initializes another entry and appends to runtimeScenes. Initializing from
                 // the snapshot above would then run a scene's scripts a second time.
@@ -10856,6 +10875,10 @@ std::shared_ptr<editor::Project::PlaySession> editor::Project::buildRuntimeScene
     // all first: a script may load another scene's instance
     for (size_t entryIndex : stackIndices) {
         unloadOnDemandBundles(session->runtimeScenes[entryIndex].runtime);
+    }
+    // world poses and boxes before any init() reads them
+    for (size_t entryIndex : stackIndices) {
+        prepareRuntimeScripts(session->runtimeScenes[entryIndex]);
     }
 
     for (size_t entryIndex : stackIndices) {

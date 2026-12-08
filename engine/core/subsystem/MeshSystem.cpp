@@ -3527,7 +3527,8 @@ bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
     Vector3 min = Vector3(-halfExtent, std::min(0.0f, terrain.maxHeight), -halfExtent);
     Vector3 max = Vector3(halfExtent, std::max(0.0f, terrain.maxHeight), halfExtent);
 
-    mesh.aabb = AABB(min, max);
+    mesh.verticesAABB = AABB(min, max);
+    mesh.aabb = mesh.verticesAABB;
 
     terrain.heightMapLoaded = true;
 
@@ -6905,37 +6906,104 @@ bool MeshSystem::hasGeometry(const MeshComponent& mesh){
     return false;
 }
 
-void MeshSystem::prepareSpriteBounds(){
-    // no camera yet: Scene::load() adds a UI one
-    Entity cameraEntity = scene->getCamera();
-    CameraComponent* camera = (cameraEntity != NULL_ENTITY) ? scene->findComponent<CameraComponent>(cameraEntity) : nullptr;
-    const bool uiCamera = !camera || camera->type == CameraType::CAMERA_UI;
-
-    auto sprites = scene->getComponentArray<SpriteComponent>();
-    for (int i = 0; i < sprites->size(); i++){
-        const SpriteComponent& sprite = sprites->getComponentFromIndex(i);
-        if (!sprite.needUpdateSprite)
+// the quads createTilemap() lays out, without its textures
+static AABB getTilemapBox(const TilemapComponent& tilemap){
+    AABB box;
+    unsigned int numTiles = 0;
+    unsigned int reserveTiles = tilemap.reserveTiles;
+    for (int i = 0; i < (int)tilemap.numTiles; i++){
+        const TileData& tile = tilemap.tiles[i];
+        if (tile.width == 0 && tile.height == 0 && reserveTiles == 0)
             continue;
-
-        // a built sprite keeps the box of the geometry it still draws until the rebuild
-        MeshComponent* mesh = scene->findComponent<MeshComponent>(sprites->getEntity(i));
-        if (!mesh || hasGeometry(*mesh))
+        if (tile.rectId < 0 || (unsigned int)tile.rectId >= tilemap.numTilesRect)
             continue;
+        if (numTiles >= MAX_TILEMAP_RENDERED_TILES)
+            break;
+        if (reserveTiles > 0)
+            reserveTiles--;
+        numTiles++;
 
-        // the box only: geometry stays dirty, so the update builds it with the camera init() leaves
-        float width = sprite.width;
-        float height = sprite.height;
+        const float x = std::max(tile.position.x, 0.0f);
+        const float y = std::max(tile.position.y, 0.0f);
+        box.merge(Vector3(x, y, 0));
+        box.merge(Vector3(x + tile.width, y + tile.height, 0));
+    }
+    return box;
+}
+
+void MeshSystem::prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCamera){
+    // the update boxes the instances
+    const bool instanced = scene->findComponent<InstancedMeshComponent>(entity);
+
+    if (hasGeometry(mesh)){
+        // a generated scene has the geometry, not its box
+        if (mesh.aabb == AABB::ZERO){
+            calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(entity));
+            if (instanced)
+                mesh.aabb.setNull();
+        }
+        return;
+    }
+
+    // the box only, the update builds with the camera init() leaves
+    AABB box;
+    if (const SpriteComponent* sprite = scene->findComponent<SpriteComponent>(entity)){
+        if (!sprite->needUpdateSprite)
+            return;
+        float width = sprite->width;
+        float height = sprite->height;
         if (width == 0 && height == 0){
-            const Texture& texture = mesh->submeshes[0].material.baseColorTexture;
+            const Texture& texture = mesh.submeshes[0].material.baseColorTexture;
             width = texture.getWidth();
             height = texture.getHeight();
             if (width == 0 || height == 0)
-                continue; // the size comes with the texture
+                return; // the size comes with the texture
         }
-        Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
-        mesh->verticesAABB = AABB(Vector3(-pivot.x, -pivot.y, 0), Vector3(width - pivot.x, height - pivot.y, 0));
-        mesh->aabb = mesh->verticesAABB;
-        mesh->needUpdateAABB = true;
+        Vector2 pivot = getSpritePivot(*sprite, width, height, uiCamera);
+        box = AABB(Vector3(-pivot.x, -pivot.y, 0), Vector3(width - pivot.x, height - pivot.y, 0));
+    }else if (const TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity)){
+        if (tilemap->needUpdateTilemap)
+            box = getTilemapBox(*tilemap);
+    }else if (const MeshPolygonComponent* polygon = scene->findComponent<MeshPolygonComponent>(entity)){
+        if (polygon->needUpdatePolygon){
+            for (const PolygonPoint& point : polygon->points)
+                box.merge(point.position);
+        }
+    }
+    if (box.isNull())
+        return;
+
+    mesh.verticesAABB = box;
+    if (!instanced){
+        mesh.aabb = box;
+    }else if (mesh.aabb == AABB::ZERO){
+        mesh.aabb.setNull();
+    }
+    mesh.needUpdateAABB = true;
+}
+
+// no camera yet: Scene::load() adds a UI one
+static bool hasUICamera(Scene* scene){
+    Entity cameraEntity = scene->getCamera();
+    CameraComponent* camera = (cameraEntity != NULL_ENTITY) ? scene->findComponent<CameraComponent>(cameraEntity) : nullptr;
+    return !camera || camera->type == CameraType::CAMERA_UI;
+}
+
+void MeshSystem::prepareBounds(){
+    const bool uiCamera = hasUICamera(scene);
+
+    auto meshes = scene->getComponentArray<MeshComponent>();
+    for (int i = 0; i < meshes->size(); i++){
+        prepareMeshBounds(meshes->getEntity(i), meshes->getComponentFromIndex(i), uiCamera);
+    }
+}
+
+void MeshSystem::prepareBounds(const std::vector<Entity>& entities){
+    const bool uiCamera = hasUICamera(scene);
+
+    for (Entity entity : entities){
+        if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity))
+            prepareMeshBounds(entity, *mesh, uiCamera);
     }
 }
 

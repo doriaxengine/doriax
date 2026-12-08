@@ -54,13 +54,18 @@ ModelComponent* Mesh::findPartsModel() const{
     return scene->findComponent<ModelComponent>(entity);
 }
 
+// geometry still to be built or loaded has no box yet
+static bool hasNoBox(const MeshComponent& mesh){
+    return mesh.aabb == AABB::ZERO && !MeshSystem::hasGeometry(mesh);
+}
+
 // In the model's space. A part moved out of the model comes back through the scene, which a
 // zero scale on the model leaves no way back from.
 AABB Mesh::getPartsAABB(const ModelComponent& model, AABB MeshComponent::*bounds) const{
     AABB aabb;
     for (const auto& node : model.meshNodesMapping){
         MeshComponent* mesh = scene->findComponent<MeshComponent>(node.second);
-        if (!mesh){
+        if (!mesh || hasNoBox(*mesh)){
             continue;
         }
 
@@ -354,7 +359,8 @@ AABB Mesh::getAABB() const{
         return getPartsAABB(*model, &MeshComponent::aabb);
     }
 
-    return getComponent<MeshComponent>().aabb;
+    const MeshComponent& mesh = getComponent<MeshComponent>();
+    return hasNoBox(mesh) ? AABB() : mesh.aabb;
 }
 
 AABB Mesh::getVerticesAABB() const{
@@ -362,14 +368,14 @@ AABB Mesh::getVerticesAABB() const{
         return getPartsAABB(*model, &MeshComponent::verticesAABB);
     }
 
-    return getComponent<MeshComponent>().verticesAABB;
+    const MeshComponent& mesh = getComponent<MeshComponent>();
+    return hasNoBox(mesh) ? AABB() : mesh.verticesAABB;
 }
 
 AABB Mesh::getWorldAABB() const{
     AABB aabb;
     for (MeshComponent* mesh : findMeshes()){
-        // geometry still to be built or loaded has no box: null, so a script can wait
-        if (mesh->aabb == AABB::ZERO && !MeshSystem::hasGeometry(*mesh))
+        if (hasNoBox(*mesh))
             continue;
         aabb.merge(mesh->worldAABB);
     }

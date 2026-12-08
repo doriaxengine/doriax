@@ -202,6 +202,9 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
                 instance.entities.push_back(e);
         }
 
+        // world poses and boxes, as a scene's scripts get in init()
+        scene->prepareScripts(instance.entities);
+
         getInstances().push_back(std::move(instance));
 
         // before init(), which may ask for the owner

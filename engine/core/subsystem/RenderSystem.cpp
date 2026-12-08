@@ -9957,37 +9957,86 @@ void RenderSystem::updateIK3D(){
     }
 }
 
+void RenderSystem::updateHierarchyState(Transform& transform){
+    bool visibleInHierarchy = transform.visible;
+    uint32_t layersInHierarchy = transform.layers ? transform.layers : 1;
+    if (transform.parent != NULL_ENTITY){
+        Transform* transformParent = scene->findComponent<Transform>(transform.parent);
+        if (transformParent){
+            if (transformParent->needUpdate){
+                transform.needUpdate = true;
+            }
+
+            visibleInHierarchy = transform.visible && transformParent->visibleInHierarchy;
+            if (!transform.layers){
+                layersInHierarchy = transformParent->layersInHierarchy;
+            }
+        }
+    }
+    // a write only on change keeps the cache line clean
+    if (transform.visibleInHierarchy != visibleInHierarchy){
+        transform.visibleInHierarchy = visibleInHierarchy;
+    }
+    if (transform.layersInHierarchy != layersInHierarchy){
+        transform.layersInHierarchy = layersInHierarchy;
+    }
+}
+
+void RenderSystem::updateHierarchyChain(Entity entity){
+    Entity chain[64];
+    int count = 0;
+    for (Entity current = entity; current != NULL_ENTITY && count < 64; ){
+        Transform* transform = scene->findComponent<Transform>(current);
+        if (!transform){
+            break;
+        }
+        chain[count++] = current;
+        current = transform->parent;
+    }
+    for (int i = count - 1; i >= 0; i--){
+        updateHierarchyState(scene->getComponent<Transform>(chain[i]));
+    }
+}
+
 void RenderSystem::updateTransforms(){
     auto transforms = scene->getComponentArray<Transform>();
 
     for (int i = 0; i < transforms->size(); i++){
         Transform& transform = transforms->getComponentFromIndex(i);
 
-        bool visibleInHierarchy = transform.visible;
-        uint32_t layersInHierarchy = transform.layers ? transform.layers : 1;
-        if (transform.parent != NULL_ENTITY){
-            Transform* transformParent = scene->findComponent<Transform>(transform.parent);
-            if (transformParent){
-                if (transformParent->needUpdate){
-                    transform.needUpdate = true;
-                }
-
-                visibleInHierarchy = transform.visible && transformParent->visibleInHierarchy;
-                if (!transform.layers){
-                    layersInHierarchy = transformParent->layersInHierarchy;
-                }
-            }
-        }
-        // a write only on change keeps the cache line clean
-        if (transform.visibleInHierarchy != visibleInHierarchy){
-            transform.visibleInHierarchy = visibleInHierarchy;
-        }
-        if (transform.layersInHierarchy != layersInHierarchy){
-            transform.layersInHierarchy = layersInHierarchy;
-        }
-
+        updateHierarchyState(transform);
         if (transform.needUpdate){
             updateTransform(transform, transforms->getEntity(i));
+        }
+    }
+}
+
+void RenderSystem::updateTransforms(const std::vector<Entity>& entities){
+    auto transforms = scene->getComponentArray<Transform>();
+
+    // the array keeps parents before their children
+    std::vector<size_t> indices;
+    indices.reserve(entities.size());
+    for (Entity entity : entities){
+        const size_t index = transforms->findIndex(entity);
+        if (index != SparseArray::NONE)
+            indices.push_back(index);
+    }
+    std::sort(indices.begin(), indices.end());
+    std::vector<Entity> listed(entities);
+    std::sort(listed.begin(), listed.end());
+
+    for (size_t index : indices){
+        Transform& transform = transforms->getComponentFromIndex(index);
+        // a parent outside the list may have changed since the update
+        if (transform.parent != NULL_ENTITY && !std::binary_search(listed.begin(), listed.end(), transform.parent)){
+            updateTransformChain(transform.parent);
+            updateHierarchyChain(transform.parent);
+        }
+
+        updateHierarchyState(transform);
+        if (transform.needUpdate){
+            updateTransform(transform, transforms->getEntity(index));
         }
     }
 }
@@ -10082,24 +10131,33 @@ void RenderSystem::updateMeshBounds(Entity entity, Signature signature, MeshComp
     }
 }
 
+void RenderSystem::updateWorldBox(Entity entity, MeshComponent& mesh){
+    Signature signature = scene->getSignature(entity);
+    Transform* transform = findComponent<Transform>(scene, entity, signature);
+    // a settled sprite keeps its box with its copied vertices
+    if (!transform || isSpriteSettled(entity) || !(mesh.needUpdateAABB || transform->needUpdate))
+        return;
+    // geometry still to be built or loaded, as a sprite sized by its texture: stays null
+    if (mesh.aabb == AABB::ZERO && !MeshSystem::hasGeometry(mesh))
+        return;
+    // instances are boxed by the update, with the camera fade culling and billboards follow
+    if (signature.test(scene->getComponentId<InstancedMeshComponent>()))
+        return;
+
+    updateMeshBounds(entity, signature, mesh, *transform, false);
+}
+
 void RenderSystem::updateWorldBounds(){
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (int i = 0; i < meshes->size(); i++){
-        MeshComponent& mesh = meshes->getComponentFromIndex(i);
-        Entity entity = meshes->getEntity(i);
-        Signature signature = scene->getSignature(entity);
-        Transform* transform = findComponent<Transform>(scene, entity, signature);
-        // a settled sprite keeps its box with its copied vertices
-        if (!transform || isSpriteSettled(entity) || !(mesh.needUpdateAABB || transform->needUpdate))
-            continue;
-        // geometry still to be built or loaded, as a sprite sized by its texture: stays null
-        if (mesh.aabb == AABB::ZERO && !MeshSystem::hasGeometry(mesh))
-            continue;
-        // instances are boxed by the update, with the camera fade culling and billboards follow
-        if (signature.test(scene->getComponentId<InstancedMeshComponent>()))
-            continue;
+        updateWorldBox(meshes->getEntity(i), meshes->getComponentFromIndex(i));
+    }
+}
 
-        updateMeshBounds(entity, signature, mesh, *transform, false);
+void RenderSystem::updateWorldBounds(const std::vector<Entity>& entities){
+    for (Entity entity : entities){
+        if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity))
+            updateWorldBox(entity, *mesh);
     }
 }
 
