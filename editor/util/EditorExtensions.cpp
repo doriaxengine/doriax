@@ -589,6 +589,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 
     const fs::path projectPath = project ? project->getProjectPath() : fs::path();
     const std::set<std::string> disabled = project ? project->getDisabledPlugins() : std::set<std::string>();
+    // another editor may have changed them
+    if (projectPath != loadedProjectPath) AppSettings::loadTrustedProjects();
     const bool trusted = AppSettings::isTrustedProject(projectPath);
     if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || trusted != loadedTrusted) {
         reloadRequested = false;

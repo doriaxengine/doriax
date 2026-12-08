@@ -669,16 +669,15 @@ bool editor::Generator::hasCppPluginsFor(const std::string& platform) const {
         [&](const NativePluginInfo& plugin) { return plugin.buildsCppFor(platform); });
 }
 
-std::string editor::Generator::buildInitPluginsSource(const fs::path& projectPath) const {
+std::string editor::Generator::buildInitPluginsSource() const {
     std::string content = "\n// Adds the C++ plugins this platform builds\n";
     content += "extern \"C\" void PROJECT_API initPlugins() {\n";
     for (const NativePluginInfo& plugin : cppPlugins) {
         if (plugin.cppClass.empty()) continue;
         content += "#if " + NativePlugins::getPreprocessorCondition(plugin.cppPlatforms) + "\n";
-        content += "    doriax::NativePlugin::addPlugin(\"" + plugin.name + "\", std::make_unique<" + plugin.cppClass + ">());\n";
+        content += "    doriax::NativePlugin::addPlugin<" + plugin.cppClass + ">(\"" + plugin.name + "\");\n";
         content += "#endif\n";
     }
-    (void)projectPath;
     content += "}\n";
     return content;
 }
@@ -1851,7 +1850,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
 
     sourceContent += buildInitSceneScriptsSource(scriptFiles);
     sourceContent += buildCleanupSceneScriptsSource(scriptFiles);
-    sourceContent += buildInitPluginsSource(projectPath);
+    sourceContent += buildInitPluginsSource();
 
     const fs::path cmakeFile = projectPath / "CMakeLists.txt";
     const fs::path sourceFile = projectInternalPath / "scene_scripts.cpp";

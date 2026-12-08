@@ -247,6 +247,8 @@ namespace doriax {
         // missing plugins already warned about
         static std::set<std::string> warnedPlugins;
 
+        static bool hasPlatformPlugin(const std::string& name);
+
         // Called by Engine
         static void dispatchEvents();
         static void clearSubscriptions();
@@ -274,6 +276,12 @@ namespace doriax {
         // A C++ plugin, replacing one of the same name; left out where
         // a platform part of that name answers
         static void addPlugin(const std::string& name, std::unique_ptr<Plugin> plugin);
+
+        // The same, creating T only where it will run
+        template<typename T>
+        static void addPlugin(const std::string& name){
+            if (!hasPlatformPlugin(name)) addPlugin(name, std::make_unique<T>());
+        }
         static bool removePlugin(const std::string& name);
         static void clearPlugins();
         // The C++ plugin of that name, null for a platform one

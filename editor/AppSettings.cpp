@@ -211,12 +211,18 @@ void AppSettings::saveTrustedProjects() {
     }
     std::error_code ec;
     std::filesystem::create_directories(file.parent_path(), ec);
-    std::ofstream out(file);
-    if (!out) {
-        Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
-        return;
+    // whole or not at all, for another editor reading it
+    std::filesystem::path temp = file;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp);
+        if (!out || !(out << YAML::Dump(node) << "\n")) {
+            Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
+            return;
+        }
     }
-    out << YAML::Dump(node) << "\n";
+    std::filesystem::rename(temp, file, ec);
+    if (ec) Out::error("Failed to write %s: %s", FileUtils::pathToUtf8(file).c_str(), ec.message().c_str());
 }
 
 std::filesystem::path AppSettings::getConfigDirectory() {
@@ -663,6 +669,8 @@ bool AppSettings::isTrustedProject(const std::filesystem::path& projectPath) {
 }
 
 void AppSettings::setTrustedProject(const std::filesystem::path& projectPath, bool trusted) {
+    // other editors may have saved since; change only this one
+    loadTrustedProjects();
     if (projectPath.empty() || isTrustedProject(projectPath) == trusted) return;
     const std::filesystem::path key = trustKey(projectPath);
     if (trusted) {

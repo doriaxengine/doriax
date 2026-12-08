@@ -128,7 +128,6 @@ private:
 
     // Private methods
     static void ensureConfigDirectory();
-    static void loadTrustedProjects();
     static void saveTrustedProjects();
 
 public:
@@ -156,6 +155,8 @@ public:
 
     // Editor extensions run only in projects the user trusts
     static bool isTrustedProject(const std::filesystem::path& projectPath);
+    // Reads them again, for what other editors changed
+    static void loadTrustedProjects();
     static void setTrustedProject(const std::filesystem::path& projectPath, bool trusted);
 
     // Last compiler kit (empty strings = Default toolchain)

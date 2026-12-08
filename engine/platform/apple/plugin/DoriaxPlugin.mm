@@ -112,7 +112,8 @@ static doriax::PluginValue toPluginValue(id value){
         NSString* className = classes[name];
         Class pluginClass = [className isKindOfClass:NSString.class] ? NSClassFromString(className) : nil;
         if (!pluginClass || ![pluginClass isSubclassOfClass:DoriaxPlugin.class]) {
-            doriax::Log::error("Plugin %s has no DoriaxPlugin class named %s", toString(name).c_str(), toString([className description]).c_str());
+            // NSLog: this runs before the engine, and its log, exist
+            NSLog(@"Plugin %@ has no DoriaxPlugin class named %@", name, className);
             continue;
         }
         DoriaxPlugin* plugin = [[pluginClass alloc] init];

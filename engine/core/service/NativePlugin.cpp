@@ -244,13 +244,17 @@ PluginValue NativePlugin::callArgs(const std::string& plugin, const std::string&
     return result;
 }
 
+bool NativePlugin::hasPlatformPlugin(const std::string& name){
+    NativePluginBackend* backend = getBackend();
+    return backend && backend->hasPlugin(name);
+}
+
 void NativePlugin::addPlugin(const std::string& name, std::unique_ptr<Plugin> plugin){
     if (!plugin)
         return;
 
     // a platform part answers by this name, and starts alone
-    NativePluginBackend* backend = getBackend();
-    if (backend && backend->hasPlugin(name))
+    if (hasPlatformPlugin(name))
         return;
 
     removePlugin(name);
