@@ -11,6 +11,7 @@
 #include "pool/TextureDataPool.h"
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace doriax{
 
@@ -81,6 +82,11 @@ namespace doriax{
             bool operator != ( const Texture& rhs ) const;
 
             virtual ~Texture();
+
+            // the files of 2D textures on the GPU
+            static std::vector<std::string> getLoadedFiles();
+            // in place; true when size or transparency changed too
+            static bool reloadFile(const std::string& path);
 
             TextureLoadResult load();
             // Re-arm a file-backed texture after an asynchronous or synchronous

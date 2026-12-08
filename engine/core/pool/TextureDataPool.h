@@ -34,11 +34,20 @@ namespace doriax{
         }
     };
 
+    // what an id was read from, to read it again
+    struct TextureFiles {
+        std::array<std::string, 6> paths;
+        size_t numFaces = 1;
+        bool fixAlphaBorder = false;
+    };
+
     class DORIAX_API TextureDataPool{
     private:
         static texturesdata_t& getMap();
 
         static std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> pendingBuilds;
+        // kept for the session, an id comes back from the same files
+        static std::map<std::string, TextureFiles> files;
         static std::mutex cacheMutex;
         static std::atomic<bool> shutdownRequested;
 
@@ -57,6 +66,9 @@ namespace doriax{
         static void put(const std::string& id, std::shared_ptr<std::array<TextureData,6>> data);
 
         static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false);
+        static std::map<std::string, TextureFiles> getFiles();
+        // null when the id was not read from files or they fail now
+        static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);
 
         static void requestShutdown();
         // re-allows async loads after a recreated view

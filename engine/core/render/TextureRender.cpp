@@ -31,6 +31,15 @@ bool TextureRender::createTexture(
         return false;
 }
 
+bool TextureRender::replaceTexture(
+                const std::string& label, int width, int height,
+                ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
+    if (Engine::isViewLoaded() && isCreated())
+        return backend.replaceTexture(label, width, height, colorFormat, type, numFaces, data, size);
+    else
+        return false;
+}
+
 bool TextureRender::createTextureCubeWithMips(
                 const std::string& label, int width,
                 ColorFormat colorFormat, int numMipmaps, void* data[], size_t size[],

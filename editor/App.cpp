@@ -1890,6 +1890,20 @@ void editor::App::show(){
         return;
     }
 
+    // shader and image files edited outside the editor, before a window draws them
+    bool filesChanged = project.reloadChangedTextures();
+    if (ImGui::GetTime() >= fileCheckAt) {
+        fileCheckAt = ImGui::GetTime() + 1.0;
+        for (const std::string& shader : ShaderBuilder::getChangedCustomShaders()) {
+            project.invalidateCustomShader(shader);
+            filesChanged = true;
+        }
+        filesChanged = imageViewerWindow->reloadChangedFiles() || filesChanged;
+    }
+    // an idle loop draws only when asked
+    if (filesChanged)
+        requestFrame();
+
     // Scripts ran in engineRender, so drop what they destroyed before any window reads the selection
     for (SceneProject& sceneProject : project.getScenes()) {
         const bool running = sceneProject.playState == ScenePlayState::PLAYING || sceneProject.playState == ScenePlayState::PAUSED;
@@ -2068,13 +2082,6 @@ void editor::App::show(){
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {
         processNextSaveDialog();
-    }
-
-    // shader files edited outside the editor
-    if (!projectLoading && ImGui::GetTime() >= shaderCheckAt) {
-        shaderCheckAt = ImGui::GetTime() + 1.0;
-        for (const std::string& shader : ShaderBuilder::getChangedCustomShaders())
-            project.invalidateCustomShader(shader);
     }
 
     structureWindow->show();

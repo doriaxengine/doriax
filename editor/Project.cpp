@@ -59,6 +59,7 @@
 #include "tiny_gltf.h"
 
 #include "texture/Texture.h"
+#include "io/FileData.h"
 #include "Engine.h"
 #include "pool/ShaderPool.h"
 #include "shader/ShaderBuilder.h"
@@ -4514,6 +4515,104 @@ void editor::Project::flagCustomShaderUsers(const std::string* shader) {
         for (const auto& entry : activePlaySession->runtimeScenes) {
             if (entry.ownedRuntime && entry.runtime) {
                 invalidate(*entry.runtime);
+            }
+        }
+    }
+}
+
+bool editor::Project::reloadChangedTextures() {
+    auto now = std::chrono::steady_clock::now();
+    if (textureChecks.empty()) {
+        // a round a second at most
+        if (now < nextTextureRound)
+            return false;
+        nextTextureRound = now + std::chrono::seconds(1);
+        textureChecks = Texture::getLoadedFiles();
+        // files no longer loaded are forgotten
+        for (auto it = textureFileTimes.begin(); it != textureFileTimes.end();) {
+            if (std::binary_search(textureChecks.begin(), textureChecks.end(), it->first))
+                ++it;
+            else
+                it = textureFileTimes.erase(it);
+        }
+    }
+
+    // a few each frame, and one decode at most
+    bool reloaded = false;
+    for (int checks = 0; checks < 32 && !textureChecks.empty() && !reloaded; checks++) {
+        const std::string file = std::move(textureChecks.back());
+        textureChecks.pop_back();
+
+        std::error_code ec;
+        fs::file_time_type time = fs::last_write_time(FileData::getSystemPath(file), ec);
+        if (ec)
+            continue;
+
+        auto [known, added] = textureFileTimes.emplace(file, time);
+        // one still being written waits for the next round
+        if (added || known->second == time || FileUtils::isBeingWritten(time))
+            continue;
+
+        known->second = time;
+        if (Texture::reloadFile(file))
+            flagTextureUsers(file);
+        reloaded = true;
+    }
+
+    // idle scenes draw only when asked
+    if (reloaded) {
+        for (SceneProject& sceneProject : scenes)
+            sceneProject.needUpdateRender = true;
+    }
+
+    return reloaded;
+}
+
+void editor::Project::flagTextureUsers(const std::string& path) {
+    auto flag = [&path](SceneProject& sceneProject) {
+        if (!sceneProject.scene)
+            return;
+        Scene* scene = sceneProject.scene;
+
+        // transparency picks the pipeline, the size a sprite's quad
+        auto meshes = scene->getComponentArray<MeshComponent>();
+        for (size_t i = 0; i < meshes->size(); i++) {
+            MeshComponent& mesh = meshes->getComponentFromIndex(i);
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
+                if (mesh.submeshes[s].material.baseColorTexture.getPath() == path) {
+                    mesh.needReload = true;
+                    if (SpriteComponent* sprite = scene->findComponent<SpriteComponent>(meshes->getEntity(i)))
+                        sprite->needUpdateSprite = true;
+                    break;
+                }
+            }
+        }
+
+        auto images = scene->getComponentArray<ImageComponent>();
+        for (size_t i = 0; i < images->size(); i++) {
+            UIComponent* ui = scene->findComponent<UIComponent>(images->getEntity(i));
+            if (ui && ui->texture.getPath() == path)
+                images->getComponentFromIndex(i).needUpdatePatches = true;
+        }
+
+        auto particles = scene->getComponentArray<PointsComponent>();
+        for (size_t i = 0; i < particles->size(); i++) {
+            PointsComponent& points = particles->getComponentFromIndex(i);
+            if (points.texture.getPath() == path)
+                points.needReload = true;
+        }
+    };
+
+    for (SceneProject& sceneProject : scenes) {
+        flag(sceneProject);
+    }
+
+    // and the copies Play runs of child scenes and layers
+    std::scoped_lock lock(playSessionMutex);
+    if (activePlaySession) {
+        for (const auto& entry : activePlaySession->runtimeScenes) {
+            if (entry.ownedRuntime && entry.runtime) {
+                flag(*entry.runtime);
             }
         }
     }

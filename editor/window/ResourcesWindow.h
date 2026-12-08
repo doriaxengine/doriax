@@ -56,6 +56,7 @@ namespace doriax::editor {
         TextureRender* icon = nullptr;
         bool hasThumbnail;
         std::string thumbnailPath;
+        fs::file_time_type writeTime;
     };
 
     struct ThumbnailRequest {
@@ -214,6 +215,8 @@ namespace doriax::editor {
 
         ImU32 fileSeparatorColor(const FileEntry& fe) const;
         void refreshProjectFiles();
+        // files written over in place leave the folder's time alone
+        void refreshChangedThumbnails();
         bool fileNotInProject(const FileEntry& fe) const;
 
         void renderHeader();

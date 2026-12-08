@@ -17,6 +17,19 @@ namespace{
     // and never less than this, in seconds
     constexpr double uploadSlice = 0.004;
     double uploadTime = 0.0;
+
+    // false when a face has no pixels
+    bool getFaces(std::array<TextureData,6>& data, int numFaces, void* faces[], size_t sizes[]){
+        for (int f = 0; f < numFaces; f++){
+            faces[f] = data.at(f).getData();
+            sizes[f] = (size_t)data.at(f).getSize();
+            if (!faces[f] || sizes[f] == 0){
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 textures_t& TexturePool::getMap(){
@@ -73,16 +86,12 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 	void* data_array[6];
 	size_t size_array[6];
 
-	for (int f = 0; f < numFaces; f++){
-		data_array[f] = data->at(f).getData();
-		size_array[f] = (size_t)data->at(f).getSize();
-		if (!data_array[f] || size_array[f] == 0){
-			// Pixel data was released or never populated. Skip the upload so we
-			// don't trigger Sokol's VALIDATE_IMAGEDATA_NODATA. The caller will
-			// fall back and Texture::load() will refresh the data on a later try.
-			Log::error("Texture data is empty: %s", id.c_str());
-			return NULL;
-		}
+	if (!getFaces(*data, numFaces, data_array, size_array)){
+		// Pixel data was released or never populated. Skip the upload so we
+		// don't trigger Sokol's VALIDATE_IMAGEDATA_NODATA. The caller will
+		// fall back and Texture::load() will refresh the data on a later try.
+		Log::error("Texture data is empty: %s", id.c_str());
+		return NULL;
 	}
 
 	if (!shared){
@@ -160,17 +169,8 @@ void TexturePool::remove(const std::string& id){
 void TexturePool::invalidate(const std::string& id){
 	auto& map = getMap();
 
-	std::vector<std::string> keys = {id};
-	const std::string prefix = id + "|sampler=";
-	for (auto it = map.lower_bound(prefix); it != map.end() && it->first.rfind(prefix, 0) == 0; ++it){
-		keys.push_back(it->first);
-	}
-
-	for (const std::string& key : keys){
+	for (const std::string& key : getKeys(id)){
 		auto it = map.find(key);
-		if (it == map.end()){
-			continue;
-		}
 
 		if (!it->second || it->second.use_count() <= 1){
 			if (it->second){
@@ -179,6 +179,53 @@ void TexturePool::invalidate(const std::string& id){
 			map.erase(it);
 		}else{
 			getInvalidated().insert(key);
+		}
+	}
+}
+
+std::vector<std::string> TexturePool::getKeys(const std::string& id){
+	auto& map = getMap();
+
+	std::vector<std::string> keys;
+	if (map.count(id)){
+		keys.push_back(id);
+	}
+	const std::string prefix = id + "|sampler=";
+	for (auto it = map.lower_bound(prefix); it != map.end() && it->first.rfind(prefix, 0) == 0; ++it){
+		keys.push_back(it->first);
+	}
+
+	return keys;
+}
+
+bool TexturePool::contains(const std::string& id){
+	auto& map = getMap();
+	// keys that start with the id sort right after it
+	for (auto it = map.lower_bound(id); it != map.end() && it->first.compare(0, id.size(), id) == 0; ++it){
+		if (it->first.size() == id.size() || it->first.compare(id.size(), 9, "|sampler=") == 0){
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void TexturePool::replace(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>>& data){
+	int numFaces = (type == TextureType::TEXTURE_CUBE) ? 6 : 1;
+
+	void* data_array[6];
+	size_t size_array[6];
+
+	if (!data || !getFaces(*data, numFaces, data_array, size_array)){
+		return;
+	}
+
+	TextureData& face = data->at(0);
+	for (const std::string& key : getKeys(id)){
+		std::shared_ptr<TextureRender>& render = getMap()[key];
+		if (render && render->replaceTexture(key, face.getWidth(), face.getHeight(), face.getColorFormat(), type, numFaces, data_array, size_array)){
+			render->setTransparent(face.isTransparent());
+			getInvalidated().erase(key);
 		}
 	}
 }

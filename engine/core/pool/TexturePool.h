@@ -10,6 +10,7 @@
 #include <memory>
 #include <array>
 #include <set>
+#include <vector>
 
 namespace doriax{
 
@@ -19,6 +20,8 @@ namespace doriax{
     private:
         static textures_t& getMap();
         static std::set<std::string>& getInvalidated();
+        // the id and its sampler variants
+        static std::vector<std::string> getKeys(const std::string& id);
 
     public:
         // the sampler is baked into the backend texture, so a non-default one is part of the key
@@ -30,6 +33,9 @@ namespace doriax{
         static void remove(const std::string& id);
         // also the id's sampler variants
         static void invalidate(const std::string& id);
+        static bool contains(const std::string& id);
+        // new pixels for it and its sampler variants, in place
+        static void replace(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>>& data);
 
         // necessary for engine shutdown
         static void clear();

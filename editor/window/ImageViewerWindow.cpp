@@ -8,6 +8,7 @@
 #include "external/IconsFontAwesome6.h"
 #include "Out.h"
 #include "Project.h"
+#include "util/FileUtils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,8 @@ void editor::ImageViewerWindow::releaseRetiredTextures() {
 void editor::ImageViewerWindow::loadImage(Instance& instance) {
     TextureData imageData;
     const std::filesystem::path fullPath = resolveFilepath(instance.filepath);
+    std::error_code ec;
+    instance.writeTime = std::filesystem::last_write_time(fullPath, ec);
     const bool decoded = imageData.loadTextureFromFile(fullPath.string().c_str());
     if (!decoded || !imageData.getData() || imageData.getWidth() <= 0 || imageData.getHeight() <= 0) {
         imageData.releaseImageData();
@@ -99,6 +102,20 @@ void editor::ImageViewerWindow::loadImage(Instance& instance) {
     retireTexture(instance.texture);
     instance.texture = nextTexture;
     instance.loadError.clear();
+}
+
+bool editor::ImageViewerWindow::reloadChangedFiles() {
+    bool reloaded = false;
+    for (auto& [key, instance] : instances) {
+        std::error_code ec;
+        std::filesystem::file_time_type time = std::filesystem::last_write_time(resolveFilepath(instance.filepath), ec);
+        if (!ec && time != instance.writeTime && !FileUtils::isBeingWritten(time)) {
+            loadImage(instance);
+            reloaded = true;
+        }
+    }
+
+    return reloaded;
 }
 
 void editor::ImageViewerWindow::openFile(const std::filesystem::path& path, bool dockToCentral) {

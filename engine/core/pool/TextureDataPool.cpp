@@ -14,6 +14,7 @@
 using namespace doriax;
 
 std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> TextureDataPool::pendingBuilds;
+std::map<std::string, TextureFiles> TextureDataPool::files;
 std::mutex TextureDataPool::cacheMutex;
 std::atomic<bool> TextureDataPool::shutdownRequested{false};
 
@@ -152,6 +153,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         }
 
         // Start new async build
+        files[id] = {paths, numFaces, fixAlphaBorder};
         std::string textureName = getTextureDisplayName(paths[0].empty() ? id : paths[0]);
         uint64_t buildId = std::hash<std::string>{}(id);
 
@@ -165,6 +167,10 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         );
 
     } else {
+        {
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            files[id] = {paths, numFaces, fixAlphaBorder};
+        }
         // Synchronous loading remains the same
         try {
             shared = loadTextureInternal(id, paths, numFaces, fixAlphaBorder, false);
@@ -181,6 +187,31 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
 
     result.state = ResourceLoadState::Loading;
     return result;
+}
+
+std::map<std::string, TextureFiles> TextureDataPool::getFiles() {
+    std::lock_guard<std::mutex> lock(cacheMutex);
+
+    return files;
+}
+
+std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const std::string& id) {
+    TextureFiles source;
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        auto it = files.find(id);
+        if (it == files.end()) {
+            return nullptr;
+        }
+        source = it->second;
+    }
+
+    try {
+        return loadTextureInternal(id, source.paths, source.numFaces, source.fixAlphaBorder, false);
+    } catch (const std::exception&) {
+        // logged where it failed
+        return nullptr;
+    }
 }
 
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool trackProgress) {
@@ -444,6 +475,7 @@ void TextureDataPool::clear(){
 			}
 		}
 		pendingBuilds.clear();
+		files.clear();
 	}
 	getMap().clear();
 }

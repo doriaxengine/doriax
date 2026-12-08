@@ -608,6 +608,12 @@ namespace doriax::editor{
 
         // reloads what uses the shader, or any shader file when null
         void flagCustomShaderUsers(const std::string* shader);
+        // what was built from the image's size or transparency
+        void flagTextureUsers(const std::string& path);
+        // the image files of loaded textures, as last seen
+        std::unordered_map<std::string, std::filesystem::file_time_type> textureFileTimes;
+        std::vector<std::string> textureChecks;
+        std::chrono::steady_clock::time_point nextTextureRound;
 
     public:
         // Factory defaults, also used by the settings dialog to restore a value
@@ -932,6 +938,8 @@ namespace doriax::editor{
         void invalidateCustomShaders();
         // the same for one shader file or graph and its callers
         void invalidateCustomShader(const std::string& shader);
+        // image files edited outside the editor, true when one was
+        bool reloadChangedTextures();
 
         SceneProject* getScene(uint32_t sceneId);
         const SceneProject* getScene(uint32_t sceneId) const;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -219,6 +220,12 @@ public:
     static std::string pathToGenericUtf8(const std::filesystem::path& path) {
         const auto utf8 = path.generic_u8string();
         return std::string(utf8.begin(), utf8.end());
+    }
+
+    // written so recently that a writer may still be at it
+    static bool isBeingWritten(std::filesystem::file_time_type writeTime) {
+        const auto age = std::filesystem::file_time_type::clock::now() - writeTime;
+        return age >= std::chrono::seconds(0) && age < std::chrono::milliseconds(500);
     }
 
     // False when string() would throw, as before Windows 10 1903 for names outside the ANSI code page

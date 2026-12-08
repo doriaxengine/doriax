@@ -27,6 +27,7 @@ namespace doriax::editor {
             bool fitToWindow = true;
 
             std::filesystem::path filepath;
+            std::filesystem::file_time_type writeTime;
             std::string loadError;
             Texture texture;
 
@@ -54,6 +55,8 @@ namespace doriax::editor {
         void openFile(const std::filesystem::path& path, bool dockToCentral = true);
         void closeFile(const std::filesystem::path& path);
         void closeAll();
+        // images edited outside the editor, true when one was
+        bool reloadChangedFiles();
         void show();
 
         bool isFileOpen(const std::filesystem::path& path) const;

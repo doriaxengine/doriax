@@ -529,6 +529,21 @@ void editor::ResourcesWindow::refreshProjectFiles(){
     }
 }
 
+void editor::ResourcesWindow::refreshChangedThumbnails(){
+    for (FileEntry& file : files){
+        if (file.type != FileType::IMAGE && file.type != FileType::MATERIAL && file.type != FileType::MODEL)
+            continue;
+
+        std::error_code ec;
+        const fs::path path = currentPath / file.name;
+        fs::file_time_type time = fs::last_write_time(path, ec);
+        if (!ec && time != file.writeTime && !FileUtils::isBeingWritten(time)){
+            file.writeTime = time;
+            notifyResourceFileChanged(path);
+        }
+    }
+}
+
 bool editor::ResourcesWindow::fileNotInProject(const FileEntry& fe) const{
     if (fe.type != FileType::SCENE && fe.type != FileType::BUNDLE)
         return false;
@@ -1729,6 +1744,8 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
             }
 
             if (fileEntry.type == FileType::IMAGE || fileEntry.type == FileType::MATERIAL || fileEntry.type == FileType::MODEL) {
+                std::error_code timeError;
+                fileEntry.writeTime = entry.last_write_time(timeError);
                 queueThumbnailGeneration(entry.path(), fileEntry.type);
             }
         } else {
@@ -2773,6 +2790,7 @@ void editor::ResourcesWindow::show() {
             } else {
                 // The project can change without touching this directory
                 refreshProjectFiles();
+                refreshChangedThumbnails();
             }
         } catch (const fs::filesystem_error& e) {
             // Handle potential filesystem errors silently

@@ -7,6 +7,8 @@
 #include "manager/SceneManager.h"
 #include "render/SystemRender.h"
 
+#include <set>
+
 using namespace doriax;
 
 namespace {
@@ -411,6 +413,52 @@ std::string Texture::buildPathTextureId() const {
         pathId += "|alphaborder";
     }
     return pathId;
+}
+
+std::vector<std::string> Texture::getLoadedFiles(){
+    std::set<std::string> loaded;
+    for (const auto& [id, files] : TextureDataPool::getFiles()){
+        if (files.numFaces == 1 && TexturePool::contains(id)){
+            loaded.insert(TextureData::parseSvgScalePath(files.paths[0]));
+        }
+    }
+
+    return std::vector<std::string>(loaded.begin(), loaded.end());
+}
+
+bool Texture::reloadFile(const std::string& path){
+    bool changed = false;
+    for (const auto& [id, files] : TextureDataPool::getFiles()){
+        if (files.numFaces != 1 || TextureData::parseSvgScalePath(files.paths[0]) != path || !TexturePool::contains(id)){
+            continue;
+        }
+
+        // pixels kept on the CPU are their keeper's, as terrain maps
+        std::shared_ptr<std::array<TextureData,6>> shared = TextureDataPool::get(id);
+        if (hasTexturePixels(shared, 1)){
+            continue;
+        }
+
+        std::shared_ptr<std::array<TextureData,6>> data = TextureDataPool::reloadFromFile(id);
+        if (!data){
+            continue;
+        }
+
+        TexturePool::replace(id, TextureType::TEXTURE_2D, data);
+
+        // the copy holders share: new size, no pixels
+        TextureData& face = data->at(0);
+        face.releaseImageData();
+        if (shared){
+            TextureData& old = shared->at(0);
+            changed = changed || old.getOriginalWidth() != face.getOriginalWidth() || old.getOriginalHeight() != face.getOriginalHeight() || old.isTransparent() != face.isTransparent();
+            old = face;
+        }else{
+            changed = true;
+        }
+    }
+
+    return changed;
 }
 
 TextureLoadResult Texture::load() {

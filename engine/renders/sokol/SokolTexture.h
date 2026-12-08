@@ -16,6 +16,7 @@ namespace doriax{
         sg_sampler sampler;
         sg_view view;
         ColorFormat colorFormat; // of a render target
+        bool mipmaps;
 
         sg_image_type getTextureType(TextureType textureType);
         sg_filter getFilter(TextureFilter textureFilter);
@@ -23,7 +24,11 @@ namespace doriax{
         uint32_t getMaxAnisotropy(TextureFilter minFilter, TextureFilter magFilter);
         sg_wrap getWrap(TextureWrap textureWrap);
 
-        sg_image generateMipmaps(const sg_image_desc* desc_);
+        void* generateMipmaps(sg_image_desc& desc);
+        void makeTexture(
+                    const std::string& label, int width, int height,
+                    ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]);
+        void makeImage(const sg_image_desc& desc);
         void createTextureView(const char* label);
         bool createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap);
 
@@ -42,6 +47,10 @@ namespace doriax{
                     const std::string& label, int width, int height,
                     ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[],
                     TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV);
+        // new pixels under the same handles and sampler
+        bool replaceTexture(
+                    const std::string& label, int width, int height,
+                    ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]);
 
         // creates a cubemap with custom (pre-filtered) mipmap data,
         // data[level] must contain all 6 faces in one contiguous block
