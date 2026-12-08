@@ -4136,6 +4136,9 @@ bool editor::Exporter::collectPlugins() {
             setError("Plugin " + where + " " + plugin.error);
             return false;
         }
+        for (const std::string& warning : plugin.warnings) {
+            Out::warning("Plugin %s %s", where.c_str(), warning.c_str());
+        }
         // The export writes the module's own
         std::error_code ec;
         if (plugin.hasAndroid && fs::exists(plugin.getAndroidDir() / "build.gradle", ec)) {

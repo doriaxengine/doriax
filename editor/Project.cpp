@@ -5204,6 +5204,13 @@ std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(boo
             }
             continue;
         }
+        if (warnInvalid) {
+            for (const std::string& warning : plugin.warnings) {
+                Out::warning("Plugin %s: %s %s",
+                    FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.dir, getProjectPath())).c_str(),
+                    NativePlugins::descriptorName, warning.c_str());
+            }
+        }
         plugins.push_back(std::move(plugin));
     }
     return plugins;

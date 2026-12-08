@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <initializer_list>
 #include <map>
 
 using namespace doriax;
@@ -146,10 +147,22 @@ namespace {
     // Keeps the first error, the one the descriptor shows first
     struct Reader {
         std::string& error;
+        std::vector<std::string>& warnings;
 
         bool fail(const std::string& message) {
             if (error.empty()) error = message;
             return false;
+        }
+
+        // A key nothing reads, as a misspelled one, would leave its setting out unseen
+        void keys(const YAML::Node& node, const std::string& prefix, std::initializer_list<const char*> known) {
+            if (!node || !node.IsMap()) return;
+            for (const auto& entry : node) {
+                const std::string key = scalar(entry.first);
+                if (std::none_of(known.begin(), known.end(), [&](const char* name) { return key == name; })) {
+                    warnings.push_back("ignores " + prefix + key + ", which is not one of its keys");
+                }
+            }
         }
 
         bool section(const YAML::Node& node, const std::string& name) {
@@ -227,6 +240,7 @@ namespace {
         std::error_code ec;
         part.present = fs::is_directory(partDir, ec) || node;
         if (!reader.section(node, key) || !node || !node.IsMap()) return reader.error.empty();
+        reader.keys(node, key + ".", {"class", "frameworks", "embed", "packages", "plist"});
 
         if (node["class"]) {
             part.className = scalar(node["class"]);
@@ -267,6 +281,7 @@ namespace {
         if (packages && !packages.IsSequence()) return reader.fail(key + ".packages must be a list");
         for (const auto& item : packages ? packages : YAML::Node(YAML::NodeType::Sequence)) {
             if (!item.IsMap()) return reader.fail(key + ".packages takes maps with url, version and products");
+            reader.keys(item, key + ".packages.", {"url", "version", "products"});
             editor::PluginSwiftPackage package;
             package.url = scalar(item["url"]);
             package.version = scalar(item["version"]);
@@ -309,7 +324,7 @@ namespace {
         plugin.hasLua = fs::is_directory(plugin.getLuaDir(), ec);
 
         const std::string folderName = editor::FileUtils::pathToUtf8(dir.filename());
-        Reader reader{plugin.error};
+        Reader reader{plugin.error, plugin.warnings};
 
         YAML::Node root;
         try {
@@ -331,6 +346,8 @@ namespace {
                 if (plugin.name.empty()) plugin.name = folderName;
                 return plugin;
             }
+            // lua and editor parts are their folders alone
+            reader.keys(root, "", {"name", "version", "android", "ios", "macos", "web", "cpp"});
             if (root["version"]) {
                 plugin.version = scalar(root["version"]);
                 if (!isVersion(plugin.version)) {
@@ -360,6 +377,7 @@ namespace {
             if (android) plugin.hasAndroid = true;
 
             plugin.androidNamespace = "org.doriaxengine.plugins." + toLower(plugin.name);
+            reader.keys(android, "android.", {"class", "namespace", "minSdk", "dependencies", "repositories"});
             if (android && android.IsMap()) {
                 if (android["class"]) {
                     plugin.androidClass = scalar(android["class"]);
@@ -396,6 +414,7 @@ namespace {
             const YAML::Node web = root["web"];
             if (!reader.section(web, "web")) return plugin;
             if (web) plugin.hasWeb = true;
+            reader.keys(web, "web.", {"class"});
             if (web && web.IsMap() && web["class"]) {
                 plugin.webClass = scalar(web["class"]);
                 if (!isJavaScriptName(plugin.webClass)) {
@@ -407,6 +426,7 @@ namespace {
             const YAML::Node cpp = root["cpp"];
             if (!reader.section(cpp, "cpp")) return plugin;
             if (cpp) plugin.hasCpp = true;
+            reader.keys(cpp, "cpp.", {"class", "header", "platforms"});
             if (cpp && cpp.IsMap()) {
                 if (cpp["class"]) {
                     plugin.cppClass = scalar(cpp["class"]);

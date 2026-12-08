@@ -1775,6 +1775,14 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                         ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
                         ImGui::PopStyleColor();
                         ImGui::Unindent(textIndent);
+                    } else if (enabled) {
+                        for (const std::string& warning : plugin.warnings) {
+                            ImGui::Indent(textIndent);
+                            ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
+                            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, warning.c_str());
+                            ImGui::PopStyleColor();
+                            ImGui::Unindent(textIndent);
+                        }
                     }
 
                     ImGui::PopID();
@@ -1865,6 +1873,12 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                         ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
                         ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
                         ImGui::PopStyleColor();
+                    } else {
+                        for (const std::string& warning : plugin.warnings) {
+                            ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
+                            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, warning.c_str());
+                            ImGui::PopStyleColor();
+                        }
                     }
                     ImGui::PopID();
                 }
