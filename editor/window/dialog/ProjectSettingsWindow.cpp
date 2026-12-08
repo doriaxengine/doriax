@@ -951,13 +951,13 @@ void ProjectSettingsWindow::open(Project* project) {
     snprintf(m_androidAdmobAppIdBuffer, sizeof(m_androidAdmobAppIdBuffer), "%s", android.admobAppId.c_str());
     m_androidBillingEnabled = android.billingEnabled;
     m_disabledPlugins = project->getDisabledPlugins();
-    m_plugins = NativePlugins::scan(project->getProjectPath());
-    m_pluginsRescanned = false;
+    m_libraryPlugins = project->getLibraryPlugins();
+    m_libraryStatus.clear();
     m_trustedProject = AppSettings::isTrustedProject(project->getProjectPath());
     // also without editor parts, so a trust can be taken back
-    m_showTrustRow = m_trustedProject || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
-        return plugin.hasEditor;
-    });
+    m_showTrustRow = m_trustedProject;
+    rescanPlugins();
+    m_pluginsRescanned = false;
 
     m_startSceneId = project->getStartSceneId();
     const SceneProject* startScene = project->getScene(m_startSceneId);
@@ -1459,24 +1459,80 @@ void ProjectSettingsWindow::drawPlatformsSettings() {
     endSettingsPanel();
 }
 
+// Names of plugins clash without regard to case
+static std::string lowerName(std::string name) {
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
+void ProjectSettingsWindow::rescanPlugins() {
+    m_plugins = NativePlugins::scan(m_project->getProjectPath(), AppSettings::getPluginLibraryFolders());
+    m_pluginsRescanned = true;
+    // the library's editor parts are the user's own, so need no trust
+    m_showTrustRow = m_showTrustRow || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
+        return plugin.hasEditor && !plugin.library;
+    });
+}
+
+void ProjectSettingsWindow::copyPluginToProject(const NativePluginInfo& plugin) {
+    const fs::path target = m_project->getProjectPath() / "plugins" / plugin.dir.filename();
+    const std::string shown = FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(target, m_project->getProjectPath()));
+    std::error_code ec;
+    if (fs::exists(target, ec)) {
+        m_libraryStatus = "The project already has " + shown + ".";
+        return;
+    }
+    // without hidden files like .git; links stay links
+    fs::create_directories(target, ec);
+    for (auto it = fs::recursive_directory_iterator(plugin.dir, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const fs::path name = it->path().filename();
+        if (!name.empty() && name.native()[0] == '.') {
+            it.disable_recursion_pending();
+            continue;
+        }
+        const fs::path destination = target / it->path().lexically_relative(plugin.dir);
+        std::error_code typeEc;
+        if (it->is_symlink(typeEc)) {
+            fs::copy_symlink(it->path(), destination, ec);
+        } else if (it->is_directory(typeEc)) {
+            fs::create_directories(destination, ec);
+        } else {
+            fs::copy_file(it->path(), destination, ec);
+        }
+        if (ec) break;
+    }
+    if (ec) {
+        m_libraryStatus = "Could not copy the " + plugin.name + " plugin: " + ec.message();
+        return;
+    }
+    m_libraryStatus = "Copied to " + shown + ". The project uses its own copy now.";
+    m_libraryPlugins.erase(plugin.name);
+    rescanPlugins();
+}
+
 void ProjectSettingsWindow::drawPluginsSettings() {
     if (beginSettingsPanel("##PluginsSettingsPanel")) {
         const ImGuiStyle& style = ImGui::GetStyle();
 
         if (ImGui::CollapsingHeader("Project Plugins", ImGuiTreeNodeFlags_DefaultOpen)) {
-            if (m_plugins.empty()) {
+            const bool projectPlugins = std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
+                return !plugin.library;
+            });
+            if (!projectPlugins) {
                 drawSectionNote("No plugins in the project. A plugin is a folder with a doriax-plugin.yaml, "
-                    "holding code for Android, iOS, macOS, the web, C++ or the editor.");
+                    "holding code for Android, iOS, macOS, the web, C++, Lua or the editor.");
             } else {
                 drawSectionNote("Folders of the project with a doriax-plugin.yaml. Unchecked ones stay in the project, "
                     "but builds and the editor leave them out.");
             }
 
-            if (!m_plugins.empty() && beginSettingsTable("##PluginsSettingsTable")) {
+            if (projectPlugins && beginSettingsTable("##PluginsSettingsTable")) {
                 const float textIndent = ImGui::GetFrameHeight() + style.ItemSpacing.x;
 
                 for (size_t i = 0; i < m_plugins.size(); i++) {
                     const NativePluginInfo& plugin = m_plugins[i];
+                    if (plugin.library) continue;
                     ImGui::PushID(static_cast<int>(i));
 
                     bool enabled = m_disabledPlugins.count(plugin.name) == 0;
@@ -1503,6 +1559,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                     if (plugin.macos.present) parts.push_back({"macOS", false});
                     if (plugin.hasWeb) parts.push_back({"Web", false});
                     if (plugin.hasCpp) parts.push_back({"C++", false});
+                    if (plugin.hasLua) parts.push_back({"Lua", false});
                     if (plugin.hasEditor) parts.push_back({"Editor", true});
 
                     ImGui::SameLine();
@@ -1558,14 +1615,93 @@ void ProjectSettingsWindow::drawPluginsSettings() {
             }
 
             if (ImGui::Button(ICON_FA_ARROWS_ROTATE " Refresh##RefreshPlugins")) {
-                m_plugins = NativePlugins::scan(m_project->getProjectPath());
-                m_pluginsRescanned = true;
-                m_showTrustRow = m_showTrustRow || m_trustedProject
-                    || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
-                        return plugin.hasEditor;
-                    });
+                rescanPlugins();
             }
-            ImGui::SetItemTooltip("Rescan the project folder for plugins and doriax-plugin.yaml changes.");
+            ImGui::SetItemTooltip("Rescan the project and the plugin library for plugins and doriax-plugin.yaml changes.");
+        }
+
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("Plugin Library", ImGuiTreeNodeFlags_DefaultOpen)) {
+            drawSectionNote("Plugins installed once on this computer, in the folders of Editor Settings > Plugins. "
+                "Tick those the project uses; project.yaml keeps their names and versions. Editor tools run in every project.");
+
+            std::set<std::string> projectNames, libraryNames;
+            for (const NativePluginInfo& plugin : m_plugins) {
+                (plugin.library ? libraryNames : projectNames).insert(lowerName(plugin.name));
+            }
+            const NativePluginInfo* copied = nullptr;
+            std::string stopped;
+            if ((!libraryNames.empty() || !m_libraryPlugins.empty()) && beginSettingsTable("##PluginLibraryTable")) {
+                for (size_t i = 0; i < m_plugins.size(); i++) {
+                    const NativePluginInfo& plugin = m_plugins[i];
+                    if (!plugin.library) continue;
+                    ImGui::PushID(static_cast<int>(i));
+                    beginSettingsRow(plugin.name.c_str());
+
+                    const bool hidden = projectNames.count(lowerName(plugin.name)) > 0;
+                    const auto used = m_libraryPlugins.find(plugin.name);
+                    const std::string info = (plugin.version.empty() ? std::string("no version") : plugin.version) + " \xc2\xb7 "
+                        + (plugin.isEditorTool() ? std::string("editor tool, in every project") : NativePlugins::getPartNames(plugin));
+                    if (hidden) {
+                        ImGui::TextDisabled("%s \xc2\xb7 the project's own %s plugin is used instead", info.c_str(), plugin.name.c_str());
+                    } else if (plugin.isEditorTool()) {
+                        ImGui::TextDisabled("%s", info.c_str());
+                    } else {
+                        bool use = used != m_libraryPlugins.end();
+                        if (ImGui::Checkbox("Use##UseLibraryPlugin", &use)) {
+                            if (use) {
+                                m_libraryPlugins[plugin.name] = plugin.version;
+                            } else {
+                                m_libraryPlugins.erase(plugin.name);
+                            }
+                        }
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("%s", info.c_str());
+                    }
+                    if (!hidden) {
+                        ImGui::SameLine();
+                        if (ImGui::Button("Copy to Project")) copied = &plugin;
+                        ImGui::SetItemTooltip("Copies it into the project's plugins folder, for a team or a build server");
+                    }
+
+                    if (!hidden && used != m_libraryPlugins.end() && used->second != plugin.version) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                        ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " The project was set up with %s",
+                            used->second.empty() ? "a version without a number" : used->second.c_str());
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                        if (ImGui::Button(("Use " + (plugin.version.empty() ? std::string("This One") : plugin.version)).c_str())) {
+                            m_libraryPlugins[plugin.name] = plugin.version;
+                        }
+                    }
+                    if (!plugin.error.empty()) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                        ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
+                        ImGui::PopStyleColor();
+                    }
+                    ImGui::PopID();
+                }
+
+                // used, but missing from this computer's library
+                for (const auto& [name, version] : m_libraryPlugins) {
+                    if (libraryNames.count(lowerName(name)) || projectNames.count(lowerName(name))) continue;
+                    ImGui::PushID(name.c_str());
+                    beginSettingsRow(name.c_str());
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                    ImGui::TextUnformatted(ICON_FA_TRIANGLE_EXCLAMATION " Not in this computer's plugin library");
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    if (ImGui::Button("Stop Using")) stopped = name;
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            } else {
+                ImGui::TextDisabled("No plugins in the library of this computer.");
+            }
+
+            if (!stopped.empty()) m_libraryPlugins.erase(stopped);
+            if (copied) copyPluginToProject(*copied);
+            if (!m_libraryStatus.empty()) ImGui::TextWrapped("%s", m_libraryStatus.c_str());
         }
 
         if (m_showTrustRow) {
@@ -1581,7 +1717,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                     std::string activeEditorPlugins;
                     bool hasAnyEditorPlugin = false;
                     for (const NativePluginInfo& plugin : m_plugins) {
-                        if (!plugin.hasEditor) continue;
+                        if (!plugin.hasEditor || plugin.library) continue;
                         hasAnyEditorPlugin = true;
                         if (m_disabledPlugins.count(plugin.name) == 0 && plugin.error.empty()) {
                             if (!activeEditorPlugins.empty()) activeEditorPlugins += ", ";
@@ -2071,6 +2207,7 @@ bool ProjectSettingsWindow::applySettings() {
     applyTextBuffer(android.admobAppId, m_androidAdmobAppIdBuffer);
     android.billingEnabled = m_androidBillingEnabled;
     m_project->setDisabledPlugins(m_disabledPlugins);
+    m_project->setLibraryPlugins(m_libraryPlugins);
     AppSettings::setTrustedProject(m_project->getProjectPath(), m_trustedProject);
     // plugins Refresh found run their editor parts now, as the list shows
     if (m_pluginsRescanned) {

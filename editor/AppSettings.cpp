@@ -47,6 +47,53 @@ std::filesystem::path trustFilePath() {
     return dir.empty() ? std::filesystem::path() : dir / "trusted_projects.yaml";
 }
 
+// The user's alone too: library editor parts skip the trust prompt
+std::filesystem::path pluginLibraryFilePath() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "plugin_library.yaml";
+}
+
+std::vector<std::filesystem::path> readUserPathList(const std::filesystem::path& file, const char* key) {
+    std::vector<std::filesystem::path> paths;
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return paths;
+    try {
+        const YAML::Node list = TextEncoding::loadYamlFile(file)[key];
+        if (!list.IsSequence()) return paths;
+        for (const auto& item : list) {
+            const std::string text = item.as<std::string>();
+            if (!text.empty()) paths.push_back(FileUtils::pathFromUtf8(text));
+        }
+    } catch (const std::exception& e) {
+        Out::error("Failed to read %s: %s", FileUtils::pathToUtf8(file).c_str(), e.what());
+    }
+    return paths;
+}
+
+// Without a user folder, what it holds lasts for this run
+void writeUserPathList(const std::filesystem::path& file, const char* key, const std::vector<std::filesystem::path>& paths) {
+    if (file.empty()) return;
+    YAML::Node node;
+    node[key] = YAML::Node(YAML::NodeType::Sequence);
+    for (const auto& path : paths) {
+        node[key].push_back(FileUtils::pathToUtf8(path));
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    // whole or not at all, for another editor reading it
+    std::filesystem::path temp = file;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp);
+        if (!out || !(out << YAML::Dump(node) << "\n")) {
+            Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
+            return;
+        }
+    }
+    std::filesystem::rename(temp, file, ec);
+    if (ec) Out::error("Failed to write %s: %s", FileUtils::pathToUtf8(file).c_str(), ec.message().c_str());
+}
+
 bool isWritableDirectory(const std::filesystem::path& dir) {
     // A directory, so an existing file with this name is never truncated
     const std::filesystem::path probe = dir / ".doriax_write_test";
@@ -130,6 +177,7 @@ std::filesystem::path AppSettings::configFilePath;
 YAML::Node AppSettings::settingsData;
 std::vector<std::filesystem::path> AppSettings::recentProjects;
 std::vector<std::filesystem::path> AppSettings::trustedProjects;
+std::vector<std::filesystem::path> AppSettings::extraPluginLibraryFolders;
 std::filesystem::path AppSettings::lastProjectPath;
 std::string AppSettings::lastCMakeCCompiler;
 std::string AppSettings::lastCMakeCxxCompiler;
@@ -179,50 +227,48 @@ bool AppSettings::initialize() {
 
     ensureConfigDirectory();
     loadTrustedProjects();
+    loadPluginLibrary();
     return loadSettings();
 }
 
 void AppSettings::loadTrustedProjects() {
     trustedProjects.clear();
-    const std::filesystem::path file = trustFilePath();
-    std::error_code ec;
-    if (file.empty() || !std::filesystem::exists(file, ec)) return;
-    try {
-        const YAML::Node projects = TextEncoding::loadYamlFile(file)["projects"];
-        if (!projects.IsSequence()) return;
-        for (const auto& path : projects) {
-            const std::string text = path.as<std::string>();
-            if (!text.empty()) trustedProjects.push_back(trustKey(FileUtils::pathFromUtf8(text)));
-        }
-    } catch (const std::exception& e) {
-        Out::error("Failed to read %s: %s", FileUtils::pathToUtf8(file).c_str(), e.what());
+    for (const std::filesystem::path& path : readUserPathList(trustFilePath(), "projects")) {
+        trustedProjects.push_back(trustKey(path));
     }
 }
 
 void AppSettings::saveTrustedProjects() {
-    // with no user folder, the trust lasts for this run
-    const std::filesystem::path file = trustFilePath();
-    if (file.empty()) return;
+    writeUserPathList(trustFilePath(), "projects", trustedProjects);
+}
 
-    YAML::Node node;
-    node["projects"] = YAML::Node(YAML::NodeType::Sequence);
-    for (const auto& path : trustedProjects) {
-        node["projects"].push_back(FileUtils::pathToUtf8(path));
+void AppSettings::loadPluginLibrary() {
+    extraPluginLibraryFolders = readUserPathList(pluginLibraryFilePath(), "folders");
+}
+
+std::filesystem::path AppSettings::getDefaultPluginLibraryFolder() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "plugins";
+}
+
+std::vector<std::filesystem::path> AppSettings::getPluginLibraryFolders() {
+    std::vector<std::filesystem::path> folders;
+    const std::filesystem::path defaultFolder = getDefaultPluginLibraryFolder();
+    if (!defaultFolder.empty()) folders.push_back(defaultFolder);
+    for (const auto& folder : extraPluginLibraryFolders) {
+        if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(folder);
     }
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    // whole or not at all, for another editor reading it
-    std::filesystem::path temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp);
-        if (!out || !(out << YAML::Dump(node) << "\n")) {
-            Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
-            return;
-        }
-    }
-    std::filesystem::rename(temp, file, ec);
-    if (ec) Out::error("Failed to write %s: %s", FileUtils::pathToUtf8(file).c_str(), ec.message().c_str());
+    return folders;
+}
+
+const std::vector<std::filesystem::path>& AppSettings::getExtraPluginLibraryFolders() {
+    return extraPluginLibraryFolders;
+}
+
+void AppSettings::setExtraPluginLibraryFolders(const std::vector<std::filesystem::path>& folders) {
+    if (folders == extraPluginLibraryFolders) return;
+    extraPluginLibraryFolders = folders;
+    writeUserPathList(pluginLibraryFilePath(), "folders", extraPluginLibraryFolders);
 }
 
 std::filesystem::path AppSettings::getConfigDirectory() {

@@ -2060,6 +2060,13 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         }
         root["disabledPlugins"] = disabledNode;
     }
+    if (!project->getLibraryPlugins().empty()) {
+        YAML::Node libraryNode(YAML::NodeType::Map);
+        for (const auto& [name, version] : project->getLibraryPlugins()) {
+            libraryNode[name] = version;
+        }
+        root["libraryPlugins"] = libraryNode;
+    }
     const SceneMaxValues& capacities = project->getCapacities();
     YAML::Node capacitiesNode;
     if (capacities.maxSubmeshes) capacitiesNode["maxSubmeshes"] = capacities.maxSubmeshes;
@@ -2405,6 +2412,14 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
             disabled.insert(pluginNode.as<std::string>());
         }
         project->setDisabledPlugins(disabled);
+    }
+    if (node["libraryPlugins"] && node["libraryPlugins"].IsMap()) {
+        std::map<std::string, std::string> plugins;
+        for (const auto& entry : node["libraryPlugins"]) {
+            const std::string version = entry.second.IsScalar() ? entry.second.as<std::string>() : std::string();
+            plugins[entry.first.as<std::string>()] = version;
+        }
+        project->setLibraryPlugins(plugins);
     }
     if (node["physics3D"]) {
         project->setPhysics3DEnabled(node["physics3D"].as<bool>());

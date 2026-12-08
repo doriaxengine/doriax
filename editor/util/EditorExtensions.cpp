@@ -589,10 +589,13 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 
     const fs::path projectPath = project ? project->getProjectPath() : fs::path();
     const std::set<std::string> disabled = project ? project->getDisabledPlugins() : std::set<std::string>();
+    const std::map<std::string, std::string> library = project ? project->getLibraryPlugins() : std::map<std::string, std::string>();
+    const std::vector<fs::path> libraryFolders = AppSettings::getPluginLibraryFolders();
     // another editor may have changed them
     if (projectPath != loadedProjectPath) AppSettings::loadTrustedProjects();
     const bool trusted = AppSettings::isTrustedProject(projectPath);
-    if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || trusted != loadedTrusted) {
+    if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || library != loadedLibraryPlugins
+            || libraryFolders != loadedLibraryFolders || trusted != loadedTrusted) {
         reloadRequested = false;
         // the same project keeps its windows open
         std::map<std::string, std::set<std::string>> openWindows;
@@ -610,6 +613,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         unload();
         loadedProjectPath = projectPath;
         loadedDisabledPlugins = disabled;
+        loadedLibraryPlugins = library;
+        loadedLibraryFolders = libraryFolders;
         loadedTrusted = trusted;
         if (!projectPath.empty()) load(openWindows);
         return;
@@ -628,14 +633,16 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 }
 
 void editor::EditorExtensions::load(const std::map<std::string, std::set<std::string>>& openWindows) {
-    for (NativePluginInfo& plugin : NativePlugins::scan(loadedProjectPath)) {
-        if (!plugin.hasEditor || loadedDisabledPlugins.count(plugin.name)) continue;
+    const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(loadedProjectPath, loadedLibraryFolders),
+        loadedDisabledPlugins, loadedLibraryPlugins);
+    for (const NativePluginInfo& plugin : plugins) {
+        if (!plugin.hasEditor) continue;
         if (!plugin.error.empty()) {
             Out::warning("Plugin " + plugin.name + " is left out of the editor: " + NativePlugins::descriptorName + " " + plugin.error);
             continue;
         }
-        // their Lua can do anything: it waits for the user's trust
-        if (!loadedTrusted) {
+        // a project's Lua waits for trust; the library's is the user's own
+        if (!loadedTrusted && !plugin.library) {
             untrustedPlugins.push_back(plugin.name);
             continue;
         }

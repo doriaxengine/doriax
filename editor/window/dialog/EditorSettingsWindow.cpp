@@ -13,6 +13,7 @@
 #include "external/IconsFontAwesome6.h"
 #include "util/ExternalEditor.h"
 #include "util/FileDialogs.h"
+#include "util/FileUtils.h"
 #include "util/UIUtils.h"
 #include "window/Widgets.h"
 
@@ -192,6 +193,9 @@ void EditorSettingsWindow::open(Project* project, std::optional<Tab> tab, bool e
     m_expandAiChat = expandAiChat;
     m_project = project;
     m_cacheStatus.clear();
+    m_extraLibraryFolders = AppSettings::getExtraPluginLibraryFolders();
+    m_libraryStatus.clear();
+    rescanLibrary();
 
     m_kitsDetected = false;
     m_cmakeOverride = AppSettings::getCMakePath();
@@ -375,6 +379,11 @@ void EditorSettingsWindow::drawSettings() {
 
         if (ImGui::BeginTabItem("AI", nullptr, tabFlags(Tab::AI))) {
             drawAiSettings();
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Plugins", nullptr, tabFlags(Tab::Plugins))) {
+            drawPluginSettings();
             ImGui::EndTabItem();
         }
 
@@ -923,6 +932,100 @@ void EditorSettingsWindow::drawMcpSettings() {
     }
 }
 
+void EditorSettingsWindow::rescanLibrary() {
+    std::vector<std::filesystem::path> folders;
+    const std::filesystem::path defaultFolder = AppSettings::getDefaultPluginLibraryFolder();
+    if (!defaultFolder.empty()) folders.push_back(defaultFolder);
+    for (const auto& folder : m_extraLibraryFolders) {
+        if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(folder);
+    }
+    std::vector<std::string> errors;
+    m_libraryPlugins = NativePlugins::scan(std::filesystem::path(), folders, &errors);
+    // the default folder is made when used; extras show theirs
+    m_libraryFolderErrors.clear();
+    for (const auto& extra : m_extraLibraryFolders) {
+        const size_t index = static_cast<size_t>(std::find(folders.begin(), folders.end(), extra) - folders.begin());
+        m_libraryFolderErrors.push_back(index < errors.size() ? errors[index] : std::string());
+    }
+}
+
+void EditorSettingsWindow::drawPluginSettings() {
+    drawSettingsPanel("##EditorPluginSettingsPanel", [this]() {
+        const std::filesystem::path defaultFolder = AppSettings::getDefaultPluginLibraryFolder();
+        beginSettingsRow("Library Folder", "Plugins installed once for every project on this computer: copy a plugin folder here");
+        if (defaultFolder.empty()) {
+            ImGui::TextDisabled("This computer gives the editor no user folder; add folders below");
+        } else {
+            if (ImGui::Button("Open##OpenPluginLibrary")) {
+                std::error_code ec;
+                std::filesystem::create_directories(defaultFolder, ec);
+                auto openInShell = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+                const std::string folder = FileUtils::pathToUtf8(defaultFolder);
+                if (!openInShell || !openInShell(ImGui::GetCurrentContext(), folder.c_str())) {
+                    m_libraryStatus = "Could not open " + folder;
+                }
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(FileUtils::pathToGenericUtf8(defaultFolder).c_str());
+        }
+
+        int removed = -1;
+        for (size_t i = 0; i < m_extraLibraryFolders.size(); i++) {
+            ImGui::PushID(static_cast<int>(i));
+            beginSettingsRow(i == 0 ? "Extra Folders" : "", i == 0 ? "More folders with plugins, like one you develop beside several games" : nullptr);
+            if (ImGui::Button("Remove")) removed = static_cast<int>(i);
+            ImGui::SameLine();
+            ImGui::TextUnformatted(FileUtils::pathToGenericUtf8(m_extraLibraryFolders[i]).c_str());
+            if (i < m_libraryFolderErrors.size() && !m_libraryFolderErrors[i].empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " This folder %s", m_libraryFolderErrors[i].c_str());
+                ImGui::PopStyleColor();
+            }
+            ImGui::PopID();
+        }
+        if (removed >= 0) {
+            m_extraLibraryFolders.erase(m_extraLibraryFolders.begin() + removed);
+            rescanLibrary();
+        }
+        beginSettingsRow(m_extraLibraryFolders.empty() ? "Extra Folders" : "",
+            m_extraLibraryFolders.empty() ? "More folders with plugins, like one you develop beside several games" : nullptr);
+        if (ImGui::Button(ICON_FA_FOLDER_PLUS " Add Folder...##AddLibraryFolder")) {
+            const std::string chosen = FileDialogs::openFileDialog("", FILE_DIALOG_ALL, true);
+            if (!chosen.empty()) {
+                const std::filesystem::path folder = FileUtils::pathFromUtf8(chosen);
+                if (std::find(m_extraLibraryFolders.begin(), m_extraLibraryFolders.end(), folder) == m_extraLibraryFolders.end()) {
+                    m_extraLibraryFolders.push_back(folder);
+                    rescanLibrary();
+                }
+            }
+        }
+        ImGui::SetItemTooltip("A plugin folder, or a folder holding several of them");
+
+        beginSettingsRow("Plugins", "What the library holds. Projects tick those they use in Project Settings > Plugins; editor tools run in every project");
+        if (m_libraryPlugins.empty()) {
+            ImGui::TextDisabled("None yet");
+        }
+        for (size_t i = 0; i < m_libraryPlugins.size(); i++) {
+            const NativePluginInfo& plugin = m_libraryPlugins[i];
+            if (i > 0) beginSettingsRow("");
+            ImGui::TextUnformatted(plugin.name.c_str());
+            ImGui::SetItemTooltip("%s", FileUtils::pathToGenericUtf8(plugin.dir).c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s \xc2\xb7 %s", plugin.version.empty() ? "no version" : plugin.version.c_str(),
+                plugin.isEditorTool() ? "editor tool, in every project" : NativePlugins::getPartNames(plugin).c_str());
+            if (!plugin.error.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+                ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
+                ImGui::PopStyleColor();
+            }
+        }
+        if (!m_libraryStatus.empty()) {
+            beginSettingsRow("");
+            ImGui::TextWrapped("%s", m_libraryStatus.c_str());
+        }
+    });
+}
+
 void EditorSettingsWindow::drawAdvancedSettings() {
     drawSettingsPanel("##EditorAdvancedSettingsPanel", [this]() {
         beginSettingsRow("Shader Cache", "Shared by projects for this editor version. Shaders are rebuilt when needed.");
@@ -964,6 +1067,7 @@ bool EditorSettingsWindow::applySettings() {
         AppSettings::setLastCMakeKit(build.cCompiler, build.cxxCompiler, build.generator);
     }
     AppSettings::setEmsdkPath(m_emsdkOverride);
+    AppSettings::setExtraPluginLibraryFolders(m_extraLibraryFolders);
     AppSettings::setScriptEditor(m_scriptEditor);
     AppSettings::setScriptEditorCommand(m_scriptEditorCommand.data());
     applyAiSettings();

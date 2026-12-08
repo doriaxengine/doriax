@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "Exporter.h"
+#include "AppSettings.h"
 #include "EditorHost.h"
 #include "Factory.h"
 #include "Generator.h"
@@ -1103,6 +1104,7 @@ void editor::Exporter::runExport() {
 
     if (!clearGenerated()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
+    warnedLinks.clear();
     if (!collectPlugins()) return;
     if (!loadAndSaveAllScenes()) return;
     resolveShaderKeys();
@@ -1111,6 +1113,7 @@ void editor::Exporter::runExport() {
     if (isCancelled()) { setError("Export cancelled"); return; }
     // Lua before assets, which skips the sources the lua tree took
     if (!copyLua()) return;
+    if (!copyPluginLua()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyAssets()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
@@ -2194,7 +2197,7 @@ bool editor::Exporter::copyGenerated() try {
         // it with markers because the block is preprocessor-conditional.
         // The same for where logic graph scripts are, which ship in the Lua directory.
         size_t pos = std::string::npos;
-        for (const char* block : {"// DORIAX_ENTRY_POINT", "    // DORIAX_LOGIC_SCRIPTS"}) {
+        for (const char* block : {"// DORIAX_ENTRY_POINT", "    // DORIAX_LOGIC_SCRIPTS", "    // DORIAX_PLUGIN_LUA"}) {
             const std::string blockEnd = std::string(block) + "_END\n";
             pos = content.find(std::string(block) + "_BEGIN\n");
             if (pos != std::string::npos) {
@@ -2255,6 +2258,14 @@ bool editor::Exporter::copyGenerated() try {
         if (commentPos != std::string::npos) {
             content.replace(commentPos, editorOnlyComment.size(), exportComment);
         }
+        // the class headers of plugins, where the export puts them
+        for (const NativePluginInfo& plugin : plugins) {
+            if (!plugin.hasCpp || plugin.cppClass.empty()) continue;
+            const std::string playInclude = "#include \"" + NativePlugins::getHeaderInclude(plugin, project->getProjectPath()) + "\"\n";
+            const std::string exportInclude = "#include \"" + getPluginExportPath(plugin, NativePlugins::cppDirName) + "/" + plugin.cppHeader + "\"\n";
+            const size_t includePos = content.find(playInclude);
+            if (includePos != std::string::npos) content.replace(includePos, playInclude.size(), exportInclude);
+        }
 
         if (!FileUtils::writeIfChanged(generatedDst / "scene_scripts.cpp", content)) {
             setError("Failed to write exported scene_scripts.cpp");
@@ -2305,6 +2316,7 @@ bool editor::Exporter::copyAssets() try {
             return false;
         }
 
+        warnLinkedFolder(entry);
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (NativePlugins::isDescriptor(entry.path())) continue;
@@ -2408,6 +2420,7 @@ bool editor::Exporter::copyLua() try {
         std::string firstComponent = relPath.begin()->string();
         if (!firstComponent.empty() && (firstComponent[0] == '.' || firstComponent == "build")) { it.disable_recursion_pending(); continue; }
 
+        warnLinkedFolder(entry);
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (NativePlugins::isDescriptor(entry.path())) continue;
@@ -2456,6 +2469,40 @@ bool editor::Exporter::copyLua() try {
 } catch (const fs::filesystem_error& e) {
     setError("Failed to copy Lua scripts: " + std::string(e.what()));
     return false;
+}
+
+bool editor::Exporter::copyPluginLua() try {
+    const fs::path luaDst = getExportProjectRoot() / "lua";
+    for (const NativePluginInfo& plugin : plugins) {
+        if (!plugin.hasLua) continue;
+        for (const fs::path& file : NativePlugins::listFiles(plugin.getLuaDir(), {})) {
+            const fs::path relPath = (FileUtils::pathFromUtf8(plugin.name) / file).lexically_normal();
+            if (luaExportedPaths.count(relPath)) {
+                setError("The " + plugin.name + " plugin's lua/" + FileUtils::pathToGenericUtf8(file) + " and the project's Lua script "
+                    + FileUtils::pathToGenericUtf8(relPath) + " would be the same file; rename one of them");
+                return false;
+            }
+            const fs::path destPath = luaDst / relPath;
+            fs::create_directories(destPath.parent_path());
+            fs::copy_file(plugin.getLuaDir() / file, destPath, fs::copy_options::overwrite_existing);
+            luaExportedPaths.insert(relPath);
+        }
+    }
+    return true;
+} catch (const fs::filesystem_error& e) {
+    setError("Failed to copy the Lua of plugins: " + std::string(e.what()));
+    return false;
+}
+
+void editor::Exporter::warnLinkedFolder(const fs::directory_entry& entry) {
+    std::error_code ec;
+    if (!entry.is_symlink(ec) || !fs::is_directory(entry.path(), ec)) return;
+    // a linked plugin's parts ship through their own steps
+    if (fs::is_regular_file(entry.path() / NativePlugins::descriptorName, ec)) return;
+    if (warnedLinks.insert(entry.path().lexically_normal()).second) {
+        Out::warning("%s is a link to a folder, which exports don't follow: its files are left out",
+            FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(entry.path(), project->getProjectPath())).c_str());
+    }
 }
 
 bool editor::Exporter::copyCppScripts() try {
@@ -2538,6 +2585,7 @@ bool editor::Exporter::copyCppScripts() try {
                 it.disable_recursion_pending();
                 continue;
             }
+            warnLinkedFolder(entry);
             // cpp headers stay for scripts beside the part
             if (entry.is_directory() && NativePlugins::isPartDir(entry.path())
                 && entry.path().filename() != NativePlugins::cppDirName) {
@@ -2582,6 +2630,7 @@ bool editor::Exporter::copyCppScripts() try {
                     it.disable_recursion_pending();
                     continue;
                 }
+                warnLinkedFolder(*it);
                 if (!it->is_regular_file() || !isCppSourceFile(it->path())) continue;
 
                 if (relPath.empty() || !copiedPaths.insert(it->path().string()).second) continue;
@@ -3449,8 +3498,24 @@ bool editor::Exporter::collectPlugins() {
     plugins.clear();
     const std::set<std::string>& disabled = project->getDisabledPlugins();
 
-    for (NativePluginInfo& plugin : NativePlugins::scan(project->getProjectPath())) {
-        if (disabled.count(plugin.name)) continue;
+    std::vector<std::string> missing;
+    std::vector<NativePluginInfo> found = NativePlugins::select(
+        NativePlugins::scan(project->getProjectPath(), AppSettings::getPluginLibraryFolders()), disabled, project->getLibraryPlugins(), &missing);
+    if (!missing.empty()) {
+        setError("The project uses the " + missing.front() + " plugin, which this computer's plugin library doesn't have. "
+            "Install it there, or stop using it in Project Settings > Plugins");
+        return false;
+    }
+
+    for (NativePluginInfo& plugin : found) {
+        // nothing of an editor tool ships
+        if (plugin.library && plugin.isEditorTool()) continue;
+        const auto used = project->getLibraryPlugins().find(plugin.name);
+        if (plugin.library && used != project->getLibraryPlugins().end() && used->second != plugin.version) {
+            Out::warning("The project was set up with the %s plugin %s, and the export takes %s from the plugin library",
+                plugin.name.c_str(), used->second.empty() ? "without a version" : used->second.c_str(),
+                plugin.version.empty() ? "it without a version" : plugin.version.c_str());
+        }
 
         const std::string where = FileUtils::pathToGenericUtf8(
             NativePlugins::getProjectRelativePath(plugin.dir / NativePlugins::descriptorName, project->getProjectPath()));
@@ -3468,6 +3533,22 @@ bool editor::Exporter::collectPlugins() {
         plugins.push_back(std::move(plugin));
     }
 
+    // Each part copies into a folder of its own
+    std::vector<std::pair<fs::path, std::string>> targets;
+    for (const NativePluginInfo& plugin : plugins) {
+        for (const char* part : {NativePlugins::cppDirName, NativePlugins::iosDirName, NativePlugins::macosDirName}) {
+            const fs::path target = fs::path(FileUtils::pathFromUtf8(getPluginExportPath(plugin, part)));
+            for (const auto& [other, otherName] : targets) {
+                if (isInsidePath(target, other) || isInsidePath(other, target)) {
+                    setError("The " + otherName + " and " + plugin.name + " plugins would export to the same folder, "
+                        + FileUtils::pathToGenericUtf8(target) + "; move one of them");
+                    return false;
+                }
+            }
+            targets.emplace_back(target, plugin.name);
+        }
+    }
+
     return true;
 }
 
@@ -3476,6 +3557,10 @@ fs::path editor::Exporter::getPluginExportDir(const NativePluginInfo& plugin, co
 }
 
 std::string editor::Exporter::getPluginExportPath(const NativePluginInfo& plugin, const char* part) const {
+    // outside the project, a plugin has no place of its own there
+    if (plugin.library) {
+        return FileUtils::pathToGenericUtf8(fs::path("plugins") / "library" / FileUtils::pathFromUtf8(plugin.name) / part);
+    }
     const fs::path relative = NativePlugins::getProjectRelativePath(plugin.dir, project->getProjectPath());
     return FileUtils::pathToGenericUtf8((fs::path("plugins") / relative / part).lexically_normal());
 }

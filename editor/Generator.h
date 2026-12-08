@@ -102,6 +102,8 @@ namespace doriax::editor {
         std::string targetName;
         // the valid plugins with a cpp part
         std::vector<NativePluginInfo> cppPlugins;
+        // name and folder of the plugins' lua parts, for Debug Scene
+        std::vector<std::pair<std::string, fs::path>> luaPluginDirs;
 
         static std::string getEditorPluginAbiCheck();
         static const CMakeKit* chooseDefaultKit(const std::vector<CMakeKit>& kits);

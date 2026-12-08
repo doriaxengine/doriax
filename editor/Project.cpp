@@ -2744,10 +2744,31 @@ const std::set<std::string>& editor::Project::getDisabledPlugins() const{
     return disabledPlugins;
 }
 
+void editor::Project::setLibraryPlugins(const std::map<std::string, std::string>& plugins){
+    this->libraryPlugins = plugins;
+}
+
+const std::map<std::string, std::string>& editor::Project::getLibraryPlugins() const{
+    return libraryPlugins;
+}
+
 std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(bool warnInvalid) const{
     std::vector<NativePluginInfo> plugins;
-    for (NativePluginInfo& plugin : NativePlugins::scan(getProjectPath())) {
-        if (disabledPlugins.count(plugin.name)) continue;
+    std::vector<std::string> missing;
+    const std::vector<NativePluginInfo> found = NativePlugins::select(
+        NativePlugins::scan(getProjectPath(), AppSettings::getPluginLibraryFolders()), disabledPlugins, libraryPlugins, &missing);
+    if (warnInvalid) {
+        for (const std::string& name : missing) {
+            Out::warning("The project uses the %s plugin, which this computer's plugin library doesn't have", name.c_str());
+        }
+    }
+    for (NativePluginInfo plugin : found) {
+        const auto used = libraryPlugins.find(plugin.name);
+        if (warnInvalid && plugin.library && used != libraryPlugins.end() && used->second != plugin.version) {
+            Out::warning("The project was set up with the %s plugin %s, and the plugin library has %s",
+                plugin.name.c_str(), used->second.empty() ? "without a version" : used->second.c_str(),
+                plugin.version.empty() ? "it without a version" : plugin.version.c_str());
+        }
         if (!plugin.error.empty()) {
             if (warnInvalid) {
                 Out::warning("Plugin %s is left out: %s %s",
@@ -5526,6 +5547,7 @@ void editor::Project::resetConfigs() {
     physics2DEnabled = defaultPhysics2DEnabled;
     physics3DEnabled = defaultPhysics3DEnabled;
     disabledPlugins.clear();
+    libraryPlugins.clear();
     capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
     versionControlMetadata = defaultVersionControlMetadata;
@@ -10693,7 +10715,8 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
-        generator.setPlugins(collectEnabledPlugins(true));
+        std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
+        generator.setPlugins(playPlugins);
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
@@ -10746,7 +10769,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary, playPlugins = std::move(playPlugins), playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -10801,9 +10824,13 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 
-                // before any script, which may call them
+                // before any script, which may call them or require their Lua
                 if (usesLibrary) {
                     conector.initPlugins();
+                }
+                LuaBinding::clearModuleRoots();
+                for (const NativePluginInfo& plugin : playPlugins) {
+                    if (plugin.hasLua) LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
                 }
 
                 // By index, and guarded: a script here can call addChildScene(), which
@@ -11705,6 +11732,7 @@ void editor::Project::stop(uint32_t sceneId) {
 
             // plugins end before their library; nothing carries over
             NativePlugin::reset();
+            LuaBinding::clearModuleRoots();
             if (libraryConnected) {
                 conector.disconnect();
             }

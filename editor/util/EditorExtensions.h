@@ -73,6 +73,8 @@ namespace doriax::editor {
         ResourcesWindow* resourcesWindow = nullptr;
         std::filesystem::path loadedProjectPath;
         std::set<std::string> loadedDisabledPlugins;
+        std::map<std::string, std::string> loadedLibraryPlugins;
+        std::vector<std::filesystem::path> loadedLibraryFolders;
         bool loadedTrusted = false;
         // editor parts that wait for the project to be trusted
         std::vector<std::string> untrustedPlugins;

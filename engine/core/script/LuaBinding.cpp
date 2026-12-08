@@ -98,6 +98,7 @@ using namespace doriax;
 
 lua_State *LuaBinding::luastate = NULL;
 std::function<std::string(const std::string&)> LuaBinding::scriptPathResolver;
+std::vector<std::pair<std::string, std::string>> LuaBinding::moduleRoots;
 unsigned int LuaBinding::luaStateGeneration = 0;
 
 // modules the engine itself loads, anything after this is project code
@@ -382,6 +383,14 @@ void LuaBinding::setScriptPathResolver(std::function<std::string(const std::stri
     scriptPathResolver = std::move(resolver);
 }
 
+void LuaBinding::addModuleRoot(const std::string& prefix, const std::string& dir) {
+    moduleRoots.emplace_back(prefix, dir);
+}
+
+void LuaBinding::clearModuleRoots() {
+    moduleRoots.clear();
+}
+
 int LuaBinding::setLuaPath(const char* path) {
 
     lua_State *L = luastate;
@@ -432,6 +441,20 @@ int LuaBinding::moduleLoader(lua_State *L) {
                         filepath.c_str());
         
         return 1;
+    }
+
+    const std::string module = filename;
+    for (const auto& [prefix, dir] : moduleRoots) {
+        if (module.size() <= prefix.size() || module.compare(0, prefix.size(), prefix) != 0
+                || module.compare(prefix.size(), separator.size(), separator) != 0) {
+            continue;
+        }
+        filepath = dir + separator + module.substr(prefix.size() + separator.size()) + ".lua";
+        filedata.open(filepath.c_str());
+        if (filedata.getMemPtr() != NULL) {
+            luaL_loadbuffer(L, (const char *) filedata.getMemPtr(), filedata.length(), filepath.c_str());
+            return 1;
+        }
     }
     
     lua_pushstring(L, "\n\tno file in assets directory");

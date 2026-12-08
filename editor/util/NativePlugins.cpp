@@ -278,6 +278,7 @@ namespace {
         plugin.hasWeb = fs::is_directory(plugin.getWebDir(), ec);
         plugin.hasCpp = fs::is_directory(plugin.getCppDir(), ec);
         plugin.hasEditor = fs::is_directory(plugin.getEditorDir(), ec);
+        plugin.hasLua = fs::is_directory(plugin.getLuaDir(), ec);
 
         const std::string folderName = editor::FileUtils::pathToUtf8(dir.filename());
         Reader reader{plugin.error};
@@ -301,6 +302,13 @@ namespace {
                 plugin.error = plugin.name.empty() ? "has no name" : "name must be letters, digits and underscores, starting with a letter";
                 if (plugin.name.empty()) plugin.name = folderName;
                 return plugin;
+            }
+            if (root["version"]) {
+                plugin.version = scalar(root["version"]);
+                if (!isVersion(plugin.version)) {
+                    reader.fail("version must be like 1.2.0");
+                    return plugin;
+                }
             }
 
             const YAML::Node android = root["android"];
@@ -406,6 +414,28 @@ namespace {
         return name.empty() || name.native()[0] == '.' || name == "build" || fs::is_regular_file(dir / "doriax.py", ec);
     }
 
+    // The plugins in root and below; skip is left out, like the project
+    void scanFolder(const fs::path& root, const fs::path& skip, std::vector<editor::NativePluginInfo>& plugins) {
+        std::error_code ec;
+        if (fs::is_regular_file(root / editor::NativePlugins::descriptorName, ec)) {
+            plugins.push_back(load(root));
+        }
+        auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+        for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_directory(ec)) continue;
+
+            const fs::path& dir = it->path();
+            std::error_code equalEc;
+            if (isSkippedDir(dir) || editor::NativePlugins::isPartDir(dir) || (!skip.empty() && fs::equivalent(dir, skip, equalEc))) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (fs::is_regular_file(dir / editor::NativePlugins::descriptorName, ec)) {
+                plugins.push_back(load(dir));
+            }
+        }
+    }
+
 }
 
 fs::path editor::NativePluginInfo::getAndroidDir() const {
@@ -430,6 +460,14 @@ fs::path editor::NativePluginInfo::getCppDir() const {
 
 fs::path editor::NativePluginInfo::getEditorDir() const {
     return dir / NativePlugins::editorDirName;
+}
+
+fs::path editor::NativePluginInfo::getLuaDir() const {
+    return dir / NativePlugins::luaDirName;
+}
+
+bool editor::NativePluginInfo::isEditorTool() const {
+    return hasEditor && !hasAndroid && !ios.present && !macos.present && !hasWeb && !hasCpp && !hasLua;
 }
 
 bool editor::NativePluginInfo::buildsCppFor(const std::string& platform) const {
@@ -463,7 +501,7 @@ bool editor::NativePlugins::isDescriptor(const fs::path& path) {
 bool editor::NativePlugins::isPartDir(const fs::path& path) {
     const fs::path name = path.filename();
     if (name != androidDirName && name != iosDirName && name != macosDirName && name != webDirName
-            && name != cppDirName && name != editorDirName) {
+            && name != cppDirName && name != editorDirName && name != luaDirName) {
         return false;
     }
     std::error_code ec;
@@ -526,47 +564,103 @@ std::vector<fs::path> editor::NativePlugins::listFiles(const fs::path& dir, cons
 }
 
 fs::path editor::NativePlugins::getProjectRelativePath(const fs::path& path, const fs::path& projectPath) {
-    return path.lexically_relative(projectPath);
+    const fs::path relative = path.lexically_relative(projectPath);
+    return relative.empty() ? path : relative;
 }
 
-std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path& projectPath) {
-    std::vector<NativePluginInfo> plugins;
-
-    std::error_code ec;
-    if (projectPath.empty() || !fs::is_directory(projectPath, ec)) return plugins;
-
-    if (fs::is_regular_file(projectPath / descriptorName, ec)) {
-        plugins.push_back(load(projectPath));
-    }
-
-    auto it = fs::recursive_directory_iterator(projectPath, fs::directory_options::skip_permission_denied, ec);
-    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (!it->is_directory(ec)) continue;
-
-        const fs::path& dir = it->path();
-        if (isSkippedDir(dir) || isPartDir(dir)) {
-            it.disable_recursion_pending();
-            continue;
-        }
-        if (fs::is_regular_file(dir / descriptorName, ec)) {
-            plugins.push_back(load(dir));
-        }
-    }
-
-    std::sort(plugins.begin(), plugins.end(), [](const NativePluginInfo& a, const NativePluginInfo& b) {
-        return (a.name != b.name) ? a.name < b.name : a.dir < b.dir;
-    });
+std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path& projectPath, const std::vector<fs::path>& libraryFolders,
+                                                                  std::vector<std::string>* folderErrors) {
+    if (folderErrors) folderErrors->assign(libraryFolders.size(), std::string());
 
     // Scripts call plugins by name, so it can't repeat, in any case
-    std::map<std::string, fs::path> names;
-    for (NativePluginInfo& plugin : plugins) {
-        if (!plugin.error.empty()) continue;
-        auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
-        if (!inserted) {
-            plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(getProjectRelativePath(found->second, projectPath))
-                + ", ignoring letter case";
+    auto sortAndCheck = [&](std::vector<NativePluginInfo>& plugins) {
+        std::sort(plugins.begin(), plugins.end(), [](const NativePluginInfo& a, const NativePluginInfo& b) {
+            return (a.name != b.name) ? a.name < b.name : a.dir < b.dir;
+        });
+        std::map<std::string, fs::path> names;
+        for (NativePluginInfo& plugin : plugins) {
+            if (!plugin.error.empty()) continue;
+            auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
+            if (!inserted) {
+                plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(getProjectRelativePath(found->second, projectPath))
+                    + ", ignoring letter case";
+            }
+        }
+    };
+
+    std::vector<NativePluginInfo> plugins;
+    std::error_code ec;
+    if (!projectPath.empty() && fs::is_directory(projectPath, ec)) {
+        scanFolder(projectPath, fs::path(), plugins);
+        sortAndCheck(plugins);
+    }
+
+    std::vector<NativePluginInfo> library;
+    for (size_t i = 0; i < libraryFolders.size(); i++) {
+        const fs::path& folder = libraryFolders[i];
+        if (!fs::is_directory(folder, ec)) {
+            if (folderErrors) (*folderErrors)[i] = "was not found";
+            continue;
+        }
+        // the project, inside a library folder, has its plugins already
+        scanFolder(folder, projectPath, library);
+    }
+    for (NativePluginInfo& plugin : library) plugin.library = true;
+    sortAndCheck(library);
+
+    plugins.insert(plugins.end(), library.begin(), library.end());
+    return plugins;
+}
+
+std::vector<editor::NativePluginInfo> editor::NativePlugins::select(const std::vector<NativePluginInfo>& plugins, const std::set<std::string>& disabled,
+                                                                    const std::map<std::string, std::string>& libraryPlugins,
+                                                                    std::vector<std::string>* missing) {
+    std::vector<NativePluginInfo> selected;
+    std::set<std::string> projectNames;
+    for (const NativePluginInfo& plugin : plugins) {
+        if (plugin.library) continue;
+        projectNames.insert(toLower(plugin.name));
+        if (!disabled.count(plugin.name)) selected.push_back(plugin);
+    }
+
+    std::set<std::string> found;
+    for (const NativePluginInfo& plugin : plugins) {
+        if (!plugin.library || projectNames.count(toLower(plugin.name))) continue;
+        found.insert(plugin.name);
+        // nothing of an editor tool ships, so it runs in every project
+        if (libraryPlugins.count(plugin.name) || (plugin.error.empty() && plugin.isEditorTool() && !disabled.count(plugin.name))) {
+            selected.push_back(plugin);
         }
     }
 
-    return plugins;
+    if (missing) {
+        missing->clear();
+        for (const auto& [name, version] : libraryPlugins) {
+            if (!found.count(name) && !projectNames.count(toLower(name))) missing->push_back(name);
+        }
+    }
+    return selected;
+}
+
+std::string editor::NativePlugins::getPartNames(const NativePluginInfo& plugin) {
+    std::string text;
+    auto add = [&](bool present, const char* part) {
+        if (!present) return;
+        if (!text.empty()) text += " \xc2\xb7 ";
+        text += part;
+    };
+    add(plugin.hasAndroid, "Android");
+    add(plugin.ios.present, "iOS");
+    add(plugin.macos.present, "macOS");
+    add(plugin.hasWeb, "Web");
+    add(plugin.hasCpp, "C++");
+    add(plugin.hasLua, "Lua");
+    add(plugin.hasEditor, "Editor");
+    return text.empty() ? "No parts" : text;
+}
+
+std::string editor::NativePlugins::getHeaderInclude(const NativePluginInfo& plugin, const fs::path& projectPath) {
+    const fs::path header = plugin.getCppDir() / FileUtils::pathFromUtf8(plugin.cppHeader);
+    // absolute for the library's: .doriax belongs to this computer
+    return FileUtils::pathToGenericUtf8(plugin.library ? header : getProjectRelativePath(header, projectPath));
 }

@@ -356,6 +356,7 @@ namespace doriax::editor{
         LogicLanguage logicLanguage;  // what logic graphs are written as, unless one sets its own
         bool physics2DEnabled;  // Box2D in exported builds; Play always has it
         std::set<std::string> disabledPlugins;  // plugin folders the builds leave out
+        std::map<std::string, std::string> libraryPlugins;  // plugin library ones it uses, by version
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
         SceneMaxValues capacities;  // export floors, for what scripts make at runtime
         bool packNativeResources;
@@ -704,6 +705,9 @@ namespace doriax::editor{
 
         void setDisabledPlugins(const std::set<std::string>& plugins);
         const std::set<std::string>& getDisabledPlugins() const;
+        // Library plugins it uses, with the version it was set up with
+        void setLibraryPlugins(const std::map<std::string, std::string>& plugins);
+        const std::map<std::string, std::string>& getLibraryPlugins() const;
         // The valid plugin folders the builds take
         std::vector<NativePluginInfo> collectEnabledPlugins(bool warnInvalid) const;
 

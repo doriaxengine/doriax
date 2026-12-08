@@ -9,6 +9,7 @@
 
 #include <string>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <unordered_map>
 
@@ -121,6 +122,10 @@ namespace doriax::editor {
         bool m_showTrustRow = false;
         // Refresh read the plugins again; OK tells the editor
         bool m_pluginsRescanned = false;
+        // The plugin library ones the project uses, by version
+        std::map<std::string, std::string> m_libraryPlugins;
+        // What Copy to Project did
+        std::string m_libraryStatus;
 
         void drawSettings();
         void drawGeneralSettings();
@@ -133,6 +138,10 @@ namespace doriax::editor {
         // Each platform section draws rows into the table its header opens.
         void drawPlatformsSettings();
         void drawPluginsSettings();
+        // Reads the plugins of the project and of the library again
+        void rescanPlugins();
+        // A library plugin into the project's plugins folder, as its own
+        void copyPluginToProject(const NativePluginInfo& plugin);
         void drawWebSettings();
         void drawLinuxSettings();
         void drawWindowsSettings();

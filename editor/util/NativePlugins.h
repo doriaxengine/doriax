@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -72,6 +73,13 @@ namespace doriax::editor {
         std::set<std::string> cppPlatforms;
 
         bool hasEditor = false;
+        // Lua modules, which scripts require as Name.module
+        bool hasLua = false;
+
+        // From this computer's plugin library, outside the project
+        bool library = false;
+        // From the descriptor; empty when it has none
+        std::string version;
 
         std::filesystem::path getAndroidDir() const;
         std::filesystem::path getIOSDir() const;
@@ -79,8 +87,11 @@ namespace doriax::editor {
         std::filesystem::path getWebDir() const;
         std::filesystem::path getCppDir() const;
         std::filesystem::path getEditorDir() const;
+        std::filesystem::path getLuaDir() const;
 
         bool buildsCppFor(const std::string& platform) const;
+        // Only an editor part: nothing of it ships
+        bool isEditorTool() const;
     };
 
     class NativePlugins {
@@ -92,6 +103,7 @@ namespace doriax::editor {
         static constexpr const char* webDirName = "web";
         static constexpr const char* cppDirName = "cpp";
         static constexpr const char* editorDirName = "editor";
+        static constexpr const char* luaDirName = "lua";
         // The build file of a cpp part, included once the target exists
         static constexpr const char* cppBuildFileName = "plugin.cmake";
         // The script an editor part starts from
@@ -102,8 +114,21 @@ namespace doriax::editor {
         // The platform this editor runs on
         static std::string getHostPlatform();
 
-        // Every plugin of the project, sorted by name
-        static std::vector<NativePluginInfo> scan(const std::filesystem::path& projectPath);
+        // The project's plugins, then the library's, each sorted by name;
+        // folderErrors gets what is wrong with each library folder
+        static std::vector<NativePluginInfo> scan(const std::filesystem::path& projectPath,
+                                                  const std::vector<std::filesystem::path>& libraryFolders = {},
+                                                  std::vector<std::string>* folderErrors = nullptr);
+        // A project's plugins but the disabled, the library's it names,
+        // and editor tools; its own hide the library's of that name.
+        // missing gets the names no plugin has
+        static std::vector<NativePluginInfo> select(const std::vector<NativePluginInfo>& plugins, const std::set<std::string>& disabled,
+                                                    const std::map<std::string, std::string>& libraryPlugins,
+                                                    std::vector<std::string>* missing = nullptr);
+        // Its parts as a list to show, like "C++ · Lua · Editor"
+        static std::string getPartNames(const NativePluginInfo& plugin);
+        // The class header as the generated code includes it in Play
+        static std::string getHeaderInclude(const NativePluginInfo& plugin, const std::filesystem::path& projectPath);
 
         static bool isDescriptor(const std::filesystem::path& path);
         // A part folder of a plugin, never shipped as assets
@@ -118,7 +143,8 @@ namespace doriax::editor {
         // Files with these extensions (all when empty), sorted, relative
         static std::vector<std::filesystem::path> listFiles(const std::filesystem::path& dir, const std::set<std::string>& extensions);
 
-        // As the project holds it: a linked plugin stays at its link
+        // As the project holds it: a linked plugin stays at its link;
+        // absolute where no relative path leads, as to another drive
         static std::filesystem::path getProjectRelativePath(const std::filesystem::path& path, const std::filesystem::path& projectPath);
     };
 
