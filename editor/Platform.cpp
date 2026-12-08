@@ -55,20 +55,6 @@ std::string editor::Platform::getImportPath(){
     return project->getImportPath().string();
 }
 
-// a packed sprite sheet is read from the import directory
-FILE* editor::Platform::platformFopen(const char* fname, const char* mode){
-    FILE* file = System::platformFopen(fname, mode);
-    if (file || mode[0] != 'r'){
-        return file;
-    }
-
-    const std::filesystem::path relative = std::filesystem::path(fname).lexically_relative(project->getAssetsPath());
-    if (relative.empty() || *relative.begin() == ".."){
-        return nullptr;
-    }
-    return System::platformFopen((project->getImportPath() / relative).string().c_str(), mode);
-}
-
 sg_environment editor::Platform::getSokolEnvironment(){
     #if defined(SOKOL_VULKAN) || defined(SOKOL_METAL)
     return Backend::getSokolEnvironment();

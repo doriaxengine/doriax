@@ -30,8 +30,6 @@ namespace doriax::editor{
         std::string getUserDataPath() override;
         std::string getImportPath() override;
 
-        FILE* platformFopen(const char* fname, const char* mode) override;
-
         sg_environment getSokolEnvironment() override;
         sg_swapchain getSokolSwapchain() override;
 

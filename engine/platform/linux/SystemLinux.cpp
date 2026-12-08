@@ -127,3 +127,11 @@ std::string SystemLinux::getShaderPath() {
     return System::getShaderPath();
 #endif
 }
+
+std::string SystemLinux::getImportPath() {
+#ifdef DORIAX_IMPORT_PATH
+    return DORIAX_IMPORT_PATH;
+#else
+    return System::getImportPath();
+#endif
+}

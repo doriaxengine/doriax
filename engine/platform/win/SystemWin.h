@@ -53,6 +53,7 @@ namespace doriax {
         std::string getUserDataPath() override;
         std::string getLuaPath() override;
         std::string getShaderPath() override;
+        std::string getImportPath() override;
 
     private:
         WinInputRouter* router;

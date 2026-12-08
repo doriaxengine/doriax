@@ -173,3 +173,11 @@ std::string SystemMac::getShaderPath() {
     return System::getShaderPath();
 #endif
 }
+
+std::string SystemMac::getImportPath() {
+#ifdef DORIAX_IMPORT_PATH
+    return DORIAX_IMPORT_PATH;
+#else
+    return System::getImportPath();
+#endif
+}

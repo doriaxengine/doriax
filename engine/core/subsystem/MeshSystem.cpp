@@ -150,14 +150,8 @@ std::string MeshSystem::getModelFilenameKey(const std::string& filename){
 }
 
 std::string MeshSystem::getImportedModelPath(const std::string& filename){
-    const std::string importPath = System::instance().getImportPath();
-    if (importPath.empty()){
-        return filename + ".glb";
-    }
-    // The editor's cache mirrors the assets directory
-    const std::filesystem::path source = std::filesystem::path(FileData::getSystemPath(filename)).lexically_normal();
-    const std::filesystem::path assets = std::filesystem::path(System::instance().getAssetPath()).lexically_normal();
-    return (std::filesystem::path(importPath) / source.lexically_relative(assets)).generic_string() + ".glb";
+    const std::string importedPath = FileData::getImportedPath(FileData::getSystemPath(filename));
+    return (importedPath.empty() ? filename : importedPath) + ".glb";
 }
 
 // Key texture storage by image source and sampler, not glTF texture index: glTF files

@@ -7423,6 +7423,7 @@ void editor::Project::writeSceneSources(bool onlyMissing) {
         std::unique_ptr<SceneProject> probe;
         try {
             probe.reset(createRuntimeCloneFromSource(&sceneProject));
+            syncSheetSprites(probe->scene);
             writeSceneSource(probe.get());
             // what the generator and the shader cache read of it, as the file is now
             updateSceneCppScripts(probe.get());
@@ -12224,6 +12225,9 @@ void editor::Project::startDebug() {
     }
     editor::getEditorHost().saveAllCodeEditors();
 
+    // scripts can load any sheet's image, scenes take its frames
+    applySpriteSheets(packSpriteSheets(getAssetsPath(), getImportPath(), {}, true));
+
     // open scenes run as they are in the editor, saved or not
     for (SceneProject& sceneProject : scenes) {
         if (sceneProject.scene) {
@@ -12258,6 +12262,8 @@ void editor::Project::startDebug() {
     }
 
     debugger.start(command, getProjectPath(), [this, buildPath, kit, build]() {
+        // scripts can load any FBX by path
+        importFbxModels();
         buildStandaloneShaderCache();
         generator.build(getProjectPath(), getProjectInternalPath(), buildPath, kit.cCompiler, kit.cxxCompiler, kit.generator, build.buildJobs, build.debugInfo, false);
         // a stop that came before the build began cancelled nothing
