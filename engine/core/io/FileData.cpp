@@ -147,7 +147,11 @@ std::string FileData::getImportedPath(const std::string& systemPath){
         return "";
     }
     // the import directory mirrors the assets
-    const std::filesystem::path assets = std::filesystem::path(System::instance().getAssetPath()).lexically_normal();
+    std::filesystem::path assets = std::filesystem::path(System::instance().getAssetPath()).lexically_normal();
+    // "assets/" is the folder "assets"
+    if (assets.filename().empty() && assets.has_parent_path()){
+        assets = assets.parent_path();
+    }
     const std::filesystem::path relative = std::filesystem::path(systemPath).lexically_normal().lexically_relative(assets);
     if (relative.empty() || *relative.begin() == ".."){
         return "";

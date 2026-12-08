@@ -510,6 +510,8 @@ namespace doriax::editor{
             const std::filesystem::path& importRoot, const std::map<std::string, std::string>& known, bool all);
         void applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result);
         void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
+        // every sheet, after the assets root moved
+        void repackSpriteSheets();
         // in every scene and bundle
         void reloadTextureFile(const std::string& path);
         // the frames as packed now; true when one changed
@@ -517,7 +519,7 @@ namespace doriax::editor{
         void syncSheetSprites();
         // an empty new path removes them
         void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
-        bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform);
+        bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
 
         void queueModelReload(const std::filesystem::path& fbxPath);
         // Reloads the models loaded from an older import; false while one of them is still loading

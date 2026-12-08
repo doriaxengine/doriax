@@ -365,7 +365,7 @@ std::vector<SpriteSheet::Entry> SpriteSheet::resolve(const fs::path& assetsRoot,
         std::error_code ec;
         for (fs::directory_iterator it(assetsRoot / relative, ec), end; !ec && it != end; it.increment(ec)) {
             if (it->is_regular_file(ec) && isSourceImage(it->path())) {
-                files.push_back(FileUtils::pathToGenericUtf8(relative / it->path().filename()));
+                files.push_back(FileUtils::pathToGenericUtf8((relative / it->path().filename()).lexically_normal()));
             }
         }
         std::sort(files.begin(), files.end(), naturalLess);

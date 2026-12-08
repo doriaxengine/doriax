@@ -1222,7 +1222,7 @@ Texture* editor::Properties::findThumbnail(const std::string& path) {
 
     // a packed image has the thumbnail of its sheet
     const std::string sheetPath = SpriteSheet::getSheetPath(path);
-    std::filesystem::path texPath = project->resolveAssetPath(sheetPath.empty() ? path : sheetPath);
+    std::filesystem::path texPath = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath.empty() ? path : sheetPath));
 
     if (!texPath.is_absolute()) return nullptr;
 

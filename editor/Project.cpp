@@ -2506,6 +2506,42 @@ static void invalidateTextureFile(const std::string& path) {
     }
 }
 
+// the folders of the imports the last file left
+static void removeEmptyFolders(fs::path folder, const fs::path& importRoot) {
+    std::error_code ec;
+    while (folder != importRoot && !folder.lexically_relative(importRoot).empty() &&
+            *folder.lexically_relative(importRoot).begin() != ".." && fs::is_empty(folder, ec) && !ec) {
+        fs::remove(folder, ec);
+        folder = folder.parent_path();
+    }
+}
+
+void editor::Project::repackSpriteSheets() {
+    // a scan running packs into the old layout
+    if (sheetImportScan.valid()) {
+        sheetImportScan.wait();
+    }
+    sheetImportScan = {};
+    std::vector<std::string> previous;
+    for (const auto& [sheetPath, sheet] : sheetImports) {
+        previous.push_back(sheetPath);
+    }
+    sheetImports.clear();
+    sheetScanBase.clear();
+    applySpriteSheets(packSpriteSheets(getAssetsPath(), getImportPath(), {}, true));
+
+    // what the old layout left in the imports
+    std::error_code ec;
+    for (const std::string& sheetPath : previous) {
+        if (!sheetImports.count(sheetPath)) {
+            for (const fs::path& file : SpriteSheetImporter::getFiles(getPackedSheetPath(sheetPath))) {
+                fs::remove(file, ec);
+            }
+            removeEmptyFolders(getPackedSheetPath(sheetPath).parent_path(), getImportPath());
+        }
+    }
+}
+
 void editor::Project::reloadTextureFile(const std::string& path) {
     invalidateTextureFile(path);
 
@@ -2800,6 +2836,7 @@ void editor::Project::moveSheetImports(const fs::path& oldRelative, const fs::pa
             for (const fs::path& file : files) {
                 fs::remove(file, ec);
             }
+            removeEmptyFolders(files[0].parent_path(), getImportPath());
             continue;
         }
 
@@ -2809,15 +2846,17 @@ void editor::Project::moveSheetImports(const fs::path& oldRelative, const fs::pa
         for (size_t i = 0; i < files.size(); i++) {
             fs::rename(files[i], targets[i], ec);
         }
+        removeEmptyFolders(files[0].parent_path(), getImportPath());
         // still watched for changes of its images
         if (entry) {
+            sheetImports.erase(movedPath);
             entry.key() = movedPath;
             sheetImports.insert(std::move(entry));
         }
     }
 }
 
-bool editor::Project::visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform) {
+bool editor::Project::visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<fs::path>* failed) {
     bool changed = false;
 
     for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
@@ -2842,6 +2881,9 @@ bool editor::Project::visitAssetPathsInSheetFiles(const std::function<bool(std::
             [](const SpriteSheet::Entry& entry) { return entry.path.empty(); }), sheet.entries.end());
         if (!sheet.save(path)) {
             Out::error("Failed to write sprite sheet: %s", sheetPath.c_str());
+            if (failed) {
+                failed->push_back(path);
+            }
             continue;
         }
         changed = true;
@@ -3783,7 +3825,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
                     it.disable_recursion_pending();
                     continue;
                 }
-                if (it->is_regular_file() && Util::isMaterialFile(it->path().string())){
+                if (it->is_regular_file() && (Util::isMaterialFile(it->path().string()) || SpriteSheet::isSheetFile(it->path()))){
                     files.push_back(it->path());
                 }
             }
@@ -3802,7 +3844,9 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     const std::function<bool(std::string&)> assetCollect = [&](std::string& stored) {
         if (!stored.empty()){
-            assetSources.push_back(resolveAgainstRoot(oldAssetsRoot, fs::path(stored)));
+            // the image of a sheet is made from it, the sheet moves
+            const std::string sheetPath = SpriteSheet::getSheetPath(stored);
+            assetSources.push_back(resolveAgainstRoot(oldAssetsRoot, fs::path(sheetPath.empty() ? stored : sheetPath)));
         }
         return false;
     };
@@ -3818,7 +3862,9 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
             return false;
         }
 
-        const fs::path source = resolveAgainstRoot(oldRoot, fs::path(stored));
+        // the image of a sheet follows the sheet
+        const std::string sheetPath = SpriteSheet::getSheetPath(stored);
+        const fs::path source = resolveAgainstRoot(oldRoot, fs::path(sheetPath.empty() ? stored : sheetPath));
         const auto relocated = relocations.find(source);
         const fs::path absolutePath = relocated != relocations.end() ? relocated->second : source;
 
@@ -3834,7 +3880,10 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
             return false;
         }
 
-        const std::string updatedPath = updated.lexically_normal().generic_string();
+        std::string updatedPath = updated.lexically_normal().generic_string();
+        if (!sheetPath.empty()){
+            updatedPath = SpriteSheet::getImagePath(updatedPath);
+        }
         if (updatedPath == stored){
             return false;
         }
@@ -3899,6 +3948,21 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     visitReferences(assetCollect, luaCollect);
 
+    // every sheet goes with its images, never a folder it lists
+    if (assetsChanged){
+        for (const std::string& sheetPath : SpriteSheet::findAll(oldAssetsRoot)){
+            const fs::path sheetFile = resolveAgainstRoot(oldAssetsRoot, FileUtils::pathFromUtf8(sheetPath));
+            assetSources.push_back(sheetFile);
+            try {
+                for (const SpriteSheet::Entry& image : SpriteSheet::load(sheetFile).resolve(oldAssetsRoot)){
+                    assetSources.push_back(resolveAgainstRoot(oldAssetsRoot, FileUtils::pathFromUtf8(image.path)));
+                }
+            } catch (const std::exception& e) {
+                Out::warning("Could not read sprite sheet %s: %s", sheetPath.c_str(), e.what());
+            }
+        }
+    }
+
     // Generated maps follow the assets root, moved before references resolve against it
     const fs::path oldTerrainMaps = oldAssetsRoot / "terrain_maps";
     const bool moveTerrainMaps = assetsChanged && fs::is_directory(oldTerrainMaps, ec) &&
@@ -3952,6 +4016,11 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     assetsDir = newAssetsDir;
     luaDir = newLuaDir;
 
+    // sheets first, so the textures rebased next find their images
+    if (assetsChanged){
+        visitAssetPathsInSheetFiles(assetTransform, &failedSaves);
+        repackSpriteSheets();
+    }
     visitReferences(assetTransform, luaTransform);
 
     // Folders the moves emptied, except the project and the configured roots
