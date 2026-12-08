@@ -4085,8 +4085,14 @@ ActionResult EditorActionExecutor::renameResource(const Json& arguments) {
     }
 
     fs::path full = project->getProjectPath() / rel;
-    project->getProjectCommandHistory()->addCommandNoMerge(
-        new RenameFileCmd(project, rel.filename().string(), newName, full.parent_path().string()));
+    // as in the Resources window, never over another file
+    if (fs::exists(full.parent_path() / newName)) {
+        return failResult("Another resource in that folder has this name.");
+    }
+    if (!project->getProjectCommandHistory()->addCommandNoMerge(
+            new RenameFileCmd(project, rel.filename().string(), newName, full.parent_path().string()))) {
+        return failResult("Could not rename the resource.");
+    }
     if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
     return okResult("Renamed resource through the project command history.");
 }
