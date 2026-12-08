@@ -1870,6 +1870,14 @@ void LuaBinding::registerCoreClasses(lua_State *L){
             [] (int port) { return Network::host((uint16_t)port); },
             [] (int port, int maxPeers) { return Network::host((uint16_t)port, maxPeers); })
         .addStaticFunction("hostOffline", &Network::hostOffline)
+        .addStaticFunction("hostSteam",
+            [] () { return Network::hostSteam(); },
+            [] (int maxPeers) { return Network::hostSteam(maxPeers); },
+            [] (int maxPeers, int port) { return Network::hostSteam(maxPeers, (uint16_t)port); })
+        .addStaticFunction("connectSteam",
+            [] (const std::string& steamId) { return Network::connectSteam(steamId); },
+            [] (const std::string& steamId, int port) { return Network::connectSteam(steamId, (uint16_t)port); })
+        .addStaticFunction("getSteamId", &Network::getSteamId)
         .addStaticFunction("connect",
             [] (const std::string& address) { return Network::connect(address); },
             [] (const std::string& address, int port) { return Network::connect(address, (uint16_t)port); })
