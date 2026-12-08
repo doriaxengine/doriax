@@ -952,6 +952,10 @@ void ProjectSettingsWindow::open(Project* project) {
     m_disabledPlugins = project->getDisabledPlugins();
     m_plugins = NativePlugins::scan(project->getProjectPath());
     m_trustedProject = AppSettings::isTrustedProject(project->getProjectPath());
+    // also without editor parts, so a trust can be taken back
+    m_showTrustRow = m_trustedProject || std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
+        return plugin.hasEditor;
+    });
 
     m_startSceneId = project->getStartSceneId();
     const SceneProject* startScene = project->getScene(m_startSceneId);
@@ -1503,11 +1507,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
             }
             ImGui::EndTable();
         }
-        const bool editorParts = std::any_of(m_plugins.begin(), m_plugins.end(), [](const NativePluginInfo& plugin) {
-            return plugin.hasEditor;
-        });
-        // also without editor parts, so a trust can be taken back
-        if ((editorParts || m_trustedProject) && beginSettingsTable("##PluginsTrustTable")) {
+        if (m_showTrustRow && beginSettingsTable("##PluginsTrustTable")) {
             beginSettingsRow("Editor Extensions");
             ImGui::Checkbox("Run##RunEditorExtensions", &m_trustedProject);
             endSettingsRow("Lets the Lua of the editor parts run, with full access to this computer. "

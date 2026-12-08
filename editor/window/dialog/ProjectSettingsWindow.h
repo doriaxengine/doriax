@@ -117,6 +117,8 @@ namespace doriax::editor {
         std::set<std::string> m_disabledPlugins;
         // kept in the editor's settings, not the project
         bool m_trustedProject = false;
+        // its row, decided on opening so unticking doesn't hide it
+        bool m_showTrustRow = false;
 
         void drawSettings();
         void drawGeneralSettings();
