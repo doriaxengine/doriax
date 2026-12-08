@@ -2481,6 +2481,15 @@ bool editor::Exporter::copyLua() try {
 
 bool editor::Exporter::copyPluginLua() try {
     const fs::path luaDst = getExportProjectRoot() / "lua";
+    // Windows and macOS keep calc/util.lua and Calc/util.lua as one file, so they clash too
+    auto caseKey = [](const fs::path& path) {
+        std::string key = FileUtils::pathToGenericUtf8(path);
+        std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return key;
+    };
+    std::map<std::string, fs::path> exported;
+    for (const fs::path& path : luaExportedPaths) exported.emplace(caseKey(path), path);
+
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.hasLua) continue;
         // only what require loads, as in Play
@@ -2488,17 +2497,19 @@ bool editor::Exporter::copyPluginLua() try {
             const fs::path relPath = (FileUtils::pathFromUtf8(plugin.name) / file).lexically_normal();
             // require tries both before the plugin, as Play does
             for (const fs::path& clash : {relPath, fs::path("lua") / relPath}) {
-                if (!luaExportedPaths.count(clash)) continue;
+                const auto found = exported.find(caseKey(clash));
+                if (found == exported.end()) continue;
                 std::string module = FileUtils::pathToGenericUtf8(fs::path(relPath).replace_extension());
                 std::replace(module.begin(), module.end(), '/', '.');
                 setError("The " + plugin.name + " plugin's lua/" + FileUtils::pathToGenericUtf8(file) + " and the project's Lua script "
-                    + FileUtils::pathToGenericUtf8(clash) + " are both the module " + module + "; rename one of them");
+                    + FileUtils::pathToGenericUtf8(found->second) + " are both the module " + module + "; rename one of them");
                 return false;
             }
             const fs::path destPath = luaDst / relPath;
             fs::create_directories(destPath.parent_path());
             fs::copy_file(plugin.getLuaDir() / file, destPath, fs::copy_options::overwrite_existing);
             luaExportedPaths.insert(relPath);
+            exported.emplace(caseKey(relPath), relPath);
         }
     }
     return true;
