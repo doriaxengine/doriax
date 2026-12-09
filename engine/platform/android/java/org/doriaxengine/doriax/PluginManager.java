@@ -144,7 +144,8 @@ public final class PluginManager {
 				if (isDecimal(type)) {
 					score += (arg instanceof Double) ? 2 : 1;
 				} else if (isInteger(type)) {
-					score += (arg instanceof Long) ? 2 : 1;
+					// a Double loses its fraction, so it fits least
+					score += (arg instanceof Long) ? 2 : 0;
 				} else if (type.isInstance(arg)) {
 					score += 1;
 				} else {

@@ -115,7 +115,7 @@ namespace {
         return (node && node.IsScalar()) ? node.Scalar() : std::string();
     }
 
-    // Windows and macOS find a Cpp folder as cpp; Linux and the builds of exports don't
+    // Windows finds Cpp as cpp; Linux and exported builds don't
     std::string findMiscasedPartDir(const fs::path& dir) {
         static const char* const parts[] = {editor::NativePlugins::androidDirName, editor::NativePlugins::iosDirName,
             editor::NativePlugins::macosDirName, editor::NativePlugins::webDirName, editor::NativePlugins::cppDirName,
@@ -353,7 +353,10 @@ namespace {
                     }
                 }
                 if (android["minSdk"]) {
-                    const int minSdk = android["minSdk"].as<int>();
+                    const std::string text = scalar(android["minSdk"]);
+                    const bool number = !text.empty() && text.size() <= 4
+                        && std::all_of(text.begin(), text.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
+                    const int minSdk = number ? std::stoi(text) : 0;
                     if (minSdk < 1 || minSdk > 1000) {
                         reader.fail("android.minSdk must be an Android API level");
                         return plugin;
@@ -609,13 +612,15 @@ std::vector<editor::NativePluginInfo> editor::NativePlugins::scan(const fs::path
             const std::string aName = toLower(a.name), bName = toLower(b.name);
             return (aName != bName) ? aName < bName : a.error.empty() && !b.error.empty();
         });
-        std::map<std::string, fs::path> names;
+        std::map<std::string, const NativePluginInfo*> names;
         for (NativePluginInfo& plugin : plugins) {
             if (!plugin.error.empty()) continue;
-            auto [found, inserted] = names.emplace(toLower(plugin.name), plugin.dir);
+            auto [found, inserted] = names.emplace(toLower(plugin.name), &plugin);
             if (!inserted) {
-                const fs::path other = plugin.library ? found->second : getProjectRelativePath(found->second, projectPath);
-                plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(other) + ", ignoring letter case";
+                const NativePluginInfo& first = *found->second;
+                const fs::path other = plugin.library ? first.dir : getProjectRelativePath(first.dir, projectPath);
+                plugin.error = "has the name of the plugin in " + FileUtils::pathToGenericUtf8(other)
+                    + (first.name == plugin.name ? "" : ", ignoring letter case");
             }
         }
     };

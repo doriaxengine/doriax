@@ -507,8 +507,8 @@ foreach(lib IN ITEMS nfd yaml-cpp ufbx)
         INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${lib_includes}")
 endforeach()
 
-# Editor extensions raise Lua errors from C++, as the engine does: see /EHs
-# in its CMakeLists. Set after the libraries, which keep their own flags.
+# Lua errors from C++, as in the engine's CMakeLists; set after
+# the libraries, which keep their own flags
 if(MSVC)
     string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()

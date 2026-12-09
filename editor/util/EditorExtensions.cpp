@@ -803,7 +803,7 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         return item;
     };
 
-    // the library's editor tools run in an untrusted project too, so their items stay
+    // library tools run in an untrusted project too
     if (!untrustedPlugins.empty()) {
         menu.children.push_back(command("Run Editor Extensions...", "trust", false));
         bool items = false;

@@ -873,10 +873,9 @@ foreach(lib IN ITEMS
     target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
 endforeach()
 
-# A Lua error is a longjmp, which MSVC unwinds through C++ frames like an
-# exception. /EHsc takes the C Lua API for nothrow, so the unwind can destroy
-# objects that are already gone. Set after the libraries: only this folder's
-# targets take it.
+# MSVC unwinds a Lua error's longjmp like an exception, and /EHsc
+# takes C functions for nothrow; set after the libraries, for this
+# folder's targets only
 if(MSVC)
     string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()

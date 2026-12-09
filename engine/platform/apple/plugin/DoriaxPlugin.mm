@@ -184,7 +184,8 @@ namespace {
         if (type == '@') return 1;
         if (type == 'B') return (valueType == doriax::PluginValueType::BOOLEAN) ? 2 : -1;
         if (type == 'c' && charIsBool) return (valueType == doriax::PluginValueType::BOOLEAN) ? 2 : (valueType == doriax::PluginValueType::INTEGER) ? 1 : -1;
-        if (isIntegerType(type)) return (valueType == doriax::PluginValueType::INTEGER) ? 2 : (valueType == doriax::PluginValueType::NUMBER) ? 1 : -1;
+        // a float loses its fraction, so it fits least
+        if (isIntegerType(type)) return (valueType == doriax::PluginValueType::INTEGER) ? 2 : (valueType == doriax::PluginValueType::NUMBER) ? 0 : -1;
         if (type == 'f' || type == 'd') return (valueType == doriax::PluginValueType::NUMBER) ? 2 : (valueType == doriax::PluginValueType::INTEGER) ? 1 : -1;
         return -1;
     }

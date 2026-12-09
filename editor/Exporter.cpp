@@ -2481,7 +2481,7 @@ bool editor::Exporter::copyLua() try {
 
 bool editor::Exporter::copyPluginLua() try {
     const fs::path luaDst = getExportProjectRoot() / "lua";
-    // Windows and macOS keep calc/util.lua and Calc/util.lua as one file, so they clash too
+    // calc/util.lua and Calc/util.lua are one file on Windows
     auto caseKey = [](const fs::path& path) {
         std::string key = FileUtils::pathToGenericUtf8(path);
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

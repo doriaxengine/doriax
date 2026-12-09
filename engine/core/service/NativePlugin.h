@@ -74,7 +74,8 @@ namespace doriax {
             }else if constexpr (std::is_same_v<V, bool>){
                 return (type == PluginValueType::BOOLEAN) ? 2 : -1;
             }else if constexpr (std::is_integral_v<V>){
-                return (type == PluginValueType::INTEGER) ? 2 : (type == PluginValueType::NUMBER) ? 1 : -1;
+                // a float loses its fraction, so it fits least
+                return (type == PluginValueType::INTEGER) ? 2 : (type == PluginValueType::NUMBER) ? 0 : -1;
             }else if constexpr (std::is_floating_point_v<V>){
                 return (type == PluginValueType::NUMBER) ? 2 : (type == PluginValueType::INTEGER) ? 1 : -1;
             }else if constexpr (std::is_same_v<V, std::string>){
