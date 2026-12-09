@@ -390,21 +390,6 @@ bool SpriteSheet::hasImage(const std::string& path) const {
     });
 }
 
-std::map<std::string, std::string> SpriteSheet::getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to) {
-    const auto nameOf = [](const Entry& entry) {
-        return entry.name.empty() ? getDefaultName(entry.path) : entry.name;
-    };
-    std::map<std::string, std::string> renamed;
-    for (const Entry& before : from.entries) {
-        for (const Entry& after : to.entries) {
-            if (!before.folder && !after.folder && before.path == after.path && nameOf(before) != nameOf(after)) {
-                renamed[nameOf(before)] = nameOf(after);
-            }
-        }
-    }
-    return renamed;
-}
-
 const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
     for (const SheetFrame& frame : frames) {
         if (frame.name == name) {
@@ -412,6 +397,32 @@ const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
         }
     }
     return nullptr;
+}
+
+bool PackedSheet::hasSameFrames(const PackedSheet& other) const {
+    if (width != other.width || height != other.height || frames.size() != other.frames.size()) {
+        return false;
+    }
+    for (const SheetFrame& frame : frames) {
+        const SheetFrame* same = other.findFrame(frame.name);
+        if (!same || same->rect != frame.rect || same->region != frame.region || same->width != frame.width || same->height != frame.height) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// by image: of two with one name only the first is packed
+std::map<std::string, std::string> PackedSheet::getRenamedFrames(const PackedSheet& from, const PackedSheet& to) {
+    std::map<std::string, std::string> renamed;
+    for (const SheetFrame& before : from.frames) {
+        for (const SheetFrame& after : to.frames) {
+            if (before.image == after.image && before.name != after.name) {
+                renamed[before.name] = after.name;
+            }
+        }
+    }
+    return renamed;
 }
 
 std::vector<fs::path> SpriteSheetImporter::getFiles(const fs::path& imagePath) {

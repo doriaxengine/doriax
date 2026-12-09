@@ -7752,6 +7752,42 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
 
                         addFrameRemovalCmds(multiCmd, project, sceneProject, entities[0], (int)i);
 
+                        // the sprite goes on showing a frame it has: the one removed
+                        // was shown, or its rect in a sheet is of no frame left
+                        if (canApplyFrame) {
+                            Rect shown = meshComp->submeshes[0].textureRect;
+                            const bool mirroredX = shown.getWidth() < 0.0f;
+                            const bool mirroredY = shown.getHeight() < 0.0f;
+                            if (mirroredX) shown = Rect(shown.getX() + shown.getWidth(), shown.getY(), -shown.getWidth(), shown.getHeight());
+                            if (mirroredY) shown = Rect(shown.getX(), shown.getY() + shown.getHeight(), shown.getWidth(), -shown.getHeight());
+                            const auto normalized = [&](unsigned int index) {
+                                const Rect& rect = sprite.framesRect[index].rect;
+                                return Rect(rect.getX() / (float)previewTexture.getWidth(), rect.getY() / (float)previewTexture.getHeight(),
+                                            rect.getWidth() / (float)previewTexture.getWidth(), rect.getHeight() / (float)previewTexture.getHeight());
+                            };
+                            bool showsRemoved = false;
+                            bool showsAnother = false;
+                            for (unsigned int j = 0; j < sprite.numFramesRect; j++) {
+                                if (shown == normalized(j) && sprite.frameRegion == sprite.framesRect[j].region) {
+                                    (j == i ? showsRemoved : showsAnother) = true;
+                                }
+                            }
+                            if (!showsAnother && (showsRemoved || packedSheet)) {
+                                Rect next(0.0f, 0.0f, 1.0f, 1.0f);
+                                Rect nextRegion;
+                                if (sprite.numFramesRect > 1) {
+                                    const unsigned int first = i == 0 ? 1 : 0;
+                                    next = normalized(first);
+                                    nextRegion = sprite.framesRect[first].region;
+                                }
+                                if (mirroredX) next = Rect(next.getX() + next.getWidth(), next.getY(), -next.getWidth(), next.getHeight());
+                                if (mirroredY) next = Rect(next.getX(), next.getY() + next.getHeight(), next.getWidth(), -next.getHeight());
+                                multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], ComponentType::MeshComponent,
+                                    "submeshes[0].textureRect", Vector4(next.getX(), next.getY(), next.getWidth(), next.getHeight()));
+                                multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, "frameRegion", toVector4(nextRegion));
+                            }
+                        }
+
                         // Decrement count
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "numFramesRect", sprite.numFramesRect - 1);

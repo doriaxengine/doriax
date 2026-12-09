@@ -360,13 +360,25 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
         } else {
             const std::string name = entry.name.empty() ? SpriteSheet::getDefaultName(entry.path) : entry.name;
             const SheetFrame* frame = packed ? packed->findFrame(name) : nullptr;
-            if (name == previewHoverFrame) {
+            // an image listed before has the name, so this one is not packed
+            const bool shadowed = frame && frame->image != entry.path;
+            if (shadowed) {
+                frame = nullptr;
+            }
+            if (frame && name == previewHoverFrame) {
                 highlightRow(thumbSize);
             }
             ImGui::BeginGroup();
             if (render && frame) {
                 drawFrameImage(render, *packed, *frame, thumbSize);
                 frameTooltip(*frame);
+            } else if (shadowed) {
+                const ImVec2 slot = ImGui::GetCursorScreenPos();
+                const ImVec2 iconSize = ImGui::CalcTextSize(ICON_FA_TRIANGLE_EXCLAMATION);
+                ImGui::Dummy(ImVec2(thumbSize, thumbSize));
+                ImGui::GetWindowDrawList()->AddText(ImVec2(slot.x + (thumbSize - iconSize.x) * 0.5f, slot.y + (thumbSize - iconSize.y) * 0.5f),
+                    IM_COL32(255, 128, 0, 255), ICON_FA_TRIANGLE_EXCLAMATION);
+                ImGui::SetItemTooltip("%s is not packed: an image listed before has this frame name. Rename one of them.", entry.path.c_str());
             } else {
                 ImGui::Dummy(ImVec2(thumbSize, thumbSize));
                 ImGui::SetItemTooltip("%s", entry.path.c_str());
@@ -395,7 +407,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
 
             rowButtons(i);
             ImGui::EndGroup();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+            if (frame && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
                 listHoverFrame = name;
             }
         }

@@ -517,8 +517,8 @@ namespace doriax::editor{
         // the frames as packed now; true when one changed
         bool syncSheetSprites(EntityRegistry* registry);
         void syncSheetSprites();
-        // "frame of sprite in place", empty when every frame is packed
-        std::string findMissingSheetFrame(EntityRegistry* registry, const std::string& place);
+        // what stops the export of a sheet sprite, empty when nothing
+        std::string findSheetSpriteProblem(EntityRegistry* registry, const std::string& place);
         // an empty new path removes them
         void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
         bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
@@ -589,8 +589,11 @@ namespace doriax::editor{
         // Same for Lua script entries; C++ ones are build inputs kept project-relative.
         static bool visitLuaPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
         // Unwritten files go in failed
-        bool visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
-        bool visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed = nullptr);
+        // of the project, or only those under root
+        bool visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr,
+            const std::filesystem::path& root = {});
+        bool visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed = nullptr,
+            const std::filesystem::path& root = {});
         // Runs an asset transform over every scene, entity bundle and material file,
         // marking what changed.
         void applyAssetPathChange(const std::function<bool(std::string&)>& transform);
@@ -876,8 +879,9 @@ namespace doriax::editor{
         void refreshSpriteSheets();
         // a scan runs, whose results the next frames apply
         bool hasPendingImports() const;
-        // with all scenes loaded; leftOut gets the images kept out
-        bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut);
+        // with all scenes loaded; leftOut gets the images kept out of
+        // the assets directory the export ships
+        bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const std::filesystem::path& assetsSource);
         void updateGeneratedSources();
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project

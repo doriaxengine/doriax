@@ -49,8 +49,6 @@ namespace doriax::editor {
         // the image entries, folders in file name order
         std::vector<Entry> resolve(const std::filesystem::path& assetsRoot, std::vector<std::string>* warnings = nullptr) const;
         bool hasImage(const std::string& path) const;
-        // old name to new, of the images both versions list
-        static std::map<std::string, std::string> getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to);
     };
 
     struct SheetFrame {
@@ -69,6 +67,10 @@ namespace doriax::editor {
         std::vector<SheetFrame> frames;
 
         const SheetFrame* findFrame(const std::string& name) const;
+        // the same names in the same places
+        bool hasSameFrames(const PackedSheet& other) const;
+        // old name to new, of the images both packings have
+        static std::map<std::string, std::string> getRenamedFrames(const PackedSheet& from, const PackedSheet& to);
     };
 
     class SpriteSheetImporter {

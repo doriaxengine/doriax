@@ -17,7 +17,7 @@ namespace doriax::editor{
         SpriteSheet before;
         SpriteSheet after;
 
-        bool apply(const SpriteSheet& from, const SpriteSheet& to);
+        bool apply(const SpriteSheet& sheet);
 
     public:
         SheetEditCmd(Project* project, const std::string& sheetPath, const SpriteSheet& before, const SpriteSheet& after);

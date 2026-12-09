@@ -12,6 +12,7 @@
 #include "logic/LogicGraphCompiler.h"
 #include "shader/ShaderParameterParser.h"
 #include "util/Util.h"
+#include "json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -2824,4 +2825,93 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
 
 std::string editor::ProjectUtils::getEntityTypeName(Scene* scene, Entity entity) {
     return getEntityClassInfo(scene, entity).name;
+}
+
+// "%20" and the like of a glTF uri
+static std::string decodeUri(const std::string& uri) {
+    std::string decoded;
+    for (size_t i = 0; i < uri.size(); i++) {
+        if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
+                std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
+            decoded += static_cast<char>(std::stoi(uri.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            decoded += uri[i];
+        }
+    }
+    return decoded;
+}
+
+std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> images;
+
+    std::string extension = modelFile.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
+    std::ifstream stream(modelFile, std::ios::binary);
+    if (!stream) {
+        return images;
+    }
+
+    if (extension == ".gltf" || extension == ".glb") {
+        std::string text;
+        if (extension == ".glb") {
+            // the header, then the JSON chunk
+            uint32_t header[5] = {};
+            if (!stream.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != 0x46546C67 || header[4] != 0x4E4F534A) {
+                return images;
+            }
+            text.resize(header[3]);
+            stream.read(text.data(), header[3]);
+        } else {
+            text.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        }
+
+        const nlohmann::json json = nlohmann::json::parse(text, nullptr, false);
+        if (json.is_discarded() || !json.contains("images") || !json["images"].is_array()) {
+            return images;
+        }
+        for (const nlohmann::json& image : json["images"]) {
+            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string()) {
+                continue;
+            }
+            const std::string uri = image["uri"].get<std::string>();
+            // not one the file carries
+            if (uri.rfind("data:", 0) != 0) {
+                images.push_back((modelFile.parent_path() / FileUtils::pathFromUtf8(decodeUri(uri))).lexically_normal());
+            }
+        }
+    } else if (extension == ".obj") {
+        // its material libraries name the textures
+        std::string line;
+        while (std::getline(stream, line)) {
+            std::istringstream words(line);
+            std::string keyword;
+            std::string library;
+            if (!(words >> keyword) || keyword != "mtllib" || !(words >> library)) {
+                continue;
+            }
+            const fs::path libraryFile = modelFile.parent_path() / FileUtils::pathFromUtf8(library);
+            std::ifstream materials(libraryFile);
+            std::string materialLine;
+            while (std::getline(materials, materialLine)) {
+                std::istringstream materialWords(materialLine);
+                std::string word;
+                std::string last;
+                if (!(materialWords >> keyword)) {
+                    continue;
+                }
+                const bool map = keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
+                    keyword == "decal" || keyword == "norm" || keyword == "refl";
+                // the file comes after the options
+                while (map && materialWords >> word) {
+                    last = word;
+                }
+                if (!last.empty()) {
+                    images.push_back((libraryFile.parent_path() / FileUtils::pathFromUtf8(last)).lexically_normal());
+                }
+            }
+        }
+    }
+    return images;
 }

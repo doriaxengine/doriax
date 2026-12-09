@@ -2715,23 +2715,31 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
             saveEntityBundleToDisk(bundlePath);
         }
     }
+    // the sheet was packed before the names changed
+    syncSheetSprites();
 }
 
-std::string editor::Project::findMissingSheetFrame(EntityRegistry* registry, const std::string& place) {
+std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, const std::string& place) {
     auto sprites = registry->getComponentArray<SpriteComponent>();
     for (size_t i = 0; i < sprites->size(); i++) {
         MeshComponent* mesh = registry->findComponent<MeshComponent>(sprites->getEntity(i));
         const std::string sheetPath = (mesh && mesh->numSubmeshes > 0) ? SpriteSheet::getSheetPath(mesh->submeshes[0].material.baseColorTexture.getPath()) : "";
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
-        if (!packed) {
+        const SpriteComponent& sprite = sprites->getComponentFromIndex(i);
+        if (!packed || sprite.numFramesRect == 0) {
             continue;
         }
-        const SpriteComponent& sprite = sprites->getComponentFromIndex(i);
+        const std::string where = "sprite \"" + registry->getEntityName(sprites->getEntity(i)) + "\" in " + place;
+
         for (unsigned int f = 0; f < sprite.numFramesRect; f++) {
             if (!packed->findFrame(sprite.framesRect[f].name)) {
-                return "frame \"" + sprite.framesRect[f].name + "\" of sprite \"" + registry->getEntityName(sprites->getEntity(i)) +
-                    "\" in " + place + " is not in " + sheetPath;
+                return "frame \"" + sprite.framesRect[f].name + "\" of " + where + " is not in " + sheetPath +
+                    ". Remove the frame from the sprite, or put its image back in the sheet.";
             }
+        }
+        // synced just before, so the frame shown has its exact rect
+        if (findShownFrame(sprite, mesh->submeshes[0].textureRect, (float)packed->width, (float)packed->height) < 0) {
+            return where + " shows a part of " + sheetPath + " that is none of its frames. Apply one of its frames to it.";
         }
     }
     return "";
@@ -2814,16 +2822,26 @@ bool editor::Project::hasPendingImports() const {
     return fbxImportScan.valid() || sheetImportScan.valid();
 }
 
-bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut) {
-    // scripts can load any sheet's image
-    std::set<std::string> kept;
+bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const fs::path& assetsSource) {
+    // scenes take their frames from the sheets of the project
     for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
         if (!importSpriteSheet(sheetPath)) {
             error = "Cannot export: " + sheetPath + " could not be packed";
             return false;
         }
-        const SpriteSheet sheet = SpriteSheet::load(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)));
-        for (const SpriteSheet::Entry& image : sheet.resolve(getAssetsPath())) {
+    }
+
+    // the export ships from its own assets directory
+    std::set<std::string> kept;
+    for (const std::string& sheetPath : SpriteSheet::findAll(assetsSource)) {
+        SpriteSheet sheet;
+        try {
+            sheet = SpriteSheet::load(assetsSource / FileUtils::pathFromUtf8(sheetPath));
+        } catch (const std::exception& e) {
+            error = "Cannot export: " + sheetPath + " could not be read: " + e.what();
+            return false;
+        }
+        for (const SpriteSheet::Entry& image : sheet.resolve(assetsSource)) {
             (sheet.exportImages ? kept : leftOut).insert(image.path);
         }
     }
@@ -2834,30 +2852,38 @@ bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<
 
     syncSheetSprites();
 
-    // its rect would show another picture of the packed image
-    std::string missing;
+    // a rect of a sheet that is no frame shows another picture
+    std::string problem;
     for (SceneProject& sceneProject : scenes) {
-        if (missing.empty() && sceneProject.scene) {
-            missing = findMissingSheetFrame(sceneProject.scene, "scene \"" + sceneProject.name + "\"");
+        if (problem.empty() && sceneProject.scene) {
+            problem = findSheetSpriteProblem(sceneProject.scene, "scene \"" + sceneProject.name + "\"");
         }
     }
     for (auto& [bundlePath, bundle] : entityBundles) {
-        if (missing.empty() && bundle.registry) {
-            missing = findMissingSheetFrame(bundle.registry.get(), "bundle " + FileUtils::pathToGenericUtf8(bundlePath));
+        if (problem.empty() && bundle.registry) {
+            problem = findSheetSpriteProblem(bundle.registry.get(), "bundle " + FileUtils::pathToGenericUtf8(bundlePath));
         }
     }
-    if (!missing.empty()) {
-        error = "Cannot export: " + missing + ". Remove the frame from the sprite, or put its image back in the sheet.";
+    if (!problem.empty()) {
+        error = "Cannot export: " + problem;
         return false;
     }
 
-    // an image left out cannot be what a texture names
+    // no texture can name an image left out, or of a sheet that is gone
     std::string used;
+    std::string missing;
     const auto findUsed = [&](std::string& assetPath) {
         // named as the export names its file
         const std::string path = assetPath.rfind("asset://", 0) == 0 ? assetPath.substr(8) : assetPath;
-        if (leftOut.count(FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(resolveAssetPath(FileUtils::pathFromUtf8(path)))))) {
+        const std::string key = FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(resolveAssetPath(FileUtils::pathFromUtf8(path))));
+        if (leftOut.count(key)) {
             used = assetPath;
+        }
+        const std::string sheetPath = SpriteSheet::getSheetPath(key);
+        std::error_code ec;
+        if (!sheetPath.empty() && !fs::is_regular_file(assetsSource / FileUtils::pathFromUtf8(sheetPath), ec) &&
+                !fs::is_regular_file(assetsSource / FileUtils::pathFromUtf8(key), ec)) {
+            missing = sheetPath;
         }
         return false;
     };
@@ -2871,7 +2897,33 @@ bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<
             visitAssetPathsInRegistry(bundle.registry.get(), findUsed);
         }
     }
-    visitAssetPathsInMaterialFiles(findUsed);
+    // the materials the export ships
+    visitAssetPathsInMaterialFiles(findUsed, nullptr, assetsSource);
+
+    // a model is shipped with the images it names
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(assetsSource, fs::directory_options::skip_permission_denied, ec);
+            used.empty() && !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const std::string name = FileUtils::pathToUtf8(it->path().filename());
+        if (it->is_directory(ec) && (name.empty() || name[0] == '.' || name == "build")) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (!it->is_regular_file(ec) || !Util::isModelFile(it->path().string())) {
+            continue;
+        }
+        for (const fs::path& image : ProjectUtils::getModelImages(it->path())) {
+            const fs::path relative = image.lexically_relative(assetsSource);
+            if (!relative.empty() && leftOut.count(FileUtils::pathToGenericUtf8(relative))) {
+                used = FileUtils::pathToGenericUtf8(relative) + " (in " + FileUtils::pathToGenericUtf8(it->path().lexically_relative(assetsSource)) + ")";
+            }
+        }
+    }
+
+    if (!missing.empty()) {
+        error = "Cannot export: " + missing + " is missing, and a texture names the image it is packed into.";
+        return false;
+    }
     if (!used.empty()) {
         error = "Cannot export: " + used + " is used outside its sprite sheet, which keeps its images out of the export. "
             "Turn on Export Images in the sheet.";
@@ -3569,7 +3621,7 @@ static bool isWritableForSave(const std::filesystem::path& file){
     return false;
 }
 
-bool editor::Project::visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed){
+bool editor::Project::visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed, const fs::path& root){
     return visitMaterialFiles([&](Material& material) {
         bool materialChanged = visitTexturePaths(material.baseColorTexture, transform);
         materialChanged |= visitTexturePaths(material.emissiveTexture, transform);
@@ -3580,11 +3632,11 @@ bool editor::Project::visitAssetPathsInMaterialFiles(const std::function<bool(st
             materialChanged |= visitTexturePaths(texture.second, transform);
         }
         return materialChanged;
-    }, failed);
+    }, failed, root);
 }
 
 // visits the project's .material files, saving changes
-bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed){
+bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed, const fs::path& root){
     if (projectPath.empty()){
         return false;
     }
@@ -3592,7 +3644,7 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
     std::error_code ec;
     bool changed = false;
 
-    for (auto it = fs::recursive_directory_iterator(projectPath, fs::directory_options::skip_permission_denied, ec);
+    for (auto it = fs::recursive_directory_iterator(root.empty() ? projectPath : root, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); ++it){
         const auto& entry = *it;
         if (!FileUtils::isNarrowPath(entry.path())){
