@@ -2065,7 +2065,8 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             }
 
             // Every FBX model needs its current import before the sources describe it
-            ok = ok && project->prepareFbxModelsForExport(error);
+            sceneFbxModels.clear();
+            ok = ok && project->prepareFbxModelsForExport(error, sceneFbxModels);
             // and every sprite the frames packed now
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
@@ -2349,17 +2350,47 @@ bool editor::Exporter::copyAssets() try {
                     relPath.generic_string() + ". Rename it.");
                 return false;
             }
-            const fs::path fbxPath = project->resolveAssetPath(relPath);
-            const fs::path glbPath = project->getImportedModelPath(fbxPath);
-            // Scripts may load any of them, so none can be left out or outdated
-            if (!project->importFbxModel(fbxPath) ||
-                    FbxImporter::getState(fbxPath, glbPath, project->getAssetsPath()) != FbxImporter::State::UpToDate) {
-                setError("Cannot export: " + relPath.generic_string() + " could not be imported");
-                return false;
-            }
             const fs::path importPath = assetsDst / importRelPath;
             fs::create_directories(importPath.parent_path());
-            fs::copy_file(glbPath, importPath, fs::copy_options::overwrite_existing);
+            std::error_code fbxEc;
+            if (fs::equivalent(assetsSrc, project->getAssetsPath(), fbxEc)) {
+                const fs::path fbxPath = project->resolveAssetPath(relPath);
+                const fs::path glbPath = project->getImportedModelPath(fbxPath);
+                // Scripts may load any of them, so none can be left out or outdated
+                if (!project->importFbxModel(fbxPath) ||
+                        FbxImporter::getState(fbxPath, glbPath, project->getAssetsPath()) != FbxImporter::State::UpToDate) {
+                    setError("Cannot export: " + relPath.generic_string() + " could not be imported");
+                    return false;
+                }
+                fs::copy_file(glbPath, importPath, fs::copy_options::overwrite_existing);
+                continue;
+            }
+
+            // of another assets directory: converted from it, into the export
+            const std::string fbxKey = FileUtils::pathToGenericUtf8(relPath);
+            auto sceneModel = sceneFbxModels.find(fbxKey);
+            if (sceneModel != sceneFbxModels.end() && FbxImporter::getSourceId(entry.path()) != sceneModel->second) {
+                setError("Cannot export: " + fbxKey + " in " + FileUtils::pathToUtf8(assetsSrc) +
+                    " is not the FBX the scenes were saved with, so their models would not match it.");
+                return false;
+            }
+            const FbxImporter::Result imported = FbxImporter::import(entry.path(), importPath, assetsSrc, true);
+            for (const std::string& warning : imported.warnings) {
+                Out::warning("%s: %s", fbxKey.c_str(), warning.c_str());
+            }
+            if (!imported.success) {
+                setError("Cannot export: " + fbxKey + " could not be imported: " + imported.error);
+                return false;
+            }
+            // its textures are checked here, the project's before
+            for (const fs::path& image : ProjectUtils::getModelImages(importPath, entry.path().parent_path())) {
+                const std::string imageKey = FileUtils::pathToGenericUtf8(image.lexically_relative(assetsSrc));
+                if (sheetImagesLeftOut.count(imageKey)) {
+                    setError("Cannot export: " + imageKey + " (in " + fbxKey + ") is used outside its sprite sheet, which keeps "
+                        "its images out of the export. Turn on Export Images in the sheet.");
+                    return false;
+                }
+            }
             continue;
         }
 

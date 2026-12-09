@@ -2271,7 +2271,7 @@ void editor::Project::updateSceneImports(SceneProject* sceneProject) {
     sceneProject->imports = std::move(imports);
 }
 
-bool editor::Project::prepareFbxModelsForExport(std::string& error) {
+bool editor::Project::prepareFbxModelsForExport(std::string& error, std::map<std::string, std::string>& sceneModels) {
     const fs::path assetsRoot = getAssetsPath();
     const auto files = collectSceneModelFiles();
     {
@@ -2292,6 +2292,7 @@ bool editor::Project::prepareFbxModelsForExport(std::string& error) {
 
         // A scene that cannot reload keeps the model parts saved with it, which must come from this FBX
         const std::string sourceId = FbxImporter::getSourceId(fbxPath);
+        sceneModels[key] = sourceId;
         std::string outdatedScenes;
         for (const SceneProject* sceneProject : unloadedScenes) {
             auto saved = sceneProject->imports.find(key);
@@ -2921,7 +2922,8 @@ bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<
         if (!FbxImporter::isFbxFile(it->path())) {
             images = ProjectUtils::getModelImages(it->path());
         } else if (projectAssets && importFbxModel(it->path())) {
-            // its import names them from the FBX
+            // its import names them from the FBX; of another
+            // directory, the export checks it as it converts it
             images = ProjectUtils::getModelImages(getImportedModelPath(it->path()), it->path().parent_path());
         }
         for (const fs::path& image : images) {

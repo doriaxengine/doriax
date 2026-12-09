@@ -10,6 +10,7 @@
 #include "util/NativePlugins.h"
 
 #include <filesystem>
+#include <map>
 #include <set>
 #include <vector>
 #include <string>
@@ -101,6 +102,8 @@ namespace doriax::editor {
         std::set<fs::path> luaCopiedSources;
         // images their sprite sheets keep out
         std::set<std::string> sheetImagesLeftOut;
+        // FBX the scenes use, and the source id they were saved from
+        std::map<std::string, std::string> sceneFbxModels;
         // Lua tree paths written by copyLua() and copyPluginLua(),
         // which copyAssets() skips: Android merges both trees
         std::set<fs::path> luaExportedPaths;
