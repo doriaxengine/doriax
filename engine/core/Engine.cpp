@@ -463,7 +463,8 @@ Scaling Engine::getScalingMode(){
 }
 
 void Engine::setTextureStrategy(TextureStrategy textureStrategy){
-    Engine::textureStrategy = textureStrategy;
+    // the deprecated FIT is RESIZE
+    Engine::textureStrategy = (textureStrategy == TextureStrategy::NONE) ? TextureStrategy::NONE : TextureStrategy::RESIZE;
 }
 
 TextureStrategy Engine::getTextureStrategy(){

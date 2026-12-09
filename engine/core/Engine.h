@@ -177,7 +177,9 @@ namespace doriax {
 
     // texture power of two strategy
     enum class TextureStrategy{
-        FIT,
+        // padded with no UV change, so it works as RESIZE;
+        // removed in a later version
+        FIT [[deprecated("use RESIZE")]],
         RESIZE,
         NONE
     };

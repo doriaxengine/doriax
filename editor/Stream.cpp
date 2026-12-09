@@ -1001,17 +1001,13 @@ Scaling editor::Stream::stringToScalingMode(const std::string& str) {
 }
 
 std::string editor::Stream::textureStrategyToString(TextureStrategy strategy) {
-    switch (strategy) {
-        case TextureStrategy::FIT: return "fit";
-        case TextureStrategy::RESIZE: return "resize";
-        case TextureStrategy::NONE: return "none";
-        default: return "none";
-    }
+    return strategy == TextureStrategy::NONE ? "none" : "resize";
 }
 
 TextureStrategy editor::Stream::stringToTextureStrategy(const std::string& str) {
-    if (str == "fit") return TextureStrategy::FIT;
     if (str == "resize") return TextureStrategy::RESIZE;
+    // older projects saved fit, read until a later version
+    if (str == "fit") return TextureStrategy::RESIZE;
     return TextureStrategy::NONE;
 }
 

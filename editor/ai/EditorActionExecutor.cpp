@@ -8012,7 +8012,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         const std::string strategy = lower(arguments["texture_strategy"].get<std::string>());
         const TextureStrategy textureStrategy = Stream::stringToTextureStrategy(strategy);
         if (Stream::textureStrategyToString(textureStrategy) != strategy) {
-            return failResult("Unknown texture_strategy: " + strategy + ". Use none, fit, or resize.");
+            return failResult("Unknown texture_strategy: " + strategy + ". Use none or resize.");
         }
         project->setTextureStrategy(textureStrategy);
     }

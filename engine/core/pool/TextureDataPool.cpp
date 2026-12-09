@@ -334,9 +334,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
         }
 
         // Apply texture strategy
-        if (Engine::getTextureStrategy() == TextureStrategy::FIT) {
-            data[f].fitPowerOfTwo();
-        } else if (Engine::getTextureStrategy() == TextureStrategy::RESIZE) {
+        if (Engine::getTextureStrategy() == TextureStrategy::RESIZE) {
             data[f].resizePowerOfTwo();
         }
 

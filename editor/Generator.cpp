@@ -2387,11 +2387,9 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     }
 
     // Texture strategy
-    switch (textureStrategy) {
-        case TextureStrategy::FIT:    mainContent += "    Engine::setTextureStrategy(TextureStrategy::FIT);\n"; break;
-        case TextureStrategy::RESIZE: mainContent += "    Engine::setTextureStrategy(TextureStrategy::RESIZE);\n"; break;
-        case TextureStrategy::NONE:   mainContent += "    Engine::setTextureStrategy(TextureStrategy::NONE);\n"; break;
-    }
+    mainContent += textureStrategy == TextureStrategy::NONE
+        ? "    Engine::setTextureStrategy(TextureStrategy::NONE);\n"
+        : "    Engine::setTextureStrategy(TextureStrategy::RESIZE);\n";
 
     mainContent += "    Engine::setMaxAnisotropy(" + std::to_string(maxAnisotropy) + ");\n";
 

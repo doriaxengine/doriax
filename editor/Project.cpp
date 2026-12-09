@@ -3264,7 +3264,8 @@ Scaling editor::Project::getScalingMode() const{
 }
 
 void editor::Project::setTextureStrategy(TextureStrategy textureStrategy){
-    this->textureStrategy = textureStrategy;
+    // the deprecated FIT is RESIZE
+    this->textureStrategy = (textureStrategy == TextureStrategy::NONE) ? TextureStrategy::NONE : TextureStrategy::RESIZE;
 }
 
 TextureStrategy editor::Project::getTextureStrategy() const{

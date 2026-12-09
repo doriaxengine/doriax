@@ -391,7 +391,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
 
     luabridge::getGlobalNamespace(L)
         .beginNamespace("TextureStrategy")
-        .addVariable("FIT", TextureStrategy::FIT)
+        .addVariable("FIT", TextureStrategy::RESIZE) // deprecated
         .addVariable("RESIZE", TextureStrategy::RESIZE)
         .addVariable("NONE", TextureStrategy::NONE)
         .endNamespace();

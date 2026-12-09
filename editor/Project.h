@@ -880,7 +880,7 @@ namespace doriax::editor{
         std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
         // packed on first use, null when it cannot be
         const PackedSheet* getPackedSheet(const std::string& sheetPath);
-        // the Texture Strategy would pad or scale other sizes
+        // the Texture Strategy would scale other sizes, blurring frames
         bool packsPowerOfTwo() const;
         // changes with every import of the sheet
         uint64_t getSheetGeneration(const std::string& sheetPath) const;

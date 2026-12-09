@@ -250,7 +250,7 @@ void editor::SpriteSheetWindow::drawSettings() {
 
     // the project's Texture Strategy may need it
     const bool forced = project->packsPowerOfTwo();
-    settingRow("Power of Two", forced ? "Always on: the Texture Strategy of the project pads or scales other sizes"
+    settingRow("Power of Two", forced ? "Always on: the Resize Texture Strategy of the project would scale other sizes"
                                       : "Packed image with a power of two width and height");
     bool powerOfTwo = edited.powerOfTwo || forced;
     ImGui::BeginDisabled(forced);

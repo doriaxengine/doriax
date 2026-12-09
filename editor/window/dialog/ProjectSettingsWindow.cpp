@@ -25,8 +25,8 @@ static const char* scalingModeNames[] = { "Fit Width", "Fit Height", "Letterbox"
 static const Scaling scalingModeValues[] = { Scaling::FITWIDTH, Scaling::FITHEIGHT, Scaling::LETTERBOX, Scaling::CROP, Scaling::STRETCH, Scaling::NATIVE };
 static const int scalingModeCount = sizeof(scalingModeValues) / sizeof(scalingModeValues[0]);
 
-static const char* textureStrategyNames[] = { "Fit", "Resize", "None" };
-static const TextureStrategy textureStrategyValues[] = { TextureStrategy::FIT, TextureStrategy::RESIZE, TextureStrategy::NONE };
+static const char* textureStrategyNames[] = { "Resize", "None" };
+static const TextureStrategy textureStrategyValues[] = { TextureStrategy::RESIZE, TextureStrategy::NONE };
 static const int textureStrategyCount = sizeof(textureStrategyValues) / sizeof(textureStrategyValues[0]);
 
 static const char* anisotropyNames[] = { "Off", "2x", "4x", "8x", "16x" };
