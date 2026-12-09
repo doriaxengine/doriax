@@ -5,6 +5,7 @@
 
 #include "imgui.h"
 #include "texture/Texture.h"
+#include "window/widget/ImageCanvas.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -18,21 +19,14 @@ namespace doriax::editor {
 
     class ImageViewerWindow {
     private:
-        static constexpr float MIN_ZOOM = 0.01f;
-        static constexpr float MAX_ZOOM = 32.0f;
-
         struct Instance {
             bool isOpen = true;
             bool focusRequested = false;
-            bool fitToWindow = true;
 
             std::filesystem::path filepath;
             std::string loadError;
             Texture texture;
-
-            float zoom = 1.0f;
-            float lastDisplayScale = 1.0f;
-            ImVec2 pan = ImVec2(0.0f, 0.0f);
+            ImageCanvas canvas;
         };
 
         Project* project;

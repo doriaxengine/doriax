@@ -12,6 +12,7 @@
 #include "command/type/PropertyCmd.h"
 #include "render/gizmo/ViewportGizmo.h"
 #include "util/UIUtils.h"
+#include "window/dialog/SpriteFromImagesDialog.h"
 #include <unordered_map>
 #include <set>
 
@@ -103,22 +104,12 @@ namespace doriax::editor {
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);
 
-        // images dropped on a 2D scene, before their sheet
-        struct SpriteFromImages {
-            bool open = false;
-            uint32_t sceneId = NULL_PROJECT_SCENE;
-            Vector3 position;
-            std::vector<std::string> images; // in the assets
-            char sheetPath[256] = "";
-            std::string error;
-            bool animation = true;
-            int interval = 100;
-            bool loop = true;
-        };
-        SpriteFromImages spriteFromImages;
+        SpriteFromImagesDialog spriteFromImagesDialog;
 
+        // images dropped on a 2D scene, before their sheet
         void openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position);
-        void showSpriteFromImages();
+        // the sheet, its sprite and its animation
+        void createSpriteFromImages(uint32_t sceneId, const Vector3& position, const SpriteFromImagesDialog::Result& result);
         // every frame of a sheet; null when it cannot be packed
         CreateEntityCmd* createSheetSprite(SceneProject* sceneProject, const std::string& sheetPath, const Vector3& position);
         Vector3 getModelDropPosition(SceneProject* sceneProject, float x, float y, Entity hitEntity);

@@ -495,10 +495,7 @@ editor::CreateEntityCmd* editor::SceneWindow::createSheetSprite(SceneProject* sc
 }
 
 void editor::SceneWindow::openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position) {
-    spriteFromImages = SpriteFromImages();
-    spriteFromImages.sceneId = sceneProject->id;
-    spriteFromImages.position = position;
-
+    std::vector<std::string> images;
     std::vector<std::string> names;
     for (const std::string& file : files) {
         const fs::path path = FileUtils::pathFromUtf8(file);
@@ -506,112 +503,66 @@ void editor::SceneWindow::openSpriteFromImages(SceneProject* sceneProject, const
             Backend::getApp().registerOutsideAssetsAlert(file);
             return;
         }
-        spriteFromImages.images.push_back(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path)));
+        images.push_back(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path)));
         names.push_back(SpriteSheet::getDefaultName(file));
     }
     // "walk_2" before "walk_10"
-    std::sort(spriteFromImages.images.begin(), spriteFromImages.images.end(), naturalLess);
+    std::sort(images.begin(), images.end(), naturalLess);
 
     // named after what the images share, or their folder
-    const fs::path folder = FileUtils::pathFromUtf8(spriteFromImages.images[0]).parent_path();
+    const fs::path folder = FileUtils::pathFromUtf8(images[0]).parent_path();
     std::string name = getCommonName(names);
     if (name.empty()) {
         name = folder.empty() ? "sprites" : FileUtils::pathToUtf8(folder.filename());
     }
-    std::snprintf(spriteFromImages.sheetPath, sizeof(spriteFromImages.sheetPath), "%s",
-        FileUtils::pathToGenericUtf8(folder / FileUtils::pathFromUtf8(name + ".sheet")).c_str());
-    spriteFromImages.open = true;
+
+    const uint32_t sceneId = sceneProject->id;
+    spriteFromImagesDialog.open(project, images, FileUtils::pathToGenericUtf8(folder / FileUtils::pathFromUtf8(name + ".sheet")),
+        [this, sceneId, position](const SpriteFromImagesDialog::Result& result) {
+            createSpriteFromImages(sceneId, position, result);
+        });
 }
 
-void editor::SceneWindow::showSpriteFromImages() {
-    SpriteFromImages& dialog = spriteFromImages;
-    const char* popupName = "Create Sprite from Images";
-    if (dialog.open && !ImGui::IsPopupOpen(popupName)) {
-        ImGui::OpenPopup(popupName);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    }
-    if (!ImGui::BeginPopupModal(popupName, &dialog.open, ImGuiWindowFlags_AlwaysAutoResize)) {
+void editor::SceneWindow::createSpriteFromImages(uint32_t sceneId, const Vector3& position, const SpriteFromImagesDialog::Result& result) {
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject) {
         return;
     }
 
-    ImGui::Text("%zu images are packed into a sprite sheet:", dialog.images.size());
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24.0f);
-    ImGui::InputText("##sheet_path", dialog.sheetPath, sizeof(dialog.sheetPath));
-
-    ImGui::Checkbox("Create Sprite Animation", &dialog.animation);
-    ImGui::BeginDisabled(!dialog.animation);
-    int fps = (int)std::lround(1000.0f / std::max(dialog.interval, 1));
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-    UIUtils::dragInt("##interval", &dialog.interval, 1.0f, 1, 60000, "%d ms");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-    if (UIUtils::dragInt("##fps", &fps, 0.2f, 1, 240, "%d FPS")) {
-        dialog.interval = (int)std::lround(1000.0f / std::max(fps, 1));
+    SpriteSheet sheet;
+    for (const std::string& image : result.images) {
+        sheet.entries.push_back({image, "", false});
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("Loop", &dialog.loop);
-    ImGui::EndDisabled();
+    const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(result.sheetPath));
+    std::error_code ec;
+    fs::create_directories(sheetFile.parent_path(), ec);
+    project->getProjectCommandHistory()->addCommand(
+        new CreateFileCmd(project, sheetFile, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
+    project->importSpriteSheet(result.sheetPath);
 
-    if (!dialog.error.empty()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", dialog.error.c_str());
+    CreateEntityCmd* cmd = createSheetSprite(sceneProject, result.sheetPath, position);
+    if (!cmd) {
+        return;
     }
+    CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
 
-    const float buttonWidth = 120.0f;
-    if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
-        dialog.open = false;
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Create", ImVec2(buttonWidth, 0))) {
-        std::string typed = dialog.sheetPath;
-        if (!SpriteSheet::isSheetFile(typed)) {
-            typed += ".sheet";
+    if (result.animation) {
+        // failed or repeated names are no frames
+        const unsigned int count = (unsigned int)project->getPackedSheet(result.sheetPath)->frames.size();
+        const ComponentType cpType = ComponentType::SpriteAnimationComponent;
+        CreateEntityCmd* animation = new CreateEntityCmd(project, sceneProject->id,
+            FileUtils::pathToUtf8(sheetFile.stem()), EntityCreationType::SPRITE_ANIMATION, cmd->getEntity());
+        for (unsigned int i = 0; i < count; i++) {
+            animation->addProperty<int>(cpType, "frames[" + std::to_string(i) + "]", (int)i);
+            animation->addProperty<int>(cpType, "framesTime[" + std::to_string(i) + "]", result.interval);
         }
-        const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(typed)).lexically_normal();
-        const std::string sheetPath = FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(sheetFile));
-        SceneProject* sceneProject = project->getScene(dialog.sceneId);
-        std::error_code ec;
-        if (!SpriteSheet::isSheetFile(sheetFile) || !project->isInsideAssetsPath(sheetFile)) {
-            dialog.error = "The sheet needs a name inside the assets";
-        } else if (fs::exists(sheetFile, ec)) {
-            dialog.error = "A file with this name already exists";
-        } else if (sceneProject) {
-            SpriteSheet sheet;
-            for (const std::string& image : dialog.images) {
-                sheet.entries.push_back({image, "", false});
-            }
-            fs::create_directories(sheetFile.parent_path(), ec);
-            project->getProjectCommandHistory()->addCommand(
-                new CreateFileCmd(project, sheetFile, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
-            project->importSpriteSheet(sheetPath);
-
-            if (CreateEntityCmd* cmd = createSheetSprite(sceneProject, sheetPath, dialog.position)) {
-                CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
-
-                if (dialog.animation) {
-                    // failed or repeated names are no frames
-                    const unsigned int count = (unsigned int)project->getPackedSheet(sheetPath)->frames.size();
-                    const ComponentType cpType = ComponentType::SpriteAnimationComponent;
-                    CreateEntityCmd* animation = new CreateEntityCmd(project, sceneProject->id,
-                        FileUtils::pathToUtf8(sheetFile.stem()), EntityCreationType::SPRITE_ANIMATION, cmd->getEntity());
-                    for (unsigned int i = 0; i < count; i++) {
-                        animation->addProperty<int>(cpType, "frames[" + std::to_string(i) + "]", (int)i);
-                        animation->addProperty<int>(cpType, "framesTime[" + std::to_string(i) + "]", dialog.interval);
-                    }
-                    animation->addProperty<unsigned int>(cpType, "framesSize", count);
-                    animation->addProperty<unsigned int>(cpType, "framesTimeSize", count);
-                    animation->addProperty<bool>(cpType, "loop", dialog.loop);
-                    // it plays when the scene starts
-                    animation->addProperty<ActionState>(ComponentType::ActionComponent, "state", ActionState::Running);
-                    CommandHandle::get(sceneProject->id)->addCommandNoMerge(animation);
-                }
-            }
-            dialog.open = false;
-            ImGui::CloseCurrentPopup();
-        }
+        animation->addProperty<unsigned int>(cpType, "framesSize", count);
+        animation->addProperty<unsigned int>(cpType, "framesTimeSize", count);
+        animation->addProperty<bool>(cpType, "loop", result.loop);
+        // it plays when the scene starts
+        animation->addProperty<ActionState>(ComponentType::ActionComponent, "state", ActionState::Running);
+        CommandHandle::get(sceneProject->id)->addCommandNoMerge(animation);
     }
-
-    ImGui::EndPopup();
 }
 
 void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject) {
@@ -2744,7 +2695,7 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
 }
 
 void editor::SceneWindow::show() {
-    showSpriteFromImages();
+    spriteFromImagesDialog.show();
     for (uint32_t sceneId: closeSceneQueue){
         project->closeScene(sceneId);
     }

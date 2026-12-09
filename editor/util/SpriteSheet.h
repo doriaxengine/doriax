@@ -36,6 +36,8 @@ namespace doriax::editor {
         static std::string getImagePath(const std::string& sheetPath);
         static std::string getSheetPath(const std::string& imagePath);
         static bool isSourceImage(const std::filesystem::path& path);
+        // in pixels, false when the file is no image
+        static bool getImageSize(const std::filesystem::path& path, int& width, int& height);
         static std::string getDefaultName(const std::string& path);
         // every sheet in the assets
         static std::vector<std::string> findAll(const std::filesystem::path& assetsRoot);

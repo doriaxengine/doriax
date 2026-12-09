@@ -10,6 +10,7 @@
 #include "Theme.h"
 #include "command/type/SheetEditCmd.h"
 #include "external/IconsFontAwesome6.h"
+#include "util/FileDialogs.h"
 #include "util/FileUtils.h"
 #include "util/UIUtils.h"
 #include "util/Util.h"
@@ -83,9 +84,28 @@ void drawFrameImage(TextureRender* render, const editor::PackedSheet& packed, co
         ImVec2((frame.rect.getX() + frame.rect.getWidth()) / packed.width, (frame.rect.getY() + frame.rect.getHeight()) / packed.height));
 }
 
+// the image and the size it has in the sprite
+void frameTooltip(const editor::SheetFrame& frame){
+    if (ImGui::BeginItemTooltip()){
+        ImGui::TextUnformatted(frame.name.c_str());
+        ImGui::TextDisabled("%s", frame.image.c_str());
+        ImGui::TextDisabled("%u x %u", frame.width, frame.height);
+        ImGui::EndTooltip();
+    }
+}
+
+// the row of the frame the pointer is on in the packed image
+void highlightRow(float height){
+    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(rowMin, ImVec2(rowMin.x + ImGui::GetContentRegionAvail().x, rowMin.y + height),
+        ImGui::GetColorU32(ImGuiCol_HeaderHovered));
+}
+
 }
 
 editor::SpriteSheetWindow::SpriteSheetWindow(Project* project) : project(project) {
+    // sheets of small frames are looked at enlarged
+    canvas.setMaxFitScale(8.0f);
 }
 
 void editor::SpriteSheetWindow::resetProjectState() {
@@ -105,6 +125,11 @@ void editor::SpriteSheetWindow::open(const fs::path& path) {
     }
     sheetPath = FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path));
     load();
+    canvas.reset();
+    // a tab of the centre, as the other file windows
+    if (!windowOpen) {
+        Backend::getApp().addSpriteSheetWindowToDock(true);
+    }
     windowOpen = true;
     focusRequested = true;
 }
@@ -256,35 +281,104 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
     int moveFrom = -1;
     int moveTo = -1;
     int removeIndex = -1;
-    int hovered = -1;
     bool renamed = false;
+    listHoverEntry = -1;
+    listHoverFrame.clear();
+
+    // move up, move down and remove, at the right edge of a row
+    const auto rowButtons = [&](int i) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - buttonsWidth));
+        ImGui::BeginDisabled(i == 0);
+        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
+            moveFrom = i;
+            moveTo = i - 1;
+        }
+        ImGui::SetItemTooltip("Move up");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i + 1 == static_cast<int>(edited.entries.size()));
+        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
+            moveFrom = i;
+            moveTo = i + 1;
+        }
+        ImGui::SetItemTooltip("Move down");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button(ICON_FA_TRASH_CAN "##remove")) {
+            removeIndex = i;
+        }
+        ImGui::SetItemTooltip("Remove from the sheet");
+    };
 
     for (int i = 0; i < static_cast<int>(edited.entries.size()); i++) {
         SpriteSheet::Entry& entry = edited.entries[i];
         ImGui::PushID(i);
-        ImGui::BeginGroup();
 
         if (entry.folder) {
+            ImGui::BeginGroup();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(ICON_FA_FOLDER_OPEN);
+            ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "%s", ICON_FA_FOLDER_OPEN);
             ImGui::SameLine();
             ImGui::TextUnformatted(entry.path.c_str());
-            ImGui::SetItemTooltip("Every image in this folder, by file name");
+            rowButtons(i);
+            ImGui::EndGroup();
+            ImGui::SetItemTooltip("Every image in this folder is a frame, by file name");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+                listHoverEntry = i;
+            }
+
+            // its frames, which follow the files
+            ImGui::Indent();
+            const fs::path folder = FileUtils::pathFromUtf8(entry.path);
+            for (size_t f = 0; packed && f < packed->frames.size(); f++) {
+                const SheetFrame& frame = packed->frames[f];
+                if (FileUtils::pathFromUtf8(frame.image).parent_path() != folder) {
+                    continue;
+                }
+                ImGui::PushID(static_cast<int>(f));
+                if (frame.name == previewHoverFrame) {
+                    highlightRow(thumbSize);
+                }
+                ImGui::BeginGroup();
+                if (render) {
+                    drawFrameImage(render, *packed, frame, thumbSize);
+                } else {
+                    ImGui::Dummy(ImVec2(thumbSize, thumbSize));
+                }
+                ImGui::SameLine();
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (thumbSize - ImGui::GetTextLineHeight()) * 0.5f);
+                ImGui::TextUnformatted(frame.name.c_str());
+                ImGui::EndGroup();
+                frameTooltip(frame);
+                if (ImGui::IsItemHovered()) {
+                    listHoverFrame = frame.name;
+                }
+                ImGui::PopID();
+            }
+            ImGui::Unindent();
         } else {
             const std::string name = entry.name.empty() ? SpriteSheet::getDefaultName(entry.path) : entry.name;
             const SheetFrame* frame = packed ? packed->findFrame(name) : nullptr;
+            if (name == previewHoverFrame) {
+                highlightRow(thumbSize);
+            }
+            ImGui::BeginGroup();
             if (render && frame) {
                 drawFrameImage(render, *packed, *frame, thumbSize);
+                frameTooltip(*frame);
             } else {
                 ImGui::Dummy(ImVec2(thumbSize, thumbSize));
+                ImGui::SetItemTooltip("%s", entry.path.c_str());
             }
             ImGui::SameLine();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (thumbSize - ImGui::GetFrameHeight()) * 0.5f);
 
             char buffer[128];
             std::snprintf(buffer, sizeof(buffer), "%s", name.c_str());
             ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f, ImGui::GetContentRegionAvail().x - buttonsWidth - style.ItemSpacing.x));
             ImGui::InputText("##name", buffer, sizeof(buffer));
-            ImGui::SetItemTooltip("%s", entry.path.c_str());
+            ImGui::SetItemTooltip("Frame name, which sprites and scripts use");
             if (ImGui::IsItemDeactivatedAfterEdit() && name != buffer && buffer[0] != '\0') {
                 // frames of folders too
                 const bool taken = (packed && packed->findFrame(buffer)) ||
@@ -298,39 +392,16 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
                     renamed = true;
                 }
             }
+
+            rowButtons(i);
+            ImGui::EndGroup();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+                listHoverFrame = name;
+            }
         }
 
-        // the buttons line up at the right edge
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - buttonsWidth));
-        ImGui::BeginDisabled(i == 0);
-        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
-            moveFrom = i;
-            moveTo = i - 1;
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(i + 1 == static_cast<int>(edited.entries.size()));
-        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
-            moveFrom = i;
-            moveTo = i + 1;
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button(ICON_FA_TRASH_CAN "##remove")) {
-            removeIndex = i;
-        }
-        ImGui::SetItemTooltip("Remove from the sheet");
-
-        ImGui::EndGroup();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-            hovered = i;
-        }
         ImGui::PopID();
     }
-
-    // outlined in the preview
-    hoveredFrame = hovered;
 
     if (moveFrom >= 0) {
         std::swap(edited.entries[moveFrom], edited.entries[moveTo]);
@@ -343,40 +414,66 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
 }
 
 void editor::SpriteSheetWindow::drawPreview(const PackedSheet* packed) {
+    previewHoverFrame.clear();
     if (!packed) {
-        ImGui::TextDisabled("The sheet could not be packed, see the Output window.");
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "The sheet could not be packed, see the Output window.");
         return;
     }
-
-    ImGui::TextDisabled("%u x %u, %zu frames", packed->width, packed->height, packed->frames.size());
 
     TextureRender* render = preview.getRender();
-    ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-    if (!render || !render->isCreated() || canvasSize.x < 1.0f || canvasSize.y < 1.0f) {
+    if (!render || !render->isCreated()) {
+        ImGui::TextDisabled("The packed image is unavailable.");
         return;
     }
 
-    const float scale = std::min(canvasSize.x / packed->width, canvasSize.y / packed->height);
-    const ImVec2 imageMin = ImGui::GetCursorScreenPos();
-    const ImVec2 imageMax(imageMin.x + packed->width * scale, imageMin.y + packed->height * scale);
+    // how much of the image the frames take
+    float used = 0.0f;
+    for (const SheetFrame& frame : packed->frames) {
+        used += frame.rect.getWidth() * frame.rect.getHeight();
+    }
+    char info[64];
+    std::snprintf(info, sizeof(info), "%zu %s, %.0f%% used", packed->frames.size(), packed->frames.size() == 1 ? "frame" : "frames",
+        100.0f * used / (static_cast<float>(packed->width) * packed->height));
+
+    // the toolbar row rises by this, out of a child with no padding
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f);
+    canvas.drawToolbar(static_cast<float>(packed->width), static_cast<float>(packed->height), info);
+    const ImageCanvas::View view = canvas.draw(render, static_cast<float>(packed->width), static_cast<float>(packed->height));
+
+    // the frames of the row under the pointer, or of its folder
+    const SpriteSheet::Entry* folder = (listHoverEntry >= 0 && listHoverEntry < static_cast<int>(sheet.entries.size()))
+        ? &sheet.entries[listHoverEntry] : nullptr;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool pointing = view.hovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle);
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(imageMin, imageMax, IM_COL32(105, 105, 105, 255));
-    drawList->AddImage(Backend::getImGuiTexture(render), imageMin, imageMax);
-
-    // the frames of the entry, or of its folder
-    const SpriteSheet::Entry* entry = (hoveredFrame >= 0 && hoveredFrame < static_cast<int>(sheet.entries.size()))
-        ? &sheet.entries[hoveredFrame] : nullptr;
+    drawList->PushClipRect(view.canvasMin, view.canvasMax, true);
+    const SheetFrame* pointed = nullptr;
     for (const SheetFrame& frame : packed->frames) {
-        const bool highlighted = entry && (entry->folder
-            ? FileUtils::pathFromUtf8(frame.image).parent_path() == FileUtils::pathFromUtf8(entry->path)
-            : frame.image == entry->path);
-        const ImVec2 frameMin(imageMin.x + frame.rect.getX() * scale, imageMin.y + frame.rect.getY() * scale);
-        const ImVec2 frameMax(frameMin.x + frame.rect.getWidth() * scale, frameMin.y + frame.rect.getHeight() * scale);
-        drawList->AddRect(frameMin, frameMax, highlighted ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 255, 255, 70));
+        const ImVec2 frameMin(view.imageMin.x + frame.rect.getX() * view.scale, view.imageMin.y + frame.rect.getY() * view.scale);
+        const ImVec2 frameMax(frameMin.x + frame.rect.getWidth() * view.scale, frameMin.y + frame.rect.getHeight() * view.scale);
+        if (pointing && mouse.x >= frameMin.x && mouse.x < frameMax.x && mouse.y >= frameMin.y && mouse.y < frameMax.y) {
+            pointed = &frame;
+        }
+        const bool highlighted = &frame == pointed || frame.name == listHoverFrame ||
+            (folder && FileUtils::pathFromUtf8(frame.image).parent_path() == FileUtils::pathFromUtf8(folder->path));
+        if (highlighted) {
+            drawList->AddRect(frameMin, frameMax, IM_COL32(255, 200, 60, 255), 0.0f, ImDrawFlags_None, Theme::dpi(2.0f));
+        } else {
+            drawList->AddRect(frameMin, frameMax, IM_COL32(255, 255, 255, 70));
+        }
     }
+    drawList->PopClipRect();
 
-    ImGui::Dummy(ImVec2(packed->width * scale, packed->height * scale));
+    if (pointed) {
+        previewHoverFrame = pointed->name;
+        if (ImGui::BeginTooltip()) {
+            ImGui::TextUnformatted(pointed->name.c_str());
+            ImGui::TextDisabled("%s", pointed->image.c_str());
+            ImGui::TextDisabled("%u x %u", pointed->width, pointed->height);
+            ImGui::EndTooltip();
+        }
+    }
 }
 
 void editor::SpriteSheetWindow::show() {
@@ -385,14 +482,14 @@ void editor::SpriteSheetWindow::show() {
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 56.0f, ImGui::GetFontSize() * 34.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(Theme::dpi(720.0f), Theme::dpi(520.0f)), ImGuiCond_FirstUseEver);
     if (focusRequested) {
         ImGui::SetNextWindowFocus();
         focusRequested = false;
     }
 
     const std::string title = std::string(ICON_FA_IMAGES "  ") +
-        (sheetPath.empty() ? WINDOW_NAME : FileUtils::pathToUtf8(FileUtils::pathFromUtf8(sheetPath).filename())) + "###SpriteSheetWindow";
+        (sheetPath.empty() ? WINDOW_NAME : FileUtils::pathToUtf8(FileUtils::pathFromUtf8(sheetPath).filename())) + WINDOW_ID;
     if (!ImGui::Begin(title.c_str(), &windowOpen)) {
         focused = false;
         ImGui::End();
@@ -409,25 +506,37 @@ void editor::SpriteSheetWindow::show() {
     }
 
     if (sheetPath.empty()) {
-        ImGui::TextWrapped("Open a sprite sheet from the Resources browser.");
+        ImGui::TextDisabled("Open a sprite sheet from the Resources browser.");
         ImGui::End();
         return;
     }
     if (!loadError.empty()) {
-        ImGui::TextWrapped("The sheet could not be read: %s", loadError.c_str());
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "Unable to read the sprite sheet");
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", loadError.c_str());
         ImGui::End();
         return;
     }
 
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
 
-    const float sideWidth = std::min(ImGui::GetFontSize() * 24.0f, ImGui::GetContentRegionAvail().x * 0.5f);
+    const float sideWidth = std::min(ImGui::GetFontSize() * 22.0f, ImGui::GetContentRegionAvail().x * 0.5f);
     ImGui::BeginChild("##sheet_side", ImVec2(sideWidth, 0.0f));
+
+    ImGui::SeparatorText("Packing");
     drawSettings();
+
     ImGui::SeparatorText("Images");
+    if (ImGui::Button(ICON_FA_PLUS " Add Images", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        addPaths(FileDialogs::openFileDialogMultiple());
+    }
+    ImGui::SetItemTooltip("Images and folders can also be dragged here from the Resources browser");
     ImGui::BeginChild("##sheet_entries");
     if (edited.entries.empty()) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("Drag images or folders here from the Resources browser.");
+        ImGui::PopStyleColor();
     }
     drawEntries(packed);
     ImGui::EndChild();

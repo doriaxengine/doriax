@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "texture/Texture.h"
 #include "util/SpriteSheet.h"
+#include "window/widget/ImageCanvas.h"
 
 #include <filesystem>
 #include <string>
@@ -19,6 +20,7 @@ namespace doriax::editor {
     class SpriteSheetWindow {
     public:
         static constexpr const char* WINDOW_NAME = "Sprite Sheet";
+        static constexpr const char* WINDOW_ID = "###SpriteSheetWindow";
 
     private:
         Project* project;
@@ -34,7 +36,11 @@ namespace doriax::editor {
         std::string loadError;
 
         Texture preview;
-        int hoveredFrame = -1;
+        ImageCanvas canvas;
+        // under the pointer: a folder row, a frame row, a packed frame
+        int listHoverEntry = -1;
+        std::string listHoverFrame;
+        std::string previewHoverFrame;
 
         void load();
         // one undo step

@@ -311,6 +311,7 @@ namespace doriax::editor{
         void addNewCodeWindowToDock(fs::path path, bool force = false);
         void addImageViewerWindowToDock(fs::path path, bool force = false);
         void addGraphEditorWindowToDock(fs::path path, bool force = false);
+        void addSpriteSheetWindowToDock(bool force = false);
         void clearSceneWindowState(uint32_t sceneId) override;
         void prepareForProjectSwitch() override;
 

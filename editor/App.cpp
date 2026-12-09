@@ -3003,6 +3003,12 @@ void editor::App::addGraphEditorWindowToDock(fs::path path, bool force){
     }
 }
 
+void editor::App::addSpriteSheetWindowToDock(bool force){
+    if (isInitialized && !projectLoading){
+        dockTabWindow(SpriteSheetWindow::WINDOW_ID, force);
+    }
+}
+
 void editor::App::handleExternalDrop(const std::vector<std::string>& paths) {
     isDroppedExternalPaths = true;
     droppedExternalPaths = paths;

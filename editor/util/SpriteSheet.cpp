@@ -305,6 +305,14 @@ bool SpriteSheet::isSourceImage(const fs::path& path) {
     return extensions.count(lowerExtension(path)) > 0;
 }
 
+bool SpriteSheet::getImageSize(const fs::path& path, int& width, int& height) {
+    // read here, stbi_info would not take every path on Windows
+    std::ifstream stream(path, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    int channels = 0;
+    return stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()), &width, &height, &channels) != 0;
+}
+
 std::string SpriteSheet::getDefaultName(const std::string& path) {
     return FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).stem());
 }

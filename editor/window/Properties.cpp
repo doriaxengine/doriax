@@ -7785,6 +7785,19 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
     }
 }
 
+// Select All and Add, under a frame picker; true on Add
+static bool framePickerFooter(size_t picked, bool& selectAll){
+    ImGui::Separator();
+    const float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    selectAll = ImGui::Button("Select All", ImVec2(buttonWidth, 0));
+    ImGui::SameLine();
+    ImGui::BeginDisabled(picked == 0);
+    const std::string label = picked > 1 ? "Add " + std::to_string(picked) + " Frames" : std::string("Add Frame");
+    const bool add = ImGui::Button((label + "###add_frames").c_str(), ImVec2(buttonWidth, 0));
+    ImGui::EndDisabled();
+    return add;
+}
+
 // the frames of the sheet the sprite does not have
 void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture){
     if (!ImGui::BeginPopup("##sheet_frame_picker")) {
@@ -7809,6 +7822,11 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
         return;
     }
 
+    ImGui::TextUnformatted("Frames of the sheet");
+    ImGui::SameLine();
+    helpMarker("Click the frames to add to the sprite. It already has the ones not listed.");
+    ImGui::Separator();
+
     const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##sheet_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
     for (const SheetFrame* frame : available) {
@@ -7817,7 +7835,10 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
             ImGui::SameLine();
         }
         const bool picked = sheetFramePicks.count(frame->name) > 0;
-        if (ImGui::Selectable(frame->name.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize))) {
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+        const bool clicked = ImGui::Selectable(frame->name.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
+        ImGui::PopStyleVar();
+        if (clicked) {
             if (picked) {
                 sheetFramePicks.erase(frame->name);
             } else {
@@ -7828,14 +7849,14 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
     }
     ImGui::EndChild();
 
-    if (ImGui::Button("Select All")) {
+    bool selectAll = false;
+    const bool add = framePickerFooter(sheetFramePicks.size(), selectAll);
+    if (selectAll) {
         for (const SheetFrame* frame : available) {
             sheetFramePicks.insert(frame->name);
         }
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(sheetFramePicks.empty());
-    if (ImGui::Button("Add")) {
+    if (add) {
         // in the order of the sheet
         std::vector<const SheetFrame*> picked;
         for (const SheetFrame* frame : available) {
@@ -7849,7 +7870,6 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
         CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
         ImGui::CloseCurrentPopup();
     }
-    ImGui::EndDisabled();
 
     ImGui::EndPopup();
 }
@@ -7881,6 +7901,11 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
         return;
     }
 
+    ImGui::TextUnformatted("Frames of the sprite");
+    ImGui::SameLine();
+    helpMarker("Click the frames to add to the animation, which plays them in this order.");
+    ImGui::Separator();
+
     const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##animation_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
     for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
@@ -7890,7 +7915,10 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
         }
         const std::string label = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
         const bool picked = animationFramePicks.count((int)i) > 0;
-        if (ImGui::Selectable(label.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize))) {
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+        const bool clicked = ImGui::Selectable(label.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
+        ImGui::PopStyleVar();
+        if (clicked) {
             if (picked) {
                 animationFramePicks.erase((int)i);
             } else {
@@ -7901,14 +7929,14 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
     }
     ImGui::EndChild();
 
-    if (ImGui::Button("Select All")) {
+    bool selectAll = false;
+    const bool add = framePickerFooter(animationFramePicks.size(), selectAll);
+    if (selectAll) {
         for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
             animationFramePicks.insert((int)i);
         }
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(animationFramePicks.empty());
-    if (ImGui::Button("Add")) {
+    if (add) {
         const SpriteAnimationComponent& animation = sceneProject->scene->getComponent<SpriteAnimationComponent>(entity);
         const ComponentType cpType = ComponentType::SpriteAnimationComponent;
         // as long as the last frame
@@ -7925,7 +7953,6 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
         CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
         ImGui::CloseCurrentPopup();
     }
-    ImGui::EndDisabled();
 
     ImGui::EndPopup();
 }
