@@ -324,6 +324,7 @@ namespace doriax::editor{
         bool shouldSyncEngineApi() const override;
         bool recordsRecentProjects() const override;
         bool locksProjects() const override;
+        bool hasOpenDialog() const override;
         void updateResourcesPath() override;
         void requestDockspaceRebuild();
         void updateWindowTitle(const std::string& projectName) override;

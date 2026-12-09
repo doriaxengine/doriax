@@ -68,6 +68,10 @@ void EditorHost::requestScenePlayFocus(uint32_t) {
 void EditorHost::applySceneViewSize(uint32_t, bool) {
 }
 
+bool EditorHost::hasOpenDialog() const {
+    return false;
+}
+
 bool EditorHost::requestProjectChange(std::function<void()> change) {
     if (change) {
         change();

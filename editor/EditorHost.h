@@ -43,6 +43,8 @@ namespace doriax::editor {
         virtual void applySceneViewSize(uint32_t sceneId, bool playView);
         // Runs the change between frames; false if another one is pending
         virtual bool requestProjectChange(std::function<void()> change);
+        // A dialog, alert or menu is open; dialogs hold the open project's state
+        virtual bool hasOpenDialog() const;
 
         // Refresh the loading UI and native events at project loading checkpoints.
         virtual void reportLoadingProgress(const std::string& status = {});
