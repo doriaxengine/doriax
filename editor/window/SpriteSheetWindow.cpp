@@ -223,10 +223,17 @@ void editor::SpriteSheetWindow::drawSettings() {
     }
     ImGui::EndDisabled();
 
-    settingRow("Power of Two", "Packed image with a power of two width and height");
-    if (ImGui::Checkbox("##power_of_two", &edited.powerOfTwo)) {
+    // the project's Texture Strategy may need it
+    const bool forced = project->packsPowerOfTwo();
+    settingRow("Power of Two", forced ? "Always on: the Texture Strategy of the project pads or scales other sizes"
+                                      : "Packed image with a power of two width and height");
+    bool powerOfTwo = edited.powerOfTwo || forced;
+    ImGui::BeginDisabled(forced);
+    if (ImGui::Checkbox("##power_of_two", &powerOfTwo)) {
+        edited.powerOfTwo = powerOfTwo;
         applyEdit();
     }
+    ImGui::EndDisabled();
 
     settingRow("Export Images", "Ships the listed images with an export, for scripts that load them by path");
     if (ImGui::Checkbox("##export_images", &edited.exportImages)) {

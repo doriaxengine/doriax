@@ -11,21 +11,23 @@ editor::SheetEditCmd::SheetEditCmd(Project* project, const std::string& sheetPat
     : project(project), sheetPath(sheetPath), before(before), after(after){
 }
 
-bool editor::SheetEditCmd::apply(const SpriteSheet& sheet){
-    if (!sheet.save(project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)))){
+bool editor::SheetEditCmd::apply(const SpriteSheet& from, const SpriteSheet& to){
+    if (!to.save(project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)))){
         return false;
     }
+    // sprites keep a renamed frame
+    project->renameSheetFrames(sheetPath, SpriteSheet::getRenamedFrames(from, to));
     // a sheet that cannot be packed is still saved, and reported
     project->importSpriteSheet(sheetPath);
     return true;
 }
 
 bool editor::SheetEditCmd::execute(){
-    return apply(after);
+    return apply(before, after);
 }
 
 void editor::SheetEditCmd::undo(){
-    apply(before);
+    apply(after, before);
 }
 
 bool editor::SheetEditCmd::mergeWith(editor::Command* otherCommand){

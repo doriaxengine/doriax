@@ -6,6 +6,7 @@
 #include "component/SpriteComponent.h"
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,8 @@ namespace doriax::editor {
         // the image entries, folders in file name order
         std::vector<Entry> resolve(const std::filesystem::path& assetsRoot, std::vector<std::string>* warnings = nullptr) const;
         bool hasImage(const std::string& path) const;
+        // old name to new, of the images both versions list
+        static std::map<std::string, std::string> getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to);
     };
 
     struct SheetFrame {
@@ -76,12 +79,13 @@ namespace doriax::editor {
             PackedSheet packed;  // only its source id on failure
         };
 
-        // changes with the sheet and its images, empty when unreadable
-        static std::string getSourceId(const std::filesystem::path& sheetPath, const std::filesystem::path& assetsRoot);
+        // changes with the sheet and its images, empty when unreadable;
+        // powerOfTwo packs as Power of Two does, whatever the sheet says
+        static std::string getSourceId(const std::filesystem::path& sheetPath, const std::filesystem::path& assetsRoot, bool powerOfTwo = false);
 
         // an image packed from the same source is kept unless forced
         static Result import(const std::filesystem::path& sheetPath, const std::filesystem::path& imagePath,
-                             const std::filesystem::path& assetsRoot, bool force = false);
+                             const std::filesystem::path& assetsRoot, bool force = false, bool powerOfTwo = false);
 
         static bool readPacked(const std::filesystem::path& imagePath, PackedSheet& packed);
         // what an import writes

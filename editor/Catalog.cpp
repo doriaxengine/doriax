@@ -2046,16 +2046,17 @@ namespace {
             size_t pos = 7;
             size_t index = 0;
             if (!parseIndex(propertyName, pos, index) || pos >= propertyName.size() || propertyName[pos] != ']') return PropertyData();
-            if (index < MAX_SPRITE_FRAMES) {
-                return {PropertyType::Int, UpdateFlags_None, (void*)&def.frames[index], (void*)&comp->frames[index]};
+            // the editor's arrays grow, the export sizes them
+            if (comp->frames.validIndex(index)) {
+                return {PropertyType::Int, UpdateFlags_None, (void*)&def.frames[0], (void*)&comp->frames[index]};
             }
         }
         if (propertyName.compare(0, 11, "framesTime[") == 0) {
             size_t pos = 11;
             size_t index = 0;
             if (!parseIndex(propertyName, pos, index) || pos >= propertyName.size() || propertyName[pos] != ']') return PropertyData();
-            if (index < MAX_SPRITE_FRAMES) {
-                return {PropertyType::Int, UpdateFlags_None, (void*)&def.framesTime[index], (void*)&comp->framesTime[index]};
+            if (comp->framesTime.validIndex(index)) {
+                return {PropertyType::Int, UpdateFlags_None, (void*)&def.framesTime[0], (void*)&comp->framesTime[index]};
             }
         }
         return PropertyData();
@@ -2661,11 +2662,11 @@ namespace {
 
         // the frame lists, as far as their sizes go
         if (SpriteAnimationComponent* comp = static_cast<SpriteAnimationComponent*>(compRef)) {
-            for (unsigned int i = 0; i < comp->framesSize && i < MAX_SPRITE_FRAMES; i++) {
+            for (unsigned int i = 0; i < comp->framesSize; i++) {
                 std::string name = "frames[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
             }
-            for (unsigned int i = 0; i < comp->framesTimeSize && i < MAX_SPRITE_FRAMES; i++) {
+            for (unsigned int i = 0; i < comp->framesTimeSize; i++) {
                 std::string name = "framesTime[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
             }

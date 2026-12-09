@@ -507,7 +507,7 @@ namespace doriax::editor{
 
         // packs the sheets whose source changed; any thread
         std::map<std::string, SpriteSheetImporter::Result> packSpriteSheets(const std::filesystem::path& assetsRoot,
-            const std::filesystem::path& importRoot, const std::map<std::string, std::string>& known, bool all);
+            const std::filesystem::path& importRoot, const std::map<std::string, std::string>& known, bool all, bool powerOfTwo);
         void applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result);
         void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
         // every sheet, after the assets root moved
@@ -517,6 +517,8 @@ namespace doriax::editor{
         // the frames as packed now; true when one changed
         bool syncSheetSprites(EntityRegistry* registry);
         void syncSheetSprites();
+        // "frame of sprite in place", empty when every frame is packed
+        std::string findMissingSheetFrame(EntityRegistry* registry, const std::string& place);
         // an empty new path removes them
         void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
         bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
@@ -860,12 +862,16 @@ namespace doriax::editor{
         std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
         // packed on first use, null when it cannot be
         const PackedSheet* getPackedSheet(const std::string& sheetPath);
+        // the Texture Strategy would pad or scale other sizes
+        bool packsPowerOfTwo() const;
         // changes with every import of the sheet
         uint64_t getSheetGeneration(const std::string& sheetPath) const;
         // a sheet gives the image it is packed into
         std::string getTextureAssetPath(const std::string& assetPath);
         // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
+        // in the sprites of open scenes and of bundles
+        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
         // repacks changed sheets and updates their sprites
         void refreshSpriteSheets();
         // a scan runs, whose results the next frames apply

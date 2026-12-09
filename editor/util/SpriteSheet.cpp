@@ -382,6 +382,21 @@ bool SpriteSheet::hasImage(const std::string& path) const {
     });
 }
 
+std::map<std::string, std::string> SpriteSheet::getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to) {
+    const auto nameOf = [](const Entry& entry) {
+        return entry.name.empty() ? getDefaultName(entry.path) : entry.name;
+    };
+    std::map<std::string, std::string> renamed;
+    for (const Entry& before : from.entries) {
+        for (const Entry& after : to.entries) {
+            if (!before.folder && !after.folder && before.path == after.path && nameOf(before) != nameOf(after)) {
+                renamed[nameOf(before)] = nameOf(after);
+            }
+        }
+    }
+    return renamed;
+}
+
 const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
     for (const SheetFrame& frame : frames) {
         if (frame.name == name) {
@@ -408,9 +423,10 @@ bool SpriteSheetImporter::readPacked(const fs::path& imagePath, PackedSheet& pac
     return true;
 }
 
-std::string SpriteSheetImporter::getSourceId(const fs::path& sheetPath, const fs::path& assetsRoot) {
+std::string SpriteSheetImporter::getSourceId(const fs::path& sheetPath, const fs::path& assetsRoot, bool powerOfTwo) {
     try {
-        const SpriteSheet sheet = SpriteSheet::load(sheetPath);
+        SpriteSheet sheet = SpriteSheet::load(sheetPath);
+        sheet.powerOfTwo |= powerOfTwo;
         return makeSourceId(sheet, resolveSources(sheet, assetsRoot, nullptr));
     } catch (const std::exception&) {
         return "";
@@ -418,7 +434,7 @@ std::string SpriteSheetImporter::getSourceId(const fs::path& sheetPath, const fs
 }
 
 SpriteSheetImporter::Result SpriteSheetImporter::import(const fs::path& sheetPath, const fs::path& imagePath,
-                                                        const fs::path& assetsRoot, bool force) {
+                                                        const fs::path& assetsRoot, bool force, bool powerOfTwo) {
     Result result;
 
     SpriteSheet sheet;
@@ -428,6 +444,7 @@ SpriteSheetImporter::Result SpriteSheetImporter::import(const fs::path& sheetPat
         result.error = e.what();
         return result;
     }
+    sheet.powerOfTwo |= powerOfTwo;
 
     const std::vector<Source> sources = resolveSources(sheet, assetsRoot, &result.warnings);
     const std::string sourceId = makeSourceId(sheet, sources);
