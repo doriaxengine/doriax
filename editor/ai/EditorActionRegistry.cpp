@@ -1353,7 +1353,7 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"canvas_width", integerSchema("Canvas width in points")},
                 {"canvas_height", integerSchema("Canvas height in points")},
                 {"scaling_mode", stringSchema("fitwidth, fitheight, letterbox, crop, stretch, or native")},
-                {"texture_strategy", stringSchema("none or resize. resize scales non-power-of-two textures to a power of two. The editor applies it when the project is reopened")},
+                {"texture_strategy", stringSchema("none or resize. resize scales non-power-of-two textures to a power of two; fit is a deprecated name of resize. The editor applies it when the project is reopened")},
                 {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain maps are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
                 {"window_width", integerSchema("Desktop window width in pixels")},
                 {"window_height", integerSchema("Desktop window height in pixels")},

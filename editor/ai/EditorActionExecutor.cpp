@@ -8000,22 +8000,22 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
             return failResult("loading_scene_id " + std::to_string(loadingSceneId) + " is not a scene of this project.");
         }
     }
-    if (arguments.contains("scaling_mode") && arguments["scaling_mode"].is_string()) {
-        const std::string mode = lower(arguments["scaling_mode"].get<std::string>());
-        const Scaling scaling = Stream::stringToScalingMode(mode);
-        if (Stream::scalingModeToString(scaling) != mode) {
-            return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, letterbox, crop, stretch, or native.");
-        }
-        project->setScalingMode(scaling);
+    const bool hasScaling = arguments.contains("scaling_mode") && arguments["scaling_mode"].is_string();
+    const std::string mode = hasScaling ? lower(arguments["scaling_mode"].get<std::string>()) : std::string();
+    const Scaling scaling = Stream::stringToScalingMode(mode);
+    if (hasScaling && Stream::scalingModeToString(scaling) != mode) {
+        return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, letterbox, crop, stretch, or native.");
     }
-    if (arguments.contains("texture_strategy") && arguments["texture_strategy"].is_string()) {
-        const std::string strategy = lower(arguments["texture_strategy"].get<std::string>());
-        const TextureStrategy textureStrategy = Stream::stringToTextureStrategy(strategy);
-        if (Stream::textureStrategyToString(textureStrategy) != strategy) {
-            return failResult("Unknown texture_strategy: " + strategy + ". Use none or resize.");
-        }
-        project->setTextureStrategy(textureStrategy);
+    const bool hasStrategy = arguments.contains("texture_strategy") && arguments["texture_strategy"].is_string();
+    const std::string strategy = hasStrategy ? lower(arguments["texture_strategy"].get<std::string>()) : std::string();
+    const TextureStrategy textureStrategy = Stream::stringToTextureStrategy(strategy);
+    // fit, the deprecated name of resize, until a later version
+    if (hasStrategy && Stream::textureStrategyToString(textureStrategy) != strategy && strategy != "fit") {
+        return failResult("Unknown texture_strategy: " + strategy + ". Use none or resize.");
     }
+
+    if (hasScaling) project->setScalingMode(scaling);
+    if (hasStrategy) project->setTextureStrategy(textureStrategy);
     if (arguments.contains("max_anisotropy")) project->setMaxAnisotropy(arguments["max_anisotropy"].get<unsigned int>());
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
@@ -8045,7 +8045,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         return failResult("Failed to save the project settings.");
     }
 
-    return okResult("Changed project settings.", Json{
+    return okResult(strategy == "fit" ? "Changed project settings. texture_strategy fit is deprecated and was set as resize." : "Changed project settings.", Json{
         {"canvas", {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}}},
         {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
         {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
