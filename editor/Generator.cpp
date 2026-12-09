@@ -2349,8 +2349,29 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     mainContent += "#endif\n";
     mainContent += "// DORIAX_ENTRY_POINT_END\n\n";
 
-    mainContent += "DORIAX_INIT void init() {\n";
+    // Plugins come before main.lua and init(), which may look for them
+    mainContent += "// Before main.lua and init(), which may look for plugins\n";
+    mainContent += "static void addPlugins() {\n";
     mainContent += "    initPlugins();\n";
+    // exports copy lua parts into the Lua folder; the editor sets its own
+    if (!luaPluginDirs.empty()) {
+        mainContent += "    // DORIAX_PLUGIN_LUA_BEGIN\n";
+        mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
+        for (const auto& [name, dir] : luaPluginDirs) {
+            mainContent += "    LuaBinding::addModuleRoot(" + cppStringLiteral(name) + ", " + cppStringLiteral(FileUtils::pathToUtf8(dir)) + ");\n";
+        }
+        mainContent += "#endif\n";
+        mainContent += "    // DORIAX_PLUGIN_LUA_END\n";
+    }
+    mainContent += "}\n\n";
+    mainContent += "namespace {\n";
+    mainContent += "    struct PluginsRegistrar {\n";
+    mainContent += "        PluginsRegistrar() { Engine::getOnPluginsInit().add(\"plugins\", &addPlugins); }\n";
+    mainContent += "    };\n";
+    mainContent += "    static PluginsRegistrar pluginsRegistrar;\n";
+    mainContent += "}\n\n";
+
+    mainContent += "DORIAX_INIT void init() {\n";
     mainContent += "    Engine::setCanvasSize(" + std::to_string(canvasWidth) + ", " + std::to_string(canvasHeight) + ");\n";
 
     // Scaling mode
@@ -2390,17 +2411,6 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         mainContent += "    });\n";
         mainContent += "#endif\n";
         mainContent += "    // DORIAX_LOGIC_SCRIPTS_END\n\n";
-    }
-
-    // exports copy lua parts into the Lua folder; the editor sets its own
-    if (!luaPluginDirs.empty()) {
-        mainContent += "    // DORIAX_PLUGIN_LUA_BEGIN\n";
-        mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
-        for (const auto& [name, dir] : luaPluginDirs) {
-            mainContent += "    LuaBinding::addModuleRoot(" + cppStringLiteral(name) + ", " + cppStringLiteral(FileUtils::pathToUtf8(dir)) + ");\n";
-        }
-        mainContent += "#endif\n";
-        mainContent += "    // DORIAX_PLUGIN_LUA_END\n\n";
     }
 
     // Register all stacks with SceneManager

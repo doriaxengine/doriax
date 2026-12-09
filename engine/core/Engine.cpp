@@ -156,6 +156,12 @@ FunctionSubscribe<void()>& Engine::getOnInit() {
     return onInit;
 }
 
+FunctionSubscribe<void()>& Engine::getOnPluginsInit() {
+    // filled by static initializers, like getOnInit
+    static FunctionSubscribe<void()> onPluginsInit;
+    return onPluginsInit;
+}
+
 void Engine::setScene(Scene* scene){
     if (Engine::isAsyncThread())
         drawSemaphore.acquire();
@@ -1040,6 +1046,9 @@ void Engine::systemInit(int argc, char* argv[], System* system){
     System::instance().args = args;
 
     LuaBinding::createLuaState();
+
+    // so main.lua and init() find the plugins
+    getOnPluginsInit().call();
 
     #ifndef NO_LUA_INIT
     LuaBinding::init();

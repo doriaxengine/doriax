@@ -594,6 +594,11 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     this->resourcesWindow = resourcesWindow;
 
     const fs::path projectPath = project ? project->getProjectPath() : fs::path();
+    // never under a running game, which would get a second copy
+    if (modulesStale && !(project && project->isAnyScenePlaying())) {
+        LuaBinding::clearLoadedProjectModules();
+        modulesStale = false;
+    }
     // another editor may have changed them
     if (projectPath != loadedProjectPath) {
         AppSettings::loadTrustedProjects();
@@ -620,6 +625,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
             trustAsked = false;
         }
         unload();
+        modulesStale = true;
         loadedProjectPath = projectPath;
         loadedDisabledPlugins = disabled;
         loadedLibraryPlugins = library;

@@ -80,6 +80,8 @@ namespace doriax::editor {
         std::vector<std::string> untrustedPlugins;
         bool trustAsked = false;
         bool reloadRequested = false;
+        // modules cached from plugins as they were before a reload
+        bool modulesStale = false;
         bool drawing = false;
         double nextScriptsCheck = 0;
 
