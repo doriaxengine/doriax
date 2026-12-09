@@ -44,6 +44,7 @@
 #include "command/type/CreateDirCmd.h"
 #include "command/type/CreateEntityBundleCmd.h"
 #include "command/type/CreateEntityCmd.h"
+#include "command/type/CreateFileCmd.h"
 #include "command/type/CreateMaterialFileCmd.h"
 #include "command/type/DeleteEntityCmd.h"
 #include "command/type/DeleteFileCmd.h"
@@ -55,6 +56,7 @@
 #include "command/type/MoveEntityOrderCmd.h"
 #include "command/type/ObjectTransformCmd.h"
 #include "command/type/PropertyCmd.h"
+#include "command/type/SheetEditCmd.h"
 #include "command/type/MultiPropertyCmd.h"
 #include "command/type/RemoveChildSceneCmd.h"
 #include "command/type/RemoveComponentCmd.h"
@@ -2574,6 +2576,8 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "link_material") return linkMaterial(arguments);
     if (name == "unlink_material") return unlinkMaterial(arguments);
     if (name == "create_material_file") return createMaterialFile(arguments);
+    if (name == "write_sprite_sheet") return writeSpriteSheet(arguments);
+    if (name == "add_sprite_sheet_frames") return addSpriteSheetFrames(arguments);
     if (name == "set_terrain_textures") return setTerrainTextures(arguments);
     if (name == "set_terrain_foliage_layer") return setTerrainFoliageLayer(arguments);
     if (name == "set_editor_camera") return setEditorCamera(arguments);
@@ -4222,6 +4226,148 @@ ActionResult EditorActionExecutor::createMaterialFile(const Json& arguments) {
         new CreateMaterialFileCmd(project, targetFull, payload.data(), payload.size(), &sourceMaterial));
     if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
     return okResult("Created material file through the project command history.");
+}
+
+ActionResult EditorActionExecutor::writeSpriteSheet(const Json& arguments) {
+    std::string error;
+    fs::path rel;
+    if (!safeRelativePath(project, arguments, "path", rel, error)) return failResult(error);
+    if (!SpriteSheet::isSheetFile(rel)) return failResult("path must end in .sheet.");
+    if (!isInsideAssets(project, rel)) return failResult(outsideAssetsError(project, "path"));
+    const fs::path full = project->getProjectPath() / rel;
+    const std::string sheetPath = assetPathFromAi(project, rel);
+
+    std::error_code ec;
+    const bool exists = fs::exists(full, ec);
+    SpriteSheet before;
+    if (exists) {
+        try {
+            before = SpriteSheet::load(full);
+        } catch (const std::exception& e) {
+            return failResult(std::string("The sheet could not be read: ") + e.what());
+        }
+    }
+
+    SpriteSheet sheet = before;
+    if (arguments.contains("images") || arguments.contains("folders")) {
+        sheet.entries.clear();
+        for (const char* key : {"images", "folders"}) {
+            if (!arguments.contains(key)) continue;
+            if (!arguments[key].is_array()) return failResult(std::string(key) + " must be an array of paths.");
+            const bool folder = std::string(key) == "folders";
+            for (const Json& item : arguments[key]) {
+                if (!item.is_string()) return failResult(std::string(key) + " must be an array of paths.");
+                const fs::path entryRel = FileUtils::pathFromUtf8(item.get<std::string>()).lexically_normal();
+                const fs::path entryFull = project->getProjectPath() / entryRel;
+                if (!PathUtils::isSafeRelativePath(entryRel) || !fs::exists(entryFull)) {
+                    return failResult(item.get<std::string>() + " must be an existing safe project-relative path.");
+                }
+                if (!isInsideAssets(project, entryRel)) return failResult(outsideAssetsError(project, key));
+                if (folder != fs::is_directory(entryFull) || (!folder && !SpriteSheet::isSourceImage(entryFull))) {
+                    return failResult(item.get<std::string>() + (folder ? " is not a folder." : " is not an image a sheet packs."));
+                }
+                sheet.entries.push_back({assetPathFromAi(project, entryRel), "", folder});
+            }
+        }
+    }
+
+    // the sheet reader checks and limits them
+    static const std::pair<const char*, const char*> settings[] = {
+        {"padding", "padding"}, {"extrude", "extrude"}, {"max_size", "maxSize"}, {"power_of_two", "powerOfTwo"},
+        {"trim", "trim"}, {"same_frame_size", "sameFrameSize"}, {"anchor", "anchor"}, {"export_images", "exportImages"}
+    };
+    YAML::Node node = Stream::encodeSpriteSheet(sheet);
+    for (const auto& [argument, key] : settings) {
+        if (!arguments.contains(argument)) continue;
+        const Json& value = arguments[argument];
+        if (value.is_boolean()) node[key] = value.get<bool>();
+        else if (value.is_number_integer() && value.get<int64_t>() >= 0) node[key] = std::min<uint64_t>(value.get<uint64_t>(), 1u << 20);
+        else if (value.is_string()) node[key] = value.get<std::string>();
+        else return failResult(std::string(argument) + " has the wrong type.");
+    }
+    try {
+        sheet = Stream::decodeSpriteSheet(node);
+    } catch (const std::exception& e) {
+        return failResult(std::string("Invalid sheet settings: ") + e.what());
+    }
+
+    if (exists) {
+        project->getProjectCommandHistory()->addCommandNoMerge(new SheetEditCmd(project, sheetPath, before, sheet));
+    } else {
+        fs::create_directories(full.parent_path(), ec);
+        project->getProjectCommandHistory()->addCommandNoMerge(
+            new CreateFileCmd(project, full, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
+        project->importSpriteSheet(sheetPath);
+    }
+    if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
+
+    const PackedSheet* packed = project->getPackedSheet(sheetPath);
+    if (!packed) return failResult("The sheet was saved but could not be packed; read_output_log has the reason.");
+
+    Json frames = Json::array();
+    for (const SheetFrame& frame : packed->frames) {
+        frames.push_back({{"name", frame.name}, {"width", frame.width}, {"height", frame.height}});
+    }
+    return okResult("Wrote the sprite sheet through the project command history.", Json{
+        {"texture_path", assetPathToAi(project, SpriteSheet::getImagePath(sheetPath))},
+        {"width", packed->width}, {"height", packed->height}, {"frames", frames}});
+}
+
+ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY) return failResult("Entity not found.");
+    const SpriteComponent* sprite = sceneProject->scene->findComponent<SpriteComponent>(entity);
+    MeshComponent* mesh = sceneProject->scene->findComponent<MeshComponent>(entity);
+    if (!sprite || !mesh || mesh->numSubmeshes == 0) return failResult("Entity is not a sprite.");
+
+    std::string error;
+    fs::path rel;
+    if (!safeRelativePath(project, arguments, "sheet_path", rel, error, true)) return failResult(error);
+    if (!SpriteSheet::isSheetFile(rel)) return failResult("sheet_path must end in .sheet.");
+    if (!isInsideAssets(project, rel)) return failResult(outsideAssetsError(project, "sheet_path"));
+    const std::string sheetPath = assetPathFromAi(project, rel);
+    const PackedSheet* packed = project->getPackedSheet(sheetPath);
+    if (!packed) return failResult("The sheet could not be packed; read_output_log has the reason.");
+
+    // each name once, after the ones the sprite has
+    std::set<std::string> names;
+    for (unsigned int i = 0; i < sprite->numFramesRect; i++) {
+        names.insert(sprite->framesRect[i].name);
+    }
+    std::vector<const SheetFrame*> frames;
+    if (arguments.contains("frames")) {
+        if (!arguments["frames"].is_array()) return failResult("frames must be an array of frame names.");
+        for (const Json& item : arguments["frames"]) {
+            const SheetFrame* frame = item.is_string() ? packed->findFrame(item.get<std::string>()) : nullptr;
+            if (!frame) return failResult("The sheet has no frame " + item.dump() + ".");
+            if (names.insert(frame->name).second) frames.push_back(frame);
+        }
+    } else {
+        for (const SheetFrame& frame : packed->frames) {
+            if (names.insert(frame.name).second) frames.push_back(&frame);
+        }
+    }
+
+    const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
+    const std::string textureProperty = "submeshes[0].material.baseColorTexture";
+    const bool newTexture = mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath;
+    if (frames.empty() && !newTexture) {
+        return okResult("The sprite already has these frames.", Json{{"frame_count", sprite->numFramesRect}});
+    }
+
+    auto* multiCmd = new MultiPropertyCmd();
+    if (newTexture) {
+        multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, ComponentType::MeshComponent, textureProperty,
+            ProjectUtils::slotTexture(sceneProject->scene, entity, ComponentType::MeshComponent, textureProperty, imagePath));
+    }
+    ProjectUtils::addSheetFramesCmds(project, sceneId, entity, *packed, frames, multiCmd);
+    multiCmd->setNoMerge();
+    CommandHandle::get(sceneId)->addCommand(multiCmd);
+    return okResult("Added " + std::to_string(frames.size()) + " frames through the command history.",
+        Json{{"frame_count", sprite->numFramesRect}});
 }
 
 ActionResult EditorActionExecutor::setTerrainTextures(const Json& arguments) {

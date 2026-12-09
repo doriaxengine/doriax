@@ -152,6 +152,7 @@ void Sprite::setTextureRect(Rect textureRect){
     // An explicit UV rectangle supersedes a frame in pixels.
     spritecomp.pixelFrameRect = Rect();
     spritecomp.needUpdateFrameRect = false;
+    MeshSystem::setSpriteFrameRegion(spritecomp, Rect());
     mesh.submeshes[0].textureRect = textureRect;
     spritecomp.needUpdateBatch = true;
 }
@@ -194,9 +195,13 @@ Vector2 Sprite::getPivot() const{
 }
 
 void Sprite::addFrame(int id, const std::string& name, Rect rect){
+    addFrame(id, name, rect, Rect());
+}
+
+void Sprite::addFrame(int id, const std::string& name, Rect rect, Rect region){
     SpriteComponent& spritecomp = getComponent<SpriteComponent>();
     if (spritecomp.framesRect.validIndex(id)){
-        spritecomp.framesRect[id] = {name, rect};
+        spritecomp.framesRect[id] = {name, rect, region};
         if ((unsigned int)(id + 1) > spritecomp.numFramesRect){
             spritecomp.numFramesRect = id + 1;
         }
@@ -205,16 +210,20 @@ void Sprite::addFrame(int id, const std::string& name, Rect rect){
     }
 }
 
-void Sprite::addFrame(const std::string& name, float x, float y, float width, float height){
+void Sprite::addFrame(const std::string& name, Rect rect, Rect region){
     SpriteComponent& spritecomp = getComponent<SpriteComponent>();
 
     int id = (int)spritecomp.numFramesRect;
 
     if (spritecomp.framesRect.validIndex(id)){
-        addFrame(id, name, Rect(x, y, width, height));
+        addFrame(id, name, rect, region);
     }else{
         Log::error("Cannot set frame %s. Sprite frames reached limit of %i", name.c_str(), spritecomp.framesRect.size());
     }
+}
+
+void Sprite::addFrame(const std::string& name, float x, float y, float width, float height){
+    addFrame(name, Rect(x, y, width, height), Rect());
 }
 
 void Sprite::addFrame(float x, float y, float width, float height){
@@ -246,14 +255,14 @@ void Sprite::removeFrame(const std::string& name){
     }
 }
 
-void Sprite::applyFrameRect(Rect frameRect){
-    MeshSystem::setSpriteFrameRect(getComponent<MeshComponent>(), getComponent<SpriteComponent>(), frameRect);
+void Sprite::applyFrame(const SpriteFrameData& frame){
+    MeshSystem::setSpriteFrame(getComponent<MeshComponent>(), getComponent<SpriteComponent>(), frame);
 }
 
 void Sprite::setFrame(int id){
     SpriteComponent& spritecomp = getComponent<SpriteComponent>();
     if (id >= 0 && (unsigned int)id < spritecomp.numFramesRect){
-        applyFrameRect(spritecomp.framesRect[id].rect);
+        applyFrame(spritecomp.framesRect[id]);
     }else{
         Log::error("Cannot use invalid sprite frame: %i", id);
     }
@@ -263,7 +272,7 @@ void Sprite::setFrame(const std::string& name){
     SpriteComponent& spritecomp = getComponent<SpriteComponent>();
     for (unsigned int id = 0; id < spritecomp.numFramesRect; id++) {
         if (spritecomp.framesRect[id].name == name){
-            applyFrameRect(spritecomp.framesRect[id].rect);
+            applyFrame(spritecomp.framesRect[id]);
             return;
         }
     }

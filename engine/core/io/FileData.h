@@ -35,6 +35,8 @@ namespace doriax {
         static std::string getBaseDir(const std::string& filepath);
         static std::string getFilePathExtension(const std::string &filepath);
         static std::string getSystemPath(std::string path);
+        // an asset path in the import directory, empty when none
+        static std::string getImportedPath(const std::string& systemPath);
 
         unsigned int read8();
         unsigned int read16();

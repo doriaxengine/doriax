@@ -2066,6 +2066,9 @@ bool editor::Exporter::loadAndSaveAllScenes() {
 
             // Every FBX model needs its current import before the sources describe it
             ok = ok && project->prepareFbxModelsForExport(error);
+            // and every sprite the frames packed now
+            sheetImagesLeftOut.clear();
+            ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
 
             // Save all scenes to regenerate their .cpp sources
             for (size_t i = 0; ok && i < scenes.size(); i++) {
@@ -2359,6 +2362,46 @@ bool editor::Exporter::copyAssets() try {
             fs::copy_file(glbPath, importPath, fs::copy_options::overwrite_existing);
             continue;
         }
+
+        // a sprite sheet ships as the image textures name
+        if (SpriteSheet::isSheetFile(entry.path())) {
+            const std::string sheetPath = FileUtils::pathToGenericUtf8(relPath);
+            const fs::path imageRelPath = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(sheetPath));
+            if (fs::exists(assetsSrc / imageRelPath)) {
+                setError("Cannot export: " + imageRelPath.generic_string() + " would replace the image of " +
+                    sheetPath + ". Rename it.");
+                return false;
+            }
+            const fs::path imagePath = assetsDst / imageRelPath;
+            fs::create_directories(imagePath.parent_path());
+            std::error_code sheetEc;
+            if (fs::equivalent(assetsSrc, project->getAssetsPath(), sheetEc)) {
+                fs::copy_file(project->getPackedSheetPath(sheetPath), imagePath, fs::copy_options::overwrite_existing);
+                continue;
+            }
+
+            // of another assets directory: packed from it, into the export
+            const SpriteSheetImporter::Result packed = SpriteSheetImporter::import(entry.path(), imagePath, assetsSrc, true, project->packsPowerOfTwo());
+            if (!packed.success) {
+                setError("Cannot export: " + sheetPath + " could not be packed: " + packed.error);
+                return false;
+            }
+            // only the image ships
+            for (const fs::path& file : SpriteSheetImporter::getFiles(imagePath)) {
+                if (file != imagePath) {
+                    fs::remove(file, sheetEc);
+                }
+            }
+            // the scenes have the frames of the project's sheet
+            const PackedSheet* inProject = project->getPackedSheet(sheetPath);
+            if (inProject && !inProject->hasSameFrames(packed.packed)) {
+                setError("Cannot export: " + sheetPath + " packs other frames in " + FileUtils::pathToUtf8(assetsSrc) +
+                    " than in the project, so its sprites would show the wrong pictures.");
+                return false;
+            }
+            continue;
+        }
+        if (sheetImagesLeftOut.count(FileUtils::pathToGenericUtf8(relPath))) continue;
 
         // Graphs are what the editor builds shaders and scripts from
         if (Util::isGraphFile(entry.path().string())) continue;

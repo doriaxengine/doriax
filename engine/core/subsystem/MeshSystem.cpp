@@ -150,14 +150,8 @@ std::string MeshSystem::getModelFilenameKey(const std::string& filename){
 }
 
 std::string MeshSystem::getImportedModelPath(const std::string& filename){
-    const std::string importPath = System::instance().getImportPath();
-    if (importPath.empty()){
-        return filename + ".glb";
-    }
-    // The editor's cache mirrors the assets directory
-    const std::filesystem::path source = std::filesystem::path(FileData::getSystemPath(filename)).lexically_normal();
-    const std::filesystem::path assets = std::filesystem::path(System::instance().getAssetPath()).lexically_normal();
-    return (std::filesystem::path(importPath) / source.lexically_relative(assets)).generic_string() + ".glb";
+    const std::string importedPath = FileData::getImportedPath(FileData::getSystemPath(filename));
+    return (importedPath.empty() ? filename : importedPath) + ".glb";
 }
 
 // Key texture storage by image source and sampler, not glTF texture index: glTF files
@@ -478,6 +472,18 @@ static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float 
     return pivotPos;
 }
 
+// a trimmed frame fills only its region of the quad
+static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
+    Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
+    const Rect& region = sprite.frameRegion;
+    // as changeFlipY sets it, which bounds come before
+    const bool flipY = sprite.automaticFlipY ? !uiCamera : sprite.flipY;
+    // image rows run up when flipped
+    float regionY = flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
+    min = Vector2(width * region.getX() - pivot.x, height * regionY - pivot.y);
+    max = Vector2(width * (region.getX() + region.getWidth()) - pivot.x, height * (regionY + region.getHeight()) - pivot.y);
+}
+
 // flat meshes draw both sides: a UI camera is y-down, which reverses their winding
 static void disableFaceCulling(MeshComponent& mesh){
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
@@ -570,12 +576,13 @@ bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, Came
         sprite.height = texHeight;
     }
 
-    Vector2 pivotPos = getSpritePivot(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI);
+    Vector2 quadMin, quadMax;
+    getSpriteQuad(sprite, sprite.width, sprite.height, camera.type == CameraType::CAMERA_UI, quadMin, quadMax);
 
-    mesh.buffer.addVector3(attVertex, Vector3(-pivotPos.x, -pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(sprite.width-pivotPos.x, -pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(sprite.width-pivotPos.x,  sprite.height-pivotPos.y, 0));
-    mesh.buffer.addVector3(attVertex, Vector3(-pivotPos.x,  sprite.height-pivotPos.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMin.x, quadMin.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMax.x, quadMin.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMax.x, quadMax.y, 0));
+    mesh.buffer.addVector3(attVertex, Vector3(quadMin.x, quadMax.y, 0));
 
     Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
 
@@ -1228,6 +1235,18 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
     sprite.needUpdateFrameRect = false;
     mesh.submeshes[0].textureRect = frameRect;
     sprite.needUpdateBatch = true;
+}
+
+void MeshSystem::setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, const SpriteFrameData& frame){
+    setSpriteFrameRegion(sprite, frame.region);
+    setSpriteFrameRect(mesh, sprite, frame.rect);
+}
+
+void MeshSystem::setSpriteFrameRegion(SpriteComponent& sprite, Rect region){
+    if (sprite.frameRegion != region){
+        sprite.frameRegion = region;
+        sprite.needUpdateSprite = true;
+    }
 }
 
 // createSprite sizes the inset by the frame, mirrored frames only flip the sign
@@ -6960,8 +6979,9 @@ void MeshSystem::prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCa
             if (width == 0 || height == 0)
                 return; // the size comes with the texture
         }
-        Vector2 pivot = getSpritePivot(*sprite, width, height, uiCamera);
-        box = AABB(Vector3(-pivot.x, -pivot.y, 0), Vector3(width - pivot.x, height - pivot.y, 0));
+        Vector2 quadMin, quadMax;
+        getSpriteQuad(*sprite, width, height, uiCamera, quadMin, quadMax);
+        box = AABB(Vector3(quadMin.x, quadMin.y, 0), Vector3(quadMax.x, quadMax.y, 0));
     }else if (const TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity)){
         if (tilemap->needUpdateTilemap)
             box = getTilemapBox(*tilemap);

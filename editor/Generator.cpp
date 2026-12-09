@@ -506,6 +506,8 @@ std::string editor::Generator::getPlatformCMakeConfig(bool vsyncEnabled, const W
     content += "    add_definitions(\"-DDORIAX_LUA_PATH=\\\"" + toProjectRootCMakePath(projectPath, luaPath) + "\\\"\")\n";
     // where main.cpp finds the Lua written from logic graphs
     content += "    add_definitions(\"-DDORIAX_LOGIC_PATH=\\\"${INTERNAL_DIR}/generated/logic\\\"\")\n";
+    // where the engine finds what the editor makes from assets
+    content += "    add_definitions(\"-DDORIAX_IMPORT_PATH=\\\"${INTERNAL_DIR}/imported\\\"\")\n";
     content += "\n";
     content += "    # The compiled shader cache sits in this user's cache directory and is named\n";
     content += "    # after the engine version, so its path belongs to neither the project nor any\n";

@@ -62,11 +62,11 @@ Rect& Rect::operator = (const Vector4& v){
     return *this;
 }
 
-bool Rect::operator == (const Rect& t){
+bool Rect::operator == (const Rect& t) const{
     return ((this->x == t.x) && (this->y == t.y) && (this->width == t.width) && (this->height == t.height));
 }
 
-bool Rect::operator != (const Rect& t){
+bool Rect::operator != (const Rect& t) const{
     return ((this->x != t.x) || (this->y != t.y) || (this->width != t.width) || (this->height != t.height));
 }
 

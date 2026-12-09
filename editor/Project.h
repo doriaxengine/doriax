@@ -20,6 +20,7 @@
 #include "util/NativePlugins.h"
 #include "logic/LogicGraphCompiler.h"
 #include "util/ProjectLock.h"
+#include "util/SpriteSheet.h"
 
 #include "yaml-cpp/yaml.h"
 
@@ -487,6 +488,42 @@ namespace doriax::editor{
         // Declared last, so it waits for the scan before the members it uses go
         std::future<std::map<std::filesystem::path, FbxImportFailure>> fbxImportScan;
 
+        struct SheetImport {
+            PackedSheet packed;
+            // of the packing the sprites may still have
+            unsigned int previousWidth = 0;
+            unsigned int previousHeight = 0;
+            uint64_t generation = 0;
+        };
+        // by their path in the assets
+        std::map<std::string, SheetImport> sheetImports;
+        uint64_t sheetGeneration = 0;
+        std::mutex sheetImportMutex; // one import at a time
+        std::chrono::steady_clock::time_point lastSheetCheck;
+        static constexpr double sheetCheckIntervalSec = 1.0;
+        bool sheetScanAll = true;
+        std::map<std::string, uint64_t> sheetScanBase; // generations the scan began with
+        // after the mutex its scan locks
+        std::future<std::map<std::string, SpriteSheetImporter::Result>> sheetImportScan;
+
+        // packs the sheets whose source changed; any thread
+        std::map<std::string, SpriteSheetImporter::Result> packSpriteSheets(const std::filesystem::path& assetsRoot,
+            const std::filesystem::path& importRoot, const std::map<std::string, std::string>& known, bool all, bool powerOfTwo);
+        void applySheetImport(const std::string& sheetPath, const SpriteSheetImporter::Result& result);
+        void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
+        // every sheet, after the assets root moved
+        void repackSpriteSheets();
+        // in every scene and bundle
+        void reloadTextureFile(const std::string& path);
+        // the frames as packed now; true when one changed
+        bool syncSheetSprites(EntityRegistry* registry);
+        void syncSheetSprites();
+        // what stops the export of a sheet sprite, empty when nothing
+        std::string findSheetSpriteProblem(EntityRegistry* registry, const std::string& place);
+        // an empty new path removes them
+        void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
+        bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
+
         void queueModelReload(const std::filesystem::path& fbxPath);
         // Reloads the models loaded from an older import; false while one of them is still loading
         bool reloadModelFile(const std::filesystem::path& fbxPath, bool synchronous = false);
@@ -553,8 +590,11 @@ namespace doriax::editor{
         // Same for Lua script entries; C++ ones are build inputs kept project-relative.
         static bool visitLuaPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
         // Unwritten files go in failed
-        bool visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
-        bool visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed = nullptr);
+        // of the project, or only those under root
+        bool visitAssetPathsInMaterialFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr,
+            const std::filesystem::path& root = {});
+        bool visitMaterialFiles(const std::function<bool(Material&)>& visit, std::vector<std::filesystem::path>* failed = nullptr,
+            const std::filesystem::path& root = {});
         // Runs an asset transform over every scene, entity bundle and material file,
         // marking what changed.
         void applyAssetPathChange(const std::function<bool(std::string&)>& transform);
@@ -836,6 +876,27 @@ namespace doriax::editor{
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
         bool prepareFbxModelsForExport(std::string& error);
+        // the image a sheet is packed into
+        std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
+        // packed on first use, null when it cannot be
+        const PackedSheet* getPackedSheet(const std::string& sheetPath);
+        // the Texture Strategy would pad or scale other sizes
+        bool packsPowerOfTwo() const;
+        // changes with every import of the sheet
+        uint64_t getSheetGeneration(const std::string& sheetPath) const;
+        // a sheet gives the image it is packed into
+        std::string getTextureAssetPath(const std::string& assetPath);
+        // when its image is missing or stale, or always when forced
+        bool importSpriteSheet(const std::string& sheetPath, bool force = false);
+        // in the sprites of open scenes and of bundles
+        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        // repacks changed sheets and updates their sprites
+        void refreshSpriteSheets();
+        // a scan runs, whose results the next frames apply
+        bool hasPendingImports() const;
+        // with all scenes loaded; leftOut gets the images kept out of
+        // the assets directory the export ships
+        bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const std::filesystem::path& assetsSource);
         void updateGeneratedSources();
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project

@@ -39,6 +39,9 @@ namespace doriax{
         // share of the size from the bottom left, for CUSTOM
         Vector2 pivot = Vector2(0.0f, 0.0f);
 
+        // region of the frame in use, see SpriteFrameData
+        Rect frameRegion;
+
         // Frame chosen in pixels, normalized again when
         // the texture size arrives or changes
         Rect pixelFrameRect;

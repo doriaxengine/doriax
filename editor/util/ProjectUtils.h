@@ -114,6 +114,14 @@ public:
     // A new image for a texture property, see isEdgeClampedSlot; "" clears it
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
+    // the image files a glTF or an OBJ names, beside itself or in
+    // folder, as the import of an FBX names them from the FBX
+    static std::vector<std::filesystem::path> getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder = {});
+
+    // a sprite with no frame takes the first one
+    static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
+                                   const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
+
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);
     // Bones bound with no rest pose take the one they have

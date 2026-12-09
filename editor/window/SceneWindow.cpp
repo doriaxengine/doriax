@@ -15,9 +15,11 @@
 #include "command/type/MultiPropertyCmd.h"
 #include "command/type/LinkMaterialCmd.h"
 #include "command/type/CreateEntityCmd.h"
+#include "command/type/CreateFileCmd.h"
 #include "command/type/ModelLoadCmd.h"
 #include "command/type/DuplicateEntityCmd.h"
 #include "util/ProjectUtils.h"
+#include "util/FileUtils.h"
 #include "render/SceneRender2D.h"
 #include "render/SceneRender3D.h"
 #include "subsystem/MeshSystem.h"
@@ -459,6 +461,110 @@ Vector3 editor::SceneWindow::getModelDropPosition(SceneProject* sceneProject, fl
     return camera->getTarget();
 }
 
+editor::CreateEntityCmd* editor::SceneWindow::createSheetSprite(SceneProject* sceneProject, const std::string& sheetPath, const Vector3& position) {
+    const PackedSheet* packed = project->getPackedSheet(sheetPath);
+    if (!packed || packed->frames.empty()) {
+        Out::error("%s has no frames for a sprite", sheetPath.c_str());
+        return nullptr;
+    }
+
+    const std::string name = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(sheetPath).stem());
+    CreateEntityCmd* cmd = new CreateEntityCmd(project, sceneProject->id, name, EntityCreationType::SPRITE);
+    cmd->addProperty<Vector3>(ComponentType::Transform, "position", position);
+    cmd->addProperty<Texture>(ComponentType::MeshComponent, "submeshes[0].material.baseColorTexture",
+        ProjectUtils::edgeClampedTexture(SpriteSheet::getImagePath(sheetPath)));
+
+    const ComponentType cpType = ComponentType::SpriteComponent;
+    for (size_t i = 0; i < packed->frames.size(); i++) {
+        const SheetFrame& frame = packed->frames[i];
+        const std::string prefix = "framesRect[" + std::to_string(i) + "]";
+        cmd->addProperty<std::string>(cpType, prefix + ".name", frame.name);
+        cmd->addProperty<Vector4>(cpType, prefix + ".rect", Vector4(frame.rect.getX(), frame.rect.getY(), frame.rect.getWidth(), frame.rect.getHeight()));
+        cmd->addProperty<Vector4>(cpType, prefix + ".region", Vector4(frame.region.getX(), frame.region.getY(), frame.region.getWidth(), frame.region.getHeight()));
+    }
+    cmd->addProperty<unsigned int>(cpType, "numFramesRect", (unsigned int)packed->frames.size());
+
+    const SheetFrame& first = packed->frames[0];
+    cmd->addProperty<Vector4>(ComponentType::MeshComponent, "submeshes[0].textureRect",
+        Vector4(first.rect.getX() / packed->width, first.rect.getY() / packed->height,
+                first.rect.getWidth() / packed->width, first.rect.getHeight() / packed->height));
+    cmd->addProperty<Vector4>(cpType, "frameRegion", Vector4(first.region.getX(), first.region.getY(), first.region.getWidth(), first.region.getHeight()));
+    cmd->addProperty<unsigned int>(cpType, "width", first.width);
+    cmd->addProperty<unsigned int>(cpType, "height", first.height);
+    return cmd;
+}
+
+void editor::SceneWindow::openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position) {
+    std::vector<std::string> images;
+    std::vector<std::string> names;
+    for (const std::string& file : files) {
+        const fs::path path = FileUtils::pathFromUtf8(file);
+        if (!project->isInsideAssetsPath(path)) {
+            Backend::getApp().registerOutsideAssetsAlert(file);
+            return;
+        }
+        images.push_back(FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(path)));
+        names.push_back(SpriteSheet::getDefaultName(file));
+    }
+    // "walk_2" before "walk_10"
+    std::sort(images.begin(), images.end(), naturalLess);
+
+    // named after what the images share, or their folder
+    const fs::path folder = FileUtils::pathFromUtf8(images[0]).parent_path();
+    std::string name = getCommonName(names);
+    if (name.empty()) {
+        name = folder.empty() ? "sprites" : FileUtils::pathToUtf8(folder.filename());
+    }
+
+    const uint32_t sceneId = sceneProject->id;
+    spriteFromImagesDialog.open(project, images, FileUtils::pathToGenericUtf8(folder / FileUtils::pathFromUtf8(name + ".sheet")),
+        [this, sceneId, position](const SpriteFromImagesDialog::Result& result) {
+            createSpriteFromImages(sceneId, position, result);
+        });
+}
+
+void editor::SceneWindow::createSpriteFromImages(uint32_t sceneId, const Vector3& position, const SpriteFromImagesDialog::Result& result) {
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject) {
+        return;
+    }
+
+    SpriteSheet sheet;
+    for (const std::string& image : result.images) {
+        sheet.entries.push_back({image, "", false});
+    }
+    const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(result.sheetPath));
+    std::error_code ec;
+    fs::create_directories(sheetFile.parent_path(), ec);
+    project->getProjectCommandHistory()->addCommand(
+        new CreateFileCmd(project, sheetFile, YAML::Dump(Stream::encodeSpriteSheet(sheet)) + "\n"));
+    project->importSpriteSheet(result.sheetPath);
+
+    CreateEntityCmd* cmd = createSheetSprite(sceneProject, result.sheetPath, position);
+    if (!cmd) {
+        return;
+    }
+    CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
+
+    if (result.animation) {
+        // failed or repeated names are no frames
+        const unsigned int count = (unsigned int)project->getPackedSheet(result.sheetPath)->frames.size();
+        const ComponentType cpType = ComponentType::SpriteAnimationComponent;
+        CreateEntityCmd* animation = new CreateEntityCmd(project, sceneProject->id,
+            FileUtils::pathToUtf8(sheetFile.stem()), EntityCreationType::SPRITE_ANIMATION, cmd->getEntity());
+        for (unsigned int i = 0; i < count; i++) {
+            animation->addProperty<int>(cpType, "frames[" + std::to_string(i) + "]", (int)i);
+            animation->addProperty<int>(cpType, "framesTime[" + std::to_string(i) + "]", result.interval);
+        }
+        animation->addProperty<unsigned int>(cpType, "framesSize", count);
+        animation->addProperty<unsigned int>(cpType, "framesTimeSize", count);
+        animation->addProperty<bool>(cpType, "loop", result.loop);
+        // it plays when the scene starts
+        animation->addProperty<ActionState>(ComponentType::ActionComponent, "state", ActionState::Running);
+        CommandHandle::get(sceneProject->id)->addCommandNoMerge(animation);
+    }
+}
+
 void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject) {
     static bool draggingResourceFile = false;
     static Image* tempImage = nullptr;
@@ -486,15 +592,26 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
         if (peekPayload && peekPayload->IsDataType("resource_files")) {
             std::vector<std::string> receivedStrings = editor::Util::getStringsFromPayload(peekPayload);
             if (receivedStrings.size() > 0) {
-                const std::string droppedRelativePath = std::filesystem::relative(receivedStrings[0], project->getProjectPath()).generic_string();
+                const fs::path droppedPath = FileUtils::pathFromUtf8(receivedStrings[0]);
+                const std::string droppedRelativePath = FileUtils::pathToGenericUtf8(std::filesystem::relative(droppedPath, project->getProjectPath()));
                 // Fonts, images and models are stored relative to the assets root, material
                 // files stay project-relative. Outside the root a drop previews but is refused.
-                const bool insideAssets = project->isInsideAssetsPath(receivedStrings[0]);
-                const std::string droppedAssetPath = insideAssets
-                    ? project->normalizeToAssetsRelative(receivedStrings[0]).generic_string()
-                    : std::filesystem::path(receivedStrings[0]).generic_string();
+                const bool insideAssets = project->isInsideAssetsPath(droppedPath);
+                std::string droppedAssetPath = FileUtils::pathToGenericUtf8(insideAssets
+                    ? project->normalizeToAssetsRelative(droppedPath) : droppedPath);
+                // a sprite sheet is dropped as the image it is packed into
+                const bool isSheet = insideAssets && SpriteSheet::isSheetFile(droppedRelativePath);
+                const std::string droppedSheetPath = droppedAssetPath;
+                if (isSheet) {
+                    droppedAssetPath = project->getTextureAssetPath(droppedAssetPath);
+                }
+                // several images make a sheet
+                std::vector<std::string> sheetImages;
+                std::copy_if(receivedStrings.begin(), receivedStrings.end(), std::back_inserter(sheetImages), [](const std::string& file) {
+                    return SpriteSheet::isSourceImage(FileUtils::pathFromUtf8(file));
+                });
                 bool isFont = Util::isFontFile(droppedRelativePath);
-                bool isImage = Util::isImageFile(droppedRelativePath);
+                bool isImage = isSheet || Util::isImageFile(droppedRelativePath);
                 bool isMaterial = Util::isMaterialFile(droppedRelativePath);
                 bool isModel = Util::isModelFile(droppedRelativePath);
 
@@ -754,10 +871,17 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                 tempImage = nullptr;
 
                                 focusSceneWindow(*sceneProject);
+                            } else if (payload->IsDelivery() && sceneProject->sceneType == SceneType::SCENE_2D && sheetImages.size() > 1 && !isSheet) {
+                                openSpriteFromImages(sceneProject, sheetImages, rreturn.point);
+
+                                delete tempImage;
+                                tempImage = nullptr;
                             } else if (payload->IsDelivery()) {
                                 CreateEntityCmd* cmd = nullptr;
 
-                                if (sceneProject->sceneType == SceneType::SCENE_2D) {
+                                if (sceneProject->sceneType == SceneType::SCENE_2D && isSheet) {
+                                    cmd = createSheetSprite(sceneProject, droppedSheetPath, rreturn.point);
+                                } else if (sceneProject->sceneType == SceneType::SCENE_2D) {
                                     cmd = new CreateEntityCmd(project, sceneProject->id, "Sprite", EntityCreationType::SPRITE);
 
                                     cmd->addProperty<Vector3>(ComponentType::Transform, "position", rreturn.point);
@@ -773,7 +897,9 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                     cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "height", tempImage->getHeight());
                                 }
 
-                                CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(cmd);
+                                if (cmd) {
+                                    CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(cmd);
+                                }
 
                                 delete tempImage;
                                 tempImage = nullptr;
@@ -2568,6 +2694,7 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
 }
 
 void editor::SceneWindow::show() {
+    spriteFromImagesDialog.show();
     for (uint32_t sceneId: closeSceneQueue){
         project->closeScene(sceneId);
     }

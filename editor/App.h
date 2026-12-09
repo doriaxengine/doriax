@@ -21,6 +21,7 @@
 #include "window/AnimationWindow.h"
 #include "window/TerrainEditWindow.h"
 #include "window/TilemapEditWindow.h"
+#include "window/SpriteSheetWindow.h"
 #include "window/AiChatWindow.h"
 
 #include "window/LoadingWindow.h"
@@ -167,6 +168,7 @@ namespace doriax::editor{
         AnimationWindow* animationWindow;
         TerrainEditWindow* terrainEditWindow;
         TilemapEditWindow* tilemapEditWindow;
+        SpriteSheetWindow* spriteSheetWindow;
         AiChatWindow* aiChatWindow;
         ai::McpServer* mcpServer;
 
@@ -313,6 +315,7 @@ namespace doriax::editor{
         void addNewCodeWindowToDock(fs::path path, bool force = false);
         void addImageViewerWindowToDock(fs::path path, bool force = false);
         void addGraphEditorWindowToDock(fs::path path, bool force = false);
+        void addSpriteSheetWindowToDock(bool force = false);
         void clearSceneWindowState(uint32_t sceneId) override;
         void prepareForProjectSwitch() override;
 
@@ -387,7 +390,7 @@ namespace doriax::editor{
         CodeEditor* getCodeEditor() const override;
         ImageViewerWindow* getImageViewerWindow() const override;
         GraphEditorWindow* getGraphEditorWindow() const override;
-        ResourcesWindow* getResourcesWindow() const;
+        ResourcesWindow* getResourcesWindow() const override;
         AnimationWindow* getAnimationWindow() const;
         Structure* getStructureWindow() const;
         TerrainEditWindow* getTerrainEditWindow() const;

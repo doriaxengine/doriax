@@ -21,7 +21,8 @@ namespace doriax::editor{
         FILE_DIALOG_SHADER = 1 << 4,
         FILE_DIALOG_SCRIPT = 1 << 5,
         FILE_DIALOG_BUNDLE = 1 << 6,
-        FILE_DIALOG_MATERIAL = 1 << 7
+        FILE_DIALOG_MATERIAL = 1 << 7,
+        FILE_DIALOG_SHEET = 1 << 8 // with images
     };
 
     class FileDialogs{
@@ -61,7 +62,7 @@ namespace doriax::editor{
                 std::string materialExtensions;
                 std::vector<nfdfilteritem_t> filterItems;
                 if (filterFlags & FILE_DIALOG_IMAGE) {
-                    imageExtensions = Util::getImageExtensions();
+                    imageExtensions = Util::getImageExtensions() + ((filterFlags & FILE_DIALOG_SHEET) ? ",sheet" : "");
                     filterItems.push_back({ "Image files", imageExtensions.c_str() });
                 }
                 if (filterFlags & FILE_DIALOG_FONT) {

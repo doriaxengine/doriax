@@ -112,7 +112,7 @@ namespace doriax {
         virtual std::string getUserDataPath();
         virtual std::string getLuaPath();
         virtual std::string getShaderPath();
-        // Where the editor keeps the models it imports; empty when each sits next to its source
+        // the editor's files made from assets, empty when beside them
         virtual std::string getImportPath();
 
         // *******

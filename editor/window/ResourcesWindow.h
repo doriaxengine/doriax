@@ -6,6 +6,7 @@
 #include "Project.h"
 #include "window/CodeEditor.h"
 #include "util/EntityPayload.h"
+#include "util/SpriteSheet.h"
 #include "render/preview/ModelRender.h"
 
 #include <iostream>
@@ -28,6 +29,7 @@ namespace doriax::editor {
 
     class ImageViewerWindow;
     class GraphEditorWindow;
+    class SpriteSheetWindow;
 
     enum class FileType {
         NONE,
@@ -41,7 +43,8 @@ namespace doriax::editor {
         LUA,
         AUDIO,
         FONT,
-        GRAPH
+        GRAPH,
+        SHEET
     };
 
     struct FileEntry {
@@ -63,6 +66,7 @@ namespace doriax::editor {
         fs::path path;
         FileType type = FileType::NONE;
         uint64_t generation = 0;
+        fs::path imagePath; // what an image thumbnail is made from
     };
 
     struct ThumbnailTexture {
@@ -76,6 +80,7 @@ namespace doriax::editor {
         Project* project;
         CodeEditor* codeEditor;
         ImageViewerWindow* imageViewerWindow;
+        SpriteSheetWindow* spriteSheetWindow;
         GraphEditorWindow* graphEditorWindow;
 
         enum class LayoutType {
@@ -153,12 +158,14 @@ namespace doriax::editor {
             SHADER,
             SHADER_GRAPH,
             SHADER_FUNCTION,
-            LOGIC_GRAPH
+            LOGIC_GRAPH,
+            SPRITE_SHEET
         };
         bool isCreatingNewItem;
         NewItemType newItemType = NewItemType::FOLDER;
         ShaderType newItemShaderType = ShaderType::MESH;
         fs::path newItemDirectory;
+        SpriteSheet newItemSheet; // what a new sheet lists
 
         std::filesystem::file_time_type lastWriteTime;
         float timeSinceLastCheck;
@@ -232,6 +239,8 @@ namespace doriax::editor {
         void handleInternalDragAndDrop(const fs::path& targetDirectory);
         void startNewItem(NewItemType type, const fs::path& directory, ShaderType shaderType = ShaderType::MESH);
         void handleNewItem();
+        // A new sheet of the selected images and folders
+        void startNewSheet();
         void startRename(const std::string& fileName);
         void handleRename();
         void copySelectedFiles(bool cut);
@@ -258,7 +267,7 @@ namespace doriax::editor {
     public:
         static constexpr const char* WINDOW_NAME = "Resources";
 
-        ResourcesWindow(Project* project, CodeEditor* codeEditor, ImageViewerWindow* imageViewerWindow, GraphEditorWindow* graphEditorWindow);
+        ResourcesWindow(Project* project, CodeEditor* codeEditor, ImageViewerWindow* imageViewerWindow, GraphEditorWindow* graphEditorWindow, SpriteSheetWindow* spriteSheetWindow);
         ~ResourcesWindow();
 
         bool isFocused() const;

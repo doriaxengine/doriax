@@ -91,6 +91,8 @@ private:
     ActionResult linkMaterial(const Json& arguments);
     ActionResult unlinkMaterial(const Json& arguments);
     ActionResult createMaterialFile(const Json& arguments);
+    ActionResult writeSpriteSheet(const Json& arguments);
+    ActionResult addSpriteSheetFrames(const Json& arguments);
     ActionResult setTerrainTextures(const Json& arguments);
     ActionResult setTerrainFoliageLayer(const Json& arguments);
     ActionResult setEditorCamera(const Json& arguments);

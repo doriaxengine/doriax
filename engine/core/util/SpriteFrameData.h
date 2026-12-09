@@ -11,6 +11,8 @@ namespace doriax{
     struct SpriteFrameData{
         std::string name;
         Rect rect;
+        // the part of the sprite a trimmed frame fills
+        Rect region;
     };
 
 }

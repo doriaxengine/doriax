@@ -593,6 +593,8 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/ScriptEvents.cpp
     ${EDITOR_DIR}/util/PngWriter.cpp
     ${EDITOR_DIR}/util/FbxImporter.cpp
+    ${EDITOR_DIR}/util/FileHash.cpp
+    ${EDITOR_DIR}/util/SpriteSheet.cpp
     ${EDITOR_DIR}/util/NativePlugins.cpp
     ${EDITOR_DIR}/util/EditorExtensions.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
@@ -630,12 +632,14 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/window/AnimationWindow.cpp
     ${EDITOR_DIR}/window/TerrainEditWindow.cpp
     ${EDITOR_DIR}/window/TilemapEditWindow.cpp
+    ${EDITOR_DIR}/window/SpriteSheetWindow.cpp
     ${EDITOR_DIR}/window/AiChatWindow.cpp
     ${EDITOR_DIR}/window/LoadingWindow.cpp
     ${EDITOR_DIR}/window/dialog/SceneSaveDialog.cpp
     ${EDITOR_DIR}/window/dialog/ComponentAddDialog.cpp
     ${EDITOR_DIR}/window/dialog/ProjectSaveDialog.cpp
     ${EDITOR_DIR}/window/dialog/ScriptCreateDialog.cpp
+    ${EDITOR_DIR}/window/dialog/SpriteFromImagesDialog.cpp
     ${EDITOR_DIR}/window/dialog/TextureSlicerToolDialog.cpp
     ${EDITOR_DIR}/window/dialog/ExportWindow.cpp
     ${EDITOR_DIR}/window/dialog/EditorSettingsWindow.cpp
@@ -645,6 +649,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/window/dialog/ScenesWindow.cpp
     ${EDITOR_DIR}/window/widget/CustomTextEditor.cpp
     ${EDITOR_DIR}/window/widget/NodeCanvas.cpp
+    ${EDITOR_DIR}/window/widget/ImageCanvas.cpp
     ${EDITOR_DIR}/window/widget/InputTextContextMenu.cpp
     ${EDITOR_DIR}/window/widget/SemanticSuggestions.cpp
     ${EDITOR_DIR}/window/widget/SelectableTextView.cpp
@@ -696,6 +701,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/command/type/DeleteFileCmd.cpp
     ${EDITOR_DIR}/command/type/SetMainCameraCmd.cpp
     ${EDITOR_DIR}/command/type/CreateMaterialFileCmd.cpp
+    ${EDITOR_DIR}/command/type/SheetEditCmd.cpp
     ${EDITOR_DIR}/command/type/UnlinkMaterialCmd.cpp
     ${EDITOR_DIR}/command/type/LinkMaterialCmd.cpp
     ${EDITOR_DIR}/command/type/CreateEntityBundleCmd.cpp

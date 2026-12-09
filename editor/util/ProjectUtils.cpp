@@ -12,6 +12,7 @@
 #include "logic/LogicGraphCompiler.h"
 #include "shader/ShaderParameterParser.h"
 #include "util/Util.h"
+#include "json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -127,6 +128,39 @@ Texture editor::ProjectUtils::edgeClampedTexture(const std::string& path) {
     texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
     texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
     return texture;
+}
+
+void editor::ProjectUtils::addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
+                                              const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd) {
+    if (frames.empty()) {
+        return;
+    }
+
+    const auto toVector4 = [](const Rect& rect) {
+        return Vector4(rect.getX(), rect.getY(), rect.getWidth(), rect.getHeight());
+    };
+    const ComponentType cpType = ComponentType::SpriteComponent;
+    const SpriteComponent& sprite = project->getScene(sceneId)->scene->getComponent<SpriteComponent>(entity);
+
+    unsigned int count = sprite.numFramesRect;
+    for (const SheetFrame* frame : frames) {
+        const std::string prefix = "framesRect[" + std::to_string(count++) + "]";
+        multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, cpType, prefix + ".name", frame->name);
+        multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, prefix + ".rect", toVector4(frame->rect));
+        multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, prefix + ".region", toVector4(frame->region));
+    }
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFramesRect", count);
+
+    if (sprite.numFramesRect > 0) {
+        return;
+    }
+    const SheetFrame* first = frames[0];
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, ComponentType::MeshComponent, "submeshes[0].textureRect",
+        Vector4(first->rect.getX() / packed.width, first->rect.getY() / packed.height,
+                first->rect.getWidth() / packed.width, first->rect.getHeight() / packed.height));
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frameRegion", toVector4(first->region));
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "width", first->width);
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "height", first->height);
 }
 
 bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
@@ -2791,4 +2825,98 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
 
 std::string editor::ProjectUtils::getEntityTypeName(Scene* scene, Entity entity) {
     return getEntityClassInfo(scene, entity).name;
+}
+
+// "%20" and the like of a glTF uri
+static std::string decodeUri(const std::string& uri) {
+    std::string decoded;
+    for (size_t i = 0; i < uri.size(); i++) {
+        if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
+                std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
+            decoded += static_cast<char>(std::stoi(uri.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            decoded += uri[i];
+        }
+    }
+    return decoded;
+}
+
+std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> images;
+    const fs::path base = folder.empty() ? modelFile.parent_path() : folder;
+
+    std::string extension = modelFile.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
+    std::ifstream stream(modelFile, std::ios::binary);
+    if (!stream) {
+        return images;
+    }
+
+    if (extension == ".gltf" || extension == ".glb") {
+        std::string text;
+        if (extension == ".glb") {
+            // the header, then the JSON chunk
+            uint32_t header[5] = {};
+            std::error_code ec;
+            const std::uintmax_t fileSize = fs::file_size(modelFile, ec);
+            // a chunk longer than the file is no chunk
+            if (ec || !stream.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != 0x46546C67 ||
+                    header[4] != 0x4E4F534A || header[3] > fileSize - sizeof(header)) {
+                return images;
+            }
+            text.resize(header[3]);
+            stream.read(text.data(), header[3]);
+        } else {
+            text.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        }
+
+        const nlohmann::json json = nlohmann::json::parse(text, nullptr, false);
+        if (json.is_discarded() || !json.contains("images") || !json["images"].is_array()) {
+            return images;
+        }
+        for (const nlohmann::json& image : json["images"]) {
+            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string()) {
+                continue;
+            }
+            const std::string uri = image["uri"].get<std::string>();
+            // not one the file carries
+            if (uri.rfind("data:", 0) != 0) {
+                images.push_back((base / FileUtils::pathFromUtf8(decodeUri(uri))).lexically_normal());
+            }
+        }
+    } else if (extension == ".obj") {
+        // its material libraries name the textures
+        std::string line;
+        while (std::getline(stream, line)) {
+            std::istringstream words(line);
+            std::string keyword;
+            std::string library;
+            if (!(words >> keyword) || keyword != "mtllib" || !(words >> library)) {
+                continue;
+            }
+            const fs::path libraryFile = base / FileUtils::pathFromUtf8(library);
+            std::ifstream materials(libraryFile);
+            std::string materialLine;
+            while (std::getline(materials, materialLine)) {
+                std::istringstream materialWords(materialLine);
+                std::string word;
+                std::string last;
+                if (!(materialWords >> keyword)) {
+                    continue;
+                }
+                const bool map = keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
+                    keyword == "decal" || keyword == "norm" || keyword == "refl";
+                // the file comes after the options
+                while (map && materialWords >> word) {
+                    last = word;
+                }
+                if (!last.empty()) {
+                    images.push_back((libraryFile.parent_path() / FileUtils::pathFromUtf8(last)).lexically_normal());
+                }
+            }
+        }
+    }
+    return images;
 }

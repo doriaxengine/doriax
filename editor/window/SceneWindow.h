@@ -12,10 +12,13 @@
 #include "command/type/PropertyCmd.h"
 #include "render/gizmo/ViewportGizmo.h"
 #include "util/UIUtils.h"
+#include "window/dialog/SpriteFromImagesDialog.h"
 #include <unordered_map>
 #include <set>
 
 namespace doriax::editor {
+
+    class CreateEntityCmd;
 
     enum class ScenePropertyType {
         CHECKBOX,
@@ -100,6 +103,15 @@ namespace doriax::editor {
         void releasePlayMouseButtons(int mods);
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);
+
+        SpriteFromImagesDialog spriteFromImagesDialog;
+
+        // images dropped on a 2D scene, before their sheet
+        void openSpriteFromImages(SceneProject* sceneProject, const std::vector<std::string>& files, const Vector3& position);
+        // the sheet, its sprite and its animation
+        void createSpriteFromImages(uint32_t sceneId, const Vector3& position, const SpriteFromImagesDialog::Result& result);
+        // every frame of a sheet; null when it cannot be packed
+        CreateEntityCmd* createSheetSprite(SceneProject* sceneProject, const std::string& sheetPath, const Vector3& position);
         Vector3 getModelDropPosition(SceneProject* sceneProject, float x, float y, Entity hitEntity);
         void handleTileRectDragDrop(SceneProject* sceneProject);
         bool handleViewportGizmoClick(SceneProject* sceneProject, float canvasX, float canvasY, int canvasWidth, int canvasHeight);

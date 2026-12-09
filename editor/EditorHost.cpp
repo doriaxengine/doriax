@@ -130,6 +130,10 @@ GraphEditorWindow* EditorHost::getGraphEditorWindow() const {
     return nullptr;
 }
 
+ResourcesWindow* EditorHost::getResourcesWindow() const {
+    return nullptr;
+}
+
 static EditorHost s_defaultHost;
 static EditorHost* s_activeHost = &s_defaultHost;
 

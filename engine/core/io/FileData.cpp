@@ -9,6 +9,7 @@
 #include "ResourcePack.h"
 #include "System.h"
 #include <stack>
+#include <filesystem>
 
 using namespace doriax;
 
@@ -138,6 +139,24 @@ std::string FileData::getFilePathExtension(const std::string &filepath) {
     if (filepath.find_last_of(".") != std::string::npos)
         return filepath.substr(filepath.find_last_of(".") + 1);
     return "";
+}
+
+std::string FileData::getImportedPath(const std::string& systemPath){
+    const std::string importPath = System::instance().getImportPath();
+    if (importPath.empty()){
+        return "";
+    }
+    // the import directory mirrors the assets
+    std::filesystem::path assets = std::filesystem::path(System::instance().getAssetPath()).lexically_normal();
+    // "assets/" is the folder "assets"
+    if (assets.filename().empty() && assets.has_parent_path()){
+        assets = assets.parent_path();
+    }
+    const std::filesystem::path relative = std::filesystem::path(systemPath).lexically_normal().lexically_relative(assets);
+    if (relative.empty() || *relative.begin() == ".."){
+        return "";
+    }
+    return (std::filesystem::path(importPath) / relative).generic_string();
 }
 
 std::string FileData::getSystemPath(std::string path){

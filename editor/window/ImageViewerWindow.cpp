@@ -4,14 +4,10 @@
 #include "ImageViewerWindow.h"
 
 #include "Backend.h"
-#include "Theme.h"
 #include "external/IconsFontAwesome6.h"
 #include "Out.h"
 #include "Project.h"
 #include "util/FileUtils.h"
-
-#include <algorithm>
-#include <cmath>
 
 using namespace doriax;
 
@@ -217,178 +213,8 @@ void editor::ImageViewerWindow::drawImage(Instance& instance) {
         return;
     }
 
-    const float currentScale = instance.fitToWindow ? instance.lastDisplayScale : instance.zoom;
-
-    // Match SceneWindow's compact toolbar row.
-    const float toolbarRowY = ImGui::GetCursorPosY();
-    ImGui::SetCursorPosY(
-        toolbarRowY - (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f
-    );
-
-    if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS_MINUS "##ImageViewerZoomOut")) {
-        instance.zoom = std::clamp(currentScale / 1.25f, MIN_ZOOM, MAX_ZOOM);
-        instance.fitToWindow = false;
-    }
-    ImGui::SetItemTooltip("Zoom out");
-
-    ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS_PLUS "##ImageViewerZoomIn")) {
-        instance.zoom = std::clamp(currentScale * 1.25f, MIN_ZOOM, MAX_ZOOM);
-        instance.fitToWindow = false;
-    }
-    ImGui::SetItemTooltip("Zoom in");
-
-    ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_DOWN_LEFT_AND_UP_RIGHT_TO_CENTER "##ImageViewerFit")) {
-        instance.fitToWindow = true;
-        instance.pan = ImVec2(0.0f, 0.0f);
-    }
-    ImGui::SetItemTooltip("Fit image in window");
-
-    ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_MAXIMIZE "##ImageViewerActualSize")) {
-        instance.fitToWindow = false;
-        instance.zoom = 1.0f;
-        instance.pan = ImVec2(0.0f, 0.0f);
-    }
-    ImGui::SetItemTooltip("Actual size (1:1)");
-
-    ImGui::SameLine();
-    ImGui::Text("%.0f%%", instance.lastDisplayScale * 100.0f);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%.0f x %.0f", imageWidth, imageHeight);
-
-    ImGui::SetCursorPosY(toolbarRowY + ImGui::GetTextLineHeightWithSpacing());
-
-    ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-    canvasSize.x = std::max(canvasSize.x, 1.0f);
-    canvasSize.y = std::max(canvasSize.y, 1.0f);
-
-    ImGui::InvisibleButton("##ImageViewerCanvas", canvasSize);
-    const bool canvasHovered = ImGui::IsItemHovered();
-    const ImVec2 canvasMin = ImGui::GetItemRectMin();
-    const ImVec2 canvasMax = ImGui::GetItemRectMax();
-    const ImVec2 canvasCenter(
-        (canvasMin.x + canvasMax.x) * 0.5f,
-        (canvasMin.y + canvasMax.y) * 0.5f
-    );
-
-    const float fitScale = std::max(
-        MIN_ZOOM,
-        std::min({canvasSize.x / imageWidth, canvasSize.y / imageHeight, 1.0f})
-    );
-    float displayScale = instance.fitToWindow
-        ? fitScale
-        : std::clamp(instance.zoom, MIN_ZOOM, MAX_ZOOM);
-
-    ImGuiIO& io = ImGui::GetIO();
-    if (canvasHovered && io.MouseWheel != 0.0f) {
-        const ImVec2 oldImageSize(imageWidth * displayScale, imageHeight * displayScale);
-        const ImVec2 oldImageMin(
-            canvasCenter.x - oldImageSize.x * 0.5f + instance.pan.x,
-            canvasCenter.y - oldImageSize.y * 0.5f + instance.pan.y
-        );
-        const ImVec2 mousePosition = io.MousePos;
-        const ImVec2 imagePoint(
-            (mousePosition.x - oldImageMin.x) / displayScale,
-            (mousePosition.y - oldImageMin.y) / displayScale
-        );
-
-        instance.zoom = std::clamp(
-            displayScale * std::pow(1.15f, io.MouseWheel),
-            MIN_ZOOM,
-            MAX_ZOOM
-        );
-        instance.fitToWindow = false;
-        displayScale = instance.zoom;
-
-        const ImVec2 newImageSize(imageWidth * displayScale, imageHeight * displayScale);
-        const ImVec2 centeredNewImageMin(
-            canvasCenter.x - newImageSize.x * 0.5f + instance.pan.x,
-            canvasCenter.y - newImageSize.y * 0.5f + instance.pan.y
-        );
-        const ImVec2 anchoredNewImageMin(
-            mousePosition.x - imagePoint.x * displayScale,
-            mousePosition.y - imagePoint.y * displayScale
-        );
-        instance.pan.x += anchoredNewImageMin.x - centeredNewImageMin.x;
-        instance.pan.y += anchoredNewImageMin.y - centeredNewImageMin.y;
-    }
-
-    if (canvasHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        instance.fitToWindow = true;
-        instance.pan = ImVec2(0.0f, 0.0f);
-        displayScale = fitScale;
-    } else {
-        const bool leftPanning = ImGui::IsItemActive() &&
-                                 ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f);
-        const bool middlePanning = canvasHovered &&
-                                   ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f);
-        if (leftPanning || middlePanning) {
-            if (instance.fitToWindow) {
-                instance.zoom = displayScale;
-                instance.fitToWindow = false;
-            }
-            instance.pan.x += io.MouseDelta.x;
-            instance.pan.y += io.MouseDelta.y;
-        }
-    }
-
-    if (canvasHovered) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-    }
-
-    instance.lastDisplayScale = displayScale;
-    const ImVec2 displaySize(imageWidth * displayScale, imageHeight * displayScale);
-    const ImVec2 imageMin(
-        canvasCenter.x - displaySize.x * 0.5f + instance.pan.x,
-        canvasCenter.y - displaySize.y * 0.5f + instance.pan.y
-    );
-    const ImVec2 imageMax(imageMin.x + displaySize.x, imageMin.y + displaySize.y);
-
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(canvasMin, canvasMax, ImGui::GetColorU32(ImGuiCol_FrameBg));
-    drawList->PushClipRect(canvasMin, canvasMax, true);
-
-    const ImVec2 visibleImageMin(
-        std::max(imageMin.x, canvasMin.x),
-        std::max(imageMin.y, canvasMin.y)
-    );
-    const ImVec2 visibleImageMax(
-        std::min(imageMax.x, canvasMax.x),
-        std::min(imageMax.y, canvasMax.y)
-    );
-
-    if (visibleImageMin.x < visibleImageMax.x && visibleImageMin.y < visibleImageMax.y) {
-        const float checkerSize = Theme::dpi(16.0f);
-        const int startX = std::max(0, static_cast<int>(std::floor((visibleImageMin.x - imageMin.x) / checkerSize)));
-        const int startY = std::max(0, static_cast<int>(std::floor((visibleImageMin.y - imageMin.y) / checkerSize)));
-        const int endX = static_cast<int>(std::ceil((visibleImageMax.x - imageMin.x) / checkerSize));
-        const int endY = static_cast<int>(std::ceil((visibleImageMax.y - imageMin.y) / checkerSize));
-
-        drawList->AddRectFilled(imageMin, imageMax, IM_COL32(105, 105, 105, 255));
-        for (int y = startY; y < endY; ++y) {
-            for (int x = startX; x < endX; ++x) {
-                if ((x + y) % 2 == 0) {
-                    const ImVec2 tileMin(imageMin.x + x * checkerSize, imageMin.y + y * checkerSize);
-                    const ImVec2 tileMax(
-                        std::min(tileMin.x + checkerSize, imageMax.x),
-                        std::min(tileMin.y + checkerSize, imageMax.y)
-                    );
-                    drawList->AddRectFilled(tileMin, tileMax, IM_COL32(135, 135, 135, 255));
-                }
-            }
-        }
-
-        drawList->AddImage(
-            Backend::getImGuiTexture(render),
-            imageMin,
-            imageMax
-        );
-        drawList->AddRect(imageMin, imageMax, ImGui::GetColorU32(ImGuiCol_Border));
-    }
-
-    drawList->PopClipRect();
+    instance.canvas.drawToolbar(imageWidth, imageHeight);
+    instance.canvas.draw(render, imageWidth, imageHeight);
 }
 
 void editor::ImageViewerWindow::show() {

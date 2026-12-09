@@ -20,6 +20,7 @@
 #include "soloud_wav.h"
 
 #include <functional>
+#include <set>
 
 namespace doriax::editor{
 
@@ -122,6 +123,9 @@ namespace doriax::editor{
         std::map<std::string, bool> materialButtonGroups;
         std::map<std::string, bool> spriteFramesButtonGroups;
         bool spriteFramesExpanded = false;
+        // ticked in the frame pickers
+        std::set<std::string> sheetFramePicks;
+        std::set<int> animationFramePicks;
 
         std::map<std::string, bool> tilemapRectsButtonGroups;
         bool tilemapRectsExpanded = false;
@@ -145,7 +149,11 @@ namespace doriax::editor{
 
         std::map<std::string, bool> textureCubeSingleMode;
 
-        std::unordered_map<std::string, Texture> thumbnailTextures;
+        struct Thumbnail {
+            Texture texture;
+            std::filesystem::file_time_type time;  // of the file read
+        };
+        std::unordered_map<std::string, Thumbnail> thumbnailTextures;
 
         // Scroll under the pinned header, per scene and entity (NULL_ENTITY is the scene itself)
         static constexpr Entity SCROLL_MULTI_SELECTION = UINT32_MAX;
@@ -362,6 +370,9 @@ namespace doriax::editor{
         void drawUIContainerComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSpriteComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
+        void drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture);
+        void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture);
+        void createFrameAnimations(SceneProject* sceneProject, Entity entity);
         void drawTilemapComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawTerrainComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawLightComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);

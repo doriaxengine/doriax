@@ -118,9 +118,15 @@ unsigned int File::open(const char *aFilename, bool write){
         return FileErrors::INVALID_PARAMETER;
     close();
     std::string systemPath = FileData::getSystemPath(aFilename);
-    if (!write)
+    if (!write){
         fileHandle = System::instance().platformFopen(systemPath.c_str(), "rb");
-    else{
+        // or a file the editor made, in the import directory
+        if (!fileHandle){
+            const std::string importedPath = FileData::getImportedPath(systemPath);
+            if (!importedPath.empty())
+                fileHandle = System::instance().platformFopen(importedPath.c_str(), "rb");
+        }
+    }else{
         fileHandle = System::instance().platformFopen(systemPath.c_str(), "w+b");
     }
     if (!fileHandle)
