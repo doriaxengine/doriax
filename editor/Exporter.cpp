@@ -2514,7 +2514,7 @@ bool editor::Exporter::copyAssets() try {
     // an image a model links that exists but did not ship
     for (const auto& [shippedPath, modelName] : shippedModels) {
         for (const fs::path& image : ProjectUtils::getModelImages(shippedPath)) {
-            const fs::path imageRelPath = image.lexically_relative(assetsDst);
+            const fs::path imageRelPath = image.lexically_relative(assetsDst.lexically_normal());
             const fs::path imageSource = (assetsSrc / imageRelPath).lexically_normal();
             std::error_code ec;
             if (fs::exists(image, ec) || !fs::exists(imageSource, ec)) {
