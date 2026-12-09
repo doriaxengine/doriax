@@ -285,10 +285,17 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
     listHoverEntry = -1;
     listHoverFrame.clear();
 
-    // move up, move down and remove, at the right edge of a row
-    const auto rowButtons = [&](int i) {
+    // move up, move down and remove, at the right edge of a row;
+    // down by offsetY, as what they follow in a taller row
+    const auto rowButtons = [&](int i, float offsetY) {
+        // every item of a line starts at its top
+        const auto nextButton = [&]() {
+            ImGui::SameLine();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + offsetY);
+        };
         ImGui::SameLine();
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - buttonsWidth));
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + offsetY);
         ImGui::BeginDisabled(i == 0);
         if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
             moveFrom = i;
@@ -296,7 +303,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
         }
         ImGui::SetItemTooltip("Move up");
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        nextButton();
         ImGui::BeginDisabled(i + 1 == static_cast<int>(edited.entries.size()));
         if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
             moveFrom = i;
@@ -304,7 +311,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
         }
         ImGui::SetItemTooltip("Move down");
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        nextButton();
         if (ImGui::Button(ICON_FA_TRASH_CAN "##remove")) {
             removeIndex = i;
         }
@@ -321,7 +328,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
             ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "%s", ICON_FA_FOLDER_OPEN);
             ImGui::SameLine();
             ImGui::TextUnformatted(entry.path.c_str());
-            rowButtons(i);
+            rowButtons(i, 0.0f);
             ImGui::EndGroup();
             ImGui::SetItemTooltip("Every image in this folder is a frame, by file name");
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
@@ -405,7 +412,7 @@ void editor::SpriteSheetWindow::drawEntries(const PackedSheet* packed) {
                 }
             }
 
-            rowButtons(i);
+            rowButtons(i, (thumbSize - ImGui::GetFrameHeight()) * 0.5f);
             ImGui::EndGroup();
             if (frame && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
                 listHoverFrame = name;
