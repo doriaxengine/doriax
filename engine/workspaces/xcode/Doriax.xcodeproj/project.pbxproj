@@ -483,6 +483,7 @@
 		713D82CE259D31DF00567F9F /* libsokol-ios.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 713D82C5259D316E00567F9F /* libsokol-ios.a */; };
 		713D82D7259D324700567F9F /* libdoriax-ios.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 713D823E259CC4FF00567F9F /* libdoriax-ios.a */; };
 		713D82E4259D32FE00567F9F /* DoriaxApple.mm in Sources */ = {isa = PBXBuildFile; fileRef = 7162FE302597C7990075B97D /* DoriaxApple.mm */; };
+		D0A1B2C3D4E5F60718293A43 /* DoriaxPlugin.mm in Sources */ = {isa = PBXBuildFile; fileRef = D0A1B2C3D4E5F60718293A41 /* DoriaxPlugin.mm */; };
 		713D82EB259D333100567F9F /* Buffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC7E25962A0E0075B97D /* Buffer.cpp */; };
 		713D8304259D34F900567F9F /* Ray.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC5025962A0E0075B97D /* Ray.cpp */; };
 		713D8316259D3E7A00567F9F /* libdoriax-macos.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7162FD0325963A310075B97D /* libdoriax-macos.a */; };
@@ -608,6 +609,7 @@
 		7162FE0F2596A5BE0075B97D /* SokolTexture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8F25962A0E0075B97D /* SokolTexture.cpp */; };
 		7162FE102596A5BE0075B97D /* SokolCamera.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC9525962A0E0075B97D /* SokolCamera.cpp */; };
 		7162FE712597C99C0075B97D /* DoriaxApple.mm in Sources */ = {isa = PBXBuildFile; fileRef = 7162FE302597C7990075B97D /* DoriaxApple.mm */; };
+		D0A1B2C3D4E5F60718293A44 /* DoriaxPlugin.mm in Sources */ = {isa = PBXBuildFile; fileRef = D0A1B2C3D4E5F60718293A41 /* DoriaxPlugin.mm */; };
 		7162FEAC25993F810075B97D /* main.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FEAB25993F810075B97D /* main.cpp */; };
 		7162FEAD25993F810075B97D /* main.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FEAB25993F810075B97D /* main.cpp */; };
 		71651FF12AA804B4008D9BF5 /* Contact2D.h in Headers */ = {isa = PBXBuildFile; fileRef = 71651FE82AA804B4008D9BF5 /* Contact2D.h */; };
@@ -2258,6 +2260,8 @@
 		7162FDD925963F300075B97D /* libsokol-macos.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libsokol-macos.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7162FE2F2597C7990075B97D /* DoriaxApple.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DoriaxApple.h; sourceTree = "<group>"; };
 		7162FE302597C7990075B97D /* DoriaxApple.mm */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.objcpp; fileEncoding = 4; path = DoriaxApple.mm; sourceTree = "<group>"; };
+		D0A1B2C3D4E5F60718293A42 /* DoriaxPlugin.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = DoriaxPlugin.h; path = plugin/DoriaxPlugin.h; sourceTree = "<group>"; };
+		D0A1B2C3D4E5F60718293A41 /* DoriaxPlugin.mm */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.objcpp; fileEncoding = 4; name = DoriaxPlugin.mm; path = plugin/DoriaxPlugin.mm; sourceTree = "<group>"; };
 		7162FEAB25993F810075B97D /* main.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = main.cpp; sourceTree = "<group>"; };
 		71651FE82AA804B4008D9BF5 /* Contact2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Contact2D.h; sourceTree = "<group>"; };
 		71651FE92AA804B4008D9BF5 /* Manifold2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Manifold2D.h; sourceTree = "<group>"; };
@@ -4639,6 +4643,8 @@
 			children = (
 				7162FE2F2597C7990075B97D /* DoriaxApple.h */,
 				7162FE302597C7990075B97D /* DoriaxApple.mm */,
+				D0A1B2C3D4E5F60718293A42 /* DoriaxPlugin.h */,
+				D0A1B2C3D4E5F60718293A41 /* DoriaxPlugin.mm */,
 				17995BF53003C3A800411B78 /* DoriaxGameController.h */,
 				17995BF63003C3A800411B78 /* DoriaxGameController.mm */,
 				713D8332259D407A00567F9F /* ios */,
@@ -7636,6 +7642,7 @@
 				713D835B259D408C00567F9F /* AppDelegate.m in Sources */,
 				7885CE65446ED78C3C4BEB63 /* SceneDelegate.m in Sources */,
 				713D82E4259D32FE00567F9F /* DoriaxApple.mm in Sources */,
+				D0A1B2C3D4E5F60718293A43 /* DoriaxPlugin.mm in Sources */,
 				711607082A0D1F0C0052A9C3 /* AdMobAdapter.m in Sources */,
 				FEA630402AD31C570E5F77CB /* GoogleMobileAdsPlaceholder.swift in Sources */,
 				D063264BF59E4AC0AB5CDC38 /* StoreKitAdapter.swift in Sources */,
@@ -7657,6 +7664,7 @@
 				713D8325259D3F8F00567F9F /* AppDelegate.m in Sources */,
 				17995BF83003C3A800411B78 /* DoriaxGameController.mm in Sources */,
 				7162FE712597C99C0075B97D /* DoriaxApple.mm in Sources */,
+				D0A1B2C3D4E5F60718293A44 /* DoriaxPlugin.mm in Sources */,
 				7162FEAD25993F810075B97D /* main.cpp in Sources */,
 				7158F440259C2C82006E55D3 /* Renderer.mm in Sources */,
 			);

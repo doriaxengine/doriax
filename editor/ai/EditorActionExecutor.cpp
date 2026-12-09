@@ -1577,6 +1577,9 @@ bool canSwitchProject(Project* project, std::string& error) {
         error = "The current project has unsaved scene changes. Save each changed scene with save_scene first, passing path for one that has no file yet.";
     } else if (project->isTempUnsavedProject()) {
         error = "The current project is a temporary one in the system temp folder. Keep it by moving it out with save_project and path first.";
+    } else if (getEditorHost().hasOpenDialog()) {
+        // Export or Project Settings would apply to the next project
+        error = "A dialog or menu is open in the editor. Ask the user to close it, then try again.";
     }
     return error.empty();
 }

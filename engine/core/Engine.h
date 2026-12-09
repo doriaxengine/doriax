@@ -515,6 +515,8 @@ namespace doriax {
         //-----Doriax user events-----
         // Safe accessor for the Init event
         static FunctionSubscribe<void()>& getOnInit();
+        // Before main.lua and init(): the build adds its native plugins
+        static FunctionSubscribe<void()>& getOnPluginsInit();
 
         // Existing events (keep these as they are safe for runtime usage)
         static FunctionSubscribe<void()> onViewLoaded;

@@ -38,6 +38,7 @@
 
 #include "AppSettings.h"
 #include "Out.h"
+#include "service/NativePlugin.h"
 #include "subsystem/MeshSystem.h"
 #include "subsystem/UISystem.h"
 #include "command/CommandHandle.h"
@@ -2734,6 +2735,52 @@ editor::LogicLanguage editor::Project::getLogicLanguage() const{
 
 void editor::Project::setPhysics2DEnabled(bool enabled){
     this->physics2DEnabled = enabled;
+}
+
+void editor::Project::setDisabledPlugins(const std::set<std::string>& plugins){
+    this->disabledPlugins = plugins;
+}
+
+const std::set<std::string>& editor::Project::getDisabledPlugins() const{
+    return disabledPlugins;
+}
+
+void editor::Project::setLibraryPlugins(const std::map<std::string, std::string>& plugins){
+    this->libraryPlugins = plugins;
+}
+
+const std::map<std::string, std::string>& editor::Project::getLibraryPlugins() const{
+    return libraryPlugins;
+}
+
+std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(bool warnInvalid) const{
+    std::vector<NativePluginInfo> plugins;
+    std::vector<std::string> missing;
+    const std::vector<NativePluginInfo> found = NativePlugins::select(
+        NativePlugins::scan(getProjectPath(), AppSettings::getPluginLibraryFolders()), disabledPlugins, libraryPlugins, &missing);
+    if (warnInvalid) {
+        for (const std::string& name : missing) {
+            Out::warning("The project uses the %s plugin, which this computer's plugin library doesn't have", name.c_str());
+        }
+    }
+    for (NativePluginInfo plugin : found) {
+        const auto used = libraryPlugins.find(plugin.name);
+        if (warnInvalid && plugin.library && used != libraryPlugins.end() && used->second != plugin.version) {
+            Out::warning("The project was set up with the %s plugin %s, and the plugin library has %s",
+                plugin.name.c_str(), used->second.empty() ? "without a version" : used->second.c_str(),
+                plugin.version.empty() ? "it without a version" : plugin.version.c_str());
+        }
+        if (!plugin.error.empty()) {
+            if (warnInvalid) {
+                Out::warning("Plugin %s is left out: %s %s",
+                    FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.dir, getProjectPath())).c_str(),
+                    NativePlugins::descriptorName, plugin.error.c_str());
+            }
+            continue;
+        }
+        plugins.push_back(std::move(plugin));
+    }
+    return plugins;
 }
 
 bool editor::Project::isPhysics2DEnabled() const{
@@ -5619,6 +5666,8 @@ void editor::Project::resetConfigs() {
     logicLanguage = defaultLogicLanguage;
     physics2DEnabled = defaultPhysics2DEnabled;
     physics3DEnabled = defaultPhysics3DEnabled;
+    disabledPlugins.clear();
+    libraryPlugins.clear();
     capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
     versionControlMetadata = defaultVersionControlMetadata;
@@ -7097,6 +7146,7 @@ void editor::Project::configureGenerator() {
 
     std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
+    generator.setPlugins(collectEnabledPlugins(false));
     generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
 }
 
@@ -10788,6 +10838,8 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
+        std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
+        generator.setPlugins(playPlugins);
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
@@ -10798,9 +10850,10 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         if (isCancelled()) { markStartupDone(); return; }
 
-        const bool hasCppScripts = !mergedCppScripts.empty();
+        // C++ plugins build into the same library as the scripts
+        const bool usesLibrary = !mergedCppScripts.empty() || generator.hasCppPluginsFor(NativePlugins::getHostPlatform());
 
-        if (hasCppScripts) {
+        if (usesLibrary) {
             // Default needs a discoverable compatible kit; explicit kits may
             // live outside PATH and are ABI-checked by the generated CMake.
             const bool useDefaultKit = buildSettings.cCompiler.empty() && buildSettings.cxxCompiler.empty() && buildSettings.generator.empty();
@@ -10839,7 +10892,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, hasCppScripts, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -10894,6 +10947,11 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 
+                // before any script, which may call them
+                if (usesLibrary) {
+                    conector.initPlugins();
+                }
+
                 // all first, as in an export: a copy has stale bundle poses
                 for (const auto& entry : runtimeScenesToInitialize) {
                     prepareRuntimeScripts(entry);
@@ -10910,7 +10968,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     entry.initializing = true;
 
                     Scene* scene = entry.runtime->scene;
-                    if (hasCppScripts) {
+                    if (usesLibrary) {
                         conector.init(scene);
                     } else {
                         LuaBinding::initializeLuaScripts(scene);
@@ -11620,6 +11678,7 @@ void editor::Project::pause(uint32_t sceneId) {
     if (session && session->mainSceneId == sceneId) {
         if (sceneProject->playState == ScenePlayState::PLAYING) {
             Engine::onPause.call();
+            NativePlugin::pausePlugins();
 
             std::vector<PlayRuntimeScene> runtimeScenesCopy;
             {
@@ -11638,6 +11697,7 @@ void editor::Project::pause(uint32_t sceneId) {
     }
 
     Engine::onPause.call();
+    NativePlugin::pausePlugins();
 }
 
 void editor::Project::resume(uint32_t sceneId) {
@@ -11660,6 +11720,7 @@ void editor::Project::resume(uint32_t sceneId) {
 
     if (session && session->mainSceneId == sceneId) {
         if (sceneProject->playState == ScenePlayState::PAUSED) {
+            NativePlugin::resumePlugins();
             Engine::onResume.call();
 
             std::vector<PlayRuntimeScene> runtimeScenesCopy;
@@ -11679,6 +11740,7 @@ void editor::Project::resume(uint32_t sceneId) {
         return;
     }
 
+    NativePlugin::resumePlugins();
     Engine::onResume.call();
 }
 
@@ -11796,6 +11858,8 @@ void editor::Project::stop(uint32_t sceneId) {
                 if (entry.runtime && entry.runtime->scene) Engine::clearComponentSubscriptions(entry.runtime->scene);
             }
 
+            // plugins end before their library; nothing carries over
+            NativePlugin::reset();
             if (libraryConnected) {
                 conector.disconnect();
             }
@@ -11873,7 +11937,8 @@ void editor::Project::startDebug() {
 
     // gdb or lldb comes along when there is C++ to debug
     debugger.dropStaleBreakpoints();
-    const bool nativeScripts = debugger.hasNativeBreakpoints() || !collectAllSceneCppScripts().empty();
+    const bool nativeScripts = debugger.hasNativeBreakpoints() || !collectAllSceneCppScripts().empty()
+        || generator.hasCppPluginsFor(NativePlugins::getHostPlatform());
     std::string nativeAdapter;
     if (nativeScripts && build.debugInfo != ScriptDebugInfo::NONE) {
         nativeAdapter = NativeDebugger::findAdapter(kit.cxxCompiler);

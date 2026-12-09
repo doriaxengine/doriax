@@ -12,7 +12,9 @@
 #include "Log.h"
 
 #include <algorithm>
+#include <android/log.h>
 #include <mutex>
+#include <thread>
 
 using namespace doriax;
 
@@ -121,6 +123,8 @@ namespace {
         jobject manager = nullptr; // global reference
         jmethodID callMethod = nullptr;
         std::vector<std::string> names;
+        // where scripts run; Java threads have a JNI env too
+        std::thread::id engineThread;
 
         virtual std::vector<std::string> getPlugins() override;
         virtual bool hasPlugin(const std::string& plugin) override;
@@ -131,6 +135,7 @@ namespace {
 }
 
 void setupPluginsJNI(JNIEnv* env, jobject activity, jclass activityClass){
+    plugins.engineThread = std::this_thread::get_id();
     jmethodID getter = env->GetMethodID(activityClass, "getPluginManager", "()Lorg/doriaxengine/doriax/PluginManager;");
     if (clearException(env) || !getter)
         return;
@@ -157,7 +162,8 @@ void setupPluginsJNI(JNIEnv* env, jobject activity, jclass activityClass){
         plugins.callMethod = call;
         plugins.manager = env->NewGlobalRef(manager);
     }else{
-        Log::error("The Java plugin manager does not match the engine, plugins are disabled");
+        // before Engine::systemInit, where Log can't run yet
+        __android_log_print(ANDROID_LOG_ERROR, "Doriax", "The Java plugin manager does not match the engine, plugins are disabled");
     }
 
     if (javaNames) env->DeleteLocalRef(javaNames);
@@ -187,10 +193,9 @@ bool AndroidPlugins::hasPlugin(const std::string& plugin){
 }
 
 PluginValue AndroidPlugins::call(const std::string& plugin, const std::string& method, const std::vector<PluginValue>& args){
-    // Only the engine thread is attached to Java
     JNIEnv* env = nullptr;
     JavaVM* vm = NativeEngine::getInstance()->getActivity()->vm;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env){
+    if (std::this_thread::get_id() != engineThread || vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env){
         Log::error("Plugin %s.%s was called outside the engine thread", plugin.c_str(), method.c_str());
         return PluginValue();
     }

@@ -27,6 +27,7 @@ namespace doriax::editor {
             Desktop,
             Web,
             AI,
+            Plugins,
             Advanced
         };
 
@@ -71,6 +72,14 @@ namespace doriax::editor {
         std::filesystem::path m_defaultExportDirectory;
         std::string m_cacheStatus;
 
+        // The plugin library: extra folders as edited, and its plugins
+        std::vector<std::filesystem::path> m_extraLibraryFolders;
+        std::vector<NativePluginInfo> m_libraryPlugins;
+        std::vector<std::string> m_libraryFolderErrors;
+        std::string m_libraryStatus;
+        // Refresh read the folders again; OK tells the editor
+        bool m_libraryRescanned = false;
+
         ai::Settings m_aiSettings;
         std::map<std::string, KeyEntry> m_aiKeys;           // account id -> typed key
         std::map<std::string, EndpointEntry> m_aiEndpoints;  // endpoint id -> typed fields
@@ -98,6 +107,8 @@ namespace doriax::editor {
         void drawAiEndpointRows();
         void drawAddEndpointButton();
         void drawMcpSettings();
+        void drawPluginSettings();
+        void rescanLibrary();
         void drawAdvancedSettings();
         void syncAiBuffers();
         void refreshAiKeyState();

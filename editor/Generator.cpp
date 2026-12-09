@@ -637,6 +637,79 @@ std::string editor::Generator::getPlatformCMakeConfig(bool vsyncEnabled, const W
     return content;
 }
 
+// Text as CMake reads it literally inside quotes
+static std::string cmakeLiteral(const std::string& text) {
+    std::string escaped;
+    for (char c : text) {
+        if (c == '\\' || c == '"' || c == '$' || c == ';') escaped += '\\';
+        escaped += c;
+    }
+    return escaped;
+}
+
+// Quoted CMake path below base, which is CMake text already
+static std::string cmakePathUnder(const std::string& base, const std::string& relativePath) {
+    return "\"" + base + "/" + cmakeLiteral(relativePath) + "\"";
+}
+
+// A path under the project root as a quoted CMake argument
+static std::string cmakeProjectPath(const std::string& relativePath) {
+    return cmakePathUnder("${CMAKE_CURRENT_SOURCE_DIR}", relativePath);
+}
+
+// LocalPaths.cmake's variable for a library plugin's folder
+static std::string pluginDirVariable(const editor::NativePluginInfo& plugin) {
+    return "DORIAX_PLUGIN_" + plugin.name + "_DIR";
+}
+
+// A string as a C++ literal, for paths in generated code
+static std::string cppStringLiteral(const std::string& text) {
+    std::string literal = "\"";
+    for (char c : text) {
+        if (c == '\\' || c == '"') literal += '\\';
+        literal += c;
+    }
+    return literal + "\"";
+}
+
+static const std::set<std::string>& pluginSourceExtensions() {
+    static const std::set<std::string> extensions = {".cpp", ".cc", ".cxx", ".c"};
+    return extensions;
+}
+
+static const std::set<std::string>& pluginAppleSourceExtensions() {
+    static const std::set<std::string> extensions = {".m", ".mm"};
+    return extensions;
+}
+
+void editor::Generator::setPlugins(const std::vector<NativePluginInfo>& plugins) {
+    cppPlugins.clear();
+    luaPluginDirs.clear();
+    for (const NativePluginInfo& plugin : plugins) {
+        if (!plugin.error.empty()) continue;
+        if (plugin.hasCpp) cppPlugins.push_back(plugin);
+        if (plugin.hasLua) luaPluginDirs.emplace_back(plugin.name, plugin.getLuaDir());
+    }
+}
+
+bool editor::Generator::hasCppPluginsFor(const std::string& platform) const {
+    return std::any_of(cppPlugins.begin(), cppPlugins.end(),
+        [&](const NativePluginInfo& plugin) { return plugin.buildsCppFor(platform); });
+}
+
+std::string editor::Generator::buildInitPluginsSource() const {
+    std::string content = "\n// Adds the C++ plugins this platform builds\n";
+    content += "extern \"C\" void PROJECT_API initPlugins() {\n";
+    for (const NativePluginInfo& plugin : cppPlugins) {
+        if (plugin.cppClass.empty()) continue;
+        content += "#if " + NativePlugins::getPreprocessorCondition(plugin.cppPlatforms) + "\n";
+        content += "    doriax::NativePlugin::addPlugin<" + plugin.cppClass + ">(\"" + plugin.name + "\");\n";
+        content += "#endif\n";
+    }
+    content += "}\n";
+    return content;
+}
+
 static bool hasScriptProperties(const std::vector<editor::SceneScriptSource>& scriptFiles) {
     return std::any_of(scriptFiles.begin(), scriptFiles.end(),
         [](const editor::SceneScriptSource& s) { return !s.properties.empty(); });
@@ -1444,6 +1517,11 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
                     it.disable_recursion_pending();
                     continue;
                 }
+                // plugin parts build through their own lists
+                if (it->is_directory() && NativePlugins::isPartDir(it->path())) {
+                    it.disable_recursion_pending();
+                    continue;
+                }
                 if (!it->is_regular_file() || !Util::isSourceFile(it->path().string())) {
                     continue;
                 }
@@ -1464,6 +1542,62 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
         }
     }
     scriptSources += ")\n";
+
+    // C++ plugins: their sources where they build, then their own build files
+    std::string pluginSources = "# Sources of the project's C++ plugins, where each one builds\nset(PLUGIN_SOURCES)\n";
+    std::string pluginBuildFiles;
+    bool hasPluginLibraries = false;
+    for (const NativePluginInfo& plugin : cppPlugins) {
+        std::error_code ec;
+        const std::string condition = NativePlugins::getCMakeCondition(plugin.cppPlatforms);
+        // a library plugin's folder comes from LocalPaths.cmake
+        const std::string cppDir = FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.getCppDir(), projectPath));
+        auto cppPath = [&](const std::string& relative) {
+            return plugin.library ? cmakePathUnder("${" + pluginDirVariable(plugin) + "}", std::string(NativePlugins::cppDirName) + "/" + relative)
+                                  : cmakeProjectPath(cppDir + "/" + relative);
+        };
+        auto sourceList = [&](const std::set<std::string>& extensions) {
+            std::string list;
+            for (const fs::path& file : NativePlugins::listFiles(plugin.getCppDir(), extensions)) {
+                list += "        " + cppPath(FileUtils::pathToGenericUtf8(file)) + "\n";
+            }
+            return list;
+        };
+        const std::string sources = sourceList(pluginSourceExtensions());
+        const std::string appleSources = sourceList(pluginAppleSourceExtensions());
+        pluginSources += "if(" + condition + ")\n";
+        if (!sources.empty()) pluginSources += "    list(APPEND PLUGIN_SOURCES\n" + sources + "    )\n";
+        if (!appleSources.empty()) pluginSources += "    if(APPLE)\n        list(APPEND PLUGIN_SOURCES\n" + appleSources + "        )\n    endif()\n";
+        pluginSources += "endif()\n";
+
+        // Desktop libraries, which Play loads beside the library
+        for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
+            if (!plugin.buildsCppFor(platform)) continue;
+            const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
+            if (libraries.empty()) continue;
+            pluginBuildFiles += "if(" + NativePlugins::getCMakeCondition({platform}) + ")\n";
+            pluginBuildFiles += "    add_custom_command(TARGET ${DORIAX_TARGET} POST_BUILD\n";
+            pluginBuildFiles += "        COMMAND ${CMAKE_COMMAND} -E make_directory \"${DORIAX_PLUGIN_BIN_DIR}\"\n";
+            pluginBuildFiles += "        COMMAND ${CMAKE_COMMAND} -E copy_if_different\n";
+            for (const fs::path& library : libraries) {
+                pluginBuildFiles += "            " + cppPath("bin/" + platform + "/" + FileUtils::pathToGenericUtf8(library)) + "\n";
+            }
+            pluginBuildFiles += "            \"${DORIAX_PLUGIN_BIN_DIR}\"\n";
+            pluginBuildFiles += "        VERBATIM)\n";
+            pluginBuildFiles += "endif()\n";
+            hasPluginLibraries = true;
+        }
+
+        if (fs::is_regular_file(plugin.getCppDir() / NativePlugins::cppBuildFileName, ec)) {
+            pluginBuildFiles += "if(" + condition + ")\n";
+            pluginBuildFiles += "    set(DORIAX_PLUGIN_DIR " + (plugin.library ? cmakePathUnder("${" + pluginDirVariable(plugin) + "}", NativePlugins::cppDirName)
+                                                                       : cmakeProjectPath(cppDir)) + ")\n";
+            pluginBuildFiles += "    include(\"${DORIAX_PLUGIN_DIR}/" + std::string(NativePlugins::cppBuildFileName) + "\")\n";
+            pluginBuildFiles += "endif()\n";
+        }
+        // plugin headers are included from the project root
+        addIncludeDir("${CMAKE_CURRENT_SOURCE_DIR}");
+    }
 
     std::string includeDirsBlock;
     for (const std::string& includeDir : includeDirs) {
@@ -1541,6 +1675,11 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += getPlatformCMakeConfig(vsyncEnabled, windowSettings, projectPath, assetsPath, luaPath) + "\n";
 
     cmakeContent += scriptSources + "\n";
+    if (std::any_of(cppPlugins.begin(), cppPlugins.end(), [](const NativePluginInfo& plugin) { return plugin.library; })) {
+        cmakeContent += "# Where this computer's plugin library has the plugins below\n";
+        cmakeContent += "include(${INTERNAL_DIR}/LocalPaths.cmake OPTIONAL)\n";
+    }
+    cmakeContent += pluginSources + "\n";
     cmakeContent += factorySources + "\n";
     cmakeContent += "set(PROJECT_SOURCE " + internalPathStr + "/scene_scripts.cpp)\n\n";
     cmakeContent += "# Project target\n";
@@ -1548,12 +1687,14 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "    add_executable(" + libName + "\n";
     cmakeContent += "        ${PROJECT_SOURCE}\n";
     cmakeContent += "        ${SCRIPT_SOURCES}\n";
+    cmakeContent += "        ${PLUGIN_SOURCES}\n";
     cmakeContent += "        ${PLATFORM_SOURCE}\n";
     cmakeContent += "    )\n";
     cmakeContent += "else()\n";
     cmakeContent += "    add_library(" + libName + " SHARED\n";
     cmakeContent += "        ${PROJECT_SOURCE}\n";
     cmakeContent += "        ${SCRIPT_SOURCES}\n";
+    cmakeContent += "        ${PLUGIN_SOURCES}\n";
     cmakeContent += "        ${PLATFORM_SOURCE}\n";
     cmakeContent += "    )\n";
     cmakeContent += "endif()\n\n";
@@ -1682,6 +1823,26 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "# root of script paths; the exported build sets both, so one file serves either.\n";
     cmakeContent += "set(DORIAX_TARGET " + libName + ")\n";
     cmakeContent += "set(DORIAX_SCRIPTS_DIR ${CMAKE_CURRENT_SOURCE_DIR})\n";
+    if (hasPluginLibraries) {
+        cmakeContent += "\n# Plugin libraries: plugin-bin for Play, beside an executable\n";
+        cmakeContent += "if(DORIAX_EDITOR_PLUGIN)\n";
+        cmakeContent += "    set(DORIAX_PLUGIN_BIN_DIR \"${CMAKE_BINARY_DIR}/plugin-bin\")\n";
+        cmakeContent += "else()\n";
+        cmakeContent += "    set(DORIAX_PLUGIN_BIN_DIR \"$<TARGET_FILE_DIR:${DORIAX_TARGET}>\")\n";
+        cmakeContent += "endif()\n";
+    }
+    if (!pluginBuildFiles.empty()) {
+        cmakeContent += "\n# Build files of the C++ plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
+        cmakeContent += pluginBuildFiles + "\n";
+    }
+    if (hasPluginLibraries) {
+        cmakeContent += "# The libraries of plugins load from beside the library or executable\n";
+        cmakeContent += "if(APPLE)\n";
+        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"@loader_path\")\n";
+        cmakeContent += "elseif(UNIX)\n";
+        cmakeContent += "    set_property(TARGET ${DORIAX_TARGET} APPEND PROPERTY BUILD_RPATH \"$ORIGIN\")\n";
+        cmakeContent += "endif()\n\n";
+    }
     cmakeContent += "include(${CMAKE_CURRENT_SOURCE_DIR}/ProjectBuild.cmake OPTIONAL)\n";
 
     // Build C++ source content
@@ -1710,8 +1871,21 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
         }
     }
 
+    std::string pluginIncludes;
+    for (const NativePluginInfo& plugin : cppPlugins) {
+        if (plugin.cppClass.empty()) continue;
+        pluginIncludes += "#if " + NativePlugins::getPreprocessorCondition(plugin.cppPlatforms) + "\n";
+        pluginIncludes += "#include \"" + NativePlugins::getHeaderInclude(plugin, projectPath) + "\"\n";
+        pluginIncludes += "#endif\n";
+    }
+    if (!pluginIncludes.empty()) {
+        sourceContent += "\n#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#endif\n";
+        sourceContent += pluginIncludes;
+    }
+
     sourceContent += buildInitSceneScriptsSource(scriptFiles);
     sourceContent += buildCleanupSceneScriptsSource(scriptFiles);
+    sourceContent += buildInitPluginsSource();
 
     const fs::path cmakeFile = projectPath / "CMakeLists.txt";
     const fs::path sourceFile = projectInternalPath / "scene_scripts.cpp";
@@ -1728,6 +1902,13 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     localPathsContent += "# Where libdoriax sits on this machine: the directory of the editor that wrote\n";
     localPathsContent += "# this file. -DDORIAX_LIB_DIR=<dir> overrides it.\n";
     localPathsContent += "set(DORIAX_DEFAULT_LIB_DIR \"" + FileUtils::getExecutableDir().generic_string() + "\")\n";
+    bool libraryPlugins = false;
+    for (const NativePluginInfo& plugin : cppPlugins) {
+        if (!plugin.library) continue;
+        if (!libraryPlugins) localPathsContent += "\n# Plugins of this computer's plugin library that the project uses\n";
+        libraryPlugins = true;
+        localPathsContent += "set(" + pluginDirVariable(plugin) + " \"" + cmakeLiteral(FileUtils::pathToGenericUtf8(plugin.dir)) + "\")\n";
+    }
     if (!FileUtils::isEngineDirEphemeral()) {
         localPathsContent += "\n# Engine API source this editor build was compiled from, recorded for tooling.\n";
         localPathsContent += "set(DORIAX_LOCAL_ENGINE_DIR \"" + FileUtils::getEngineDir().generic_string() + "\")\n";
@@ -2040,6 +2221,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     mainContent += "extern \"C\" void initScripts(doriax::Scene* scene);\n";
     mainContent += "extern \"C\" void cleanupScripts(doriax::Scene* scene);\n";
     mainContent += "extern \"C\" void cleanupEntityScripts(doriax::Scene* scene, doriax::Entity entity);\n";
+    mainContent += "extern \"C\" void initPlugins();\n";
     mainContent += "\n";
 
     std::map<uint32_t, std::string> sceneIdToName;
@@ -2166,6 +2348,28 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     mainContent += "}\n";
     mainContent += "#endif\n";
     mainContent += "// DORIAX_ENTRY_POINT_END\n\n";
+
+    // Plugins come before main.lua and init(), which may look for them
+    mainContent += "// Before main.lua and init(), which may look for plugins\n";
+    mainContent += "static void addPlugins() {\n";
+    mainContent += "    initPlugins();\n";
+    // exports copy lua parts into the Lua folder; the editor sets its own
+    if (!luaPluginDirs.empty()) {
+        mainContent += "    // DORIAX_PLUGIN_LUA_BEGIN\n";
+        mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
+        for (const auto& [name, dir] : luaPluginDirs) {
+            mainContent += "    LuaBinding::addModuleRoot(" + cppStringLiteral(name) + ", " + cppStringLiteral(FileUtils::pathToUtf8(dir)) + ");\n";
+        }
+        mainContent += "#endif\n";
+        mainContent += "    // DORIAX_PLUGIN_LUA_END\n";
+    }
+    mainContent += "}\n\n";
+    mainContent += "namespace {\n";
+    mainContent += "    struct PluginsRegistrar {\n";
+    mainContent += "        PluginsRegistrar() { Engine::getOnPluginsInit().add(\"plugins\", &addPlugins); }\n";
+    mainContent += "    };\n";
+    mainContent += "    static PluginsRegistrar pluginsRegistrar;\n";
+    mainContent += "}\n\n";
 
     mainContent += "DORIAX_INIT void init() {\n";
     mainContent += "    Engine::setCanvasSize(" + std::to_string(canvasWidth) + ", " + std::to_string(canvasHeight) + ");\n";

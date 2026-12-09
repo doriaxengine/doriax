@@ -15,6 +15,7 @@
 #include "Factory.h"
 #include "util/EntityBundle.h"
 #include "util/CommandRunner.h"
+#include "util/NativePlugins.h"
 #include "AppSettings.h"
 
 namespace fs = std::filesystem;
@@ -99,6 +100,10 @@ namespace doriax::editor {
         std::atomic<bool> lastBuildSucceeded;
         CommandRunner commandRunner;
         std::string targetName;
+        // the valid plugins with a cpp part
+        std::vector<NativePluginInfo> cppPlugins;
+        // name and folder of the plugins' lua parts, for Debug Scene
+        std::vector<std::pair<std::string, fs::path>> luaPluginDirs;
 
         static std::string getEditorPluginAbiCheck();
         static const CMakeKit* chooseDefaultKit(const std::vector<CMakeKit>& kits);
@@ -120,6 +125,8 @@ namespace doriax::editor {
         std::string getPlatformCMakeConfig(bool vsyncEnabled, const WindowSettings& windowSettings, const fs::path& projectPath, const fs::path& assetsPath, const fs::path& luaPath);
         std::string buildInitSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles);
         std::string buildCleanupSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles);
+        // initPlugins(), which adds the plugin classes the platform builds
+        std::string buildInitPluginsSource() const;
 
         void writeSourceFiles(const fs::path& projectPath, const fs::path& projectInternalPath, std::string libName, const std::vector<SceneScriptSource>& scriptFiles, const std::vector<SceneBuildInfo>& scenes, const std::vector<BundleSceneInfo>& bundles, bool vsyncEnabled, const WindowSettings& windowSettings, const fs::path& assetsPath, const fs::path& luaPath, const std::vector<fs::path>& scriptDirs, int cxxStandard);
 
@@ -152,6 +159,9 @@ namespace doriax::editor {
         void writeSceneSource(Scene* scene, uint32_t sceneId, const std::string& sceneName, const std::vector<Entity>& entities, const Entity camera, const fs::path& projectPath, const fs::path& projectInternalPath, std::vector<BundleInstanceInfo>& bundleInstances, const SceneResources& resources);
         void clearSceneSource(uint32_t sceneId, const std::string& sceneName, const fs::path& projectInternalPath);
         bool hasSceneSource(uint32_t sceneId, const std::string& sceneName, const fs::path& projectInternalPath) const;
+        // Plugins of the next configure; their cpp parts build
+        void setPlugins(const std::vector<NativePluginInfo>& plugins);
+        bool hasCppPluginsFor(const std::string& platform) const;
         void configure(const std::vector<SceneBuildInfo>& scenes, std::string libName, const std::vector<SceneScriptSource>& scriptFiles, const std::vector<BundleSceneInfo>& bundles, const fs::path& projectPath, const fs::path& projectInternalPath, const fs::path& assetsPath, const fs::path& luaPath, const std::vector<fs::path>& scriptDirs, int cxxStandard, Scaling scalingMode = Scaling::FITWIDTH, TextureStrategy textureStrategy = TextureStrategy::NONE, unsigned int maxAnisotropy = 4, unsigned int canvasWidth = 1280, unsigned int canvasHeight = 720, bool vsyncEnabled = true, const WindowSettings& windowSettings = WindowSettings(), const LoadingSettings& loadingSettings = LoadingSettings(), const std::vector<std::string>& logicScripts = {});
         void build(const fs::path projectPath, const fs::path projectInternalPath, const fs::path buildPath, const std::string& cCompiler = "", const std::string& cxxCompiler = "", const std::string& generator = "", unsigned int parallelJobs = 0, ScriptDebugInfo debugInfo = ScriptDebugInfo::SYMBOLS, bool plugin = true);
         bool isBuildInProgress() const;

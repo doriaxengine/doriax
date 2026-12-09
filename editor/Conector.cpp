@@ -5,6 +5,7 @@
 
 #include "editor/Out.h"
 #include "Project.h"
+#include "util/FileUtils.h"
 
 #include <iostream>
 #include <thread>
@@ -67,11 +68,16 @@ bool editor::Conector::fileExists(const fs::path& path) {
     return std::filesystem::exists(path);
 }
 
-void* editor::Conector::loadSharedLibrary(const std::string& libPath) {
+void* editor::Conector::loadSharedLibrary(const fs::path& libPath) {
     #ifdef _WIN32
-        HMODULE libHandle = LoadLibrary(libPath.c_str());
+        // its folder first, for plugin DLLs; absolute, with backslashes
+        std::error_code ec;
+        fs::path nativePath = fs::absolute(libPath, ec);
+        if (ec) nativePath = libPath;
+        nativePath.make_preferred();
+        HMODULE libHandle = LoadLibraryExW(nativePath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!libHandle) {
-            Out::error("Failed to load library: %s (Error code: %lu)", libPath.c_str(), GetLastError());
+            Out::error("Failed to load library: %s (Error code: %lu)", FileUtils::pathToUtf8(libPath).c_str(), GetLastError());
             return nullptr;
         }
         return libHandle;
@@ -177,7 +183,18 @@ bool editor::Conector::connect(const fs::path& buildPath, std::string libName){
         return false;
     }
 
-    libHandle = loadSharedLibrary(copyPath.string());
+    // Libraries of C++ plugins, which the library finds beside itself
+    const fs::path pluginLibraries = buildPath / "plugin-bin";
+    if (fs::is_directory(pluginLibraries, ec)) {
+        for (const auto& entry : fs::directory_iterator(pluginLibraries, ec)) {
+            std::error_code cpEc;
+            if (entry.is_regular_file(cpEc)) {
+                fs::copy_file(entry.path(), copyPath.parent_path() / entry.path().filename(), fs::copy_options::overwrite_existing, cpEc);
+            }
+        }
+    }
+
+    libHandle = loadSharedLibrary(copyPath);
     if (!libHandle) {
         std::error_code rmEc;
         fs::remove(copyPath, rmEc);
@@ -213,6 +230,12 @@ void editor::Conector::init(Scene* scene){
     }
 
     callLibraryFunction(libHandle, "initScripts", scene);
+}
+
+void editor::Conector::initPlugins(){
+    if (libHandle) {
+        callLibraryFunction(libHandle, "initPlugins");
+    }
 }
 
 void editor::Conector::cleanup(Scene* scene){

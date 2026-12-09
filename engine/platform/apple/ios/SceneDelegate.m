@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #import "SceneDelegate.h"
+#import "../plugin/DoriaxPlugin.h"
 
 // One for the app's life, so a reconnected scene doesn't start another engine
 static UIViewController *engineViewController(void) {
@@ -20,6 +21,17 @@ static UIViewController *engineViewController(void) {
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = engineViewController();
     [self.window makeKeyAndVisible];
+
+    // a link that launched the app
+    for (UIOpenURLContext *context in connectionOptions.URLContexts) {
+        [DoriaxPlugin openURL:context.URL];
+    }
+}
+
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
+    for (UIOpenURLContext *context in URLContexts) {
+        [DoriaxPlugin openURL:context.URL];
+    }
 }
 
 - (void)sceneDidDisconnect:(UIScene *)scene {

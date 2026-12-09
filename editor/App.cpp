@@ -290,7 +290,9 @@ enum class AppMenuCommand : uint32_t {
     About,
     Documentation,
     KeyboardShortcuts,
-    ReportIssue
+    ReportIssue,
+    ReloadPlugins,
+    PluginCommand
 };
 
 editor::PlatformMenuItem menuCommand(AppMenuCommand command,
@@ -485,6 +487,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuCommand(AppMenuCommand::ProjectSettings, "Project Settings..."),
         menuCommand(AppMenuCommand::ProjectScenes, "Manage Scenes...", !isProjectBusy),
         menuCommand(AppMenuCommand::ProjectBundles, "Bundles..."),
+        menuCommand(AppMenuCommand::ReloadPlugins, "Reload Plugins"),
         menuSeparator(),
         menuCommand(AppMenuCommand::OpenInScriptEditor, ExternalEditor::getOpenLabel() + (ExternalEditor::isEnabled() ? "" : "..."), !isProjectBusy),
         menuSeparator(),
@@ -514,6 +517,12 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuSeparator(),
         menuCommand(AppMenuCommand::RemoveScene, "Remove Scene from Project", canRemove)
     }));
+
+    // what the editor parts of the project's plugins add
+    PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand));
+    if (!pluginsMenu.children.empty()) {
+        menu.menus.push_back(std::move(pluginsMenu));
+    }
 
     menu.menus.push_back(menuSubmenu("Help", {
         menuShortcut(AppMenuCommand::Documentation, "Documentation", playKeys ? "" : "F1"),
@@ -685,6 +694,12 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             break;
         case AppMenuCommand::ProjectSettings:
             projectSettingsWindow.open(&project);
+            break;
+        case AppMenuCommand::ReloadPlugins:
+            reloadPlugins();
+            break;
+        case AppMenuCommand::PluginCommand:
+            extensions.runCommand(command.payload);
             break;
         case AppMenuCommand::EditorSettings:
             editorSettingsWindow.open(&project);
@@ -1128,6 +1143,13 @@ void editor::App::showAlert(){
                                 ImGuiWindowFlags_Modal;
 
         if (ImGui::BeginPopupModal((alert.title + "##AlertModal").c_str(), nullptr, flags)) {
+            // the agent opened another project before the user answered
+            if (!alert.project.empty() && alert.project != project.getProjectPath()) {
+                alert.needShow = false;
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+                return;
+            }
             ImGui::Text("%s", alert.message.c_str());
             if (!alert.note.empty()) {
                 ImGui::Spacing();
@@ -2079,6 +2101,28 @@ void editor::App::show(){
     projectSettingsWindow.show();
     bundlesWindow.show();
     scenesWindow.show();
+
+    if (!projectLoading && !pendingProjectChange) {
+        extensions.update(&project, resourcesWindow);
+        extensions.drawWindows();
+
+        // editor parts run once the user trusts the project; asked with no
+        // other popup open, as two modals would hide each other
+        const std::vector<std::string> waiting = hasOpenDialog() ? std::vector<std::string>() : extensions.takeTrustRequest();
+        if (!waiting.empty()) {
+            std::string names;
+            for (const std::string& name : waiting) names += (names.empty() ? "" : ", ") + name;
+            const std::filesystem::path projectPath = project.getProjectPath();
+            registerConfirmAlert("Editor Extensions",
+                "This project has editor extensions: " + names + ".\n\n"
+                "They are Lua scripts that run in the editor with full access to this computer,\n"
+                "as any program does. Run them only if you trust where the project came from.\n\n"
+                "Run them now, and whenever this project opens?",
+                [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
+            // its Yes would trust this project, not the one open by then
+            alert.project = projectPath;
+        }
+    }
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {
         processNextSaveDialog();
@@ -3033,6 +3077,10 @@ bool editor::App::locksProjects() const {
     return !benchmarkEnabled && !instanceEnabled;
 }
 
+bool editor::App::hasOpenDialog() const {
+    return alert.needShow || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+}
+
 void editor::App::updateResourcesPath(){
     std::filesystem::path currentProjectPath = project.getProjectPath().lexically_normal();
     bool projectPathChanged = lastResourcesProjectPath != currentProjectPath;
@@ -3080,6 +3128,10 @@ void editor::App::flushSceneMaterialWrites(uint32_t sceneId) {
     }
 }
 
+void editor::App::reloadPlugins() {
+    extensions.reload();
+}
+
 void editor::App::saveAllCodeEditors() {
     if (codeEditor) {
         codeEditor->saveAll();
@@ -3102,6 +3154,7 @@ void editor::App::registerAlert(std::string title, std::string message, std::str
     alert.type = AlertType::Info;
     alert.onYes = nullptr;
     alert.onNo = nullptr;
+    alert.project.clear();
 }
 
 void editor::App::registerOutsideAssetsAlert(const std::string& path) {
@@ -3120,6 +3173,7 @@ void editor::App::registerConfirmAlert(std::string title, std::string message, s
     alert.type = AlertType::Confirm;
     alert.onYes = onYes;
     alert.onNo = onNo;
+    alert.project.clear();
 }
 
 void editor::App::registerThreeButtonAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo, std::function<void()> onCancel) {
@@ -3131,6 +3185,7 @@ void editor::App::registerThreeButtonAlert(std::string title, std::string messag
     alert.onYes = onYes;
     alert.onNo = onNo;
     alert.onCancel = onCancel;
+    alert.project.clear();
 }
 
 void editor::App::registerSaveSceneDialog(uint32_t sceneId, std::function<void(bool)> callback) {

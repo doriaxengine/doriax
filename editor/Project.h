@@ -17,6 +17,7 @@
 #include "util/ScriptParser.h"
 #include "util/ScopedDefaultEntityPool.h"
 #include "util/CxxStandards.h"
+#include "util/NativePlugins.h"
 #include "logic/LogicGraphCompiler.h"
 #include "util/ProjectLock.h"
 
@@ -307,8 +308,6 @@ namespace doriax::editor{
         bool admobEnabled = false;
         std::string admobAppId;
         bool billingEnabled = false;
-        // Names of plugins in the project that exports leave out
-        std::set<std::string> disabledPlugins;
     };
 
     // Google's sample AdMob apps, which only serve test ads. Exports fall back to them.
@@ -356,6 +355,8 @@ namespace doriax::editor{
         int cxxStandard;  // C++ standard for Play and exported builds
         LogicLanguage logicLanguage;  // what logic graphs are written as, unless one sets its own
         bool physics2DEnabled;  // Box2D in exported builds; Play always has it
+        std::set<std::string> disabledPlugins;  // plugin folders the builds leave out
+        std::map<std::string, std::string> libraryPlugins;  // plugin library ones it uses, by version
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
         SceneMaxValues capacities;  // export floors, for what scripts make at runtime
         bool packNativeResources;
@@ -708,6 +709,14 @@ namespace doriax::editor{
 
         void setPhysics2DEnabled(bool enabled);
         bool isPhysics2DEnabled() const;
+
+        void setDisabledPlugins(const std::set<std::string>& plugins);
+        const std::set<std::string>& getDisabledPlugins() const;
+        // Library plugins it uses, with the version it was set up with
+        void setLibraryPlugins(const std::map<std::string, std::string>& plugins);
+        const std::map<std::string, std::string>& getLibraryPlugins() const;
+        // The valid plugin folders the builds take
+        std::vector<NativePluginInfo> collectEnabledPlugins(bool warnInvalid) const;
 
         void setPhysics3DEnabled(bool enabled);
         bool isPhysics3DEnabled() const;

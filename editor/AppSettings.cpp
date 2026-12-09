@@ -5,6 +5,7 @@
 #include "Out.h"
 #include "ai/SecretStore.h"
 #include "util/TextEncoding.h"
+#include "util/FileUtils.h"
 #include <fstream>
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,8 @@ namespace doriax::editor {
 
 namespace {
 
-std::filesystem::path userConfigDirectory() {
+// Empty when the system names none
+std::filesystem::path knownUserConfigDirectory() {
 #if defined(_WIN32)
     if (const char* appData = std::getenv("APPDATA"); appData && *appData) {
         return std::filesystem::path(appData) / "Doriax";
@@ -31,7 +33,65 @@ std::filesystem::path userConfigDirectory() {
         return std::filesystem::path(home) / ".config" / "doriax";
     }
 #endif
-    return std::filesystem::current_path();
+    return {};
+}
+
+std::filesystem::path userConfigDirectory() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::current_path() : dir;
+}
+
+// The user's alone, never beside a project's settings.yaml
+std::filesystem::path trustFilePath() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "trusted_projects.yaml";
+}
+
+// The user's alone too: library editor parts skip the trust prompt
+std::filesystem::path pluginLibraryFilePath() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "plugin_library.yaml";
+}
+
+std::vector<std::filesystem::path> readUserPathList(const std::filesystem::path& file, const char* key) {
+    std::vector<std::filesystem::path> paths;
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return paths;
+    try {
+        const YAML::Node list = TextEncoding::loadYamlFile(file)[key];
+        if (!list.IsSequence()) return paths;
+        for (const auto& item : list) {
+            const std::string text = item.as<std::string>();
+            if (!text.empty()) paths.push_back(FileUtils::pathFromUtf8(text));
+        }
+    } catch (const std::exception& e) {
+        Out::error("Failed to read %s: %s", FileUtils::pathToUtf8(file).c_str(), e.what());
+    }
+    return paths;
+}
+
+// Without a user folder, what it holds lasts for this run
+void writeUserPathList(const std::filesystem::path& file, const char* key, const std::vector<std::filesystem::path>& paths) {
+    if (file.empty()) return;
+    YAML::Node node;
+    node[key] = YAML::Node(YAML::NodeType::Sequence);
+    for (const auto& path : paths) {
+        node[key].push_back(FileUtils::pathToUtf8(path));
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    // whole or not at all, for another editor reading it
+    std::filesystem::path temp = file;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp);
+        if (!out || !(out << YAML::Dump(node) << "\n")) {
+            Out::error("Failed to write %s", FileUtils::pathToUtf8(file).c_str());
+            return;
+        }
+    }
+    std::filesystem::rename(temp, file, ec);
+    if (ec) Out::error("Failed to write %s: %s", FileUtils::pathToUtf8(file).c_str(), ec.message().c_str());
 }
 
 bool isWritableDirectory(const std::filesystem::path& dir) {
@@ -95,12 +155,29 @@ ScriptDebugInfo debugInfoFromString(const std::string& value) {
     return ScriptDebugInfo::SYMBOLS;
 }
 
+// One key per folder, through links and relative paths
+std::filesystem::path trustKey(const std::filesystem::path& path) {
+    // asked every frame for the same project
+    static std::filesystem::path lastPath, lastKey;
+    if (path != lastPath) {
+        std::error_code ec;
+        std::filesystem::path key = std::filesystem::weakly_canonical(path, ec);
+        if (ec) key = path.lexically_normal();
+        if (key.has_relative_path() && key.filename().empty()) key = key.parent_path();
+        lastPath = path;
+        lastKey = key;
+    }
+    return lastKey;
+}
+
 } // namespace
 
 // Initialize static members
 std::filesystem::path AppSettings::configFilePath;
 YAML::Node AppSettings::settingsData;
 std::vector<std::filesystem::path> AppSettings::recentProjects;
+std::vector<std::filesystem::path> AppSettings::trustedProjects;
+std::vector<std::filesystem::path> AppSettings::extraPluginLibraryFolders;
 std::filesystem::path AppSettings::lastProjectPath;
 std::string AppSettings::lastCMakeCCompiler;
 std::string AppSettings::lastCMakeCxxCompiler;
@@ -149,7 +226,53 @@ bool AppSettings::initialize() {
     }
 
     ensureConfigDirectory();
+    loadTrustedProjects();
+    loadPluginLibrary();
     return loadSettings();
+}
+
+// Without a user folder, the lists in memory are all there is
+void AppSettings::loadTrustedProjects() {
+    const std::filesystem::path file = trustFilePath();
+    if (file.empty()) return;
+    trustedProjects.clear();
+    for (const std::filesystem::path& path : readUserPathList(file, "projects")) {
+        trustedProjects.push_back(trustKey(path));
+    }
+}
+
+void AppSettings::saveTrustedProjects() {
+    writeUserPathList(trustFilePath(), "projects", trustedProjects);
+}
+
+void AppSettings::loadPluginLibrary() {
+    const std::filesystem::path file = pluginLibraryFilePath();
+    if (!file.empty()) extraPluginLibraryFolders = readUserPathList(file, "folders");
+}
+
+std::filesystem::path AppSettings::getDefaultPluginLibraryFolder() {
+    const std::filesystem::path dir = knownUserConfigDirectory();
+    return dir.empty() ? std::filesystem::path() : dir / "plugins";
+}
+
+std::vector<std::filesystem::path> AppSettings::getPluginLibraryFolders() {
+    std::vector<std::filesystem::path> folders;
+    const std::filesystem::path defaultFolder = getDefaultPluginLibraryFolder();
+    if (!defaultFolder.empty()) folders.push_back(defaultFolder);
+    for (const auto& folder : extraPluginLibraryFolders) {
+        if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(folder);
+    }
+    return folders;
+}
+
+const std::vector<std::filesystem::path>& AppSettings::getExtraPluginLibraryFolders() {
+    return extraPluginLibraryFolders;
+}
+
+void AppSettings::setExtraPluginLibraryFolders(const std::vector<std::filesystem::path>& folders) {
+    if (folders == extraPluginLibraryFolders) return;
+    extraPluginLibraryFolders = folders;
+    writeUserPathList(pluginLibraryFilePath(), "folders", extraPluginLibraryFolders);
 }
 
 std::filesystem::path AppSettings::getConfigDirectory() {
@@ -218,6 +341,7 @@ bool AppSettings::loadSettings() {
                 }
             }
         }
+
         
         // Load window settings
         if (settingsData["window"]) {
@@ -587,6 +711,24 @@ void AppSettings::addToRecentProjects(const std::filesystem::path& path, bool ne
 void AppSettings::clearRecentProjects() {
     recentProjects.clear();
     saveSettings();
+}
+
+bool AppSettings::isTrustedProject(const std::filesystem::path& projectPath) {
+    if (projectPath.empty()) return false;
+    return std::find(trustedProjects.begin(), trustedProjects.end(), trustKey(projectPath)) != trustedProjects.end();
+}
+
+void AppSettings::setTrustedProject(const std::filesystem::path& projectPath, bool trusted) {
+    // other editors may have saved since; change only this one
+    loadTrustedProjects();
+    if (projectPath.empty() || isTrustedProject(projectPath) == trusted) return;
+    const std::filesystem::path key = trustKey(projectPath);
+    if (trusted) {
+        trustedProjects.push_back(key);
+    } else {
+        trustedProjects.erase(std::remove(trustedProjects.begin(), trustedProjects.end(), key), trustedProjects.end());
+    }
+    saveTrustedProjects();
 }
 
 int AppSettings::getWindowWidth() {

@@ -36,11 +36,15 @@ namespace doriax::editor {
         virtual void stopTransientPreviews();
         virtual void flushSceneMaterialWrites(uint32_t sceneId);
         virtual void saveAllCodeEditors();
+        // Reads the project's plugins again, for its editor parts
+        virtual void reloadPlugins();
         virtual void requestScenePlayFocus(uint32_t sceneId);
         // Gives the engine the size of the scene's play or editing view
         virtual void applySceneViewSize(uint32_t sceneId, bool playView);
         // Runs the change between frames; false if another one is pending
         virtual bool requestProjectChange(std::function<void()> change);
+        // A dialog, alert or menu is open; dialogs hold the open project's state
+        virtual bool hasOpenDialog() const;
 
         // Refresh the loading UI and native events at project loading checkpoints.
         virtual void reportLoadingProgress(const std::string& status = {});

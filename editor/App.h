@@ -30,6 +30,7 @@
 #include "window/dialog/ExportWindow.h"
 #include "window/dialog/EditorSettingsWindow.h"
 #include "window/dialog/ProjectSettingsWindow.h"
+#include "util/EditorExtensions.h"
 #include "window/dialog/BundlesWindow.h"
 #include "window/dialog/AboutWindow.h"
 #include "window/dialog/ScenesWindow.h"
@@ -66,6 +67,7 @@ namespace doriax::editor{
         std::function<void()> onYes = nullptr;
         std::function<void()> onNo = nullptr;
         std::function<void()> onCancel = nullptr;
+        std::filesystem::path project; // a question about this project, dropped when another opens
     };
 
     enum class SaveDialogType {
@@ -207,6 +209,8 @@ namespace doriax::editor{
         ExportWindow exportWindow;
         EditorSettingsWindow editorSettingsWindow;
         ProjectSettingsWindow projectSettingsWindow;
+        // the editor parts of the project's plugins
+        EditorExtensions extensions;
         BundlesWindow bundlesWindow;
         AboutWindow aboutWindow;
         ScenesWindow scenesWindow;
@@ -320,12 +324,14 @@ namespace doriax::editor{
         bool shouldSyncEngineApi() const override;
         bool recordsRecentProjects() const override;
         bool locksProjects() const override;
+        bool hasOpenDialog() const override;
         void updateResourcesPath() override;
         void requestDockspaceRebuild();
         void updateWindowTitle(const std::string& projectName) override;
         void stopTransientPreviews() override;
         void flushSceneMaterialWrites(uint32_t sceneId) override;
         void saveAllCodeEditors() override;
+        void reloadPlugins() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
         void applySceneViewSize(uint32_t sceneId, bool playView) override;
 

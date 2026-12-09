@@ -2059,6 +2059,20 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (project->isPhysics3DEnabled() != Project::defaultPhysics3DEnabled) {
         root["physics3D"] = project->isPhysics3DEnabled();
     }
+    if (!project->getDisabledPlugins().empty()) {
+        YAML::Node disabledNode(YAML::NodeType::Sequence);
+        for (const std::string& plugin : project->getDisabledPlugins()) {
+            disabledNode.push_back(plugin);
+        }
+        root["disabledPlugins"] = disabledNode;
+    }
+    if (!project->getLibraryPlugins().empty()) {
+        YAML::Node libraryNode(YAML::NodeType::Map);
+        for (const auto& [name, version] : project->getLibraryPlugins()) {
+            libraryNode[name] = version;
+        }
+        root["libraryPlugins"] = libraryNode;
+    }
     const SceneMaxValues& capacities = project->getCapacities();
     YAML::Node capacitiesNode;
     if (capacities.maxSubmeshes) capacitiesNode["maxSubmeshes"] = capacities.maxSubmeshes;
@@ -2231,13 +2245,6 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (android.admobEnabled != defaults.admobEnabled) androidNode["admobEnabled"] = android.admobEnabled;
         if (!android.admobAppId.empty()) androidNode["admobAppId"] = android.admobAppId;
         if (android.billingEnabled != defaults.billingEnabled) androidNode["billingEnabled"] = android.billingEnabled;
-        if (!android.disabledPlugins.empty()) {
-            YAML::Node disabledNode(YAML::NodeType::Sequence);
-            for (const std::string& plugin : android.disabledPlugins) {
-                disabledNode.push_back(plugin);
-            }
-            androidNode["disabledPlugins"] = disabledNode;
-        }
         if (androidNode.size()) root["android"] = androidNode;
     }
 
@@ -2404,6 +2411,21 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["physics2D"]) {
         project->setPhysics2DEnabled(node["physics2D"].as<bool>());
+    }
+    if (node["disabledPlugins"] && node["disabledPlugins"].IsSequence()) {
+        std::set<std::string> disabled;
+        for (const auto& pluginNode : node["disabledPlugins"]) {
+            disabled.insert(pluginNode.as<std::string>());
+        }
+        project->setDisabledPlugins(disabled);
+    }
+    if (node["libraryPlugins"] && node["libraryPlugins"].IsMap()) {
+        std::map<std::string, std::string> plugins;
+        for (const auto& entry : node["libraryPlugins"]) {
+            const std::string version = entry.second.IsScalar() ? entry.second.as<std::string>() : std::string();
+            plugins[entry.first.as<std::string>()] = version;
+        }
+        project->setLibraryPlugins(plugins);
     }
     if (node["physics3D"]) {
         project->setPhysics3DEnabled(node["physics3D"].as<bool>());
@@ -2588,12 +2610,6 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (androidNode["admobEnabled"].IsDefined()) android.admobEnabled = androidNode["admobEnabled"].as<bool>();
         if (androidNode["admobAppId"]) android.admobAppId = androidNode["admobAppId"].as<std::string>();
         if (androidNode["billingEnabled"].IsDefined()) android.billingEnabled = androidNode["billingEnabled"].as<bool>();
-        if (androidNode["disabledPlugins"] && androidNode["disabledPlugins"].IsSequence()) {
-            android.disabledPlugins.clear();
-            for (const auto& pluginNode : androidNode["disabledPlugins"]) {
-                android.disabledPlugins.insert(pluginNode.as<std::string>());
-            }
-        }
     }
 
     if (node["startSceneId"]) {

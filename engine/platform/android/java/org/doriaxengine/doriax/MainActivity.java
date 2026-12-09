@@ -231,6 +231,8 @@ public class MainActivity extends GameActivity {
 	@Override
 	protected void onNewIntent(Intent intent) {
 		super.onNewIntent(intent);
+		// getIntent() gives this one from now on
+		setIntent(intent);
 		pluginManager.onNewIntent(intent);
 	}
 

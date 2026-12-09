@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #import "AppDelegate.h"
+#import "../plugin/DoriaxPlugin.h"
 
 @interface AppDelegate ()
 
@@ -21,6 +22,12 @@
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
     return YES;
+}
+
+- (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {
+    for (NSURL *url in urls) {
+        [DoriaxPlugin openURL:url];
+    }
 }
 
 

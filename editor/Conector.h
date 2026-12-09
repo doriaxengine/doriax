@@ -17,7 +17,7 @@ namespace doriax::editor{
         fs::path loadedLibCopy;
 
         bool fileExists(const fs::path& path);
-        void* loadSharedLibrary(const std::string& libPath);
+        void* loadSharedLibrary(const fs::path& libPath);
         void unloadSharedLibrary(void* libHandle);
 
     public:
@@ -28,6 +28,8 @@ namespace doriax::editor{
         void disconnect();
 
         void init(Scene* sceneProject);
+        // The C++ plugins of the library
+        void initPlugins();
         void cleanup(Scene* sceneProject);
         void cleanupEntity(Scene* scene, Entity entity);
 
