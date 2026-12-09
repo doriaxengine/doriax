@@ -2273,7 +2273,28 @@ void editor::Project::updateSceneImports(SceneProject* sceneProject) {
 
 bool editor::Project::prepareFbxModelsForExport(std::string& error, std::map<std::string, std::string>& sceneModels) {
     const fs::path assetsRoot = getAssetsPath();
-    const auto files = collectSceneModelFiles();
+    auto files = collectSceneModelFiles();
+    // the bundles' factories keep model parts too
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        if (!bundle.registry) {
+            continue;
+        }
+        auto models = bundle.registry->getComponentArray<ModelComponent>();
+        for (size_t i = 0; i < models->size(); i++) {
+            const std::string& filename = models->getComponentFromIndex(i).filename;
+            if (FbxImporter::isFbxFile(filename)) {
+                files[resolveAssetPath(FileUtils::pathFromUtf8(filename)).lexically_normal()];
+            }
+        }
+        auto terrains = bundle.registry->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); i++) {
+            for (const TerrainFoliageLayer& layer : terrains->getComponentFromIndex(i).foliageLayers) {
+                if (FbxImporter::isFbxFile(layer.meshPath)) {
+                    files[resolveAssetPath(FileUtils::pathFromUtf8(layer.meshPath)).lexically_normal()];
+                }
+            }
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(fbxImportMutex);
         for (const auto& entry : files) {
@@ -2292,7 +2313,8 @@ bool editor::Project::prepareFbxModelsForExport(std::string& error, std::map<std
 
         // A scene that cannot reload keeps the model parts saved with it, which must come from this FBX
         const std::string sourceId = FbxImporter::getSourceId(fbxPath);
-        sceneModels[key] = sourceId;
+        // by the path it ships under, which a link does not change
+        sceneModels[FileUtils::pathToGenericUtf8(fbxPath.lexically_relative(assetsRoot.lexically_normal()))] = sourceId;
         std::string outdatedScenes;
         for (const SceneProject* sceneProject : unloadedScenes) {
             auto saved = sceneProject->imports.find(key);

@@ -2308,6 +2308,52 @@ bool editor::Exporter::copyAssets() try {
     fs::path assetsDst = getExportProjectRoot() / "assets";
     fs::create_directories(assetsDst);
 
+    std::error_code sameEc;
+    const bool projectAssets = fs::equivalent(assetsSrc, project->getAssetsPath(), sameEc);
+    // a scene's or bundle's FBX ships as the project's conversion,
+    // which its model parts and shaders come from: another
+    // directory must have the same file
+    if (!projectAssets) {
+        for (const auto& [fbxKey, sourceId] : sceneFbxModels) {
+            const fs::path fbxFile = assetsSrc / FileUtils::pathFromUtf8(fbxKey);
+            std::error_code fileEc;
+            if (!fs::is_regular_file(fbxFile, fileEc)) {
+                setError("Cannot export: " + fbxKey + ", which a scene or bundle uses, is not in " + FileUtils::pathToUtf8(assetsSrc) + ".");
+                return false;
+            }
+            if (FbxImporter::getSourceId(fbxFile) != sourceId) {
+                setError("Cannot export: " + fbxKey + " in " + FileUtils::pathToUtf8(assetsSrc) +
+                    " is not the FBX the scenes and bundles were saved with, so their models would not match it.");
+                return false;
+            }
+        }
+    }
+
+    // made files are written here first: in the export, their
+    // temporary files could replace assets of those names
+    const fs::path staging = project->getProjectInternalPath() / "staging";
+    struct StagingCleanup {
+        fs::path path;
+        ~StagingCleanup() {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    } stagingCleanup{staging};
+
+    // a made file at a path the lua tree has: Android merges both
+    // trees and fails on duplicates, and as no made file is a
+    // script, the lua tree's file gives way
+    auto takeLuaPath = [&](const fs::path& madeRelPath) {
+        if (luaExportedPaths.count(madeRelPath.lexically_normal())) {
+            fs::remove(getExportProjectRoot() / "lua" / madeRelPath);
+            Out::warning("\"%s\" exists in the Lua directory and is made by the export; only the made file is exported",
+                         madeRelPath.generic_string().c_str());
+        }
+    };
+
+    // models link images by path, checked once all is copied
+    std::vector<std::pair<fs::path, std::string>> shippedModels;
+
     // References are relative to this directory, so its contents become the export root
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
@@ -2352,8 +2398,10 @@ bool editor::Exporter::copyAssets() try {
             }
             const fs::path importPath = assetsDst / importRelPath;
             fs::create_directories(importPath.parent_path());
-            std::error_code fbxEc;
-            if (fs::equivalent(assetsSrc, project->getAssetsPath(), fbxEc)) {
+            takeLuaPath(importRelPath);
+            const std::string fbxKey = FileUtils::pathToGenericUtf8(relPath);
+            shippedModels.emplace_back(importPath, fbxKey);
+            if (projectAssets || sceneFbxModels.count(fbxKey)) {
                 const fs::path fbxPath = project->resolveAssetPath(relPath);
                 const fs::path glbPath = project->getImportedModelPath(fbxPath);
                 // Scripts may load any of them, so none can be left out or outdated
@@ -2366,15 +2414,9 @@ bool editor::Exporter::copyAssets() try {
                 continue;
             }
 
-            // of another assets directory: converted from it, into the export
-            const std::string fbxKey = FileUtils::pathToGenericUtf8(relPath);
-            auto sceneModel = sceneFbxModels.find(fbxKey);
-            if (sceneModel != sceneFbxModels.end() && FbxImporter::getSourceId(entry.path()) != sceneModel->second) {
-                setError("Cannot export: " + fbxKey + " in " + FileUtils::pathToUtf8(assetsSrc) +
-                    " is not the FBX the scenes were saved with, so their models would not match it.");
-                return false;
-            }
-            const FbxImporter::Result imported = FbxImporter::import(entry.path(), importPath, assetsSrc, true);
+            // only scripts load it: converted from that directory
+            const fs::path stagedPath = staging / importRelPath;
+            const FbxImporter::Result imported = FbxImporter::import(entry.path(), stagedPath, assetsSrc, true);
             for (const std::string& warning : imported.warnings) {
                 Out::warning("%s: %s", fbxKey.c_str(), warning.c_str());
             }
@@ -2383,7 +2425,7 @@ bool editor::Exporter::copyAssets() try {
                 return false;
             }
             // its textures are checked here, the project's before
-            for (const fs::path& image : ProjectUtils::getModelImages(importPath, entry.path().parent_path())) {
+            for (const fs::path& image : ProjectUtils::getModelImages(stagedPath, entry.path().parent_path())) {
                 const std::string imageKey = FileUtils::pathToGenericUtf8(image.lexically_relative(assetsSrc));
                 if (sheetImagesLeftOut.count(imageKey)) {
                     setError("Cannot export: " + imageKey + " (in " + fbxKey + ") is used outside its sprite sheet, which keeps "
@@ -2391,6 +2433,7 @@ bool editor::Exporter::copyAssets() try {
                     return false;
                 }
             }
+            fs::copy_file(stagedPath, importPath, fs::copy_options::overwrite_existing);
             continue;
         }
 
@@ -2405,23 +2448,18 @@ bool editor::Exporter::copyAssets() try {
             }
             const fs::path imagePath = assetsDst / imageRelPath;
             fs::create_directories(imagePath.parent_path());
-            std::error_code sheetEc;
-            if (fs::equivalent(assetsSrc, project->getAssetsPath(), sheetEc)) {
+            takeLuaPath(imageRelPath);
+            if (projectAssets) {
                 fs::copy_file(project->getPackedSheetPath(sheetPath), imagePath, fs::copy_options::overwrite_existing);
                 continue;
             }
 
-            // of another assets directory: packed from it, into the export
-            const SpriteSheetImporter::Result packed = SpriteSheetImporter::import(entry.path(), imagePath, assetsSrc, true, project->packsPowerOfTwo());
+            // of another assets directory: packed from it
+            const fs::path stagedPath = staging / imageRelPath;
+            const SpriteSheetImporter::Result packed = SpriteSheetImporter::import(entry.path(), stagedPath, assetsSrc, true, project->packsPowerOfTwo());
             if (!packed.success) {
                 setError("Cannot export: " + sheetPath + " could not be packed: " + packed.error);
                 return false;
-            }
-            // only the image ships
-            for (const fs::path& file : SpriteSheetImporter::getFiles(imagePath)) {
-                if (file != imagePath) {
-                    fs::remove(file, sheetEc);
-                }
             }
             // the scenes have the frames of the project's sheet
             const PackedSheet* inProject = project->getPackedSheet(sheetPath);
@@ -2430,6 +2468,8 @@ bool editor::Exporter::copyAssets() try {
                     " than in the project, so its sprites would show the wrong pictures.");
                 return false;
             }
+            // only the image ships
+            fs::copy_file(stagedPath, imagePath, fs::copy_options::overwrite_existing);
             continue;
         }
         if (sheetImagesLeftOut.count(FileUtils::pathToGenericUtf8(relPath))) continue;
@@ -2457,6 +2497,35 @@ bool editor::Exporter::copyAssets() try {
         fs::path destPath = assetsDst / relPath;
         fs::create_directories(destPath.parent_path());
         fs::copy_file(entry.path(), destPath, fs::copy_options::overwrite_existing);
+        if (Util::isModelFile(entry.path().string())) {
+            shippedModels.emplace_back(destPath, FileUtils::pathToGenericUtf8(relPath));
+        }
+    }
+
+    // a scene's or bundle's FBX in a folder the export left out
+    for (const auto& [fbxKey, sourceId] : sceneFbxModels) {
+        std::error_code ec;
+        if (!fs::is_regular_file(assetsDst / FileUtils::pathFromUtf8(fbxKey + ".glb"), ec)) {
+            setError("Cannot export: " + fbxKey + ", which a scene or bundle uses, is in a folder the export leaves out. "
+                "Hidden, build and linked folders are not exported.");
+            return false;
+        }
+    }
+    // an image a model links that exists but did not ship
+    for (const auto& [shippedPath, modelName] : shippedModels) {
+        for (const fs::path& image : ProjectUtils::getModelImages(shippedPath)) {
+            const fs::path imageRelPath = image.lexically_relative(assetsDst);
+            const fs::path imageSource = (assetsSrc / imageRelPath).lexically_normal();
+            std::error_code ec;
+            if (fs::exists(image, ec) || !fs::exists(imageSource, ec)) {
+                continue;
+            }
+            const bool outside = imageRelPath.empty() || *imageRelPath.begin() == "..";
+            setError("Cannot export: " + modelName + " uses " + (outside ? FileUtils::pathToUtf8(imageSource) : FileUtils::pathToGenericUtf8(imageRelPath)) +
+                (outside ? ", which is outside the assets directory and is not exported."
+                         : ", which is in a folder the export leaves out. Hidden, build and linked folders are not exported."));
+            return false;
+        }
     }
 
     return true;

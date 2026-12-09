@@ -875,8 +875,8 @@ namespace doriax::editor{
         // For exports: applies the reloads of imports done before, fails while one of their models loads
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
-        // sceneModels gets, for each FBX a scene uses, the source id
-        // of the file the scene was saved from
+        // sceneModels gets each FBX of the scenes and bundles, by
+        // its shipped path, with the source id it was saved from
         bool prepareFbxModelsForExport(std::string& error, std::map<std::string, std::string>& sceneModels);
         // the image a sheet is packed into
         std::filesystem::path getPackedSheetPath(const std::string& sheetPath) const;
