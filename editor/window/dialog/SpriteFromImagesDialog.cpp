@@ -58,7 +58,10 @@ std::string SpriteFromImagesDialog::getPathProblem(std::string& sheetPath) const
     if (!FileUtils::isNarrowPath(sheetFile)) {
         return "The name has characters the editor cannot save on this system.";
     }
-    if (sheetFile.stem().empty() || !m_project->isInsideAssetsPath(sheetFile)) {
+    if (!SpriteSheet::isSheetFile(sheetFile)) {
+        return "Give the sprite sheet a name.";
+    }
+    if (!m_project->isInsideAssetsPath(sheetFile)) {
         return "Sprite sheets must be inside the assets directory.";
     }
     std::error_code ec;

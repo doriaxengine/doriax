@@ -2842,9 +2842,10 @@ static std::string decodeUri(const std::string& uri) {
     return decoded;
 }
 
-std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile) {
+std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder) {
     namespace fs = std::filesystem;
     std::vector<fs::path> images;
+    const fs::path base = folder.empty() ? modelFile.parent_path() : folder;
 
     std::string extension = modelFile.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
@@ -2858,7 +2859,11 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
         if (extension == ".glb") {
             // the header, then the JSON chunk
             uint32_t header[5] = {};
-            if (!stream.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != 0x46546C67 || header[4] != 0x4E4F534A) {
+            std::error_code ec;
+            const std::uintmax_t fileSize = fs::file_size(modelFile, ec);
+            // a chunk longer than the file is no chunk
+            if (ec || !stream.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != 0x46546C67 ||
+                    header[4] != 0x4E4F534A || header[3] > fileSize - sizeof(header)) {
                 return images;
             }
             text.resize(header[3]);
@@ -2878,7 +2883,7 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
             const std::string uri = image["uri"].get<std::string>();
             // not one the file carries
             if (uri.rfind("data:", 0) != 0) {
-                images.push_back((modelFile.parent_path() / FileUtils::pathFromUtf8(decodeUri(uri))).lexically_normal());
+                images.push_back((base / FileUtils::pathFromUtf8(decodeUri(uri))).lexically_normal());
             }
         }
     } else if (extension == ".obj") {
@@ -2891,7 +2896,7 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
             if (!(words >> keyword) || keyword != "mtllib" || !(words >> library)) {
                 continue;
             }
-            const fs::path libraryFile = modelFile.parent_path() / FileUtils::pathFromUtf8(library);
+            const fs::path libraryFile = base / FileUtils::pathFromUtf8(library);
             std::ifstream materials(libraryFile);
             std::string materialLine;
             while (std::getline(materials, materialLine)) {

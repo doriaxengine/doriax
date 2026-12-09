@@ -412,13 +412,19 @@ bool PackedSheet::hasSameFrames(const PackedSheet& other) const {
     return true;
 }
 
-// by image: of two with one name only the first is packed
-std::map<std::string, std::string> PackedSheet::getRenamedFrames(const PackedSheet& from, const PackedSheet& to) {
+std::map<std::string, std::string> PackedSheet::getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to) const {
+    const auto nameOf = [](const SpriteSheet::Entry& entry) {
+        return entry.name.empty() ? SpriteSheet::getDefaultName(entry.path) : entry.name;
+    };
     std::map<std::string, std::string> renamed;
-    for (const SheetFrame& before : from.frames) {
-        for (const SheetFrame& after : to.frames) {
-            if (before.image == after.image && before.name != after.name) {
-                renamed[before.name] = after.name;
+    for (const SpriteSheet::Entry& before : from.entries) {
+        for (const SpriteSheet::Entry& after : to.entries) {
+            if (before.folder || after.folder || before.path != after.path || nameOf(before) == nameOf(after)) {
+                continue;
+            }
+            const SheetFrame* frame = findFrame(nameOf(before));
+            if (!frame || frame->image == before.path) {
+                renamed[nameOf(before)] = nameOf(after);
             }
         }
     }

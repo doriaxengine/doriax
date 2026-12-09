@@ -7765,10 +7765,16 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                                 return Rect(rect.getX() / (float)previewTexture.getWidth(), rect.getY() / (float)previewTexture.getHeight(),
                                             rect.getWidth() / (float)previewTexture.getWidth(), rect.getHeight() / (float)previewTexture.getHeight());
                             };
+                            // un-mirroring loses the last bits of a rect
+                            const auto sameRect = [](const Rect& a, const Rect& b) {
+                                const float epsilon = 1.0e-5f;
+                                return std::fabs(a.getX() - b.getX()) < epsilon && std::fabs(a.getY() - b.getY()) < epsilon &&
+                                    std::fabs(a.getWidth() - b.getWidth()) < epsilon && std::fabs(a.getHeight() - b.getHeight()) < epsilon;
+                            };
                             bool showsRemoved = false;
                             bool showsAnother = false;
                             for (unsigned int j = 0; j < sprite.numFramesRect; j++) {
-                                if (shown == normalized(j) && sprite.frameRegion == sprite.framesRect[j].region) {
+                                if (sameRect(shown, normalized(j)) && sprite.frameRegion == sprite.framesRect[j].region) {
                                     (j == i ? showsRemoved : showsAnother) = true;
                                 }
                             }

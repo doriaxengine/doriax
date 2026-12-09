@@ -69,8 +69,9 @@ namespace doriax::editor {
         const SheetFrame* findFrame(const std::string& name) const;
         // the same names in the same places
         bool hasSameFrames(const PackedSheet& other) const;
-        // old name to new, of the images both packings have
-        static std::map<std::string, std::string> getRenamedFrames(const PackedSheet& from, const PackedSheet& to);
+        // old name to new, of the entries renamed since this packing;
+        // not of one whose name another image has, which is not packed
+        std::map<std::string, std::string> getRenamedFrames(const SpriteSheet& from, const SpriteSheet& to) const;
     };
 
     class SpriteSheetImporter {

@@ -2715,8 +2715,6 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
             saveEntityBundleToDisk(bundlePath);
         }
     }
-    // the sheet was packed before the names changed
-    syncSheetSprites();
 }
 
 std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, const std::string& place) {
@@ -2902,17 +2900,29 @@ bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<
 
     // a model is shipped with the images it names
     std::error_code ec;
+    const bool projectAssets = fs::equivalent(assetsSource, getAssetsPath(), ec);
     for (auto it = fs::recursive_directory_iterator(assetsSource, fs::directory_options::skip_permission_denied, ec);
             used.empty() && !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const std::string name = FileUtils::pathToUtf8(it->path().filename());
-        if (it->is_directory(ec) && (name.empty() || name[0] == '.' || name == "build")) {
+        if (!FileUtils::isNarrowPath(it->path())) {
+            continue;
+        }
+        // what the export leaves out, at the top of the assets
+        const std::string name = it->path().filename().string();
+        if (it.depth() == 0 && it->is_directory(ec) && (name.empty() || name[0] == '.' || name == "build")) {
             it.disable_recursion_pending();
             continue;
         }
         if (!it->is_regular_file(ec) || !Util::isModelFile(it->path().string())) {
             continue;
         }
-        for (const fs::path& image : ProjectUtils::getModelImages(it->path())) {
+        std::vector<fs::path> images;
+        if (!FbxImporter::isFbxFile(it->path())) {
+            images = ProjectUtils::getModelImages(it->path());
+        } else if (projectAssets && importFbxModel(it->path())) {
+            // its import names them from the FBX
+            images = ProjectUtils::getModelImages(getImportedModelPath(it->path()), it->path().parent_path());
+        }
+        for (const fs::path& image : images) {
             const fs::path relative = image.lexically_relative(assetsSource);
             if (!relative.empty() && leftOut.count(FileUtils::pathToGenericUtf8(relative))) {
                 used = FileUtils::pathToGenericUtf8(relative) + " (in " + FileUtils::pathToGenericUtf8(it->path().lexically_relative(assetsSource)) + ")";
