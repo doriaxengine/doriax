@@ -247,6 +247,14 @@ void editor::CommandRunner::setRawOutput(bool enabled) {
     rawOutput = enabled;
 }
 
+void editor::CommandRunner::setQuiet(bool enabled) {
+    quiet = enabled;
+}
+
+int editor::CommandRunner::getExitCode() const {
+    return exitCode.load(std::memory_order_relaxed);
+}
+
 bool editor::CommandRunner::write(const std::string& text) {
     #ifdef _WIN32
         std::lock_guard<std::mutex> lock(processHandleMutex);
@@ -297,6 +305,7 @@ void editor::CommandRunner::terminateCurrentProcess() {
 }
 
 bool editor::CommandRunner::run(const std::string& command, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
+    exitCode.store(-1, std::memory_order_relaxed);
     // a cancel that came before the process holds, until resetCancel()
     if (cancelRequested.load(std::memory_order_relaxed)) {
         return false;
@@ -426,7 +435,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             }
         };
 
-        DWORD exitCode = 1;
+        DWORD finishedCode = 1;
+        bool exited = false;
         bool finished = false;
 
         while (!finished) {
@@ -451,7 +461,7 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             DWORD waitResult = WaitForSingleObject(pi.hProcess, 50);
             if (waitResult == WAIT_OBJECT_0) {
                 finished = true;
-                GetExitCodeProcess(pi.hProcess, &exitCode);
+                exited = GetExitCodeProcess(pi.hProcess, &finishedCode) != 0;
             } else if (waitResult == WAIT_FAILED) {
                 finished = true;
             } else {
@@ -468,8 +478,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             emit(accumulator);
         }
 
-        if (exitCode != 0) {
-            Out::build("Process exited with code %lu", exitCode);
+        if (finishedCode != 0 && !quiet) {
+            Out::build("Process exited with code %lu", finishedCode);
         }
 
         CloseHandle(hReadPipe);
@@ -485,7 +495,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         CloseHandle(pi.hProcess);
         if (hJob) CloseHandle(hJob);
 
-        return exitCode == 0;
+        if (exited) exitCode.store(static_cast<int>(finishedCode), std::memory_order_relaxed);
+        return finishedCode == 0;
     #else
         int pipefd[2];
         if (pipe(pipefd) != 0) {
@@ -662,12 +673,13 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
 
         if (WIFEXITED(status)) {
             int code = WEXITSTATUS(status);
-            if (code != 0) {
+            exitCode.store(code, std::memory_order_relaxed);
+            if (code != 0 && !quiet) {
                 Out::build("Process exited with code %d", code);
             }
             return code == 0;
         }
-        if (WIFSIGNALED(status)) {
+        if (WIFSIGNALED(status) && !quiet) {
             Out::warning("Process terminated by signal %d", WTERMSIG(status));
         }
         return false;

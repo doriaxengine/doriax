@@ -4,14 +4,17 @@
 #pragma once
 
 #include "PlatformMenu.h"
+#include "CommandRunner.h"
 
 #include <filesystem>
 #include <future>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 typedef struct lua_State lua_State;
@@ -41,6 +44,22 @@ namespace doriax::editor {
             int callback = 0;
         };
 
+        // A program of Editor.run, on a thread of its own
+        struct Run {
+            int id = 0;
+            int callback = 0;
+            int lineCallback = 0; // 0 for none
+            CommandRunner runner;
+            std::thread thread;
+            std::mutex mutex;
+            // what the thread read and the main one has not taken
+            std::string pending;
+            bool done = false;
+            std::string output;
+            size_t lineStart = 0;
+            bool cancelled = false;
+        };
+
         struct Extension {
             std::string plugin;
             std::filesystem::path dir;
@@ -48,6 +67,8 @@ namespace doriax::editor {
             std::vector<MenuItem> menuItems;
             std::vector<Window> windows;
             std::vector<Handler> handlers;
+            std::vector<std::unique_ptr<Run>> runs;
+            int lastRun = 0;
             // newest write time of its scripts, for the reload on a change
             std::filesystem::file_time_type scriptsTime;
         };
@@ -78,6 +99,8 @@ namespace doriax::editor {
         void drawWindows();
 
         // Called from Lua
+        int startRun(Extension& extension, const std::string& command, const std::filesystem::path& folder, int callback, int lineCallback);
+        bool cancelRun(Extension& extension, int id);
         Project* getProject() const;
         ResourcesWindow* getResourcesWindow() const;
         bool isDrawing() const;
@@ -126,9 +149,13 @@ namespace doriax::editor {
         void start(Extension& extension);
         void stop(Extension& extension);
         // Runs a Lua function from the registry; logs its error, which it returns
-        std::string runCallback(Extension& extension, int callback, const std::vector<std::string>& args = {});
+        // number: one more argument, after args
+        std::string runCallback(Extension& extension, int callback, const std::vector<std::string>& args = {}, std::optional<int> number = {});
         void dispatch(const Event& event);
         void dispatchPending();
+        // gives the programs' output to their functions
+        void updateRuns();
+        void stopRuns(Extension& extension);
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();

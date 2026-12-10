@@ -9,6 +9,7 @@
 #include "Theme.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/TextEncoding.h"
 #include "util/UIUtils.h"
 #include "ai/EditorActionExecutor.h"
 #include "ai/EditorActionRegistry.h"
@@ -135,6 +136,48 @@ namespace {
         const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
         getExtension(L)->handlers.push_back({event, callback});
         return 0;
+    }
+
+    // Editor.run(command, callback, options): its id
+    int luaRun(lua_State* L) {
+        const char* command = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const bool options = !lua_isnoneornil(L, 3);
+        if (options) luaL_checktype(L, 3, LUA_TTABLE);
+        lua_settop(L, 3);
+        for (const char* field : {"folder", "onLine"}) {
+            if (options) lua_getfield(L, 3, field);
+            else lua_pushnil(L);
+        }
+        if (!lua_isnil(L, 4) && lua_type(L, 4) != LUA_TSTRING) return luaL_error(L, "Editor.run: folder must be a string");
+        if (!lua_isnil(L, 5) && !lua_isfunction(L, 5)) return luaL_error(L, "Editor.run: onLine must be a function");
+        // C++ objects end before a Lua error unwinds this function
+        {
+            editor::EditorExtensions* manager = getManager(L);
+            editor::Project* project = manager->getProject();
+            fs::path folder = project ? project->getProjectPath() : fs::path();
+            std::error_code ec;
+            if (lua_isstring(L, 4)) folder /= fs::u8path(lua_tostring(L, 4));
+            if (lua_isnil(L, 4) || fs::is_directory(folder, ec)) {
+                int lineCallback = 0;
+                if (lua_isfunction(L, 5)) {
+                    lua_pushvalue(L, 5);
+                    lineCallback = luaL_ref(L, LUA_REGISTRYINDEX);
+                }
+                lua_pushvalue(L, 2);
+                const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
+                lua_pushinteger(L, manager->startRun(*getExtension(L), command, folder, callback, lineCallback));
+                return 1;
+            }
+        }
+        return luaL_error(L, "Editor.run: no folder \"%s\"", lua_tostring(L, 4));
+    }
+
+    // Editor.cancel(id): whether the program was still running
+    int luaCancel(lua_State* L) {
+        const lua_Integer id = luaL_checkinteger(L, 1);
+        lua_pushboolean(L, getManager(L)->cancelRun(*getExtension(L), static_cast<int>(id)));
+        return 1;
     }
 
     int setWindowOpen(lua_State* L, bool open) {
@@ -545,6 +588,8 @@ namespace {
         {"openWindow", luaOpenWindow},
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},
+        {"run", luaRun},
+        {"cancel", luaCancel},
         {"tools", luaTools},
         {"log", luaLog},
         {"warn", luaWarn},
@@ -625,6 +670,7 @@ void editor::EditorExtensions::run(const std::string& event, const std::vector<s
 void editor::EditorExtensions::closeProject() {
     // what the project did last, then its end
     dispatchPending();
+    updateRuns();
     run("projectClosed");
     unload();
     loadedProjectPath.clear();
@@ -648,6 +694,89 @@ void editor::EditorExtensions::dispatchPending() {
     }
     for (const Event& event : pending) {
         dispatch(event);
+    }
+}
+
+int editor::EditorExtensions::startRun(Extension& extension, const std::string& command, const fs::path& folder, int callback, int lineCallback) {
+    auto run = std::make_unique<Run>();
+    Run* state = run.get();
+    run->id = ++extension.lastRun;
+    run->callback = callback;
+    run->lineCallback = lineCallback;
+    // whole, with its empty lines
+    run->runner.setRawOutput(true);
+    run->runner.setQuiet(true);
+    run->thread = std::thread([state, command, folder]() {
+        state->runner.run(command, folder, [state](const std::string& text) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->pending += text;
+        });
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->done = true;
+    });
+    extension.runs.push_back(std::move(run));
+    return state->id;
+}
+
+bool editor::EditorExtensions::cancelRun(Extension& extension, int id) {
+    for (auto& run : extension.runs) {
+        if (run->id != id || run->cancelled) continue;
+        // updateRuns() takes it away, without its function
+        run->cancelled = true;
+        run->runner.cancel();
+        return true;
+    }
+    return false;
+}
+
+void editor::EditorExtensions::stopRuns(Extension& extension) {
+    for (auto& run : extension.runs) {
+        run->runner.cancel();
+    }
+    for (auto& run : extension.runs) {
+        run->thread.join();
+    }
+    extension.runs.clear();
+}
+
+void editor::EditorExtensions::updateRuns() {
+    for (auto& extension : extensions) {
+        // a function can start or cancel others
+        for (size_t i = 0; i < extension->runs.size(); i++) {
+            Run* run = extension->runs[i].get();
+            bool done = false;
+            {
+                std::lock_guard<std::mutex> lock(run->mutex);
+                run->output += run->pending;
+                run->pending.clear();
+                done = run->done;
+            }
+            // whole lines, and at the end what is left
+            while (run->lineCallback && !run->cancelled) {
+                size_t end = run->output.find('\n', run->lineStart);
+                if (end == std::string::npos) {
+                    if (!done || run->lineStart == run->output.size()) break;
+                    end = run->output.size();
+                }
+                std::string line = run->output.substr(run->lineStart, end - run->lineStart);
+                run->lineStart = std::min(end + 1, run->output.size());
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                runCallback(*extension, run->lineCallback, {TextEncoding::consoleToUtf8(line)});
+            }
+            if (!done) continue;
+
+            // out of the list first: its function can't cancel it
+            std::unique_ptr<Run> finished = std::move(extension->runs[i]);
+            extension->runs.erase(extension->runs.begin() + i--);
+            finished->thread.join();
+            if (!finished->cancelled) {
+                runCallback(*extension, finished->callback, {TextEncoding::consoleToUtf8(finished->output)}, finished->runner.getExitCode());
+            }
+            if (extension->state) {
+                luaL_unref(extension->state, LUA_REGISTRYINDEX, finished->callback);
+                if (finished->lineCallback) luaL_unref(extension->state, LUA_REGISTRYINDEX, finished->lineCallback);
+            }
+        }
     }
 }
 
@@ -829,6 +958,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 
     dispatchPending();
+    updateRuns();
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);
@@ -960,6 +1090,7 @@ void editor::EditorExtensions::start(Extension& extension) {
 }
 
 void editor::EditorExtensions::stop(Extension& extension) {
+    stopRuns(extension);
     if (extension.state) {
         lua_close(extension.state);
         extension.state = nullptr;
@@ -971,9 +1102,9 @@ void editor::EditorExtensions::stop(Extension& extension) {
     }
 }
 
-std::string editor::EditorExtensions::runCallback(Extension& extension, int callback, const std::vector<std::string>& args) {
+std::string editor::EditorExtensions::runCallback(Extension& extension, int callback, const std::vector<std::string>& args, std::optional<int> number) {
     lua_State* L = extension.state;
-    if (!L || !lua_checkstack(L, 3 + static_cast<int>(args.size()))) return "no Lua state";
+    if (!L || !lua_checkstack(L, 4 + static_cast<int>(args.size()))) return "no Lua state";
 
     lua_pushcfunction(L, traceback);
     const int handler = lua_gettop(L);
@@ -981,8 +1112,9 @@ std::string editor::EditorExtensions::runCallback(Extension& extension, int call
     for (const std::string& arg : args) {
         lua_pushlstring(L, arg.data(), arg.size());
     }
+    if (number) lua_pushinteger(L, *number);
     std::string error;
-    if (lua_pcall(L, static_cast<int>(args.size()), 0, handler) != LUA_OK) {
+    if (lua_pcall(L, static_cast<int>(args.size()) + (number ? 1 : 0), 0, handler) != LUA_OK) {
         const char* message = lua_tostring(L, -1);
         error = message ? message : "error";
         lua_pop(L, 1);
