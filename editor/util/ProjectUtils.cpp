@@ -2379,15 +2379,20 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
     // The vector cases push onto the stack, moving a relative index off the table
     idx = lua_absindex(L, idx);
 
+    // a raised error here has no pcall and aborts the editor
+    auto number = [L](int index, lua_Number fallback) {
+        return lua_isnumber(L, index) ? lua_tonumber(L, index) : fallback;
+    };
+
     switch (type) {
     case ScriptPropertyType::Bool:
         return ScriptPropertyValue(lua_toboolean(L, idx) != 0);
 
     case ScriptPropertyType::Int:
-        return ScriptPropertyValue((int)luaL_optinteger(L, idx, 0));
+        return ScriptPropertyValue((int)number(idx, 0));
 
     case ScriptPropertyType::Float:
-        return ScriptPropertyValue((float)luaL_optnumber(L, idx, 0.0));
+        return ScriptPropertyValue((float)number(idx, 0.0));
 
     case ScriptPropertyType::String:
         if (lua_isstring(L, idx))
@@ -2399,8 +2404,8 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
         if (lua_istable(L, idx)) {
             lua_rawgeti(L, idx, 1);
             lua_rawgeti(L, idx, 2);
-            v.x = (float)luaL_optnumber(L, -2, 0.0);
-            v.y = (float)luaL_optnumber(L, -1, 0.0);
+            v.x = (float)number(-2, 0.0);
+            v.y = (float)number(-1, 0.0);
             lua_pop(L, 2);
         }
         return ScriptPropertyValue(v);
@@ -2413,9 +2418,9 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
             lua_rawgeti(L, idx, 1);
             lua_rawgeti(L, idx, 2);
             lua_rawgeti(L, idx, 3);
-            v.x = (float)luaL_optnumber(L, -3, 0.0);
-            v.y = (float)luaL_optnumber(L, -2, 0.0);
-            v.z = (float)luaL_optnumber(L, -1, 0.0);
+            v.x = (float)number(-3, 0.0);
+            v.y = (float)number(-2, 0.0);
+            v.z = (float)number(-1, 0.0);
             lua_pop(L, 3);
         }
         return ScriptPropertyValue(v);
@@ -2429,10 +2434,10 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
             lua_rawgeti(L, idx, 2);
             lua_rawgeti(L, idx, 3);
             lua_rawgeti(L, idx, 4);
-            v.x = (float)luaL_optnumber(L, -4, 0.0);
-            v.y = (float)luaL_optnumber(L, -3, 0.0);
-            v.z = (float)luaL_optnumber(L, -2, 0.0);
-            v.w = (float)luaL_optnumber(L, -1, 1.0);
+            v.x = (float)number(-4, 0.0);
+            v.y = (float)number(-3, 0.0);
+            v.z = (float)number(-2, 0.0);
+            v.w = (float)number(-1, 1.0);
             lua_pop(L, 4);
         }
         return ScriptPropertyValue(v);
