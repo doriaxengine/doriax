@@ -414,17 +414,15 @@ std::optional<std::string> editor::ScriptParser::findScriptClassNameFromString(
     return candidate;
 }
 
-std::vector<ScriptProperty> editor::ScriptParser::parseScriptProperties(const std::filesystem::path& scriptPath) {
-    std::vector<ScriptProperty> properties;
-
+std::optional<std::vector<ScriptProperty>> editor::ScriptParser::parseScriptProperties(const std::filesystem::path& scriptPath) {
     if (!std::filesystem::exists(scriptPath)) {
-        return properties;
+        return std::nullopt;
     }
 
     std::ifstream file(scriptPath);
     if (!file.is_open()) {
         Out::error("Failed to open script file for parsing: %s", scriptPath.string().c_str());
-        return properties;
+        return std::nullopt;
     }
 
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -562,8 +560,10 @@ std::vector<ScriptProperty> editor::ScriptParser::parseScriptPropertiesFromStrin
                                          defaultValueStr.c_str(), varName.c_str(), sourceName.c_str());
                         }
                     }
+                    // wrapped like C++ does, a uint8_t of -1 is 255
                     if (prop.minimum < prop.maximum) {
-                        val = std::clamp(val, prop.minimum, prop.maximum);
+                        const long long span = static_cast<long long>(prop.maximum) - prop.minimum + 1;
+                        val = static_cast<int>(((static_cast<long long>(val) - prop.minimum) % span + span) % span + prop.minimum);
                     }
                     prop.value = val;
                     prop.defaultValue = val;

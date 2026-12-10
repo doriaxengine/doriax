@@ -2496,16 +2496,24 @@ void editor::ProjectUtils::loadLuaScriptPropertiesFromString(ScriptEntry& entry,
     parseLuaPropertiesTable(L, entry);
 }
 
-// A declaration field, raw: there is no pcall here
-static void rawField(lua_State* L, const char* field) {
+// t[field] with __index, nil if that raises
+static void getField(lua_State* L, const char* field) {
+    lua_pushcfunction(L, [](lua_State* L) {
+        lua_gettable(L, 1);
+        return 1;
+    });
+    lua_pushvalue(L, -2);
     lua_pushstring(L, field);
-    lua_rawget(L, -2);
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK) {
+        lua_pop(L, 1);
+        lua_pushnil(L);
+    }
 }
 
 static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
     entry.properties.clear();
 
-    lua_getfield(L, -1, "properties");  // Stack: script_table, properties_table
+    getField(L, "properties");  // Stack: script_table, properties_table
 
     if (lua_istable(L, -1)) {
         lua_pushnil(L);  // Stack: script_table, properties_table, nil
@@ -2513,15 +2521,15 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
             if (lua_istable(L, -1)) {
                 ScriptProperty prop;
 
-                rawField(L, "name");
+                getField(L, "name");
                 if (lua_isstring(L, -1)) prop.name = lua_tostring(L, -1);
                 lua_pop(L, 1);
 
-                rawField(L, "displayName");
+                getField(L, "displayName");
                 prop.displayName = lua_isstring(L, -1) ? lua_tostring(L, -1) : prop.name;
                 lua_pop(L, 1);
 
-                rawField(L, "type");
+                getField(L, "type");
                 if (lua_isstring(L, -1)) {
                     std::string typeStr = lua_tostring(L, -1);
                     std::string typeLower = typeStr;
@@ -2558,12 +2566,12 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                 lua_pop(L, 1);
 
                 // calls the function of its name; "Button" is a UI button
-                rawField(L, "button");
+                getField(L, "button");
                 if (lua_toboolean(L, -1)) prop.type = ScriptPropertyType::Button;
                 lua_pop(L, 1);
 
                 // a list of names; an int keeps the position, from 1
-                rawField(L, "options");
+                getField(L, "options");
                 if (lua_istable(L, -1) && (prop.type == ScriptPropertyType::Int || prop.type == ScriptPropertyType::String)) {
                     const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, -1));
                     for (lua_Integer i = 1; i <= count; i++) {
@@ -2576,7 +2584,7 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                 }
                 lua_pop(L, 1);
 
-                rawField(L, "default");
+                getField(L, "default");
                 prop.defaultValue = editor::ProjectUtils::luaValueToScriptPropertyValue(L, -1, prop.type);
                 if (!prop.options.empty() && !prop.isOption(prop.defaultValue)) {
                     const ScriptPropertyOption& first = prop.options.front();

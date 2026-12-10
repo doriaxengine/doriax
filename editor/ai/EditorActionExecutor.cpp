@@ -87,6 +87,7 @@
 #include <cfloat>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <random>
 #include <set>
@@ -909,6 +910,14 @@ bool validateButtonUIProperty(EntityRegistry* registry, Entity entity, Component
     return false;
 }
 
+// json keeps big integers whole, an int would wrap them
+bool fitsInt(const Json& value) {
+    if (value.is_number_unsigned()) return value.get<uint64_t>() <= static_cast<uint64_t>(std::numeric_limits<int>::max());
+    if (!value.is_number_integer()) return false;
+    const int64_t number = value.get<int64_t>();
+    return number >= std::numeric_limits<int>::min() && number <= std::numeric_limits<int>::max();
+}
+
 // Script values keep to their dropdowns and ranges
 bool validateScriptProperty(EntityRegistry* registry, Entity entity, ComponentType component, const std::string& property, const Json& args, std::string& error) {
     ScriptComponent* scriptComp = component == ComponentType::ScriptComponent ? registry->findComponent<ScriptComponent>(entity) : nullptr;
@@ -923,7 +932,7 @@ bool validateScriptProperty(EntityRegistry* registry, Entity entity, ComponentTy
         ScriptPropertyValue value;
         if (prop.type == ScriptPropertyType::String && args.contains("string_value") && args["string_value"].is_string()) {
             value = args["string_value"].get<std::string>();
-        } else if (prop.type == ScriptPropertyType::Int && args.contains("int_value") && args["int_value"].is_number_integer()) {
+        } else if (prop.type == ScriptPropertyType::Int && args.contains("int_value") && fitsInt(args["int_value"])) {
             value = args["int_value"].get<int>();
         } else {
             return true;
@@ -1869,6 +1878,10 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
         case PropertyType::Enum:
             if (!valueFieldPresent(args, "int_value") || !args["int_value"].is_number_integer()) {
                 error = "Property requires int_value.";
+                return nullptr;
+            }
+            if (!fitsInt(args["int_value"])) {
+                error = "int_value is out of the int range.";
                 return nullptr;
             }
             return new PropertyCmd<int>(project, sceneId, entity, component, propertyName, args["int_value"].get<int>(), onChanged);

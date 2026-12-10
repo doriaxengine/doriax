@@ -2085,6 +2085,8 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
 
+            project->updateBundleScriptsProperties();
+
             // Save all scenes to regenerate their .cpp sources
             for (size_t i = 0; ok && i < scenes.size(); i++) {
                 auto& sceneProject = scenes[i];

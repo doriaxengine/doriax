@@ -690,34 +690,46 @@ void editor::EditorExtensions::stopFiles() {
 editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs::path& projectPath, std::map<std::string, fs::file_time_type> previous, bool known) {
     FileScan scan;
     const std::string root = FileUtils::pathToGenericUtf8(projectPath / "");
-    std::error_code ec;
-    fs::recursive_directory_iterator it(projectPath, fs::directory_options::skip_permission_denied, ec);
-    fs::recursive_directory_iterator end;
-    for (; !ec && it != end; it.increment(ec)) {
-        // hidden ones too, such as .doriax and .git
-        const fs::path name = it->path().filename();
-        if (!name.native().empty() && name.native()[0] == '.') {
-            it.disable_recursion_pending();
-            continue;
+    // an unreadable folder or file keeps what it had
+    const auto keep = [&](const std::string& prefix, bool folder) {
+        for (auto it = previous.lower_bound(prefix); it != previous.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+            if (folder || it->first == prefix) scan.files.insert(*it);
         }
-        std::error_code fileEc;
-        const bool regular = it->is_regular_file(fileEc);
-        const fs::file_time_type time = regular ? it->last_write_time(fileEc) : fs::file_time_type();
-        // gone while listing; other errors leave it unknown
-        if (fileEc) {
-            if (fileEc != std::errc::no_such_file_or_directory) scan.complete = false;
-            continue;
+    };
+    std::vector<fs::path> folders = {projectPath};
+    while (!folders.empty()) {
+        const fs::path folder = folders.back();
+        folders.pop_back();
+        const std::string prefix = FileUtils::pathToGenericUtf8(folder / "").substr(root.size());
+        std::error_code ec;
+        fs::directory_iterator it(folder, ec);
+        for (fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+            // hidden ones too, such as .doriax and .git
+            const fs::path name = it->path().filename();
+            if (!name.native().empty() && name.native()[0] == '.') continue;
+            const std::string path = prefix + FileUtils::pathToGenericUtf8(name);
+            std::error_code fileEc;
+            if (it->is_directory(fileEc) && !it->is_symlink(fileEc)) {
+                folders.push_back(it->path());
+                continue;
+            }
+            const bool regular = it->is_regular_file(fileEc);
+            const fs::file_time_type time = regular ? it->last_write_time(fileEc) : fs::file_time_type();
+            // one deleted while listing is gone
+            if (fileEc) {
+                if (fileEc != std::errc::no_such_file_or_directory) keep(path, false);
+            } else if (regular) {
+                scan.files.emplace(path, time);
+            }
         }
-        const std::string path = FileUtils::pathToGenericUtf8(it->path());
-        if (regular && path.compare(0, root.size(), root) == 0) {
-            scan.files.emplace(path.substr(root.size()), time);
+        if (ec) {
+            if (folder == projectPath) {
+                scan.files = std::move(previous);
+                scan.complete = false;
+                return scan;
+            }
+            keep(prefix, true);
         }
-    }
-    // a folder that could not be read is no deletion
-    if (ec || !scan.complete) {
-        scan.files = std::move(previous);
-        scan.complete = false;
-        return scan;
     }
     if (!known) return scan;
 

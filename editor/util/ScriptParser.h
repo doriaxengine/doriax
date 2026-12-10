@@ -30,7 +30,8 @@ namespace doriax::editor {
         // Ambiguous headers do not produce a class name.
         static std::optional<std::string> findScriptClassName(const std::filesystem::path& scriptPath);
         static std::optional<std::string> findScriptClassNameFromString(const std::string& content);
-        static std::vector<doriax::ScriptProperty> parseScriptProperties(const std::filesystem::path& scriptPath);
+        // nullopt when the file can't be read
+        static std::optional<std::vector<doriax::ScriptProperty>> parseScriptProperties(const std::filesystem::path& scriptPath);
         static std::vector<doriax::ScriptProperty> parseScriptPropertiesFromString(const std::string& content, const std::string& sourceName = "memory");
     };
 

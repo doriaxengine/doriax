@@ -10,6 +10,9 @@
 #include "Out.h"
 #include "Platform.h"
 #include "Project.h"
+#include "LuaBinding.h"
+#include "util/FileUtils.h"
+#include "util/NativePlugins.h"
 #include "pool/ShaderPool.h"
 #include "shader/ShaderBuilder.h"
 #include "logic/LogicGraphCompiler.h"
@@ -565,6 +568,19 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
     if (options.listScenes) {
         printScenes(project);
         return 0;
+    }
+
+    // scripts are read where the export takes them from
+    if (!options.luaDir.empty()) {
+        project.setLuaDirOverride(options.luaDir);
+    }
+    // and can require the Lua of plugins, as in the editor
+    const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(project.getProjectPath(), AppSettings::getPluginLibraryFolders()),
+        project.getDisabledPlugins(), project.getLibraryPlugins());
+    for (const NativePluginInfo& plugin : plugins) {
+        if (plugin.hasLua && plugin.error.empty()) {
+            LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
+        }
     }
 
     ExportConfig config;

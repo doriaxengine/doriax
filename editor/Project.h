@@ -352,6 +352,8 @@ namespace doriax::editor{
         std::filesystem::path windowIcon;  // project-relative image path; empty = no icon
         std::filesystem::path assetsDir;
         std::filesystem::path luaDir;
+        // given to one export from the command line, never saved
+        std::filesystem::path luaDirOverride;
         std::vector<std::filesystem::path> scriptDirs;  // extra C++ include and source roots
         int cxxStandard;  // C++ standard for Play and exported builds
         LogicLanguage logicLanguage;  // what logic graphs are written as, unless one sets its own
@@ -732,6 +734,7 @@ namespace doriax::editor{
         std::filesystem::path getAssetsDir() const;
 
         void setLuaDir(const std::filesystem::path& luaDir);
+        void setLuaDirOverride(const std::filesystem::path& luaDir);
         std::filesystem::path getLuaDir() const;
 
         // Roots added to the C++ build: each is an include directory, and the
@@ -1086,6 +1089,8 @@ namespace doriax::editor{
         void updateAllScriptsProperties(uint32_t sceneId);
         // Returns true when a script property definition changed.
         bool updateScriptProperties(SceneProject* sceneProject, Entity entity, std::vector<ScriptEntry>& scripts, const std::string& inMemoryContent = "", const std::string& inMemoryPath = "");
+        // the scripts of bundle templates, as scenes have theirs
+        void updateBundleScriptsProperties();
         // a script button, on the playing instance
         void callScriptMethod(uint32_t sceneId, Entity entity, size_t scriptIndex, const std::string& name);
 

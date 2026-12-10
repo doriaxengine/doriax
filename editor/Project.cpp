@@ -3411,6 +3411,10 @@ std::filesystem::path editor::Project::getLuaDir() const{
     return luaDir;
 }
 
+void editor::Project::setLuaDirOverride(const std::filesystem::path& luaDir){
+    this->luaDirOverride = luaDir;
+}
+
 void editor::Project::setScriptDirs(std::vector<std::filesystem::path> scriptDirs){
     this->scriptDirs = std::move(scriptDirs);
 }
@@ -3578,7 +3582,7 @@ std::filesystem::path editor::Project::getAssetsPath() const{
 }
 
 std::filesystem::path editor::Project::getLuaPath() const{
-    return resolveRootDir(projectPath, luaDir);
+    return resolveRootDir(projectPath, luaDirOverride.empty() ? luaDir : luaDirOverride);
 }
 
 std::filesystem::path editor::Project::resolveAssetPath(const std::filesystem::path& assetRelative) const{
@@ -6499,10 +6503,11 @@ std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScript
             headerPath = getProjectPath() / headerPath;
         }
         if (!merged.headerPath.empty()) {
-            if (!fs::exists(headerPath)) {
+            const auto parsed = ScriptParser::parseScriptProperties(headerPath);
+            if (!parsed) {
                 return;
             }
-            merged.properties = toScriptPropertyInfos(ScriptParser::parseScriptProperties(headerPath));
+            merged.properties = toScriptPropertyInfos(*parsed);
         }
 
         mergedScripts.push_back(std::move(merged));
@@ -6604,7 +6609,7 @@ std::vector<editor::SceneScriptSource> editor::Project::collectLogicCppScripts()
         script.path = fs::relative(source, getProjectPath(), ec);
         script.headerPath = fs::relative(header, getProjectPath(), ec);
         script.className = source.stem().string();
-        script.properties = toScriptPropertyInfos(ScriptParser::parseScriptProperties(header));
+        script.properties = toScriptPropertyInfos(ScriptParser::parseScriptProperties(header).value_or(std::vector<ScriptProperty>()));
         script.logicPath = FileUtils::pathToGenericUtf8(normalizeToLuaRelative(graph).replace_extension());
         scripts.push_back(std::move(script));
     }
@@ -8971,8 +8976,11 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
             std::vector<ScriptProperty> parsedProperties;
             if (!inMemoryContent.empty() && fullPath.string() == fs::path(inMemoryPath).string()) {
                 parsedProperties = ScriptParser::parseScriptPropertiesFromString(inMemoryContent, fullPath.string());
+            } else if (auto parsed = ScriptParser::parseScriptProperties(fullPath)) {
+                parsedProperties = std::move(*parsed);
             } else {
-                parsedProperties = ScriptParser::parseScriptProperties(fullPath);
+                // a header that can't be read keeps what the scene holds
+                continue;
             }
 
             hasChanges |= mergeScriptProperties(scriptEntry.properties, parsedProperties);
@@ -8989,9 +8997,9 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
             // a logic graph written as C++ declares them in its header
             if (Util::isLogicGraphFile(scriptEntry.path) && ProjectUtils::getLogicLanguage(this, fs::path(scriptEntry.path)) == LogicLanguage::CPP) {
                 const fs::path header = fs::path(fullPath).replace_extension(".h");
-                std::error_code ec;
-                if (!fullPath.empty() && fs::exists(header, ec)) {
-                    hasChanges |= mergeScriptProperties(scriptEntry.properties, ScriptParser::parseScriptProperties(header));
+                const auto parsed = ScriptParser::parseScriptProperties(header);
+                if (!fullPath.empty() && parsed) {
+                    hasChanges |= mergeScriptProperties(scriptEntry.properties, *parsed);
                 }
                 continue;
             }
@@ -9010,11 +9018,24 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
         }
     }
 
-    if (hasChanges) {
+    if (hasChanges && sceneProject) {
         sceneProject->isModified = true;
     }
 
     return hasChanges;
+}
+
+void editor::Project::updateBundleScriptsProperties(){
+    // what a spawned instance starts with
+    for (auto& [filepath, bundle] : entityBundles) {
+        if (!bundle.registry) continue;
+        for (Entity entity : bundle.registryEntities) {
+            ScriptComponent* scriptComponent = bundle.registry->findComponent<ScriptComponent>(entity);
+            if (scriptComponent && updateScriptProperties(nullptr, entity, scriptComponent->scripts)) {
+                bundle.isModified = true;
+            }
+        }
+    }
 }
 
 void editor::Project::callScriptMethod(uint32_t sceneId, Entity entity, size_t scriptIndex, const std::string& name) {
@@ -11532,6 +11553,8 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
         std::vector<uint32_t> involvedMainSceneIds;
         collectInvolvedScenes(sceneId, involvedMainSceneIds);
+
+        updateBundleScriptsProperties();
 
         std::vector<editor::SceneBuildInfo> scenesToGenerate;
         for (SceneProject& currentSceneProject : scenes) {
