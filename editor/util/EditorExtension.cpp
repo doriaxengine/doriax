@@ -1,0 +1,236 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#include "EditorExtension.h"
+
+#include "EditorExtensions.h"
+#include "Out.h"
+#include "Project.h"
+#include "util/TextEncoding.h"
+#include "ai/EditorActionExecutor.h"
+#include "ai/EditorActionRegistry.h"
+#include "ai/HttpClient.h"
+
+#include <algorithm>
+#include <cstring>
+#include <set>
+
+using namespace doriax;
+
+namespace fs = std::filesystem;
+
+namespace {
+
+    const char* eventNames[] = {
+        "fileCreated", "fileChanged", "fileDeleted", "fileRenamed",
+        "sceneOpened", "sceneSaved", "sceneClosed", "playStarted", "playStopped",
+        "beforeExport", "afterExport", "projectClosed"
+    };
+
+}
+
+editor::EditorExtension::EditorExtension(EditorExtensions& manager, const std::string& plugin, const fs::path& dir)
+    : manager(manager), plugin(plugin), dir(dir) {
+}
+
+editor::EditorExtension::~EditorExtension() {
+    stopRuns();
+}
+
+const std::string& editor::EditorExtension::getPlugin() const {
+    return plugin;
+}
+
+const fs::path& editor::EditorExtension::getDir() const {
+    return dir;
+}
+
+editor::EditorExtensions& editor::EditorExtension::getManager() const {
+    return manager;
+}
+
+void editor::EditorExtension::start() {
+    sourcesTime = getSourcesTime();
+    // windows stay open across reloads
+    std::set<std::string> openWindows;
+    for (const Window& window : windows) {
+        if (window.open) openWindows.insert(window.title);
+    }
+    std::vector<Window> waiting = std::move(windows);
+    menuItems.clear();
+    windows.clear();
+    handlers.clear();
+
+    const std::string error = load();
+    if (!error.empty()) {
+        // its windows wait for the code, showing why
+        Out::error(error);
+        windows = std::move(waiting);
+        for (Window& window : windows) window.error = error;
+        return;
+    }
+    for (Window& window : windows) {
+        if (openWindows.count(window.title)) window.open = true;
+    }
+}
+
+void editor::EditorExtension::stop() {
+    stopRuns();
+    menuItems.clear();
+    handlers.clear();
+    for (Window& window : windows) {
+        window.draw = nullptr;
+    }
+}
+
+void editor::EditorExtension::log(LogLevel level, const std::string& text) {
+    const std::string line = "[" + plugin + "] " + text;
+    if (level == LogLevel::Error) Out::error(line);
+    else if (level == LogLevel::Warning) Out::warning(line);
+    else Out::info(line);
+}
+
+std::string editor::EditorExtension::addMenuItem(const std::string& path, std::function<void()> run) {
+    if (manager.isDrawing()) return "Editor.addMenuItem can't run while a window draws";
+    // "Group/Item", with no empty names
+    if (path.empty() || path.front() == '/' || path.back() == '/' || path.find("//") != std::string::npos) {
+        return "Editor.addMenuItem(\"" + path + "\"): every part of the path needs a name";
+    }
+    menuItems.push_back({path, std::move(run)});
+    return "";
+}
+
+std::string editor::EditorExtension::addWindow(const std::string& title, std::function<void()> draw, bool open) {
+    if (manager.isDrawing()) return "Editor.addWindow can't run while a window draws";
+    for (Window& window : windows) {
+        if (window.title == title) {
+            window.draw = std::move(draw);
+            window.open = window.open || open;
+            window.error.clear();
+            return "";
+        }
+    }
+    windows.push_back({title, std::move(draw), open, ""});
+    return "";
+}
+
+bool editor::EditorExtension::setWindowOpen(const std::string& title, bool open) {
+    for (Window& window : windows) {
+        if (window.title == title) {
+            window.open = open;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string editor::EditorExtension::on(const std::string& event, std::function<void(const std::vector<std::string>&)> run) {
+    const auto known = std::find_if(std::begin(eventNames), std::end(eventNames),
+        [&event](const char* name) { return event == name; });
+    if (known == std::end(eventNames)) {
+        return "Editor.on(\"" + event + "\"): no event with this name";
+    }
+    handlers.push_back({event, std::move(run)});
+    return "";
+}
+
+editor::EditorExtension::CallState editor::EditorExtension::call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result) {
+    Project* project = manager.getProject();
+    if (!project) return CallState::NoProject;
+    if (ai::EditorActionExecutor::mustWait(project, action, arguments)) return CallState::Busy;
+
+    const std::string source = "Plugin " + plugin;
+    ai::HttpClient httpClient;
+    ai::EditorActionExecutor executor(project, manager.getResourcesWindow(), &httpClient);
+    result = executor.execute(action, arguments);
+    if (result.success && !ai::EditorActionRegistry::isReadOnly(action)) {
+        Out::info(source + ": " + action);
+    }
+    ai::EditorActionExecutor::logFailure(result, source);
+    return CallState::Ran;
+}
+
+int editor::EditorExtension::run(const std::string& command, const std::vector<std::string>& program, const fs::path& folder,
+                                 std::function<void(const std::string&, int)> done, std::function<void(const std::string&)> line) {
+    auto run = std::make_unique<Run>();
+    Run* state = run.get();
+    run->id = ++lastRun;
+    run->done = std::move(done);
+    run->line = std::move(line);
+    // whole, with its empty lines
+    run->runner.setRawOutput(true);
+    run->runner.setQuiet(true);
+    run->thread = std::thread([state, command, program, folder]() {
+        const auto read = [state](const std::string& text) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->pending += text;
+        };
+        if (program.empty()) state->runner.run(command, folder, read);
+        else state->runner.runProgram(program, folder, read);
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->ended = true;
+    });
+    runs.push_back(std::move(run));
+    return state->id;
+}
+
+bool editor::EditorExtension::cancel(int id) {
+    for (auto& run : runs) {
+        if (run->id != id || run->cancelled) continue;
+        // updateRuns() takes it away, without its function
+        run->cancelled = true;
+        run->runner.cancel();
+        return true;
+    }
+    return false;
+}
+
+void editor::EditorExtension::failed(const std::string& error) {
+    Out::error("Plugin " + plugin + ": " + error);
+    lastError = error;
+}
+
+void editor::EditorExtension::stopRuns() {
+    for (auto& run : runs) {
+        run->runner.cancel();
+    }
+    for (auto& run : runs) {
+        run->thread.join();
+    }
+    runs.clear();
+}
+
+void editor::EditorExtension::updateRuns() {
+    // a function can start or cancel others
+    for (size_t i = 0; i < runs.size(); i++) {
+        Run* run = runs[i].get();
+        bool ended = false;
+        {
+            std::lock_guard<std::mutex> lock(run->mutex);
+            run->output += run->pending;
+            run->pending.clear();
+            ended = run->ended;
+        }
+        // whole lines, and at the end what is left
+        while (run->line && !run->cancelled) {
+            size_t end = run->output.find('\n', run->lineStart);
+            if (end == std::string::npos) {
+                if (!ended || run->lineStart == run->output.size()) break;
+                end = run->output.size();
+            }
+            std::string line = run->output.substr(run->lineStart, end - run->lineStart);
+            run->lineStart = std::min(end + 1, run->output.size());
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            run->line(TextEncoding::consoleToUtf8(line));
+        }
+        if (!ended) continue;
+
+        // out of the list first: its function can't cancel it
+        std::unique_ptr<Run> finished = std::move(runs[i]);
+        runs.erase(runs.begin() + i--);
+        finished->thread.join();
+        if (!finished->cancelled) {
+            finished->done(TextEncoding::consoleToUtf8(finished->output), finished->runner.getExitCode());
+        }
+    }
+}

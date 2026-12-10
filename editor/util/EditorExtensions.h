@@ -4,76 +4,26 @@
 #pragma once
 
 #include "PlatformMenu.h"
-#include "CommandRunner.h"
+#include "EditorExtension.h"
 
 #include <filesystem>
 #include <future>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <set>
 #include <string>
-#include <thread>
 #include <vector>
-
-typedef struct lua_State lua_State;
 
 namespace doriax::editor {
 
     class Project;
     class ResourcesWindow;
 
-    // Runs the Lua of plugins' editor parts: menus, windows, tools
+    // Runs plugins' editor parts: their menus, windows, events
     class EditorExtensions {
     public:
-        struct MenuItem {
-            std::string path; // "Group/Item"
-            int callback = 0;
-        };
-
-        struct Window {
-            std::string title;
-            int callback = 0;
-            bool open = false;
-            std::string error; // stops drawing it until a reload
-        };
-
-        struct Handler {
-            std::string event;
-            int callback = 0;
-        };
-
-        // A program of Editor.run, on a thread of its own
-        struct Run {
-            int id = 0;
-            int callback = 0;
-            int lineCallback = 0; // 0 for none
-            CommandRunner runner;
-            std::thread thread;
-            std::mutex mutex;
-            // what the thread read and the main one has not taken
-            std::string pending;
-            bool done = false;
-            std::string output;
-            size_t lineStart = 0;
-            bool cancelled = false;
-        };
-
-        struct Extension {
-            std::string plugin;
-            std::filesystem::path dir;
-            lua_State* state = nullptr;
-            std::vector<MenuItem> menuItems;
-            std::vector<Window> windows;
-            std::vector<Handler> handlers;
-            std::vector<std::unique_ptr<Run>> runs;
-            int lastRun = 0;
-            // newest write time of its scripts, for the reload on a change
-            std::filesystem::file_time_type scriptsTime;
-        };
-
-        EditorExtensions() = default;
+        EditorExtensions();
         ~EditorExtensions();
 
         EditorExtensions(const EditorExtensions&) = delete;
@@ -98,11 +48,7 @@ namespace doriax::editor {
         void runCommand(const std::string& payload);
         void drawWindows();
 
-        // Called from Lua
-        // program: with its arguments, in place of a shell command
-        int startRun(Extension& extension, const std::string& command, const std::vector<std::string>& program,
-                     const std::filesystem::path& folder, int callback, int lineCallback);
-        bool cancelRun(Extension& extension, int id);
+        // Called by the extensions
         Project* getProject() const;
         ResourcesWindow* getResourcesWindow() const;
         bool isDrawing() const;
@@ -120,7 +66,7 @@ namespace doriax::editor {
             bool complete = true;
         };
 
-        std::vector<std::unique_ptr<Extension>> extensions;
+        std::vector<std::unique_ptr<EditorExtension>> extensions;
         Project* project = nullptr;
         ResourcesWindow* resourcesWindow = nullptr;
         std::filesystem::path loadedProjectPath;
@@ -148,22 +94,13 @@ namespace doriax::editor {
         // openWindows: titles by plugin, kept from before a reload
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
         void unload();
-        void start(Extension& extension);
-        void stop(Extension& extension);
-        // Runs a Lua function from the registry; logs its error, which it returns
-        // number: one more argument, after args
-        std::string runCallback(Extension& extension, int callback, const std::vector<std::string>& args = {}, std::optional<int> number = {});
         void dispatch(const Event& event);
         void dispatchPending();
-        // gives the programs' output to their functions
-        void updateRuns();
-        void stopRuns(Extension& extension);
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();
         // files, and the events since a known previous scan
         static FileScan scanFiles(const std::filesystem::path& projectPath, std::map<std::string, std::filesystem::file_time_type> previous, bool known);
-        static std::filesystem::file_time_type getScriptsTime(const std::filesystem::path& dir);
     };
 
 }
