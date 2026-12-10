@@ -140,7 +140,19 @@ namespace {
 
     // Editor.run(command, callback, options): its id
     int luaRun(lua_State* L) {
-        const char* command = luaL_checkstring(L, 1);
+        // a shell command, or a program and its arguments
+        const bool list = lua_istable(L, 1);
+        const char* command = list ? "" : luaL_checkstring(L, 1);
+        const lua_Integer count = list ? static_cast<lua_Integer>(lua_rawlen(L, 1)) : 0;
+        if (list && count == 0) return luaL_error(L, "Editor.run: the list needs a program");
+        for (lua_Integer i = 1; i <= count; i++) {
+            size_t length = 0;
+            const bool text = lua_rawgeti(L, 1, i) == LUA_TSTRING;
+            if (!text || std::strlen(lua_tolstring(L, -1, &length)) != length) {
+                return luaL_error(L, "Editor.run: item %d of the list must be a string, with no zero byte", static_cast<int>(i));
+            }
+            lua_pop(L, 1);
+        }
         luaL_checktype(L, 2, LUA_TFUNCTION);
         const bool options = !lua_isnoneornil(L, 3);
         if (options) luaL_checktype(L, 3, LUA_TTABLE);
@@ -166,7 +178,13 @@ namespace {
                 }
                 lua_pushvalue(L, 2);
                 const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
-                lua_pushinteger(L, manager->startRun(*getExtension(L), command, folder, callback, lineCallback));
+                std::vector<std::string> program;
+                for (lua_Integer i = 1; i <= count; i++) {
+                    lua_rawgeti(L, 1, i);
+                    program.push_back(lua_tostring(L, -1));
+                    lua_pop(L, 1);
+                }
+                lua_pushinteger(L, manager->startRun(*getExtension(L), command, program, folder, callback, lineCallback));
                 return 1;
             }
         }
@@ -697,7 +715,8 @@ void editor::EditorExtensions::dispatchPending() {
     }
 }
 
-int editor::EditorExtensions::startRun(Extension& extension, const std::string& command, const fs::path& folder, int callback, int lineCallback) {
+int editor::EditorExtensions::startRun(Extension& extension, const std::string& command, const std::vector<std::string>& program,
+                                       const fs::path& folder, int callback, int lineCallback) {
     auto run = std::make_unique<Run>();
     Run* state = run.get();
     run->id = ++extension.lastRun;
@@ -706,11 +725,13 @@ int editor::EditorExtensions::startRun(Extension& extension, const std::string& 
     // whole, with its empty lines
     run->runner.setRawOutput(true);
     run->runner.setQuiet(true);
-    run->thread = std::thread([state, command, folder]() {
-        state->runner.run(command, folder, [state](const std::string& text) {
+    run->thread = std::thread([state, command, program, folder]() {
+        const auto read = [state](const std::string& text) {
             std::lock_guard<std::mutex> lock(state->mutex);
             state->pending += text;
-        });
+        };
+        if (program.empty()) state->runner.run(command, folder, read);
+        else state->runner.runProgram(program, folder, read);
         std::lock_guard<std::mutex> lock(state->mutex);
         state->done = true;
     });

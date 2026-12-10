@@ -99,7 +99,9 @@ namespace doriax::editor {
         void drawWindows();
 
         // Called from Lua
-        int startRun(Extension& extension, const std::string& command, const std::filesystem::path& folder, int callback, int lineCallback);
+        // program: with its arguments, in place of a shell command
+        int startRun(Extension& extension, const std::string& command, const std::vector<std::string>& program,
+                     const std::filesystem::path& folder, int callback, int lineCallback);
         bool cancelRun(Extension& extension, int id);
         Project* getProject() const;
         ResourcesWindow* getResourcesWindow() const;

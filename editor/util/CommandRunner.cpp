@@ -40,6 +40,28 @@ namespace {
     std::string cmdQuoting(const std::string& command) {
         return "/s /c \"" + command + "\"";
     }
+
+    // Quoted the way CommandLineToArgvW reads it back
+    void appendArgument(std::string& commandLine, const std::string& arg) {
+        if (!commandLine.empty()) commandLine += ' ';
+        if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) {
+            commandLine += arg;
+            return;
+        }
+        commandLine += '"';
+        size_t backslashes = 0;
+        for (char c : arg) {
+            if (c == '\\') {
+                backslashes++;
+                continue;
+            }
+            commandLine.append(c == '"' ? backslashes * 2 + 1 : backslashes, '\\');
+            commandLine += c;
+            backslashes = 0;
+        }
+        commandLine.append(backslashes * 2, '\\');
+        commandLine += '"';
+    }
 #endif
 }
 
@@ -304,6 +326,28 @@ void editor::CommandRunner::terminateCurrentProcess() {
     #endif
 }
 
+bool editor::CommandRunner::runProgram(const std::vector<std::string>& program, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
+    std::string command;
+    #ifdef _WIN32
+        for (const std::string& arg : program) appendArgument(command, arg);
+        shell = false;
+    #else
+        // the shell only replaces itself; quotes keep each one whole
+        command = "exec";
+        for (const std::string& arg : program) {
+            command += " '";
+            for (char c : arg) {
+                if (c == '\'') command += "'\\''";
+                else command += c;
+            }
+            command += '\'';
+        }
+    #endif
+    const bool result = run(command, workingDir, onLine);
+    shell = true;
+    return result;
+}
+
 bool editor::CommandRunner::run(const std::string& command, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
     exitCode.store(-1, std::memory_order_relaxed);
     // a cancel that came before the process holds, until resetCancel()
@@ -344,7 +388,7 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         si.hStdInput  = hInputRead;
 
         PROCESS_INFORMATION pi{};
-        std::string cmdLine = "cmd.exe " + cmdQuoting(command);
+        std::string cmdLine = shell ? "cmd.exe " + cmdQuoting(command) : command;
 
         // Track the whole child tree in a job object so cancellation can kill
         // cmake and the compilers it spawns, not only cmd.exe. KILL_ON_JOB_CLOSE
