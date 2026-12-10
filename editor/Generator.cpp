@@ -712,9 +712,14 @@ std::string editor::Generator::buildInitPluginsSource() const {
     return content;
 }
 
+// properties held in members, buttons are methods
+static bool hasMemberProperties(const editor::SceneScriptSource& script) {
+    return std::any_of(script.properties.begin(), script.properties.end(),
+        [](const editor::ScriptPropertyInfo& prop) { return !prop.isButton; });
+}
+
 static bool hasScriptProperties(const std::vector<editor::SceneScriptSource>& scriptFiles) {
-    return std::any_of(scriptFiles.begin(), scriptFiles.end(),
-        [](const editor::SceneScriptSource& s) { return !s.properties.empty(); });
+    return std::any_of(scriptFiles.begin(), scriptFiles.end(), hasMemberProperties);
 }
 
 std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles) {
@@ -760,7 +765,7 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
         sourceContent += "\n";
 
         for (const auto& s : scriptFiles) {
-            if (s.properties.empty()) {
+            if (!hasMemberProperties(s)) {
                 continue;
             }
             sourceContent += "    if (scriptEntry.className == \"" + s.className + "\") {\n";
@@ -770,6 +775,9 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
             sourceContent += "        for (auto& prop : scriptEntry.properties) {\n";
 
             for (const auto& prop : s.properties) {
+                if (prop.isButton) {
+                    continue;
+                }
                 sourceContent += "\n";
                 sourceContent += "            if (prop.name == \"" + prop.name + "\") {\n";
 
@@ -1017,6 +1025,36 @@ std::string editor::Generator::buildCleanupSceneScriptsSource(const std::vector<
     return sourceContent;
 }
 
+std::string editor::Generator::buildScriptButtonsSource(const std::vector<SceneScriptSource>& scriptFiles) {
+    std::string calls;
+    for (const auto& s : scriptFiles) {
+        for (const auto& prop : s.properties) {
+            if (!prop.isButton) {
+                continue;
+            }
+            calls += "    if (scriptEntry.className == \"" + s.className + "\" && method == \"" + prop.name + "\") static_cast<" + s.className + "*>(scriptEntry.instance)->" + prop.name + "();\n";
+        }
+    }
+
+    // the editor calls DBUTTON methods while playing
+    std::string sourceContent;
+    sourceContent += "\n#ifdef DORIAX_EDITOR_PLUGIN\n";
+    if (calls.empty()) {
+        sourceContent += "extern \"C\" void PROJECT_API callScriptMethod(doriax::Scene*, doriax::Entity, size_t, const char*) {\n";
+    } else {
+        sourceContent += "extern \"C\" void PROJECT_API callScriptMethod(doriax::Scene* scene, doriax::Entity entity, size_t index, const char* name) {\n";
+        sourceContent += "    doriax::ScriptComponent* scriptComp = scene->findComponent<doriax::ScriptComponent>(entity);\n";
+        sourceContent += "    if (!scriptComp || index >= scriptComp->scripts.size() || !scriptComp->scripts[index].instance) return;\n";
+        sourceContent += "    const doriax::ScriptEntry& scriptEntry = scriptComp->scripts[index];\n";
+        sourceContent += "    const std::string method = name;\n";
+        sourceContent += calls;
+    }
+    sourceContent += "}\n";
+    sourceContent += "#endif\n";
+
+    return sourceContent;
+}
+
 // include roots of the engine API snapshot
 static const char* engineApiIncludeDirs[] = {
     "", "libs/sokol", "libs/box2d/include", "libs/joltphysics", "renders",
@@ -1069,6 +1107,8 @@ static std::string getLuaPropertyType(const std::string& type) {
     if (lower == "vector3" || lower == "vec3" || lower == "color3") return "Vector3";
     if (lower == "vector4" || lower == "vec4" || lower == "color4") return "Vector4";
     if (lower == "entity" || lower == "entitypointer" || lower == "pointer") return "EntityHandle";
+    // a method of the script
+    if (lower == "button") return "";
     return type;
 }
 
@@ -1159,7 +1199,10 @@ static void writeLuaScriptStubs(const fs::path& luaPath, const fs::path& project
                 std::smatch name, type;
                 if (std::regex_search(item, name, namePattern)) {
                     std::regex_search(item, type, typePattern);
-                    fields += "---@field " + name[1].str() + " " + getLuaPropertyType(type.empty() ? "" : type[1].str()) + "\n";
+                    const std::string luaType = getLuaPropertyType(type.empty() ? "" : type[1].str());
+                    if (!luaType.empty()) {
+                        fields += "---@field " + name[1].str() + " " + luaType + "\n";
+                    }
                 }
             }
             if (depth == 0) break;
@@ -1887,6 +1930,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
 
     sourceContent += buildInitSceneScriptsSource(scriptFiles);
     sourceContent += buildCleanupSceneScriptsSource(scriptFiles);
+    sourceContent += buildScriptButtonsSource(scriptFiles);
     sourceContent += buildInitPluginsSource();
 
     const fs::path cmakeFile = projectPath / "CMakeLists.txt";

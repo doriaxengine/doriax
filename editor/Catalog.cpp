@@ -1035,6 +1035,7 @@ namespace {
         }
 
         for (auto& prop : scriptEntry.properties) {
+            if (prop.type == ScriptPropertyType::Button) continue;
             if (prop.name == fieldName) {
                 PropertyData result;
                 result.type = Catalog::scriptPropertyTypeToPropertyType(prop.type);
@@ -3177,6 +3178,7 @@ namespace {
                 ps[enabledKey] = {PropertyType::Bool, UpdateFlags_None, nullptr, (void*)&script.enabled};
 
                 for (auto& prop : script.properties) {
+                    if (prop.type == ScriptPropertyType::Button) continue;
                     std::string key = "scripts[" + std::to_string(i) + "]." + prop.name;
                     PropertyData propData;
                     propData.type = Catalog::scriptPropertyTypeToPropertyType(prop.type);

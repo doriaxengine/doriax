@@ -255,6 +255,12 @@ void editor::Conector::cleanupEntity(Scene* scene, Entity entity){
     }
 }
 
+void editor::Conector::callScriptMethod(Scene* scene, Entity entity, size_t index, const std::string& name){
+    if (libHandle) {
+        callLibraryFunction(libHandle, "callScriptMethod", scene, entity, index, name.c_str());
+    }
+}
+
 bool editor::Conector::isLibraryConnected() const {
     return libHandle != nullptr;
 }

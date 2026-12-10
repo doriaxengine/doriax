@@ -1622,6 +1622,14 @@ Json scriptEntriesJson(Project* project, const std::vector<ScriptEntry>& scripts
                       {"path", FileUtils::pathToGenericUtf8(scriptPath(project, script))},
                       {"header_path", FileUtils::pathToGenericUtf8(script.headerPath)},
                       {"enabled", script.enabled}};
+        for (const ScriptProperty& prop : script.properties) {
+            if (prop.type == ScriptPropertyType::Button) {
+                entry["buttons"].push_back(prop.name);
+            }
+            for (const ScriptPropertyOption& option : prop.options) {
+                entry["options"][prop.name].push_back(prop.type == ScriptPropertyType::Int ? Json{{"name", option.name}, {"value", option.value}} : Json(option.name));
+            }
+        }
         if (script.type == ScriptType::CPP && !script.headerPath.empty() &&
                 !script.className.empty()) {
             fs::path headerPath = script.headerPath;

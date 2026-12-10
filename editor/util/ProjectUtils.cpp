@@ -2447,6 +2447,9 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
         // For now, leave as null entity. The editor will fill it later.
         return ScriptPropertyValue(EntityReference{NULL_ENTITY, 0});
     }
+
+    case ScriptPropertyType::Button:
+        break;
     }
 
     return ScriptPropertyValue{};
@@ -2535,6 +2538,8 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                         prop.type = ScriptPropertyType::Color4;
                     }else if (typeLower == "entity" || typeLower == "entitypointer" || typeLower == "pointer"){
                         prop.type = ScriptPropertyType::EntityReference;
+                    }else if (typeLower == "button"){
+                        prop.type = ScriptPropertyType::Button;
                     }else{
                         prop.type = ScriptPropertyType::EntityReference;
                         prop.ptrTypeName = typeStr;
@@ -2544,8 +2549,26 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                 }
                 lua_pop(L, 1);
 
+                // a list of names; an int keeps the position, from 1
+                lua_getfield(L, -1, "options");
+                if (lua_istable(L, -1) && (prop.type == ScriptPropertyType::Int || prop.type == ScriptPropertyType::String)) {
+                    const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, -1));
+                    for (lua_Integer i = 1; i <= count; i++) {
+                        lua_rawgeti(L, -1, i);
+                        if (lua_isstring(L, -1)) {
+                            prop.options.push_back({lua_tostring(L, -1), prop.type == ScriptPropertyType::Int ? static_cast<int>(i) : 0});
+                        }
+                        lua_pop(L, 1);
+                    }
+                }
+                lua_pop(L, 1);
+
                 lua_getfield(L, -1, "default");
                 prop.defaultValue = editor::ProjectUtils::luaValueToScriptPropertyValue(L, -1, prop.type);
+                if (!prop.options.empty() && !prop.isOption(prop.defaultValue)) {
+                    const ScriptPropertyOption& first = prop.options.front();
+                    prop.defaultValue = (prop.type == ScriptPropertyType::String) ? ScriptPropertyValue(first.name) : ScriptPropertyValue(first.value);
+                }
                 prop.value = prop.defaultValue;
                 lua_pop(L, 1);
 

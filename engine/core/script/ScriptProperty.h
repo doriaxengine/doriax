@@ -7,6 +7,7 @@
 #include <string>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 #include "ecs/Entity.h"
 #include "math/Vector2.h"
@@ -24,6 +25,10 @@ public: /* @DPROPERTY_TYPE: Type */
 #define GET_DPROPERTY_MACRO(_1, _2, NAME, ...) NAME
 #define DPROPERTY(...) GET_DPROPERTY_MACRO(__VA_ARGS__, DPROPERTY_2, DPROPERTY_1)(__VA_ARGS__)
 
+// A method without arguments, run from the editor in Play
+#define DBUTTON(DisplayName) \
+public:
+
 namespace doriax {
 
     class Scene;
@@ -38,7 +43,8 @@ namespace doriax {
         Vector4,
         Color3,
         Color4,
-        EntityReference
+        EntityReference,
+        Button
     };
 
     struct EntityReference {
@@ -58,12 +64,23 @@ namespace doriax {
         EntityReference
     >;
 
+    struct ScriptPropertyOption {
+        std::string name;
+        int value = 0;
+
+        bool operator==(const ScriptPropertyOption& other) const {
+            return name == other.name && value == other.value;
+        }
+    };
+
     struct DORIAX_API ScriptProperty {
         std::string name;
         std::string displayName;
         ScriptPropertyType type = ScriptPropertyType::Bool;
         ScriptPropertyValue value;
         ScriptPropertyValue defaultValue;
+        // Dropdown choices of an Int or String property
+        std::vector<ScriptPropertyOption> options;
 
         void* memberPtr = nullptr; // For editor use only
         void (*memberAccess)(void* member, ScriptPropertyValue& value, bool write) = nullptr;
@@ -123,6 +140,9 @@ namespace doriax {
             memberPtr = member;
             memberAccess = accessMember<T>;
         }
+
+        // A String option is its name, an Int one its value
+        bool isOption(const ScriptPropertyValue& option) const;
 
         // Synchronize the stored value to the actual member variable
         void syncToMember();

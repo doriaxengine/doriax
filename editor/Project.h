@@ -1086,6 +1086,8 @@ namespace doriax::editor{
         void updateAllScriptsProperties(uint32_t sceneId);
         // Returns true when a script property definition changed.
         bool updateScriptProperties(SceneProject* sceneProject, Entity entity, std::vector<ScriptEntry>& scripts, const std::string& inMemoryContent = "", const std::string& inMemoryPath = "");
+        // a script button, on the playing instance
+        void callScriptMethod(uint32_t sceneId, Entity entity, size_t scriptIndex, const std::string& name);
 
         static std::vector<Entity> getTopLevelEntities(const EntityRegistry* registry, const std::vector<Entity>& orderedEntities);
         // Remaps every entity reference across a set of entities. References to a mapped

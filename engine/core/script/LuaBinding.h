@@ -17,6 +17,7 @@ typedef int (*lua_CFunction) (lua_State *L);
 namespace doriax {
 
     class Scene;
+    struct ScriptEntry;
 
     class DORIAX_API LuaBinding {
         
@@ -98,6 +99,8 @@ namespace doriax {
         static void cleanupLuaScripts(Scene* scene);
         static void cleanupLuaScripts(Scene* scene, Entity entity);
         static void clearLoadedProjectModules();
+        // self:name() of a started script
+        static void callScriptMethod(const ScriptEntry& entry, const std::string& name);
 
         static std::string getLuaStackErrorString(lua_State* L, int index = -1);
         

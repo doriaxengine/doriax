@@ -161,7 +161,13 @@ const std::vector<doriax::editor::EngineAPISymbol>& getScriptMacroSymbols() {
         {"DPROPERTY", "Macro",
          "DPROPERTY(\"Display Name\") on the line above a public member exposes it as an editor property; "
          "DPROPERTY(\"Display Name\", Type) also forces the editor type. Types: Bool, Int, Float, String, "
-         "Vector2, Vector3, Vector4, Color3, Color4, EntityReference. From \"ScriptProperty.h\".",
+         "Vector2, Vector3, Vector4, Color3, Color4, EntityReference. A member of an enum declared in the same "
+         "header is a dropdown of its values. From \"ScriptProperty.h\".",
+         ""},
+        {"DBUTTON", "Macro",
+         "DBUTTON(\"Label\") on the line above a public method without arguments, e.g. void respawn(), shows a "
+         "button in the script's properties that calls it on the running instance while the scene plays. "
+         "From \"ScriptProperty.h\".",
          ""},
         {"REGISTER_ENGINE_EVENT", "Macro",
          "REGISTER_ENGINE_EVENT(onUpdate); in the constructor subscribes to a global Engine event; the class "
@@ -241,8 +247,9 @@ const std::vector<doriax::editor::EngineAPISymbol>& getLuaGlobalSymbols() {
         {"properties", "LuaScript",
          "Lua editor property declaration. In the returned module table set "
          "properties = { { name = \"speed\", displayName = \"Speed\", type = \"float\", default = 5.0 } }. Accepted "
-         "type strings: bool, int, float, string, vector2, vector3, vector4, color3, color4, entity. Each property is "
-         "read and written at runtime as self.<name>, e.g. self.speed.",
+         "type strings: bool, int, float, string, vector2, vector3, vector4, color3, color4, entity, button. Each property is "
+         "read and written at runtime as self.<name>, e.g. self.speed. options = { \"Idle\", \"Chase\" } makes a string "
+         "or int property a dropdown; an int holds the position, from 1. A button calls self:<name>() while the scene plays.",
          ""},
     };
     return globals;

@@ -1680,9 +1680,11 @@ std::string editor::Factory::createScriptComponent(int indentSpaces, EntityRegis
         code << ind << "script.scripts[" << idx << "].className = " << formatString(script.scripts[i].className) << ";\n";
         code << ind << "script.scripts[" << idx << "].enabled = " << formatBool(script.scripts[i].enabled) << ";\n";
 
-        for (size_t p = 0; p < script.scripts[i].properties.size(); p++) {
-            const ScriptProperty& prop = script.scripts[i].properties[p];
-            std::string pidx = std::to_string(p);
+        size_t count = 0;
+        for (const ScriptProperty& prop : script.scripts[i].properties) {
+            // pressed only in the editor
+            if (prop.type == ScriptPropertyType::Button) continue;
+            std::string pidx = std::to_string(count++);
             code << ind << "script.scripts[" << idx << "].properties.push_back(ScriptProperty());\n";
             code << ind << "script.scripts[" << idx << "].properties[" << pidx << "].name = " << formatString(prop.name) << ";\n";
             code << ind << "script.scripts[" << idx << "].properties[" << pidx << "].type = " << formatScriptPropertyType(prop.type) << ";\n";

@@ -1134,6 +1134,31 @@ bool editor::Properties::isOpen() const{
     return windowOpen;
 }
 
+// a DBUTTON method or a Lua button, on the playing scripts
+void editor::Properties::scriptButtonRow(SceneProject* sceneProject, const std::vector<Entity>& entities, size_t scriptIdx, const std::string& name, const std::string& label){
+    const bool playing = sceneProject->playState == ScenePlayState::PLAYING || sceneProject->playState == ScenePlayState::PAUSED;
+    const bool running = playing && std::any_of(entities.begin(), entities.end(), [&](Entity entity) {
+        const ScriptComponent* scriptComp = sceneProject->scene->findComponent<ScriptComponent>(entity);
+        return scriptComp && scriptIdx < scriptComp->scripts.size() && scriptComp->scripts[scriptIdx].instance;
+    });
+
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!running);
+    if (ImGui::Button((label + "##script_button_" + std::to_string(scriptIdx) + "_" + name).c_str(), ImVec2(-1, 0))) {
+        for (Entity entity : entities) {
+            Backend::getApp().enqueueMainThreadTask([this, sceneId = sceneProject->id, entity, scriptIdx, name]() {
+                project->callScriptMethod(sceneId, entity, scriptIdx, name);
+            });
+        }
+    }
+    ImGui::EndDisabled();
+    if (!running && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip(playing ? "The script is not running" : "Works while the scene plays");
+    }
+}
+
 editor::RowPropertyType editor::Properties::scriptPropertyTypeToRowPropertyType(ScriptPropertyType scriptType){
     switch (scriptType) {
         case doriax::ScriptPropertyType::Bool: return RowPropertyType::Bool;
@@ -3325,7 +3350,23 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
 
         bool inputChanged = false;
-        if (type == RowPropertyType::MultilineString){
+        if (settings.stringOptions){
+            if (ImGui::BeginCombo(("##combo_" + id).c_str(), newValue.c_str())){
+                for (size_t i = 0; i < settings.stringOptions->size(); i++){
+                    const std::string& option = (*settings.stringOptions)[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    if (ImGui::Selectable(option.c_str(), option == newValue) && option != newValue){
+                        for (Entity& entity : entities){
+                            cmd = new PropertyCmd<std::string>(project, sceneProject->id, entity, cpType, id, option, settings.onValueChanged);
+                            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                        }
+                        finishProperty = true;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }else if (type == RowPropertyType::MultilineString){
             inputChanged = ImGui::InputTextMultiline(("##input_string_"+id).c_str(), buffer.data(), buffer.size(), ImVec2(0, ImGui::GetTextLineHeight() * 6));
         }else{
             inputChanged = ImGui::InputText(("##input_string_"+id).c_str(), buffer.data(), buffer.size());
@@ -10022,6 +10063,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 // Compute dynamic first column width based on longest property label
                 float maxPropLabelSize = 0;
                 for (const ScriptProperty& prop : script.properties) {
+                    if (prop.type == ScriptPropertyType::Button) continue;
                     std::string displayName = prop.displayName.empty() ? prop.name : prop.displayName;
                     float size = getLabelSize(displayName);
                     if (size > maxPropLabelSize)
@@ -10036,9 +10078,28 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     std::string propertyId = "scripts[" + std::to_string(scriptIdx) + "]." + prop.name;
                     std::string displayName = prop.displayName.empty() ? prop.name : prop.displayName;
 
+                    if (prop.type == ScriptPropertyType::Button) {
+                        scriptButtonRow(sceneProject, entities, scriptIdx, prop.name, displayName);
+                        continue;
+                    }
+
                     RowPropertyType propType = scriptPropertyTypeToRowPropertyType(prop.type);
 
                     RowSettings propSettings;
+                    std::vector<EnumEntry> enumEntries;
+                    std::vector<std::string> stringOptions;
+                    if (!prop.options.empty() && prop.type == ScriptPropertyType::Int) {
+                        for (const ScriptPropertyOption& option : prop.options) {
+                            enumEntries.push_back({option.value, option.name.c_str()});
+                        }
+                        propType = RowPropertyType::Enum;
+                        propSettings.enumEntries = &enumEntries;
+                    } else if (!prop.options.empty() && prop.type == ScriptPropertyType::String) {
+                        for (const ScriptPropertyOption& option : prop.options) {
+                            stringOptions.push_back(option.name);
+                        }
+                        propSettings.stringOptions = &stringOptions;
+                    }
                     propSettings.onValueChanged = [this, sceneProject, entities, scriptIdx, propName = prop.name]() {
                         for (const Entity& e : entities) {
                             ScriptComponent& sc = sceneProject->scene->getComponent<ScriptComponent>(e);

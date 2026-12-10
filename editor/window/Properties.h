@@ -81,6 +81,8 @@ namespace doriax::editor{
         const char *format = "%.3f";
         bool showColors = true;
         std::vector<EnumEntry>* enumEntries = nullptr;
+        // a String row picks one of these
+        std::vector<std::string>* stringOptions = nullptr;
         std::vector<int>* sliderValues = nullptr;
         std::function<void()> onValueChanged = nullptr;
         // Some texture properties only accept file/data-backed images.
@@ -253,6 +255,7 @@ namespace doriax::editor{
         ComponentAddDialog componentAddDialog;
         TextureSlicerToolDialog textureSlicerToolDialog;
 
+        void scriptButtonRow(SceneProject* sceneProject, const std::vector<Entity>& entities, size_t scriptIdx, const std::string& name, const std::string& label);
         static RowPropertyType scriptPropertyTypeToRowPropertyType(ScriptPropertyType scriptType);
 
         // replace [number] with []

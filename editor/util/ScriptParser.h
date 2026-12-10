@@ -13,7 +13,10 @@ namespace doriax::editor {
 
     class ScriptParser {
     private:
-        static doriax::ScriptPropertyType inferTypeFromCppType(const std::string& cppType, std::string& ptrTypeName);
+        // nullopt for a type the editor has no field for
+        static std::optional<doriax::ScriptPropertyType> inferTypeFromCppType(const std::string& cppType, std::string& ptrTypeName);
+        // Values of an enum in the same file, empty if unreadable
+        static std::optional<std::vector<doriax::ScriptPropertyOption>> findEnumOptions(const std::string& content, const std::string& cppType);
         // nullopt falls back to the inferred C++ type
         static std::optional<doriax::ScriptPropertyType> parseExplicitType(const std::string& typeStr, const std::string& cppType);
         static std::string removeComments(const std::string& content);

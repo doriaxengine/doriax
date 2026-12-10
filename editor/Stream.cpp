@@ -780,6 +780,7 @@ std::string editor::Stream::scriptPropertyTypeToString(ScriptPropertyType type) 
         case ScriptPropertyType::Color3: return "Color3";
         case ScriptPropertyType::Color4: return "Color4";
         case ScriptPropertyType::EntityReference: return "EntityReference";
+        case ScriptPropertyType::Button: return "Button";
         default: return "Bool";
     }
 }
@@ -795,6 +796,7 @@ ScriptPropertyType editor::Stream::stringToScriptPropertyType(const std::string&
     if (str == "Color3") return ScriptPropertyType::Color3;
     if (str == "Color4") return ScriptPropertyType::Color4;
     if (str == "EntityReference") return ScriptPropertyType::EntityReference;
+    if (str == "Button") return ScriptPropertyType::Button;
     return ScriptPropertyType::Bool;
 }
 
@@ -2850,6 +2852,9 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
                     if (!prop.ptrTypeName.empty()) {
                         propNode["ptrTypeName"] = prop.ptrTypeName;
                     }
+                    if (prop.isButton) {
+                        propNode["isButton"] = true;
+                    }
                     propertiesNode.push_back(propNode);
                 }
                 scriptNode["properties"] = propertiesNode;
@@ -2999,6 +3004,9 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
                     }
                     if (propNode["ptrTypeName"]) {
                         prop.ptrTypeName = propNode["ptrTypeName"].as<std::string>();
+                    }
+                    if (propNode["isButton"]) {
+                        prop.isButton = propNode["isButton"].as<bool>();
                     }
                     script.properties.push_back(prop);
                 }
@@ -3804,6 +3812,19 @@ YAML::Node editor::Stream::encodeScriptProperty(const ScriptProperty& prop) {
         node["ptrTypeName"] = prop.ptrTypeName;
     }
 
+    // names, and the values of an Int
+    for (const ScriptPropertyOption& option : prop.options) {
+        if (prop.type == ScriptPropertyType::Int) {
+            YAML::Node optionNode;
+            optionNode["name"] = option.name;
+            optionNode["value"] = option.value;
+            node["options"].push_back(optionNode);
+        } else {
+            node["options"].push_back(option.name);
+        }
+        node["options"].SetStyle(YAML::EmitterStyle::Flow);
+    }
+
     // getValue falls back to the type default instead of throwing on a stale value
     switch (prop.type) {
         case ScriptPropertyType::Bool:
@@ -3845,6 +3866,8 @@ YAML::Node editor::Stream::encodeScriptProperty(const ScriptProperty& prop) {
             }
             break;
         }
+        case ScriptPropertyType::Button:
+            break;
     }
 
     return node;
@@ -3860,6 +3883,16 @@ ScriptProperty editor::Stream::decodeScriptProperty(const YAML::Node& node) {
     // Restore ptrTypeName if it exists
     if (node["ptrTypeName"]) {
         prop.ptrTypeName = node["ptrTypeName"].as<std::string>();
+    }
+
+    if (node["options"]) {
+        for (const auto& optionNode : node["options"]) {
+            if (optionNode.IsMap()) {
+                prop.options.push_back({optionNode["name"].as<std::string>(""), optionNode["value"].as<int>(0)});
+            } else {
+                prop.options.push_back({optionNode.as<std::string>(""), 0});
+            }
+        }
     }
 
     if (node["value"]) {
@@ -3900,6 +3933,8 @@ ScriptProperty editor::Stream::decodeScriptProperty(const YAML::Node& node) {
                 prop.defaultValue = EntityReference{node["defaultValue"] ? node["defaultValue"].as<Entity>(NULL_ENTITY) : Entity(NULL_ENTITY), 0};
                 break;
             }
+            case ScriptPropertyType::Button:
+                break;
         }
     } else {
         // Initialize with default values if no value is provided
@@ -3914,6 +3949,7 @@ ScriptProperty editor::Stream::decodeScriptProperty(const YAML::Node& node) {
             case ScriptPropertyType::Vector4:
             case ScriptPropertyType::Color4: prop.value = Vector4(); prop.defaultValue = Vector4(); break;
             case ScriptPropertyType::EntityReference: prop.value = EntityReference{NULL_ENTITY, 0}; prop.defaultValue = EntityReference{NULL_ENTITY, 0}; break;
+            case ScriptPropertyType::Button: break;
         }
     }
 

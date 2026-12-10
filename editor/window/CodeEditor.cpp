@@ -132,7 +132,7 @@ std::string luaPropertyClass(const std::string& type) {
 
     static const std::unordered_set<std::string> primitives = {
         "bool", "boolean", "int", "integer", "float", "number", "string",
-        "entity", "entitypointer", "pointer"
+        "entity", "entitypointer", "pointer", "button"
     };
     if (primitives.count(lower)) return "";
 

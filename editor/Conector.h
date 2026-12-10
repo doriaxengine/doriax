@@ -32,6 +32,8 @@ namespace doriax::editor{
         void initPlugins();
         void cleanup(Scene* sceneProject);
         void cleanupEntity(Scene* scene, Entity entity);
+        // a DBUTTON method of a C++ script
+        void callScriptMethod(Scene* scene, Entity entity, size_t index, const std::string& name);
 
         bool isLibraryConnected() const;
     };

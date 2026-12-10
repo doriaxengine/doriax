@@ -26,6 +26,7 @@ namespace doriax::editor {
         std::string name;
         bool isPtr;
         std::string ptrTypeName;
+        bool isButton = false;
     };
 
     struct SceneScriptSource {
@@ -125,6 +126,7 @@ namespace doriax::editor {
         std::string getPlatformCMakeConfig(bool vsyncEnabled, const WindowSettings& windowSettings, const fs::path& projectPath, const fs::path& assetsPath, const fs::path& luaPath);
         std::string buildInitSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles);
         std::string buildCleanupSceneScriptsSource(const std::vector<SceneScriptSource>& scriptFiles);
+        std::string buildScriptButtonsSource(const std::vector<SceneScriptSource>& scriptFiles);
         // initPlugins(), which adds the plugin classes the platform builds
         std::string buildInitPluginsSource() const;
 

@@ -217,6 +217,8 @@ static bool scriptPropertyValuesEqual(ScriptPropertyType type, const ScriptPrope
             const EntityReference* b = std::get_if<EntityReference>(&rhs);
             return a && b && a->entity == b->entity;
         }
+        case ScriptPropertyType::Button:
+            return true;
     }
 
     return false;
@@ -249,6 +251,7 @@ static bool mergeScriptProperties(std::vector<ScriptProperty>& properties, const
             currentIt->displayName != parsedProp.displayName ||
             !sameType ||
             currentIt->ptrTypeName != parsedProp.ptrTypeName ||
+            currentIt->options != parsedProp.options ||
             defaultChanged) {
             hasChanges = true;
         }
@@ -257,10 +260,13 @@ static bool mergeScriptProperties(std::vector<ScriptProperty>& properties, const
         merged.displayName = parsedProp.displayName;
         merged.type = parsedProp.type;
         merged.ptrTypeName = parsedProp.ptrTypeName;
+        merged.options = parsedProp.options;
         merged.defaultValue = parsedProp.defaultValue;
 
-        if (updateValue) {
+        // an option taken out of the list
+        if (updateValue || (!merged.options.empty() && !merged.isOption(merged.value))) {
             merged.value = parsedProp.defaultValue;
+            hasChanges = true;
         }
 
         mergedProperties.push_back(std::move(merged));
@@ -279,6 +285,7 @@ static std::vector<editor::ScriptPropertyInfo> toScriptPropertyInfos(const std::
         info.name = prop.name;
         info.isPtr = (prop.type == ScriptPropertyType::EntityReference) || !prop.ptrTypeName.empty();
         info.ptrTypeName = prop.ptrTypeName;
+        info.isButton = (prop.type == ScriptPropertyType::Button);
         infos.push_back(std::move(info));
     }
 
@@ -8985,6 +8992,22 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
     }
 
     return hasChanges;
+}
+
+void editor::Project::callScriptMethod(uint32_t sceneId, Entity entity, size_t scriptIndex, const std::string& name) {
+    SceneProject* sceneProject = getScene(sceneId);
+    if (!sceneProject || (sceneProject->playState != ScenePlayState::PLAYING && sceneProject->playState != ScenePlayState::PAUSED)) return;
+    if (!sceneProject->scene->isEntityCreated(entity)) return;
+
+    ScriptComponent* scriptComp = sceneProject->scene->findComponent<ScriptComponent>(entity);
+    if (!scriptComp || scriptIndex >= scriptComp->scripts.size()) return;
+
+    const ScriptEntry& entry = scriptComp->scripts[scriptIndex];
+    if (entry.type == ScriptType::LUA) {
+        LuaBinding::callScriptMethod(entry, name);
+    } else if (entry.instance) {
+        conector.callScriptMethod(sceneProject->scene, entity, scriptIndex, name);
+    }
 }
 
 bool editor::Project::createEntityBundle(uint32_t sceneId, fs::path filepath, YAML::Node entityNode){

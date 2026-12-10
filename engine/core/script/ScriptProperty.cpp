@@ -13,7 +13,21 @@ namespace doriax {
         Log::warn("Script property '%s' had a value of another type, reset to default", name.c_str());
     }
 
+    bool ScriptProperty::isOption(const ScriptPropertyValue& option) const {
+        for (const ScriptPropertyOption& entry : options) {
+            if (const std::string* text = std::get_if<std::string>(&option)) {
+                if (*text == entry.name) return true;
+            } else if (const int* number = std::get_if<int>(&option)) {
+                if (*number == entry.value) return true;
+            }
+        }
+
+        return false;
+    }
+
     void ScriptProperty::syncToMember() {
+        if (type == ScriptPropertyType::Button) return;
+
         if (memberPtr) {
             if (memberAccess) memberAccess(memberPtr, value, true);
         } else if (luaRef != 0 && !name.empty()) {
@@ -95,6 +109,9 @@ namespace doriax {
                         lua_pushnil(L);
                     }
                     break;
+                case ScriptPropertyType::Button:
+                    lua_pushnil(L);
+                    break;
             }
 
             lua_setfield(L, -2, name.c_str()); // instance[name] = value
@@ -103,6 +120,8 @@ namespace doriax {
     }
 
     void ScriptProperty::syncFromMember() {
+        if (type == ScriptPropertyType::Button) return;
+
         if (memberPtr) {
             if (memberAccess) memberAccess(memberPtr, value, false);
         } else if (luaRef != 0 && !name.empty()) {
@@ -175,6 +194,8 @@ namespace doriax {
                     }
                     break;
                 }
+                case ScriptPropertyType::Button:
+                    break;
             }
 
             lua_pop(L, 2); // Pop value and instance table
