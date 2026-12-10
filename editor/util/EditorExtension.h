@@ -1,0 +1,122 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include "CommandRunner.h"
+#include "ai/AiTypes.h"
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace doriax::editor {
+
+    class EditorExtensions;
+
+    // A plugin's editor part: what it asked of the editor, in any language
+    class EditorExtension {
+    public:
+        struct MenuItem {
+            std::string path; // "Group/Item"
+            std::function<void()> run;
+        };
+
+        struct Window {
+            std::string title;
+            std::function<void()> draw;
+            bool open = false;
+            std::string error; // stops drawing it until a reload
+        };
+
+        struct Handler {
+            std::string event;
+            std::function<void(const std::vector<std::string>&)> run;
+        };
+
+        // A program of run(), on a thread of its own
+        struct Run {
+            int id = 0;
+            std::function<void(const std::string&, int)> done;
+            std::function<void(const std::string&)> line;
+            CommandRunner runner;
+            std::thread thread;
+            std::mutex mutex;
+            // what the thread read and the main one has not taken
+            std::string pending;
+            bool ended = false;
+            std::string output;
+            size_t lineStart = 0;
+            bool cancelled = false;
+        };
+
+        enum class LogLevel { Info, Warning, Error };
+        enum class CallState { Ran, Busy, NoProject };
+
+        EditorExtension(EditorExtensions& manager, const std::string& plugin, const std::filesystem::path& dir);
+        virtual ~EditorExtension();
+
+        EditorExtension(const EditorExtension&) = delete;
+        EditorExtension& operator=(const EditorExtension&) = delete;
+
+        // Runs the plugin's code, which asks for menus, windows and events
+        void start();
+        // Ends its programs and all it asked for; windows keep their place
+        virtual void stop();
+        // Newest write time of its sources, for the reload on a change
+        virtual std::filesystem::file_time_type getSourcesTime() const = 0;
+
+        const std::string& getPlugin() const;
+        const std::filesystem::path& getDir() const;
+        EditorExtensions& getManager() const;
+
+        // What a plugin calls. A text returned is why it can't be done
+
+        void log(LogLevel level, const std::string& text);
+        std::string addMenuItem(const std::string& path, std::function<void()> run);
+        std::string addWindow(const std::string& title, std::function<void()> draw, bool open);
+        // False with no window of this title
+        bool setWindowOpen(const std::string& title, bool open);
+        std::string on(const std::string& event, std::function<void(const std::vector<std::string>&)> run);
+        // An editor action; result is set when it ran
+        CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
+        // A shell command, or a program with its arguments when it has one.
+        // Returns its id; line may be empty
+        int run(const std::string& command, const std::vector<std::string>& program, const std::filesystem::path& folder,
+                std::function<void(const std::string&, int)> done, std::function<void(const std::string&)> line);
+        // False when it had ended; its done is not called
+        bool cancel(int id);
+        // A function of the plugin raised an error
+        void failed(const std::string& error);
+
+        // Read by the manager
+
+        std::vector<MenuItem> menuItems;
+        std::vector<Window> windows;
+        std::vector<Handler> handlers;
+        std::filesystem::file_time_type sourcesTime;
+        // of the last function that failed
+        std::string lastError;
+
+        // Gives the programs' output to their functions
+        void updateRuns();
+
+    protected:
+        // The language's side of start(); a text when the code can't run
+        virtual std::string load() = 0;
+
+    private:
+        EditorExtensions& manager;
+        std::string plugin;
+        std::filesystem::path dir;
+        std::vector<std::unique_ptr<Run>> runs;
+        int lastRun = 0;
+
+        void stopRuns();
+    };
+
+}

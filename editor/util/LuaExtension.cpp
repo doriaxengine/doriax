@@ -1,0 +1,697 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#include "LuaExtension.h"
+
+#include "EditorExtensions.h"
+#include "ExtensionUI.h"
+#include "Project.h"
+#include "util/FileUtils.h"
+#include "util/NativePlugins.h"
+#include "ai/EditorActionRegistry.h"
+
+#include "lua.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
+using namespace doriax;
+
+namespace fs = std::filesystem;
+using Json = editor::ai::Json;
+using LogLevel = editor::EditorExtension::LogLevel;
+
+namespace {
+
+    const char* extensionKey = "doriax.editorExtension";
+    const int maxJsonDepth = 64;
+
+    // A Lua function kept in the registry while the editor may call it
+    struct LuaFunction {
+        lua_State* L;
+        int ref;
+
+        // the one at this stack index
+        LuaFunction(lua_State* L, int index) : L(L) {
+            lua_pushvalue(L, index);
+            ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        ~LuaFunction() {
+            luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        }
+        LuaFunction(const LuaFunction&) = delete;
+        LuaFunction& operator=(const LuaFunction&) = delete;
+    };
+
+    editor::LuaExtension* getExtension(lua_State* L) {
+        lua_getfield(L, LUA_REGISTRYINDEX, extensionKey);
+        auto* extension = static_cast<editor::LuaExtension*>(lua_touserdata(L, -1));
+        lua_pop(L, 1);
+        return extension;
+    }
+
+    // Leaves print()'s text on the stack; Lua builds it, as __tostring can raise
+    void pushLogLine(lua_State* L) {
+        const int count = lua_gettop(L);
+        luaL_Buffer buffer;
+        luaL_buffinit(L, &buffer);
+        for (int i = 1; i <= count; i++) {
+            if (i > 1) luaL_addchar(&buffer, '\t');
+            luaL_tolstring(L, i, nullptr);
+            luaL_addvalue(&buffer);
+        }
+        luaL_pushresult(&buffer);
+    }
+
+    int log(lua_State* L, LogLevel level) {
+        pushLogLine(L);
+        size_t length = 0;
+        const char* text = lua_tolstring(L, -1, &length);
+        getExtension(L)->log(level, std::string(text, length));
+        return 0;
+    }
+
+    int luaLog(lua_State* L) {
+        return log(L, LogLevel::Info);
+    }
+
+    int luaWarn(lua_State* L) {
+        return log(L, LogLevel::Warning);
+    }
+
+    int luaError(lua_State* L) {
+        return log(L, LogLevel::Error);
+    }
+
+    // Raises the text pushError() left. Called with no C++ object
+    // alive: a Lua error leaves the function without ending them
+    int raise(lua_State* L, bool failed) {
+        return failed ? lua_error(L) : 0;
+    }
+
+    // True when the editor's answer is an error, left on the stack
+    bool pushError(lua_State* L, const std::string& error) {
+        if (error.empty()) return false;
+        lua_pushlstring(L, error.data(), error.size());
+        return true;
+    }
+
+    int luaAddMenuItem(lua_State* L) {
+        const char* path = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->addMenuItem(path, [extension, function]() {
+                extension->callFunction(function->ref);
+            }));
+        }
+        return raise(L, failed);
+    }
+
+    int luaAddWindow(lua_State* L) {
+        const char* title = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const bool open = lua_toboolean(L, 3) != 0;
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->addWindow(title, [extension, function]() {
+                extension->callFunction(function->ref);
+            }, open));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.on(event, callback)
+    int luaOn(lua_State* L) {
+        const char* event = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->on(event, [extension, function](const std::vector<std::string>& args) {
+                extension->callFunction(function->ref, args);
+            }));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.run(command, callback, options): its id
+    int luaRun(lua_State* L) {
+        // a shell command, or a program and its arguments
+        const bool list = lua_istable(L, 1);
+        const char* command = list ? "" : luaL_checkstring(L, 1);
+        const lua_Integer count = list ? static_cast<lua_Integer>(lua_rawlen(L, 1)) : 0;
+        if (list && count == 0) return luaL_error(L, "Editor.run: the list needs a program");
+        for (lua_Integer i = 1; i <= count; i++) {
+            size_t length = 0;
+            const bool text = lua_rawgeti(L, 1, i) == LUA_TSTRING;
+            if (!text || std::strlen(lua_tolstring(L, -1, &length)) != length) {
+                return luaL_error(L, "Editor.run: item %d of the list must be a string, with no zero byte", static_cast<int>(i));
+            }
+            lua_pop(L, 1);
+        }
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const bool options = !lua_isnoneornil(L, 3);
+        if (options) luaL_checktype(L, 3, LUA_TTABLE);
+        lua_settop(L, 3);
+        for (const char* field : {"folder", "onLine"}) {
+            if (options) lua_getfield(L, 3, field);
+            else lua_pushnil(L);
+        }
+        if (!lua_isnil(L, 4) && lua_type(L, 4) != LUA_TSTRING) return luaL_error(L, "Editor.run: folder must be a string");
+        if (!lua_isnil(L, 5) && !lua_isfunction(L, 5)) return luaL_error(L, "Editor.run: onLine must be a function");
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            editor::Project* project = extension->getManager().getProject();
+            fs::path folder = project ? project->getProjectPath() : fs::path();
+            std::error_code ec;
+            if (lua_isstring(L, 4)) folder /= fs::u8path(lua_tostring(L, 4));
+            if (lua_isnil(L, 4) || fs::is_directory(folder, ec)) {
+                std::vector<std::string> program;
+                for (lua_Integer i = 1; i <= count; i++) {
+                    lua_rawgeti(L, 1, i);
+                    program.push_back(lua_tostring(L, -1));
+                    lua_pop(L, 1);
+                }
+                const auto done = std::make_shared<LuaFunction>(L, 2);
+                std::function<void(const std::string&)> line;
+                if (lua_isfunction(L, 5)) {
+                    const auto function = std::make_shared<LuaFunction>(L, 5);
+                    line = [extension, function](const std::string& text) {
+                        extension->callFunction(function->ref, {text});
+                    };
+                }
+                lua_pushinteger(L, extension->run(command, program, folder, [extension, done](const std::string& output, int code) {
+                    extension->callFunction(done->ref, {output}, code);
+                }, line));
+                return 1;
+            }
+        }
+        return luaL_error(L, "Editor.run: no folder \"%s\"", lua_tostring(L, 4));
+    }
+
+    // Editor.cancel(id): whether the program was still running
+    int luaCancel(lua_State* L) {
+        const lua_Integer id = luaL_checkinteger(L, 1);
+        lua_pushboolean(L, getExtension(L)->cancel(static_cast<int>(id)));
+        return 1;
+    }
+
+    int luaOpenWindow(lua_State* L) {
+        lua_pushboolean(L, getExtension(L)->setWindowOpen(luaL_checkstring(L, 1), true));
+        return 1;
+    }
+
+    int luaCloseWindow(lua_State* L) {
+        lua_pushboolean(L, getExtension(L)->setWindowOpen(luaL_checkstring(L, 1), false));
+        return 1;
+    }
+
+    int luaPluginName(lua_State* L) {
+        lua_pushstring(L, getExtension(L)->getPlugin().c_str());
+        return 1;
+    }
+
+    int luaPluginPath(lua_State* L) {
+        lua_pushstring(L, editor::FileUtils::pathToGenericUtf8(getExtension(L)->getDir().parent_path()).c_str());
+        return 1;
+    }
+
+    int luaProjectPath(lua_State* L) {
+        editor::Project* project = getExtension(L)->getManager().getProject();
+        lua_pushstring(L, project ? editor::FileUtils::pathToGenericUtf8(project->getProjectPath()).c_str() : "");
+        return 1;
+    }
+
+    void pushJson(lua_State* L, const Json& value, int depth) {
+        if (depth > maxJsonDepth || !lua_checkstack(L, 4)) {
+            lua_pushnil(L);
+            return;
+        }
+        if (value.is_object()) {
+            lua_createtable(L, 0, static_cast<int>(value.size()));
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                pushJson(L, it.value(), depth + 1);
+                lua_setfield(L, -2, it.key().c_str());
+            }
+        } else if (value.is_array()) {
+            lua_createtable(L, static_cast<int>(value.size()), 0);
+            lua_Integer index = 1;
+            for (const Json& item : value) {
+                pushJson(L, item, depth + 1);
+                lua_rawseti(L, -2, index++);
+            }
+        } else if (value.is_boolean()) {
+            lua_pushboolean(L, value.get<bool>());
+        } else if (value.is_number_integer()) {
+            lua_pushinteger(L, static_cast<lua_Integer>(value.get<long long>()));
+        } else if (value.is_number()) {
+            lua_pushnumber(L, value.get<double>());
+        } else if (value.is_string()) {
+            const std::string& text = value.get_ref<const std::string&>();
+            lua_pushlstring(L, text.data(), text.size());
+        } else {
+            lua_pushnil(L);
+        }
+    }
+
+    // A table with keys 1 to n is an array, any other one an object
+    bool toJson(lua_State* L, int index, int depth, Json& out, std::string& error) {
+        index = lua_absindex(L, index);
+        switch (lua_type(L, index)) {
+            case LUA_TNIL: out = nullptr; return true;
+            case LUA_TBOOLEAN: out = lua_toboolean(L, index) != 0; return true;
+            case LUA_TNUMBER:
+                if (lua_isinteger(L, index)) out = static_cast<long long>(lua_tointeger(L, index));
+                else out = static_cast<double>(lua_tonumber(L, index));
+                return true;
+            case LUA_TSTRING: {
+                size_t length = 0;
+                const char* text = lua_tolstring(L, index, &length);
+                out = std::string(text, length);
+                return true;
+            }
+            case LUA_TTABLE: {
+                if (depth > maxJsonDepth || !lua_checkstack(L, 4)) {
+                    error = "the table is nested too deep";
+                    return false;
+                }
+                const lua_Unsigned length = lua_rawlen(L, index);
+                size_t count = 0;
+                bool array = true;
+                lua_pushnil(L);
+                while (lua_next(L, index) != 0) {
+                    count++;
+                    if (!lua_isinteger(L, -2) || lua_tointeger(L, -2) < 1 || static_cast<lua_Unsigned>(lua_tointeger(L, -2)) > length) array = false;
+                    lua_pop(L, 1);
+                }
+                out = (array && count > 0) ? Json::array() : Json::object();
+                if (array && count > 0) {
+                    for (lua_Unsigned i = 1; i <= length; i++) {
+                        lua_rawgeti(L, index, static_cast<lua_Integer>(i));
+                        Json item;
+                        const bool converted = toJson(L, -1, depth + 1, item, error);
+                        lua_pop(L, 1);
+                        if (!converted) return false;
+                        out.push_back(std::move(item));
+                    }
+                    return true;
+                }
+                lua_pushnil(L);
+                while (lua_next(L, index) != 0) {
+                    std::string key;
+                    if (lua_type(L, -2) == LUA_TSTRING) {
+                        size_t length = 0;
+                        const char* text = lua_tolstring(L, -2, &length);
+                        key.assign(text, length);
+                    } else if (lua_isinteger(L, -2)) {
+                        key = std::to_string(lua_tointeger(L, -2));
+                    } else {
+                        lua_pop(L, 2);
+                        error = "table keys must be strings or integers";
+                        return false;
+                    }
+                    Json item;
+                    const bool converted = toJson(L, -1, depth + 1, item, error);
+                    lua_pop(L, 1);
+                    if (!converted) {
+                        lua_pop(L, 1);
+                        return false;
+                    }
+                    out[key] = std::move(item);
+                }
+                return true;
+            }
+            default:
+                error = std::string("a ") + luaL_typename(L, index) + " can't go to the editor";
+                return false;
+        }
+    }
+
+    // An empty table is {}, which the tool's schema can tell is []
+    void fixEmptyArrays(Json& value, const Json& schema, int depth) {
+        if (depth > maxJsonDepth || !schema.is_object()) return;
+        if (value.is_object() && value.empty() && schema.value("type", Json()) == "array") {
+            value = Json::array();
+        } else if (value.is_object()) {
+            const auto properties = schema.find("properties");
+            if (properties == schema.end() || !properties->is_object()) return;
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                const auto property = properties->find(it.key());
+                if (property != properties->end()) fixEmptyArrays(it.value(), *property, depth + 1);
+            }
+        } else if (value.is_array()) {
+            const auto items = schema.find("items");
+            if (items == schema.end()) return;
+            for (Json& item : value) fixEmptyArrays(item, *items, depth + 1);
+        }
+    }
+
+    // Editor.call(tool, args): data and message, or nil and message
+    int luaCall(lua_State* L) {
+        const char* name = luaL_checkstring(L, 1);
+        bool busy = false;
+        {
+            std::string error;
+            Json arguments = Json::object();
+            if (!lua_isnoneornil(L, 2)) {
+                if (!lua_istable(L, 2) || !toJson(L, 2, 0, arguments, error)) {
+                    if (error.empty()) error = "the arguments must be a table";
+                } else if (!arguments.is_object()) {
+                    error = "the arguments must be a table of named values";
+                } else {
+                    fixEmptyArrays(arguments, editor::ai::EditorActionRegistry::getTool(name).parameters, 0);
+                }
+            }
+            if (error.empty()) {
+                editor::ai::ActionResult result;
+                const editor::EditorExtension::CallState state = getExtension(L)->call(name, arguments, result);
+                if (state == editor::EditorExtension::CallState::NoProject) {
+                    error = "no project is open";
+                } else if (state == editor::EditorExtension::CallState::Busy) {
+                    busy = true;
+                } else if (!lua_checkstack(L, 2)) {
+                    error = "out of Lua stack";
+                } else if (result.success) {
+                    pushJson(L, result.data, 0);
+                    lua_pushlstring(L, result.message.data(), result.message.size());
+                    return 2;
+                } else {
+                    lua_pushnil(L);
+                    lua_pushlstring(L, result.message.data(), result.message.size());
+                    return 2;
+                }
+            }
+            if (!busy) {
+                // what luaL_error would raise, with the caller's line first
+                luaL_where(L, 1);
+                lua_pushfstring(L, "Editor.call(\"%s\"): %s", name, error.c_str());
+                lua_concat(L, 2);
+            }
+        }
+        if (busy) {
+            lua_pushnil(L);
+            lua_pushstring(L, "the editor is saving, building or starting Play: call again later");
+            return 2;
+        }
+        return lua_error(L);
+    }
+
+    // Editor.tools(): what Editor.call takes
+    int luaTools(lua_State* L) {
+        const std::vector<editor::ai::ToolDefinition> tools = editor::ai::EditorActionRegistry::tools();
+        lua_createtable(L, static_cast<int>(tools.size()), 0);
+        lua_Integer index = 1;
+        for (const editor::ai::ToolDefinition& tool : tools) {
+            lua_createtable(L, 0, 4);
+            lua_pushstring(L, tool.name.c_str());
+            lua_setfield(L, -2, "name");
+            lua_pushstring(L, tool.description.c_str());
+            lua_setfield(L, -2, "description");
+            lua_pushboolean(L, !tool.readOnly);
+            lua_setfield(L, -2, "changes");
+            pushJson(L, tool.parameters, 0);
+            lua_setfield(L, -2, "parameters");
+            lua_rawseti(L, -2, index++);
+        }
+        return 1;
+    }
+
+    void checkDrawing(lua_State* L) {
+        if (!getExtension(L)->getManager().isDrawing()) luaL_error(L, "UI functions run only while a window draws");
+    }
+
+    int uiText(lua_State* L) {
+        checkDrawing(L);
+        size_t length = 0;
+        const char* text = luaL_checklstring(L, 1, &length);
+        editor::ExtensionUI::text(std::string(text, length));
+        return 0;
+    }
+
+    int uiTextWrapped(lua_State* L) {
+        checkDrawing(L);
+        editor::ExtensionUI::textWrapped(luaL_checkstring(L, 1));
+        return 0;
+    }
+
+    int uiTextDisabled(lua_State* L) {
+        checkDrawing(L);
+        editor::ExtensionUI::textDisabled(luaL_checkstring(L, 1));
+        return 0;
+    }
+
+    int uiSeparator(lua_State* L) {
+        checkDrawing(L);
+        editor::ExtensionUI::separator();
+        return 0;
+    }
+
+    int uiSameLine(lua_State* L) {
+        checkDrawing(L);
+        editor::ExtensionUI::sameLine();
+        return 0;
+    }
+
+    int uiSpacing(lua_State* L) {
+        checkDrawing(L);
+        editor::ExtensionUI::spacing();
+        return 0;
+    }
+
+    int uiButton(lua_State* L) {
+        checkDrawing(L);
+        lua_pushboolean(L, editor::ExtensionUI::button(luaL_checkstring(L, 1)));
+        return 1;
+    }
+
+    int uiCollapsingHeader(lua_State* L) {
+        checkDrawing(L);
+        lua_pushboolean(L, editor::ExtensionUI::collapsingHeader(luaL_checkstring(L, 1), lua_toboolean(L, 2) != 0));
+        return 1;
+    }
+
+    // Widgets that edit a value return it, then whether it changed this frame
+    int uiCheckbox(lua_State* L) {
+        checkDrawing(L);
+        bool value = lua_toboolean(L, 2) != 0;
+        const bool changed = editor::ExtensionUI::checkbox(luaL_checkstring(L, 1), value);
+        lua_pushboolean(L, value);
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    int uiInputText(lua_State* L) {
+        checkDrawing(L);
+        const char* label = luaL_checkstring(L, 1);
+        size_t length = 0;
+        const char* text = luaL_optlstring(L, 2, "", &length);
+        std::string value(text, length);
+        const bool changed = editor::ExtensionUI::inputText(label, value);
+        lua_pushlstring(L, value.data(), value.size());
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    int uiInputFloat(lua_State* L) {
+        checkDrawing(L);
+        float value = static_cast<float>(luaL_optnumber(L, 2, 0));
+        const bool changed = editor::ExtensionUI::inputFloat(luaL_checkstring(L, 1), value);
+        lua_pushnumber(L, value);
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    int uiInputInt(lua_State* L) {
+        checkDrawing(L);
+        int value = static_cast<int>(luaL_optinteger(L, 2, 0));
+        const bool changed = editor::ExtensionUI::inputInt(luaL_checkstring(L, 1), value);
+        lua_pushinteger(L, value);
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    int uiSliderFloat(lua_State* L) {
+        checkDrawing(L);
+        float value = static_cast<float>(luaL_optnumber(L, 2, 0));
+        const float minValue = static_cast<float>(luaL_optnumber(L, 3, 0));
+        const float maxValue = static_cast<float>(luaL_optnumber(L, 4, 1));
+        const bool changed = editor::ExtensionUI::sliderFloat(luaL_checkstring(L, 1), value, minValue, maxValue);
+        lua_pushnumber(L, value);
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    // UI.combo(label, index, items): index starts at 1, as Lua lists do
+    int uiCombo(lua_State* L) {
+        checkDrawing(L);
+        const char* label = luaL_checkstring(L, 1);
+        int index = static_cast<int>(luaL_optinteger(L, 2, 1)) - 1;
+        luaL_checktype(L, 3, LUA_TTABLE);
+        // the texts first, in Lua, as __tostring can raise
+        const lua_Unsigned length = lua_rawlen(L, 3);
+        lua_createtable(L, static_cast<int>(std::min<lua_Unsigned>(length, 1024)), 0);
+        const int texts = lua_gettop(L);
+        for (lua_Unsigned i = 1; i <= length; i++) {
+            lua_rawgeti(L, 3, static_cast<lua_Integer>(i));
+            luaL_tolstring(L, -1, nullptr);
+            lua_rawseti(L, texts, static_cast<lua_Integer>(i));
+            lua_pop(L, 1);
+        }
+        std::vector<std::string> items;
+        for (lua_Unsigned i = 1; i <= length; i++) {
+            lua_rawgeti(L, texts, static_cast<lua_Integer>(i));
+            size_t textLength = 0;
+            const char* text = lua_tolstring(L, -1, &textLength);
+            items.emplace_back(text, textLength);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        const bool changed = editor::ExtensionUI::combo(label, index, items);
+        lua_pushinteger(L, index + 1);
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
+    int traceback(lua_State* L) {
+        const char* message = lua_tostring(L, 1);
+        luaL_traceback(L, L, message ? message : "error", 1);
+        return 1;
+    }
+
+    const luaL_Reg editorFunctions[] = {
+        {"addMenuItem", luaAddMenuItem},
+        {"addWindow", luaAddWindow},
+        {"on", luaOn},
+        {"openWindow", luaOpenWindow},
+        {"closeWindow", luaCloseWindow},
+        {"call", luaCall},
+        {"run", luaRun},
+        {"cancel", luaCancel},
+        {"tools", luaTools},
+        {"log", luaLog},
+        {"warn", luaWarn},
+        {"error", luaError},
+        {"pluginName", luaPluginName},
+        {"pluginPath", luaPluginPath},
+        {"projectPath", luaProjectPath},
+        {nullptr, nullptr}
+    };
+
+    const luaL_Reg uiFunctions[] = {
+        {"text", uiText},
+        {"textWrapped", uiTextWrapped},
+        {"textDisabled", uiTextDisabled},
+        {"separator", uiSeparator},
+        {"sameLine", uiSameLine},
+        {"spacing", uiSpacing},
+        {"button", uiButton},
+        {"collapsingHeader", uiCollapsingHeader},
+        {"checkbox", uiCheckbox},
+        {"inputText", uiInputText},
+        {"inputFloat", uiInputFloat},
+        {"inputInt", uiInputInt},
+        {"sliderFloat", uiSliderFloat},
+        {"combo", uiCombo},
+        {nullptr, nullptr}
+    };
+
+}
+
+editor::LuaExtension::~LuaExtension() {
+    stop();
+}
+
+void editor::LuaExtension::stop() {
+    // its functions leave the registry before the state ends
+    EditorExtension::stop();
+    if (state) {
+        lua_close(state);
+        state = nullptr;
+    }
+}
+
+fs::file_time_type editor::LuaExtension::getSourcesTime() const {
+    // not zero: libstdc++ file times are negative, from 2174
+    fs::file_time_type newest = fs::file_time_type::min();
+    for (const fs::path& file : NativePlugins::listFiles(getDir(), {".lua"})) {
+        std::error_code ec;
+        const fs::file_time_type time = fs::last_write_time(getDir() / file, ec);
+        if (!ec && time > newest) newest = time;
+    }
+    return newest;
+}
+
+std::string editor::LuaExtension::load() {
+    const fs::path script = getDir() / NativePlugins::editorScriptName;
+    std::ifstream in(script, std::ios::binary);
+    if (!in) {
+        return "Plugin " + getPlugin() + ": can't read " + NativePlugins::editorDirName + "/" + NativePlugins::editorScriptName;
+    }
+    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    lua_State* L = luaL_newstate();
+    if (!L) {
+        return "Plugin " + getPlugin() + ": could not create its Lua state";
+    }
+    state = L;
+    luaL_openlibs(L);
+
+    lua_pushlightuserdata(L, this);
+    lua_setfield(L, LUA_REGISTRYINDEX, extensionKey);
+
+    // require() finds the other scripts of the folder
+    const std::string dir = FileUtils::pathToGenericUtf8(getDir());
+    lua_getglobal(L, "package");
+    lua_pushstring(L, (dir + "/?.lua;" + dir + "/?/init.lua").c_str());
+    lua_setfield(L, -2, "path");
+    lua_pop(L, 1);
+
+    luaL_newlib(L, editorFunctions);
+    lua_setglobal(L, "Editor");
+    luaL_newlib(L, uiFunctions);
+    lua_setglobal(L, "UI");
+    lua_pushcfunction(L, luaLog);
+    lua_setglobal(L, "print");
+
+    const std::string chunkName = "@" + getPlugin() + "/" + NativePlugins::editorDirName + "/" + NativePlugins::editorScriptName;
+
+    lua_pushcfunction(L, traceback);
+    const int handler = lua_gettop(L);
+    int status = luaL_loadbufferx(L, code.data(), code.size(), chunkName.c_str(), "t");
+    if (status == LUA_OK) {
+        status = lua_pcall(L, 0, 0, handler);
+    }
+    if (status != LUA_OK) {
+        const char* message = lua_tostring(L, -1);
+        failed(message ? message : "error");
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return "";
+}
+
+void editor::LuaExtension::callFunction(int function, const std::vector<std::string>& args, std::optional<int> number) {
+    lua_State* L = state;
+    if (!L || !lua_checkstack(L, 4 + static_cast<int>(args.size()))) return;
+
+    lua_pushcfunction(L, traceback);
+    const int handler = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, function);
+    for (const std::string& arg : args) {
+        lua_pushlstring(L, arg.data(), arg.size());
+    }
+    if (number) lua_pushinteger(L, *number);
+    if (lua_pcall(L, static_cast<int>(args.size()) + (number ? 1 : 0), 0, handler) != LUA_OK) {
+        const char* message = lua_tostring(L, -1);
+        failed(message ? message : "error");
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}

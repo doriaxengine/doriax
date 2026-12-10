@@ -1,0 +1,34 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include "EditorExtension.h"
+
+#include <optional>
+
+typedef struct lua_State lua_State;
+
+namespace doriax::editor {
+
+    // An editor part in Lua: editor/main.lua in a state of its own
+    class LuaExtension : public EditorExtension {
+    public:
+        using EditorExtension::EditorExtension;
+        ~LuaExtension() override;
+
+        void stop() override;
+        std::filesystem::file_time_type getSourcesTime() const override;
+
+        // Runs a function of the registry; an error goes to failed().
+        // number: one more argument, after args
+        void callFunction(int function, const std::vector<std::string>& args = {}, std::optional<int> number = {});
+
+    protected:
+        std::string load() override;
+
+    private:
+        lua_State* state = nullptr;
+    };
+
+}
