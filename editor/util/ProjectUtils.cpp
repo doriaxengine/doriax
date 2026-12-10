@@ -2388,8 +2388,12 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
     case ScriptPropertyType::Bool:
         return ScriptPropertyValue(lua_toboolean(L, idx) != 0);
 
-    case ScriptPropertyType::Int:
-        return ScriptPropertyValue((int)number(idx, 0));
+    case ScriptPropertyType::Int: {
+        // NaN fails both tests
+        const lua_Number value = number(idx, 0);
+        const bool fits = value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max();
+        return ScriptPropertyValue(fits ? (int)value : 0);
+    }
 
     case ScriptPropertyType::Float:
         return ScriptPropertyValue((float)number(idx, 0.0));
@@ -2538,8 +2542,6 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                         prop.type = ScriptPropertyType::Color4;
                     }else if (typeLower == "entity" || typeLower == "entitypointer" || typeLower == "pointer"){
                         prop.type = ScriptPropertyType::EntityReference;
-                    }else if (typeLower == "button"){
-                        prop.type = ScriptPropertyType::Button;
                     }else{
                         prop.type = ScriptPropertyType::EntityReference;
                         prop.ptrTypeName = typeStr;
@@ -2547,6 +2549,11 @@ static void parseLuaPropertiesTable(lua_State* L, ScriptEntry& entry) {
                 } else {
                     prop.type = ScriptPropertyType::Float;
                 }
+                lua_pop(L, 1);
+
+                // calls the function of its name; "Button" is a UI button
+                lua_getfield(L, -1, "button");
+                if (lua_toboolean(L, -1)) prop.type = ScriptPropertyType::Button;
                 lua_pop(L, 1);
 
                 // a list of names; an int keeps the position, from 1

@@ -5861,6 +5861,10 @@ void editor::Project::removeScene(uint32_t sceneId) {
         }
     }
 
+    if (it->opened && !it->filepath.empty()) {
+        editor::getEditorHost().postPluginEvent("sceneClosed", {FileUtils::pathToGenericUtf8(it->filepath)});
+    }
+
     // Cleanup resources
     deleteSceneProject(&(*it));
 
@@ -6951,7 +6955,6 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         sceneProject->scene->getSystem<UISystem>()->setFocus(NULL_ENTITY);
 
         sceneProject->playState = ScenePlayState::STOPPED;
-        editor::getEditorHost().postPluginEvent("playStopped", {FileUtils::pathToGenericUtf8(sceneProject->filepath)});
         // the editing view draws at its own size from the first frame
         editor::getEditorHost().applySceneViewSize(sceneProject->id, false);
 
@@ -6999,6 +7002,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
     if (mainSceneProject) {
         Out::success("Scene '%s' stopped", mainSceneProject->name.c_str());
+        editor::getEditorHost().postPluginEvent("playStopped", {FileUtils::pathToGenericUtf8(mainSceneProject->filepath)});
         if (saveMainOnStop && !mainSceneProject->filepath.empty()) {
             uint32_t mainSceneId = mainSceneProject->id;
             editor::getEditorHost().enqueueMainThreadTask([this, mainSceneId, keepMainModified]() {

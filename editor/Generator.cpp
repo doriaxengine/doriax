@@ -1032,7 +1032,11 @@ std::string editor::Generator::buildScriptButtonsSource(const std::vector<SceneS
             if (!prop.isButton) {
                 continue;
             }
-            calls += "    if (scriptEntry.className == \"" + s.className + "\" && method == \"" + prop.name + "\") static_cast<" + s.className + "*>(scriptEntry.instance)->" + prop.name + "();\n";
+            // the method can remove the entry
+            calls += "    if (scriptEntry.className == \"" + s.className + "\" && method == \"" + prop.name + "\") {\n";
+            calls += "        static_cast<" + s.className + "*>(scriptEntry.instance)->" + prop.name + "();\n";
+            calls += "        return;\n";
+            calls += "    }\n";
         }
     }
 
@@ -1107,8 +1111,6 @@ static std::string getLuaPropertyType(const std::string& type) {
     if (lower == "vector3" || lower == "vec3" || lower == "color3") return "Vector3";
     if (lower == "vector4" || lower == "vec4" || lower == "color4") return "Vector4";
     if (lower == "entity" || lower == "entitypointer" || lower == "pointer") return "EntityHandle";
-    // a method of the script
-    if (lower == "button") return "";
     return type;
 }
 
@@ -1161,6 +1163,7 @@ static void writeLuaScriptStubs(const fs::path& luaPath, const fs::path& project
     const std::regex propertiesPattern(R"(\bproperties\s*=\s*\{)");
     const std::regex namePattern(R"(\bname\s*=\s*["']([A-Za-z_]\w*)["'])");
     const std::regex typePattern(R"(\btype\s*=\s*["']([A-Za-z_]\w*)["'])");
+    const std::regex buttonPattern(R"(\bbutton\s*=\s*true\b)");
     std::string stubs = "---@meta\n-- Properties of the Lua scripts in this project, written by Doriax Editor.\n";
     for (const fs::path& script : scripts) {
         std::ifstream in(script, std::ios::binary);
@@ -1197,12 +1200,11 @@ static void writeLuaScriptStubs(const fs::path& luaPath, const fs::path& project
             } else if (code[i] == '}' && depth-- == 2) {
                 const std::string item = text.substr(entry, i - entry);
                 std::smatch name, type;
-                if (std::regex_search(item, name, namePattern)) {
+                // a button is a function of the script
+                const std::string itemCode = code.substr(entry, i - entry);
+                if (std::regex_search(item, name, namePattern) && !std::regex_search(itemCode, buttonPattern)) {
                     std::regex_search(item, type, typePattern);
-                    const std::string luaType = getLuaPropertyType(type.empty() ? "" : type[1].str());
-                    if (!luaType.empty()) {
-                        fields += "---@field " + name[1].str() + " " + luaType + "\n";
-                    }
+                    fields += "---@field " + name[1].str() + " " + getLuaPropertyType(type.empty() ? "" : type[1].str()) + "\n";
                 }
             }
             if (depth == 0) break;

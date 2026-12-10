@@ -132,7 +132,7 @@ std::string luaPropertyClass(const std::string& type) {
 
     static const std::unordered_set<std::string> primitives = {
         "bool", "boolean", "int", "integer", "float", "number", "string",
-        "entity", "entitypointer", "pointer", "button"
+        "entity", "entitypointer", "pointer"
     };
     if (primitives.count(lower)) return "";
 
@@ -150,7 +150,9 @@ void parseLuaSymbols(const std::string& content, std::unordered_set<std::string>
     std::string propertyOwner;
     std::string propertyName;
     std::string propertyType;
+    bool propertyButton = false;
     int propertyDepth = 0;
+    static const std::regex buttonPattern(R"(\bbutton\s*=\s*true\b)");
 
     while (std::getline(stream, line)) {
         if (line.compare(skipSpaces(line, 0), 2, "--") == 0) continue;
@@ -182,18 +184,21 @@ void parseLuaSymbols(const std::string& content, std::unordered_set<std::string>
             std::string type = quotedField(line, "type");
             if (!name.empty()) propertyName = name;
             if (!type.empty()) propertyType = type;
+            // a button is the script's function, listed with the others
+            if (std::regex_search(line, buttonPattern)) propertyButton = true;
 
             for (char ch : line) {
                 if (ch == '{') {
                     propertyDepth++;
                 } else if (ch == '}') {
                     propertyDepth--;
-                    if (!propertyName.empty() && seen.insert(propertyOwner + "." + propertyName).second) {
+                    if (!propertyName.empty() && !propertyButton && seen.insert(propertyOwner + "." + propertyName).second) {
                         out.push_back({propertyName, editor::SuggestionKind::Field, propertyType,
                                        propertyOwner, luaPropertyClass(propertyType)});
                     }
                     propertyName.clear();
                     propertyType.clear();
+                    propertyButton = false;
                 }
             }
             if (propertyDepth <= 0) propertyOwner.clear();

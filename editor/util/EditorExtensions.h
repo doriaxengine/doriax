@@ -88,6 +88,11 @@ namespace doriax::editor {
             std::vector<std::string> args;
         };
 
+        struct FileScan {
+            std::map<std::string, std::filesystem::file_time_type> files;
+            std::vector<Event> events;
+        };
+
         std::vector<std::unique_ptr<Extension>> extensions;
         Project* project = nullptr;
         ResourcesWindow* resourcesWindow = nullptr;
@@ -109,7 +114,7 @@ namespace doriax::editor {
         std::vector<Event> events;
         // project files and their write times, for the file events
         std::map<std::string, std::filesystem::file_time_type> files;
-        std::future<std::map<std::string, std::filesystem::file_time_type>> filesScan;
+        std::future<FileScan> filesScan;
         bool filesKnown = false;
         double nextFilesScan = 0;
 
@@ -121,10 +126,12 @@ namespace doriax::editor {
         // Runs a Lua function from the registry; logs its error, which it returns
         std::string runCallback(Extension& extension, int callback, const std::vector<std::string>& args = {});
         void dispatch(const Event& event);
+        void dispatchPending();
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();
-        static std::map<std::string, std::filesystem::file_time_type> scanFiles(const std::filesystem::path& projectPath);
+        // files, and the events since a known previous scan
+        static FileScan scanFiles(const std::filesystem::path& projectPath, std::map<std::string, std::filesystem::file_time_type> previous, bool known);
         static std::filesystem::file_time_type getScriptsTime(const std::filesystem::path& dir);
     };
 

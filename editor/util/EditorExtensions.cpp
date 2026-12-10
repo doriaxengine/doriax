@@ -623,6 +623,8 @@ void editor::EditorExtensions::run(const std::string& event, const std::vector<s
 }
 
 void editor::EditorExtensions::closeProject() {
+    // what the project did last, then its end
+    dispatchPending();
     run("projectClosed");
     unload();
     loadedProjectPath.clear();
@@ -638,62 +640,40 @@ void editor::EditorExtensions::dispatch(const Event& event) {
     }
 }
 
+void editor::EditorExtensions::dispatchPending() {
+    std::vector<Event> pending;
+    {
+        std::lock_guard<std::mutex> lock(eventsMutex);
+        pending.swap(events);
+    }
+    for (const Event& event : pending) {
+        dispatch(event);
+    }
+}
+
 void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double now) {
     const bool wanted = std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
         return std::any_of(extension->handlers.begin(), extension->handlers.end(),
             [](const Handler& handler) { return handler.event.compare(0, 4, "file") == 0; });
     });
-    if (!wanted) {
-        files.clear();
-        filesKnown = false;
-        return;
-    }
 
     if (filesScan.valid()) {
         if (filesScan.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-        std::map<std::string, fs::file_time_type> scanned = filesScan.get();
-        if (filesKnown) {
-            std::vector<std::string> created;
-            std::vector<std::string> deleted;
-            for (const auto& [path, time] : scanned) {
-                const auto it = files.find(path);
-                if (it == files.end()) {
-                    created.push_back(path);
-                } else if (it->second != time) {
-                    post("fileChanged", {path});
-                }
-            }
-            for (const auto& [path, time] : files) {
-                if (!scanned.count(path)) deleted.push_back(path);
-            }
-            // a rename keeps the time, and the name or the folder
-            for (const std::string& path : created) {
-                const fs::path newPath(path);
-                auto from = deleted.end();
-                int matches = 0;
-                for (auto it = deleted.begin(); it != deleted.end(); ++it) {
-                    const fs::path oldPath(*it);
-                    if (files.at(*it) == scanned.at(path) && (oldPath.filename() == newPath.filename() || oldPath.parent_path() == newPath.parent_path())) {
-                        from = it;
-                        matches++;
-                    }
-                }
-                if (matches == 1) {
-                    post("fileRenamed", {*from, path});
-                    deleted.erase(from);
-                } else {
-                    post("fileCreated", {path});
-                }
-            }
-            for (const std::string& path : deleted) {
-                post("fileDeleted", {path});
-            }
+        FileScan scan = filesScan.get();
+        if (wanted) {
+            files = std::move(scan.files);
+            filesKnown = true;
+            std::lock_guard<std::mutex> lock(eventsMutex);
+            events.insert(events.end(), scan.events.begin(), scan.events.end());
         }
-        files = std::move(scanned);
-        filesKnown = true;
+    }
+
+    if (!wanted) {
+        files.clear();
+        filesKnown = false;
     } else if (now >= nextFilesScan) {
         nextFilesScan = now + 1.0;
-        filesScan = std::async(std::launch::async, scanFiles, projectPath);
+        filesScan = std::async(std::launch::async, scanFiles, projectPath, std::move(files), filesKnown);
     }
 }
 
@@ -704,16 +684,16 @@ void editor::EditorExtensions::stopFiles() {
     filesKnown = false;
 }
 
-std::map<std::string, fs::file_time_type> editor::EditorExtensions::scanFiles(const fs::path& projectPath) {
-    std::map<std::string, fs::file_time_type> found;
+editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs::path& projectPath, std::map<std::string, fs::file_time_type> previous, bool known) {
+    FileScan scan;
     const std::string root = FileUtils::pathToGenericUtf8(projectPath / "");
     std::error_code ec;
     fs::recursive_directory_iterator it(projectPath, fs::directory_options::skip_permission_denied, ec);
     fs::recursive_directory_iterator end;
     for (; !ec && it != end; it.increment(ec)) {
         // hidden ones too, such as .doriax and .git
-        const auto& name = it->path().filename().native();
-        if (!name.empty() && name[0] == '.') {
+        const fs::path name = it->path().filename();
+        if (!name.native().empty() && name.native()[0] == '.') {
             it.disable_recursion_pending();
             continue;
         }
@@ -722,10 +702,49 @@ std::map<std::string, fs::file_time_type> editor::EditorExtensions::scanFiles(co
         const fs::file_time_type time = it->last_write_time(fileEc);
         const std::string path = FileUtils::pathToGenericUtf8(it->path());
         if (!fileEc && path.compare(0, root.size(), root) == 0) {
-            found.emplace(path.substr(root.size()), time);
+            scan.files.emplace(path.substr(root.size()), time);
         }
     }
-    return found;
+    if (!known) return scan;
+
+    // gone ones by write time, which a rename keeps
+    std::multimap<fs::file_time_type, std::string> deleted;
+    for (const auto& [path, time] : previous) {
+        if (!scan.files.count(path)) deleted.emplace(time, path);
+    }
+    // and the name or the folder
+    const auto renamed = [](const std::string& from, const std::string& to) {
+        const size_t fromName = from.rfind('/') + 1;
+        const size_t toName = to.rfind('/') + 1;
+        return from.compare(fromName, std::string::npos, to, toName, std::string::npos) == 0 ||
+            (fromName == toName && from.compare(0, fromName, to, 0, toName) == 0);
+    };
+    for (const auto& [path, time] : scan.files) {
+        const auto old = previous.find(path);
+        if (old != previous.end()) {
+            if (old->second != time) scan.events.push_back({"fileChanged", {path}});
+            continue;
+        }
+        const auto [first, last] = deleted.equal_range(time);
+        auto from = deleted.end();
+        int matches = 0;
+        for (auto candidate = first; candidate != last; ++candidate) {
+            if (renamed(candidate->second, path)) {
+                from = candidate;
+                matches++;
+            }
+        }
+        if (matches == 1) {
+            scan.events.push_back({"fileRenamed", {from->second, path}});
+            deleted.erase(from);
+        } else {
+            scan.events.push_back({"fileCreated", {path}});
+        }
+    }
+    for (const auto& [time, path] : deleted) {
+        scan.events.push_back({"fileDeleted", {path}});
+    }
+    return scan;
 }
 
 void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourcesWindow) {
@@ -774,14 +793,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         return;
     }
 
-    std::vector<Event> pending;
-    {
-        std::lock_guard<std::mutex> lock(eventsMutex);
-        pending.swap(events);
-    }
-    for (const Event& event : pending) {
-        dispatch(event);
-    }
+    dispatchPending();
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);

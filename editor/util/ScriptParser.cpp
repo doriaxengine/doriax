@@ -5,6 +5,8 @@
 #include "Out.h"
 #include "FileUtils.h"
 #include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -64,18 +66,29 @@ std::optional<double> evaluateNumericDefault(const std::string& expression, int 
         return evaluateNumericDefault(it->second, depth + 1); // D_KEY_LAST is D_KEY_MENU
     }
 
+    // C++ prefixes: 0x hex, 0b binary, and a leading 0 octal
+    const bool negative = expression[0] == '-';
+    std::string literal = (negative || expression[0] == '+') ? expression.substr(1) : expression;
+    int base = 10;
+    if (literal.compare(0, 2, "0x") == 0 || literal.compare(0, 2, "0X") == 0) {
+        base = 16;
+    } else if (literal.compare(0, 2, "0b") == 0 || literal.compare(0, 2, "0B") == 0) {
+        base = 2;
+    } else if (literal.size() > 1 && literal[0] == '0' && literal.find_first_of(".eE") == std::string::npos) {
+        base = 8;
+    }
+
     // Literal suffixes, except on hex where f and F are digits
-    const bool isHex = expression.compare(0, 2, "0x") == 0 || expression.compare(0, 2, "0X") == 0;
-    std::string literal = expression;
-    while (!literal.empty() && std::strchr(isHex ? "uUlL" : "fFuUlL", literal.back())) literal.pop_back();
+    while (!literal.empty() && std::strchr(base == 16 ? "uUlL" : "fFuUlL", literal.back())) literal.pop_back();
     if (literal.empty()) return std::nullopt;
 
-    const char* begin = literal.c_str();
+    const char* begin = literal.c_str() + ((base == 16 || base == 2) ? 2 : 0);
     char* end = nullptr;
-    const double value = isHex ? std::strtoll(begin, &end, 16) : std::strtod(begin, &end);
-    if (end == begin || *end != '\0') return std::nullopt;
+    errno = 0;
+    const double value = (base == 10) ? std::strtod(begin, &end) : static_cast<double>(std::strtoull(begin, &end, base));
+    if (end == begin || *end != '\0' || errno == ERANGE) return std::nullopt;
 
-    return value;
+    return negative ? -value : value;
 }
 
 // Unreadable components keep the zero the vector was built with
@@ -182,15 +195,20 @@ std::optional<std::vector<ScriptPropertyOption>> editor::ScriptParser::findEnumO
     if (!isCppIdentifier(enumName)) return std::nullopt;
 
     const std::regex enumPattern(R"(\benum\s+(?:class\s+|struct\s+)?)" + enumName + R"(\s*(?::\s*[\w:\s]{1,64})?\{)");
-    std::smatch match;
-    if (!std::regex_search(content, match, enumPattern)) return std::nullopt;
+    std::sregex_iterator found(content.begin(), content.end(), enumPattern);
+    if (found == std::sregex_iterator()) return std::nullopt;
+    const size_t begin = static_cast<size_t>(found->position() + found->length());
+    // scopes are not read, so two of a name are not told apart
+    if (std::next(found) != std::sregex_iterator()) {
+        Out::warning("Enum %s is declared more than once, so it shows as a number", enumName.c_str());
+        return std::vector<ScriptPropertyOption>();
+    }
 
-    const size_t begin = static_cast<size_t>(match.position() + match.length());
     const size_t end = content.find('}', begin);
     if (end == std::string::npos) return std::nullopt;
 
     std::vector<ScriptPropertyOption> options;
-    int next = 0;
+    long long next = 0;
     std::stringstream body(content.substr(begin, end - begin));
     std::string item;
     while (std::getline(body, item, ',')) {
@@ -200,25 +218,26 @@ std::optional<std::vector<ScriptPropertyOption>> editor::ScriptParser::findEnumO
         ScriptPropertyOption option;
         const size_t equals = item.find('=');
         option.name = item.substr(0, equals);
-        option.value = next;
+        long long value = next;
         if (equals != std::string::npos) {
             const std::string expression = item.substr(equals + 1);
             auto earlier = std::find_if(options.begin(), options.end(),
                 [&expression](const ScriptPropertyOption& other) { return other.name == expression; });
             if (earlier != options.end()) {
-                option.value = earlier->value;
-            } else if (const auto parsed = evaluateNumericDefault(expression)) {
-                option.value = static_cast<int>(*parsed);
+                value = earlier->value;
+            } else if (const auto parsed = evaluateNumericDefault(expression); parsed && *parsed >= INT_MIN && *parsed <= INT_MAX) {
+                value = static_cast<long long>(*parsed);
             } else {
                 option.name.clear();
             }
         }
         // a number field instead of a wrong list
-        if (!isCppIdentifier(option.name)) {
+        if (!isCppIdentifier(option.name) || value > INT_MAX) {
             Out::warning("Enum %s has a value the editor can't read, '%s'", enumName.c_str(), item.c_str());
             return std::vector<ScriptPropertyOption>();
         }
-        next = option.value + 1;
+        option.value = static_cast<int>(value);
+        next = value + 1;
         options.push_back(option);
     }
 
@@ -519,8 +538,9 @@ std::vector<ScriptProperty> editor::ScriptParser::parseScriptPropertiesFromStrin
                             if (option.name == enumerator) val = option.value;
                         }
                     } else if (!defaultValueStr.empty()) {
-                        if (const auto parsed = evaluateNumericDefault(defaultValueStr)) {
-                            val = static_cast<int>(*parsed);
+                        // up to a uint32_t, which the int holds wrapped
+                        if (const auto parsed = evaluateNumericDefault(defaultValueStr); parsed && *parsed >= INT_MIN && *parsed <= UINT_MAX) {
+                            val = static_cast<int>(static_cast<long long>(*parsed));
                         } else {
                             Out::warning("Default value '%s' of property '%s' in %s is not a number, using 0",
                                          defaultValueStr.c_str(), varName.c_str(), sourceName.c_str());

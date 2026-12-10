@@ -987,16 +987,18 @@ void LuaBinding::callScriptMethod(const ScriptEntry& entry, const std::string& n
     lua_State* L = getLuaState();
     if (!L || entry.type != ScriptType::LUA || !entry.instance) return;
 
+    // the function can remove the entry
+    const std::string className = entry.className;
     lua_rawgeti(L, LUA_REGISTRYINDEX, static_cast<int>(reinterpret_cast<intptr_t>(entry.instance)));
     lua_getfield(L, -1, name.c_str());
     if (!lua_isfunction(L, -1)) {
-        Log::error("Lua script '%s' has no function '%s'", entry.className.c_str(), name.c_str());
+        Log::error("Lua script '%s' has no function '%s'", className.c_str(), name.c_str());
         lua_pop(L, 2);
         return;
     }
     lua_pushvalue(L, -2);
     if (pcallWithTraceback(L, 1, 0) != LUA_OK) {
-        Log::error("Lua %s:%s() failed: %s", entry.className.c_str(), name.c_str(), getLuaStackErrorString(L, -1).c_str());
+        Log::error("Lua %s:%s() failed: %s", className.c_str(), name.c_str(), getLuaStackErrorString(L, -1).c_str());
         lua_pop(L, 1);
     }
     lua_pop(L, 1);

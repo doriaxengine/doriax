@@ -247,9 +247,10 @@ const std::vector<doriax::editor::EngineAPISymbol>& getLuaGlobalSymbols() {
         {"properties", "LuaScript",
          "Lua editor property declaration. In the returned module table set "
          "properties = { { name = \"speed\", displayName = \"Speed\", type = \"float\", default = 5.0 } }. Accepted "
-         "type strings: bool, int, float, string, vector2, vector3, vector4, color3, color4, entity, button. Each property is "
+         "type strings: bool, int, float, string, vector2, vector3, vector4, color3, color4, entity. Each property is "
          "read and written at runtime as self.<name>, e.g. self.speed. options = { \"Idle\", \"Chase\" } makes a string "
-         "or int property a dropdown; an int holds the position, from 1. A button calls self:<name>() while the scene plays.",
+         "or int property a dropdown; an int holds the position, from 1. { name = \"respawn\", displayName = \"Respawn\", "
+         "button = true } is a button that calls self:respawn() while the scene plays.",
          ""},
     };
     return globals;

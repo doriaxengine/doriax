@@ -3355,7 +3355,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 for (size_t i = 0; i < settings.stringOptions->size(); i++){
                     const std::string& option = (*settings.stringOptions)[i];
                     ImGui::PushID(static_cast<int>(i));
-                    if (ImGui::Selectable(option.c_str(), option == newValue) && option != newValue){
+                    if (ImGui::Selectable(option.c_str(), option == newValue) && (dif || option != newValue)){
                         for (Entity& entity : entities){
                             cmd = new PropertyCmd<std::string>(project, sceneProject->id, entity, cpType, id, option, settings.onValueChanged);
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -3866,13 +3866,21 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         if (dif)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-        if (ImGui::Combo(("##combo_" + id).c_str(), &item_current, names.data(), static_cast<int>(names.size()))) {
-            int newValue = (*enumEntries)[item_current].value;
-            for (Entity& entity : entities){
-                cmd = new PropertyCmd<int>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+        if (ImGui::BeginCombo(("##combo_" + id).c_str(), names.empty() ? "" : names[item_current])) {
+            for (int i = 0; i < static_cast<int>(names.size()); i++) {
+                ImGui::PushID(i);
+                // a mixed selection takes the shown one too
+                if (ImGui::Selectable(names[i], i == item_current) && (dif || i != item_current)) {
+                    int newValue = (*enumEntries)[i].value;
+                    for (Entity& entity : entities){
+                        cmd = new PropertyCmd<int>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+                        CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                    }
+                    finishProperty = true;
+                }
+                ImGui::PopID();
             }
-            finishProperty = true;
+            ImGui::EndCombo();
         }
         if (dif)
             ImGui::PopStyleColor();
