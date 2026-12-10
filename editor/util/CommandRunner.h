@@ -33,6 +33,10 @@ namespace doriax::editor {
         bool run(const std::string& command, const fs::path& workingDir,
                  const std::function<void(const std::string&)>& onLine = {});
 
+        // A program and its arguments, as they are: no shell reads them
+        bool runProgram(const std::vector<std::string>& program, const fs::path& workingDir,
+                        const std::function<void(const std::string&)>& onLine = {});
+
         // The next run() gets a pipe as its input, which write() feeds
         void setInputPipe(bool enabled);
         bool write(const std::string& text);
@@ -74,6 +78,7 @@ namespace doriax::editor {
         bool inputPipe = false;
         bool rawOutput = false;
         bool quiet = false;
+        bool shell = true;
         std::atomic<int> exitCode{-1};
         std::string firstInput;
 
