@@ -1032,9 +1032,10 @@ std::string editor::Generator::buildScriptButtonsSource(const std::vector<SceneS
             if (!prop.isButton) {
                 continue;
             }
-            // the method can remove the entry
-            calls += "    if (scriptEntry.className == \"" + s.className + "\" && method == \"" + prop.name + "\") {\n";
-            calls += "        static_cast<" + s.className + "*>(scriptEntry.instance)->" + prop.name + "();\n";
+            // by its real class; the method can remove the entry
+            calls += "    if (scriptEntry.typeIndex == doriax::scriptTypeIndex<" + s.className + ">() && method == \"" + prop.name + "\") {\n";
+            calls += "        ScriptMethodCall{[](auto* script, int) -> decltype(void(script->" + prop.name + "())) { script->" + prop.name + "(); }, [](auto*, long) {}}\n";
+            calls += "            (static_cast<" + s.className + "*>(scriptEntry.instance), 0);\n";
             calls += "        return;\n";
             calls += "    }\n";
         }
@@ -1046,6 +1047,9 @@ std::string editor::Generator::buildScriptButtonsSource(const std::vector<SceneS
     if (calls.empty()) {
         sourceContent += "extern \"C\" void PROJECT_API callScriptMethod(doriax::Scene*, doriax::Entity, size_t, const char*) {\n";
     } else {
+        // the first lambda unless an #if left the method out
+        sourceContent += "template<typename... F> struct ScriptMethodCall : F... { using F::operator()...; };\n";
+        sourceContent += "template<typename... F> ScriptMethodCall(F...) -> ScriptMethodCall<F...>;\n\n";
         sourceContent += "extern \"C\" void PROJECT_API callScriptMethod(doriax::Scene* scene, doriax::Entity entity, size_t index, const char* name) {\n";
         sourceContent += "    doriax::ScriptComponent* scriptComp = scene->findComponent<doriax::ScriptComponent>(entity);\n";
         sourceContent += "    if (!scriptComp || index >= scriptComp->scripts.size() || !scriptComp->scripts[index].instance) return;\n";

@@ -909,6 +909,43 @@ bool validateButtonUIProperty(EntityRegistry* registry, Entity entity, Component
     return false;
 }
 
+// Script values keep to their dropdowns and ranges
+bool validateScriptProperty(EntityRegistry* registry, Entity entity, ComponentType component, const std::string& property, const Json& args, std::string& error) {
+    ScriptComponent* scriptComp = component == ComponentType::ScriptComponent ? registry->findComponent<ScriptComponent>(entity) : nullptr;
+    const size_t close = property.find("].");
+    if (!scriptComp || property.compare(0, 8, "scripts[") != 0 || close == std::string::npos) return true;
+    const size_t index = std::strtoul(property.c_str() + 8, nullptr, 10);
+    if (index >= scriptComp->scripts.size()) return true;
+
+    const std::string name = property.substr(close + 2);
+    for (const ScriptProperty& prop : scriptComp->scripts[index].properties) {
+        if (prop.name != name) continue;
+        ScriptPropertyValue value;
+        if (prop.type == ScriptPropertyType::String && args.contains("string_value") && args["string_value"].is_string()) {
+            value = args["string_value"].get<std::string>();
+        } else if (prop.type == ScriptPropertyType::Int && args.contains("int_value") && args["int_value"].is_number_integer()) {
+            value = args["int_value"].get<int>();
+        } else {
+            return true;
+        }
+        if (!prop.options.empty() && !prop.isOption(value)) {
+            std::string names;
+            for (const ScriptPropertyOption& option : prop.options) {
+                names += (names.empty() ? "" : ", ") + (prop.type == ScriptPropertyType::Int ? std::to_string(option.value) + " (" + option.name + ")" : option.name);
+            }
+            error = property + " must be one of: " + names + ".";
+            return false;
+        }
+        const int* number = std::get_if<int>(&value);
+        if (number && prop.minimum < prop.maximum && (*number < prop.minimum || *number > prop.maximum)) {
+            error = property + " must be from " + std::to_string(prop.minimum) + " to " + std::to_string(prop.maximum) + ".";
+            return false;
+        }
+        return true;
+    }
+    return true;
+}
+
 // Maps a renderable component to its shader type.
 bool shaderTypeForComponent(ComponentType component, ShaderType& out) {
     switch (component) {
@@ -3656,6 +3693,7 @@ ActionResult EditorActionExecutor::setComponentProperty(const Json& arguments) {
 
     if (!validateButtonUIProperty(sceneProject->scene, entity, component, propertyName, error)) return failResult(error);
     if (!validateCustomShaderValue(propertyName, arguments, error)) return failResult(error);
+    if (!validateScriptProperty(sceneProject->scene, entity, component, propertyName, arguments, error)) return failResult(error);
 
     std::unique_ptr<Command> cmd(buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, arguments, error));
     if (!cmd) return failResult(error);
@@ -8207,7 +8245,8 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
 
         std::string validationError;
         if (!validateButtonUIProperty(sceneProject->scene, entity, component, propertyName, validationError) ||
-                !validateCustomShaderValue(propertyName, item, validationError)) {
+                !validateCustomShaderValue(propertyName, item, validationError) ||
+                !validateScriptProperty(sceneProject->scene, entity, component, propertyName, item, validationError)) {
             delete multiCmd;
             return failResult(validationError);
         }

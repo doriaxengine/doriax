@@ -3826,6 +3826,11 @@ YAML::Node editor::Stream::encodeScriptProperty(const ScriptProperty& prop) {
     if (!prop.options.empty()) {
         node["options"].SetStyle(YAML::EmitterStyle::Flow);
     }
+    if (prop.minimum < prop.maximum) {
+        node["range"].push_back(prop.minimum);
+        node["range"].push_back(prop.maximum);
+        node["range"].SetStyle(YAML::EmitterStyle::Flow);
+    }
 
     // getValue falls back to the type default instead of throwing on a stale value
     switch (prop.type) {
@@ -3885,6 +3890,11 @@ ScriptProperty editor::Stream::decodeScriptProperty(const YAML::Node& node) {
     // Restore ptrTypeName if it exists
     if (node["ptrTypeName"]) {
         prop.ptrTypeName = node["ptrTypeName"].as<std::string>();
+    }
+
+    if (node["range"] && node["range"].IsSequence() && node["range"].size() == 2) {
+        prop.minimum = node["range"][0].as<int>(0);
+        prop.maximum = node["range"][1].as<int>(0);
     }
 
     if (node["options"]) {

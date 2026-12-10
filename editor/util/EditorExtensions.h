@@ -91,6 +91,8 @@ namespace doriax::editor {
         struct FileScan {
             std::map<std::string, std::filesystem::file_time_type> files;
             std::vector<Event> events;
+            // else files is the previous snapshot
+            bool complete = true;
         };
 
         std::vector<std::unique_ptr<Extension>> extensions;

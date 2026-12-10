@@ -662,9 +662,12 @@ void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double n
         FileScan scan = filesScan.get();
         if (wanted) {
             files = std::move(scan.files);
-            filesKnown = true;
-            std::lock_guard<std::mutex> lock(eventsMutex);
-            events.insert(events.end(), scan.events.begin(), scan.events.end());
+            // a failed one gave the last snapshot back, to try again
+            if (scan.complete) {
+                filesKnown = true;
+                std::lock_guard<std::mutex> lock(eventsMutex);
+                events.insert(events.end(), scan.events.begin(), scan.events.end());
+            }
         }
     }
 
@@ -698,12 +701,23 @@ editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs:
             continue;
         }
         std::error_code fileEc;
-        if (!it->is_regular_file(fileEc)) continue;
-        const fs::file_time_type time = it->last_write_time(fileEc);
+        const bool regular = it->is_regular_file(fileEc);
+        const fs::file_time_type time = regular ? it->last_write_time(fileEc) : fs::file_time_type();
+        // gone while listing; other errors leave it unknown
+        if (fileEc) {
+            if (fileEc != std::errc::no_such_file_or_directory) scan.complete = false;
+            continue;
+        }
         const std::string path = FileUtils::pathToGenericUtf8(it->path());
-        if (!fileEc && path.compare(0, root.size(), root) == 0) {
+        if (regular && path.compare(0, root.size(), root) == 0) {
             scan.files.emplace(path.substr(root.size()), time);
         }
+    }
+    // a folder that could not be read is no deletion
+    if (ec || !scan.complete) {
+        scan.files = std::move(previous);
+        scan.complete = false;
+        return scan;
     }
     if (!known) return scan;
 
@@ -719,30 +733,39 @@ editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs:
         return from.compare(fromName, std::string::npos, to, toName, std::string::npos) == 0 ||
             (fromName == toName && from.compare(0, fromName, to, 0, toName) == 0);
     };
+    // each new path's one possible source, and each source's count
+    std::vector<std::pair<std::string, std::string>> created;
+    std::map<std::string, int> destinations;
     for (const auto& [path, time] : scan.files) {
         const auto old = previous.find(path);
         if (old != previous.end()) {
             if (old->second != time) scan.events.push_back({"fileChanged", {path}});
             continue;
         }
+        std::string source;
+        int sources = 0;
         const auto [first, last] = deleted.equal_range(time);
-        auto from = deleted.end();
-        int matches = 0;
         for (auto candidate = first; candidate != last; ++candidate) {
             if (renamed(candidate->second, path)) {
-                from = candidate;
-                matches++;
+                source = candidate->second;
+                sources++;
+                destinations[candidate->second]++;
             }
         }
-        if (matches == 1) {
-            scan.events.push_back({"fileRenamed", {from->second, path}});
-            deleted.erase(from);
+        created.push_back({path, sources == 1 ? source : std::string()});
+    }
+    // a rename when each side has only the other
+    std::set<std::string> moved;
+    for (const auto& [path, source] : created) {
+        if (!source.empty() && destinations[source] == 1) {
+            scan.events.push_back({"fileRenamed", {source, path}});
+            moved.insert(source);
         } else {
             scan.events.push_back({"fileCreated", {path}});
         }
     }
     for (const auto& [time, path] : deleted) {
-        scan.events.push_back({"fileDeleted", {path}});
+        if (!moved.count(path)) scan.events.push_back({"fileDeleted", {path}});
     }
     return scan;
 }

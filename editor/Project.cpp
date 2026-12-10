@@ -252,6 +252,7 @@ static bool mergeScriptProperties(std::vector<ScriptProperty>& properties, const
             !sameType ||
             currentIt->ptrTypeName != parsedProp.ptrTypeName ||
             currentIt->options != parsedProp.options ||
+            currentIt->minimum != parsedProp.minimum || currentIt->maximum != parsedProp.maximum ||
             defaultChanged) {
             hasChanges = true;
         }
@@ -261,11 +262,19 @@ static bool mergeScriptProperties(std::vector<ScriptProperty>& properties, const
         merged.type = parsedProp.type;
         merged.ptrTypeName = parsedProp.ptrTypeName;
         merged.options = parsedProp.options;
+        merged.minimum = parsedProp.minimum;
+        merged.maximum = parsedProp.maximum;
         merged.defaultValue = parsedProp.defaultValue;
 
         // an option taken out of the list
         if (updateValue || (!merged.options.empty() && !merged.isOption(merged.value))) {
             merged.value = parsedProp.defaultValue;
+            hasChanges = true;
+        }
+        // and one its member can't hold
+        const int* number = std::get_if<int>(&merged.value);
+        if (number && merged.minimum < merged.maximum && (*number < merged.minimum || *number > merged.maximum)) {
+            merged.value = std::clamp(*number, merged.minimum, merged.maximum);
             hasChanges = true;
         }
 

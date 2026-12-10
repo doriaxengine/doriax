@@ -123,6 +123,22 @@ namespace doriax {
         if (type == ScriptPropertyType::Button) return;
 
         if (memberPtr) {
+            // the member is read into the alternative of the type
+            ScriptPropertyValue empty;
+            switch (type) {
+                case ScriptPropertyType::Bool: empty = false; break;
+                case ScriptPropertyType::Int: empty = 0; break;
+                case ScriptPropertyType::Float: empty = 0.0f; break;
+                case ScriptPropertyType::String: empty = std::string(); break;
+                case ScriptPropertyType::Vector2: empty = Vector2(); break;
+                case ScriptPropertyType::Vector3:
+                case ScriptPropertyType::Color3: empty = Vector3(); break;
+                case ScriptPropertyType::Vector4:
+                case ScriptPropertyType::Color4: empty = Vector4(); break;
+                case ScriptPropertyType::EntityReference: empty = EntityReference(); break;
+                case ScriptPropertyType::Button: break;
+            }
+            if (value.index() != empty.index()) value = empty;
             if (memberAccess) memberAccess(memberPtr, value, false);
         } else if (luaRef != 0 && !name.empty()) {
             lua_State* L = LuaBinding::getLuaState();

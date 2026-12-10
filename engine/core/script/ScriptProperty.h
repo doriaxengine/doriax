@@ -81,6 +81,9 @@ namespace doriax {
         ScriptPropertyValue defaultValue;
         // Dropdown choices of an Int or String property
         std::vector<ScriptPropertyOption> options;
+        // Range of a narrower member's Int, when minimum < maximum
+        int minimum = 0;
+        int maximum = 0;
 
         void* memberPtr = nullptr; // For editor use only
         void (*memberAccess)(void* member, ScriptPropertyValue& value, bool write) = nullptr;

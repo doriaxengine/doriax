@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cerrno>
 #include <climits>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -95,6 +96,16 @@ std::optional<double> evaluateNumericDefault(const std::string& expression, int 
 float vectorComponent(const std::string& expression) {
     const std::optional<double> parsed = evaluateNumericDefault(expression);
     return parsed ? static_cast<float>(*parsed) : 0.0f;
+}
+
+// What a C++ integer narrower than an int holds
+std::optional<std::pair<int, int>> narrowIntRange(std::string cppType) {
+    if (cppType.compare(0, 5, "std::") == 0) cppType = cppType.substr(5);
+    if (cppType == "int8_t") return std::pair<int, int>(INT8_MIN, INT8_MAX);
+    if (cppType == "uint8_t") return std::pair<int, int>(0, UINT8_MAX);
+    if (cppType == "int16_t" || cppType == "short") return std::pair<int, int>(INT16_MIN, INT16_MAX);
+    if (cppType == "uint16_t") return std::pair<int, int>(0, UINT16_MAX);
+    return std::nullopt;
 }
 
 bool isEnumClass(const std::string& content, size_t classPosition) {
@@ -513,6 +524,11 @@ std::vector<ScriptProperty> editor::ScriptParser::parseScriptPropertiesFromStrin
         prop.type = type;
         prop.ptrTypeName = ptrTypeName; // Will be empty for non-pointer types
         prop.options = options;
+        // so the field, the scene and the member agree
+        if (const auto range = narrowIntRange(cppType); range && type == ScriptPropertyType::Int && options.empty()) {
+            prop.minimum = range->first;
+            prop.maximum = range->second;
+        }
 
         // Parse and set default value based on type
         try {
@@ -545,6 +561,9 @@ std::vector<ScriptProperty> editor::ScriptParser::parseScriptPropertiesFromStrin
                             Out::warning("Default value '%s' of property '%s' in %s is not a number, using 0",
                                          defaultValueStr.c_str(), varName.c_str(), sourceName.c_str());
                         }
+                    }
+                    if (prop.minimum < prop.maximum) {
+                        val = std::clamp(val, prop.minimum, prop.maximum);
                     }
                     prop.value = val;
                     prop.defaultValue = val;

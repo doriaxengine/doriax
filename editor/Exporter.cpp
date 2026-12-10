@@ -2091,6 +2091,8 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 if (sceneProject.filepath.empty() || !sceneProject.scene) {
                     continue;
                 }
+                // the scripts as they are now, as Play reads them
+                project->updateAllScriptsProperties(sceneProject.id);
                 if (!project->saveSceneToPath(sceneProject.id, sceneProject.filepath)) {
                     error = "Failed to save scene \"" + sceneProject.name + "\", see Output for details";
                     ok = false;

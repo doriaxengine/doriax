@@ -1145,6 +1145,9 @@ void editor::Properties::scriptButtonRow(SceneProject* sceneProject, const std::
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TableNextColumn();
+    // a runtime entity is read-only, but its scripts run
+    const bool reenable = running && (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled);
+    if (reenable) ImGui::BeginDisabledOverrideReenable();
     ImGui::BeginDisabled(!running);
     if (ImGui::Button((label + "##script_button_" + std::to_string(scriptIdx) + "_" + name).c_str(), ImVec2(-1, 0))) {
         for (Entity entity : entities) {
@@ -1154,6 +1157,7 @@ void editor::Properties::scriptButtonRow(SceneProject* sceneProject, const std::
         }
     }
     ImGui::EndDisabled();
+    if (reenable) ImGui::EndDisabledOverrideReenable();
     if (!running && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::SetTooltip(playing ? "The script is not running" : "Works while the scene plays");
     }
@@ -10107,6 +10111,10 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                             stringOptions.push_back(option.name);
                         }
                         propSettings.stringOptions = &stringOptions;
+                    }
+                    if (prop.minimum < prop.maximum) {
+                        propSettings.intMin = prop.minimum;
+                        propSettings.intMax = prop.maximum;
                     }
                     propSettings.onValueChanged = [this, sceneProject, entities, scriptIdx, propName = prop.name]() {
                         for (const Entity& e : entities) {

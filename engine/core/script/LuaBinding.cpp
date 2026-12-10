@@ -983,25 +983,30 @@ void LuaBinding::initializeLuaScripts(Scene* scene) {
     }
 }
 
+// self:name(), found inside the pcall, as __index can raise
+static int callSelfMethod(lua_State* L) {
+    lua_getfield(L, 1, lua_tostring(L, 2));
+    if (!lua_isfunction(L, -1)) {
+        return luaL_error(L, "no function '%s'", lua_tostring(L, 2));
+    }
+    lua_pushvalue(L, 1);
+    lua_call(L, 1, 0);
+    return 0;
+}
+
 void LuaBinding::callScriptMethod(const ScriptEntry& entry, const std::string& name) {
     lua_State* L = getLuaState();
     if (!L || entry.type != ScriptType::LUA || !entry.instance) return;
 
     // the function can remove the entry
     const std::string className = entry.className;
+    lua_pushcfunction(L, callSelfMethod);
     lua_rawgeti(L, LUA_REGISTRYINDEX, static_cast<int>(reinterpret_cast<intptr_t>(entry.instance)));
-    lua_getfield(L, -1, name.c_str());
-    if (!lua_isfunction(L, -1)) {
-        Log::error("Lua script '%s' has no function '%s'", className.c_str(), name.c_str());
-        lua_pop(L, 2);
-        return;
-    }
-    lua_pushvalue(L, -2);
-    if (pcallWithTraceback(L, 1, 0) != LUA_OK) {
+    lua_pushstring(L, name.c_str());
+    if (pcallWithTraceback(L, 2, 0) != LUA_OK) {
         Log::error("Lua %s:%s() failed: %s", className.c_str(), name.c_str(), getLuaStackErrorString(L, -1).c_str());
         lua_pop(L, 1);
     }
-    lua_pop(L, 1);
 }
 
 void LuaBinding::cleanupLuaScripts(Scene* scene, Entity entity) {
