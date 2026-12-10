@@ -812,7 +812,7 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
                     sourceContent += "\n";
                 }
 
-                sourceContent += "                prop.memberPtr = &typedScript->" + prop.name + ";\n";
+                sourceContent += "                prop.setMember(&typedScript->" + prop.name + ");\n";
                 sourceContent += "            }\n";
             }
 

@@ -144,8 +144,11 @@ ScriptPropertyType editor::ScriptParser::inferTypeFromCppType(const std::string&
         return ScriptPropertyType::Bool;
     }
 
-    if (bareType == "int" || bareType == "int32_t" || bareType == "uint32_t" ||
-        bareType == "short" || bareType == "long") {
+    static const std::unordered_set<std::string> intTypes = {
+        "int", "unsigned", "short", "long", "int8_t", "uint8_t", "int16_t", "uint16_t",
+        "int32_t", "uint32_t", "int64_t", "uint64_t"
+    };
+    if (intTypes.count(bareType) || (bareType.compare(0, 5, "std::") == 0 && intTypes.count(bareType.substr(5)))) {
         return ScriptPropertyType::Int;
     }
 

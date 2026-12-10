@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <variant>
 
 #include "ecs/Entity.h"
@@ -65,6 +66,7 @@ namespace doriax {
         ScriptPropertyValue defaultValue;
 
         void* memberPtr = nullptr; // For editor use only
+        void (*memberAccess)(void* member, ScriptPropertyValue& value, bool write) = nullptr;
         void* ownedInstance = nullptr; // Wrapper created to fill an entity reference member
         int luaRef = 0; // For Lua script instance
 
@@ -115,6 +117,13 @@ namespace doriax {
             return std::get<T>(defaultValue);
         }
 
+        // written as the member's own C++ type
+        template<typename T>
+        void setMember(T* member) {
+            memberPtr = member;
+            memberAccess = accessMember<T>;
+        }
+
         // Synchronize the stored value to the actual member variable
         void syncToMember();
 
@@ -123,6 +132,19 @@ namespace doriax {
 
     private:
         void reportStaleValue() const;
+
+        template<typename T>
+        static void accessMember(void* member, ScriptPropertyValue& value, bool write) {
+            T& target = *static_cast<T*>(member);
+            std::visit([&target, write](auto& v) {
+                using V = std::decay_t<decltype(v)>;
+                if constexpr (std::is_arithmetic_v<V> && (std::is_arithmetic_v<T> || (std::is_enum_v<T> && std::is_integral_v<V>))) {
+                    if (write) target = static_cast<T>(v); else v = static_cast<V>(target);
+                } else if constexpr (std::is_same_v<V, T>) {
+                    if (write) target = v; else v = target;
+                }
+            }, value);
+        }
     };
 
 }

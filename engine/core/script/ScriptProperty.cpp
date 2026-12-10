@@ -15,48 +15,7 @@ namespace doriax {
 
     void ScriptProperty::syncToMember() {
         if (memberPtr) {
-            switch (type) {
-                case ScriptPropertyType::Bool:
-                    if (std::holds_alternative<bool>(value)) {
-                        *static_cast<bool*>(memberPtr) = std::get<bool>(value);
-                    }
-                    break;
-                case ScriptPropertyType::Int:
-                    if (std::holds_alternative<int>(value)) {
-                        *static_cast<int*>(memberPtr) = std::get<int>(value);
-                    }
-                    break;
-                case ScriptPropertyType::Float:
-                    if (std::holds_alternative<float>(value)) {
-                        *static_cast<float*>(memberPtr) = std::get<float>(value);
-                    }
-                    break;
-                case ScriptPropertyType::String:
-                    if (std::holds_alternative<std::string>(value)) {
-                        *static_cast<std::string*>(memberPtr) = std::get<std::string>(value);
-                    }
-                    break;
-                case ScriptPropertyType::Vector2:
-                    if (std::holds_alternative<Vector2>(value)) {
-                        *static_cast<Vector2*>(memberPtr) = std::get<Vector2>(value);
-                    }
-                    break;
-                case ScriptPropertyType::Vector3:
-                case ScriptPropertyType::Color3:
-                    if (std::holds_alternative<Vector3>(value)) {
-                        *static_cast<Vector3*>(memberPtr) = std::get<Vector3>(value);
-                    }
-                    break;
-                case ScriptPropertyType::Vector4:
-                case ScriptPropertyType::Color4:
-                    if (std::holds_alternative<Vector4>(value)) {
-                        *static_cast<Vector4*>(memberPtr) = std::get<Vector4>(value);
-                    }
-                    break;
-                case ScriptPropertyType::EntityReference:
-                    // Intentionally no-op for runtime member sync
-                    break;
-            }
+            if (memberAccess) memberAccess(memberPtr, value, true);
         } else if (luaRef != 0 && !name.empty()) {
             lua_State* L = LuaBinding::getLuaState();
             if (!L) return;
@@ -145,34 +104,7 @@ namespace doriax {
 
     void ScriptProperty::syncFromMember() {
         if (memberPtr) {
-            switch (type) {
-                case ScriptPropertyType::Bool:
-                    value = *static_cast<bool*>(memberPtr);
-                    break;
-                case ScriptPropertyType::Int:
-                    value = *static_cast<int*>(memberPtr);
-                    break;
-                case ScriptPropertyType::Float:
-                    value = *static_cast<float*>(memberPtr);
-                    break;
-                case ScriptPropertyType::String:
-                    value = *static_cast<std::string*>(memberPtr);
-                    break;
-                case ScriptPropertyType::Vector2:
-                    value = *static_cast<Vector2*>(memberPtr);
-                    break;
-                case ScriptPropertyType::Vector3:
-                case ScriptPropertyType::Color3:
-                    value = *static_cast<Vector3*>(memberPtr);
-                    break;
-                case ScriptPropertyType::Vector4:
-                case ScriptPropertyType::Color4:
-                    value = *static_cast<Vector4*>(memberPtr);
-                    break;
-                case ScriptPropertyType::EntityReference:
-                    // Intentionally no-op for runtime member sync
-                    break;
-            }
+            if (memberAccess) memberAccess(memberPtr, value, false);
         } else if (luaRef != 0 && !name.empty()) {
             lua_State* L = LuaBinding::getLuaState();
             if (!L) return;
