@@ -3822,6 +3822,8 @@ YAML::Node editor::Stream::encodeScriptProperty(const ScriptProperty& prop) {
         } else {
             node["options"].push_back(option.name);
         }
+    }
+    if (!prop.options.empty()) {
         node["options"].SetStyle(YAML::EmitterStyle::Flow);
     }
 
