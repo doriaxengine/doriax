@@ -6,8 +6,10 @@
 #include "PlatformMenu.h"
 
 #include <filesystem>
+#include <future>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -34,12 +36,18 @@ namespace doriax::editor {
             std::string error; // stops drawing it until a reload
         };
 
+        struct Handler {
+            std::string event;
+            int callback = 0;
+        };
+
         struct Extension {
             std::string plugin;
             std::filesystem::path dir;
             lua_State* state = nullptr;
             std::vector<MenuItem> menuItems;
             std::vector<Window> windows;
+            std::vector<Handler> handlers;
             // newest write time of its scripts, for the reload on a change
             std::filesystem::file_time_type scriptsTime;
         };
@@ -57,6 +65,13 @@ namespace doriax::editor {
         // Plugins waiting for trust, once per project opening
         std::vector<std::string> takeTrustRequest();
 
+        // An Editor.on event, from any thread, run next frame
+        void post(const std::string& event, const std::vector<std::string>& args = {});
+        // Runs it now, on the main thread
+        void run(const std::string& event, const std::vector<std::string>& args = {});
+        // projectClosed, then the project's extensions stop
+        void closeProject();
+
         // The Plugins menu, with payloads for runCommand(); no children, no menu
         PlatformMenuItem buildMenu(uint32_t commandId) const;
         void runCommand(const std::string& payload);
@@ -68,6 +83,11 @@ namespace doriax::editor {
         bool isDrawing() const;
 
     private:
+        struct Event {
+            std::string name;
+            std::vector<std::string> args;
+        };
+
         std::vector<std::unique_ptr<Extension>> extensions;
         Project* project = nullptr;
         ResourcesWindow* resourcesWindow = nullptr;
@@ -85,13 +105,26 @@ namespace doriax::editor {
         bool drawing = false;
         double nextScriptsCheck = 0;
 
+        std::mutex eventsMutex;
+        std::vector<Event> events;
+        // project files and their write times, for the file events
+        std::map<std::string, std::filesystem::file_time_type> files;
+        std::future<std::map<std::string, std::filesystem::file_time_type>> filesScan;
+        bool filesKnown = false;
+        double nextFilesScan = 0;
+
         // openWindows: titles by plugin, kept from before a reload
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
         void unload();
         void start(Extension& extension);
         void stop(Extension& extension);
         // Runs a Lua function from the registry; logs its error, which it returns
-        std::string runCallback(Extension& extension, int callback);
+        std::string runCallback(Extension& extension, int callback, const std::vector<std::string>& args = {});
+        void dispatch(const Event& event);
+        // a scan a second, off the main thread, for file handlers
+        void updateFiles(const std::filesystem::path& projectPath, double now);
+        void stopFiles();
+        static std::map<std::string, std::filesystem::file_time_type> scanFiles(const std::filesystem::path& projectPath);
         static std::filesystem::file_time_type getScriptsTime(const std::filesystem::path& dir);
     };
 

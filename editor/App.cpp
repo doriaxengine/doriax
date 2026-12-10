@@ -2935,6 +2935,7 @@ void editor::App::setWindowFocused(bool focused) {
 }
 
 void editor::App::shutdownBackgroundWork() {
+    extensions.closeProject();
     loadingPump = nullptr;
     pendingProjectChange = nullptr;
     // Before glfwTerminate/SDL_Quit, or a late reply posts to a dead window system.
@@ -2986,6 +2987,7 @@ void editor::App::clearSceneWindowState(uint32_t sceneId) {
 }
 
 void editor::App::prepareForProjectSwitch() {
+    extensions.closeProject();
     // Queued saves are for the old project; each cancel opens the next dialog
     while (sceneSaveDialog.isOpen() || projectSaveDialog.isOpen()) {
         sceneSaveDialog.close();
@@ -3143,6 +3145,19 @@ void editor::App::flushSceneMaterialWrites(uint32_t sceneId) {
 
 void editor::App::reloadPlugins() {
     extensions.reload();
+}
+
+void editor::App::postPluginEvent(const std::string& event, const std::vector<std::string>& args) {
+    extensions.post(event, args);
+}
+
+void editor::App::runPluginEvent(const std::string& event, const std::vector<std::string>& args) {
+    // Lua runs on the main thread only
+    if (isMainThread()) {
+        extensions.run(event, args);
+    } else {
+        extensions.post(event, args);
+    }
 }
 
 void editor::App::saveAllCodeEditors() {

@@ -5643,6 +5643,9 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
             restoreUnresolvedScenePosition(loadedPath);
         }
         clearUnresolvedScene(loadedPath);
+        if (opened) {
+            editor::getEditorHost().postPluginEvent("sceneOpened", {FileUtils::pathToGenericUtf8(loadedPath)});
+        }
         return true;
 
     } catch (const YAML::Exception& e) {
@@ -5786,6 +5789,10 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
 
     // Debounced writes still need the live scene to encode the material from
     editor::getEditorHost().flushSceneMaterialWrites(sceneId);
+
+    if (!it->filepath.empty()) {
+        editor::getEditorHost().postPluginEvent("sceneClosed", {FileUtils::pathToGenericUtf8(it->filepath)});
+    }
 
     deleteSceneProject(&(*it));
 
@@ -6744,6 +6751,7 @@ void editor::Project::finalizeStart(SceneProject* mainSceneProject, std::vector<
         editor::getEditorHost().requestScenePlayFocus(mainSceneProject->id);
         editor::getEditorHost().resetLastActivatedScene();
         Out::success("Scene '%s' started", mainSceneProject->name.c_str());
+        editor::getEditorHost().postPluginEvent("playStarted", {FileUtils::pathToGenericUtf8(mainSceneProject->filepath)});
     }
 }
 
@@ -6943,6 +6951,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         sceneProject->scene->getSystem<UISystem>()->setFocus(NULL_ENTITY);
 
         sceneProject->playState = ScenePlayState::STOPPED;
+        editor::getEditorHost().postPluginEvent("playStopped", {FileUtils::pathToGenericUtf8(sceneProject->filepath)});
         // the editing view draws at its own size from the first frame
         editor::getEditorHost().applySceneViewSize(sceneProject->id, false);
 
@@ -7751,6 +7760,7 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
         sceneProject->filepath = relPath;
         // Saving into a path the project only knew as missing resolves it
         clearUnresolvedScene(relPath);
+        editor::getEditorHost().postPluginEvent("sceneSaved", {FileUtils::pathToGenericUtf8(relPath)});
         // Terrain map writes are asynchronous; when any failed to reach disk the
         // save is incomplete even though the scene YAML is written: keep the
         // scene dirty so quit/open flows still prompt, and report failure so

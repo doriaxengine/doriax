@@ -17,6 +17,8 @@
 #include "imgui.h"
 #include "lua.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -111,6 +113,27 @@ namespace {
             }
         }
         windows.push_back({title, callback, open, ""});
+        return 0;
+    }
+
+    const char* eventNames[] = {
+        "fileCreated", "fileChanged", "fileDeleted", "fileRenamed",
+        "sceneOpened", "sceneSaved", "sceneClosed", "playStarted", "playStopped",
+        "beforeExport", "afterExport", "projectClosed"
+    };
+
+    // Editor.on(event, callback)
+    int luaOn(lua_State* L) {
+        const char* event = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const auto known = std::find_if(std::begin(eventNames), std::end(eventNames),
+            [event](const char* name) { return std::strcmp(name, event) == 0; });
+        if (known == std::end(eventNames)) {
+            return luaL_error(L, "Editor.on(\"%s\"): no event with this name", event);
+        }
+        lua_pushvalue(L, 2);
+        const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
+        getExtension(L)->handlers.push_back({event, callback});
         return 0;
     }
 
@@ -518,6 +541,7 @@ namespace {
     const luaL_Reg editorFunctions[] = {
         {"addMenuItem", luaAddMenuItem},
         {"addWindow", luaAddWindow},
+        {"on", luaOn},
         {"openWindow", luaOpenWindow},
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},
@@ -589,6 +613,121 @@ std::vector<std::string> editor::EditorExtensions::takeTrustRequest() {
     return untrustedPlugins;
 }
 
+void editor::EditorExtensions::post(const std::string& event, const std::vector<std::string>& args) {
+    std::lock_guard<std::mutex> lock(eventsMutex);
+    events.push_back({event, args});
+}
+
+void editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
+    dispatch({event, args});
+}
+
+void editor::EditorExtensions::closeProject() {
+    run("projectClosed");
+    unload();
+    loadedProjectPath.clear();
+}
+
+void editor::EditorExtensions::dispatch(const Event& event) {
+    for (auto& extension : extensions) {
+        // a handler can add others
+        const std::vector<Handler> handlers = extension->handlers;
+        for (const Handler& handler : handlers) {
+            if (handler.event == event.name) runCallback(*extension, handler.callback, event.args);
+        }
+    }
+}
+
+void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double now) {
+    const bool wanted = std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
+        return std::any_of(extension->handlers.begin(), extension->handlers.end(),
+            [](const Handler& handler) { return handler.event.compare(0, 4, "file") == 0; });
+    });
+    if (!wanted) {
+        files.clear();
+        filesKnown = false;
+        return;
+    }
+
+    if (filesScan.valid()) {
+        if (filesScan.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        std::map<std::string, fs::file_time_type> scanned = filesScan.get();
+        if (filesKnown) {
+            std::vector<std::string> created;
+            std::vector<std::string> deleted;
+            for (const auto& [path, time] : scanned) {
+                const auto it = files.find(path);
+                if (it == files.end()) {
+                    created.push_back(path);
+                } else if (it->second != time) {
+                    post("fileChanged", {path});
+                }
+            }
+            for (const auto& [path, time] : files) {
+                if (!scanned.count(path)) deleted.push_back(path);
+            }
+            // a rename keeps the time, and the name or the folder
+            for (const std::string& path : created) {
+                const fs::path newPath(path);
+                auto from = deleted.end();
+                int matches = 0;
+                for (auto it = deleted.begin(); it != deleted.end(); ++it) {
+                    const fs::path oldPath(*it);
+                    if (files.at(*it) == scanned.at(path) && (oldPath.filename() == newPath.filename() || oldPath.parent_path() == newPath.parent_path())) {
+                        from = it;
+                        matches++;
+                    }
+                }
+                if (matches == 1) {
+                    post("fileRenamed", {*from, path});
+                    deleted.erase(from);
+                } else {
+                    post("fileCreated", {path});
+                }
+            }
+            for (const std::string& path : deleted) {
+                post("fileDeleted", {path});
+            }
+        }
+        files = std::move(scanned);
+        filesKnown = true;
+    } else if (now >= nextFilesScan) {
+        nextFilesScan = now + 1.0;
+        filesScan = std::async(std::launch::async, scanFiles, projectPath);
+    }
+}
+
+void editor::EditorExtensions::stopFiles() {
+    if (filesScan.valid()) filesScan.wait();
+    filesScan = {};
+    files.clear();
+    filesKnown = false;
+}
+
+std::map<std::string, fs::file_time_type> editor::EditorExtensions::scanFiles(const fs::path& projectPath) {
+    std::map<std::string, fs::file_time_type> found;
+    const std::string root = FileUtils::pathToGenericUtf8(projectPath / "");
+    std::error_code ec;
+    fs::recursive_directory_iterator it(projectPath, fs::directory_options::skip_permission_denied, ec);
+    fs::recursive_directory_iterator end;
+    for (; !ec && it != end; it.increment(ec)) {
+        // hidden ones too, such as .doriax and .git
+        const auto& name = it->path().filename().native();
+        if (!name.empty() && name[0] == '.') {
+            it.disable_recursion_pending();
+            continue;
+        }
+        std::error_code fileEc;
+        if (!it->is_regular_file(fileEc)) continue;
+        const fs::file_time_type time = it->last_write_time(fileEc);
+        const std::string path = FileUtils::pathToGenericUtf8(it->path());
+        if (!fileEc && path.compare(0, root.size(), root) == 0) {
+            found.emplace(path.substr(root.size()), time);
+        }
+    }
+    return found;
+}
+
 void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourcesWindow) {
     this->project = project;
     this->resourcesWindow = resourcesWindow;
@@ -635,8 +774,19 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         return;
     }
 
-    // An edited script restarts its plugin, checked once a second
+    std::vector<Event> pending;
+    {
+        std::lock_guard<std::mutex> lock(eventsMutex);
+        pending.swap(events);
+    }
+    for (const Event& event : pending) {
+        dispatch(event);
+    }
+
     const double now = ImGui::GetTime();
+    updateFiles(projectPath, now);
+
+    // An edited script restarts its plugin, checked once a second
     if (now < nextScriptsCheck) return;
     nextScriptsCheck = now + 1.0;
     for (auto& extension : extensions) {
@@ -648,6 +798,11 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 }
 
 void editor::EditorExtensions::load(const std::map<std::string, std::set<std::string>>& openWindows) {
+    // what happened before they run
+    {
+        std::lock_guard<std::mutex> lock(eventsMutex);
+        events.clear();
+    }
     const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(loadedProjectPath, loadedLibraryFolders),
         loadedDisabledPlugins, loadedLibraryPlugins);
     for (const NativePluginInfo& plugin : plugins) {
@@ -679,6 +834,7 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
 }
 
 void editor::EditorExtensions::unload() {
+    stopFiles();
     for (auto& extension : extensions) {
         stop(*extension);
     }
@@ -707,6 +863,7 @@ void editor::EditorExtensions::start(Extension& extension) {
     }
     extension.menuItems.clear();
     extension.windows.clear();
+    extension.handlers.clear();
 
     lua_State* L = luaL_newstate();
     if (!L) {
@@ -761,20 +918,24 @@ void editor::EditorExtensions::stop(Extension& extension) {
         extension.state = nullptr;
     }
     extension.menuItems.clear();
+    extension.handlers.clear();
     for (Window& window : extension.windows) {
         window.callback = 0;
     }
 }
 
-std::string editor::EditorExtensions::runCallback(Extension& extension, int callback) {
+std::string editor::EditorExtensions::runCallback(Extension& extension, int callback, const std::vector<std::string>& args) {
     lua_State* L = extension.state;
-    if (!L || !lua_checkstack(L, 3)) return "no Lua state";
+    if (!L || !lua_checkstack(L, 3 + static_cast<int>(args.size()))) return "no Lua state";
 
     lua_pushcfunction(L, traceback);
     const int handler = lua_gettop(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, callback);
+    for (const std::string& arg : args) {
+        lua_pushlstring(L, arg.data(), arg.size());
+    }
     std::string error;
-    if (lua_pcall(L, 0, 0, handler) != LUA_OK) {
+    if (lua_pcall(L, static_cast<int>(args.size()), 0, handler) != LUA_OK) {
         const char* message = lua_tostring(L, -1);
         error = message ? message : "error";
         lua_pop(L, 1);

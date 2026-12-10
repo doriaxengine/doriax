@@ -951,6 +951,13 @@ namespace {
         plist.insert(dictEnd, "\t<key>" + escapeXmlAttribute(key) + "</key>\n" + valueXml);
     }
 
+    // the folder chosen for an export event, and the kind
+    std::vector<std::string> exportEventArgs(const editor::ExportConfig& config) {
+        const fs::path& folder = (config.mode == editor::ExportMode::SourceCode) ? config.targetDir : config.destinationDir;
+        const char* kind = (config.mode == editor::ExportMode::Desktop) ? "desktop" : (config.mode == editor::ExportMode::Web) ? "web" : "source";
+        return {editor::FileUtils::pathToGenericUtf8(folder), kind};
+    }
+
 }
 
 editor::Exporter::Exporter() {
@@ -1014,6 +1021,9 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
+    // plugins may write files the export takes
+    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+
     this->project = proj;
     this->config = cfg;
     cancelRequested.store(false);
@@ -1032,6 +1042,8 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
     if (exportThread.joinable()) {
         exportThread.join();
     }
+
+    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
 
     this->project = proj;
     this->config = cfg;
@@ -1154,6 +1166,7 @@ void editor::Exporter::runExport() {
             progress.finished = true;
         }
         Out::info("Project exported successfully to: %s", config.destinationDir.string().c_str());
+        editor::getEditorHost().postPluginEvent("afterExport", exportEventArgs(config));
         return;
     }
 
@@ -1165,6 +1178,7 @@ void editor::Exporter::runExport() {
         progress.finished = true;
     }
     Out::info("Project exported successfully to: %s", config.targetDir.string().c_str());
+    editor::getEditorHost().postPluginEvent("afterExport", exportEventArgs(config));
 }
 
 // Runs after loadAndSaveAllScenes(): saving a scene refreshes its cached keys, so
