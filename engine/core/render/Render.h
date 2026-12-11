@@ -99,7 +99,8 @@ namespace doriax{
         TERRAINNODEPOSITION,
         TERRAINNODESIZE,
         TERRAINNODERANGE,
-        TERRAINNODERESOLUTION
+        TERRAINNODERESOLUTION,
+        TEXTGLYPH
     };
 
     enum class AttributeDataType{
@@ -132,6 +133,7 @@ namespace doriax{
         SPRITE_VS_PARAMS,
         UI_VS_PARAMS,
         UI_FS_PARAMS,
+        UI_VS_TEXT_PARAMS,
         POINTS_VS_PARAMS,
         LINES_VS_PARAMS,
         VS_SKINNING,
@@ -198,7 +200,8 @@ namespace doriax{
         PROBESOURCE,         // reflection probe capture read by the prefilter
         WATERWAKE,           // foam and waves left by moving water exclusions
         BLOOMTEXTURE,        // the bloom level a level spreads over, or the scene under the glow
-        SKYCAPTURE           // a shader sky's last capture, which its hooks read back
+        SKYCAPTURE,          // a shader sky's last capture, which its hooks read back
+        TEXTICON             // images of a rich text
     };
 
     enum class TextureType {

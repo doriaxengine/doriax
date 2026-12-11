@@ -119,6 +119,14 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("TextAlign")
+        .addVariable("LEFT", TextAlign::LEFT)
+        .addVariable("CENTER", TextAlign::CENTER)
+        .addVariable("RIGHT", TextAlign::RIGHT)
+        .addVariable("JUSTIFY", TextAlign::JUSTIFY)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .beginNamespace("PivotPreset")
         .addVariable("CENTER", PivotPreset::CENTER)
         .addVariable("TOP_CENTER", PivotPreset::TOP_CENTER)
@@ -1335,6 +1343,20 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("fixedHeight", &TextComponent::fixedHeight, &TextComponent::fixedHeight)
         .addProperty("pivotBaseline", &TextComponent::pivotBaseline, &TextComponent::pivotBaseline)
         .addProperty("pivotCentered", &TextComponent::pivotCentered, &TextComponent::pivotCentered)
+        .addProperty("align", &TextComponent::align, &TextComponent::align)
+        .addProperty("visibleCharacters", &TextComponent::visibleCharacters, &TextComponent::visibleCharacters)
+        .addProperty("outlineSize", &TextComponent::outlineSize, &TextComponent::outlineSize)
+        .addProperty("outlineColor", &TextComponent::outlineColor, &TextComponent::outlineColor)
+        .addProperty("shadowOffset", &TextComponent::shadowOffset, &TextComponent::shadowOffset)
+        .addProperty("shadowColor", &TextComponent::shadowColor, &TextComponent::shadowColor)
+        .addProperty("richText", &TextComponent::richText, &TextComponent::richText)
+        .addProperty("boldFont", &TextComponent::boldFont, &TextComponent::boldFont)
+        .addProperty("italicFont", &TextComponent::italicFont, &TextComponent::italicFont)
+        .addProperty("boldItalicFont", &TextComponent::boldItalicFont, &TextComponent::boldItalicFont)
+        .addProperty("iconTexture", &TextComponent::iconTexture, &TextComponent::iconTexture)
+        .addProperty("onLinkClick", [] (TextComponent* self, lua_State* L) { return &self->onLinkClick; }, [] (TextComponent* self, lua_State* L) { self->onLinkClick = L; })
+        .addProperty("onLinkEnter", [] (TextComponent* self, lua_State* L) { return &self->onLinkEnter; }, [] (TextComponent* self, lua_State* L) { self->onLinkEnter = L; })
+        .addProperty("onLinkLeave", [] (TextComponent* self, lua_State* L) { return &self->onLinkLeave; }, [] (TextComponent* self, lua_State* L) { self->onLinkLeave = L; })
         .addProperty("needReloadAtlas", &TextComponent::needReloadAtlas, &TextComponent::needReloadAtlas)
         .addProperty("needUpdateText", &TextComponent::needUpdateText, &TextComponent::needUpdateText)
         .endClass();

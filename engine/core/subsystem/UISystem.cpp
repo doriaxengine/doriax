@@ -13,6 +13,8 @@
 #include "System.h"
 #include "util/STBText.h"
 #include "util/StringUtils.h"
+#include "util/TextLayout.h"
+#include "util/TextStyles.h"
 #include "pool/FontPool.h"
 
 using namespace doriax;
@@ -40,6 +42,7 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     lastUIFromClick = NULL_ENTITY;
     lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
+    hoveredLinkText = NULL_ENTITY;
     lastPointerDownPos = Vector2(-1, -1);
     lastPointerPos = Vector2(-1, -1);
     pointerDragging = false;
@@ -235,7 +238,13 @@ std::string UISystem::getFontId(const TextComponent& text) const{
             fontId += std::string(";") + text.font[i];
     }
 
-    return fontId + std::string("|") + std::to_string(text.fontSize);
+    fontId += std::string("|") + std::to_string(text.fontSize);
+
+    //its sizes and styles do not grow the atlas of the plain texts
+    if (text.richText)
+        fontId += "|" + text.boldFont + "|" + text.italicFont + "|" + text.boldItalicFont;
+
+    return fontId;
 }
 
 std::string UISystem::getFontTextureId(const TextComponent& text) const{
@@ -275,7 +284,7 @@ bool UISystem::loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutCompo
                 fallbacks.push_back(text.font[i]);
         }
 
-        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize);
+        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize, {text.boldFont, text.italicFont, text.boldItalicFont});
         if (!text.stbtext) {
             Log::error("Cannot load font atlas from: %s", text.font[0].c_str());
             return false;
@@ -291,86 +300,179 @@ bool UISystem::loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutCompo
     return true;
 }
 
-// glyph quads are (x0,y0) (x1,y0) (x1,y1) (x0,y1), with y0 < y1 in both flipY modes
-static void clipTextQuad(Buffer& buffer, Attribute* atrVertice, Attribute* atrTexcoord, int firstVertex, const Rect& clip, bool clipWidth, bool clipHeight){
-    Vector3 p0 = buffer.getVector3(atrVertice, firstVertex);
-    Vector3 p1 = buffer.getVector3(atrVertice, firstVertex + 1);
-    Vector3 p2 = buffer.getVector3(atrVertice, firstVertex + 2);
-    Vector3 p3 = buffer.getVector3(atrVertice, firstVertex + 3);
+bool UISystem::loadTextImages(TextComponent& text, std::vector<TextLayout::Image>& images){
+    bool finished = true;
 
-    Vector2 uv0 = buffer.getVector2(atrTexcoord, firstVertex);
-    Vector2 uv1 = buffer.getVector2(atrTexcoord, firstVertex + 1);
-    Vector2 uv2 = buffer.getVector2(atrTexcoord, firstVertex + 2);
-    Vector2 uv3 = buffer.getVector2(atrTexcoord, firstVertex + 3);
+    auto load = [&finished](Texture& texture){
+        texture.setAlphaBorderAuto(true);
+        if (texture.getWidth() == 0 && !texture.empty())
+            finished = (texture.load().state != ResourceLoadState::Loading) && finished;
+        return texture.getWidth() > 0 && texture.getHeight() > 0;
+    };
 
-    float left = clip.getX();
-    float right = clip.getX() + clip.getWidth();
-    float bottom = clip.getY();
-    float top = clip.getY() + clip.getHeight();
+    std::vector<Texture> imageTextures;
+    for (const TextImage& textImage : text.layout->text.images){
+        TextLayout::Image image;
+        image.texture = -1;
 
-    if ((clipWidth && (p1.x <= left || p0.x >= right)) || (clipHeight && (p2.y <= bottom || p0.y >= top))){
-        for (int i = 0; i < 4; i++){
-            buffer.setVector3(firstVertex + i, atrVertice, Vector3(0, 0, 0));
+        auto icon = std::find_if(text.icons.begin(), text.icons.end(), [&](const SpriteFrameData& frame) { return frame.name == textImage.name; });
+        if (icon != text.icons.end()){
+            image.width = icon->rect.getWidth();
+            image.height = icon->rect.getHeight();
+            // a trimmed frame keeps its height, not its sides
+            if (!icon->region.isZero()){
+                image.region = Rect(0, icon->region.getY(), 1, icon->region.getHeight());
+                image.height /= icon->region.getHeight();
+            }
+            if (load(text.iconTexture)){
+                const float width = text.iconTexture.getWidth();
+                const float height = text.iconTexture.getHeight();
+                image.texture = 0;
+                image.rect = Rect(icon->rect.getX() / width, icon->rect.getY() / height, icon->rect.getWidth() / width, icon->rect.getHeight() / height);
+            }
+        }else if (textImage.name.find('.') != std::string::npos){
+            size_t index = 0;
+            while (index < imageTextures.size() && imageTextures[index].getPath() != textImage.name){
+                index++;
+            }
+            if (index == imageTextures.size()){
+                imageTextures.push_back(Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE));
+                imageTextures.back().setPath(textImage.name);
+            }
+            if (load(imageTextures[index])){
+                image.texture = (int)index + 1;
+                image.width = imageTextures[index].getWidth();
+                image.height = imageTextures[index].getHeight();
+            }
+        }else{
+            text.layout->text.unknownTags.push_back("[img=" + textImage.name + "]");
         }
+
+        images.push_back(image);
+    }
+    text.imageTextures = imageTextures;
+
+    return finished;
+}
+
+// y0 < y1 in both flipY modes
+static void clipTextQuad(TextQuad& quad, const Rect& clip, bool clipWidth, bool clipHeight){
+    const float left = clip.getX();
+    const float right = clip.getX() + clip.getWidth();
+    const float bottom = clip.getY();
+    const float top = clip.getY() + clip.getHeight();
+
+    if ((clipWidth && (quad.x1 <= left || quad.x0 >= right)) || (clipHeight && (quad.y1 <= bottom || quad.y0 >= top))){
+        quad.x0 = quad.y0 = quad.x1 = quad.y1 = 0.0f;
         return;
     }
 
-    if (clipWidth && p0.x < left){
-        float ratio = (left - p0.x) / (p1.x - p0.x);
-        uv0.x = uv0.x + (uv1.x - uv0.x) * ratio;
-        uv3.x = uv3.x + (uv2.x - uv3.x) * ratio;
-        p0.x = left;
-        p3.x = left;
+    if (clipWidth && quad.x0 < left){
+        quad.s0 += (quad.s1 - quad.s0) * (left - quad.x0) / (quad.x1 - quad.x0);
+        quad.x0 = left;
     }
-
-    if (clipWidth && p1.x > right){
-        float ratio = (right - p0.x) / (p1.x - p0.x);
-        uv1.x = uv0.x + (uv1.x - uv0.x) * ratio;
-        uv2.x = uv3.x + (uv2.x - uv3.x) * ratio;
-        p1.x = right;
-        p2.x = right;
+    if (clipWidth && quad.x1 > right){
+        quad.s1 = quad.s0 + (quad.s1 - quad.s0) * (right - quad.x0) / (quad.x1 - quad.x0);
+        quad.x1 = right;
     }
-
-    if (clipHeight && p0.y < bottom){
-        float ratio = (bottom - p0.y) / (p2.y - p0.y);
-        uv0.y = uv0.y + (uv3.y - uv0.y) * ratio;
-        uv1.y = uv1.y + (uv2.y - uv1.y) * ratio;
-        p0.y = bottom;
-        p1.y = bottom;
+    if (clipHeight && quad.y0 < bottom){
+        quad.t0 += (quad.t1 - quad.t0) * (bottom - quad.y0) / (quad.y1 - quad.y0);
+        quad.y0 = bottom;
     }
-
-    if (clipHeight && p2.y > top){
-        float ratio = (top - p0.y) / (p2.y - p0.y);
-        uv3.y = uv0.y + (uv3.y - uv0.y) * ratio;
-        uv2.y = uv1.y + (uv2.y - uv1.y) * ratio;
-        p2.y = top;
-        p3.y = top;
+    if (clipHeight && quad.y1 > top){
+        quad.t1 = quad.t0 + (quad.t1 - quad.t0) * (top - quad.y0) / (quad.y1 - quad.y0);
+        quad.y1 = top;
     }
-
-    buffer.setVector3(firstVertex, atrVertice, p0);
-    buffer.setVector3(firstVertex + 1, atrVertice, p1);
-    buffer.setVector3(firstVertex + 2, atrVertice, p2);
-    buffer.setVector3(firstVertex + 3, atrVertice, p3);
-
-    buffer.setVector2(firstVertex, atrTexcoord, uv0);
-    buffer.setVector2(firstVertex + 1, atrTexcoord, uv1);
-    buffer.setVector2(firstVertex + 2, atrTexcoord, uv2);
-    buffer.setVector2(firstVertex + 3, atrTexcoord, uv3);
 }
 
-void UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout){
+void UISystem::writeTextBuffers(TextComponent& text, UIComponent& ui){
+    // changed by the tags it starts or stops reading
+    if (text.richText != (ui.buffer.getAttribute(AttributeType::TEXTGLYPH) != NULL)){
+        ui.buffer.clearAll();
+        ui.needReload = ui.needReload || ui.loadCalled;
+    }
 
-    ui.primitiveType = PrimitiveType::TRIANGLES;
+    unsigned int maxQuads = std::max(text.maxTextSize, 1u);
+    while (maxQuads < textQuads.size()){
+        maxQuads *= 2;
+    }
+    // GPU buffers keep the size they were loaded with
+    if (ui.loadCalled && maxQuads * 4 <= ui.minBufferCount){
+        maxQuads = ui.minBufferCount / 4;
+    }else if (ui.loadCalled){
+        ui.needReload = true;
+    }
+
+    ui.minBufferCount = maxQuads * 4;
+    ui.minIndicesCount = maxQuads * 6;
 
     ui.buffer.clear();
     ui.buffer.addAttribute(AttributeType::POSITION, 3);
     ui.buffer.addAttribute(AttributeType::TEXCOORD1, 2);
+    if (text.richText){
+        ui.buffer.addAttribute(AttributeType::COLOR, 4);
+        ui.buffer.addAttribute(AttributeType::TEXTGLYPH, 4);
+    }
     ui.buffer.setUsage(BufferUsage::DYNAMIC);
 
-    ui.indices.clear();
-    ui.indices.setUsage(BufferUsage::DYNAMIC);
+    ui.aabb = AABB::ZERO;
 
-    std::vector<uint16_t> indices_array;
+    std::vector<float>& vertices = textVertices;
+    vertices.clear();
+    for (const TextQuad& quad : textQuads){
+        const float corners[4][4] = {
+            {quad.x0, quad.y0, quad.s0, quad.t0}, {quad.x1, quad.y0, quad.s1, quad.t0},
+            {quad.x1, quad.y1, quad.s1, quad.t1}, {quad.x0, quad.y1, quad.s0, quad.t1}
+        };
+        for (const float* corner : corners){
+            vertices.insert(vertices.end(), {corner[0], corner[1], 0.0f, corner[2], corner[3]});
+            if (text.richText){
+                vertices.insert(vertices.end(), {quad.color.x, quad.color.y, quad.color.z, quad.color.w});
+                vertices.insert(vertices.end(), {quad.effectX, (float)quad.effectCharacter, (float)quad.effects, quad.texture >= 0 ? 1.0f : 0.0f});
+            }
+        }
+
+        ui.aabb.merge(Vector3(quad.x0, quad.y0, 0.0f));
+        ui.aabb.merge(Vector3(quad.x1, quad.y1, 0.0f));
+    }
+    ui.needUpdateAABB = true;
+
+    const unsigned int numVertices = (unsigned int)textQuads.size() * 4;
+    ui.buffer.importData(vertices.data(), vertices.size() * sizeof(float));
+    for (AttributeType type : {AttributeType::POSITION, AttributeType::TEXCOORD1, AttributeType::COLOR, AttributeType::TEXTGLYPH}){
+        if (Attribute* attribute = ui.buffer.getAttribute(type))
+            attribute->setCount(numVertices);
+    }
+    ui.buffer.setCount(numVertices);
+
+    static const unsigned int corners[6] = {0, 1, 2, 0, 2, 3};
+    auto writeIndices = [&](auto index, AttributeDataType type){
+        std::vector<decltype(index)> indices;
+        indices.reserve(textQuads.size() * 6);
+        for (size_t i = 0; i < textQuads.size() * 6; i++){
+            indices.push_back((decltype(index))(i / 6 * 4 + corners[i % 6]));
+        }
+
+        ui.indices.clear();
+        ui.indices.setUsage(BufferUsage::DYNAMIC);
+        ui.indices.addAttribute(AttributeType::INDEX, type, 1, 0);
+        ui.indices.setStride(sizeof(index));
+        ui.indices.setValues(0, ui.indices.getAttribute(AttributeType::INDEX), (unsigned int)indices.size(), (char*)indices.data(), sizeof(index));
+    };
+    // a reload follows a change of type, as the size changed
+    if (ui.minBufferCount > 65536){
+        writeIndices(uint32_t(0), AttributeDataType::UNSIGNED_INT);
+    }else{
+        writeIndices(uint16_t(0), AttributeDataType::UNSIGNED_SHORT);
+    }
+
+    if (ui.loaded)
+        ui.needUpdateBuffer = true;
+}
+
+bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout){
+
+    ui.primitiveType = PrimitiveType::TRIANGLES;
 
     if (text.text.length() > text.maxTextSize){
         unsigned int newSize = text.maxTextSize;
@@ -383,57 +485,89 @@ void UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
         text.maxTextSize = newSize;
     }
 
-    // GPU buffers keep the size they were loaded with
-    if (ui.loaded && text.maxTextSize * 4 > ui.minBufferCount){
-        ui.needReload = true;
+    // a copy of the component has its own
+    if (!text.layout || text.layout.use_count() > 1)
+        text.layout = std::make_shared<TextLayout>();
+    TextLayout& textLayout = *text.layout;
+
+    if (text.richText){
+        textLayout.text.parse(text.text, text.align, (float)text.fontSize);
+    }else{
+        textLayout.text.setPlain(text.text, text.align);
     }
+    text.stylesVersion = TextStyles::getVersion();
 
-    ui.minBufferCount = text.maxTextSize * 4;
-    ui.minIndicesCount = text.maxTextSize * 6;
+    TextLayout::Options options;
+    options.fontSize = (float)text.fontSize;
+    options.width = (float)layout.width;
+    options.fixedWidth = text.fixedWidth;
+    options.multiline = text.multiline;
+    options.outlineSize = text.outlineSize;
+    options.shadow = text.shadowColor.w > 0.0f;
+    options.shadowOffset = text.shadowOffset;
+    if (text.hoveredLink >= (int)textLayout.text.links.size())
+        text.hoveredLink = -1;
+    options.hoveredLink = text.hoveredLink;
+    const bool finished = loadTextImages(text, options.images);
 
-    text.stbtext->createText(text.text, &ui.buffer, indices_array, text.charPositions, text.charExtents, layout.width, layout.height, text.fixedWidth, text.fixedHeight, text.multiline, ui.flipY);
+    textLayout.build(*text.stbtext, options, textQuads);
+
+    text.charPositions = textLayout.charPositions;
+    text.charExtents = textLayout.charExtents;
+
+    if (!text.fixedWidth)
+        layout.width = textLayout.width;
+    if (!text.fixedHeight)
+        layout.height = textLayout.height;
 
     syncFontAtlas(text, ui);
 
-    float baselineOffsetY = ui.flipY ? (layout.height - text.stbtext->getAscent()) : text.stbtext->getAscent();
+    float baselineOffsetY = ui.flipY ? (layout.height - textLayout.ascent) : textLayout.ascent;
     float offsetX = text.pivotCentered ? -(layout.width / 2.0f) : 0.0f;
     float offsetY = text.pivotBaseline ? 0.0f : baselineOffsetY;
-
-    if (text.pivotCentered || !text.pivotBaseline){
-        Attribute* atrVertice = ui.buffer.getAttribute(AttributeType::POSITION);
-        for (int i = 0; i < ui.buffer.getCount(); i++){
-            Vector3 vertice = ui.buffer.getVector3(atrVertice, i);
-
-            vertice.x = vertice.x + offsetX;
-            vertice.y = vertice.y + offsetY;
-
-            ui.buffer.setVector3(i, atrVertice, vertice);
-        }
-    }
 
     // a size not resolved yet would clip every glyph away
     bool clipWidth = text.fixedWidth && layout.width > 0;
     bool clipHeight = text.fixedHeight && layout.height > 0;
+    // the layout rect follows the same pivot offset applied to the glyphs
+    const Rect clip(offsetX, offsetY - baselineOffsetY, layout.width, layout.height);
+    float outlineMargin = text.outlineSize;
+    for (const TextStyle& style : textLayout.text.styles){
+        outlineMargin = std::max(outlineMargin, style.outlineSize);
+    }
 
-    if (clipWidth || clipHeight){
-        // the layout rect follows the same pivot offset applied to the glyphs
-        Rect clip(offsetX, offsetY - baselineOffsetY, layout.width, layout.height);
+    for (TextQuad& quad : textQuads){
+        if (ui.flipY){
+            std::swap(quad.t0, quad.t1);
+            std::swap(quad.y0, quad.y1);
+            quad.y0 = -quad.y0;
+            quad.y1 = -quad.y1;
+        }
 
-        Attribute* atrVertice = ui.buffer.getAttribute(AttributeType::POSITION);
-        Attribute* atrTexcoord = ui.buffer.getAttribute(AttributeType::TEXCOORD1);
-        for (int i = 0; i + 3 < ui.buffer.getCount(); i += 4){
-            clipTextQuad(ui.buffer, atrVertice, atrTexcoord, i, clip, clipWidth, clipHeight);
+        quad.x0 += offsetX;
+        quad.x1 += offsetX;
+        quad.y0 += offsetY;
+        quad.y1 += offsetY;
+
+        if (clipWidth || clipHeight){
+            // an edge letter keeps its outline and shadow
+            Vector2 margin(0.0f, 0.0f);
+            if (quad.layer == TextLayer::OUTLINE || quad.layer == TextLayer::SHADOW)
+                margin = Vector2(outlineMargin, outlineMargin);
+            if (quad.layer == TextLayer::SHADOW)
+                margin += Vector2(std::abs(text.shadowOffset.x), std::abs(text.shadowOffset.y));
+
+            clipTextQuad(quad, Rect(clip.getX() - margin.x, clip.getY() - margin.y, clip.getWidth() + margin.x * 2.0f, clip.getHeight() + margin.y * 2.0f), clipWidth, clipHeight);
         }
     }
 
-    ui.indices.setValues(
-            0, ui.indices.getAttribute(AttributeType::INDEX),
-            indices_array.size(), (char*)&indices_array[0], sizeof(uint16_t));
+    // nothing to draw still needs a buffer
+    if (textQuads.empty())
+        textQuads.emplace_back();
 
-    calculateUIAABB(ui);
+    writeTextBuffers(text, ui);
 
-    if (ui.loaded)
-        ui.needUpdateBuffer = true;
+    return finished;
 }
 
 void UISystem::createButtonObjects(Entity entity, ButtonComponent& button){
@@ -1143,6 +1277,7 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     }
 
     text.multiline = false;
+    text.richText = false;
     text.needUpdateText = true;
     createOrUpdateText(text, textui, textlayout);
 
@@ -1524,7 +1659,7 @@ bool UISystem::createOrUpdateText(TextComponent& text, UIComponent& ui, UILayout
         destroyText(text);
     }
 
-    if (isFontAtlasStale(text)){
+    if (isFontAtlasStale(text) || (text.richText && text.stylesVersion != TextStyles::getVersion())){
         text.needUpdateText = true;
     }
 
@@ -1537,12 +1672,11 @@ bool UISystem::createOrUpdateText(TextComponent& text, UIComponent& ui, UILayout
         if (!text.loaded){
             loadFontAtlas(text, ui, layout);
         }
-        createText(text, ui, layout);
-
-        text.needUpdateText = false;
+        // again when its images arrive
+        text.needUpdateText = !createText(text, ui, layout);
     }
 
-    return true;
+    return !text.needUpdateText;
 }
 
 // --- Layout / anchor ---
@@ -1889,6 +2023,8 @@ void UISystem::destroyText(TextComponent& text){
     if (text.stbtext){
         text.stbtext.reset();
     }
+    // its glyphs are of that font
+    text.layout.reset();
 }
 
 void UISystem::destroyButton(ButtonComponent& button){
@@ -1957,8 +2093,8 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
                 if (text.needUpdateText || text.needReloadAtlas || isFontAtlasStale(text)){
                     ownerEdit->needUpdateTextEdit = true;
                 }
-            }else{
-                createOrUpdateText(text, ui, layout);
+            }else if (!createOrUpdateText(text, ui, layout)){
+                pendingImages = true;
             }
         }
 
@@ -3309,6 +3445,74 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         scene->getComponent<TextEditComponent>(entity).needUpdateTextEdit = true;
 }
 
+int UISystem::getLinkAt(Entity entity, float x, float y){
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || !text->layout || text->layout->links.empty())
+        return -1;
+
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
+    // from the first baseline, as the areas are
+    Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
+    point.x += text->pivotCentered ? layout.width / 2.0f : 0.0f;
+    point.y -= text->pivotBaseline ? 0.0f : text->layout->ascent;
+
+    for (const TextArea& area : text->layout->links){
+        const bool visible = text->visibleCharacters < 0 || (int)area.character < text->visibleCharacters;
+        if (visible && Rect(area.rect).contains(point))
+            return area.index;
+    }
+
+    return -1;
+}
+
+void UISystem::setHoveredLink(Entity entity, int link){
+    // each callback can remove its text
+    auto change = [this](Entity textEntity, int index, FunctionSubscribe<void(std::string)> TextComponent::* event, int hovered){
+        TextComponent* text = scene->findComponent<TextComponent>(textEntity);
+        if (!text || !text->layout || index < 0 || index >= (int)text->layout->text.links.size())
+            return;
+
+        const TextLink link = text->layout->text.links[index];
+        text->hoveredLink = hovered;
+        if (link.underline == TextUnderline::HOVER)
+            text->needUpdateText = true;
+        (text->*event).call(link.value);
+    };
+
+    const TextComponent* text = scene->findComponent<TextComponent>(hoveredLinkText);
+    const Entity lastEntity = hoveredLinkText;
+    const int lastLink = text ? text->hoveredLink : -1;
+    if (lastEntity == entity && lastLink == link)
+        return;
+
+    hoveredLinkText = (link >= 0) ? entity : NULL_ENTITY;
+    change(lastEntity, lastLink, &TextComponent::onLinkLeave, -1);
+    change(entity, link, &TextComponent::onLinkEnter, link);
+}
+
+bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
+    const bool text = signature.test(scene->getComponentId<TextComponent>());
+    if (!text && !signature.test(scene->getComponentId<ImageComponent>()))
+        return false;
+
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    if (layout.ignoreEvents)
+        return false;
+
+    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
+    if (layout.panel != NULL_ENTITY){
+        uirect = fitOnPanel(uirect, layout.panel);
+    }
+
+    if (text)
+        return (layout.panel == NULL_ENTITY || containsPointer(uirect, x, y)) && getLinkAt(entity, x, y) >= 0;
+
+    return containsPointer(uirect, x, y);
+}
+
 bool UISystem::eventOnPointerDown(float x, float y){
     setNavigating(false);
 
@@ -3342,23 +3546,9 @@ bool UISystem::eventOnPointerDown(float x, float y){
             Transform& transform = scene->getComponent<Transform>(entity);
 
             if (isVisibleToCamera(transform)){
-                if (signature.test(scene->getComponentId<ImageComponent>())){
-                    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout->width * transform.worldScale.x, layout->height * transform.worldScale.y);
-
-                    if (layout->panel != NULL_ENTITY){
-                        uirect = fitOnPanel(uirect, layout->panel);
-                    }
-
-                    if (containsPointer(uirect, x, y) && !layout->ignoreEvents){ //TODO: inside to polygon
-                        lastUIFromPointer = entity;
-                        lastPanelFromPointer = layout->panel;
-                    }
-
-                    if (signature.test(scene->getComponentId<PanelComponent>())){
-                        if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
-                            lastPanelFromPointer = entity;
-                        }
-                    }
+                if (isPointerOver(entity, signature, x, y)){ //TODO: inside to polygon
+                    lastUIFromPointer = entity;
+                    lastPanelFromPointer = signature.test(scene->getComponentId<PanelComponent>()) ? entity : layout->panel;
                 }
 
                 if (signature.test(scene->getComponentId<UIComponent>())){
@@ -3381,6 +3571,8 @@ bool UISystem::eventOnPointerDown(float x, float y){
 
     if (isLiveUIEntity(lastUIFromPointer)){
         Entity entity = lastUIFromPointer;
+        const int link = getLinkAt(entity, x, y);
+        pressedLink = link >= 0 ? scene->getComponent<TextComponent>(entity).layout->text.links[link].value : "";
         pointerDownOnUI(entity, x, y, request);
 
         if (movesFocus && request == focusRequest && isNavigationTarget(entity)){
@@ -3432,16 +3624,8 @@ bool UISystem::eventOnPointerUp(float x, float y){
         Transform* transform = scene->findComponent<Transform>(entity);
         UIComponent* ui = scene->findComponent<UIComponent>(entity);
 
-        if (isVisibleToCamera(*transform) && signature.test(scene->getComponentId<ImageComponent>())){
-            Rect uirect(transform->worldPosition.x, transform->worldPosition.y, layout->width * transform->worldScale.x, layout->height * transform->worldScale.y);
-
-            if (layout->panel != NULL_ENTITY){
-                uirect = fitOnPanel(uirect, layout->panel);
-            }
-
-            if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
-                currentUIFromPointer = entity;
-            }
+        if (isVisibleToCamera(*transform) && isPointerOver(entity, signature, x, y)){
+            currentUIFromPointer = entity;
         }
 
         if (signature.test(scene->getComponentId<ButtonComponent>())){
@@ -3490,7 +3674,15 @@ bool UISystem::eventOnPointerUp(float x, float y){
                 if (canClick){
                     float localX = x - transform->worldPosition.x;
                     float localY = y - transform->worldPosition.y;
+                    // before the callback changes the text
+                    const int link = getLinkAt(lastUIFromPointer, x, y);
+                    const std::string linkValue = link >= 0 ? scene->getComponent<TextComponent>(lastUIFromPointer).layout->text.links[link].value : "";
                     ui->onClick.call(localX, localY);
+
+                    if (TextComponent* text = scene->findComponent<TextComponent>(lastUIFromPointer)){
+                        if (link >= 0 && linkValue == pressedLink)
+                            text->onLinkClick.call(linkValue);
+                    }
 
                     transform = scene->findComponent<Transform>(lastUIFromPointer);
                     ui = scene->findComponent<UIComponent>(lastUIFromPointer);
@@ -3715,57 +3907,50 @@ bool UISystem::eventOnPointerMove(float x, float y){
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
 
-            if (isVisibleToCamera(transform)){
-                if (signature.test(scene->getComponentId<ImageComponent>())){
-                    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
+            if (isVisibleToCamera(transform) && isPointerOver(entity, signature, x, y)){
+                currentUIFromPointerHover = entity;
+                cursor = CursorType::ARROW;
 
-                    if (layout.panel != NULL_ENTITY){
-                        uirect = fitOnPanel(uirect, layout.panel);
-                    }
+                if (signature.test(scene->getComponentId<TextEditComponent>())){
+                    cursor = CursorType::IBEAM;
 
-                    if (containsPointer(uirect, x, y) && !layout.ignoreEvents){
-                        currentUIFromPointerHover = entity;
-                        cursor = CursorType::ARROW;
+                }else if (signature.test(scene->getComponentId<TextComponent>())){
+                    cursor = CursorType::POINTING_HAND;
 
-                        if (signature.test(scene->getComponentId<TextEditComponent>())){
-                            cursor = CursorType::IBEAM;
+                }else if (signature.test(scene->getComponentId<PanelComponent>())){
+                    PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
 
-                        }else if (signature.test(scene->getComponentId<PanelComponent>())){
-                            PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
+                    UILayoutComponent defaultHeaderLayout;
+                    const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
+                        ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
+                        : defaultHeaderLayout;
 
-                            UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-                            Transform& transform = scene->getComponent<Transform>(entity);
-                            UILayoutComponent defaultHeaderLayout;
-                            const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
-                                ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
-                                : defaultHeaderLayout;
+                    Rect edgeRight;
+                    Rect edgeRightBottom;
+                    Rect edgeBottom;
+                    Rect edgeLeftBottom;
+                    Rect edgeLeft;
+                    getPanelEdges(panel, layout, transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
 
-                            Rect edgeRight;
-                            Rect edgeRightBottom;
-                            Rect edgeBottom;
-                            Rect edgeLeftBottom;
-                            Rect edgeLeft;
-                            getPanelEdges(panel, layout, transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
-
-                            if (panel.canResize){
-                                if (edgeRight.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_EW;
-                                }else if (edgeRightBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NWSE;
-                                }else if (edgeBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NS;
-                                }else if (edgeLeftBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NESW;
-                                }else if (edgeLeft.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_EW;
-                                }
-                            }
+                    if (panel.canResize){
+                        if (edgeRight.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_EW;
+                        }else if (edgeRightBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NWSE;
+                        }else if (edgeBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NS;
+                        }else if (edgeLeftBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NESW;
+                        }else if (edgeLeft.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_EW;
                         }
                     }
                 }
             }
         }
     }
+
+    setHoveredLink(currentUIFromPointerHover, getLinkAt(currentUIFromPointerHover, x, y));
 
     if (currentUIFromPointerHover != lastUIFromPointerHover){
         if (isLiveUIEntity(lastUIFromPointerHover)){
@@ -3867,6 +4052,10 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         if (entity == navigationFocus) {
             navigationFocus = NULL_ENTITY;
         }
+    }
+
+    if (componentId == scene->getComponentId<TextComponent>() && entity == hoveredLinkText) {
+        hoveredLinkText = NULL_ENTITY;
     }
 
     if (componentId == scene->getComponentId<ButtonComponent>()) {

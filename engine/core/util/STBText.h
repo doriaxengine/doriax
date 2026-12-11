@@ -4,31 +4,26 @@
 #ifndef STBText_h
 #define STBText_h
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include "math/Vector2.h"
 #include "math/Vector3.h"
-#include "buffer/InterleavedBuffer.h"
-#include "io/Data.h"
-#include "util/CharExtent.h"
-#include "stb_truetype.h"
 #include "texture/Texture.h"
-
-//HarfBuzz objects, kept opaque so its headers stay out of the engine API
-struct hb_blob_t;
-struct hb_face_t;
-struct hb_font_t;
 
 namespace doriax {
 
-    //glyph atlas of a font in a single size, plus the fonts it falls back to. The whole
-    //chain shares one atlas, so mixed scripts stay a single texture
+    //glyph atlas of a font and its fallbacks, in all sizes and styles
     class DORIAX_API STBText {
 
-    private:
+    public:
+
+        //face of a glyph that only takes space, for an image
+        static constexpr unsigned int NO_FACE = 0xFFFFFFFF;
 
         struct FontGlyph {
             //quad corners relative to the pen position, y-down from the baseline
@@ -45,6 +40,38 @@ namespace doriax {
             float xadvance;
         };
 
+        //a glyph the shaper picked, already in visual order inside its line
+        struct ShapedGlyph {
+            unsigned int face;
+            bool rtl;
+            //letters of this script are drawn joined
+            bool joined;
+            uint32_t glyphIndex;
+            float xOffset;
+            float yOffset;
+            float xAdvance;
+            //codepoint it came from, shared when a ligature covers several
+            size_t cluster;
+        };
+
+        struct LineMetrics {
+            float ascent = 0.0f;
+            float descent = 0.0f;
+            float lineGap = 0.0f;
+            int lineHeight = 0;
+
+            //y-down from the baseline
+            float underlineY = 0.0f;
+            float underlineSize = 0.0f;
+            float strikethroughY = 0.0f;
+            float strikethroughSize = 0.0f;
+        };
+
+        //fonts of a chain for bold, italic and both
+        typedef std::array<std::string, 3> StyleFonts;
+
+    private:
+
         //a row of the atlas, shared by glyphs of similar height
         struct Shelf {
             int x;
@@ -52,38 +79,51 @@ namespace doriax {
             int h;
         };
 
-        //a glyph the shaper picked, already in visual order inside its line
-        struct ShapedGlyph {
-            unsigned int face;
-            bool rtl;
-            uint32_t glyphIndex;
-            float xOffset;
-            float yOffset;
-            float xAdvance;
-            //codepoint it came from, shared when a ligature covers several
-            size_t cluster;
-            unsigned int line;
+        //stb_truetype and HarfBuzz stay out of the engine API
+        struct FontFile;
+
+        //a font file in one size, with the styles it has no file for
+        struct FontFace {
+            unsigned int file;
+            //own scale, files of different unitsPerEm still render the same size
+            float scale;
+            //pixels added around the glyph, by a generated bold or an outline
+            float grow;
+            //pixels added to the advance of a generated bold
+            float spacing;
+            bool slanted;
         };
 
-        //held by pointer, stb_truetype and HarfBuzz both keep references into the data
-        struct FontFace {
-            Data data;
-            stbtt_fontinfo info;
-            //own scale, faces of different unitsPerEm still render the same size
-            float scale = 0.0f;
+        //faces tried in order, the first one gives the line metrics
+        struct FontChain {
+            std::vector<unsigned int> faces;
+            LineMetrics metrics;
+        };
 
-            hb_blob_t* blob = NULL;
-            hb_face_t* face = NULL;
-            hb_font_t* font = NULL;
-
-            ~FontFace();
+        struct GlyphBitmap {
+            std::vector<unsigned char> pixels;
+            int width = 0;
+            int height = 0;
+            int xoff = 0;
+            int yoff = 0;
         };
 
         //max texture size guaranteed by GLES3 and WebGL2
         const unsigned int atlasLimit = 4096;
         const int atlasPadding = 1;
+        //opaque square at the atlas origin, for lines and backgrounds
+        const int solidSize = 4;
 
-        std::vector<std::unique_ptr<FontFace>> faces;
+        std::vector<std::unique_ptr<FontFile>> files;
+        //index by path, negative when it did not load
+        std::map<std::string, int> filePaths;
+        //the main font, its fallbacks and the built-in fonts
+        std::vector<unsigned int> baseFiles;
+        StyleFonts styleFonts;
+
+        std::vector<FontFace> faces;
+        std::vector<FontChain> chains;
+        std::map<std::string, unsigned int> chainIds;
         bool fontLoaded;
 
         //key is the face index and the glyph index of that face packed together
@@ -101,47 +141,37 @@ namespace doriax {
         //bumped on every atlas change, texts built with an older one are outdated
         unsigned long atlasVersion;
 
-        float ascent;
-        float descent;
-        float lineGap;
-        int lineHeight;
-
         TextureData* textureData;
+        unsigned long textureVersion;
 
         static uint64_t glyphKey(unsigned int face, uint32_t glyphIndex);
 
-        bool initFace(FontFace* face, unsigned int fontSize, const std::string& label);
-        bool addFace(const std::string& fontpath, unsigned int fontSize);
-        bool addMemoryFace(unsigned char* data, unsigned int length, unsigned int fontSize, const std::string& label);
+        int addFile(FontFile* file, const std::string& label);
+        //loads a file once, returns its index or a negative one
+        int getFile(const std::string& fontpath);
         //the fonts compiled into the engine, Latin then Arabic
-        void addBuiltInFaces(unsigned int fontSize);
-        //first face covering the codepoint, keeping the one in use so a shared
-        //character like a space does not split a run
-        unsigned int selectFace(uint32_t codepoint, unsigned int current) const;
+        void addBuiltInFiles();
 
-        void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, unsigned int line, std::vector<ShapedGlyph>& shaped);
+        unsigned int getFace(const FontFace& face);
+        LineMetrics getFaceMetrics(const FontFace& face) const;
+        //first face with the codepoint, or the one in use
+        unsigned int selectFace(uint32_t codepoint, const FontChain& chain, unsigned int current) const;
+
+        void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, std::vector<ShapedGlyph>& shaped);
         //splits the bidi run again, one piece per face and per script
-        void shapeRunItems(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int line, std::vector<ShapedGlyph>& shaped);
-        void shapeRange(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, unsigned int line, std::vector<ShapedGlyph>& shaped);
-        void measureAdvances(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, std::vector<float>& advances);
-        //shapes a candidate line alone and returns the width it really takes
-        float shapeLineInto(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, unsigned int line, std::vector<ShapedGlyph>& lineGlyphs);
-        //splits on newlines, wraps to width, and shapes each resulting line
-        unsigned int shapeLines(const std::vector<uint32_t>& codepoints, unsigned int width, bool fixedWidth, bool multiline, std::vector<ShapedGlyph>& shaped);
+        void shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped);
 
         void resetAtlas(unsigned int width, unsigned int height);
         bool packRect(int width, int height, int& outX, int& outY);
         bool growAtlas();
-        void rasterizeGlyph(unsigned int face, uint32_t glyphIndex, FontGlyph& glyph, int x, int y);
-        const FontGlyph* getGlyph(unsigned int face, uint32_t glyphIndex);
+        GlyphBitmap drawGlyph(const FontFace& face, uint32_t glyphIndex) const;
         const FontGlyph* getGlyphForCodepoint(uint32_t codepoint);
-        void refreshTextureData();
 
     public:
         STBText();
         virtual ~STBText();
 
-        //unique_ptr faces are not copyable; MSVC instantiates the copy path unless these are deleted
+        //unique_ptr files are not copyable; MSVC instantiates the copy path unless these are deleted
         STBText(const STBText&) = delete;
         STBText& operator=(const STBText&) = delete;
 
@@ -153,11 +183,21 @@ namespace doriax {
 
         unsigned long getAtlasVersion() const;
 
-        TextureData* load(const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize);
-        void createText(const std::string& text, Buffer* buffer, std::vector<uint16_t>& indices, std::vector<Vector2>& charPositions,
-                        std::vector<CharExtent>& charExtents,
-                        unsigned int& width, unsigned int& height, bool fixedWidth, bool fixedHeight, bool multiline, bool invert);
+        TextureData* load(const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize, const StyleFonts& styleFonts = StyleFonts());
 
+        //chain of a style, zero is the main font in its own size
+        unsigned int getChain(const std::string& fontpath, float fontSize, bool bold, bool italic);
+        const LineMetrics& getMetrics(unsigned int chain) const;
+        //the face with its glyphs grown by the outline
+        unsigned int getOutlineFace(unsigned int face, float outlineSize);
+
+        //in visual order, boxes are the widths of images
+        void shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped);
+
+        const FontGlyph* getGlyph(unsigned int face, uint32_t glyphIndex);
+        Vector2 getSolidTexcoord() const;
+
+        //up to date with every glyph asked for
         TextureData* getTextureData();
         
     };

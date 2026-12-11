@@ -74,6 +74,9 @@ namespace doriax::editor {
         static std::string pivotPresetToString(PivotPreset preset);
         static PivotPreset stringToPivotPreset(const std::string& str);
 
+        static std::string textAlignToString(TextAlign align);
+        static TextAlign stringToTextAlign(const std::string& str);
+
         static std::string anchorPresetToString(AnchorPreset preset);
         static AnchorPreset stringToAnchorPreset(const std::string& str);
 

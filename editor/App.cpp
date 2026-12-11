@@ -3296,7 +3296,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v105: vertices snap to pixels.
     // v106: the blit takes a source rect.
     // v107: snapped ties round unflipped, water snaps too.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v107";
+    // v108: rich texts.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v108";
 }
 
 void editor::App::pushTabNotificationStyle(){

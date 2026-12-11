@@ -58,6 +58,7 @@
 #include "component/MorphTracksComponent.h"
 #include "component/ParticlesComponent.h"
 #include "component/LinesComponent.h"
+#include "util/TextLayout.h"
 #include "component/PointsComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/MeshPolygonComponent.h"
@@ -245,6 +246,13 @@ static std::vector<editor::EnumEntry> entriesMaterialAlphaMode = {
     { (int)MaterialAlphaMode::ALPHA_OPAQUE, "Opaque" },
     { (int)MaterialAlphaMode::MASK, "Mask" },
     { (int)MaterialAlphaMode::BLEND, "Blend" }
+};
+
+static std::vector<editor::EnumEntry> entriesTextAlign = {
+    { (int)TextAlign::LEFT, "Left" },
+    { (int)TextAlign::CENTER, "Center" },
+    { (int)TextAlign::RIGHT, "Right" },
+    { (int)TextAlign::JUSTIFY, "Justify" }
 };
 
 static std::vector<editor::EnumEntry> entriesPivotPreset = {
@@ -1349,6 +1357,15 @@ void editor::Properties::drawImageWithBorderAndRounding(Texture* texture, const 
 }
 
 
+static std::string& getFontSlot(FontArray& fonts, size_t slot){
+    return fonts[slot];
+}
+
+static std::string& getFontSlot(std::string& font, size_t slot){
+    return font;
+}
+
+template<typename T>
 void editor::Properties::dragDropResourcesFont(ComponentType cpType, std::string id, size_t slot, SceneProject* sceneProject, std::vector<Entity> entities, ComponentType componentType){
     // Block DnD while playing for non-script components
     if (sceneProject && sceneProject->playState != ScenePlayState::STOPPED) {
@@ -1382,29 +1399,30 @@ void editor::Properties::dragDropResourcesFont(ComponentType cpType, std::string
                     if (!hasFontDrag.count(slotId)){
                         hasFontDrag[slotId] = true;
                         for (Entity& entity : entities){
-                            FontArray* valueRef = Catalog::getPropertyRef<FontArray>(sceneProject->scene, entity, cpType, id);
+                            T* valueRef = Catalog::getPropertyRef<T>(sceneProject->scene, entity, cpType, id);
                             if (!valueRef)
                                 continue;
-                            originalFont[slotId][entity] = *valueRef;
-                            if ((*valueRef)[slot] != droppedRelativePath){
-                                (*valueRef)[slot] = droppedRelativePath;
+                            std::string& path = getFontSlot(*valueRef, slot);
+                            originalFont[slotId][entity] = path;
+                            if (path != droppedRelativePath){
+                                path = droppedRelativePath;
                                 markTextDirty(entity);
                             }
                         }
                     }
                     if (payload->IsDelivery()){
                         for (Entity& entity : entities){
-                            FontArray* valueRef = Catalog::getPropertyRef<FontArray>(sceneProject->scene, entity, cpType, id);
+                            T* valueRef = Catalog::getPropertyRef<T>(sceneProject->scene, entity, cpType, id);
                             if (!valueRef)
                                 continue;
-                            *valueRef = originalFont[slotId][entity];
+                            getFontSlot(*valueRef, slot) = originalFont[slotId][entity];
                             if (!insideAssets){
                                 markTextDirty(entity);
                                 continue;
                             }
-                            FontArray newValue = originalFont[slotId][entity];
-                            newValue[slot] = droppedRelativePath;
-                            cmd = new PropertyCmd<FontArray>(project, sceneProject->id, entity, cpType, id, newValue);
+                            T newValue = *valueRef;
+                            getFontSlot(newValue, slot) = droppedRelativePath;
+                            cmd = new PropertyCmd<T>(project, sceneProject->id, entity, cpType, id, newValue);
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
                                 finishProperty = true;
@@ -1426,11 +1444,11 @@ void editor::Properties::dragDropResourcesFont(ComponentType cpType, std::string
     }else{
         if (hasFontDrag.count(slotId) && hasFontDrag[slotId]){
             for (Entity& entity : entities){
-                FontArray* valueRef = Catalog::getPropertyRef<FontArray>(sceneProject->scene, entity, cpType, id);
+                T* valueRef = Catalog::getPropertyRef<T>(sceneProject->scene, entity, cpType, id);
                 if (!valueRef)
                     continue;
-                if (*valueRef != originalFont[slotId][entity]){
-                    *valueRef = originalFont[slotId][entity];
+                if (getFontSlot(*valueRef, slot) != originalFont[slotId][entity]){
+                    getFontSlot(*valueRef, slot) = originalFont[slotId][entity];
                     markTextDirty(entity);
                 }
             }
@@ -1441,23 +1459,29 @@ void editor::Properties::dragDropResourcesFont(ComponentType cpType, std::string
     }
 }
 
-// The Catalog property is the whole array, so a slot edit commits a modified copy of it
+// A slot edit commits a modified copy of the whole property
+template<typename T>
 void editor::Properties::setFontSlot(ComponentType cpType, const std::string& id, size_t slot, const std::string& path, SceneProject* sceneProject, std::vector<Entity>& entities, std::function<void()> onValueChanged){
     for (Entity& entity : entities){
-        FontArray* valueRef = Catalog::getPropertyRef<FontArray>(sceneProject->scene, entity, cpType, id);
-        if (!valueRef || (*valueRef)[slot] == path)
+        T* valueRef = Catalog::getPropertyRef<T>(sceneProject->scene, entity, cpType, id);
+        if (!valueRef || getFontSlot(*valueRef, slot) == path)
             continue;
 
-        FontArray newValue = *valueRef;
-        newValue[slot] = path;
+        T newValue = *valueRef;
+        getFontSlot(newValue, slot) = path;
 
-        cmd = new PropertyCmd<FontArray>(project, sceneProject->id, entity, cpType, id, newValue, onValueChanged);
+        cmd = new PropertyCmd<T>(project, sceneProject->id, entity, cpType, id, newValue, onValueChanged);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
         finishProperty = true;
     }
 }
 
-void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& id, size_t slot, bool dif, const FontArray& value, SceneProject* sceneProject, std::vector<Entity>& entities, std::function<void()> onValueChanged, float width, const std::function<void(const ImVec2&)>& extraButton){
+template<typename T>
+void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& id, size_t slot, bool dif, const T& value, SceneProject* sceneProject, std::vector<Entity>& entities, std::function<void()> onValueChanged, float width, const std::function<void(const ImVec2&)>& extraButton){
+    T fonts = value;
+    const std::string& font = getFontSlot(fonts, slot);
+    const bool styleFont = std::is_same_v<T, std::string>;
+
     ImGui::BeginGroup();
     ImGui::PushID(("font_" + id + "_" + std::to_string(slot)).c_str());
 
@@ -1474,13 +1498,13 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
     ImGui::BeginChild("fontframe", ImVec2(frameWidth, ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2),
         false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-    std::string fontName = value[slot];
+    std::string fontName = font;
     std::error_code ec;
     if (std::filesystem::exists(fontName, ec)) {
         fontName = std::filesystem::path(fontName).filename().string();
     }
     if (fontName.empty()) {
-        fontName = (slot == 0) ? "< Default >" : "< Not set >";
+        fontName = styleFont ? "< Generated >" : (slot == 0) ? "< Default >" : "< Not set >";
     }
 
     float textWidth = ImGui::CalcTextSize(fontName.c_str()).x;
@@ -1494,8 +1518,8 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
         ImGui::PopStyleColor();
 
     ImGui::EndChild();
-    if (!value[slot].empty()){
-        ImGui::SetItemTooltip("%s", value[slot].c_str());
+    if (!font.empty()){
+        ImGui::SetItemTooltip("%s", font.c_str());
     }
 
     ImGui::PopStyleColor();
@@ -1516,7 +1540,7 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
             if (ec || relative.empty() || *relative.begin() == "..") {
                 ImGui::OpenPopup("File Import Error");
             }else{
-                setFontSlot(cpType, id, slot, relative.generic_string(), sceneProject, entities, onValueChanged);
+                setFontSlot<T>(cpType, id, slot, relative.generic_string(), sceneProject, entities, onValueChanged);
             }
         }
     }
@@ -1524,13 +1548,13 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
 
     ImGui::SameLine();
 
-    ImGui::BeginDisabled(value[slot].empty());
+    ImGui::BeginDisabled(font.empty());
     if (ImGui::Button(ICON_FA_XMARK, fontButtonSize)) {
-        setFontSlot(cpType, id, slot, "", sceneProject, entities, onValueChanged);
+        setFontSlot<T>(cpType, id, slot, "", sceneProject, entities, onValueChanged);
     }
     ImGui::EndDisabled();
-    if (!value[slot].empty()){
-        ImGui::SetItemTooltip(slot == 0 ? "Use the built-in font" : "Clear this font");
+    if (!font.empty()){
+        ImGui::SetItemTooltip(styleFont ? "Make it from the main font" : slot == 0 ? "Use the built-in font" : "Clear this font");
     }
 
     if (extraButton){
@@ -1557,7 +1581,7 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
     ImGui::PopID();
     ImGui::EndGroup();
 
-    dragDropResourcesFont(cpType, id, slot, sceneProject, entities, cpType);
+    dragDropResourcesFont<T>(cpType, id, slot, sceneProject, entities, cpType);
 }
 
 void editor::Properties::drawFontFallbacksPopup(const char* popupId, ComponentType cpType, const std::string& id, SceneProject* sceneProject, std::vector<Entity>& entities, std::function<void()> onValueChanged){
@@ -1594,7 +1618,7 @@ void editor::Properties::drawFontFallbacksPopup(const char* popupId, ComponentTy
 
         std::string label = "Fallback " + std::to_string(slot);
         if (propertyHeader(label, slotWidth, (*current)[slot] != defaults[slot], false)){
-            setFontSlot(cpType, id, slot, defaults[slot], sceneProject, entities, onValueChanged);
+            setFontSlot<FontArray>(cpType, id, slot, defaults[slot], sceneProject, entities, onValueChanged);
         }
 
         drawFontSlot(cpType, id, slot, dif, *current, sceneProject, entities, onValueChanged, slotWidth);
@@ -3371,7 +3395,16 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 ImGui::EndCombo();
             }
         }else if (type == RowPropertyType::MultilineString){
-            inputChanged = ImGui::InputTextMultiline(("##input_string_"+id).c_str(), buffer.data(), buffer.size(), ImVec2(0, ImGui::GetTextLineHeight() * 6));
+            const std::string inputName = "##input_string_" + id;
+            if (settings.tagButtons && drawTagButtons(ImGui::GetID(inputName.c_str()), newValue, sceneProject->scene->getComponent<TextComponent>(entities.front()).icons)){
+                for (Entity& entity : entities){
+                    cmd = new PropertyCmd<std::string>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                }
+                finishProperty = true;
+            }
+            ImGui::SetNextItemWidth(settings.secondColSize);
+            inputChanged = ImGui::InputTextMultiline(inputName.c_str(), buffer.data(), buffer.size(), ImVec2(0, ImGui::GetTextLineHeight() * 6));
         }else{
             inputChanged = ImGui::InputText(("##input_string_"+id).c_str(), buffer.data(), buffer.size());
         }
@@ -4016,6 +4049,20 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             ImGui::OpenPopup(fallbacksPopup.c_str());
         }
         drawFontFallbacksPopup(fallbacksPopup.c_str(), cpType, id, sceneProject, entities, settings.onValueChanged);
+
+    }else if (type == RowPropertyType::FontFile){
+        PropertyData prop = Catalog::findProperty(sceneProject->scene, entities.front(), cpType, id);
+        const std::string value = *static_cast<std::string*>(prop.ref);
+        const std::string defValue = prop.def ? *static_cast<std::string*>(prop.def) : "";
+        bool dif = false;
+        for (Entity& entity : entities){
+            dif = dif || *static_cast<std::string*>(Catalog::findProperty(sceneProject->scene, entity, cpType, id).ref) != value;
+        }
+
+        if (propertyHeader(label, settings.secondColSize, value != defValue, settings.child))
+            setFontSlot<std::string>(cpType, id, 0, defValue, sceneProject, entities, settings.onValueChanged);
+
+        drawFontSlot(cpType, id, 0, dif, value, sceneProject, entities, settings.onValueChanged);
 
     }else if (type == RowPropertyType::Texture){
         Texture* value = nullptr;
@@ -7170,16 +7217,172 @@ void editor::Properties::drawPanelComponent(ComponentType cpType, SceneProject* 
     endTable();
 }
 
+bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, const std::vector<SpriteFrameData>& icons){
+    // the box keeps its selection after it loses the focus
+    size_t start = text.size();
+    size_t end = text.size();
+    if (ImGuiInputTextState* state = ImGui::GetInputTextState(inputId)){
+        start = std::min<size_t>(state->HasSelection() ? std::min(state->GetSelectionStart(), state->GetSelectionEnd()) : state->GetCursorPos(), text.size());
+        end = std::min<size_t>(state->HasSelection() ? std::max(state->GetSelectionStart(), state->GetSelectionEnd()) : start, text.size());
+    }
+
+    bool changed = false;
+    auto wrap = [&](const std::string& open, const std::string& close){
+        text.insert(end, close);
+        text.insert(start, open);
+        changed = true;
+    };
+    auto button = [](const char* icon, const char* tooltip){
+        bool pressed = ImGui::Button(icon, ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()));
+        ImGui::SetItemTooltip("%s", tooltip);
+        return pressed;
+    };
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, ImGui::GetStyle().FramePadding.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Theme::dpi(2.0f), ImGui::GetStyle().ItemSpacing.y));
+
+    if (button(ICON_FA_BOLD, "Bold"))
+        wrap("[b]", "[/b]");
+    ImGui::SameLine();
+    if (button(ICON_FA_ITALIC, "Italic"))
+        wrap("[i]", "[/i]");
+    ImGui::SameLine();
+    if (button(ICON_FA_UNDERLINE, "Underline"))
+        wrap("[u]", "[/u]");
+    ImGui::SameLine();
+    if (button(ICON_FA_PALETTE, "Color"))
+        ImGui::OpenPopup("text_color");
+    ImGui::SameLine();
+    if (button(ICON_FA_LINK, "Link"))
+        wrap("[url=link]", "[/url]");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(icons.empty());
+    if (button(ICON_FA_FACE_SMILE, "Icon"))
+        ImGui::OpenPopup("text_icon");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (button(ICON_FA_WAND_MAGIC_SPARKLES, "Effect"))
+        ImGui::OpenPopup("text_effect");
+
+    ImGui::PopStyleVar(2);
+
+    if (ImGui::BeginPopup("text_color")){
+        static float color[3] = {1.0f, 0.8f, 0.2f};
+        ImGui::ColorPicker3("##text_color_picker", color, ImGuiColorEditFlags_NoSidePreview);
+        if (ImGui::Button("Apply", ImVec2(-FLT_MIN, 0))){
+            char hex[16];
+            snprintf(hex, sizeof(hex), "#%02x%02x%02x", (int)std::lround(color[0] * 255), (int)std::lround(color[1] * 255), (int)std::lround(color[2] * 255));
+            wrap(std::string("[color=") + hex + "]", "[/color]");
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 15));
+    if (ImGui::BeginPopup("text_icon")){
+        for (const SpriteFrameData& icon : icons){
+            if (ImGui::Selectable(icon.name.c_str())){
+                text.insert(end, "[img=" + icon.name + "]");
+                changed = true;
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    if (ImGui::BeginPopup("text_effect")){
+        for (const char* effect : {"wave", "shake", "tornado", "rainbow", "pulse", "fade"}){
+            if (ImGui::Selectable(effect))
+                wrap(std::string("[") + effect + "]", std::string("[/") + effect + "]");
+        }
+        ImGui::EndPopup();
+    }
+
+    return changed;
+}
+
 void editor::Properties::drawTextComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     RowSettings settingsInt;
     settingsInt.stepSize = 1.0f;
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
 
+    RowSettings settingsAlign;
+    settingsAlign.enumEntries = &entriesTextAlign;
+
+    RowSettings settingsVisible = settingsInt;
+    settingsVisible.intMin = -1;
+    settingsVisible.intMax = INT_MAX;
+    settingsVisible.help = "How many characters show, as in a text being typed. -1 shows all";
+
+    RowSettings settingsSize;
+    settingsSize.stepSize = 0.1f;
+    settingsSize.secondColSize = 6 * ImGui::GetFontSize();
+    settingsSize.floatMin = 0.0f;
+    settingsSize.floatMax = 64.0f;
+
+    RowSettings settingsOffset;
+    settingsOffset.stepSize = 0.1f;
+
+    RowSettings settingsRich;
+    settingsRich.help = "Reads BBCode tags, as [b]bold[/b] and [color=red]red[/color]";
+
+    RowSettings settingsIcons;
+    settingsIcons.help = "A sprite sheet. [img=name] shows the frame of that name";
+    settingsIcons.allowCameraTexture = false;
+
+    // the text of a TextEdit stays as it is typed
+    bool richText = true;
+    bool typed = false;
+    for (const Entity& entity : entities){
+        richText = richText && sceneProject->scene->getComponent<TextComponent>(entity).richText;
+        const Transform* transform = sceneProject->scene->findComponent<Transform>(entity);
+        typed = typed || (transform && transform->parent != NULL_ENTITY && sceneProject->scene->findComponent<TextEditComponent>(transform->parent));
+    }
+
+    RowSettings settingsText;
+    settingsText.tagButtons = richText;
+
     beginTable(cpType, getLabelSize("Multiline"));
-    propertyRow(RowPropertyType::MultilineString, cpType, "text", "Text", sceneProject, entities);
+    propertyRow(RowPropertyType::MultilineString, cpType, "text", "Text", sceneProject, entities, settingsText);
+    if (!typed)
+        propertyRow(RowPropertyType::Bool, cpType, "richText", "Rich Text", sceneProject, entities, settingsRich);
     propertyRow(RowPropertyType::Font, cpType, "font", "Font", sceneProject, entities);
     propertyRow(RowPropertyType::UInt, cpType, "fontSize", "FontSize", sceneProject, entities, settingsInt);
+    propertyRow(RowPropertyType::Enum, cpType, "align", "Align", sceneProject, entities, settingsAlign);
     propertyRow(RowPropertyType::Bool, cpType, "multiline", "Multiline", sceneProject, entities);
+    propertyRow(RowPropertyType::Int, cpType, "visibleCharacters", "Visible", sceneProject, entities, settingsVisible);
+    endTable();
+
+    if (richText){
+        std::string unknownTags;
+        for (const Entity& entity : entities){
+            const TextComponent& text = sceneProject->scene->getComponent<TextComponent>(entity);
+            if (!text.layout)
+                continue;
+            for (const std::string& tag : text.layout->text.unknownTags){
+                unknownTags += (unknownTags.empty() ? "" : " ") + tag;
+            }
+        }
+        if (!unknownTags.empty()){
+            ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::WarningText);
+            ImGui::TextWrapped("%s Not read as tags: %s", ICON_FA_TRIANGLE_EXCLAMATION, unknownTags.c_str());
+            ImGui::PopStyleColor();
+        }
+
+        ImGui::SeparatorText("Rich text");
+        beginTable(cpType, getLabelSize("Bold Italic"), "text_settings_rich");
+        propertyRow(RowPropertyType::FontFile, cpType, "boldFont", "Bold", sceneProject, entities);
+        propertyRow(RowPropertyType::FontFile, cpType, "italicFont", "Italic", sceneProject, entities);
+        propertyRow(RowPropertyType::FontFile, cpType, "boldItalicFont", "Bold Italic", sceneProject, entities);
+        propertyRow(RowPropertyType::Texture, cpType, "iconTexture", "Icons", sceneProject, entities, settingsIcons);
+        endTable();
+    }
+
+    ImGui::SeparatorText("Outline and shadow");
+    beginTable(cpType, getLabelSize("Shadow Offset"), "text_settings_outline");
+    propertyRow(RowPropertyType::FloatPositive, cpType, "outlineSize", "Outline Size", sceneProject, entities, settingsSize);
+    propertyRow(RowPropertyType::Color4L, cpType, "outlineColor", "Outline Color", sceneProject, entities);
+    propertyRow(RowPropertyType::Vector2, cpType, "shadowOffset", "Shadow Offset", sceneProject, entities, settingsOffset);
+    propertyRow(RowPropertyType::Color4L, cpType, "shadowColor", "Shadow Color", sceneProject, entities);
     endTable();
 
     ImGui::SeparatorText("Fixed size");

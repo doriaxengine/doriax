@@ -664,6 +664,37 @@ static bool visitTexturePaths(Texture& texture, const std::function<bool(std::st
     return true;
 }
 
+// the value of [tag=value], and the text before close
+static bool visitTagValues(std::string& text, const std::string& tag, const std::string& close, const std::function<bool(std::string&)>& visit) {
+    bool changed = false;
+    auto visitRange = [&](size_t begin, size_t end) {
+        std::string value = text.substr(begin, end - begin);
+        if (!value.empty() && visit(value)) {
+            text.replace(begin, end - begin, value);
+            changed = true;
+        }
+    };
+
+    const std::string open = "[" + tag + "=";
+    for (size_t start = text.find(open); start != std::string::npos; start = text.find(open, start + 1)) {
+        const bool quoted = text.compare(start + open.size(), 1, "\"") == 0;
+        const size_t begin = start + open.size() + (quoted ? 1 : 0);
+        const size_t end = text.find_first_of(quoted ? "\"" : "] ", begin);
+        if (end != std::string::npos) {
+            visitRange(begin, end);
+        }
+    }
+    for (size_t end = close.empty() ? std::string::npos : text.find(close); end != std::string::npos; end = text.find(close, end + close.size())) {
+        const size_t begin = end > 0 ? text.rfind(']', end - 1) : std::string::npos;
+        if (begin != std::string::npos) {
+            const size_t size = text.size();
+            visitRange(begin + 1, end);
+            end += text.size() - size;
+        }
+    }
+    return changed;
+}
+
 bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform) {
     if (!registry) {
         return false;
@@ -846,11 +877,28 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
     });
 
     visitComponents(registry->getComponentArray<TextComponent>(), [&](TextComponent& text) {
+        bool fontChanged = false;
         for (std::string& font : text.font) {
-            if (!font.empty() && transform(font)) {
-                text.needReloadAtlas = true;
-                changed = true;
-            }
+            fontChanged |= !font.empty() && transform(font);
+        }
+        for (std::string* font : {&text.boldFont, &text.italicFont, &text.boldItalicFont}) {
+            fontChanged |= !font->empty() && transform(*font);
+        }
+        fontChanged |= text.richText && visitTagValues(text.text, "font", "", transform);
+        if (fontChanged) {
+            text.needReloadAtlas = true;
+            changed = true;
+        }
+
+        bool iconChanged = visitTexturePaths(text.iconTexture, transform);
+        // without extension it is the name of an icon
+        iconChanged |= text.richText && visitTagValues(text.text, "img", "[/img]", [&](std::string& image) {
+            return image.find('.') != std::string::npos && transform(image);
+        });
+        if (iconChanged) {
+            text.imageTextures.clear();
+            text.needUpdateText = true;
+            changed = true;
         }
     });
 
@@ -998,6 +1046,13 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
 
     visitComponents(registry->getComponentArray<SoundComponent>(), [&](SoundComponent& sound) {
         addFile(resources.sounds, sound.filename);
+    });
+
+    visitComponents(registry->getComponentArray<TextComponent>(), [&](TextComponent& text) {
+        addTexture(text.iconTexture, true);
+        for (const Texture& texture : text.imageTextures) {
+            addTexture(texture, true);
+        }
     });
 
     return resources;
@@ -2718,6 +2773,33 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
             changed = true;
         }
     }
+
+    // a text finds its icons by name, so it has every frame
+    auto texts = registry->getComponentArray<TextComponent>();
+    for (size_t i = 0; i < texts->size(); i++) {
+        TextComponent& text = texts->getComponentFromIndex(i);
+        const std::string sheetPath = SpriteSheet::getSheetPath(text.iconTexture.getPath());
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
+        // a sheet that could not be packed
+        if (!packed && !sheetPath.empty()) {
+            continue;
+        }
+
+        std::vector<SpriteFrameData> icons;
+        if (packed) {
+            for (const SheetFrame& frame : packed->frames) {
+                icons.push_back({frame.name, frame.rect, frame.region});
+            }
+        }
+        const bool same = std::equal(icons.begin(), icons.end(), text.icons.begin(), text.icons.end(), [](const SpriteFrameData& a, const SpriteFrameData& b) {
+            return a.name == b.name && a.rect == b.rect && a.region == b.region;
+        });
+        if (!same) {
+            text.icons = icons;
+            text.needUpdateText = true;
+            changed = true;
+        }
+    }
     return changed;
 }
 
@@ -2740,6 +2822,26 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
                     sprite.framesRect[f].name = it->second;
                     changed = true;
                 }
+            }
+        }
+
+        auto texts = registry->getComponentArray<TextComponent>();
+        for (size_t i = 0; i < texts->size(); i++) {
+            TextComponent& text = texts->getComponentFromIndex(i);
+            if (!text.richText || SpriteSheet::getSheetPath(text.iconTexture.getPath()) != sheetPath) {
+                continue;
+            }
+            const bool textChanged = visitTagValues(text.text, "img", "[/img]", [&](std::string& name) {
+                auto it = renamed.find(name);
+                if (it == renamed.end()) {
+                    return false;
+                }
+                name = it->second;
+                return true;
+            });
+            if (textChanged) {
+                text.needUpdateText = true;
+                changed = true;
             }
         }
         return changed;
@@ -5095,8 +5197,8 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         if (signature.test(scene->getComponentId<UIComponent>())) {
             const UIComponent& ui = scene->getComponent<UIComponent>(entity);
             // a text has its font atlas once it draws
-            const bool isText = signature.test(scene->getComponentId<TextComponent>());
-            const uint32_t properties = (ui.loaded || ui.shaderRender) ? ui.shaderProperties : RenderSystem::getUIShaderProperties(isText || !ui.texture.empty(), isText);
+            const TextComponent* text = scene->findComponent<TextComponent>(entity);
+            const uint32_t properties = (ui.loaded || ui.shaderRender) ? ui.shaderProperties : RenderSystem::getUIShaderProperties(text || !ui.texture.empty(), text != nullptr, text && text->richText);
             insertKeys(ShaderType::UI, properties, effectiveShaderId(ui.shader, ShaderType::UI));
         }
 

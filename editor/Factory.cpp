@@ -260,6 +260,15 @@ std::string editor::Factory::formatEase(const Ease& ease) {
     return "Ease(" + formatEaseType(ease.getType()) + ")";
 }
 
+std::string editor::Factory::formatTextAlign(TextAlign align) {
+    switch (align) {
+        case TextAlign::CENTER: return "TextAlign::CENTER";
+        case TextAlign::RIGHT: return "TextAlign::RIGHT";
+        case TextAlign::JUSTIFY: return "TextAlign::JUSTIFY";
+        default: return "TextAlign::LEFT";
+    }
+}
+
 std::string editor::Factory::formatPivotPreset(PivotPreset preset) {
     switch (preset) {
         case PivotPreset::CENTER: return "PivotPreset::CENTER";
@@ -552,6 +561,7 @@ std::string editor::Factory::formatAttributeType(AttributeType type) {
         case AttributeType::TERRAINNODESIZE: return "AttributeType::TERRAINNODESIZE";
         case AttributeType::TERRAINNODERANGE: return "AttributeType::TERRAINNODERANGE";
         case AttributeType::TERRAINNODERESOLUTION: return "AttributeType::TERRAINNODERESOLUTION";
+        case AttributeType::TEXTGLYPH: return "AttributeType::TEXTGLYPH";
         default: return "AttributeType::POSITION";
     }
 }
@@ -1275,6 +1285,32 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
     code << ind << "text.fixedHeight = " << formatBool(text.fixedHeight) << ";\n";
     code << ind << "text.pivotBaseline = " << formatBool(text.pivotBaseline) << ";\n";
     code << ind << "text.pivotCentered = " << formatBool(text.pivotCentered) << ";\n";
+    const TextComponent defaults;
+    if (text.align != defaults.align)
+        code << ind << "text.align = " << formatTextAlign(text.align) << ";\n";
+    if (text.visibleCharacters >= 0)
+        code << ind << "text.visibleCharacters = " << formatInt(text.visibleCharacters) << ";\n";
+    if (text.outlineSize != defaults.outlineSize)
+        code << ind << "text.outlineSize = " << formatFloat(text.outlineSize) << ";\n";
+    if (text.outlineColor != defaults.outlineColor)
+        code << ind << "text.outlineColor = " << formatVector4(text.outlineColor) << ";\n";
+    if (text.shadowOffset != defaults.shadowOffset)
+        code << ind << "text.shadowOffset = " << formatVector2(text.shadowOffset) << ";\n";
+    if (text.shadowColor != defaults.shadowColor)
+        code << ind << "text.shadowColor = " << formatVector4(text.shadowColor) << ";\n";
+    if (text.richText)
+        code << ind << "text.richText = true;\n";
+    if (!text.boldFont.empty())
+        code << ind << "text.boldFont = " << formatString(text.boldFont) << ";\n";
+    if (!text.italicFont.empty())
+        code << ind << "text.italicFont = " << formatString(text.italicFont) << ";\n";
+    if (!text.boldItalicFont.empty())
+        code << ind << "text.boldItalicFont = " << formatString(text.boldItalicFont) << ";\n";
+    if (!text.iconTexture.empty())
+        code << formatTexture(indentSpaces, text.iconTexture, "text.iconTexture", projectPath, defaults.iconTexture);
+    for (const SpriteFrameData& icon : text.icons){
+        code << ind << "text.icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
+    }
     addComponentCode(code, ind, sceneName, entityName, entity, "TextComponent", "text", assignExisting);
     return code.str();
 }

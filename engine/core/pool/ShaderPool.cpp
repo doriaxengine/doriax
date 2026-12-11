@@ -458,7 +458,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
         case ShaderType::MESH:   return 32;
         case ShaderType::DEPTH:  return 16;
         case ShaderType::GBUFFER: return 18;
-        case ShaderType::UI:     return 4;
+        case ShaderType::UI:     return 5;
         case ShaderType::POINTS: return 4;
         case ShaderType::LINES:  return 2;
         case ShaderType::SKYBOX: return 0;
@@ -556,6 +556,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 1: return shortName ? "Ftx" : "Font Texture";
             case 2: return shortName ? "Vc3" : "Vertex Color 3";
             case 3: return shortName ? "Vc4" : "Vertex Color 4";
+            case 4: return shortName ? "Rtx" : "Rich Text";
         }
     } else if (shaderType == ShaderType::POINTS) {
         switch (bit) {
@@ -960,13 +961,14 @@ uint32_t ShaderPool::getGBufferMeshProperties(bool baseColorTexture, bool normal
     return prop;
 }
 
-uint32_t ShaderPool::getUIProperties(bool texture, bool fontAtlasTexture, bool vertexColorVec3, bool vertexColorVec4){
+uint32_t ShaderPool::getUIProperties(bool texture, bool fontAtlasTexture, bool vertexColorVec3, bool vertexColorVec4, bool richText){
     uint32_t prop = 0;
 
     prop |= texture          ? (1 <<  0) : 0;
     prop |= fontAtlasTexture ? (1 <<  1) : 0;
     prop |= vertexColorVec3  ? (1 <<  2) : 0;
     prop |= vertexColorVec4  ? (1 <<  3) : 0;
+    prop |= richText         ? (1 <<  4) : 0;
 
     return prop;
 }

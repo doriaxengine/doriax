@@ -27,7 +27,7 @@ std::shared_ptr<STBText> FontPool::get(const std::string& id){
 	return NULL;
 }
 
-std::shared_ptr<STBText> FontPool::get(const std::string& id, const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize){
+std::shared_ptr<STBText> FontPool::get(const std::string& id, const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize, const STBText::StyleFonts& styleFonts){
 	auto& shared = getMap()[id];
 
 	if (shared.use_count() > 0){
@@ -35,7 +35,7 @@ std::shared_ptr<STBText> FontPool::get(const std::string& id, const std::string&
 	}
 
 	const auto resource = std::make_shared<STBText>();
-    resource->load(fontpath, fallbackPaths, fontSize);
+    resource->load(fontpath, fallbackPaths, fontSize, styleFonts);
 
 	shared = resource;
 

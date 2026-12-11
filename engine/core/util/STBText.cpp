@@ -3,18 +3,38 @@
 
 #include "STBText.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include "Log.h"
 #include "io/Data.h"
 #include "DefaultFont.h"
 #include "DefaultFontArabic.h"
-#include "StringUtils.h"
+#include "RichText.h"
 
+#include "stb_truetype.h"
 #include "hb.h"
+#include "hb-ot.h"
 #include "SheenBidi/SheenBidi.h"
 
 using namespace doriax;
+
+//share of the font size a generated bold grows on each side
+static const float boldGrow = 0.018f;
+//run over rise of a generated italic
+static const float italicSlant = 0.21f;
+
+//held by pointer, stb_truetype and HarfBuzz both keep references into the data
+struct STBText::FontFile {
+    Data data;
+    stbtt_fontinfo info;
+
+    hb_blob_t* blob = NULL;
+    hb_face_t* face = NULL;
+    hb_font_t* font = NULL;
+
+    ~FontFile();
+};
 
 STBText::STBText() {
     fontLoaded = false;
@@ -23,16 +43,12 @@ STBText::STBText() {
     atlasHeight = 0;
     atlasVersion = 0;
 
-    ascent = 0;
-    descent = 0;
-    lineGap = 0;
-    lineHeight = 0;
-
     textureData = NULL;
+    textureVersion = 0;
 }
 
 STBText::~STBText() {
-    faces.clear();
+    files.clear();
 
     if (textureData){
         delete textureData;
@@ -43,7 +59,7 @@ uint64_t STBText::glyphKey(unsigned int face, uint32_t glyphIndex){
     return ((uint64_t)face << 32) | (uint64_t)glyphIndex;
 }
 
-STBText::FontFace::~FontFace(){
+STBText::FontFile::~FontFile(){
     if (font)
         hb_font_destroy(font);
     if (face)
@@ -52,99 +68,197 @@ STBText::FontFace::~FontFace(){
         hb_blob_destroy(blob);
 }
 
-bool STBText::initFace(FontFace* face, unsigned int fontSize, const std::string& label){
+int STBText::addFile(FontFile* file, const std::string& label){
     //font collections (.ttc) keep the first table directory past the start of the file
-    int fontOffset = stbtt_GetFontOffsetForIndex(face->data.getMemPtr(), 0);
+    int fontOffset = stbtt_GetFontOffsetForIndex(file->data.getMemPtr(), 0);
     if (fontOffset < 0) {
         fontOffset = 0;
     }
 
-    if (!stbtt_InitFont(&face->info, face->data.getMemPtr(), fontOffset)) {
+    if (!stbtt_InitFont(&file->info, file->data.getMemPtr(), fontOffset)) {
         Log::error("Failed to initialize font: %s", label.c_str());
-        return false;
+        return -1;
     }
-    face->scale = stbtt_ScaleForPixelHeight(&face->info, fontSize);
 
-    face->blob = hb_blob_create((const char*)face->data.getMemPtr(), face->data.length(), HB_MEMORY_MODE_READONLY, NULL, NULL);
-    face->face = hb_face_create(face->blob, 0);
-    face->font = hb_font_create(face->face);
+    file->blob = hb_blob_create((const char*)file->data.getMemPtr(), file->data.length(), HB_MEMORY_MODE_READONLY, NULL, NULL);
+    file->face = hb_face_create(file->blob, 0);
+    file->font = hb_font_create(file->face);
 
-    if (!face->font || face->face == hb_face_get_empty()){
+    if (!file->font || file->face == hb_face_get_empty()){
         Log::error("Failed to create shaper for font: %s", label.c_str());
-        return false;
+        return -1;
     }
 
     //shaper stays in font units, positions are multiplied by scale when read
-    unsigned int upem = hb_face_get_upem(face->face);
-    hb_font_set_scale(face->font, (int)upem, (int)upem);
+    unsigned int upem = hb_face_get_upem(file->face);
+    hb_font_set_scale(file->font, (int)upem, (int)upem);
 
-    return true;
+    return (int)files.size();
 }
 
-bool STBText::addFace(const std::string& fontpath, unsigned int fontSize){
-    std::unique_ptr<FontFace> face(new FontFace());
+int STBText::getFile(const std::string& fontpath){
+    auto it = filePaths.find(fontpath);
+    if (it != filePaths.end())
+        return it->second;
 
-    if (face->data.open(fontpath.c_str()) != FileErrors::FILEDATA_OK) {
+    std::unique_ptr<FontFile> file(new FontFile());
+    int index = -1;
+
+    if (file->data.open(fontpath.c_str()) != FileErrors::FILEDATA_OK) {
         Log::error("Font file not found: %s", fontpath.c_str());
-        return false;
+    }else{
+        index = addFile(file.get(), fontpath);
     }
 
-    if (!initFace(face.get(), fontSize, fontpath)){
-        return false;
-    }
+    if (index >= 0)
+        files.push_back(std::move(file));
+    filePaths[fontpath] = index;
 
-    faces.push_back(std::move(face));
-
-    return true;
+    return index;
 }
 
-bool STBText::addMemoryFace(unsigned char* data, unsigned int length, unsigned int fontSize, const std::string& label){
-    std::unique_ptr<FontFace> face(new FontFace());
-
-    if (face->data.open(data, length, false, false) != FileErrors::FILEDATA_OK) {
-        Log::error("Can't open font: %s", label.c_str());
-        return false;
-    }
-
-    if (!initFace(face.get(), fontSize, label)){
-        return false;
-    }
-
-    faces.push_back(std::move(face));
-
-    return true;
-}
-
-void STBText::addBuiltInFaces(unsigned int fontSize){
+void STBText::addBuiltInFiles(){
     //Roboto first, the metrics and the .notdef box come from it
-    addMemoryFace(roboto_regular_ttf, roboto_regular_ttf_len, fontSize, "built-in Roboto");
-    addMemoryFace(noto_sans_arabic_ttf, noto_sans_arabic_ttf_len, fontSize, "built-in Noto Sans Arabic");
+    const struct { unsigned char* data; unsigned int length; const char* label; } fonts[] = {
+        {roboto_regular_ttf, roboto_regular_ttf_len, "built-in Roboto"},
+        {noto_sans_arabic_ttf, noto_sans_arabic_ttf_len, "built-in Noto Sans Arabic"}
+    };
+
+    for (const auto& font : fonts){
+        std::unique_ptr<FontFile> file(new FontFile());
+
+        if (file->data.open(font.data, font.length, false, false) != FileErrors::FILEDATA_OK) {
+            Log::error("Can't open font: %s", font.label);
+            continue;
+        }
+
+        int index = addFile(file.get(), font.label);
+        if (index >= 0){
+            files.push_back(std::move(file));
+            baseFiles.push_back(index);
+        }
+    }
 }
 
-unsigned int STBText::selectFace(uint32_t codepoint, unsigned int current) const{
-    //nothing to fall back to, skip the coverage lookups
-    if (faces.size() <= 1)
+unsigned int STBText::getFace(const FontFace& face){
+    for (unsigned int i = 0; i < faces.size(); i++){
+        if (faces[i].file == face.file && faces[i].scale == face.scale && faces[i].grow == face.grow && faces[i].spacing == face.spacing && faces[i].slanted == face.slanted)
+            return i;
+    }
+
+    faces.push_back(face);
+
+    return (unsigned int)faces.size() - 1;
+}
+
+STBText::LineMetrics STBText::getFaceMetrics(const FontFace& face) const{
+    const FontFile& file = *files[face.file];
+
+    int ascent, descent, lineGap;
+    stbtt_GetFontVMetrics(&file.info, &ascent, &descent, &lineGap);
+
+    LineMetrics metrics;
+    metrics.ascent = ascent * face.scale;
+    metrics.descent = descent * face.scale;
+    metrics.lineGap = lineGap * face.scale;
+    metrics.lineHeight = (ascent - descent + lineGap) * face.scale;
+
+    auto position = [&](hb_ot_metrics_tag_t tag){
+        hb_position_t value = 0;
+        hb_ot_metrics_get_position_with_fallback(file.font, tag, &value);
+        return value * face.scale;
+    };
+    metrics.underlineY = -position(HB_OT_METRICS_TAG_UNDERLINE_OFFSET);
+    metrics.underlineSize = std::max(position(HB_OT_METRICS_TAG_UNDERLINE_SIZE), 1.0f);
+    metrics.strikethroughY = -position(HB_OT_METRICS_TAG_STRIKEOUT_OFFSET);
+    metrics.strikethroughSize = std::max(position(HB_OT_METRICS_TAG_STRIKEOUT_SIZE), 1.0f);
+
+    return metrics;
+}
+
+unsigned int STBText::getChain(const std::string& fontpath, float fontSize, bool bold, bool italic){
+    const std::string id = fontpath + "|" + std::to_string(fontSize) + (bold ? "b" : "") + (italic ? "i" : "");
+    auto it = chainIds.find(id);
+    if (it != chainIds.end())
+        return it->second;
+
+    FontChain chain;
+    auto addFace = [&](int file, bool hasBold, bool hasItalic){
+        if (file < 0)
+            return;
+        FontFace face;
+        face.file = (unsigned int)file;
+        face.scale = stbtt_ScaleForPixelHeight(&files[file]->info, fontSize);
+        face.grow = (bold && !hasBold) ? fontSize * boldGrow : 0.0f;
+        face.spacing = face.grow * 2.0f;
+        face.slanted = italic && !hasItalic;
+        chain.faces.push_back(getFace(face));
+    };
+
+    if (!fontpath.empty()){
+        addFace(getFile(fontpath), false, false);
+    }else if (bold && italic && !styleFonts[2].empty()){
+        addFace(getFile(styleFonts[2]), true, true);
+    }else if (bold && !styleFonts[0].empty()){
+        addFace(getFile(styleFonts[0]), true, false);
+    }else if (italic && !styleFonts[1].empty()){
+        addFace(getFile(styleFonts[1]), false, true);
+    }
+
+    for (unsigned int file : baseFiles){
+        addFace((int)file, false, false);
+    }
+
+    if (chain.faces.empty())
         return 0;
 
-    if (current < faces.size() && stbtt_FindGlyphIndex(&faces[current]->info, (int)codepoint) != 0){
-        return current;
-    }
+    //line metrics come from the primary font, fallbacks follow its baseline
+    chain.metrics = getFaceMetrics(faces[chain.faces[0]]);
+    chains.push_back(chain);
+    chainIds[id] = (unsigned int)chains.size() - 1;
 
-    for (unsigned int i = 0; i < faces.size(); i++){
-        if (stbtt_FindGlyphIndex(&faces[i]->info, (int)codepoint) != 0){
-            return i;
-        }
+    return (unsigned int)chains.size() - 1;
+}
+
+const STBText::LineMetrics& STBText::getMetrics(unsigned int chain) const{
+    static const LineMetrics none;
+
+    return chain < chains.size() ? chains[chain].metrics : none;
+}
+
+unsigned int STBText::getOutlineFace(unsigned int face, float outlineSize){
+    FontFace outline = faces[face];
+    outline.grow += outlineSize;
+
+    return getFace(outline);
+}
+
+unsigned int STBText::selectFace(uint32_t codepoint, const FontChain& chain, unsigned int current) const{
+    //nothing to fall back to, skip the coverage lookups
+    if (chain.faces.size() <= 1)
+        return chain.faces[0];
+
+    auto covers = [&](unsigned int face){
+        return stbtt_FindGlyphIndex(&files[faces[face].file]->info, (int)codepoint) != 0;
+    };
+
+    if (current != NO_FACE && std::find(chain.faces.begin(), chain.faces.end(), current) != chain.faces.end() && covers(current))
+        return current;
+
+    for (unsigned int face : chain.faces){
+        if (covers(face))
+            return face;
     }
 
     //uncovered, the primary font draws its .notdef box
-    return 0;
+    return chain.faces[0];
 }
 
-void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, unsigned int line, std::vector<ShapedGlyph>& shaped){
+void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, std::vector<ShapedGlyph>& shaped){
     if (length == 0 || face >= faces.size())
         return;
 
-    float faceScale = faces[face]->scale;
+    const FontFace fontFace = faces[face];
 
     hb_buffer_t* buffer = hb_buffer_create();
 
@@ -154,23 +268,31 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
     hb_buffer_set_script(buffer, (hb_script_t)script);
     hb_buffer_guess_segment_properties(buffer);
 
-    hb_shape(faces[face]->font, buffer, NULL, 0);
+    hb_shape(files[fontFace.file]->font, buffer, NULL, 0);
 
     unsigned int count = 0;
     hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
     hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer, &count);
+
+    const bool joined = script == HB_SCRIPT_ARABIC || script == HB_SCRIPT_SYRIAC || script == HB_SCRIPT_NKO || script == HB_SCRIPT_MONGOLIAN || script == HB_SCRIPT_ADLAM;
 
     for (unsigned int i = 0; i < count; i++){
         ShapedGlyph glyph;
 
         glyph.face = face;
         glyph.rtl = rtl;
+        glyph.joined = joined;
         glyph.glyphIndex = infos[i].codepoint;
         glyph.cluster = (size_t)infos[i].cluster;
-        glyph.xOffset = positions[i].x_offset * faceScale;
-        glyph.yOffset = positions[i].y_offset * faceScale;
-        glyph.xAdvance = positions[i].x_advance * faceScale;
-        glyph.line = line;
+        glyph.xOffset = positions[i].x_offset * fontFace.scale;
+        glyph.yOffset = positions[i].y_offset * fontFace.scale;
+        glyph.xAdvance = positions[i].x_advance * fontFace.scale;
+
+        //a mark keeps its place over the letter
+        if (fontFace.spacing > 0.0f && glyph.xAdvance > 0.0f){
+            glyph.xOffset += fontFace.spacing / 2.0f;
+            glyph.xAdvance += fontFace.spacing;
+        }
 
         shaped.push_back(glyph);
     }
@@ -178,7 +300,7 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
     hb_buffer_destroy(buffer);
 }
 
-void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int line, std::vector<ShapedGlyph>& shaped){
+void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped){
     if (length == 0)
         return;
 
@@ -190,15 +312,23 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, size_t offs
         hb_script_t script;
     };
 
+    auto getFaceAt = [&](size_t i, unsigned int current){
+        if (!boxes.empty() && codepoints[i] == RichText::IMAGE_CODEPOINT)
+            return NO_FACE;
+        return selectFace(codepoints[i], chains[chainIndices[i]], current);
+    };
+
     hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
 
     std::vector<Item> items;
     size_t start = offset;
-    unsigned int face = selectFace(codepoints[offset], 0);
+    unsigned int face = getFaceAt(offset, NO_FACE);
     hb_script_t script = HB_SCRIPT_COMMON;
 
     for (size_t i = offset; i < offset + length; i++){
-        unsigned int nextFace = selectFace(codepoints[i], face);
+        //another style starts with its own font
+        const bool sameStyle = i == offset || chainIndices[i] == chainIndices[i - 1];
+        unsigned int nextFace = getFaceAt(i, sameStyle ? face : NO_FACE);
 
         hb_script_t nextScript = script;
         hb_script_t charScript = hb_unicode_script(unicode, codepoints[i]);
@@ -224,12 +354,19 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, size_t offs
     //glyphs are emitted left to right, so an RTL run lays its pieces out backwards
     for (size_t i = 0; i < items.size(); i++){
         const Item& item = rtl ? items[items.size() - 1 - i] : items[i];
-        shapeRun(codepoints, item.offset, item.length, rtl, item.face, (uint32_t)item.script, line, shaped);
+        if (item.face != NO_FACE){
+            shapeRun(codepoints, item.offset, item.length, rtl, item.face, (uint32_t)item.script, shaped);
+            continue;
+        }
+        for (size_t j = 0; j < item.length; j++){
+            size_t cluster = rtl ? item.offset + item.length - 1 - j : item.offset + j;
+            shaped.push_back({NO_FACE, rtl, false, 0, 0.0f, 0.0f, boxes[cluster], cluster});
+        }
     }
 }
 
-void STBText::shapeRange(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, unsigned int line, std::vector<ShapedGlyph>& shaped){
-    if (length == 0)
+void STBText::shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped){
+    if (length == 0 || !fontLoaded)
         return;
 
     SBCodepointSequence sequence;
@@ -239,7 +376,7 @@ void STBText::shapeRange(const std::vector<uint32_t>& codepoints, size_t offset,
 
     SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence);
     if (!algorithm){
-        shapeRunItems(codepoints, offset, length, false, line, shaped);
+        shapeRunItems(codepoints, chainIndices, boxes, offset, length, false, shaped);
         return;
     }
 
@@ -253,120 +390,17 @@ void STBText::shapeRange(const std::vector<uint32_t>& codepoints, size_t offset,
         const SBRun* runs = SBLineGetRunsPtr(bidiLine);
 
         for (SBUInteger i = 0; i < runCount; i++){
-            shapeRunItems(codepoints, (size_t)runs[i].offset, (size_t)runs[i].length, (runs[i].level & 1) != 0, line, shaped);
+            shapeRunItems(codepoints, chainIndices, boxes, (size_t)runs[i].offset, (size_t)runs[i].length, (runs[i].level & 1) != 0, shaped);
         }
 
         SBLineRelease(bidiLine);
     }else{
-        shapeRunItems(codepoints, offset, length, false, line, shaped);
+        shapeRunItems(codepoints, chainIndices, boxes, offset, length, false, shaped);
     }
 
     if (paragraph)
         SBParagraphRelease(paragraph);
     SBAlgorithmRelease(algorithm);
-}
-
-void STBText::measureAdvances(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, std::vector<float>& advances){
-    std::vector<ShapedGlyph> shaped;
-    shapeRange(codepoints, offset, length, 0, shaped);
-
-    //widths do not depend on visual order, charge each advance to its codepoint
-    for (const ShapedGlyph& glyph : shaped){
-        if (glyph.cluster < advances.size()){
-            advances[glyph.cluster] += glyph.xAdvance;
-        }
-    }
-}
-
-float STBText::shapeLineInto(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, unsigned int line, std::vector<ShapedGlyph>& lineGlyphs){
-    lineGlyphs.clear();
-    shapeRange(codepoints, offset, length, line, lineGlyphs);
-
-    float total = 0.0f;
-    for (const ShapedGlyph& glyph : lineGlyphs){
-        total += glyph.xAdvance;
-    }
-
-    return total;
-}
-
-unsigned int STBText::shapeLines(const std::vector<uint32_t>& codepoints, unsigned int width, bool fixedWidth, bool multiline, std::vector<ShapedGlyph>& shaped){
-    unsigned int line = 0;
-
-    std::vector<float> advances;
-    if (multiline && fixedWidth){
-        advances.assign(codepoints.size(), 0.0f);
-    }
-
-    std::vector<ShapedGlyph> lineGlyphs;
-
-    size_t start = 0;
-    while (start <= codepoints.size()){
-        size_t end = start;
-        while (end < codepoints.size() && codepoints[end] != 10){
-            end++;
-        }
-
-        if (multiline && fixedWidth && end > start){
-            //a first guess at where the line ends
-            measureAdvances(codepoints, start, end - start, advances);
-
-            size_t lineStart = start;
-            while (lineStart < end){
-                size_t breakAt = end;
-                size_t lastSpace = end;
-                float estimate = 0.0f;
-
-                for (size_t i = lineStart; i < end; i++){
-                    if (codepoints[i] == 32){
-                        lastSpace = i;
-                    }
-
-                    estimate += advances[i];
-
-                    if (estimate > (float)width && i > lineStart){
-                        breakAt = (lastSpace > lineStart && lastSpace < i) ? lastSpace : i;
-                        break;
-                    }
-                }
-
-                //the guess is not binding, a letter that was medial inside the paragraph
-                //becomes a wider final form at the break, so give ground until it fits
-                while (true){
-                    if (shapeLineInto(codepoints, lineStart, breakAt - lineStart, line, lineGlyphs) <= (float)width)
-                        break;
-                    if (breakAt <= lineStart + 1)
-                        break; //a single cluster wider than the budget, nothing to gain
-
-                    size_t retreat = breakAt - 1;
-                    for (size_t j = breakAt - 1; j > lineStart; j--){
-                        if (codepoints[j] == 32){
-                            retreat = j;
-                            break;
-                        }
-                    }
-                    breakAt = retreat;
-                }
-
-                shaped.insert(shaped.end(), lineGlyphs.begin(), lineGlyphs.end());
-                line++;
-
-                //a break on a space swallows it, like a newline would
-                lineStart = (breakAt < end && codepoints[breakAt] == 32) ? breakAt + 1 : breakAt;
-            }
-
-        }else{
-            shapeRange(codepoints, start, end - start, line, shaped);
-            line++;
-        }
-
-        if (end >= codepoints.size())
-            break;
-
-        start = end + 1;
-    }
-
-    return line;
 }
 
 void STBText::resetAtlas(unsigned int width, unsigned int height){
@@ -379,6 +413,12 @@ void STBText::resetAtlas(unsigned int width, unsigned int height){
 
     atlasPixels.assign((size_t)atlasWidth * (size_t)atlasHeight, 0);
     shelves.clear();
+
+    int x, y;
+    packRect(solidSize, solidSize, x, y);
+    for (int row = 0; row < solidSize; row++){
+        std::fill_n(&atlasPixels[(size_t)(y + row) * atlasWidth + x], solidSize, 255);
+    }
 
     atlasVersion++;
 }
@@ -432,52 +472,94 @@ bool STBText::growAtlas(){
         return false;
     }
 
-    std::vector<uint64_t> cached;
-    cached.reserve(glyphMap.size());
-    for (const auto& [key, _] : glyphMap){
-        cached.push_back(key);
+    //glyphs stay in their place, the shelves go on into the new half
+    std::vector<unsigned char> pixels((size_t)atlasWidth * 2 * atlasHeight * 2, 0);
+    for (unsigned int row = 0; row < atlasHeight; row++){
+        std::copy_n(&atlasPixels[(size_t)row * atlasWidth], atlasWidth, &pixels[(size_t)row * atlasWidth * 2]);
+    }
+    retiredAtlases.push_back(std::move(atlasPixels));
+    atlasPixels = std::move(pixels);
+
+    atlasWidth *= 2;
+    atlasHeight *= 2;
+
+    for (auto& [key, glyph] : glyphMap){
+        glyph.s0 /= 2.0f;
+        glyph.t0 /= 2.0f;
+        glyph.s1 /= 2.0f;
+        glyph.t1 /= 2.0f;
     }
 
-    resetAtlas(atlasWidth * 2, atlasHeight * 2);
-    glyphMap.clear();
-
-    for (uint64_t key : cached){
-        getGlyph((unsigned int)(key >> 32), (uint32_t)key);
-    }
+    atlasVersion++;
 
     return true;
 }
 
-void STBText::rasterizeGlyph(unsigned int face, uint32_t glyphIndex, FontGlyph& glyph, int x, int y){
-    stbtt_fontinfo* info = &faces[face]->info;
-    float scale = faces[face]->scale;
+STBText::GlyphBitmap STBText::drawGlyph(const FontFace& face, uint32_t glyphIndex) const{
+    const stbtt_fontinfo* info = &files[face.file]->info;
 
+    GlyphBitmap bitmap;
+
+    //one that fits no atlas is not worth the memory
     int x0, y0, x1, y1;
-    stbtt_GetGlyphBitmapBox(info, glyphIndex, scale, scale, &x0, &y0, &x1, &y1);
+    stbtt_GetGlyphBitmapBox(info, glyphIndex, face.scale, face.scale, &x0, &y0, &x1, &y1);
+    if ((unsigned int)(x1 - x0) > atlasLimit || (unsigned int)(y1 - y0) > atlasLimit)
+        return bitmap;
 
-    int gw = x1 - x0;
-    int gh = y1 - y0;
+    if (face.grow > 0.0f){
+        //distance to the edge in pixels, 128 on it
+        const int padding = (int)std::ceil(face.grow) + 1;
+        const float distanceScale = 127.0f / padding;
 
-    if (gw > 0 && gh > 0){
-        stbtt_MakeGlyphBitmap(info, &atlasPixels[(size_t)y * atlasWidth + x], gw, gh, atlasWidth, scale, scale, glyphIndex);
+        unsigned char* field = stbtt_GetGlyphSDF(info, face.scale, (int)glyphIndex, padding, 128, distanceScale, &bitmap.width, &bitmap.height, &bitmap.xoff, &bitmap.yoff);
+        if (!field)
+            return GlyphBitmap();
+
+        bitmap.pixels.resize((size_t)bitmap.width * bitmap.height);
+        for (size_t i = 0; i < bitmap.pixels.size(); i++){
+            float coverage = (field[i] - 128) / distanceScale + face.grow + 0.5f;
+            bitmap.pixels[i] = (unsigned char)(std::clamp(coverage, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+        stbtt_FreeSDF(field, NULL);
+    }else{
+        bitmap.xoff = x0;
+        bitmap.yoff = y0;
+        bitmap.width = x1 - x0;
+        bitmap.height = y1 - y0;
+        if (bitmap.width <= 0 || bitmap.height <= 0)
+            return GlyphBitmap();
+
+        bitmap.pixels.resize((size_t)bitmap.width * bitmap.height);
+        stbtt_MakeGlyphBitmap(info, bitmap.pixels.data(), bitmap.width, bitmap.height, bitmap.width, face.scale, face.scale, glyphIndex);
     }
 
-    int advance, leftSideBearing;
-    stbtt_GetGlyphHMetrics(info, glyphIndex, &advance, &leftSideBearing);
+    if (!face.slanted)
+        return bitmap;
 
-    glyph.xoff = x0;
-    glyph.yoff = y0;
-    glyph.xoff2 = x1;
-    glyph.yoff2 = y1;
+    //each row moves by its distance to the baseline
+    GlyphBitmap slanted;
+    const int left = (int)std::floor(-(bitmap.yoff + bitmap.height) * italicSlant);
+    const int right = (int)std::ceil(-bitmap.yoff * italicSlant);
+    slanted.width = bitmap.width + right - left + 1;
+    slanted.height = bitmap.height;
+    slanted.xoff = bitmap.xoff + left;
+    slanted.yoff = bitmap.yoff;
+    slanted.pixels.resize((size_t)slanted.width * slanted.height);
 
-    glyph.s0 = (float)x / atlasWidth;
-    glyph.t0 = (float)y / atlasHeight;
-    glyph.s1 = (float)(x + gw) / atlasWidth;
-    glyph.t1 = (float)(y + gh) / atlasHeight;
+    for (int y = 0; y < bitmap.height; y++){
+        const float shift = -(bitmap.yoff + y + 0.5f) * italicSlant - left;
+        const unsigned char* row = &bitmap.pixels[(size_t)y * bitmap.width];
+        auto sample = [&](int x){ return (x >= 0 && x < bitmap.width) ? (float)row[x] : 0.0f; };
 
-    glyph.xadvance = advance * scale;
+        for (int x = 0; x < slanted.width; x++){
+            const float source = x - shift;
+            const int x0 = (int)std::floor(source);
+            const float blend = source - x0;
+            slanted.pixels[(size_t)y * slanted.width + x] = (unsigned char)(sample(x0) * (1.0f - blend) + sample(x0 + 1) * blend + 0.5f);
+        }
+    }
 
-    atlasVersion++;
+    return slanted;
 }
 
 const STBText::FontGlyph* STBText::getGlyph(unsigned int face, uint32_t glyphIndex){
@@ -491,20 +573,41 @@ const STBText::FontGlyph* STBText::getGlyph(unsigned int face, uint32_t glyphInd
         return &it->second;
     }
 
-    int x0, y0, x1, y1;
-    stbtt_GetGlyphBitmapBox(&faces[face]->info, glyphIndex, faces[face]->scale, faces[face]->scale, &x0, &y0, &x1, &y1);
+    GlyphBitmap bitmap = drawGlyph(faces[face], glyphIndex);
 
-    int x, y;
-    if (!packRect(x1 - x0, y1 - y0, x, y)){
-        //growAtlas() repacks the cached glyphs, this one is still missing
-        if (!growAtlas() || !packRect(x1 - x0, y1 - y0, x, y)){
+    int x = 0;
+    int y = 0;
+    while (!packRect(bitmap.width, bitmap.height, x, y)){
+        if (!growAtlas()){
+            //it only takes its space, and is not tried again
             Log::error("Failed to pack glyph in font atlas");
-            return NULL;
+            bitmap = GlyphBitmap();
+            break;
         }
     }
 
+    for (int row = 0; row < bitmap.height; row++){
+        std::copy_n(&bitmap.pixels[(size_t)row * bitmap.width], bitmap.width, &atlasPixels[(size_t)(y + row) * atlasWidth + x]);
+    }
+
+    int advance, leftSideBearing;
+    stbtt_GetGlyphHMetrics(&files[faces[face].file]->info, glyphIndex, &advance, &leftSideBearing);
+
     FontGlyph& glyph = glyphMap[key];
-    rasterizeGlyph(face, glyphIndex, glyph, x, y);
+
+    glyph.xoff = bitmap.xoff;
+    glyph.yoff = bitmap.yoff;
+    glyph.xoff2 = bitmap.xoff + bitmap.width;
+    glyph.yoff2 = bitmap.yoff + bitmap.height;
+
+    glyph.s0 = (float)x / atlasWidth;
+    glyph.t0 = (float)y / atlasHeight;
+    glyph.s1 = (float)(x + bitmap.width) / atlasWidth;
+    glyph.t1 = (float)(y + bitmap.height) / atlasHeight;
+
+    glyph.xadvance = advance * faces[face].scale;
+
+    atlasVersion++;
 
     return &glyph;
 }
@@ -515,9 +618,9 @@ const STBText::FontGlyph* STBText::getGlyphForCodepoint(uint32_t codepoint){
 
     auto it = codepointMap.find(codepoint);
     if (it == codepointMap.end()){
-        unsigned int face = selectFace(codepoint, 0);
+        unsigned int face = selectFace(codepoint, chains[0], NO_FACE);
         //not covered by any face resolves to glyph 0, the primary .notdef box
-        uint32_t glyphIndex = (uint32_t)stbtt_FindGlyphIndex(&faces[face]->info, (int)codepoint);
+        uint32_t glyphIndex = (uint32_t)stbtt_FindGlyphIndex(&files[faces[face].file]->info, (int)codepoint);
 
         it = codepointMap.emplace(codepoint, glyphKey(face, glyphIndex)).first;
     }
@@ -525,29 +628,27 @@ const STBText::FontGlyph* STBText::getGlyphForCodepoint(uint32_t codepoint){
     return getGlyph((unsigned int)(it->second >> 32), (uint32_t)(it->second & 0xFFFFFFFF));
 }
 
-void STBText::refreshTextureData(){
-    unsigned int textureSize = atlasWidth * atlasHeight * sizeof(unsigned char);
+Vector2 STBText::getSolidTexcoord() const{
+    if (atlasWidth == 0)
+        return Vector2(0.0f, 0.0f);
 
-    if (textureData){
-        delete textureData;
-    }
-    textureData = new TextureData(atlasWidth, atlasHeight, textureSize, ColorFormat::RED, 1, (void*)atlasPixels.data());
+    return Vector2(solidSize / 2.0f / atlasWidth, solidSize / 2.0f / atlasHeight);
 }
 
 float STBText::getAscent(){
-    return ascent;
+    return getMetrics(0).ascent;
 }
 
 float STBText::getDescent(){
-    return descent;
+    return getMetrics(0).descent;
 }
 
 float STBText::getLineGap(){
-    return lineGap;
+    return getMetrics(0).lineGap;
 }
 
 int STBText::getLineHeight(){
-    return lineHeight;
+    return getMetrics(0).lineHeight;
 }
 
 float STBText::getCharWidth(uint32_t codepoint){
@@ -562,39 +663,40 @@ unsigned long STBText::getAtlasVersion() const{
     return atlasVersion;
 }
 
-TextureData* STBText::load(const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize){
+TextureData* STBText::load(const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize, const StyleFonts& styleFonts){
 
     fontLoaded = false;
+    files.clear();
+    filePaths.clear();
+    baseFiles.clear();
     faces.clear();
+    chains.clear();
+    chainIds.clear();
+    this->styleFonts = styleFonts;
 
-    if (!fontpath.empty() && !addFace(fontpath, fontSize)){
-        faces.clear();
-        return NULL;
+    if (!fontpath.empty()){
+        int file = getFile(fontpath);
+        if (file < 0)
+            return NULL;
+        baseFiles.push_back(file);
     }
 
     for (const std::string& fallbackPath : fallbackPaths){
         //a missing fallback is not fatal, the rest of the chain still covers the text
-        addFace(fallbackPath, fontSize);
+        int file = getFile(fallbackPath);
+        if (file >= 0)
+            baseFiles.push_back(file);
     }
 
     //the built-in fonts close the chain, a font made for one script still renders
     //what it does not carry
-    addBuiltInFaces(fontSize);
+    addBuiltInFiles();
 
-    if (faces.empty()){
+    if (baseFiles.empty()){
         return NULL;
     }
 
-    //line metrics come from the primary font, fallbacks follow its baseline
-    int ascent, descent, lineGap;
-    stbtt_GetFontVMetrics(&faces[0]->info, &ascent, &descent, &lineGap);
-
-    float scale = faces[0]->scale;
-
-    this->ascent = ascent * scale;
-    this->descent = descent * scale;
-    this->lineGap = lineGap * scale;
-    this->lineHeight = (ascent - descent + lineGap) * scale;
+    getChain("", (float)fontSize, false, false);
 
     glyphMap.clear();
     codepointMap.clear();
@@ -603,213 +705,17 @@ TextureData* STBText::load(const std::string& fontpath, const std::vector<std::s
 
     fontLoaded = true;
 
-    refreshTextureData();
-
-    return textureData;
-}
-
-void STBText::createText(const std::string& text, Buffer* buffer, std::vector<uint16_t>& indices, std::vector<Vector2>& charPositions,
-                         std::vector<CharExtent>& charExtents,
-                         unsigned int& width, unsigned int& height, bool fixedWidth, bool fixedHeight, bool multiline, bool invert){
-
-    bool hadInvalid = false;
-    std::vector<uint32_t> codepoints = StringUtils::decodeUtf8ToCodepoints(text, hadInvalid);
-    if (hadInvalid) {
-        Log::warn("Invalid character");
-    }
-
-    unsigned long startVersion = atlasVersion;
-
-    std::vector<ShapedGlyph> shaped;
-    int lineCount = (int)shapeLines(codepoints, width, fixedWidth, multiline, shaped);
-
-    //rasterize every glyph first, a grow in the middle of the layout would repack
-    //the ones already written in the buffer
-    for (const ShapedGlyph& glyph : shaped){
-        getGlyph(glyph.face, glyph.glyphIndex);
-    }
-
-    float offsetX = 0;
-    float offsetY = 0;
-
-    Attribute* atrVertice = buffer->getAttribute(AttributeType::POSITION);
-    Attribute* atrTexcoord = buffer->getAttribute(AttributeType::TEXCOORD1);
-
-    int minX0 = 0, maxX1 = 0, minY0 = 0, maxY1 = 0;
-    int ind = 0;
-    unsigned int currentLine = 0;
-
-    //trailing pen position of each codepoint, so charPositions can stay indexed by
-    //codepoint even when a cluster produced several glyphs or none
-    std::vector<Vector2> clusterEnd(codepoints.size(), Vector2(0, 0));
-    std::vector<bool> clusterSet(codepoints.size(), false);
-
-    //visual span of each cluster, which is what a caret and a selection need
-    std::vector<CharExtent> clusterExtent(codepoints.size());
-
-    for (size_t s = 0; s < shaped.size(); s++){
-
-        const ShapedGlyph& shapedGlyph = shaped[s];
-
-        if (shapedGlyph.line != currentLine){
-            currentLine = shapedGlyph.line;
-            offsetY = currentLine * lineHeight;
-            offsetX = 0;
-        }
-
-        const FontGlyph* glyph = getGlyph(shapedGlyph.face, shapedGlyph.glyphIndex);
-        if (!glyph)
-            continue;
-
-        //aligned to integer, like stbtt_GetPackedQuad does
-        float quadX = std::floor(offsetX + shapedGlyph.xOffset + glyph->xoff + 0.5f);
-        float quadY = std::floor(offsetY - shapedGlyph.yOffset + glyph->yoff + 0.5f);
-
-        stbtt_aligned_quad quad;
-        quad.x0 = quadX;
-        quad.y0 = quadY;
-        quad.x1 = quadX + (glyph->xoff2 - glyph->xoff);
-        quad.y1 = quadY + (glyph->yoff2 - glyph->yoff);
-        quad.s0 = glyph->s0;
-        quad.t0 = glyph->t0;
-        quad.s1 = glyph->s1;
-        quad.t1 = glyph->t1;
-
-        float glyphStart = offsetX;
-        offsetX += shapedGlyph.xAdvance;
-
-        if (shapedGlyph.cluster < clusterEnd.size()){
-            size_t cluster = shapedGlyph.cluster;
-
-            clusterEnd[cluster] = Vector2(offsetX, offsetY);
-
-            if (!clusterSet[cluster]){
-                clusterExtent[cluster].left = glyphStart;
-                clusterExtent[cluster].right = offsetX;
-            }else{
-                //several glyphs of the same cluster, take the whole span they cover
-                clusterExtent[cluster].left = std::min(clusterExtent[cluster].left, glyphStart);
-                clusterExtent[cluster].right = std::max(clusterExtent[cluster].right, offsetX);
-            }
-            clusterExtent[cluster].y = offsetY;
-            clusterExtent[cluster].rtl = shapedGlyph.rtl;
-
-            clusterSet[cluster] = true;
-        }
-
-        if (invert) {
-            float auxt0 = quad.t0;
-            quad.t0 = quad.t1;
-            quad.t1 = auxt0;
-
-            float auxy0 = quad.y0;
-            quad.y0 = -quad.y1;
-            quad.y1 = -auxy0;
-        }
-            
-        if (quad.x0 < minX0)
-            minX0 = quad.x0;
-        if (quad.y0 < minY0)
-            minY0 = quad.y0;
-        if (quad.x1 > maxX1)
-            maxX1 = quad.x1;
-        if (quad.y1 > maxY1)
-            maxY1 = quad.y1;
-        if (offsetX > maxX1)
-            maxX1 = offsetX;
-            
-        //every glyph is added, UISystem clips the quads to the layout rect
-        buffer->addVector3(atrVertice, Vector3(quad.x0, quad.y0, 0));
-        buffer->addVector3(atrVertice, Vector3(quad.x1, quad.y0, 0));
-        buffer->addVector3(atrVertice, Vector3(quad.x1, quad.y1, 0));
-        buffer->addVector3(atrVertice, Vector3(quad.x0, quad.y1, 0));
-
-        buffer->addVector2(atrTexcoord, Vector2(quad.s0, quad.t0));
-        buffer->addVector2(atrTexcoord, Vector2(quad.s1, quad.t0));
-        buffer->addVector2(atrTexcoord, Vector2(quad.s1, quad.t1));
-        buffer->addVector2(atrTexcoord, Vector2(quad.s0, quad.t1));
-
-        indices.push_back(ind);
-        indices.push_back(ind+1);
-        indices.push_back(ind+2);
-        indices.push_back(ind);
-        indices.push_back(ind+2);
-        indices.push_back(ind+3);
-        ind = ind + 4;
-    }
-
-    //a cluster covers every codepoint up to the next one, and they share its glyphs,
-    //so they split its width. Inside an RTL run the first owns the rightmost slice
-    Vector2 lastPosition = Vector2(0, 0);
-    for (size_t i = 0; i < codepoints.size(); i++){
-        if (!clusterSet[i]){
-            clusterEnd[i] = lastPosition;
-            continue;
-        }
-
-        size_t covered = 1;
-        while (i + covered < codepoints.size() && !clusterSet[i + covered] && codepoints[i + covered] != 10){
-            covered++;
-        }
-
-        CharExtent cluster = clusterExtent[i];
-        float slice = (cluster.right - cluster.left) / (float)covered;
-        lastPosition = clusterEnd[i];
-
-        for (size_t j = 0; j < covered; j++){
-            CharExtent& extent = clusterExtent[i + j];
-
-            extent = cluster;
-            if (cluster.rtl){
-                extent.right = cluster.right - slice * j;
-                extent.left = extent.right - slice;
-            }else{
-                extent.left = cluster.left + slice * j;
-                extent.right = extent.left + slice;
-            }
-
-            clusterEnd[i + j] = lastPosition;
-        }
-
-        i += covered - 1;
-    }
-
-    //both arrays stay indexed by codepoint, in logical order
-    charPositions.clear();
-    charExtents.clear();
-
-    for (size_t i = 0; i < codepoints.size(); i++){
-        if (codepoints[i] == 10) //\n
-            continue;
-
-        charPositions.push_back(clusterEnd[i]);
-        charExtents.push_back(clusterExtent[i]);
-    }
-
-    //Empty text
-    if (codepoints.size() == 0){
-        buffer->addVector3(atrVertice, Vector3(0.0f, 0.0f, 0.0f));
-        buffer->addVector3(atrVertice, Vector3(0.0f, 0.0f, 0.0f));
-        buffer->addVector3(atrVertice, Vector3(0.0f, 0.0f, 0.0f));
-
-        buffer->addVector2(atrTexcoord, Vector2(0.0f, 0.0f));
-        buffer->addVector2(atrTexcoord, Vector2(0.0f, 0.0f));
-        buffer->addVector2(atrTexcoord, Vector2(0.0f, 0.0f));
-        
-        indices.push_back(0);
-        indices.push_back(1);
-        indices.push_back(2);
-    }
-    if (!fixedWidth)
-        width = maxX1 - minX0;
-    if (!fixedHeight)
-        height = lineCount * lineHeight;
-
-    if (atlasVersion != startVersion){
-        refreshTextureData();
-    }
+    return getTextureData();
 }
 
 TextureData* STBText::getTextureData(){
+    if (fontLoaded && textureVersion != atlasVersion){
+        if (textureData){
+            delete textureData;
+        }
+        textureData = new TextureData(atlasWidth, atlasHeight, atlasWidth * atlasHeight * sizeof(unsigned char), ColorFormat::RED, 1, (void*)atlasPixels.data());
+        textureVersion = atlasVersion;
+    }
+
     return textureData;
 }

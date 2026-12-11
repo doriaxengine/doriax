@@ -20,6 +20,7 @@
 #include "component/PointsComponent.h"
 #include "component/LinesComponent.h"
 #include "component/TerrainComponent.h"
+#include "component/TextComponent.h"
 #include "component/TilemapComponent.h"
 #include "component/SpriteComponent.h"
 #include "component/Transform.h"
@@ -127,6 +128,12 @@ namespace doriax{
 		Matrix4 mvpMatrix;
 		Vector4 pixelSnap;
 	} vs_mvp_t;
+
+	typedef struct vs_rich_text_t {
+		Vector4 color;
+		Vector4 time;
+		Vector4 effects[RichText::MAX_EFFECTS * 2];
+	} vs_rich_text_t;
 
 	typedef struct vs_depth_t {
 		Matrix4 modelMatrix;
@@ -1085,7 +1092,8 @@ namespace doriax{
 		void destroyToneMapping();
 		void renderToneMapping(TextureRender* source, FramebufferRender* destination);
 
-		bool drawUI(UIComponent& ui, Transform& transform, PipelineType pipType);
+		void drawText(TextComponent& text, UIComponent& ui);
+		bool drawUI(UIComponent& ui, Transform& transform, PipelineType pipType, TextComponent* text);
 		void destroyUI(Entity entity, UIComponent& ui);
 
 		bool drawPoints(PointsComponent& points, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType);
@@ -1209,7 +1217,7 @@ namespace doriax{
 		// the variants loadMesh takes, the editor collects them for exports
 		SubmeshShading getSubmeshShading(Entity entity, const MeshComponent& mesh, int submeshIndex, const SubmeshAttributes& attributes, const SceneShading& shading, const InstancedMeshComponent* instmesh, const TerrainComponent* terrain) const;
 		static bool checkPBRTextures(const Material& material, const MeshComponent& mesh, const SceneShading& shading);
-		static uint32_t getUIShaderProperties(bool hasTexture, bool isText);
+		static uint32_t getUIShaderProperties(bool hasTexture, bool isText, bool isRichText);
 		static uint32_t getPointsShaderProperties(const PointsComponent& points);
 
 		// Editor-only viewport debug override (see member declaration). Toggling it
