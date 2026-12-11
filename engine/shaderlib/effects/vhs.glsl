@@ -24,7 +24,7 @@ vec2 vhsChroma(vec3 shown){
 
 vec4 vhs(vec2 uv, float distortion, float colorBleed, float noise, float tracking, float dropouts){
     float time = Engine.time;
-    float frame = mod(floor(time * 30.0), 4096.0);
+    float frame = fract(floor(time * 30.0) / 4096.0) * 4096.0;
     // a tape holds about 240 lines, whatever the view
     float line = floor(uv.y * 240.0);
     // one pixel of a 1080-line view, across

@@ -11,7 +11,35 @@
 #include "render/ShaderRender.h"
 #include "Engine.h"
 
+#if defined(SOKOL_D3D11)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 using namespace doriax;
+
+#if defined(SOKOL_D3D11)
+static bool isWine(){
+    return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != NULL;
+}
+
+static void adaptToWineCompiler(std::string& source){
+    // it unrolls every loop, which takes a lighting shader minutes
+    if (source.find("[loop]") == std::string::npos){
+        for (size_t pos = source.find("for ("); pos != std::string::npos; pos = source.find("for (", pos + 12)){
+            source.insert(pos, "[loop] ");
+        }
+    }
+
+    // and reads three numbers in the gradients of a texture array
+    const std::string gradients = "float3(uv, slice), dx, dy)";
+    const size_t pos = source.find(gradients);
+    if (pos != std::string::npos)
+        source.replace(pos, gradients.size(), "float3(uv, slice), dx.xyy, dy.xyy)");
+}
+#endif
 
 SokolShader::SokolShader(){
     shader.id = SG_INVALID_ID;
@@ -153,6 +181,10 @@ bool SokolShader::createShader(ShaderData& shaderData){
         if (stage->bytecode.data) {
             shader_function->bytecode = {(const uint8_t*)stage->bytecode.data, stage->bytecode.size};
         } else if (!stage->source.empty()) {
+            #if defined(SOKOL_D3D11)
+            if (isWine())
+                adaptToWineCompiler(shaderData.stages[i].source);
+            #endif
             shader_function->source = stage->source.c_str();
         }
 

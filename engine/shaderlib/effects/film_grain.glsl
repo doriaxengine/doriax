@@ -19,7 +19,7 @@ float filmGrainNoise(vec2 pixel, float size, float frame){
 }
 
 vec4 filmGrain(vec2 pixel, vec4 color, float amount, float size, float speed, float highlights){
-    float frame = mod(floor(Engine.time * speed), 4096.0);
+    float frame = fract(floor(Engine.time * speed) / 4096.0) * 4096.0;
     float grain = filmGrainNoise(pixel, size, frame) - 0.5;
     // the grain sits on the picture as it is shown
     vec3 shown = linearTosRGB(color.rgb);

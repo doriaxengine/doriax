@@ -3297,7 +3297,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v106: the blit takes a source rect.
     // v107: snapped ties round unflipped, water snaps too.
     // v108: rich texts.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v108";
+    // v109: no overloaded functions in HLSL.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v109";
 }
 
 void editor::App::pushTabNotificationStyle(){

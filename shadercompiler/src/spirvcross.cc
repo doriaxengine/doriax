@@ -10,6 +10,9 @@
 #include "spirv_parser.hpp"
 
 #include <memory>
+#include <set>
+#include <string>
+#include <vector>
 
 //
 // From https://github.com/floooh/sokol-tools
@@ -381,6 +384,41 @@ static bool patch_spirv_bind_slots(std::vector<uint32_t>& bytecode, const stage_
     return true;
 }
 
+// Wine's HLSL compiler cannot choose between functions of the same name
+static void rename_overloaded_functions(spirv_cross::Compiler* compiler, const std::vector<uint32_t>& bytecode) {
+    std::vector<uint32_t> functions;
+    for (size_t offset = 5; offset < bytecode.size() && (bytecode[offset] >> 16) > 0; offset += bytecode[offset] >> 16) {
+        if ((bytecode[offset] & 0xffff) == spv::OpFunction && offset + 2 < bytecode.size()) {
+            functions.push_back(bytecode[offset + 2]);
+        }
+    }
+
+    // glslang ends a name with its parameters
+    auto get_base_name = [compiler](uint32_t id) {
+        const std::string& name = compiler->get_name(id);
+        return name.substr(0, name.find('('));
+    };
+
+    std::set<std::string> names;
+    for (uint32_t id: functions) {
+        names.insert(get_base_name(id));
+    }
+
+    std::set<std::string> used;
+    for (uint32_t id: functions) {
+        const std::string name = get_base_name(id);
+        if (used.insert(name).second) {
+            continue;
+        }
+
+        std::string unique;
+        for (int i = 2; unique.empty() || !names.insert(unique).second; i++) {
+            unique = name + "_" + std::to_string(i);
+        }
+        compiler->set_name(id, unique);
+    }
+}
+
 static bool parse_stage_reflection(spirvcross_t& spirvcross, const spirv_cross::Compiler* compiler) {
 
     spirv_cross::ShaderResources shd_resources = compiler->get_shader_resources();
@@ -716,6 +754,8 @@ bool shadercompiler::compile_to_lang(std::vector<spirvcross_t>& spirvcrossvec, c
                 spirv_cross::HLSLVertexAttributeRemap remap = { (uint32_t)i, k_attrib_names[i] };
                 hlsl_compiler->add_vertex_attribute_remap(remap);
             }
+
+            rename_overloaded_functions(hlsl_compiler, spirvvec[i].bytecode);
         }
 
         fix_bind_slots(compiler.get(), inputs[i].stage_type, &args.lang);
