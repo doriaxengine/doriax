@@ -5225,6 +5225,9 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     // a sky drawn by a shader file is filtered into its lighting as the probes are
     bool capturedSky = false;
     for (Entity entity : shaderEntities) {
+        // a script can remove it in Play
+        if (!scene->isEntityCreated(entity)) continue;
+
         Signature signature = scene->getSignature(entity);
 
         if (signature.test(scene->getComponentId<MeshComponent>())) {
