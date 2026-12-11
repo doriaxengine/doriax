@@ -1620,12 +1620,8 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     if (cursorPixelX - textedit.scrollOffset < 0){
         textedit.scrollOffset = cursorPixelX;
     }
-    if (textlayout.width - textedit.scrollOffset < widthArea && textlayout.width > widthArea){
-        textedit.scrollOffset = textlayout.width - widthArea;
-    }
-    if (textedit.scrollOffset < 0){
-        textedit.scrollOffset = 0;
-    }
+    // a text that fits shows its start
+    textedit.scrollOffset = std::clamp(textedit.scrollOffset, 0.0f, std::max((float)textlayout.width - widthArea, 0.0f));
 
     float textX = static_cast<float>(img.patchMarginLeft) - textedit.scrollOffset;
     float textY = static_cast<float>(img.patchMarginTop) + (heightArea / 2.0f) - (textlayout.height / 2.0f);
