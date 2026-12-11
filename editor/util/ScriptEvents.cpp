@@ -26,6 +26,7 @@ const std::vector<ScriptEventSourceInfo>& sourceList() {
         {S::Engine, "Engine", ICON_FA_GEARS, "Engine.h", "", "REGISTER_ENGINE_EVENT", ""},
         {S::Input, "Input", ICON_FA_GAMEPAD, "Engine.h", "", "REGISTER_ENGINE_EVENT", ""},
         {S::UI, "UI", ICON_FA_SQUARE, "UIComponent.h", "UIComponent", "REGISTER_UI_EVENT", "Image"},
+        {S::Text, "Text", ICON_FA_FONT, "TextComponent.h", "TextComponent", "REGISTER_COMPONENT_EVENT", "Text"},
         {S::Button, "Button", ICON_FA_SQUARE_CHECK, "ButtonComponent.h", "ButtonComponent", "REGISTER_BUTTON_EVENT", "Button"},
         {S::Scrollbar, "Scrollbar", ICON_FA_ARROWS_UP_DOWN, "ScrollbarComponent.h", "ScrollbarComponent", "REGISTER_SCROLLBAR_EVENT", "Scrollbar"},
         {S::Panel, "Panel", ICON_FA_WINDOW_MAXIMIZE, "PanelComponent.h", "PanelComponent", "REGISTER_PANEL_EVENT", "Panel"},
@@ -103,6 +104,10 @@ const std::vector<ScriptEvent>& eventList() {
         {S::UI, "onDragEnd", "Drag", "The drag ends", pointer},
         {S::UI, "onGetFocus", "Focus", "The element gets the focus", {}},
         {S::UI, "onLostFocus", "Focus", "The element loses the focus", {}},
+
+        {S::Text, "onLinkClick", nullptr, "A link of a rich text is clicked", {{"std::string", "link"}}},
+        {S::Text, "onLinkEnter", nullptr, "The pointer enters a link of a rich text", {{"std::string", "link"}}},
+        {S::Text, "onLinkLeave", nullptr, "The pointer leaves a link of a rich text", {{"std::string", "link"}}},
 
         {S::Button, "onPress", nullptr, "The button is pressed", {}},
         {S::Button, "onRelease", nullptr, "The button is released", {}},
