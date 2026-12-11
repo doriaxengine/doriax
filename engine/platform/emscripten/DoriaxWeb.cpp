@@ -683,7 +683,8 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
             return 0;
         }
 
-        doriax::Engine::systemKeyDown(code, e->repeat, modifiers);
+        // the browser would select or copy the page as well
+        if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
         if (skey==1) doriax::Engine::systemCharInput('\t');
         if (skey==2) doriax::Engine::systemCharInput('\b');
         if (skey==4) doriax::Engine::systemCharInput('\r');
@@ -767,9 +768,10 @@ EM_BOOL DoriaxWeb::wheel_callback(int eventType, const EmscriptenWheelEvent *e, 
     if (e->mouse.metaKey) modifiers |= D_MODIFIER_SUPER;
 
     // up and right are positive, the page counts down and right
-    doriax::Engine::systemMouseScroll(-scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
+    const bool taken = doriax::Engine::systemMouseScroll(-scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
 
-  return 0;
+    // or the page would scroll with the list
+    return taken;
 }
 
 EM_BOOL DoriaxWeb::touch_callback(int emsc_type, const EmscriptenTouchEvent* emsc_event, void* user_data) {
