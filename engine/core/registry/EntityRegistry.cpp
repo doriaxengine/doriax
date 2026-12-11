@@ -269,23 +269,29 @@ void EntityRegistry::destroyEntities(const std::vector<Entity>& entities) {
     };
 
     // callbacks first: they see the others waiting still alive
+    Entity current = NULL_ENTITY;
     try {
         for (Entity entity : entities) {
             // destroyed by a callback, repeated or in an outer call
-            if (!entityManager.isCreated(entity) || !destroyingSet.insert(entity).second) {
+            if (!entityManager.isCreated(entity) || destroyingSet.count(entity)) {
                 continue;
             }
             destroying.push_back(entity);
+            current = entity;
+            destroyingSet.insert(entity);
 
             onEntityDestroyed(entity, entityManager.getSignature(entity));
 
             // a dead parent id would be adopted when the id is reused
             changeTransformChildren(entity);
+            current = NULL_ENTITY;
         }
     } catch (...) {
         // the one that failed stays, as in destroyEntity
-        destroyingSet.erase(destroying.back());
-        destroying.pop_back();
+        if (current != NULL_ENTITY) {
+            destroyingSet.erase(current);
+            destroying.pop_back();
+        }
         removeWaiting();
         throw;
     }
