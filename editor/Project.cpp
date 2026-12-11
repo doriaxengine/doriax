@@ -7896,6 +7896,13 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
 
     SceneMaxValues maxValues;
     maxValues.maxBones = sceneProject->maxValues.maxBones;
+    // a model not loaded, as in a closed scene, has no submeshes to count
+    auto models = sceneProject->scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); i++) {
+        if (models->getComponentFromIndex(i).needUpdateModel) {
+            maxValues.maxSubmeshes = sceneProject->maxValues.maxSubmeshes;
+        }
+    }
     calculateMaxValues(sceneProject->scene, maxValues);
     sceneProject->maxValues = maxValues;
 
