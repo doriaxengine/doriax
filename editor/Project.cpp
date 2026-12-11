@@ -1314,6 +1314,38 @@ void editor::Project::remapMaterialFilePath(const std::filesystem::path& oldPath
     for (auto& [key, entry] : remappedEntries) {
         materialFileLinks[key] = entry;
     }
+
+    applyBundleMaterialChange([&](std::string& name) {
+        std::string updated;
+        if (!remapRelativeString(oldRelative, newRelative, name, updated)) {
+            return false;
+        }
+        name = updated;
+        return true;
+    });
+}
+
+// scenes take the links of an instance from its bundle
+void editor::Project::applyBundleMaterialChange(const std::function<bool(std::string&)>& transform) {
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        if (!bundle.registry) {
+            continue;
+        }
+
+        bool changed = false;
+        auto meshes = bundle.registry->getComponentArray<MeshComponent>();
+        for (size_t i = 0; i < meshes->size(); i++) {
+            MeshComponent& mesh = meshes->getComponentFromIndex(i);
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
+                std::string& name = mesh.submeshes[s].material.name;
+                changed |= !name.empty() && transform(name);
+            }
+        }
+        if (changed) {
+            bundle.isModified = true;
+            saveEntityBundleToDisk(bundlePath);
+        }
+    }
 }
 
 void editor::Project::remapSceneFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath) {
@@ -1524,6 +1556,14 @@ void editor::Project::cleanupMaterialFilePath(const std::filesystem::path& delet
             sceneProject.needUpdateRender = true;
         }
     }
+
+    applyBundleMaterialChange([&](std::string& name) {
+        if (!matchesRelativeString(deletedRelative, name)) {
+            return false;
+        }
+        name.clear();
+        return true;
+    });
 }
 
 void editor::Project::cleanupSceneFilePath(const std::filesystem::path& deletedPath) {
