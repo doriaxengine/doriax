@@ -126,8 +126,9 @@ using namespace doriax;
         dx *= 0.1f;
         dy *= 0.1f;
     }
+    // AppKit counts to the left, the engine to the right
     if (dx != 0.0f || dy != 0.0f)
-        Engine::systemMouseScroll(dx, dy, macKeyModifiers([event modifierFlags]));
+        Engine::systemMouseScroll(-dx, dy, macKeyModifiers([event modifierFlags]));
 }
 
 - (void)mouseEntered:(NSEvent*)event {
