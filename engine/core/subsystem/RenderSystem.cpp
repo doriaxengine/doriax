@@ -514,7 +514,19 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     currentUnderwater = NULL;
     currentTarget = NULL;
     hasWaterDepth = false;
+    // read by transform updates before the first load
+    hasLights = false;
+    hasShadows = false;
     onlyDirectionalLights = false;
+    hasFog = false;
+    hasFogSky = false;
+    fogSkyBlend = 0.0f;
+    hasIBL = false;
+    hasMultipleCameras = false;
+    lastMultiCameraDraw = false;
+    hasLights2D = false;
+    hasShadows2D = false;
+    numLights2D = 0;
     animationTime = 0.0;
     passResolution = Vector2(0.0f, 0.0f);
     pixelSnap = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
