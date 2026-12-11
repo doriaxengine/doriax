@@ -4,6 +4,7 @@
 #include "EditorExtension.h"
 
 #include "EditorExtensions.h"
+#include "ExtensionGizmo.h"
 #include "Out.h"
 #include "Project.h"
 #include "util/TextEncoding.h"
@@ -60,6 +61,7 @@ void editor::EditorExtension::start() {
     menuItems.clear();
     windows.clear();
     handlers.clear();
+    gizmos.clear();
 
     const std::string error = load();
     if (!error.empty()) {
@@ -78,6 +80,7 @@ void editor::EditorExtension::stop() {
     stopRuns();
     menuItems.clear();
     handlers.clear();
+    gizmos.clear();
     for (Window& window : windows) {
         window.draw = nullptr;
     }
@@ -134,6 +137,10 @@ std::string editor::EditorExtension::on(const std::string& event, std::function<
     return "";
 }
 
+void editor::EditorExtension::addGizmo(std::function<void(const GizmoView&)> draw) {
+    gizmos.push_back(std::move(draw));
+}
+
 editor::EditorExtension::CallState editor::EditorExtension::call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result) {
     Project* project = manager.getProject();
     if (!project) return CallState::NoProject;
@@ -143,7 +150,10 @@ editor::EditorExtension::CallState editor::EditorExtension::call(const std::stri
     ai::HttpClient httpClient;
     ai::EditorActionExecutor executor(project, manager.getResourcesWindow(), &httpClient);
     result = executor.execute(action, arguments);
-    if (result.success && !ai::EditorActionRegistry::isReadOnly(action)) {
+    // once for each action in the drag of a handle, which calls every frame
+    if (!ExtensionGizmo::isDragging()) dragActions.clear();
+    if (result.success && !ai::EditorActionRegistry::isReadOnly(action)
+            && (!ExtensionGizmo::isDragging() || dragActions.insert(action).second)) {
         Out::info(source + ": " + action);
     }
     ai::EditorActionExecutor::logFailure(result, source);

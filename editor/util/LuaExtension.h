@@ -23,6 +23,8 @@ namespace doriax::editor {
         // Runs a function of the registry; an error goes to failed().
         // number: one more argument, after args
         void callFunction(int function, const std::vector<std::string>& args = {}, std::optional<int> number = {});
+        // push leaves the arguments on the stack and returns how many
+        void callFunction(int function, const std::function<int(lua_State*)>& push);
 
     protected:
         std::string load() override;

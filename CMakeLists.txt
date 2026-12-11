@@ -598,6 +598,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/NativePlugins.cpp
     ${EDITOR_DIR}/util/EditorExtension.cpp
     ${EDITOR_DIR}/util/EditorExtensions.cpp
+    ${EDITOR_DIR}/util/ExtensionGizmo.cpp
     ${EDITOR_DIR}/util/ExtensionUI.cpp
     ${EDITOR_DIR}/util/LuaExtension.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
