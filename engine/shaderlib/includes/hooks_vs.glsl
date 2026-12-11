@@ -13,6 +13,8 @@ struct VertexContext {
     vec4 instance;        // the instance's custom value, 0 without instancing
     vec3 objectPosition;  // the object's world origin, an instance's own if instanced
     vec3 objectScale;
+    float character;      // place of a letter in a rich text, 0 elsewhere
+    vec4 fx;              // values of the [fx] tag around it
 };
 
 #ifdef HOOK_NORMAL
@@ -54,6 +56,8 @@ struct VertexContext {
             color.rgb = a_color;
         #elif defined(HAS_VERTEX_COLOR_VEC4)
             color = a_color;
+        #elif defined(HAS_RICH_TEXT)
+            color = getTextColor(a_color);
         #endif
         #ifdef HAS_INSTANCING
             color *= i_color;
@@ -77,6 +81,8 @@ struct VertexContext {
         context.instance = vec4(0.0);
         context.objectPosition = vec3(0.0);
         context.objectScale = vec3(1.0);
+        context.character = 0.0;
+        context.fx = vec4(0.0);
         #ifdef HOOK_OBJECT
             mat4 objectMatrix = getHookObjectMatrix();
             context.objectPosition = objectMatrix[3].xyz;

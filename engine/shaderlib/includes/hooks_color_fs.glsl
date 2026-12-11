@@ -8,6 +8,8 @@ struct FragmentContext {
     vec4 textureColor;    // the texture or font sample, linear; 1 without a texture
     vec4 tint;            // the UI color, 1 on points and lines
     vec2 pixel;
+    float character;      // place of a letter in a rich text, 0 elsewhere
+    vec4 fx;              // values of the [fx] tag around it
 };
 
 // the shader file's fragment stage
@@ -15,5 +17,5 @@ struct FragmentContext {
 
 // always 1; keeps unused inputs alive so the stages pair
 float keepHookInputs(FragmentContext context){
-    return (context.worldPosition.x < -3.0e38 || context.uv1.x < -3.0e38) ? 0.0 : 1.0;
+    return (context.worldPosition.x < -3.0e38 || context.uv1.x < -3.0e38 || context.character < -3.0e38 || context.fx.x < -3.0e38) ? 0.0 : 1.0;
 }

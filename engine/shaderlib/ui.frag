@@ -28,6 +28,12 @@ out vec4 g_finalColor;
 #ifdef HOOK_FRAGMENT_POSITION
     in vec3 v_hookPosition;
 #endif
+#ifdef HOOK_FRAGMENT_CHARACTER
+    in float v_character;
+#endif
+#ifdef HOOK_FRAGMENT_FX
+    in vec4 v_fx;
+#endif
 
 #include "includes/srgb.glsl"
 
@@ -77,8 +83,16 @@ vec4 getBaseColor(){
         FragmentContext context;
         context.worldPosition = vec3(0.0);
         context.uv1 = vec2(0.0);
+        context.character = 0.0;
+        context.fx = vec4(0.0);
         #ifdef HOOK_FRAGMENT_POSITION
             context.worldPosition = v_hookPosition;
+        #endif
+        #ifdef HOOK_FRAGMENT_CHARACTER
+            context.character = v_character;
+        #endif
+        #ifdef HOOK_FRAGMENT_FX
+            context.fx = v_fx;
         #endif
         #if defined(HAS_TEXTURE) || defined(HAS_FONTATLAS_TEXTURE) || defined(HOOK_FRAGMENT_UV1)
             context.uv1 = v_uv1;
