@@ -12,6 +12,7 @@ namespace doriax::editor {
         Engine,
         Input, // engine events too, in their own menu
         UI,
+        Text,
         Button,
         Scrollbar,
         Panel,
