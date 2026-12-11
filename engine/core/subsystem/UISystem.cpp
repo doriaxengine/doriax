@@ -1513,6 +1513,38 @@ void UISystem::textEditDeleteSelection(TextEditComponent& textedit, TextComponen
     textedit.selectionAnchor = textedit.cursorIndex;
 }
 
+bool UISystem::textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted){
+    const size_t selected = static_cast<size_t>(textEditSelectionEnd(textedit) - textEditSelectionStart(textedit));
+    const size_t kept = StringUtils::countCodepoints(text.text) - selected;
+
+    size_t count = StringUtils::countCodepoints(inserted);
+    const size_t room = (text.maxTextSize > 0) ? std::max((size_t)text.maxTextSize, kept) - kept : count;
+    if (count > room){
+        StringUtils::eraseCodepointsUtf8(inserted, room, count);
+        count = room;
+    }
+    if (count == 0)
+        return false;
+
+    textEditDeleteSelection(textedit, text);
+    StringUtils::insertUtf8AtCodepoint(text.text, static_cast<size_t>(textedit.cursorIndex), inserted);
+    textedit.cursorIndex += static_cast<int>(count);
+    textedit.selectionAnchor = textedit.cursorIndex;
+
+    return true;
+}
+
+void UISystem::textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const{
+    // a password stays in its field
+    if (textedit.password || !textEditHasSelection(textedit))
+        return;
+
+    std::string copied = text.text;
+    StringUtils::eraseCodepointsUtf8(copied, static_cast<size_t>(textEditSelectionEnd(textedit)), StringUtils::countCodepoints(copied));
+    StringUtils::eraseCodepointsUtf8(copied, 0, static_cast<size_t>(textEditSelectionStart(textedit)));
+    System::instance().setClipboardText(copied);
+}
+
 void UISystem::textEditResetBlink(TextEditComponent& textedit) const{
     textedit.cursorBlinkTimer = 0;
     if (Transform* cursortransform = scene->findComponent<Transform>(textedit.cursor)){
@@ -1745,24 +1777,9 @@ bool UISystem::handleTextEditCharInput(TextEditComponent& textedit, TextComponen
             textedit.selectionAnchor = textedit.cursorIndex;
         }
     }else if (codepoint >= 32 || codepoint == '\t'){
-        std::string insertText = StringUtils::toUTF8(codepoint);
-        size_t insertCount = StringUtils::countCodepoints(insertText);
-        size_t currentCount = StringUtils::countCodepoints(text.text);
-        size_t selectionSize = textEditHasSelection(textedit)
-            ? static_cast<size_t>(textEditSelectionEnd(textedit) - textEditSelectionStart(textedit))
-            : 0;
-
-        if (text.maxTextSize > 0 && currentCount - selectionSize + insertCount > text.maxTextSize){
+        if (!textEditInsert(textedit, text, StringUtils::toUTF8(codepoint))){
             return true;
         }
-
-        if (textEditHasSelection(textedit)){
-            textEditDeleteSelection(textedit, text);
-        }
-
-        StringUtils::insertUtf8AtCodepoint(text.text, static_cast<size_t>(textedit.cursorIndex), insertText);
-        textedit.cursorIndex += static_cast<int>(insertCount);
-        textedit.selectionAnchor = textedit.cursorIndex;
     }else{
         return false;
     }
@@ -1780,9 +1797,15 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
     }
 
     bool shift = (mods & D_MODIFIER_SHIFT) != 0;
-    bool control = (mods & D_MODIFIER_CONTROL) != 0;
+    // Command on a Mac
+    bool control = (mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) != 0;
     size_t numCodepoints = StringUtils::countCodepoints(text.text);
     bool changed = false;
+
+    if (control && (key == D_KEY_C || key == D_KEY_INSERT)){
+        textEditCopySelection(textedit, text);
+        return true;
+    }
 
     if (control && key == D_KEY_A){
         textedit.selectionAnchor = 0;
@@ -1799,17 +1822,30 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
         }
         textEditResetBlink(textedit);
         textedit.needUpdateTextEdit = true;
-        changed = true;
+        return true;
     };
 
     if (key == D_KEY_LEFT){
-        moveCursor(textEditVisualStep(text, textedit.cursorIndex, -1));
+        return moveCursor(textEditVisualStep(text, textedit.cursorIndex, -1));
     }else if (key == D_KEY_RIGHT){
-        moveCursor(textEditVisualStep(text, textedit.cursorIndex, 1));
+        return moveCursor(textEditVisualStep(text, textedit.cursorIndex, 1));
     }else if (key == D_KEY_HOME){
-        moveCursor(0);
+        return moveCursor(0);
     }else if (key == D_KEY_END){
-        moveCursor(static_cast<int>(numCodepoints));
+        return moveCursor(static_cast<int>(numCodepoints));
+    }else if ((control && key == D_KEY_X) || (shift && key == D_KEY_DELETE)){
+        if (textEditHasSelection(textedit) && !textedit.password){
+            textEditCopySelection(textedit, text);
+            textEditDeleteSelection(textedit, text);
+            changed = true;
+        }
+    }else if ((control && key == D_KEY_V) || (shift && key == D_KEY_INSERT)){
+        // it has a single line
+        std::string pasted;
+        for (char c : System::instance().getClipboardText()){
+            if (c != '\r') pasted += (c == '\n') ? ' ' : c;
+        }
+        changed = textEditInsert(textedit, text, pasted);
     }else if (key == D_KEY_DELETE){
         if (textEditHasSelection(textedit)){
             textEditDeleteSelection(textedit, text);
@@ -1826,11 +1862,12 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
 
     if (changed){
         text.needUpdateText = true;
+        textEditResetBlink(textedit);
+        textedit.needUpdateTextEdit = true;
         textedit.onChange.call();
-        return true;
     }
 
-    return changed;
+    return true;
 }
 
 void UISystem::createUIPolygon(PolygonComponent& polygon, UIComponent& ui, UILayoutComponent& layout){

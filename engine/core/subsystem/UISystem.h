@@ -137,6 +137,9 @@ namespace doriax{
         int textEditFindCursorIndexFromX(const TextComponent& text, float x) const;
         std::string textEditMaskText(const std::string& text, char maskChar) const;
         void textEditDeleteSelection(TextEditComponent& textedit, TextComponent& text);
+        // over the selection, cut to what still fits
+        bool textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted);
+        void textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const;
         void textEditResetBlink(TextEditComponent& textedit) const;
         TextEditComponent* findTextEditForTextChild(Entity textEntity) const;
 
