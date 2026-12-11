@@ -686,7 +686,7 @@ std::string editor::ProjectUtils::getComponentShader(Scene* scene, ComponentType
     return shader.empty() ? scene->getDefaultCustomShader(shaderType) : shader;
 }
 
-void editor::ProjectUtils::collectModelEntities(Scene* scene, const ModelComponent& model, std::vector<Entity>& out){
+void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out){
     if (!model.nodesIdMapping.empty()) {
         for (const auto& node : model.nodesIdMapping){
             out.push_back(node.second);
@@ -712,7 +712,7 @@ void editor::ProjectUtils::collectModelEntities(Scene* scene, const ModelCompone
     }
 }
 
-bool editor::ProjectUtils::destroyModelNodes(Scene* scene, ModelComponent& model){
+bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelComponent& model){
     std::vector<Entity> entities;
     collectModelEntities(scene, model, entities);
 
@@ -727,12 +727,18 @@ bool editor::ProjectUtils::destroyModelNodes(Scene* scene, ModelComponent& model
     return destroyed;
 }
 
-bool editor::ProjectUtils::hasTrackedModelEntities(Scene* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+bool editor::ProjectUtils::hasTrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
     std::vector<Entity> modelEntities;
     collectModelEntities(scene, model, modelEntities);
     return std::any_of(modelEntities.begin(), modelEntities.end(), [&](Entity entity){
         return std::find(entities.begin(), entities.end(), entity) != entities.end();
     });
+}
+
+bool editor::ProjectUtils::hasUntrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+    std::vector<Entity> modelEntities;
+    collectModelEntities(scene, model, modelEntities);
+    return !modelEntities.empty() && !hasTrackedModelEntities(scene, model, entities);
 }
 
 void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
@@ -2246,12 +2252,18 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
             }
             registry->removeComponent<MeshPolygonComponent>(entity);
             break;
-        case ComponentType::ModelComponent:
+        case ComponentType::ModelComponent: {
+            ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+            const bool onlyFile = hasUntrackedModelEntities(registry, model, entities);
             if (encodeComponent){
-                oldComponent = Stream::encodeModelComponent(registry->getComponent<ModelComponent>(entity));
+                oldComponent = Stream::encodeModelComponent(model, onlyFile);
+            }
+            if (onlyFile){
+                destroyModelNodes(registry, model);
             }
             registry->removeComponent<ModelComponent>(entity);
             break;
+        }
         case ComponentType::MorphTracksComponent:
             if (encodeComponent){
                 oldComponent = Stream::encodeMorphTracksComponent(registry->getComponent<MorphTracksComponent>(entity));

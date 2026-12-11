@@ -3821,6 +3821,13 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
         Signature signature = registry->getSignature(entity);
         YAML::Node components = encodeComponents(entity, registry, signature);
+        // the load builds the nodes of a model the scene has only the file of
+        if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
+            const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+            if (ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
+                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, true);
+            }
+        }
 
         if ((components.IsMap() && components.size() > 0)){
             entityNode["components"] = components;
