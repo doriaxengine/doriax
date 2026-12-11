@@ -315,6 +315,8 @@ namespace {
             add("uv1", "vec2"); add("uv2", "vec2"); add("color", "vec4"); add("instance", "vec4");
             if (shaderType == "mesh") {
                 add("objectPosition", "vec3"); add("objectScale", "vec3");
+            } else if (shaderType == "ui") {
+                add("character", "float"); add("fx", "vec4");
             }
         } else if (shaderType == "mesh") {
             add("worldPosition", "vec3"); add("normal", "vec3"); add("tangent", "vec3"); add("bitangent", "vec3");
@@ -325,6 +327,9 @@ namespace {
         } else if (shaderType == "ui" || shaderType == "points" || shaderType == "lines") {
             add("worldPosition", "vec3"); add("uv1", "vec2"); add("color", "vec4");
             add("textureColor", "vec4"); add("tint", "vec4"); add("pixel", "vec2");
+            if (shaderType == "ui") {
+                add("character", "float"); add("fx", "vec4");
+            }
         } else if (shaderType == "sky") {
             add("direction", "vec3"); add("textureColor", "vec4"); add("tint", "vec4"); add("pixel", "vec2");
             add("sunDirection", "vec3"); add("sunColor", "vec3"); add("sunIntensity", "float");

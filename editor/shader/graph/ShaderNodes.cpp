@@ -424,6 +424,8 @@ vec3 graphHSVToRGB(vec3 c){
         {"%light.direction", "%light.color", "%light.shadow"}, {"mesh"});
     input("input/texture", "Built-in Texture", "The texture sample and the tint the engine multiplies, linear.",
         {out("color", "Texture Color", "vec4"), out("tint", "Tint", "vec4")}, {"@textureColor", "@tint"}, {"ui", "points", "lines", "sky"});
+    input("input/textCharacter", "Text Character", "The place of a letter in a rich text, and the values of the [fx] tag around it; 0 elsewhere.",
+        {out("character", "Character", "float"), out("fx", "FX", "vec4")}, {"@character", "@fx"}, {"ui"});
     input("input/skyDirection", "Sky Direction", "The cube map direction, in the sky's own space.", {out("direction", "Direction", "vec3")}, {"@direction"}, {"sky"});
     input("input/skySun", "Sky Sun", "The strongest directional light: the direction toward it, in the sky's own space, its color times intensity, black without one, and its intensity alone.",
         {out("direction", "Direction", "vec3"), out("color", "Color", "vec3"), out("intensity", "Intensity", "float")},

@@ -34,6 +34,12 @@ in vec3 a_position;
 #ifdef HOOK_FRAGMENT_POSITION
     out vec3 v_hookPosition;
 #endif
+#ifdef HOOK_FRAGMENT_CHARACTER
+    out float v_character;
+#endif
+#ifdef HOOK_FRAGMENT_FX
+    out vec4 v_fx;
+#endif
 
 
 
@@ -62,11 +68,21 @@ void main() {
     #ifdef HAS_RICH_TEXT
         v_color = getTextColor(a_color);
         v_icon = a_glyph.w;
-        applyTextEffects(a_glyph, position.xy, v_color);
+        TextGlyph glyph = applyTextEffects(a_glyph, position.xy, v_color);
+        #ifdef HOOK_FRAGMENT_CHARACTER
+            v_character = glyph.character;
+        #endif
+        #ifdef HOOK_FRAGMENT_FX
+            v_fx = glyph.fx;
+        #endif
     #endif
 
     #ifdef USE_VERTEX_OFFSET
         VertexContext context = getVertexContext(position, (paramsVS.effect_modelToWorld * vec4(position, 1.0)).xyz, mat4(1.0));
+        #ifdef HAS_RICH_TEXT
+            context.character = glyph.character;
+            context.fx = glyph.fx;
+        #endif
         position += getModelOffset(context);
     #endif
     #ifdef HOOK_FRAGMENT_POSITION
