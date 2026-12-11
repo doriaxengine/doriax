@@ -39,6 +39,7 @@
 #include "Button.h"
 #include "Panel.h"
 #include "Scrollbar.h"
+#include "ScrollView.h"
 #include "Progressbar.h"
 #include "TextEdit.h"
 #include "Container.h"
@@ -1386,6 +1387,26 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<int>(&Progressbar::setFillMargin),
             luabridge::overload<int, int, int, int>(&Progressbar::setFillMargin))
         .addFunction("getProgressbarComponent", &Progressbar::getComponent<ProgressbarComponent>)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<ScrollView, Image>("ScrollView")
+        .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
+        .addFunction("getVerticalBarObject", &ScrollView::getVerticalBarObject)
+        .addFunction("getHorizontalBarObject", &ScrollView::getHorizontalBarObject)
+        .addProperty("scrollVertical", &ScrollView::isScrollVertical, &ScrollView::setScrollVertical)
+        .addProperty("scrollHorizontal", &ScrollView::isScrollHorizontal, &ScrollView::setScrollHorizontal)
+        .addProperty("scroll", &ScrollView::getScroll, (void(ScrollView::*)(Vector2))&ScrollView::setScroll)
+        .addFunction("setScroll", (void(ScrollView::*)(const float, const float))&ScrollView::setScroll)
+        .addFunction("getMaxScroll", &ScrollView::getMaxScroll)
+        .addFunction("scrollToStart", &ScrollView::scrollToStart)
+        .addFunction("scrollToEnd", &ScrollView::scrollToEnd)
+        .addFunction("scrollTo", &ScrollView::scrollTo)
+        .addProperty("wheelStep", &ScrollView::getWheelStep, &ScrollView::setWheelStep)
+        .addProperty("dragScroll", &ScrollView::isDragScroll, &ScrollView::setDragScroll)
+        .addProperty("autoHideBars", &ScrollView::isAutoHideBars, &ScrollView::setAutoHideBars)
+        .addProperty("followEnd", &ScrollView::isFollowEnd, &ScrollView::setFollowEnd)
+        .addFunction("getScrollViewComponent", &ScrollView::getComponent<ScrollViewComponent>)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

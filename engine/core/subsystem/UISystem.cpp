@@ -21,6 +21,25 @@ using namespace doriax;
 
 static constexpr float UI_DRAG_START_DISTANCE = 4.0f;
 static constexpr double UI_DOUBLE_CLICK_TIME = 0.3;
+// speed left of a scroll one second after the pointer let it go
+static constexpr float UI_SCROLL_DECELERATION = 0.135f;
+static constexpr float UI_SCROLL_MIN_SPEED = 10.0f;
+// how fast the speed of a scroll follows the pointer, per second
+static constexpr float UI_SCROLL_SPEED_RATE = 10.0f;
+static constexpr float UI_SCROLL_MIN_BAR = 24.0f;
+
+// zero for what a scale of zero hides
+static float removeScale(float value, float scale){
+    return (scale != 0.0f) ? value / scale : 0.0f;
+}
+
+// without margins when it has none
+static const ImageComponent& getImage(Scene* scene, Entity entity){
+    static const ImageComponent none;
+    const ImageComponent* img = scene->findComponent<ImageComponent>(entity);
+
+    return img ? *img : none;
+}
 
 // screen space, y grows down
 static Vector2 getNavigationAxis(NavigationDirection direction){
@@ -42,6 +61,8 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     lastUIFromClick = NULL_ENTITY;
     lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
+    draggedView = NULL_ENTITY;
+    hoverUpdates = 0;
     hoveredLinkText = NULL_ENTITY;
     lastPointerDownPos = Vector2(-1, -1);
     lastPointerPos = Vector2(-1, -1);
@@ -695,6 +716,39 @@ void UISystem::createScrollbarObjects(Entity entity, ScrollbarComponent& scrollb
     }
 }
 
+void UISystem::createScrollViewObjects(Entity entity, ScrollViewComponent& view){
+    for (ScrollbarType type : {ScrollbarType::VERTICAL, ScrollbarType::HORIZONTAL}){
+        Entity& bar = (type == ScrollbarType::VERTICAL) ? view.verticalBar : view.horizontalBar;
+        if (bar != NULL_ENTITY && !scene->findComponent<ScrollbarComponent>(bar)){
+            bar = NULL_ENTITY;
+        }
+        if (bar == NULL_ENTITY){
+            bar = scene->createEntity();
+
+            scene->addComponent<Transform>(bar);
+            scene->addComponent<UILayoutComponent>(bar);
+            scene->addComponent<UIComponent>(bar);
+            scene->addComponent<ImageComponent>(bar);
+            scene->addComponent<ScrollbarComponent>(bar);
+
+            scene->addEntityChild(entity, bar, false);
+
+            ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(bar);
+            scrollbar.type = type;
+            createScrollbarObjects(bar, scrollbar);
+
+            UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(bar);
+            layout.width = 10;
+            layout.height = 10;
+            layout.anchorPreset = (type == ScrollbarType::VERTICAL) ? AnchorPreset::RIGHT_WIDE : AnchorPreset::BOTTOM_WIDE;
+            layout.usingAnchors = true;
+
+            scene->getComponent<UIComponent>(bar).color = Vector4(0.0f, 0.0f, 0.0f, 0.25f);
+            scene->getComponent<UIComponent>(scrollbar.bar).color = Vector4(0.45f, 0.45f, 0.5f, 1.0f);
+        }
+    }
+}
+
 void UISystem::createProgressbarObjects(Entity entity, ProgressbarComponent& progressbar){
     if (progressbar.fill != NULL_ENTITY && !scene->findComponent<ImageComponent>(progressbar.fill)){
         progressbar.fill = NULL_ENTITY;
@@ -1013,6 +1067,227 @@ void UISystem::updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent&
 
     if (changed)
         scrollbar.onChange.call(step);
+}
+
+Vector2 UISystem::getScrollBarsSize(const ScrollViewComponent& view) const{
+    const Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
+    const Transform* horizontal = scene->findComponent<Transform>(view.horizontalBar);
+
+    Vector2 size(0, 0);
+    if (vertical && vertical->visible)
+        size.x = scene->getComponent<UILayoutComponent>(view.verticalBar).width;
+    if (horizontal && horizontal->visible)
+        size.y = scene->getComponent<UILayoutComponent>(view.horizontalBar).height;
+
+    return size;
+}
+
+Rect UISystem::getScrollArea(Entity entity){
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    const ImageComponent& img = getImage(scene, entity);
+    const Vector2 bars = getScrollBarsSize(scene->getComponent<ScrollViewComponent>(entity));
+
+    float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight - bars.x;
+    float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom - bars.y;
+
+    return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
+}
+
+void UISystem::updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll){
+    ScrollbarComponent* scrollbar = scene->findComponent<ScrollbarComponent>(bar);
+    if (!scrollbar)
+        return;
+
+    const bool scrolls = (bar == view.verticalBar) ? view.scrollVertical : view.scrollHorizontal;
+    scene->getComponent<Transform>(bar).visible = scrolls && (maxScroll > 0 || !view.autoHideBars);
+
+    float barSize = 1.0f;
+    if (maxScroll > 0)
+        barSize = std::clamp(areaSize / contentSize, std::min(UI_SCROLL_MIN_BAR / std::max(areaSize, 1.0f), 1.0f), 1.0f);
+    float step = (maxScroll > 0) ? scroll / maxScroll : 0.0f;
+
+    if (scrollbar->barSize != barSize || scrollbar->step != step){
+        scrollbar->barSize = barSize;
+        scrollbar->step = step;
+        scrollbar->needUpdateScrollbar = true;
+    }
+}
+
+void UISystem::updateScrollView(double dt, Entity entity){
+    ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+    const UILayoutComponent* content = scene->findComponent<UILayoutComponent>(view.content);
+    Transform* transform = scene->findComponent<Transform>(view.content);
+
+    const Rect area = getScrollArea(entity);
+    Vector2 contentSize(0, 0);
+    if (content && transform)
+        contentSize = Vector2(content->width * transform->scale.x, content->height * transform->scale.y);
+
+    const Vector2 lastMax = view.maxScroll;
+    view.maxScroll.x = view.scrollHorizontal ? std::max(contentSize.x - area.getWidth(), 0.0f) : 0.0f;
+    view.maxScroll.y = view.scrollVertical ? std::max(contentSize.y - area.getHeight(), 0.0f) : 0.0f;
+
+    if (view.followEnd && view.scroll.x >= lastMax.x && view.maxScroll.x > lastMax.x)
+        view.scroll.x = view.maxScroll.x;
+    if (view.followEnd && view.scroll.y >= lastMax.y && view.maxScroll.y > lastMax.y)
+        view.scroll.y = view.maxScroll.y;
+
+    if (draggedView == entity){
+        // smoothed, the pointer moves between two updates or not
+        if (dt > 0)
+            view.velocity += ((view.scroll - view.lastScroll) / (float)dt - view.velocity) * std::min((float)dt * UI_SCROLL_SPEED_RATE, 1.0f);
+    }else if (view.velocity != Vector2(0, 0)){
+        view.scroll += view.velocity * (float)dt;
+        view.velocity = view.velocity * std::pow(UI_SCROLL_DECELERATION, (float)dt);
+        if (view.velocity.length() < UI_SCROLL_MIN_SPEED)
+            view.velocity = Vector2(0, 0);
+    }
+
+    // a bar in hand leads, at any other time it follows
+    const ScrollbarComponent* vertical = scene->findComponent<ScrollbarComponent>(view.verticalBar);
+    const ScrollbarComponent* horizontal = scene->findComponent<ScrollbarComponent>(view.horizontalBar);
+    if (vertical && vertical->barPointerDown)
+        view.scroll.y = vertical->step * view.maxScroll.y;
+    if (horizontal && horizontal->barPointerDown)
+        view.scroll.x = horizontal->step * view.maxScroll.x;
+
+    const Vector2 scroll(std::clamp(view.scroll.x, 0.0f, view.maxScroll.x), std::clamp(view.scroll.y, 0.0f, view.maxScroll.y));
+    if (scroll.x != view.scroll.x)
+        view.velocity.x = 0;
+    if (scroll.y != view.scroll.y)
+        view.velocity.y = 0;
+    view.scroll = scroll;
+
+    // the layout moved it by the last limits
+    if (transform && transform->parent == entity && view.appliedScroll != scroll){
+        transform->position -= Vector3(scroll.x - view.appliedScroll.x, scroll.y - view.appliedScroll.y, 0);
+        transform->needUpdate = true;
+        view.appliedScroll = scroll;
+    }
+
+    updateScrollViewBar(view, view.verticalBar, area.getHeight(), contentSize.y, scroll.y, view.maxScroll.y);
+    updateScrollViewBar(view, view.horizontalBar, area.getWidth(), contentSize.x, scroll.x, view.maxScroll.x);
+
+    if (view.lastScroll != scroll){
+        view.lastScroll = scroll;
+        view.onScroll.call(scroll.x, scroll.y);
+    }
+}
+
+Entity UISystem::findScrollView(Entity entity, Vector2 offset) const{
+    auto moves = [](float offset, float scroll, float maxScroll){
+        return (offset < 0 && scroll > 0) || (offset > 0 && scroll < maxScroll);
+    };
+
+    while (entity != NULL_ENTITY){
+        const ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(entity);
+        if (view && (moves(offset.x, view->scroll.x, view->maxScroll.x) || moves(offset.y, view->scroll.y, view->maxScroll.y)))
+            return entity;
+
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        entity = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return NULL_ENTITY;
+}
+
+bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
+    // these have a use for the drag
+    UIComponent* ui = scene->findComponent<UIComponent>(entity);
+    if (scene->findComponent<TextEditComponent>(entity) || (ui && (!ui->onDragStart.empty() || !ui->onDrag.empty())))
+        return false;
+
+    // along one axis, so a list inside another takes only its own
+    const Vector2 along = (std::abs(offset.x) > std::abs(offset.y)) ? Vector2(offset.x, 0) : Vector2(0, offset.y);
+    Entity view = findScrollView(entity, along);
+    // one at its end can still go back
+    if (view == NULL_ENTITY)
+        view = findScrollView(entity, along * -1.0f);
+    if (view == NULL_ENTITY || !scene->getComponent<ScrollViewComponent>(view).dragScroll)
+        return false;
+
+    draggedView = view;
+    pointerInternalGesture = true;
+
+    // what was pressed is let go without a click
+    ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
+    if (button && ui && button->pressed){
+        button->pressed = false;
+        applyButtonVisual(entity, *button, *ui, true);
+        button->onRelease.call();
+    }
+
+    return true;
+}
+
+void UISystem::scrollDrag(Vector2 pointerDiff){
+    ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(draggedView);
+    const Transform* transform = scene->findComponent<Transform>(draggedView);
+    if (!view || !transform)
+        return;
+
+    view->scroll.x = std::clamp(view->scroll.x - removeScale(pointerDiff.x, transform->worldScale.x), 0.0f, view->maxScroll.x);
+    view->scroll.y = std::clamp(view->scroll.y - removeScale(pointerDiff.y, transform->worldScale.y), 0.0f, view->maxScroll.y);
+}
+
+void UISystem::scrollIntoView(Entity entity){
+    const UILayoutComponent* layout = scene->findComponent<UILayoutComponent>(entity);
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (!layout || !transform)
+        return;
+
+    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout->width, layout->height), transform->modelMatrix);
+
+    // the start wins for what is larger than the area
+    auto getOffset = [](float start, float size, float areaStart, float areaSize){
+        const float offset = std::max(start + size - areaStart - areaSize, 0.0f);
+        return std::min(offset, start - areaStart);
+    };
+
+    for (Entity parent = transform->parent; parent != NULL_ENTITY; parent = scene->getComponent<Transform>(parent).parent){
+        const Transform* parentTransform = scene->findComponent<Transform>(parent);
+        if (!parentTransform)
+            return;
+        ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent);
+        if (!view || !scene->findComponent<UILayoutComponent>(parent))
+            continue;
+
+        const Rect area = transformRectToWorldAxisAligned(getScrollArea(parent), parentTransform->modelMatrix);
+        const Vector2 offset(getOffset(bounds.getX(), bounds.getWidth(), area.getX(), area.getWidth()), getOffset(bounds.getY(), bounds.getHeight(), area.getY(), area.getHeight()));
+
+        const Vector2 lastScroll = view->scroll;
+        view->scroll.x = std::clamp(lastScroll.x + removeScale(offset.x, parentTransform->worldScale.x), 0.0f, view->maxScroll.x);
+        view->scroll.y = std::clamp(lastScroll.y + removeScale(offset.y, parentTransform->worldScale.y), 0.0f, view->maxScroll.y);
+        view->velocity = Vector2(0, 0);
+
+        // where it is for the next view out
+        bounds.setX(bounds.getX() - (view->scroll.x - lastScroll.x) * parentTransform->worldScale.x);
+        bounds.setY(bounds.getY() - (view->scroll.y - lastScroll.y) * parentTransform->worldScale.y);
+    }
+}
+
+bool UISystem::isInsideScrollViews(Entity entity, float x, float y){
+    if (scene->getComponentArray<ScrollViewComponent>()->size() == 0)
+        return true;
+
+    Entity child = entity;
+    const Transform* transform = scene->findComponent<Transform>(child);
+    while (transform && transform->parent != NULL_ENTITY){
+        const Entity parent = transform->parent;
+        transform = scene->findComponent<Transform>(parent);
+
+        const ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent);
+        if (view && transform && scene->findComponent<UILayoutComponent>(parent)){
+            const bool bar = child == view->verticalBar || child == view->horizontalBar;
+            const Rect area = bar ? getImageClipRect(parent, getImage(scene, parent)) : transformRectToWorldAxisAligned(getScrollArea(parent), transform->modelMatrix);
+            if (!Rect(area).contains(Vector2(x, y)))
+                return false;
+        }
+
+        child = parent;
+    }
+
+    return true;
 }
 
 void UISystem::updateProgressbar(Entity entity, ProgressbarComponent& progressbar, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
@@ -1829,6 +2104,18 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
         boxRect.setHeight(boxRect.getHeight() - parentimage->patchMarginBottom - parentimage->patchMarginTop);
     }
 
+    if (const ScrollViewComponent* parentview = scene->findComponent<ScrollViewComponent>(layoutParent)){
+        // each bar leaves the corner to the other
+        const Vector2 bars = getScrollBarsSize(*parentview);
+        if (scene->findComponent<UILayoutComponent>(parentview->content) == &layout){
+            boxRect = getScrollArea(layoutParent);
+        }else if (scene->findComponent<UILayoutComponent>(parentview->verticalBar) == &layout){
+            boxRect.setHeight(boxRect.getHeight() - bars.y);
+        }else if (scene->findComponent<UILayoutComponent>(parentview->horizontalBar) == &layout){
+            boxRect.setWidth(boxRect.getWidth() - bars.x);
+        }
+    }
+
     if (worldPosition){
         const Transform& layoutTransform = scene->getComponent<Transform>(layoutParent);
         boxRect = transformRectToWorldAxisAligned(boxRect, layoutTransform.modelMatrix);
@@ -2263,6 +2550,12 @@ void UISystem::update(double dt){
         setNavigating(false);
     }
 
+    if (hoverUpdates > 0 && --hoverUpdates == 0){
+        CursorType cursor = CursorType::ARROW;
+        updatePointerHover(hoverPos.x, hoverPos.y, cursor);
+        Engine::setMouseCursor(cursor);
+    }
+
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -2278,6 +2571,10 @@ void UISystem::update(double dt){
                 container.boxes[b].layout = NULL_ENTITY;
             }
             container.numBoxes = 0;
+        }
+
+        if (signature.test(scene->getComponentId<ScrollViewComponent>())){
+            scene->getComponent<ScrollViewComponent>(entity).content = NULL_ENTITY;
         }
 
         if (signature.test(scene->getComponentId<Transform>())){
@@ -2297,6 +2594,22 @@ void UISystem::update(double dt){
                     parentcontainer->getBox(layout.containerBoxIndex).layout = entity;
 
                     parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
+                }
+
+                ScrollViewComponent* parentview = scene->findComponent<ScrollViewComponent>(layoutParentEntity);
+                if (parentview && parentview->content == NULL_ENTITY && transform.visible && entity != parentview->verticalBar && entity != parentview->horizontalBar){
+                    parentview->content = entity;
+                    if (!layout.usingAnchors){
+                        // a text or a container fills a view that only goes down
+                        TextComponent* text = scene->findComponent<TextComponent>(entity);
+                        const bool wide = !parentview->scrollHorizontal && (text || signature.test(scene->getComponentId<UIContainerComponent>()));
+                        if (wide && text){
+                            text->fixedWidth = true;
+                            text->needUpdateText = true;
+                        }
+                        layout.anchorPreset = wide ? AnchorPreset::TOP_WIDE : AnchorPreset::TOP_LEFT;
+                        layout.usingAnchors = true;
+                    }
                 }
 
                 PanelComponent* parentpanel = scene->findComponent<PanelComponent>(layoutParentEntity);
@@ -2338,6 +2651,14 @@ void UISystem::update(double dt){
 
         if (signature.test(scene->getComponentId<UIContainerComponent>())){
             UIContainerComponent& container = scene->getComponent<UIContainerComponent>(entity);
+
+            // the content of a scroll view is as long as its boxes
+            const Transform* transform = scene->findComponent<Transform>(entity);
+            const ScrollViewComponent* view = transform ? scene->findComponent<ScrollViewComponent>(findNearestLayoutParent(transform->parent)) : nullptr;
+            if (view && view->content == entity){
+                if (view->scrollHorizontal) layout.width = 0;
+                if (view->scrollVertical) layout.height = 0;
+            }
 
             // reset cached intrinsic minimums for this frame
             container.contentMinWidth = 0;
@@ -2402,7 +2723,6 @@ void UISystem::update(double dt){
                         container.numBoxExpand++;
                     }
                 }
-
 
                 if (container.type == ContainerType::HORIZONTAL){
                     layout.width = (layout.width > contentMinTotalWidth)? layout.width : contentMinTotalWidth;
@@ -2494,6 +2814,9 @@ void UISystem::update(double dt){
             float abAnchorBottom = (anchorRefRect.getHeight() * layout.anchorPointBottom) + anchorRefRect.getY();
 
             if (layout.usingAnchors){
+                ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(findNearestLayoutParent(transform.parent));
+                if (view && view->content != entity)
+                    view = nullptr;
 
                 if (layout.needUpdateAnchorOffsets){
                     float rawPosX = transform.position.x;
@@ -2502,6 +2825,10 @@ void UISystem::update(double dt){
                     if (transform.parent != NULL_ENTITY){
                         Entity layoutParentEntity = findNearestLayoutParent(transform.parent);
                         convertLocalParentSpaceToLayoutSpace(transform.parent, layoutParentEntity, rawPosX, rawPosY);
+                    }
+                    if (view){
+                        rawPosX += view->appliedScroll.x;
+                        rawPosY += view->appliedScroll.y;
                     }
 
                     if (layout.anchorPreset == AnchorPreset::NONE){
@@ -2543,6 +2870,12 @@ void UISystem::update(double dt){
 
                 posX += layout.positionOffset.x;
                 posY += layout.positionOffset.y;
+                if (view){
+                    // in the last limits, updateScrollView moves the rest
+                    view->appliedScroll = Vector2(std::clamp(view->scroll.x, 0.0f, view->maxScroll.x), std::clamp(view->scroll.y, 0.0f, view->maxScroll.y));
+                    posX -= view->appliedScroll.x;
+                    posY -= view->appliedScroll.y;
+                }
 
                 if (transform.parent != NULL_ENTITY){
                     Entity layoutParentEntity = findNearestLayoutParent(transform.parent);
@@ -2818,6 +3151,18 @@ void UISystem::update(double dt){
         
     }
 
+    // after every size, with a callback that can change the views
+    std::vector<Entity> scrollViews;
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (int i = 0; i < views->size(); i++){
+        scrollViews.push_back(views->getEntity(i));
+    }
+    for (Entity entity : scrollViews){
+        if (scene->findComponent<ScrollViewComponent>(entity) && scene->findComponent<UILayoutComponent>(entity)){
+            updateScrollView(dt, entity);
+        }
+    }
+
     auto textedits = scene->getComponentArray<TextEditComponent>();
     for (int i = 0; i < textedits->size(); i++){
         Entity entity = textedits->getEntity(i);
@@ -2960,6 +3305,7 @@ void UISystem::setFocus(Entity entity){
     }
 
     if (isLiveUIEntity(entity)){
+        scrollIntoView(entity);
         changeFocus(entity, true);
         if (request != focusRequest)
             return;
@@ -2989,12 +3335,17 @@ Rect UISystem::getButtonVisibleRect(Entity entity){
     if (!button || !layout || button->disabled || layout->ignoreEvents || !isLiveUIEntity(entity))
         return Rect(0, 0, 0, 0);
 
-    Transform& transform = scene->getComponent<Transform>(entity);
-    if (!isVisibleToCamera(transform))
+    if (!isVisibleToCamera(scene->getComponent<Transform>(entity)))
         return Rect(0, 0, 0, 0);
 
+    return getVisibleRect(entity);
+}
+
+Rect UISystem::getVisibleRect(Entity entity){
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
     // bounds of the drawn corners, so rotation and pivot count as in RenderSystem
-    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout->width, layout->height), transform.modelMatrix);
+    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout.width, layout.height), scene->getComponent<Transform>(entity).modelMatrix);
     float left = bounds.getX();
     float top = bounds.getY();
     float right = left + bounds.getWidth();
@@ -3006,6 +3357,10 @@ Rect UISystem::getButtonVisibleRect(Entity entity){
         Entity parent = scene->getComponent<Transform>(current).parent;
         if (!scene->findComponent<UILayoutComponent>(parent) || !scene->findComponent<Transform>(parent))
             break;
+
+        // the focus scrolls to it, wherever it is in the content
+        if (scene->findComponent<ScrollViewComponent>(parent))
+            return (right > left && bottom > top && getVisibleRect(parent).getWidth() > 0) ? Rect(left, top, right - left, bottom - top) : Rect(0, 0, 0, 0);
 
         ImageComponent* img = scene->findComponent<ImageComponent>(parent);
         if (img && !scene->findComponent<ButtonComponent>(parent)){
@@ -3490,10 +3845,10 @@ bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float 
         uirect = fitOnPanel(uirect, layout.panel);
     }
 
-    if (text)
-        return (layout.panel == NULL_ENTITY || containsPointer(uirect, x, y)) && getLinkAt(entity, x, y) >= 0;
+    if (text && getLinkAt(entity, x, y) < 0)
+        return false;
 
-    return containsPointer(uirect, x, y);
+    return ((text && layout.panel == NULL_ENTITY) || containsPointer(uirect, x, y)) && isInsideScrollViews(entity, x, y);
 }
 
 bool UISystem::eventOnPointerDown(float x, float y){
@@ -3509,6 +3864,7 @@ bool UISystem::eventOnPointerDown(float x, float y){
     lastPointerPos = Vector2(x, y);
     pointerDragging = false;
     pointerInternalGesture = false;
+    draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -3554,6 +3910,11 @@ bool UISystem::eventOnPointerDown(float x, float y){
 
     if (isLiveUIEntity(lastUIFromPointer)){
         Entity entity = lastUIFromPointer;
+        // holding a view that still moves stops it
+        for (Entity parent = entity; parent != NULL_ENTITY; parent = scene->findComponent<Transform>(parent) ? scene->getComponent<Transform>(parent).parent : NULL_ENTITY){
+            if (ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent))
+                view->velocity = Vector2(0, 0);
+        }
         const int link = getLinkAt(entity, x, y);
         pressedLink = link >= 0 ? scene->getComponent<TextComponent>(entity).layout->text.links[link].value : "";
         pointerDownOnUI(entity, x, y, request);
@@ -3586,6 +3947,7 @@ bool UISystem::eventOnPointerDown(float x, float y){
 
 bool UISystem::eventOnPointerUp(float x, float y){
     lastPointerPos = Vector2(-1, -1);
+    draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
     Entity currentUIFromPointer = NULL_ENTITY;
@@ -3871,15 +4233,9 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
     }
 }
 
-bool UISystem::eventOnPointerMove(float x, float y){
-    // a still pointer can keep sending its position, and the first one is no move
-    if (lastPointerPos != Vector2(-1, -1) && Vector2(x, y) != lastPointerPos){
-        setNavigating(false);
-    }
-
+void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
-    CursorType cursor = CursorType::ARROW;
     Entity currentUIFromPointerHover = NULL_ENTITY;
 
     for (int i = 0; i < layouts->size(); i++){
@@ -3972,9 +4328,28 @@ bool UISystem::eventOnPointerMove(float x, float y){
 
         lastUIFromPointerHover = currentUIFromPointerHover;
     }
+}
 
-    if (isLiveUIEntity(lastUIFromPointer)){
-        pointerMoveOnUI(lastUIFromPointer, x, y, Vector2(x, y) - lastPointerPos, cursor);
+bool UISystem::eventOnPointerMove(float x, float y){
+    // a still pointer can keep sending its position, and the first one is no move
+    if (lastPointerPos != Vector2(-1, -1) && Vector2(x, y) != lastPointerPos){
+        setNavigating(false);
+    }
+
+    CursorType cursor = CursorType::ARROW;
+    updatePointerHover(x, y, cursor);
+    hoverPos = Vector2(x, y);
+
+    const Vector2 pointerPos(x, y);
+    const bool moved = pointerPos.squaredDistance(lastPointerDownPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE;
+    if (draggedView != NULL_ENTITY){
+        scrollDrag(pointerPos - lastPointerPos);
+    }else if (isLiveUIEntity(lastUIFromPointer)){
+        if (moved && !pointerDragging && !pointerInternalGesture && startScrollDrag(lastUIFromPointer, lastPointerDownPos - pointerPos)){
+            scrollDrag(pointerPos - lastPointerDownPos);
+        }else{
+            pointerMoveOnUI(lastUIFromPointer, x, y, pointerPos - lastPointerPos, cursor);
+        }
     }
 
     Engine::setMouseCursor(cursor);
@@ -3985,6 +4360,52 @@ bool UISystem::eventOnPointerMove(float x, float y){
         return true;
 
     return false;
+}
+
+bool UISystem::eventOnPointerScroll(float x, float y, float xoffset, float yoffset){
+    Entity over = NULL_ENTITY;
+    auto layouts = scene->getComponentArray<UILayoutComponent>();
+    for (int i = 0; i < layouts->size(); i++){
+        Entity entity = layouts->getEntity(i);
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        if (!transform || !isVisibleToCamera(*transform))
+            continue;
+        if (isPointerOver(entity, scene->getSignature(entity), x, y))
+            over = entity;
+    }
+
+    // up is positive in the wheel, down in the content
+    Vector2 offset(xoffset, -yoffset);
+    if (Input::getModifiers() & D_MODIFIER_SHIFT)
+        offset = Vector2(offset.y, offset.x);
+
+    // a wheel alone moves a view that only goes sideways
+    Entity entity = findScrollView(over, offset);
+    if (entity == NULL_ENTITY && offset.x == 0){
+        entity = findScrollView(over, Vector2(offset.y, 0));
+        if (entity != NULL_ENTITY)
+            offset = Vector2(offset.y, 0);
+    }
+
+    if (entity != NULL_ENTITY){
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+        view.scroll.x = std::clamp(view.scroll.x + offset.x * view.wheelStep, 0.0f, view.maxScroll.x);
+        view.scroll.y = std::clamp(view.scroll.y + offset.y * view.wheelStep, 0.0f, view.maxScroll.y);
+        view.velocity = Vector2(0, 0);
+
+        // the content moves in the next update
+        hoverPos = Vector2(x, y);
+        hoverUpdates = 2;
+        return true;
+    }
+
+    // one at its end keeps the wheel from the game too
+    while (over != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(over)){
+        const Transform* transform = scene->findComponent<Transform>(over);
+        over = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return over != NULL_ENTITY;
 }
 
 bool UISystem::isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout){
@@ -4077,6 +4498,17 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
                 scene->destroyEntity(scrollbar.bar);
             }
             scrollbar.bar = NULL_ENTITY;
+        }
+    } else if (componentId == scene->getComponentId<ScrollViewComponent>()) {
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+        for (Entity* bar : {&view.verticalBar, &view.horizontalBar}){
+            if (*bar != NULL_ENTITY && isEntityChild(*bar, entity)){
+                scene->destroyEntity(*bar);
+            }
+            *bar = NULL_ENTITY;
+        }
+        if (entity == draggedView) {
+            draggedView = NULL_ENTITY;
         }
     } else if (componentId == scene->getComponentId<ProgressbarComponent>()) {
         ProgressbarComponent& progressbar = scene->getComponent<ProgressbarComponent>(entity);

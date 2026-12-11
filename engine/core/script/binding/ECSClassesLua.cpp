@@ -545,6 +545,22 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .beginClass<ScrollViewComponent>("ScrollViewComponent")
+        .addProperty("verticalBar", &ScrollViewComponent::verticalBar)
+        .addProperty("horizontalBar", &ScrollViewComponent::horizontalBar)
+        .addProperty("scrollVertical", &ScrollViewComponent::scrollVertical, &ScrollViewComponent::scrollVertical)
+        .addProperty("scrollHorizontal", &ScrollViewComponent::scrollHorizontal, &ScrollViewComponent::scrollHorizontal)
+        .addProperty("scroll", &ScrollViewComponent::scroll, &ScrollViewComponent::scroll)
+        .addProperty("wheelStep", &ScrollViewComponent::wheelStep, &ScrollViewComponent::wheelStep)
+        .addProperty("dragScroll", &ScrollViewComponent::dragScroll, &ScrollViewComponent::dragScroll)
+        .addProperty("autoHideBars", &ScrollViewComponent::autoHideBars, &ScrollViewComponent::autoHideBars)
+        .addProperty("followEnd", &ScrollViewComponent::followEnd, &ScrollViewComponent::followEnd)
+        .addProperty("onScroll", [] (ScrollViewComponent* self, lua_State* L) { return &self->onScroll; }, [] (ScrollViewComponent* self, lua_State* L) { self->onScroll = L; })
+        .addProperty("content", &ScrollViewComponent::content)
+        .addProperty("maxScroll", &ScrollViewComponent::maxScroll)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .beginClass<ProgressbarComponent>("ProgressbarComponent")
         .addProperty("fill", &ProgressbarComponent::fill)
         .addProperty("type", &ProgressbarComponent::type, &ProgressbarComponent::type)

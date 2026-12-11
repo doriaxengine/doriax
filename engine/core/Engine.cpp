@@ -1676,7 +1676,19 @@ void Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
     Input::setMouseScroll(xoffset, yoffset);
     if (mods != 0)
         Input::setModifiers(mods);
-    Engine::onMouseScroll.call(xoffset, yoffset, mods);
+
+    uiEventReceived = false;
+    const Vector2 position = Input::getMousePosition();
+    for (Scene* scene : getScenesSnapshot()){
+        if (canSendUIEvents(scene))
+            if (scene->getSystem<UISystem>()->eventOnPointerScroll(position.x, position.y, xoffset, yoffset))
+                uiEventReceived = true;
+    }
+
+    if (!ignoreEventsHandledByUI || !uiEventReceived){
+        Engine::onMouseScroll.call(xoffset, yoffset, mods);
+    }
+    uiEventReceived = false;
     //-----------------
 }
 

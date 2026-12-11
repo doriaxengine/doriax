@@ -282,6 +282,18 @@ namespace {
         makeFastProperty<ScrollbarComponent, int, &ScrollbarComponent::barMarginBottom>("barMarginBottom", PropertyType::Int, UpdateFlags_Scrollbar),
     };
 
+    static const FastPropertyDescriptor kScrollViewProperties[] = {
+        makeFastProperty<ScrollViewComponent, Entity, &ScrollViewComponent::verticalBar>("verticalBar", PropertyType::Entity, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, Entity, &ScrollViewComponent::horizontalBar>("horizontalBar", PropertyType::Entity, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, bool, &ScrollViewComponent::scrollVertical>("scrollVertical", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, bool, &ScrollViewComponent::scrollHorizontal>("scrollHorizontal", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, Vector2, &ScrollViewComponent::scroll>("scroll", PropertyType::Vector2, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, float, &ScrollViewComponent::wheelStep>("wheelStep", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, bool, &ScrollViewComponent::dragScroll>("dragScroll", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, bool, &ScrollViewComponent::autoHideBars>("autoHideBars", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<ScrollViewComponent, bool, &ScrollViewComponent::followEnd>("followEnd", PropertyType::Bool, UpdateFlags_None),
+    };
+
     static const FastPropertyDescriptor kProgressbarProperties[] = {
         makeFastProperty<ProgressbarComponent, Entity, &ProgressbarComponent::fill>("fill", PropertyType::Entity, UpdateFlags_Progressbar),
         makeFastProperty<ProgressbarComponent, ProgressbarType, &ProgressbarComponent::type>("type", PropertyType::Enum, UpdateFlags_Progressbar),
@@ -1393,6 +1405,10 @@ namespace {
 
     PropertyData resolveScrollbarPropertyFast(void* comp, const std::string& propertyName) {
         return resolveDirectProperties(static_cast<ScrollbarComponent*>(comp), propertyName, kScrollbarProperties);
+    }
+
+    PropertyData resolveScrollViewPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<ScrollViewComponent*>(comp), propertyName, kScrollViewProperties);
     }
 
     PropertyData resolveProgressbarPropertyFast(void* comp, const std::string& propertyName) {
@@ -2729,6 +2745,10 @@ namespace {
         enumerateFromDescriptors(comp, ps, kScrollbarProperties);
     }
 
+    void enumerateScrollViewProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kScrollViewProperties);
+    }
+
     void enumerateProgressbarProperties(void* comp, std::map<std::string, PropertyData>& ps) {
         enumerateFromDescriptors(comp, ps, kProgressbarProperties);
     }
@@ -3661,6 +3681,7 @@ namespace {
         {ComponentType::ImageComponent, &findComponentPtr<ImageComponent>, &resolveImagePropertyFast, &enumerateImageProperties},
         {ComponentType::ButtonComponent, &findComponentPtr<ButtonComponent>, &resolveButtonPropertyFast, &enumerateButtonProperties},
         {ComponentType::ScrollbarComponent, &findComponentPtr<ScrollbarComponent>, &resolveScrollbarPropertyFast, &enumerateScrollbarProperties},
+        {ComponentType::ScrollViewComponent, &findComponentPtr<ScrollViewComponent>, &resolveScrollViewPropertyFast, &enumerateScrollViewProperties},
         {ComponentType::ProgressbarComponent, &findComponentPtr<ProgressbarComponent>, &resolveProgressbarPropertyFast, &enumerateProgressbarProperties},
         {ComponentType::TextEditComponent, &findComponentPtr<TextEditComponent>, &resolveTextEditPropertyFast, &enumerateTextEditProperties},
         {ComponentType::PanelComponent, &findComponentPtr<PanelComponent>, &resolvePanelPropertyFast, &enumeratePanelProperties},
@@ -3885,6 +3906,8 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "ScriptComponent";
     }else if(component == ComponentType::ScrollbarComponent){
         name = "ScrollbarComponent";
+    }else if(component == ComponentType::ScrollViewComponent){
+        name = "ScrollViewComponent";
     }else if(component == ComponentType::SkyComponent){
         name = "SkyComponent";
     }else if(component == ComponentType::SpriteAnimationComponent){
@@ -4034,6 +4057,8 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<ScriptComponent>();
         case ComponentType::ScrollbarComponent:
             return registry->getComponentId<ScrollbarComponent>();
+        case ComponentType::ScrollViewComponent:
+            return registry->getComponentId<ScrollViewComponent>();
         case ComponentType::SkyComponent:
             return registry->getComponentId<SkyComponent>();
         case ComponentType::SpriteAnimationComponent:
@@ -4164,6 +4189,8 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::ScriptComponent;
     }else if(normalizedName == "scrollbar"){
         return ComponentType::ScrollbarComponent;
+    }else if(normalizedName == "scrollview"){
+        return ComponentType::ScrollViewComponent;
     }else if(normalizedName == "sky"){
         return ComponentType::SkyComponent;
     }else if(normalizedName == "spriteanimation"){
@@ -4392,6 +4419,9 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<ScrollbarComponent>(entity)){
         ret.push_back(ComponentType::ScrollbarComponent);
+    }
+    if (registry->findComponent<ScrollViewComponent>(entity)){
+        ret.push_back(ComponentType::ScrollViewComponent);
     }
     if (registry->findComponent<SkinComponent>(entity)){
         ret.push_back(ComponentType::SkinComponent);
@@ -5000,6 +5030,12 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
         case ComponentType::ScrollbarComponent: {
             YAML::Node encoded = Stream::encodeScrollbarComponent(sourceRegistry->getComponent<ScrollbarComponent>(sourceEntity));
             targetRegistry->getComponent<ScrollbarComponent>(targetEntity) = Stream::decodeScrollbarComponent(encoded);
+            break;
+        }
+
+        case ComponentType::ScrollViewComponent: {
+            YAML::Node encoded = Stream::encodeScrollViewComponent(sourceRegistry->getComponent<ScrollViewComponent>(sourceEntity));
+            targetRegistry->getComponent<ScrollViewComponent>(targetEntity) = Stream::decodeScrollViewComponent(encoded);
             break;
         }
 

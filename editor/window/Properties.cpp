@@ -7063,6 +7063,38 @@ void editor::Properties::drawScrollbarComponent(ComponentType cpType, SceneProje
     endTable();
 }
 
+void editor::Properties::drawScrollViewComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    RowSettings settingsScroll;
+    settingsScroll.stepSize = 1.0f;
+    settingsScroll.help = "How far the content starts moved, in pixels";
+
+    RowSettings settingsWheel;
+    settingsWheel.stepSize = 1.0f;
+    settingsWheel.secondColSize = 6 * ImGui::GetFontSize();
+    settingsWheel.help = "Pixels for each notch of the mouse wheel";
+
+    RowSettings settingsDrag;
+    settingsDrag.help = "The content follows a pointer that holds it";
+
+    RowSettings settingsHide;
+    settingsHide.help = "Hides the bars when the content fits";
+
+    RowSettings settingsFollow;
+    settingsFollow.help = "Stays at the end while the content grows, like a chat";
+
+    beginTable(cpType, getLabelSize("Horizontal Bar"));
+    propertyRow(RowPropertyType::LocalEntity, cpType, "verticalBar", "Vertical Bar", sceneProject, entities);
+    propertyRow(RowPropertyType::LocalEntity, cpType, "horizontalBar", "Horizontal Bar", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "scrollVertical", "Vertical", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "scrollHorizontal", "Horizontal", sceneProject, entities);
+    propertyRow(RowPropertyType::Vector2, cpType, "scroll", "Scroll", sceneProject, entities, settingsScroll);
+    propertyRow(RowPropertyType::Float, cpType, "wheelStep", "Wheel Step", sceneProject, entities, settingsWheel);
+    propertyRow(RowPropertyType::Bool, cpType, "dragScroll", "Drag Scroll", sceneProject, entities, settingsDrag);
+    propertyRow(RowPropertyType::Bool, cpType, "autoHideBars", "Auto Hide Bars", sceneProject, entities, settingsHide);
+    propertyRow(RowPropertyType::Bool, cpType, "followEnd", "Follow End", sceneProject, entities, settingsFollow);
+    endTable();
+}
+
 void editor::Properties::drawProgressbarComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     static std::vector<editor::EnumEntry> entriesProgressbarType = {
         { (int)ProgressbarType::VERTICAL, "Vertical" },
@@ -16123,6 +16155,8 @@ void editor::Properties::show(){
                     drawButtonComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::ScrollbarComponent){
                     drawScrollbarComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::ScrollViewComponent){
+                    drawScrollViewComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::ProgressbarComponent){
                     drawProgressbarComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::TextEditComponent){

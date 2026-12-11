@@ -1115,6 +1115,25 @@ std::string editor::Factory::createScrollbarComponent(int indentSpaces, EntityRe
     return code.str();
 }
 
+std::string editor::Factory::createScrollViewComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<ScrollViewComponent>(entity)) return "";
+    ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "ScrollViewComponent scrollview;\n";
+    code << ind << "scrollview.verticalBar = " << formatEntity(view.verticalBar, entityVarNames) << ";\n";
+    code << ind << "scrollview.horizontalBar = " << formatEntity(view.horizontalBar, entityVarNames) << ";\n";
+    code << ind << "scrollview.scrollVertical = " << formatBool(view.scrollVertical) << ";\n";
+    code << ind << "scrollview.scrollHorizontal = " << formatBool(view.scrollHorizontal) << ";\n";
+    code << ind << "scrollview.scroll = " << formatVector2(view.scroll) << ";\n";
+    code << ind << "scrollview.wheelStep = " << formatFloat(view.wheelStep) << ";\n";
+    code << ind << "scrollview.dragScroll = " << formatBool(view.dragScroll) << ";\n";
+    code << ind << "scrollview.autoHideBars = " << formatBool(view.autoHideBars) << ";\n";
+    code << ind << "scrollview.followEnd = " << formatBool(view.followEnd) << ";\n";
+    addComponentCode(code, ind, sceneName, entityName, entity, "ScrollViewComponent", "scrollview", assignExisting);
+    return code.str();
+}
+
 std::string editor::Factory::createProgressbarComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
     if (!scene->findComponent<ProgressbarComponent>(entity)) return "";
     ProgressbarComponent& progressbar = scene->getComponent<ProgressbarComponent>(entity);
@@ -2812,6 +2831,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::UIComponent: return createUIComponent(indentSpaces, scene, entity, projectPath, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ButtonComponent: return createButtonComponent(indentSpaces, scene, entity, projectPath, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ScrollbarComponent: return createScrollbarComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
+        case ComponentType::ScrollViewComponent: return createScrollViewComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ProgressbarComponent: return createProgressbarComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::TextEditComponent: return createTextEditComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::PanelComponent: return createPanelComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);

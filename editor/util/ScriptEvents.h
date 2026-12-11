@@ -15,6 +15,7 @@ namespace doriax::editor {
         Text,
         Button,
         Scrollbar,
+        ScrollView,
         Panel,
         TextEdit,
         Action,

@@ -29,6 +29,7 @@ const std::vector<ScriptEventSourceInfo>& sourceList() {
         {S::Text, "Text", ICON_FA_FONT, "TextComponent.h", "TextComponent", "REGISTER_COMPONENT_EVENT", "Text"},
         {S::Button, "Button", ICON_FA_SQUARE_CHECK, "ButtonComponent.h", "ButtonComponent", "REGISTER_BUTTON_EVENT", "Button"},
         {S::Scrollbar, "Scrollbar", ICON_FA_ARROWS_UP_DOWN, "ScrollbarComponent.h", "ScrollbarComponent", "REGISTER_SCROLLBAR_EVENT", "Scrollbar"},
+        {S::ScrollView, "Scroll View", ICON_FA_SCROLL, "ScrollViewComponent.h", "ScrollViewComponent", "REGISTER_COMPONENT_EVENT", "ScrollView"},
         {S::Panel, "Panel", ICON_FA_WINDOW_MAXIMIZE, "PanelComponent.h", "PanelComponent", "REGISTER_PANEL_EVENT", "Panel"},
         {S::TextEdit, "Text Edit", ICON_FA_KEYBOARD, "TextEditComponent.h", "TextEditComponent", "REGISTER_COMPONENT_EVENT", "TextEdit"},
         {S::Action, "Action", ICON_FA_PLAY, "ActionComponent.h", "ActionComponent", "REGISTER_COMPONENT_EVENT", "Action"},
@@ -113,6 +114,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Button, "onRelease", nullptr, "The button is released", {}},
 
         {S::Scrollbar, "onChange", nullptr, "The bar moves", {{"float", "step"}}},
+
+        {S::ScrollView, "onScroll", nullptr, "The content scrolls, in pixels from its start", pointer},
 
         {S::Panel, "onMove", nullptr, "The panel is moved", {}},
         {S::Panel, "onResize", nullptr, "The panel is resized", {{"int", "width"}, {"int", "height"}}},

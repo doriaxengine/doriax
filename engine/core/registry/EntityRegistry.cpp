@@ -115,6 +115,7 @@ EntityRegistry::EntityRegistry() {
     registerMovable<WaterExclusionComponent>(*this);
     registerMovable<SkinComponent>(*this);
     registerMovable<NetworkComponent>(*this);
+    registerMovable<ScrollViewComponent>(*this);
 }
 
 EntityRegistry::EntityRegistry(EntityPool defaultPool) : EntityRegistry() {
