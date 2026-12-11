@@ -56,6 +56,15 @@ struct HybridArray {
 
     HybridArray() = default;
 
+    // braced values, as when this was an aggregate
+    template<std::size_t N>
+    HybridArray(const T (&list)[N]): reached(N) {
+        static_assert(N <= Size, "too many values for this HybridArray");
+        for (std::size_t i = 0; i < N; i++) {
+            values[i] = list[i];
+        }
+    }
+
     HybridArray(const HybridArray& other): reached(other.reached) {
         for (std::size_t i = 0; i < reached; i++) {
             values[i] = other.values[i];
