@@ -12,6 +12,8 @@ namespace doriax::editor {
     class CrashHandler {
     public:
         static void install(const std::filesystem::path& logFile);
+        // What runs now, named in a crash report; "" for the editor itself
+        static void setContext(const char* text);
     };
 
 }

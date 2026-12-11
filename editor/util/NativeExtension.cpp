@@ -1,0 +1,636 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#include "NativeExtension.h"
+
+#include "AppSettings.h"
+#include "EditorExtensions.h"
+#include "ExtensionGizmo.h"
+#include "ExtensionUI.h"
+#include "Generator.h"
+#include "Out.h"
+#include "Project.h"
+#include "util/CrashHandler.h"
+#include "util/FileUtils.h"
+#include "util/NativePlugins.h"
+#include "ai/EditorActionRegistry.h"
+
+#include "extension_api_files.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+using namespace doriax;
+
+namespace fs = std::filesystem;
+using Json = editor::ai::Json;
+
+namespace {
+
+    const std::set<std::string> watchedExtensions = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".cmake"};
+    const char* buildType = "RelWithDebInfo";
+    const char* targetName = "editor_plugin";
+
+#ifdef _WIN32
+    const char* libraryExtension = ".dll";
+#elif defined(__APPLE__)
+    const char* libraryExtension = ".dylib";
+#else
+    const char* libraryExtension = ".so";
+#endif
+
+    editor::NativeExtension* self(void* host) {
+        return static_cast<editor::NativeExtension*>(host);
+    }
+
+    const char* orEmpty(const char* text) {
+        return text ? text : "";
+    }
+
+    std::string cmakePath(const fs::path& path) {
+        return editor::FileUtils::pathToGenericUtf8(path);
+    }
+
+    void* openLibrary(const fs::path& path, std::string& error) {
+#ifdef _WIN32
+        fs::path native = path;
+        native.make_preferred();
+        HMODULE handle = LoadLibraryExW(native.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (!handle) error = "error code " + std::to_string(GetLastError());
+        return handle;
+#else
+        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!handle) error = orEmpty(dlerror());
+        return handle;
+#endif
+    }
+
+    void closeLibrary(void* handle) {
+#ifdef _WIN32
+        FreeLibrary(static_cast<HMODULE>(handle));
+#else
+        dlclose(handle);
+#endif
+    }
+
+    void* findFunction(void* handle, const char* name) {
+#ifdef _WIN32
+        return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(handle), name));
+#else
+        return dlsym(handle, name);
+#endif
+    }
+
+    // The interface, each function over the extension it is called for
+
+    void apiLog(void* host, int level, const char* text) {
+        using Level = editor::EditorExtension::LogLevel;
+        self(host)->log(level == DORIAX_EDITOR_LOG_ERROR ? Level::Error : (level == DORIAX_EDITOR_LOG_WARNING ? Level::Warning : Level::Info), orEmpty(text));
+    }
+
+    void apiFail(void* host, const char* error) {
+        self(host)->failed(orEmpty(error));
+    }
+
+    const char* apiPluginName(void* host) {
+        return self(host)->getPlugin().c_str();
+    }
+
+    const char* apiAddMenuItem(void* host, const char* path, DoriaxEditorCallback run, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!run) return extension->answer("Editor.addMenuItem needs a function");
+        return extension->answer(extension->addMenuItem(orEmpty(path), [extension, run, user]() {
+            extension->enter();
+            run(user);
+            extension->leave();
+        }));
+    }
+
+    const char* apiAddWindow(void* host, const char* title, DoriaxEditorCallback draw, void* user, int open) {
+        editor::NativeExtension* extension = self(host);
+        if (!draw) return extension->answer("Editor.addWindow needs a function");
+        return extension->answer(extension->addWindow(orEmpty(title), [extension, draw, user]() {
+            extension->enter();
+            draw(user);
+            extension->leave();
+        }, open != 0));
+    }
+
+    const char* apiOn(void* host, const char* event, DoriaxEditorEventCallback run, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!run) return extension->answer("Editor.on needs a function");
+        return extension->answer(extension->on(orEmpty(event), [extension, run, user](const std::vector<std::string>& args) {
+            std::vector<const char*> list;
+            for (const std::string& arg : args) list.push_back(arg.c_str());
+            extension->enter();
+            run(user, list.data(), static_cast<int>(list.size()));
+            extension->leave();
+        }));
+    }
+
+    int apiSetWindowOpen(void* host, const char* title, int open) {
+        return self(host)->setWindowOpen(orEmpty(title), open != 0) ? 1 : 0;
+    }
+
+    void apiAddGizmo(void* host, DoriaxEditorGizmoCallback draw, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!draw) return;
+        extension->addGizmo([extension, draw, user](const editor::EditorExtension::GizmoView& view) {
+            DoriaxEditorGizmoView info;
+            info.sceneId = view.sceneId;
+            info.path = view.path.c_str();
+            info.type = view.type.c_str();
+            info.selected = view.selected.data();
+            info.selectedCount = static_cast<int>(view.selected.size());
+            extension->enter();
+            draw(user, &info);
+            extension->leave();
+        });
+    }
+
+    int apiCall(void* host, const char* action, const char* arguments, const char** result, const char** message) {
+        editor::NativeExtension* extension = self(host);
+        extension->resultText.clear();
+        extension->messageText.clear();
+        int status = DORIAX_EDITOR_CALL_BAD_ARGUMENTS;
+        Json json = Json::object();
+        if (arguments && *arguments) json = Json::parse(arguments, nullptr, false);
+        if (!json.is_object()) {
+            extension->messageText = "the arguments must be the JSON of an object";
+        } else {
+            editor::ai::ActionResult answer;
+            const editor::EditorExtension::CallState state = extension->call(orEmpty(action), json, answer);
+            if (state == editor::EditorExtension::CallState::NoProject) {
+                status = DORIAX_EDITOR_CALL_NO_PROJECT;
+                extension->messageText = "no project is open";
+            } else if (state == editor::EditorExtension::CallState::Busy) {
+                status = DORIAX_EDITOR_CALL_BUSY;
+                extension->messageText = "the editor is saving, building or starting Play: call again later";
+            } else {
+                status = answer.success ? DORIAX_EDITOR_CALL_OK : DORIAX_EDITOR_CALL_FAILED;
+                extension->messageText = answer.message;
+                // text that is not UTF-8 is replaced, never thrown
+                if (answer.success) extension->resultText = answer.data.dump(-1, ' ', false, Json::error_handler_t::replace);
+            }
+        }
+        if (result) *result = extension->resultText.c_str();
+        if (message) *message = extension->messageText.c_str();
+        return status;
+    }
+
+    const char* apiTools(void* host) {
+        Json list = Json::array();
+        for (const editor::ai::ToolDefinition& tool : editor::ai::EditorActionRegistry::tools()) {
+            list.push_back({{"name", tool.name}, {"description", tool.description}, {"changes", !tool.readOnly}, {"parameters", tool.parameters}});
+        }
+        self(host)->resultText = list.dump(-1, ' ', false, Json::error_handler_t::replace);
+        return self(host)->resultText.c_str();
+    }
+
+    int apiRun(void* host, const char* command, const char* const* program, int programCount, const char* folder,
+               DoriaxEditorRunCallback done, DoriaxEditorLineCallback line, void* user) {
+        editor::NativeExtension* extension = self(host);
+        fs::path path;
+        if (!done || !extension->getRunFolder(orEmpty(folder), path)) return 0;
+        std::vector<std::string> list;
+        for (int i = 0; program && i < programCount; i++) list.push_back(orEmpty(program[i]));
+        std::function<void(const std::string&)> onLine;
+        if (line) {
+            onLine = [extension, line, user](const std::string& text) {
+                extension->enter();
+                line(user, text.c_str());
+                extension->leave();
+            };
+        }
+        return extension->run(orEmpty(command), list, path, [extension, done, user](const std::string& output, int code) {
+            extension->enter();
+            done(user, output.c_str(), code);
+            extension->leave();
+        }, onLine);
+    }
+
+    int apiCancel(void* host, int id) {
+        return self(host)->cancel(id) ? 1 : 0;
+    }
+
+    bool drawing(void* host) {
+        return self(host)->getManager().isDrawing();
+    }
+
+    void apiUiText(void* host, const char* text) {
+        if (drawing(host)) editor::ExtensionUI::text(orEmpty(text));
+    }
+
+    void apiUiTextWrapped(void* host, const char* text) {
+        if (drawing(host)) editor::ExtensionUI::textWrapped(orEmpty(text));
+    }
+
+    void apiUiTextDisabled(void* host, const char* text) {
+        if (drawing(host)) editor::ExtensionUI::textDisabled(orEmpty(text));
+    }
+
+    void apiUiSeparator(void* host) {
+        if (drawing(host)) editor::ExtensionUI::separator();
+    }
+
+    void apiUiSameLine(void* host) {
+        if (drawing(host)) editor::ExtensionUI::sameLine();
+    }
+
+    void apiUiSpacing(void* host) {
+        if (drawing(host)) editor::ExtensionUI::spacing();
+    }
+
+    int apiUiButton(void* host, const char* label) {
+        return drawing(host) && editor::ExtensionUI::button(orEmpty(label));
+    }
+
+    int apiUiCollapsingHeader(void* host, const char* label, int open) {
+        return drawing(host) && editor::ExtensionUI::collapsingHeader(orEmpty(label), open != 0);
+    }
+
+    int apiUiCheckbox(void* host, const char* label, int* value) {
+        if (!drawing(host) || !value) return 0;
+        bool checked = *value != 0;
+        const bool changed = editor::ExtensionUI::checkbox(orEmpty(label), checked);
+        *value = checked ? 1 : 0;
+        return changed;
+    }
+
+    int apiUiInputText(void* host, const char* label, char* text, int size) {
+        if (!drawing(host) || !text || size <= 0) return 0;
+        std::string value(text);
+        const bool changed = editor::ExtensionUI::inputText(orEmpty(label), value);
+        std::snprintf(text, static_cast<size_t>(size), "%s", value.c_str());
+        return changed;
+    }
+
+    int apiUiInputFloat(void* host, const char* label, float* value) {
+        return drawing(host) && value && editor::ExtensionUI::inputFloat(orEmpty(label), *value);
+    }
+
+    int apiUiInputInt(void* host, const char* label, int* value) {
+        return drawing(host) && value && editor::ExtensionUI::inputInt(orEmpty(label), *value);
+    }
+
+    int apiUiSliderFloat(void* host, const char* label, float* value, float minValue, float maxValue) {
+        return drawing(host) && value && editor::ExtensionUI::sliderFloat(orEmpty(label), *value, minValue, maxValue);
+    }
+
+    int apiUiCombo(void* host, const char* label, int* index, const char* const* items, int count) {
+        if (!drawing(host) || !index) return 0;
+        std::vector<std::string> list;
+        for (int i = 0; items && i < count; i++) list.push_back(orEmpty(items[i]));
+        return editor::ExtensionUI::combo(orEmpty(label), *index, list);
+    }
+
+    Vector4 toColor(const DoriaxEditorColor* color) {
+        return color ? Vector4(color->r, color->g, color->b, color->a) : editor::ExtensionGizmo::getDefaultColor();
+    }
+
+    void apiGizmoLine(void*, DoriaxEditorVec3 from, DoriaxEditorVec3 to, const DoriaxEditorColor* color, float width) {
+        if (!editor::ExtensionGizmo::isDrawing()) return;
+        editor::ExtensionGizmo::line(Vector3(from.x, from.y, from.z), Vector3(to.x, to.y, to.z), toColor(color), width);
+    }
+
+    void apiGizmoText(void*, DoriaxEditorVec3 position, const char* text, const DoriaxEditorColor* color) {
+        if (!editor::ExtensionGizmo::isDrawing()) return;
+        editor::ExtensionGizmo::text(Vector3(position.x, position.y, position.z), orEmpty(text), toColor(color));
+    }
+
+    int apiGizmoPoint(void*, const char* id, DoriaxEditorVec3* position, const DoriaxEditorColor* color, float size, int plane) {
+        if (!editor::ExtensionGizmo::isDrawing() || !position) return 0;
+        Vector3 at(position->x, position->y, position->z);
+        if (plane < DORIAX_EDITOR_PLANE_VIEW || plane > DORIAX_EDITOR_PLANE_YZ) plane = DORIAX_EDITOR_PLANE_VIEW;
+        const editor::ExtensionGizmo::Drag drag = editor::ExtensionGizmo::point(orEmpty(id), at, toColor(color), size,
+            static_cast<editor::ExtensionGizmo::Plane>(plane));
+        position->x = at.x;
+        position->y = at.y;
+        position->z = at.z;
+        return (drag.changed ? DORIAX_EDITOR_POINT_CHANGED : 0) | (drag.released ? DORIAX_EDITOR_POINT_RELEASED : 0);
+    }
+
+    std::string embedded(const unsigned char* data, size_t size) {
+        return std::string(reinterpret_cast<const char*>(data), size);
+    }
+
+}
+
+editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::string& plugin, const fs::path& dir, const fs::path& projectPath)
+    : EditorExtension(manager, plugin, dir), projectPath(projectPath) {
+    api = DoriaxEditorApi();
+    api.size = sizeof(DoriaxEditorApi);
+    api.version = DORIAX_EDITOR_API_VERSION;
+    api.host = this;
+    api.log = apiLog;
+    api.fail = apiFail;
+    api.pluginName = apiPluginName;
+    api.pluginPath = [](void* host) -> const char* {
+        const char* path = self(host)->answer(FileUtils::pathToGenericUtf8(self(host)->getDir().parent_path()));
+        return path ? path : "";
+    };
+    api.projectPath = [](void* host) -> const char* {
+        Project* project = self(host)->getManager().getProject();
+        const char* path = self(host)->answer(project ? FileUtils::pathToGenericUtf8(project->getProjectPath()) : "");
+        return path ? path : "";
+    };
+    api.addMenuItem = apiAddMenuItem;
+    api.addWindow = apiAddWindow;
+    api.on = apiOn;
+    api.setWindowOpen = apiSetWindowOpen;
+    api.addGizmo = apiAddGizmo;
+    api.call = apiCall;
+    api.tools = apiTools;
+    api.run = apiRun;
+    api.cancel = apiCancel;
+    api.uiText = apiUiText;
+    api.uiTextWrapped = apiUiTextWrapped;
+    api.uiTextDisabled = apiUiTextDisabled;
+    api.uiSeparator = apiUiSeparator;
+    api.uiSameLine = apiUiSameLine;
+    api.uiSpacing = apiUiSpacing;
+    api.uiButton = apiUiButton;
+    api.uiCollapsingHeader = apiUiCollapsingHeader;
+    api.uiCheckbox = apiUiCheckbox;
+    api.uiInputText = apiUiInputText;
+    api.uiInputFloat = apiUiInputFloat;
+    api.uiInputInt = apiUiInputInt;
+    api.uiSliderFloat = apiUiSliderFloat;
+    api.uiCombo = apiUiCombo;
+    api.gizmoLine = apiGizmoLine;
+    api.gizmoText = apiGizmoText;
+    api.gizmoPoint = apiGizmoPoint;
+}
+
+editor::NativeExtension::~NativeExtension() {
+    stop();
+}
+
+bool editor::NativeExtension::hasSources(const fs::path& dir) {
+    return !NativePlugins::listFiles(dir, NativePlugins::getSourceExtensions()).empty();
+}
+
+fs::file_time_type editor::NativeExtension::getSourcesTime() const {
+    fs::file_time_type newest = fs::file_time_type::min();
+    for (const fs::path& file : NativePlugins::listFiles(getDir(), watchedExtensions)) {
+        std::error_code ec;
+        const fs::file_time_type time = fs::last_write_time(getDir() / file, ec);
+        if (!ec && time > newest) newest = time;
+    }
+    return newest;
+}
+
+void editor::NativeExtension::enter() {
+    CrashHandler::setContext(("the C++ editor part of plugin " + getPlugin()).c_str());
+}
+
+void editor::NativeExtension::leave() {
+    CrashHandler::setContext("");
+}
+
+const char* editor::NativeExtension::answer(const std::string& text) {
+    answerText = text;
+    return answerText.empty() ? nullptr : answerText.c_str();
+}
+
+fs::path editor::NativeExtension::getMarkerPath() const {
+    return projectPath / ".doriax" / "user" / ("editor-plugin-loading-" + getPlugin());
+}
+
+std::string editor::NativeExtension::load() {
+    std::error_code ec;
+    // left by an editor that closed while this library started
+    if (fs::exists(getMarkerPath(), ec)) {
+        fs::remove(getMarkerPath(), ec);
+        return "Plugin " + getPlugin() + ": the editor closed while its C++ editor part started, so it stays off. "
+            "Save one of its sources or use Project > Reload Plugins to try it again";
+    }
+    log(LogLevel::Info, "Building its C++ editor part...");
+    runner = std::make_shared<CommandRunner>();
+    build = std::async(std::launch::async, buildLibrary, getPlugin(), getDir(), projectPath, runner);
+    return "";
+}
+
+void editor::NativeExtension::update() {
+    if (markerFrames > 0 && --markerFrames == 0) {
+        std::error_code ec;
+        fs::remove(getMarkerPath(), ec);
+    }
+    if (!build.valid() || build.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const Build result = build.get();
+    runner.reset();
+    if (result.success) {
+        loadLibrary(result.library);
+    } else {
+        failed("its C++ editor part did not build; the errors are above");
+    }
+}
+
+void editor::NativeExtension::loadLibrary(const fs::path& built) {
+    // a copy under a new name, as the loader keeps what it has by path
+    static std::atomic<unsigned long long> loads{0};
+    std::error_code ec;
+    const fs::path folder = built.parent_path() / "loaded";
+    fs::create_directories(folder, ec);
+    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+        std::error_code removeEc;
+        fs::remove(entry.path(), removeEc);
+    }
+    const fs::path copy = folder / (std::string(targetName) + "_" + std::to_string(loads++) + "_"
+        + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + libraryExtension);
+    fs::copy_file(built, copy, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        failed("could not copy its library to load it: " + ec.message());
+        return;
+    }
+
+    std::string error;
+    void* handle = openLibrary(copy, error);
+    if (!handle) {
+        failed("could not load its C++ editor part: " + error);
+        fs::remove(copy, ec);
+        return;
+    }
+    using StartFunction = int (*)(const DoriaxEditorApi*);
+    const StartFunction start = reinterpret_cast<StartFunction>(findFunction(handle, "doriaxEditorStart"));
+    stopFunction = reinterpret_cast<void (*)()>(findFunction(handle, "doriaxEditorStop"));
+    if (!start || !stopFunction) {
+        failed("its C++ editor part has no doriaxEditorStart and doriaxEditorStop; DORIAX_EDITOR_PLUGIN() defines them");
+        stopFunction = nullptr;
+        closeLibrary(handle);
+        fs::remove(copy, ec);
+        return;
+    }
+    library = handle;
+    libraryCopy = copy;
+
+    // gone a few frames from now; found by the next editor after a crash
+    fs::create_directories(getMarkerPath().parent_path(), ec);
+    std::ofstream(getMarkerPath()) << getPlugin() << "\n";
+    markerFrames = 3;
+
+    enter();
+    const int status = start(&api);
+    leave();
+    if (status == 2) {
+        failed("its C++ editor part was built for a newer editor");
+    }
+    if (status != 0) {
+        EditorExtension::stop();
+        unloadLibrary();
+        return;
+    }
+    log(LogLevel::Info, "C++ editor part loaded");
+}
+
+void editor::NativeExtension::unloadLibrary() {
+    if (!library) return;
+    if (stopFunction) {
+        enter();
+        stopFunction();
+        leave();
+    }
+    closeLibrary(library);
+    library = nullptr;
+    stopFunction = nullptr;
+    std::error_code ec;
+    fs::remove(libraryCopy, ec);
+    libraryCopy.clear();
+}
+
+void editor::NativeExtension::stop() {
+    if (build.valid()) {
+        if (runner) runner->cancel();
+        build.wait();
+        build = {};
+        runner.reset();
+    }
+    // its functions are forgotten before the library goes
+    EditorExtension::stop();
+    unloadLibrary();
+}
+
+editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string plugin, fs::path dir, fs::path projectPath, std::shared_ptr<CommandRunner> runner) {
+    Build result;
+    const std::string prefix = "[" + plugin + "] ";
+    const fs::path apiDir = projectPath / ".doriax" / "editor-api";
+    const fs::path buildDir = projectPath / ".doriax" / "editor-build" / plugin;
+    const fs::path cmakeDir = buildDir / "cmake";
+    std::error_code ec;
+    fs::create_directories(apiDir, ec);
+    fs::create_directories(buildDir, ec);
+
+    // the headers of this editor, also where an IDE finds them
+    FileUtils::writeIfChanged(apiDir / "doriax_editor.h", embedded(doriax_editor_api_c, sizeof(doriax_editor_api_c)));
+    FileUtils::writeIfChanged(apiDir / "DoriaxEditor.h", embedded(doriax_editor_api_cpp, sizeof(doriax_editor_api_cpp)));
+
+    std::string cmake;
+    cmake += "# Generated by the Doriax editor. Do not edit.\n";
+    cmake += "cmake_minimum_required(VERSION 3.15)\n";
+    cmake += "project(" + plugin + "Editor LANGUAGES C CXX)\n\n";
+    cmake += "set(CMAKE_CXX_STANDARD 17)\n";
+    cmake += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
+    cmake += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
+    cmake += "set(CMAKE_C_VISIBILITY_PRESET hidden)\n";
+    cmake += "set(CMAKE_CXX_VISIBILITY_PRESET hidden)\n\n";
+    cmake += "set(DORIAX_EDITOR_PART_DIR \"" + cmakePath(dir) + "\")\n";
+    cmake += "file(GLOB_RECURSE DORIAX_EDITOR_SOURCES CONFIGURE_DEPENDS\n";
+    for (const std::string& extension : NativePlugins::getSourceExtensions()) {
+        cmake += "    \"${DORIAX_EDITOR_PART_DIR}/*" + extension + "\"\n";
+    }
+    cmake += ")\n";
+    cmake += "add_library(" + std::string(targetName) + " SHARED ${DORIAX_EDITOR_SOURCES})\n";
+    cmake += "target_include_directories(" + std::string(targetName) + " PRIVATE \"" + cmakePath(apiDir) + "\" \"${DORIAX_EDITOR_PART_DIR}\")\n";
+    cmake += "set_target_properties(" + std::string(targetName) + " PROPERTIES PREFIX \"\" OUTPUT_NAME \"" + targetName + "\")\n";
+    cmake += "# one folder for every generator and configuration\n";
+    cmake += "foreach(config \"\" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)\n";
+    cmake += "    set_target_properties(" + std::string(targetName) + " PROPERTIES\n";
+    cmake += "        LIBRARY_OUTPUT_DIRECTORY${config} \"${CMAKE_BINARY_DIR}/out\"\n";
+    cmake += "        RUNTIME_OUTPUT_DIRECTORY${config} \"${CMAKE_BINARY_DIR}/out\")\n";
+    cmake += "endforeach()\n";
+    cmake += "# GCC's unique symbols tie a reloaded build to the first one\n";
+    cmake += "if(CMAKE_CXX_COMPILER_ID STREQUAL \"GNU\" AND NOT WIN32 AND NOT APPLE)\n";
+    cmake += "    target_compile_options(" + std::string(targetName) + " PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-gnu-unique>)\n";
+    cmake += "endif()\n";
+    cmake += "# The plugin's own additions to the target\n";
+    cmake += "set(DORIAX_EDITOR_TARGET " + std::string(targetName) + ")\n";
+    cmake += "if(EXISTS \"${DORIAX_EDITOR_PART_DIR}/" + std::string(NativePlugins::cppBuildFileName) + "\")\n";
+    cmake += "    include(\"${DORIAX_EDITOR_PART_DIR}/" + std::string(NativePlugins::cppBuildFileName) + "\")\n";
+    cmake += "endif()\n";
+    FileUtils::writeIfChanged(buildDir / "CMakeLists.txt", cmake);
+
+    // the project's compiler, or any: the interface is C
+    const LocalBuildSettings settings = AppSettings::getBuildSettings(projectPath / "project.yaml");
+    CMakeKit kit;
+    kit.cCompiler = settings.cCompiler;
+    kit.cxxCompiler = settings.cxxCompiler;
+    kit.generator = settings.generator;
+    const std::string missing = Generator::checkBuildTools(false, &kit);
+    if (!missing.empty()) {
+        Out::error(prefix + "Its C++ editor part needs build tools that were not found:\n" + missing);
+        return result;
+    }
+
+    const auto print = [&prefix](const std::string& line) {
+        Out::build(prefix + line);
+    };
+    // another compiler starts from an empty build folder
+    const std::string kitName = kit.generator + "|" + kit.cCompiler + "|" + kit.cxxCompiler;
+    std::string builtKit;
+    {
+        std::ifstream in(buildDir / "kit.txt");
+        std::getline(in, builtKit);
+    }
+    if (builtKit != kitName) {
+        fs::remove_all(cmakeDir, ec);
+        std::ofstream(buildDir / "kit.txt") << kitName << "\n";
+    }
+
+    const std::string environment = CommandRunner::msvcEnvPrefix(kit.generator);
+    runner->setQuiet(true);
+    if (!fs::exists(cmakeDir / "CMakeCache.txt", ec)) {
+        std::string configure = Generator::cmakeExecutable() + " ";
+        if (!kit.generator.empty()) configure += "-G \"" + kit.generator + "\" ";
+        const std::string platform = Generator::getGeneratorPlatform(kit.generator);
+        if (!platform.empty()) configure += "-A " + platform + " ";
+        if (!kit.cCompiler.empty()) configure += "-DCMAKE_C_COMPILER=\"" + cmakePath(fs::u8path(kit.cCompiler)) + "\" ";
+        if (!kit.cxxCompiler.empty()) configure += "-DCMAKE_CXX_COMPILER=\"" + cmakePath(fs::u8path(kit.cxxCompiler)) + "\" ";
+        configure += std::string("-DCMAKE_BUILD_TYPE=") + buildType + " ";
+        configure += "-S \"" + cmakePath(buildDir) + "\" -B \"" + cmakePath(cmakeDir) + "\"";
+        if (!runner->run(environment + configure, buildDir, print)) {
+            if (!runner->isCancelRequested()) Out::error(prefix + "CMake could not configure its C++ editor part");
+            fs::remove(cmakeDir / "CMakeCache.txt", ec);
+            return result;
+        }
+    }
+
+    std::vector<std::string> errors;
+    const std::string command = Generator::cmakeExecutable() + " --build \"" + cmakePath(cmakeDir) + "\" --config " + buildType
+        + " --parallel " + std::to_string(settings.buildJobs > 0 ? settings.buildJobs : Generator::getAutomaticParallelBuildJobs());
+    const bool built = runner->run(environment + command, buildDir, [&](const std::string& line) {
+        print(line);
+        CommandRunner::collectBuildError(line, errors);
+    });
+    if (!built) {
+        if (!runner->isCancelRequested()) {
+            for (const std::string& error : errors) Out::error(prefix + error);
+        }
+        return result;
+    }
+
+    result.library = cmakeDir / "out" / (std::string(targetName) + libraryExtension);
+    result.success = fs::exists(result.library, ec);
+    if (!result.success) Out::error(prefix + "Its C++ editor part built no library");
+    return result;
+}

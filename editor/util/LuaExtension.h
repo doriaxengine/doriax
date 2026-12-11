@@ -19,6 +19,7 @@ namespace doriax::editor {
 
         void stop() override;
         std::filesystem::file_time_type getSourcesTime() const override;
+        std::string getReloadText() const override { return "Editor scripts reloaded"; }
 
         // Runs a function of the registry; an error goes to failed().
         // number: one more argument, after args

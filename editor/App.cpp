@@ -2119,8 +2119,9 @@ void editor::App::show(){
             const std::filesystem::path projectPath = project.getProjectPath();
             registerConfirmAlert("Editor Extensions",
                 "This project has editor extensions: " + names + ".\n\n"
-                "They are Lua scripts that run in the editor with full access to this computer,\n"
-                "as any program does. Run them only if you trust where the project came from.\n\n"
+                "They are Lua scripts, or C++ code the editor builds, that run in the editor with\n"
+                "full access to this computer, as any program does. Run them only if you trust\n"
+                "where the project came from.\n\n"
                 "Run them now, and whenever this project opens?",
                 [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
             // its Yes would trust this project, not the one open by then

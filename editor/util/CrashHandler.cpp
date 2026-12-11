@@ -219,6 +219,8 @@ namespace {
 #endif
     }
 
+    char context[256] = "";
+
     void report(const char* reason, const void* faultContext = nullptr) {
         FileHandle file = openReportFile();
 
@@ -228,6 +230,9 @@ namespace {
         writeFormatted(file, "Doriax editor %s\n", DORIAX_EDITOR_VERSION);
         if (exePath[0] != '\0') {
             writeFormatted(file, "binary: %s\n", exePath);
+        }
+        if (context[0] != '\0') {
+            writeFormatted(file, "while running: %s\n", context);
         }
         // An optimized build names few frames: resolve module+offset against this binary.
         writeLine(file, "backtrace:");
@@ -323,6 +328,10 @@ namespace {
     }
 #endif
 
+}
+
+void editor::CrashHandler::setContext(const char* text) {
+    std::snprintf(context, sizeof(context), "%s", text ? text : "");
 }
 
 void editor::CrashHandler::install(const std::filesystem::path& logFile) {
