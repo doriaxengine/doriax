@@ -242,7 +242,7 @@ const std::vector<doriax::editor::EngineAPISymbol>& getLuaGlobalSymbols() {
          "component/UI events get the event object from a runtime wrapper, e.g. local b = Button(self.scene, self.entity); "
          "RegisterEvent(self, b:getButtonComponent().onPress, \"onPress\"). The handler arg count must match the event "
          "(ButtonComponent onPress/onRelease take none; UIComponent onClick/onPointer* take x, y; ScrollbarComponent "
-         "onChange takes a value).",
+         "onChange takes a value; ScrollViewComponent onScroll takes x, y; TextComponent onLinkClick takes the link).",
          ""},
         {"properties", "LuaScript",
          "Lua editor property declaration. In the returned module table set "
