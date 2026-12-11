@@ -91,6 +91,12 @@ extern "C" {
         }
     }
 
+    EMSCRIPTEN_KEEPALIVE
+    void clipboard_paste_callback(const char* text) {
+        // the browser gives a text only when the player pastes it
+        doriax::System::instance().System::setClipboardText(text);
+    }
+
     EMSCRIPTEN_KEEPALIVE 
     void syncfs_callback(const char* err) {
 	    if (!err || err[0]) {
@@ -149,6 +155,27 @@ std::string DoriaxWeb::getSystemLanguage(){
     return tag.empty() ? "en" : tag;
 }
 
+void DoriaxWeb::setClipboardText(const std::string& text){
+    System::setClipboardText(text);
+
+    EM_ASM({
+        var text = UTF8ToString($0);
+        // without HTTPS, or in a frame that is not allowed
+        var copy = function() {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(area);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(copy);
+        else copy();
+    }, text.c_str());
+}
+
 int DoriaxWeb::init(int argc, char **argv){
 
     canvas = "#canvas";
@@ -184,6 +211,13 @@ int DoriaxWeb::init(int argc, char **argv){
     EMSCRIPTEN_RESULT ret = emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
+    EM_ASM({
+        Module.doriaxPaste = function(e) {
+            var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+            ccall('clipboard_paste_callback', null, ['string'], [text]);
+        };
+        window.addEventListener('paste', Module.doriaxPaste);
+    });
     ret = emscripten_set_mousedown_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mouseup_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mousemove_callback(canvas.c_str(), 0, true, mouse_callback);
@@ -261,6 +295,7 @@ void DoriaxWeb::unregisterCallbacks(){
     emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
+    EM_ASM({ window.removeEventListener('paste', Module.doriaxPaste); });
     emscripten_set_mousedown_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mouseup_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mousemove_callback(canvas.c_str(), 0, true, NULL);
@@ -637,6 +672,17 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
 
     if (eventType == EMSCRIPTEN_EVENT_KEYDOWN){
         resumeAudio();
+
+        // the text to paste comes after this event, so the key waits for it
+        const bool paste = (code == D_KEY_V && (e->ctrlKey || e->metaKey)) || (code == D_KEY_INSERT && e->shiftKey);
+        if (paste){
+            emscripten_async_call([](void* arg){
+                const int key = (int)(intptr_t)arg;
+                doriax::Engine::systemKeyDown(key >> 8, false, key & 0xFF);
+            }, (void*)(intptr_t)((code << 8) | modifiers), 0);
+            return 0;
+        }
+
         doriax::Engine::systemKeyDown(code, e->repeat, modifiers);
         if (skey==1) doriax::Engine::systemCharInput('\t');
         if (skey==2) doriax::Engine::systemCharInput('\b');

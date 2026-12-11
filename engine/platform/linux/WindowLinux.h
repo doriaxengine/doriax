@@ -75,6 +75,12 @@ namespace doriax {
 
         static void setTitle(const std::string& title);
 
+        static void setClipboardText(const std::string& text);
+        // Waits for the window that owns the clipboard, up to half a second
+        static std::string getClipboardText();
+        // Answers a window that asks for our text; true when it did
+        static bool handleClipboardEvent(const XEvent& event);
+
         // Sends WM_DELETE_WINDOW to our own window, so the caller's event loop
         // runs its shutdown instead of the window vanishing inside a script call.
         static void quit();

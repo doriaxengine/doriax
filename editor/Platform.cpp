@@ -6,6 +6,8 @@
 #include "Backend.h"
 #include "EditorHost.h"
 
+#include "imgui.h"
+
 using namespace doriax;
 
 int editor::Platform::width = 0;
@@ -73,6 +75,17 @@ sg_swapchain editor::Platform::getSokolSwapchain(){
 
 bool editor::Platform::isTouchDevice(){
     return project->isSimulateTouch();
+}
+
+void editor::Platform::setClipboardText(const std::string& text){
+    if (ImGui::GetCurrentContext())
+        ImGui::SetClipboardText(text.c_str());
+}
+
+std::string editor::Platform::getClipboardText(){
+    const char* text = ImGui::GetCurrentContext() ? ImGui::GetClipboardText() : nullptr;
+
+    return text ? text : "";
 }
 
 void editor::Platform::setMouseMode(MouseMode mode){

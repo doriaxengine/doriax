@@ -1,6 +1,8 @@
 package org.doriaxengine.doriax;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.os.Build.VERSION;
 import android.os.Build.VERSION_CODES;
@@ -39,6 +41,7 @@ public class MainActivity extends GameActivity {
 	private PluginManager pluginManager;
 	private final List<ActivityListener> activityListeners = new ArrayList<>();
 	private InputConnection textInput;
+	private ClipboardManager clipboard;
 	// Held keys, and whether the text input got their press
 	private final Map<Long, Boolean> typedKeys = new HashMap<>();
 
@@ -89,6 +92,9 @@ public class MainActivity extends GameActivity {
 		// The plugins are there for the first call of the engine
 		pluginManager = new PluginManager(this);
 		pluginManager.onCreate();
+
+		// Android 7 makes it only in a thread with a looper
+		clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
 
 		// Games get Back as Escape. A callback, since Android 16 no longer sends it as a key
 		getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -163,6 +169,17 @@ public class MainActivity extends GameActivity {
 				releaseTextInputFocus();
 			}
 		});
+	}
+
+	// Called from native threads
+	public void setClipboardText(String text) {
+		clipboard.setPrimaryClip(ClipData.newPlainText("", text));
+	}
+
+	public String getClipboardText() {
+		ClipData clip = clipboard.getPrimaryClip();
+		CharSequence text = (clip != null && clip.getItemCount() > 0) ? clip.getItemAt(0).coerceToText(this) : null;
+		return text != null ? text.toString() : "";
 	}
 
 	// The surface view would keep the focus, and the keyboard the keys

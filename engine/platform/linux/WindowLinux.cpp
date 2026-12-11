@@ -7,6 +7,9 @@
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 
+#include <poll.h>
+
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
@@ -38,6 +41,13 @@ namespace {
     Atom gWmStateHidden = None;
     Atom gNetWmName = None;
     Atom gUtf8String = None;
+    Atom gClipboard = None;
+    Atom gClipboardTargets = None;
+    Atom gClipboardProperty = None;
+
+    std::string gClipboardText;
+    // Holds the clipboard, as scripts start before the game has its window
+    Window gClipboardWindow = None;
 
     std::function<void(int, int)> gResizeCallback;
     int gWidth = 0;
@@ -69,6 +79,16 @@ namespace {
         gWmStateHidden = XInternAtom(gDisplay, "_NET_WM_STATE_HIDDEN", False);
         gNetWmName = XInternAtom(gDisplay, "_NET_WM_NAME", False);
         gUtf8String = XInternAtom(gDisplay, "UTF8_STRING", False);
+        gClipboard = XInternAtom(gDisplay, "CLIPBOARD", False);
+        gClipboardTargets = XInternAtom(gDisplay, "TARGETS", False);
+        gClipboardProperty = XInternAtom(gDisplay, "DORIAX_CLIPBOARD", False);
+    }
+
+    bool openClipboardWindow() {
+        if (gClipboardWindow) return true;
+        if (!WindowLinux::openDisplay()) return false;
+        gClipboardWindow = XCreateSimpleWindow(gDisplay, gRoot, 0, 0, 1, 1, 0, 0, 0);
+        return true;
     }
 
     // A 1x1 transparent pixmap is the portable way to hide the X cursor
@@ -156,6 +176,8 @@ namespace {
 }
 
 bool WindowLinux::openDisplay() {
+    if (gDisplay) return true;
+
     // Mesa Vulkan WSI threads share this connection; libX11 < 1.8 needs it
     XInitThreads();
 
@@ -247,6 +269,8 @@ void WindowLinux::destroy() {
         XFreeCursor(gDisplay, gInvisibleCursor);
         gInvisibleCursor = None;
     }
+    if (gClipboardWindow) XDestroyWindow(gDisplay, gClipboardWindow);
+    gClipboardWindow = None;
     if (gOwnsWindow && gWindow) XDestroyWindow(gDisplay, gWindow);
     if (gOwnsWindow && gColormap) XFreeColormap(gDisplay, gColormap);
     if (gOwnsDisplay) XCloseDisplay(gDisplay);
@@ -369,6 +393,77 @@ void WindowLinux::setTitle(const std::string& title) {
                     reinterpret_cast<const unsigned char*>(title.c_str()),
                     static_cast<int>(title.size()));
     XFlush(gDisplay);
+}
+
+void WindowLinux::setClipboardText(const std::string& text) {
+    if (!openClipboardWindow()) return;
+    gClipboardText = text;
+    XSetSelectionOwner(gDisplay, gClipboard, gClipboardWindow, CurrentTime);
+    XFlush(gDisplay);
+}
+
+std::string WindowLinux::getClipboardText() {
+    if (!openClipboardWindow()) return "";
+    if (XGetSelectionOwner(gDisplay, gClipboard) == gClipboardWindow) return gClipboardText;
+
+    XConvertSelection(gDisplay, gClipboard, gUtf8String, gClipboardProperty,
+                      gClipboardWindow, CurrentTime);
+
+    // the other events stay in the queue
+    XEvent event{};
+    const auto start = std::chrono::steady_clock::now();
+    while (!XCheckTypedWindowEvent(gDisplay, gClipboardWindow, SelectionNotify, &event)) {
+        if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(500))
+            return "";
+        pollfd connection{ConnectionNumber(gDisplay), POLLIN, 0};
+        poll(&connection, 1, 10);
+    }
+    if (event.xselection.property == None) return "";
+
+    Atom type = None;
+    int format = 0;
+    unsigned long count = 0;
+    unsigned long remaining = 0;
+    unsigned char* data = nullptr;
+    XGetWindowProperty(gDisplay, gClipboardWindow, gClipboardProperty, 0, 0x1fffffff, True,
+                       AnyPropertyType, &type, &format, &count, &remaining, &data);
+
+    std::string text;
+    if (data && format == 8) text.assign(reinterpret_cast<char*>(data), count);
+    if (data) XFree(data);
+    return text;
+}
+
+bool WindowLinux::handleClipboardEvent(const XEvent& event) {
+    if (event.type == SelectionClear) {
+        gClipboardText.clear();
+        return true;
+    }
+    if (event.type != SelectionRequest) return false;
+
+    const XSelectionRequestEvent& request = event.xselectionrequest;
+    XEvent reply{};
+    reply.xselection.type = SelectionNotify;
+    reply.xselection.requestor = request.requestor;
+    reply.xselection.selection = request.selection;
+    reply.xselection.target = request.target;
+    reply.xselection.time = request.time;
+
+    const Atom property = request.property == None ? request.target : request.property;
+    if (request.target == gClipboardTargets) {
+        Atom targets[] = {gClipboardTargets, gUtf8String, XA_STRING};
+        XChangeProperty(gDisplay, request.requestor, property, XA_ATOM, 32, PropModeReplace,
+                        reinterpret_cast<unsigned char*>(targets), 3);
+        reply.xselection.property = property;
+    } else if (request.target == gUtf8String || request.target == XA_STRING) {
+        XChangeProperty(gDisplay, request.requestor, property, request.target, 8, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(gClipboardText.data()),
+                        static_cast<int>(gClipboardText.size()));
+        reply.xselection.property = property;
+    }
+    XSendEvent(gDisplay, request.requestor, False, NoEventMask, &reply);
+    XFlush(gDisplay);
+    return true;
 }
 
 void WindowLinux::quit() {
