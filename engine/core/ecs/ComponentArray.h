@@ -180,35 +180,56 @@ namespace doriax {
 
         template<typename C>
         void sortByComponent(ComponentArray<C>* otherComponent) {
-            // Create a vector of indices [0, 1, ..., N-1]
-            std::vector<size_t> indices(componentArray.size());
-            std::iota(indices.begin(), indices.end(), 0);
-
-            // Sort indices by their place in otherComponent, NONE last
+            // Each component goes by its place in otherComponent, NONE last
             std::vector<size_t> keys(componentArray.size());
             for (size_t i = 0; i < keys.size(); i++) {
                 keys[i] = otherComponent->findIndex(indexToEntityMap[i]);
             }
-            std::sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
+
+            // Only the shortest span whose sorting sorts the whole array moves: a moved
+            // branch takes its components and the ones it passes, not every component
+            size_t first = 0;
+            size_t last = 0;
+            bool unsorted = false;
+            size_t highest = 0;
+            for (size_t i = 0; i < keys.size(); i++) {
+                if (i > 0 && keys[i] < highest) {
+                    last = i;
+                    unsorted = true;
+                }
+                highest = std::max(highest, keys[i]);
+            }
+            if (!unsorted) {
+                return;
+            }
+            size_t lowest = SparseArray::NONE;
+            for (size_t i = keys.size(); i-- > 0;) {
+                if (keys[i] > lowest) {
+                    first = i;
+                }
+                lowest = std::min(lowest, keys[i]);
+            }
+
+            std::vector<size_t> indices(last - first + 1);
+            std::iota(indices.begin(), indices.end(), first);
+            std::stable_sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
                 return keys[a] < keys[b];
             });
 
-            // Create new arrays, moved when that cannot throw
-            std::vector<T> newComponentArray;
-            newComponentArray.reserve(componentArray.size());
-            std::vector<Entity> newIndexToEntityMap(componentArray.size());
-
-            for (size_t newIndex = 0; newIndex < indices.size(); ++newIndex) {
-                size_t oldIndex = indices[newIndex];
-                newComponentArray.push_back(std::move_if_noexcept(componentArray[oldIndex]));
-                newIndexToEntityMap[newIndex] = indexToEntityMap[oldIndex];
+            // The span in its new order, moved when that cannot throw
+            std::vector<T> span;
+            span.reserve(indices.size());
+            std::vector<Entity> spanEntities(indices.size());
+            for (size_t i = 0; i < indices.size(); i++) {
+                span.push_back(std::move_if_noexcept(componentArray[indices[i]]));
+                spanEntities[i] = indexToEntityMap[indices[i]];
             }
 
-            // Assign new arrays back, then their indices
-            componentArray = std::move(newComponentArray);
-            indexToEntityMap = std::move(newIndexToEntityMap);
-            for (size_t i = 0; i < indexToEntityMap.size(); i++) {
-                entityToIndexMap.set(indexToEntityMap[i], i);
+            // Put it back, then its indices
+            for (size_t i = 0; i < span.size(); i++) {
+                componentArray[first + i] = std::move_if_noexcept(span[i]);
+                indexToEntityMap[first + i] = spanEntities[i];
+                entityToIndexMap.set(spanEntities[i], first + i);
             }
         }
 
