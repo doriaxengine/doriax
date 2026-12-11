@@ -43,6 +43,9 @@ struct JniData{
 
     jmethodID showTextInputRef;
     jmethodID hideTextInputRef;
+
+    jmethodID setClipboardTextRef;
+    jmethodID getClipboardTextRef;
 };
 
 class NativeEngine {
@@ -140,6 +143,9 @@ public:
 
     void showSoftInput(std::wstring text);
     void hideSoftInput();
+
+    void setClipboardText(const std::string& text);
+    std::string getClipboardText();
 
     std::string getInternalDataPath();
     std::string getExternalDataPath();

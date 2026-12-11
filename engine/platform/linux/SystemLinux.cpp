@@ -77,6 +77,14 @@ void SystemLinux::setWindowTitle(const std::string& title) {
     WindowLinux::setTitle(title);
 }
 
+void SystemLinux::setClipboardText(const std::string& text) {
+    WindowLinux::setClipboardText(text);
+}
+
+std::string SystemLinux::getClipboardText() {
+    return WindowLinux::getClipboardText();
+}
+
 void SystemLinux::quit() {
     WindowLinux::quit();
 }

@@ -255,7 +255,7 @@ void processEvents() {
         XEvent event{};
         XNextEvent(display, &event);
 
-        if (inputRouter.handleEvent(event))
+        if (inputRouter.handleEvent(event) || WindowLinux::handleClipboardEvent(event))
             continue;
 
         if (WindowLinux::isCloseEvent(event)) {

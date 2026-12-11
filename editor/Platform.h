@@ -35,6 +35,9 @@ namespace doriax::editor{
 
         bool isTouchDevice() override;
 
+        void setClipboardText(const std::string& text) override;
+        std::string getClipboardText() override;
+
         void setMouseMode(MouseMode mode) override;
 
         void quit() override;

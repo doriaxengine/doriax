@@ -1653,6 +1653,8 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticFunction("hideVirtualKeyboard", [] () { System::instance().hideVirtualKeyboard(); })
         .addStaticFunction("isTouchDevice", [] () { return System::instance().isTouchDevice(); })
         .addStaticFunction("getSystemLanguage", [] () { return System::instance().getSystemLanguage(); })
+        .addStaticFunction("setClipboardText", [] (std::string text) { System::instance().setClipboardText(text); })
+        .addStaticFunction("getClipboardText", [] () { return System::instance().getClipboardText(); })
         .addStaticFunction("isFullscreen", [] () { return System::instance().isFullscreen(); })
         .addStaticFunction("requestFullscreen", [] () { System::instance().requestFullscreen(); })
         .addStaticFunction("exitFullscreen", [] () { System::instance().exitFullscreen(); })

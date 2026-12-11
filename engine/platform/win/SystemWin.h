@@ -43,6 +43,8 @@ namespace doriax {
         bool isWindowResizable() override;
         void setWindowResizable(bool resizable) override;
         void setWindowTitle(const std::string& title) override;
+        void setClipboardText(const std::string& text) override;
+        std::string getClipboardText() override;
         void quit() override;
 
         void setMouseCursor(CursorType type) override;

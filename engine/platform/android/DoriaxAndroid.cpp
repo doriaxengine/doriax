@@ -78,6 +78,14 @@ void DoriaxAndroid::hideVirtualKeyboard(){
     NativeEngine::getInstance()->hideSoftInput();
 }
 
+void DoriaxAndroid::setClipboardText(const std::string& text){
+    NativeEngine::getInstance()->setClipboardText(text);
+}
+
+std::string DoriaxAndroid::getClipboardText(){
+    return NativeEngine::getInstance()->getClipboardText();
+}
+
 void DoriaxAndroid::quit(){
     GameActivity_finish(NativeEngine::getInstance()->getActivity());
 }

@@ -100,6 +100,8 @@ public:
     virtual bool isTouchDevice() override;
     virtual std::string getSystemLanguage() override;
 
+    virtual void setClipboardText(const std::string& text) override;
+
     virtual bool isFullscreen() override;
     virtual void requestFullscreen() override;
     virtual void exitFullscreen() override;

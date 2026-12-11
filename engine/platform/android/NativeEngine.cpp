@@ -23,6 +23,7 @@
 #include "AndroidServices.h"
 #include "AndroidPlugins.h"
 #include "DoriaxAndroid.h"
+#include "JniUtils.h"
 #include "Engine.h"
 #include "Input.h"
 #include "Log.h"
@@ -551,6 +552,27 @@ void NativeEngine::hideSoftInput(){
     });
 }
 
+void NativeEngine::setClipboardText(const std::string& text){
+    callActivity([&](JNIEnv* env, jobject activity){
+        jni::JavaString jtext(env, text);
+        env->CallVoidMethod(activity, mJniData.setClipboardTextRef, jtext.get());
+        jni::clearException(env);
+    });
+}
+
+std::string NativeEngine::getClipboardText(){
+    std::string text;
+    callActivity([&](JNIEnv* env, jobject activity){
+        jstring jtext = (jstring)env->CallObjectMethod(activity, mJniData.getClipboardTextRef);
+        if (!jni::clearException(env) && jtext){
+            text = jni::toString(env, jtext);
+            env->DeleteLocalRef(jtext);
+        }
+    });
+
+    return text;
+}
+
 std::string NativeEngine::getInternalDataPath(){
     return mInternalDataPath;
 }
@@ -644,6 +666,9 @@ void NativeEngine::setupJNI(){
 
     mJniData.showTextInputRef = env->GetMethodID(mJniData.gameActivityClsRef, "showTextInput", "(Ljava/lang/String;I)V");
     mJniData.hideTextInputRef = env->GetMethodID(mJniData.gameActivityClsRef, "hideTextInput", "()V");
+
+    mJniData.setClipboardTextRef = env->GetMethodID(mJniData.gameActivityClsRef, "setClipboardText", "(Ljava/lang/String;)V");
+    mJniData.getClipboardTextRef = env->GetMethodID(mJniData.gameActivityClsRef, "getClipboardText", "()Ljava/lang/String;");
 
     setupServicesJNI(env, mJniData.gameActivityObjRef, mJniData.gameActivityClsRef);
     setupPluginsJNI(env, mJniData.gameActivityObjRef, mJniData.gameActivityClsRef);
