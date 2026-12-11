@@ -16,8 +16,9 @@ namespace doriax{
         //***
         
         BufferRender();
-        BufferRender(const BufferRender& rhs);
-        BufferRender& operator=(const BufferRender& rhs);
+        // copies the handle, as moving would
+        BufferRender(const BufferRender& rhs) noexcept;
+        BufferRender& operator=(const BufferRender& rhs) noexcept;
         virtual ~BufferRender();
 
         bool createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage);

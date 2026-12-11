@@ -23,7 +23,7 @@ Vector3::Vector3()
 
 Vector3::Vector3( const float nx, const float ny, const float nz ) : x(nx), y(ny), z(nz) {}
 
-Vector3::Vector3( const Vector3& v ) : x(v.x), y(v.y), z(v.z) {}
+Vector3::Vector3( const Vector3& v ) noexcept : x(v.x), y(v.y), z(v.z) {}
 
 Vector3::Vector3( const float v[3] ) : x(v[0]), y(v[1]), z(v[2]) {}
 
@@ -49,7 +49,7 @@ float& Vector3::operator [] ( unsigned i ){
     return *(&x+i);
 }
 
-Vector3& Vector3::operator = ( const Vector3& v ){
+Vector3& Vector3::operator = ( const Vector3& v ) noexcept{
     x = v.x;
     y = v.y;
     z = v.z;

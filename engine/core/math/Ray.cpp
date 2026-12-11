@@ -25,7 +25,7 @@ Ray::Ray(){
 
 }
 
-Ray::Ray(const Ray &ray){
+Ray::Ray(const Ray &ray) noexcept{
     (*this) = ray;
 }
 
@@ -34,7 +34,7 @@ Ray::Ray(Vector3 origin, Vector3 direction){
     this->direction = direction;
 }
 
-Ray& Ray::operator=(const Ray &r){
+Ray& Ray::operator=(const Ray &r) noexcept{
 
     this->origin = r.origin;
     this->direction = r.direction;

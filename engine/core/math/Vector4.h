@@ -38,7 +38,7 @@ namespace doriax {
 
         Vector4();
         Vector4( const float fX, const float fY, const float fZ, const float fW );
-        Vector4( const Vector4& rhs );
+        Vector4( const Vector4& rhs ) noexcept;
         explicit Vector4( const float afCoordinate[4] );
         explicit Vector4( const int afCoordinate[4] );
         explicit Vector4( float* const r );
@@ -50,7 +50,7 @@ namespace doriax {
 
         float operator [] ( const size_t i ) const;
         float& operator [] ( const size_t i );
-        Vector4& operator = ( const Vector4& rkVector );
+        Vector4& operator = ( const Vector4& rkVector ) noexcept;
         Vector4& operator = ( const float fScalar);
         bool operator == ( const Vector4& rkVector ) const;
         bool operator != ( const Vector4& rkVector ) const;

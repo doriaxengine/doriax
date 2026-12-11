@@ -79,6 +79,8 @@ namespace doriax{
 
             Texture(const Texture& rhs);
             Texture& operator=(const Texture& rhs);
+            Texture(Texture&& rhs) noexcept;
+            Texture& operator=(Texture&& rhs) noexcept;
 
             bool operator == ( const Texture& rhs ) const;
             bool operator != ( const Texture& rhs ) const;

@@ -37,7 +37,7 @@ OBB::OBB(BoxType boxType)
 {
 }
 
-OBB::OBB(const OBB& obb)
+OBB::OBB(const OBB& obb) noexcept
     : mCenter(obb.mCenter),
       mHalfExtents(obb.mHalfExtents),
       mAxisX(obb.mAxisX),
@@ -114,7 +114,7 @@ OBB::~OBB() {
         delete[] mCorners;
 }
 
-OBB& OBB::operator=(const OBB& rhs) {
+OBB& OBB::operator=(const OBB& rhs) noexcept {
     if (this == &rhs) return *this;
 
     mCenter = rhs.mCenter;

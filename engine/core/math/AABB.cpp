@@ -23,7 +23,7 @@ AABB::AABB(BoxType bt)
     mBoxType = bt;
 }
 
-AABB::AABB(const AABB & rkBox)
+AABB::AABB(const AABB & rkBox) noexcept
         : mMinimum(Vector3(0, 0, 0)), mMaximum(Vector3(0, 0, 0)), mCorners(0) {
     if (rkBox.isNull())
         setNull();
@@ -48,7 +48,7 @@ AABB::~AABB() {
         delete[] mCorners;
 }
 
-AABB& AABB::operator= (const AABB& rhs) {
+AABB& AABB::operator= (const AABB& rhs) noexcept {
     if (rhs.isNull())
         setNull();
     else if (rhs.isInfinite())

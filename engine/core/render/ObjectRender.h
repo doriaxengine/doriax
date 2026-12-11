@@ -24,6 +24,8 @@ namespace doriax {
         ObjectRender();
         ObjectRender(const ObjectRender& rhs);
         ObjectRender& operator=(const ObjectRender& rhs);
+        ObjectRender(ObjectRender&& rhs) noexcept;
+        ObjectRender& operator=(ObjectRender&& rhs) noexcept;
         virtual ~ObjectRender();
 
         void beginLoad(PrimitiveType primitiveType);

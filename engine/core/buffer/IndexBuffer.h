@@ -20,6 +20,8 @@ namespace doriax {
 
         IndexBuffer(const IndexBuffer& rhs);
         IndexBuffer& operator=(const IndexBuffer& rhs);
+        IndexBuffer(IndexBuffer&& rhs) noexcept;
+        IndexBuffer& operator=(IndexBuffer&& rhs) noexcept;
 
         void createIndexAttribute();
 

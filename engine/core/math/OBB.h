@@ -48,7 +48,7 @@ namespace doriax {
 
         OBB();
         OBB(BoxType boxType);
-        OBB(const OBB& obb);
+        OBB(const OBB& obb) noexcept;
         OBB(const Vector3& center, const Vector3& halfExtents);
         OBB(const Vector3& center, const Vector3& halfExtents, 
             const Vector3& axisX, const Vector3& axisY, const Vector3& axisZ);
@@ -57,7 +57,7 @@ namespace doriax {
 
         ~OBB();
 
-        OBB& operator=(const OBB& rhs);
+        OBB& operator=(const OBB& rhs) noexcept;
         bool operator==(const OBB& rhs) const;
         bool operator!=(const OBB& rhs) const;
 

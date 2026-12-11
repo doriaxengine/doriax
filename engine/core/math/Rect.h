@@ -20,14 +20,14 @@ namespace doriax {
         
         Rect();
         Rect(float x, float y, float width, float height);
-        Rect(const Rect& t);
+        Rect(const Rect& t) noexcept;
         Rect(const Vector4& v);
 
         std::string toString() const;
         
         float operator [] ( const size_t i ) const;
         float& operator [] ( const size_t i );
-        Rect& operator = (const Rect& t);
+        Rect& operator = (const Rect& t) noexcept;
         Rect& operator = (const Vector4& v);
         bool operator == (const Rect& t) const;
         bool operator != (const Rect& t) const;

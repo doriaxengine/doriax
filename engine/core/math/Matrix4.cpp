@@ -20,7 +20,7 @@ Matrix4::Matrix4(){
     identity();
 }
 
-Matrix4::Matrix4(const Matrix4 &matrix){
+Matrix4::Matrix4(const Matrix4 &matrix) noexcept{
     (*this) = matrix;
 }
 
@@ -51,7 +51,7 @@ Matrix4::Matrix4(const float **matrix){
 }
 
 
-Matrix4& Matrix4::operator=(const Matrix4 &m){
+Matrix4& Matrix4::operator=(const Matrix4 &m) noexcept{
     memcpy(this->matrix,m.matrix,sizeof(matrix));
 
     return *this;

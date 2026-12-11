@@ -22,7 +22,7 @@ Vector2::Vector2() : x(0), y(0){ }
 
 Vector2::Vector2(const float fX, const float fY ): x( fX ), y( fY ){ }
 
-Vector2::Vector2( const Vector2& v ): x( v.x ), y( v.y ){ }
+Vector2::Vector2( const Vector2& v ) noexcept: x( v.x ), y( v.y ){ }
 
 Vector2::Vector2( const float scaler ): x( scaler), y( scaler ){ }
 
@@ -61,7 +61,7 @@ float& Vector2::operator [] ( const size_t i ){
     return *(&x+i);
 }
 
-Vector2& Vector2::operator = ( const Vector2& rkVector ){
+Vector2& Vector2::operator = ( const Vector2& rkVector ) noexcept{
     x = rkVector.x;
     y = rkVector.y;
     

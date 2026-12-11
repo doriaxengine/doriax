@@ -24,7 +24,7 @@ namespace doriax {
     public:
 
         Matrix4();
-        Matrix4(const Matrix4 &matrix);
+        Matrix4(const Matrix4 &matrix) noexcept;
         Matrix4 (float fEntry00, float fEntry10, float fEntry20, float fEntry30,
                 float fEntry01, float fEntry11, float fEntry21, float fEntry31,
                 float fEntry02, float fEntry12, float fEntry22, float fEntry32,
@@ -33,7 +33,7 @@ namespace doriax {
 
         std::string toString() const;
 
-        Matrix4 &operator=(const Matrix4 &);
+        Matrix4 &operator=(const Matrix4 &) noexcept;
         Matrix4 operator*(const Matrix4 &) const;
         Matrix4 operator*(float scalar) const;
         Matrix4 operator+(const Matrix4 &) const;

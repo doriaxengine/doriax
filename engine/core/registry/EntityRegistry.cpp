@@ -5,6 +5,20 @@
 
 using namespace doriax;
 
+// ComponentArray reorders, grows and erases by moving only what cannot throw;
+// the rest is copied, and a copy of these takes every buffer, texture and map
+template<typename T>
+constexpr bool movedWithoutCopy = std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>;
+
+static_assert(movedWithoutCopy<Transform>, "Transform must move without throwing");
+static_assert(movedWithoutCopy<MeshComponent>, "MeshComponent must move without throwing");
+static_assert(movedWithoutCopy<InstancedMeshComponent>, "InstancedMeshComponent must move without throwing");
+static_assert(movedWithoutCopy<ModelComponent>, "ModelComponent must move without throwing");
+static_assert(movedWithoutCopy<SpriteComponent>, "SpriteComponent must move without throwing");
+static_assert(movedWithoutCopy<TilemapComponent>, "TilemapComponent must move without throwing");
+static_assert(movedWithoutCopy<PointsComponent>, "PointsComponent must move without throwing");
+static_assert(movedWithoutCopy<LinesComponent>, "LinesComponent must move without throwing");
+
 EntityRegistry::EntityRegistry() {
     registerComponent<MeshComponent>();
     registerComponent<ModelComponent>();

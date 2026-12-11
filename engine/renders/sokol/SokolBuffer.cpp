@@ -28,9 +28,9 @@ SokolBuffer::SokolBuffer(){
     view.id = SG_INVALID_ID;
 }
 
-SokolBuffer::SokolBuffer(const SokolBuffer& rhs): buffer(rhs.buffer), view(rhs.view), createdUsage(rhs.createdUsage) {}
+SokolBuffer::SokolBuffer(const SokolBuffer& rhs) noexcept: buffer(rhs.buffer), view(rhs.view), createdUsage(rhs.createdUsage) {}
 
-SokolBuffer& SokolBuffer::operator=(const SokolBuffer& rhs){
+SokolBuffer& SokolBuffer::operator=(const SokolBuffer& rhs) noexcept{
     buffer = rhs.buffer;
     view = rhs.view;
     createdUsage = rhs.createdUsage;
