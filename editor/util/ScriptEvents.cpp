@@ -109,6 +109,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Text, "onLinkClick", nullptr, "A link of a rich text is clicked", {{"std::string", "link"}}},
         {S::Text, "onLinkEnter", nullptr, "The pointer enters a link of a rich text", {{"std::string", "link"}}},
         {S::Text, "onLinkLeave", nullptr, "The pointer leaves a link of a rich text", {{"std::string", "link"}}},
+        {S::Text, "onHintEnter", nullptr, "The pointer enters a hint of a rich text, shown by the game instead of the engine", {{"std::string", "hint"}}},
+        {S::Text, "onHintLeave", nullptr, "The pointer leaves a hint of a rich text", {{"std::string", "hint"}}},
 
         {S::Button, "onPress", nullptr, "The button is pressed", {}},
         {S::Button, "onRelease", nullptr, "The button is released", {}},

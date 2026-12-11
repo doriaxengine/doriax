@@ -42,6 +42,11 @@ namespace doriax{
         Vector2 hoverPos;
         unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
         Entity hoveredLinkText; // text whose hoveredLink is under the pointer
+        Entity hintText; // text whose hint is under the pointer
+        int hoveredHint;
+        std::string hint;
+        double hintTime; // left until its box shows
+        Entity hintBox;
         std::string pressedLink;
         Vector2 lastPointerDownPos;
         Vector2 lastPointerPos;
@@ -109,6 +114,7 @@ namespace doriax{
         bool startScrollDrag(Entity entity, Vector2 offset);
         void scrollDrag(Vector2 pointerDiff);
         void updatePointerHover(float x, float y, CursorType& cursor);
+        void setHovered(Entity entity, float x, float y);
         bool isInsideScrollViews(Entity entity, float x, float y);
 
         //Progressbar
@@ -173,8 +179,15 @@ namespace doriax{
 
         void applyAnchorPreset(UILayoutComponent& layout);
         // index of the link of a text at the pointer, negative for none
+        int getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y);
         int getLinkAt(Entity entity, float x, float y);
         void setHoveredLink(Entity entity, int link);
+        int getHintAt(Entity entity, float x, float y);
+        void setHoveredHint(Entity entity, int index);
+        void showHint();
+        void hideHint();
+        // not cut by a panel or a scroll view
+        bool isPointerInView(Entity entity, float x, float y);
         // an image takes the pointer in its rect, a text only on its links
         bool isPointerOver(Entity entity, Signature signature, float x, float y);
 
@@ -217,6 +230,8 @@ namespace doriax{
         void scrollIntoView(Entity entity);
 
         void resetButtonStates();
+        // forgets what the pointer is over and holds, without events
+        void resetPointer();
 
         // the focus that keys and gamepads move, NULL_ENTITY clears it
         void setFocus(Entity entity);
@@ -228,6 +243,7 @@ namespace doriax{
         bool eventOnPointerDown(float x, float y);
         bool eventOnPointerUp(float x, float y);
         bool eventOnPointerMove(float x, float y);
+        void eventOnPointerLeave();
         bool eventOnPointerScroll(float x, float y, float xoffset, float yoffset);
         bool eventOnNavigate(NavigationDirection direction);
         bool eventOnSubmitDown();

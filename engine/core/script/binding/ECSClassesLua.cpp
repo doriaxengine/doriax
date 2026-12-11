@@ -1373,6 +1373,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("onLinkClick", [] (TextComponent* self, lua_State* L) { return &self->onLinkClick; }, [] (TextComponent* self, lua_State* L) { self->onLinkClick = L; })
         .addProperty("onLinkEnter", [] (TextComponent* self, lua_State* L) { return &self->onLinkEnter; }, [] (TextComponent* self, lua_State* L) { self->onLinkEnter = L; })
         .addProperty("onLinkLeave", [] (TextComponent* self, lua_State* L) { return &self->onLinkLeave; }, [] (TextComponent* self, lua_State* L) { self->onLinkLeave = L; })
+        .addProperty("onHintEnter", [] (TextComponent* self, lua_State* L) { return &self->onHintEnter; }, [] (TextComponent* self, lua_State* L) { self->onHintEnter = L; })
+        .addProperty("onHintLeave", [] (TextComponent* self, lua_State* L) { return &self->onHintLeave; }, [] (TextComponent* self, lua_State* L) { self->onHintLeave = L; })
         .addProperty("needReloadAtlas", &TextComponent::needReloadAtlas, &TextComponent::needReloadAtlas)
         .addProperty("needUpdateText", &TextComponent::needUpdateText, &TextComponent::needUpdateText)
         .endClass();
