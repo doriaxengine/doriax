@@ -255,7 +255,14 @@ void processEvents() {
         XEvent event{};
         XNextEvent(display, &event);
 
-        if (inputRouter.handleEvent(event) || WindowLinux::handleClipboardEvent(event))
+        // An input method takes keys to compose a letter, they still press. It
+        // works on a copy, as it erases what it took
+        XEvent taken = event;
+        const bool composed = XFilterEvent(&taken, None);
+        if (composed && event.type != KeyPress && event.type != KeyRelease)
+            continue;
+
+        if (inputRouter.handleEvent(event, composed) || WindowLinux::handleClipboardEvent(event))
             continue;
 
         if (WindowLinux::isCloseEvent(event)) {
@@ -272,8 +279,10 @@ void processEvents() {
                 // Match the other backends: a captured pointer is released when
                 // the window loses focus so it can never be trapped.
                 WindowLinux::releasePointerGrab();
+                WindowLinux::setTextInputFocus(false);
                 break;
             case FocusIn:
+                WindowLinux::setTextInputFocus(true);
                 if (WindowLinux::isRelativeMouse())
                     WindowLinux::setMouseMode(MouseMode::CAPTURED);
                 break;
