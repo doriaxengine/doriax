@@ -732,7 +732,8 @@ bool editor::CreateEntityCmd::execute(){
 
     sceneProject->entities.push_back(entity);
     for (const auto& child : childEntities){
-        Catalog::updateEntity(scene, child.entity, updateFlags);
+        // a position given to the entity is not its parts'
+        Catalog::updateEntity(scene, child.entity, updateFlags & ~UpdateFlags_Layout_Anchors);
         sceneProject->entities.push_back(child.entity);
     }
     ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
