@@ -3422,6 +3422,26 @@ unsigned int editor::Project::getMaxAnisotropy() const{
     return maxAnisotropy;
 }
 
+static void applyTextStyles(const std::map<std::string, std::string>& textStyles){
+    TextStyles::clear();
+    for (const auto& [name, tags] : textStyles){
+        TextStyles::set(name, tags);
+    }
+}
+
+void editor::Project::setTextStyles(const std::map<std::string, std::string>& textStyles){
+    this->textStyles = textStyles;
+
+    applyTextStyles(textStyles);
+    for (SceneProject& sceneProject : scenes){
+        sceneProject.needUpdateRender = true;
+    }
+}
+
+const std::map<std::string, std::string>& editor::Project::getTextStyles() const{
+    return textStyles;
+}
+
 void editor::Project::setVSyncEnabled(bool enabled){
     this->vsyncEnabled = enabled;
 }
@@ -6474,8 +6494,9 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setMaxAnisotropy(appliedMaxAnisotropy);
     Engine::setMouseCursor(CursorType::ARROW);
     Engine::setMouseMode(MouseMode::NORMAL);
-    // a game may have turned it off
+    // a game may have changed these
     Engine::setAsyncLoading(true);
+    applyTextStyles(textStyles);
 
     if (executeViewChanged) {
         Engine::systemViewChanged();
@@ -6515,6 +6536,7 @@ void editor::Project::resetConfigs() {
     textureStrategy = defaultTextureStrategy;
     maxAnisotropy = defaultMaxAnisotropy;
     appliedMaxAnisotropy = defaultMaxAnisotropy;
+    textStyles.clear();
     vsyncEnabled = defaultVSyncEnabled;
     windowMode = defaultWindowMode;
     windowWidth = defaultWindowWidth;
@@ -8024,6 +8046,7 @@ void editor::Project::configureGenerator() {
     std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
     generator.setPlugins(collectEnabledPlugins(false));
+    generator.setTextStyles(textStyles);
     generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
 }
 
@@ -11768,6 +11791,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
         std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
         generator.setPlugins(playPlugins);
+        generator.setTextStyles(textStyles);
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);

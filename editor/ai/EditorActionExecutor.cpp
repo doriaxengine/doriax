@@ -8076,6 +8076,13 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (hasScaling) project->setScalingMode(scaling);
     if (hasStrategy) project->setTextureStrategy(textureStrategy);
     if (arguments.contains("max_anisotropy")) project->setMaxAnisotropy(arguments["max_anisotropy"].get<unsigned int>());
+    if (arguments.contains("text_styles")) {
+        std::map<std::string, std::string> textStyles;
+        for (const Json& style : arguments["text_styles"]) {
+            textStyles[style["name"].get<std::string>()] = style["tags"].get<std::string>();
+        }
+        project->setTextStyles(textStyles);
+    }
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
                                arguments.value("canvas_height", project->getCanvasHeight()));
@@ -8109,6 +8116,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
         {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
         {"max_anisotropy", project->getMaxAnisotropy()},
+        {"text_styles", project->getTextStyles()},
         {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
         {"vsync", project->isVSyncEnabled()},
         {"loading", loadingSettingsJson(project->getLoadingSettings())},

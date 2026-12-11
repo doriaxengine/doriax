@@ -1355,6 +1355,14 @@ const std::vector<ToolDefinition>& cachedTools() {
                 {"scaling_mode", stringSchema("fitwidth, fitheight, letterbox, crop, stretch, or native")},
                 {"texture_strategy", stringSchema("none or resize. resize scales non-power-of-two textures to a power of two; fit is a deprecated name of resize. The editor applies it when the project is reopened")},
                 {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain maps are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
+                {"text_styles", {
+                    {"type", "array"},
+                    {"description", "Looks the rich texts of the project share, the whole list: [style=name] in a text stands for the tags"},
+                    {"items", objectSchema({
+                        {"name", stringSchema("Name of the style")},
+                        {"tags", stringSchema("BBCode tags, as [b][color=gold]")}
+                    }, {"name", "tags"})}
+                }},
                 {"window_width", integerSchema("Desktop window width in pixels")},
                 {"window_height", integerSchema("Desktop window height in pixels")},
                 {"vsync", boolSchema("Synchronize Play mode and supported desktop builds to the display refresh rate")},
@@ -2183,6 +2191,12 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         for (const char* key : {"scaling_mode", "texture_strategy"}) {
             if (isWrongTypedString(arguments, key)) {
                 return fail(std::string("set_project_settings ") + key + " must be a string.");
+            }
+        }
+        if (arguments.contains("text_styles")) {
+            const Json& styles = arguments["text_styles"];
+            if (!styles.is_array() || !std::all_of(styles.begin(), styles.end(), [](const Json& style) { return hasString(style, "name") && hasString(style, "tags"); })) {
+                return fail("set_project_settings text_styles must be a list of name and tags.");
             }
         }
         return ok();

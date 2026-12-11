@@ -2044,6 +2044,9 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     root["scalingMode"] = scalingModeToString(project->getScalingMode());
     root["textureStrategy"] = textureStrategyToString(project->getTextureStrategy());
     root["maxAnisotropy"] = project->getMaxAnisotropy();
+    for (const auto& [name, tags] : project->getTextStyles()) {
+        root["textStyles"][name] = tags;
+    }
     root["vsync"] = project->isVSyncEnabled();
 
     root["windowMode"] = windowModeToString(project->getWindowMode());
@@ -2374,6 +2377,10 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["maxAnisotropy"]) {
         project->setMaxAnisotropy(node["maxAnisotropy"].as<unsigned int>());
+    }
+
+    if (node["textStyles"]) {
+        project->setTextStyles(node["textStyles"].as<std::map<std::string, std::string>>());
     }
 
     if (node["vsync"].IsDefined()) {

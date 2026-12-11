@@ -858,6 +858,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_scalingModeIndex = findScalingIndex(project->getScalingMode());
     m_textureStrategyIndex = findTextureStrategyIndex(project->getTextureStrategy());
     m_anisotropyIndex = findAnisotropyIndex(project->getMaxAnisotropy());
+    m_textStyles.assign(project->getTextStyles().begin(), project->getTextStyles().end());
     m_vsyncEnabled = project->isVSyncEnabled();
     m_windowModeIndex = findWindowModeIndex(project->getWindowMode());
     m_windowWidth = (int)project->getWindowWidth();
@@ -1038,6 +1039,11 @@ void ProjectSettingsWindow::drawSettings() {
 
         if (ImGui::BeginTabItem("Window")) {
             drawWindowSettings();
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Text Styles")) {
+            drawTextStylesSettings();
             ImGui::EndTabItem();
         }
 
@@ -1346,6 +1352,63 @@ void ProjectSettingsWindow::drawWindowSettings() {
             "The editor window follows View > Editor VSync. "
             "macOS Metal exports remain synchronized.");
     });
+}
+
+void ProjectSettingsWindow::drawTextStylesSettings() {
+    if (!beginSettingsPanel("##TextStylesSettingsPanel")) {
+        endSettingsPanel();
+        return;
+    }
+
+    drawSectionNote("Looks that every rich text of the project shares. [style=item] in a text stands for the tags of the style named item.");
+
+    const float removeWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    if (ImGui::BeginTable("##TextStyles", 3)) {
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+        ImGui::TableSetupColumn("Tags", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+        ImGui::TableSetupColumn("##Remove", ImGuiTableColumnFlags_WidthFixed, removeWidth);
+        ImGui::TableHeadersRow();
+
+        size_t removed = m_textStyles.size();
+        for (size_t i = 0; i < m_textStyles.size(); i++) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+
+            auto [name, tags] = m_textStyles[i];
+            char buffer[512];
+            ImGui::TableNextColumn();
+            snprintf(buffer, sizeof(buffer), "%s", name.c_str());
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputTextWithHint("##Name", "item", buffer, sizeof(buffer))) {
+                m_textStyles[i].first = buffer;
+            }
+
+            ImGui::TableNextColumn();
+            snprintf(buffer, sizeof(buffer), "%s", tags.c_str());
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputTextWithHint("##Tags", "[b][color=gold]", buffer, sizeof(buffer))) {
+                m_textStyles[i].second = buffer;
+            }
+
+            ImGui::TableNextColumn();
+            if (ImGui::Button(ICON_FA_TRASH_CAN, ImVec2(removeWidth, 0))) {
+                removed = i;
+            }
+            ImGui::SetItemTooltip("Remove this style");
+            ImGui::PopID();
+        }
+        if (removed < m_textStyles.size()) {
+            m_textStyles.erase(m_textStyles.begin() + removed);
+        }
+
+        ImGui::EndTable();
+    }
+
+    if (ImGui::Button("Add Style")) {
+        m_textStyles.emplace_back();
+    }
+
+    endSettingsPanel();
 }
 
 void ProjectSettingsWindow::drawDirectoriesSettings() {
@@ -2161,6 +2224,14 @@ bool ProjectSettingsWindow::applySettings() {
     m_project->setScalingMode(scalingModeValues[m_scalingModeIndex]);
     m_project->setTextureStrategy(textureStrategyValues[m_textureStrategyIndex]);
     m_project->setMaxAnisotropy(anisotropyValues[m_anisotropyIndex]);
+
+    std::map<std::string, std::string> textStyles;
+    for (const auto& [name, tags] : m_textStyles) {
+        if (!name.empty() && !tags.empty()) textStyles[name] = tags;
+    }
+    if (textStyles != m_project->getTextStyles()) {
+        m_project->setTextStyles(textStyles);
+    }
     m_project->setVSyncEnabled(m_vsyncEnabled);
     m_project->setWindowMode(windowModeValues[m_windowModeIndex]);
     m_project->setWindowSize(m_windowWidth, m_windowHeight);

@@ -103,6 +103,7 @@ namespace doriax::editor {
         std::string targetName;
         // the valid plugins with a cpp part
         std::vector<NativePluginInfo> cppPlugins;
+        std::map<std::string, std::string> textStyles;
         // name and folder of the plugins' lua parts, for Debug Scene
         std::vector<std::pair<std::string, fs::path>> luaPluginDirs;
 
@@ -163,6 +164,8 @@ namespace doriax::editor {
         bool hasSceneSource(uint32_t sceneId, const std::string& sceneName, const fs::path& projectInternalPath) const;
         // Plugins of the next configure; their cpp parts build
         void setPlugins(const std::vector<NativePluginInfo>& plugins);
+        // Set before configure too
+        void setTextStyles(const std::map<std::string, std::string>& textStyles);
         bool hasCppPluginsFor(const std::string& platform) const;
         void configure(const std::vector<SceneBuildInfo>& scenes, std::string libName, const std::vector<SceneScriptSource>& scriptFiles, const std::vector<BundleSceneInfo>& bundles, const fs::path& projectPath, const fs::path& projectInternalPath, const fs::path& assetsPath, const fs::path& luaPath, const std::vector<fs::path>& scriptDirs, int cxxStandard, Scaling scalingMode = Scaling::FITWIDTH, TextureStrategy textureStrategy = TextureStrategy::NONE, unsigned int maxAnisotropy = 4, unsigned int canvasWidth = 1280, unsigned int canvasHeight = 720, bool vsyncEnabled = true, const WindowSettings& windowSettings = WindowSettings(), const LoadingSettings& loadingSettings = LoadingSettings(), const std::vector<std::string>& logicScripts = {});
         void build(const fs::path projectPath, const fs::path projectInternalPath, const fs::path buildPath, const std::string& cCompiler = "", const std::string& cxxCompiler = "", const std::string& generator = "", unsigned int parallelJobs = 0, ScriptDebugInfo debugInfo = ScriptDebugInfo::SYMBOLS, bool plugin = true);

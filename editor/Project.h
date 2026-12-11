@@ -343,6 +343,7 @@ namespace doriax::editor{
         TextureStrategy textureStrategy;
         unsigned int maxAnisotropy;
         unsigned int appliedMaxAnisotropy; // used until the project is reopened
+        std::map<std::string, std::string> textStyles;
         bool vsyncEnabled;
         WindowMode windowMode;
         unsigned int windowWidth;
@@ -705,6 +706,10 @@ namespace doriax::editor{
 
         void setMaxAnisotropy(unsigned int maxAnisotropy);
         unsigned int getMaxAnisotropy() const;
+
+        // name and tags of the [style] tag, see TextStyles
+        void setTextStyles(const std::map<std::string, std::string>& textStyles);
+        const std::map<std::string, std::string>& getTextStyles() const;
 
         void setVSyncEnabled(bool enabled);
         bool isVSyncEnabled() const;
