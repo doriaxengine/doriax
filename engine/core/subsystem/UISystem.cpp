@@ -21,6 +21,9 @@ using namespace doriax;
 
 static constexpr float UI_DRAG_START_DISTANCE = 4.0f;
 static constexpr double UI_DOUBLE_CLICK_TIME = 0.3;
+static constexpr double UI_HINT_DELAY = 0.5;
+// widest box of a hint, in letters of its size
+static constexpr float UI_HINT_WIDTH = 24.0f;
 // speed left of a scroll one second after the pointer let it go
 static constexpr float UI_SCROLL_DECELERATION = 0.135f;
 static constexpr float UI_SCROLL_MIN_SPEED = 10.0f;
@@ -64,6 +67,10 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     draggedView = NULL_ENTITY;
     hoverUpdates = 0;
     hoveredLinkText = NULL_ENTITY;
+    hintText = NULL_ENTITY;
+    hoveredHint = -1;
+    hintTime = 0.0;
+    hintBox = NULL_ENTITY;
     lastPointerDownPos = Vector2(-1, -1);
     lastPointerPos = Vector2(-1, -1);
     pointerDragging = false;
@@ -2556,6 +2563,14 @@ void UISystem::update(double dt){
         Engine::setMouseCursor(cursor);
     }
 
+    // the text can move, close or change under a still pointer
+    if (hintText != NULL_ENTITY && (!isLiveUIEntity(hintText) || !isVisibleToCamera(scene->getComponent<Transform>(hintText)) || getHintAt(hintText, hoverPos.x, hoverPos.y) != hoveredHint)){
+        setHoveredHint(NULL_ENTITY, -1);
+    }
+    if (hintTime > 0 && (hintTime -= dt) <= 0){
+        showHint();
+    }
+
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -3783,9 +3798,9 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         scene->getComponent<TextEditComponent>(entity).needUpdateTextEdit = true;
 }
 
-int UISystem::getLinkAt(Entity entity, float x, float y){
+int UISystem::getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y){
     const TextComponent* text = scene->findComponent<TextComponent>(entity);
-    if (!text || !text->layout || text->layout->links.empty())
+    if (!text || !text->layout || ((*text->layout).*areas).empty())
         return -1;
 
     const Transform& transform = scene->getComponent<Transform>(entity);
@@ -3796,13 +3811,108 @@ int UISystem::getLinkAt(Entity entity, float x, float y){
     point.x += text->pivotCentered ? layout.width / 2.0f : 0.0f;
     point.y -= text->pivotBaseline ? 0.0f : text->layout->ascent;
 
-    for (const TextArea& area : text->layout->links){
+    for (const TextArea& area : (*text->layout).*areas){
         const bool visible = text->visibleCharacters < 0 || (int)area.character < text->visibleCharacters;
         if (visible && Rect(area.rect).contains(point))
             return area.index;
     }
 
     return -1;
+}
+
+int UISystem::getLinkAt(Entity entity, float x, float y){
+    return getTextAreaAt(entity, &TextLayout::links, x, y);
+}
+
+int UISystem::getHintAt(Entity entity, float x, float y){
+    const int area = getTextAreaAt(entity, &TextLayout::hints, x, y);
+
+    return (area >= 0 && isPointerInView(entity, x, y)) ? area : -1;
+}
+
+void UISystem::setHoveredHint(Entity entity, int index){
+    // the event of a link can have removed it
+    const TextComponent* hinted = scene->findComponent<TextComponent>(entity);
+    if (!hinted || !hinted->layout)
+        index = -1;
+    if (entity == hintText && index == hoveredHint)
+        return;
+
+    const Entity lastEntity = hintText;
+    const std::string lastHint = hint;
+    const std::string value = (index >= 0) ? hinted->layout->text.hints[index] : "";
+    hideHint();
+    hintText = (index >= 0) ? entity : NULL_ENTITY;
+    hoveredHint = index;
+    hint = value;
+    hintTime = (index >= 0) ? UI_HINT_DELAY : 0.0;
+
+    if (TextComponent* text = scene->findComponent<TextComponent>(lastEntity))
+        text->onHintLeave.call(lastHint);
+    if (TextComponent* text = scene->findComponent<TextComponent>(index >= 0 ? entity : NULL_ENTITY))
+        text->onHintEnter.call(value);
+}
+
+void UISystem::showHint(){
+    const TextComponent* owner = scene->findComponent<TextComponent>(hintText);
+    const Transform* ownerTransform = scene->findComponent<Transform>(hintText);
+    // one with a handler shows its own
+    if (!owner || !ownerTransform || !owner->onHintEnter.empty())
+        return;
+
+    TextComponent text;
+    text.font = owner->font;
+    text.boldFont = owner->boldFont;
+    text.italicFont = owner->italicFont;
+    text.boldItalicFont = owner->boldItalicFont;
+    text.fontSize = std::max((unsigned int)(owner->fontSize * ownerTransform->worldScale.y * 0.85f), 10u);
+    text.richText = true;
+    text.text = "[table=1][cell bg=#101014f2 border=#ffffff40 padding=8,5,8,5]" + RichText::escape(hint) + "[/cell][/table]";
+
+    uint32_t layers = ownerTransform->layers;
+    for (Entity parent = ownerTransform->parent; !layers && parent != NULL_ENTITY; parent = scene->getComponent<Transform>(parent).parent){
+        layers = scene->getComponent<Transform>(parent).layers;
+    }
+
+    // the last root draws over the others
+    hintBox = scene->createSystemEntity();
+    scene->addComponent<Transform>(hintBox);
+    scene->addComponent<UILayoutComponent>(hintBox);
+    scene->addComponent<UIComponent>(hintBox);
+    scene->addComponent<TextComponent>(hintBox, text);
+
+    Transform& transform = scene->getComponent<Transform>(hintBox);
+    UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(hintBox);
+    TextComponent& boxText = scene->getComponent<TextComponent>(hintBox);
+    layout.ignoreEvents = true;
+    createOrUpdateText(boxText, scene->getComponent<UIComponent>(hintBox), layout);
+
+    const unsigned int maxWidth = (unsigned int)(UI_HINT_WIDTH * text.fontSize);
+    if (layout.width > maxWidth){
+        boxText.fixedWidth = true;
+        boxText.needUpdateText = true;
+        layout.width = maxWidth;
+        createOrUpdateText(boxText, scene->getComponent<UIComponent>(hintBox), layout);
+    }
+
+    // below the pointer, or above it at the bottom of the canvas
+    const Rect canvas = getAnchorReferenceRect(layout, transform, false);
+    const float offset = text.fontSize * 0.75f;
+    transform.layers = layers;
+    transform.position.x = std::max(std::min(hoverPos.x + offset, canvas.getWidth() - layout.width), 0.0f);
+    transform.position.y = hoverPos.y + offset;
+    if (transform.position.y + layout.height > canvas.getHeight())
+        transform.position.y = std::max(hoverPos.y - offset - layout.height, 0.0f);
+    transform.needUpdate = true;
+}
+
+void UISystem::hideHint(){
+    hintTime = 0.0;
+
+    const Entity box = hintBox;
+    hintBox = NULL_ENTITY;
+    if (box != NULL_ENTITY && scene->isEntityCreated(box))
+        scene->destroyEntity(box);
 }
 
 void UISystem::setHoveredLink(Entity entity, int link){
@@ -3830,11 +3940,7 @@ void UISystem::setHoveredLink(Entity entity, int link){
     change(entity, link, &TextComponent::onLinkEnter, link);
 }
 
-bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
-    const bool text = signature.test(scene->getComponentId<TextComponent>());
-    if (!text && !signature.test(scene->getComponentId<ImageComponent>()))
-        return false;
-
+bool UISystem::isPointerInView(Entity entity, float x, float y){
     const Transform& transform = scene->getComponent<Transform>(entity);
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
     if (layout.ignoreEvents)
@@ -3845,10 +3951,20 @@ bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float 
         uirect = fitOnPanel(uirect, layout.panel);
     }
 
-    if (text && getLinkAt(entity, x, y) < 0)
-        return false;
-
+    // the areas of a text are its own
+    const bool text = scene->findComponent<TextComponent>(entity) != nullptr;
     return ((text && layout.panel == NULL_ENTITY) || containsPointer(uirect, x, y)) && isInsideScrollViews(entity, x, y);
+}
+
+bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
+    if (signature.test(scene->getComponentId<TextComponent>())){
+        if (getLinkAt(entity, x, y) < 0)
+            return false;
+    }else if (!signature.test(scene->getComponentId<ImageComponent>())){
+        return false;
+    }
+
+    return isPointerInView(entity, x, y);
 }
 
 bool UISystem::eventOnPointerDown(float x, float y){
@@ -3862,6 +3978,7 @@ bool UISystem::eventOnPointerDown(float x, float y){
     lastPanelFromPointer = NULL_ENTITY;
     lastPointerDownPos = Vector2(x, y);
     lastPointerPos = Vector2(x, y);
+    hideHint();
     pointerDragging = false;
     pointerInternalGesture = false;
     draggedView = NULL_ENTITY;
@@ -4233,10 +4350,52 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
     }
 }
 
+void UISystem::setHovered(Entity entity, float x, float y){
+    if (entity != lastUIFromPointerHover){
+        if (isLiveUIEntity(lastUIFromPointerHover)){
+            Signature signature = scene->getSignature(lastUIFromPointerHover);
+            Transform* transform = scene->findComponent<Transform>(lastUIFromPointerHover);
+            UIComponent* ui = scene->findComponent<UIComponent>(lastUIFromPointerHover);
+            if (transform && ui){
+                if (signature.test(scene->getComponentId<ButtonComponent>())){
+                    ButtonComponent* button = scene->findComponent<ButtonComponent>(lastUIFromPointerHover);
+                    if (button){
+                        button->hovered = false;
+                        applyButtonVisual(lastUIFromPointerHover, *button, *ui, true);
+                    }
+                }
+
+                ui->onPointerLeave.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
+            }
+        }
+
+        if (isLiveUIEntity(entity)){
+            Signature signature = scene->getSignature(entity);
+            Transform* transform = scene->findComponent<Transform>(entity);
+            UIComponent* ui = scene->findComponent<UIComponent>(entity);
+            if (transform && ui){
+                if (signature.test(scene->getComponentId<ButtonComponent>())){
+                    ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
+                    if (button){
+                        button->hovered = true;
+                        applyButtonVisual(entity, *button, *ui, true);
+                    }
+                }
+
+                ui->onPointerEnter.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
+            }
+        }
+
+        lastUIFromPointerHover = entity;
+    }
+}
+
 void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
     Entity currentUIFromPointerHover = NULL_ENTITY;
+    Entity currentHintText = NULL_ENTITY;
+    int currentHint = -1;
 
     for (int i = 0; i < layouts->size(); i++){
         UILayoutComponent& layout = layouts->getComponentFromIndex(i);
@@ -4246,7 +4405,18 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
 
-            if (isVisibleToCamera(transform) && isPointerOver(entity, signature, x, y)){
+            if (!isVisibleToCamera(transform))
+                continue;
+
+            // a hint does not take the pointer, but what does can cover it
+            const bool over = isPointerOver(entity, signature, x, y);
+            const int hintAt = getHintAt(entity, x, y);
+            if (over || hintAt >= 0){
+                currentHintText = entity;
+                currentHint = hintAt;
+            }
+
+            if (over){
                 currentUIFromPointerHover = entity;
                 cursor = CursorType::ARROW;
 
@@ -4290,43 +4460,41 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
     }
 
     setHoveredLink(currentUIFromPointerHover, getLinkAt(currentUIFromPointerHover, x, y));
+    setHoveredHint(currentHintText, currentHint);
+    setHovered(currentUIFromPointerHover, x, y);
+}
 
-    if (currentUIFromPointerHover != lastUIFromPointerHover){
-        if (isLiveUIEntity(lastUIFromPointerHover)){
-            Signature signature = scene->getSignature(lastUIFromPointerHover);
-            Transform* transform = scene->findComponent<Transform>(lastUIFromPointerHover);
-            UIComponent* ui = scene->findComponent<UIComponent>(lastUIFromPointerHover);
-            if (transform && ui){
-                if (signature.test(scene->getComponentId<ButtonComponent>())){
-                    ButtonComponent* button = scene->findComponent<ButtonComponent>(lastUIFromPointerHover);
-                    if (button){
-                        button->hovered = false;
-                        applyButtonVisual(lastUIFromPointerHover, *button, *ui, true);
-                    }
-                }
+void UISystem::eventOnPointerLeave(){
+    hoverUpdates = 0;
+    setHoveredLink(NULL_ENTITY, -1);
+    setHoveredHint(NULL_ENTITY, -1);
+    setHovered(NULL_ENTITY, hoverPos.x, hoverPos.y);
+}
 
-                ui->onPointerLeave.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
-            }
-        }
+void UISystem::resetPointer(){
+    lastUIFromPointer = NULL_ENTITY;
+    lastUIFromPointerHover = NULL_ENTITY;
+    lastUIFromClick = NULL_ENTITY;
+    lastPanelFromPointer = NULL_ENTITY;
+    textEditSelecting = NULL_ENTITY;
+    draggedView = NULL_ENTITY;
+    hoveredLinkText = NULL_ENTITY;
+    pointerDragging = false;
+    pointerInternalGesture = false;
+    lastPointerPos = Vector2(-1, -1);
+    hoverUpdates = 0;
 
-        if (isLiveUIEntity(currentUIFromPointerHover)){
-            Signature signature = scene->getSignature(currentUIFromPointerHover);
-            Transform* transform = scene->findComponent<Transform>(currentUIFromPointerHover);
-            UIComponent* ui = scene->findComponent<UIComponent>(currentUIFromPointerHover);
-            if (transform && ui){
-                if (signature.test(scene->getComponentId<ButtonComponent>())){
-                    ButtonComponent* button = scene->findComponent<ButtonComponent>(currentUIFromPointerHover);
-                    if (button){
-                        button->hovered = true;
-                        applyButtonVisual(currentUIFromPointerHover, *button, *ui, true);
-                    }
-                }
+    hideHint();
+    hintText = NULL_ENTITY;
+    hoveredHint = -1;
 
-                ui->onPointerEnter.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
-            }
-        }
-
-        lastUIFromPointerHover = currentUIFromPointerHover;
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (int i = 0; i < views->size(); i++){
+        views->getComponentFromIndex(i).velocity = Vector2(0, 0);
+    }
+    auto scrollbars = scene->getComponentArray<ScrollbarComponent>();
+    for (int i = 0; i < scrollbars->size(); i++){
+        scrollbars->getComponentFromIndex(i).barPointerDown = false;
     }
 }
 
@@ -4370,7 +4538,9 @@ bool UISystem::eventOnPointerScroll(float x, float y, float xoffset, float yoffs
         const Transform* transform = scene->findComponent<Transform>(entity);
         if (!transform || !isVisibleToCamera(*transform))
             continue;
-        if (isPointerOver(entity, scene->getSignature(entity), x, y))
+        // a view takes it without an image too
+        const Signature signature = scene->getSignature(entity);
+        if (isPointerOver(entity, signature, x, y) || (signature.test(scene->getComponentId<ScrollViewComponent>()) && isPointerInView(entity, x, y)))
             over = entity;
     }
 
@@ -4458,8 +4628,18 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         }
     }
 
-    if (componentId == scene->getComponentId<TextComponent>() && entity == hoveredLinkText) {
-        hoveredLinkText = NULL_ENTITY;
+    if (componentId == scene->getComponentId<TextComponent>()) {
+        if (entity == hoveredLinkText) {
+            hoveredLinkText = NULL_ENTITY;
+        }
+        if (entity == hintText) {
+            hideHint();
+            hintText = NULL_ENTITY;
+            hoveredHint = -1;
+        }
+        if (entity == hintBox) {
+            hintBox = NULL_ENTITY;
+        }
     }
 
     if (componentId == scene->getComponentId<ButtonComponent>()) {

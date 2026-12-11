@@ -1517,9 +1517,12 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents())
+            if (scene->canReceiveUIEvents()){
                 if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
                     uiEventReceived = true;
+                // a finger does not hover
+                scene->getSystem<UISystem>()->eventOnPointerLeave();
+            }
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
@@ -1702,6 +1705,10 @@ void Engine::systemMouseEnter(){
 void Engine::systemMouseLeave(){
     //-----------------
     Input::releaseMouseEntered();
+    for (Scene* scene : getScenesSnapshot()){
+        if (scene->canReceiveUIEvents())
+            scene->getSystem<UISystem>()->eventOnPointerLeave();
+    }
     Engine::onMouseLeave.call();
     //-----------------
 }

@@ -54,6 +54,9 @@ namespace doriax{
         FunctionSubscribe<void(std::string)> onLinkClick;
         FunctionSubscribe<void(std::string)> onLinkEnter;
         FunctionSubscribe<void(std::string)> onLinkLeave;
+        // without a handler the engine shows the hint in a box
+        FunctionSubscribe<void(std::string)> onHintEnter;
+        FunctionSubscribe<void(std::string)> onHintLeave;
 
         std::vector<Vector2> charPositions;
         //visual span of each codepoint, for a bidi aware caret and selection
