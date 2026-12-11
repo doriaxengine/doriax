@@ -1962,6 +1962,38 @@ std::vector<Entity> editor::ProjectUtils::getOwnedCascadeEntities(EntityRegistry
         }
     }
 
+    // the parts a widget takes with it, as UISystem does
+    auto appendPart = [&](Entity part) {
+        if (part != NULL_ENTITY && registry->isEntityCreated(part) && registry->isParentOf(owner, part)) {
+            append(part);
+        }
+    };
+    if (componentType == ComponentType::ButtonComponent) {
+        if (const ButtonComponent* button = registry->findComponent<ButtonComponent>(owner)) {
+            appendPart(button->label);
+        }
+    } else if (componentType == ComponentType::PanelComponent) {
+        if (const PanelComponent* panel = registry->findComponent<PanelComponent>(owner)) {
+            for (Entity part : {panel->headerimage, panel->headercontainer, panel->headertext}) appendPart(part);
+        }
+    } else if (componentType == ComponentType::ProgressbarComponent) {
+        if (const ProgressbarComponent* progressbar = registry->findComponent<ProgressbarComponent>(owner)) {
+            appendPart(progressbar->fill);
+        }
+    } else if (componentType == ComponentType::ScrollbarComponent) {
+        if (const ScrollbarComponent* scrollbar = registry->findComponent<ScrollbarComponent>(owner)) {
+            appendPart(scrollbar->bar);
+        }
+    } else if (componentType == ComponentType::ScrollViewComponent) {
+        if (const ScrollViewComponent* view = registry->findComponent<ScrollViewComponent>(owner)) {
+            for (Entity part : {view->verticalBar, view->horizontalBar}) appendPart(part);
+        }
+    } else if (componentType == ComponentType::TextEditComponent) {
+        if (const TextEditComponent* textedit = registry->findComponent<TextEditComponent>(owner)) {
+            for (Entity part : {textedit->text, textedit->selection, textedit->cursor}) appendPart(part);
+        }
+    }
+
     return result;
 }
 
