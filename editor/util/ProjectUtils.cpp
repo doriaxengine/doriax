@@ -52,6 +52,7 @@
 #include "component/ImageComponent.h"
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/ProgressbarComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/MeshPolygonComponent.h"
@@ -842,7 +843,7 @@ bool editor::ProjectUtils::hasCustomMeshParenting(Scene* scene, Entity model) {
     return scene->getSystem<MeshSystem>()->hasCustomMeshParenting(model, scene->getComponent<ModelComponent>(model));
 }
 
-// Button, scrollbar, progress bar, text edit and panel parts
+// Button, scrollbar, scroll view, progress bar, text edit and panel parts
 static Entity getLockedUIParent(Scene* scene, Entity entity){
     Signature signature = scene->getSignature(entity);
     if (!signature.test(scene->getComponentId<Transform>())){
@@ -867,6 +868,13 @@ static Entity getLockedUIParent(Scene* scene, Entity entity){
     if (parentSignature.test(scene->getComponentId<ScrollbarComponent>())){
         ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(parent);
         if (scrollbar.bar == entity){
+            return parent;
+        }
+    }
+
+    if (parentSignature.test(scene->getComponentId<ScrollViewComponent>())){
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(parent);
+        if (view.verticalBar == entity || view.horizontalBar == entity){
             return parent;
         }
     }
@@ -1728,6 +1736,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<ScrollbarComponent>(entity, Stream::decodeScrollbarComponent(componentNode));
             }
             break;
+        case ComponentType::ScrollViewComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<ScrollViewComponent>(entity, {});
+            }else{
+                registry->addComponent<ScrollViewComponent>(entity, Stream::decodeScrollViewComponent(componentNode));
+            }
+            break;
         case ComponentType::SkyComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<SkyComponent>(entity, {});
@@ -2283,6 +2298,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
             }
             registry->removeComponent<ScrollbarComponent>(entity);
             break;
+        case ComponentType::ScrollViewComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeScrollViewComponent(registry->getComponent<ScrollViewComponent>(entity));
+            }
+            registry->removeComponent<ScrollViewComponent>(entity);
+            break;
         case ComponentType::SkyComponent:
             if (encodeComponent){
                 oldComponent = Stream::encodeSkyComponent(registry->getComponent<SkyComponent>(entity));
@@ -2828,6 +2849,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<SoundComponent>()))       return handleClass("Sound");
     if (signature.test(scene->getComponentId<ButtonComponent>()))      return objectClass("Button");
     if (signature.test(scene->getComponentId<ScrollbarComponent>()))   return objectClass("Scrollbar");
+    if (signature.test(scene->getComponentId<ScrollViewComponent>()))  return objectClass("ScrollView");
     if (signature.test(scene->getComponentId<ProgressbarComponent>())) return objectClass("Progressbar");
     if (signature.test(scene->getComponentId<TextEditComponent>()))    return objectClass("TextEdit");
     if (signature.test(scene->getComponentId<TextComponent>()))        return objectClass("Text");

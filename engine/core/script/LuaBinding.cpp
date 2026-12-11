@@ -51,6 +51,7 @@
 #include "object/ui/Panel.h"
 #include "object/ui/Scrollbar.h"
 #include "object/ui/Progressbar.h"
+#include "object/ui/ScrollView.h"
 #include "object/ui/TextEdit.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "object/physics/Body2D.h"
@@ -666,6 +667,7 @@ bool LuaBinding::pushEntityHandleByType(lua_State* L, doriax::Scene* scene, dori
     DISPATCH_TYPE(Panel, "panel");
     DISPATCH_TYPE(Scrollbar, "scrollbar");
     DISPATCH_TYPE(Progressbar, "progressbar");
+    DISPATCH_TYPE(ScrollView, "scrollview");
     DISPATCH_TYPE(TextEdit, "textedit");
     DISPATCH_TYPE(Bone, "bone");
     DISPATCH_TYPE(Bone2D, "bone2d");

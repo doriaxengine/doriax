@@ -18,6 +18,7 @@
 #include "component/ButtonComponent.h"
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/ProgressbarComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/TextEditComponent.h"
@@ -37,6 +38,9 @@ namespace doriax{
         Entity lastUIFromClick;
         Entity lastPanelFromPointer;
         Entity textEditSelecting;
+        Entity draggedView; // scroll view the pointer holds
+        Vector2 hoverPos;
+        unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
         Entity hoveredLinkText; // text whose hoveredLink is under the pointer
         std::string pressedLink;
         Vector2 lastPointerDownPos;
@@ -95,6 +99,18 @@ namespace doriax{
         //Scrollbar
         void updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent& layout);
 
+        //ScrollView
+        // what its content shows in, without the bars
+        Rect getScrollArea(Entity entity);
+        void updateScrollView(double dt, Entity entity);
+        void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
+        // the view around the element that can go this way
+        Entity findScrollView(Entity entity, Vector2 offset) const;
+        bool startScrollDrag(Entity entity, Vector2 offset);
+        void scrollDrag(Vector2 pointerDiff);
+        void updatePointerHover(float x, float y, CursorType& cursor);
+        bool isInsideScrollViews(Entity entity, float x, float y);
+
         //Progressbar
         void updateProgressbar(Entity entity, ProgressbarComponent& progressbar, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
 
@@ -133,6 +149,8 @@ namespace doriax{
         void changeFocus(Entity entity, bool focused);
         void hideVirtualKeyboard();
         Rect getImageClipRect(Entity image, const ImageComponent& img);
+        // bounds on the canvas, cut by the images above it
+        Rect getVisibleRect(Entity entity);
         Rect getButtonVisibleRect(Entity entity);
         std::vector<std::pair<Entity, Vector2>> getNavigationTargets();
         bool isNavigationTarget(Entity entity);
@@ -193,6 +211,11 @@ namespace doriax{
 
         Vector2 getTextMinSize(TextComponent& text);
 
+        // space the visible bars take from the content
+        Vector2 getScrollBarsSize(const ScrollViewComponent& view) const;
+        // scrolls every view around the element until it shows
+        void scrollIntoView(Entity entity);
+
         void resetButtonStates();
 
         // the focus that keys and gamepads move, NULL_ENTITY clears it
@@ -205,6 +228,7 @@ namespace doriax{
         bool eventOnPointerDown(float x, float y);
         bool eventOnPointerUp(float x, float y);
         bool eventOnPointerMove(float x, float y);
+        bool eventOnPointerScroll(float x, float y, float xoffset, float yoffset);
         bool eventOnNavigate(NavigationDirection direction);
         bool eventOnSubmitDown();
         bool eventOnSubmitUp();
@@ -220,6 +244,7 @@ namespace doriax{
         void createButtonObjects(Entity entity, ButtonComponent& button);
         void createPanelObjects(Entity entity, PanelComponent& panel);
         void createScrollbarObjects(Entity entity, ScrollbarComponent& scrollbar);
+        void createScrollViewObjects(Entity entity, ScrollViewComponent& view);
         void createProgressbarObjects(Entity entity, ProgressbarComponent& progressbar);
         void createTextEditObjects(Entity entity, TextEditComponent& textedit);
 

@@ -49,6 +49,7 @@
 #include "component/ButtonComponent.h"
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/ProgressbarComponent.h"
 #include "component/TextEditComponent.h"
 #include "component/MeshPolygonComponent.h"

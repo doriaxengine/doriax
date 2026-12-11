@@ -217,6 +217,47 @@ bool editor::CreateEntityCmd::execute(){
         UIComponent& barUi = scene->getComponent<UIComponent>(scrollbarComp.bar);
         barUi.color = Vector4(0.45f, 0.45f, 0.5f, 1.0f);
 
+    }else if (type == EntityCreationType::SCROLLVIEW){
+
+        scene->addComponent<Transform>(entity, {});
+        scene->addComponent<UILayoutComponent>(entity, {});
+        scene->addComponent<UIComponent>(entity, {});
+        scene->addComponent<ScrollViewComponent>(entity, {});
+        scene->addComponent<ImageComponent>(entity, {});
+
+        UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+        layout.width = 250;
+        layout.height = 200;
+
+        scene->getComponent<UIComponent>(entity).color = Vector4(0.0f, 0.0f, 0.0f, 0.4f);
+
+        // under the bars in the drawing order
+        Entity content = scene->createUserEntity();
+        scene->addComponent<Transform>(content, {});
+        scene->addComponent<UILayoutComponent>(content, {});
+        scene->addComponent<UIContainerComponent>(content, {});
+        scene->addEntityChild(entity, content, false);
+
+        UILayoutComponent& contentLayout = scene->getComponent<UILayoutComponent>(content);
+        contentLayout.anchorPreset = AnchorPreset::TOP_WIDE;
+        contentLayout.usingAnchors = true;
+
+        ScrollViewComponent& viewComp = scene->getComponent<ScrollViewComponent>(entity);
+        scene->getSystem<UISystem>()->createScrollViewObjects(entity, viewComp);
+
+        scene->setEntityName(content, "Content");
+        scene->setEntityName(viewComp.verticalBar, "VerticalBar");
+        scene->setEntityName(viewComp.horizontalBar, "HorizontalBar");
+
+        registerChildEntity(content, entity);
+        for (Entity bar : {viewComp.verticalBar, viewComp.horizontalBar}){
+            Entity handle = scene->getComponent<ScrollbarComponent>(bar).bar;
+            scene->setEntityName(handle, "Bar");
+
+            registerChildEntity(bar, entity);
+            registerChildEntity(handle, bar);
+        }
+
     }else if (type == EntityCreationType::PROGRESSBAR){
 
         scene->addComponent<Transform>(entity, {});

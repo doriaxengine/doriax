@@ -16,6 +16,7 @@
 #include "texture/IBLEnvironment.h"
 #include "util/Angle.h"
 #include "util/Color.h"
+#include "subsystem/UISystem.h"
 #include "util/TextLayout.h"
 #include "buffer/ExternalBuffer.h"
 #include "math/AABB.h"
@@ -9423,7 +9424,17 @@ void RenderSystem::destroyCamera(CameraComponent& camera, bool entityDestroyed){
     }
 }
 
-Rect RenderSystem::getScissorRect(UILayoutComponent& layout, ImageComponent& img, Transform& transform, const Rect& passViewport){
+// the pixels an image of this rect covers
+static Rect getCoveredPixels(const Rect& rect){
+    const float left = std::ceil(rect.getX() - 0.5f);
+    const float bottom = std::ceil(rect.getY() - 0.5f);
+    const float right = std::ceil(rect.getX() + rect.getWidth() - 0.5f);
+    const float top = std::ceil(rect.getY() + rect.getHeight() - 0.5f);
+
+    return Rect(left, bottom, right - left, top - bottom);
+}
+
+Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const ImageComponent& img, Transform& transform, const Rect& passViewport){
     // the scissor is in the pass target pixels, so it follows the viewport the color pass
     // applied: offscreen targets start at (0,0), a swapchain keeps the letterbox offset
     float viewX = passViewport.getX();
@@ -13484,6 +13495,11 @@ void RenderSystem::draw(){
 
                         parentScissorActive = parentLayout.scissorActive;
                         parentScissor = parentLayout.scissor;
+
+                        // the content stops at the bars
+                        ScrollViewComponent* view = findComponent<ScrollViewComponent>(scene, transform.parent, parentSignature);
+                        if (view && entity != view->verticalBar && entity != view->horizontalBar)
+                            parentScissor = view->scissor;
                     }
                 }
 
@@ -13509,9 +13525,13 @@ void RenderSystem::draw(){
                     }
                 }
 
+                // a scroll view clips without an image too
+                ScrollViewComponent* view = findComponent<ScrollViewComponent>(scene, entity, signature);
+                const ImageComponent* image = findComponent<ImageComponent>(scene, entity, signature);
                 // buttons do not clip their label to the patch margins
-                if (signature.test(scene->getComponentId<ImageComponent>()) && !signature.test(scene->getComponentId<ButtonComponent>())){
-                    ImageComponent& img = scene->getComponent<ImageComponent>(entity);
+                if (view || (image && !signature.test(scene->getComponentId<ButtonComponent>()))){
+                    static const ImageComponent noImage;
+                    const ImageComponent& img = image ? *image : noImage;
 
                     layout.scissor = getScissorRect(layout, img, transform, colorPassViewport);
                     // applied or not: a clipped away element still passes the empty rect down
@@ -13519,6 +13539,14 @@ void RenderSystem::draw(){
                         layout.scissor.fitOnRect(parentScissor);
                     }
                     layout.scissorActive = true;
+
+                    if (view){
+                        const Vector2 bars = scene->getSystem<UISystem>()->getScrollBarsSize(*view);
+                        ImageComponent area = img;
+                        area.patchMarginRight += (unsigned int)bars.x;
+                        area.patchMarginBottom += (unsigned int)bars.y;
+                        view->scissor = getCoveredPixels(getScissorRect(layout, area, transform, colorPassViewport).fitOnRect(layout.scissor));
+                    }
                 }
 
                 if (clippedAway)

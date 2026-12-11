@@ -846,6 +846,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"text", EntityCreationType::TEXT},
         {"button", EntityCreationType::BUTTON},
         {"scrollbar", EntityCreationType::SCROLLBAR},
+        {"scrollview", EntityCreationType::SCROLLVIEW},
         {"progressbar", EntityCreationType::PROGRESSBAR},
         {"textedit", EntityCreationType::TEXTEDIT},
         {"panel", EntityCreationType::PANEL},

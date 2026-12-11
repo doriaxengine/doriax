@@ -15,6 +15,7 @@
 #include "component/UILayoutComponent.h"
 #include "component/UIComponent.h"
 #include "component/ImageComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/CameraComponent.h"
 #include "component/LightComponent.h"
 #include "component/PointsComponent.h"
@@ -971,7 +972,7 @@ namespace doriax{
 		void updateAxisPlanes(const CameraComponent& camera);
 		void drawSettledSprite(int settled, size_t index, const Transform& transform);
 		void flushSpriteSegment();
-		Rect getScissorRect(UILayoutComponent& layout, ImageComponent& img, Transform& transform, const Rect& passViewport);
+		Rect getScissorRect(UILayoutComponent& layout, const ImageComponent& img, Transform& transform, const Rect& passViewport);
 
 		// mesh LOD
 		struct LodAttribute{

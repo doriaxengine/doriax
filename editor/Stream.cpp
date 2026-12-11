@@ -4478,6 +4478,11 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::ScrollbarComponent, true)] = encodeScrollbarComponent(scrollbar);
     }
 
+    if (signature.test(registry->getComponentId<ScrollViewComponent>())) {
+        ScrollViewComponent view = registry->getComponent<ScrollViewComponent>(entity);
+        compNode[Catalog::getComponentName(ComponentType::ScrollViewComponent, true)] = encodeScrollViewComponent(view);
+    }
+
     if (signature.test(registry->getComponentId<ProgressbarComponent>())) {
         ProgressbarComponent progressbar = registry->getComponent<ProgressbarComponent>(entity);
         compNode[Catalog::getComponentName(ComponentType::ProgressbarComponent, true)] = encodeProgressbarComponent(progressbar);
@@ -4862,6 +4867,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::ScrollbarComponent, existing, &scrollbar);
             registry->getComponent<ScrollbarComponent>(entity) = scrollbar;
             Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::ScrollViewComponent, true);
+    if (compNode[compName]) {
+        ScrollViewComponent* existing = registry->findComponent<ScrollViewComponent>(entity);
+        ScrollViewComponent view = decodeScrollViewComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<ScrollViewComponent>())){
+            registry->addComponent<ScrollViewComponent>(entity, view);
+        }else{
+            registry->getComponent<ScrollViewComponent>(entity) = view;
         }
     }
 
@@ -6017,6 +6033,40 @@ ScrollbarComponent editor::Stream::decodeScrollbarComponent(const YAML::Node& no
     scrollbar.needUpdateScrollbar = true;
 
     return scrollbar;
+}
+
+YAML::Node editor::Stream::encodeScrollViewComponent(const ScrollViewComponent& view) {
+    YAML::Node node;
+    node["verticalBar"] = view.verticalBar;
+    node["horizontalBar"] = view.horizontalBar;
+    node["scrollVertical"] = view.scrollVertical;
+    node["scrollHorizontal"] = view.scrollHorizontal;
+    node["scroll"] = encodeVector2(view.scroll);
+    node["wheelStep"] = view.wheelStep;
+    node["dragScroll"] = view.dragScroll;
+    node["autoHideBars"] = view.autoHideBars;
+    node["followEnd"] = view.followEnd;
+    return node;
+}
+
+ScrollViewComponent editor::Stream::decodeScrollViewComponent(const YAML::Node& node, const ScrollViewComponent* oldView) {
+    ScrollViewComponent view;
+
+    if (oldView) {
+        view = *oldView;
+    }
+
+    if (node["verticalBar"]) view.verticalBar = node["verticalBar"].as<Entity>();
+    if (node["horizontalBar"]) view.horizontalBar = node["horizontalBar"].as<Entity>();
+    if (node["scrollVertical"]) view.scrollVertical = node["scrollVertical"].as<bool>();
+    if (node["scrollHorizontal"]) view.scrollHorizontal = node["scrollHorizontal"].as<bool>();
+    if (node["scroll"]) view.scroll = decodeVector2(node["scroll"]);
+    if (node["wheelStep"]) view.wheelStep = node["wheelStep"].as<float>();
+    if (node["dragScroll"]) view.dragScroll = node["dragScroll"].as<bool>();
+    if (node["autoHideBars"]) view.autoHideBars = node["autoHideBars"].as<bool>();
+    if (node["followEnd"]) view.followEnd = node["followEnd"].as<bool>();
+
+    return view;
 }
 
 YAML::Node editor::Stream::encodeProgressbarComponent(const ProgressbarComponent& progressbar) {

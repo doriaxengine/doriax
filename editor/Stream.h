@@ -297,6 +297,9 @@ namespace doriax::editor {
         static YAML::Node encodeScrollbarComponent(const ScrollbarComponent& scrollbar);
         static ScrollbarComponent decodeScrollbarComponent(const YAML::Node& node, const ScrollbarComponent* oldScrollbar = nullptr);
 
+        static YAML::Node encodeScrollViewComponent(const ScrollViewComponent& view);
+        static ScrollViewComponent decodeScrollViewComponent(const YAML::Node& node, const ScrollViewComponent* oldView = nullptr);
+
         static YAML::Node encodeProgressbarComponent(const ProgressbarComponent& progressbar);
         static ProgressbarComponent decodeProgressbarComponent(const YAML::Node& node, const ProgressbarComponent* oldProgressbar = nullptr);
 
