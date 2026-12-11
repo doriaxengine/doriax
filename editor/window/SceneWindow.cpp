@@ -1269,6 +1269,16 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             forwardMouse = false;
         }
 
+        // the mouse comes and goes as in a window of the game
+        const bool mouseInside = forwardMouse && !project->isSimulateTouch();
+        if (mouseInside && playMouseInsideId != sceneProject->id) {
+            playMouseInsideId = sceneProject->id;
+            Engine::systemMouseEnter();
+        } else if (!mouseInside && playMouseInsideId == sceneProject->id) {
+            playMouseInsideId = NULL_PROJECT_SCENE;
+            Engine::systemMouseLeave();
+        }
+
         if (forwardMouse) {
             float x = mousePos.x - windowPos.x;
             float y = mousePos.y - windowPos.y;
@@ -1360,6 +1370,10 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // Play stopped, paused or detached with input still held
         if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
         if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);
+        if (playMouseInsideId == sceneProject->id) {
+            playMouseInsideId = NULL_PROJECT_SCENE;
+            Engine::systemMouseLeave();
+        }
     }
 
     // The editor camera takes no input while the game camera is drawn

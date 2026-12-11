@@ -68,6 +68,7 @@ namespace doriax::editor {
         // pointer leaves the viewport, well before the button comes up.
         std::set<int> playPressedMouseButtons;
         uint32_t playMouseSceneId = NULL_PROJECT_SCENE;
+        uint32_t playMouseInsideId = NULL_PROJECT_SCENE; // scene that got the mouse enter
         bool playMouseClaimed = false;
         ImVec2 playMousePos = ImVec2(0, 0);
 
