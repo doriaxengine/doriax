@@ -5,6 +5,7 @@
 
 #include "PlatformMenu.h"
 #include "EditorExtension.h"
+#include "ExtensionGizmo.h"
 
 #include <filesystem>
 #include <future>
@@ -47,6 +48,9 @@ namespace doriax::editor {
         PlatformMenuItem buildMenu(uint32_t commandId) const;
         void runCommand(const std::string& payload);
         void drawWindows();
+        // The extensions' gizmos over a scene view being edited.
+        // True when one of their handles has the mouse
+        bool drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info);
 
         // Called by the extensions
         Project* getProject() const;

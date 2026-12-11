@@ -397,6 +397,7 @@ namespace doriax::editor{
         Structure* getStructureWindow() const;
         TerrainEditWindow* getTerrainEditWindow() const;
         TilemapEditWindow* getTilemapEditWindow() const;
+        EditorExtensions& getExtensions();
         AiChatWindow* getAiChatWindow() const;
         ai::McpServer* getMcpServer() const;
         void openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat = false);

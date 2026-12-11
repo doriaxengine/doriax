@@ -2434,8 +2434,29 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
             handleTileRectDragDrop(&sceneProject);
         }
 
+        // Gizmos of editor extensions; a handle keeps the mouse to itself
+        if (isStopped && !isCameraPreview && sceneProject.sceneRender->getCamera()) {
+            ExtensionGizmo::View view;
+            view.sceneId = sceneProject.id;
+            view.camera = sceneProject.sceneRender->getCamera();
+            view.originX = ImGui::GetWindowPos().x;
+            view.originY = ImGui::GetWindowPos().y;
+            const ImVec2 engineScale = canvasEngineScale(sceneProject.id);
+            view.scaleX = engineScale.x;
+            view.scaleY = engineScale.y;
+            view.hovered = ImGui::IsWindowHovered();
+            EditorExtension::GizmoView info;
+            info.sceneId = sceneProject.id;
+            info.path = FileUtils::pathToGenericUtf8(sceneProject.filepath);
+            info.type = sceneProject.sceneType == SceneType::SCENE_3D ? "3d" : (sceneProject.sceneType == SceneType::SCENE_UI ? "ui" : "2d");
+            for (Entity entity : project->getSelectedEntities(sceneProject.id)) info.selected.push_back(entity);
+            if (Backend::getApp().getExtensions().drawGizmos(view, info)) {
+                suppressLeftMouseUntilRelease[sceneProject.id] = true;
+            }
+        }
+
         // Viewport gizmo click-to-snap (3D scenes only)
-        if (sceneProject.sceneType == SceneType::SCENE_3D && (isStopped || isCameraDetached) && !isCameraPreview) {
+        if (sceneProject.sceneType == SceneType::SCENE_3D && (isStopped || isCameraDetached) && !isCameraPreview && !suppressLeftMouseUntilRelease[sceneProject.id]) {
             if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 ImVec2 windowPos = ImGui::GetWindowPos();
                 ImGuiIO& io = ImGui::GetIO();

@@ -3355,6 +3355,10 @@ editor::TerrainEditWindow* editor::App::getTerrainEditWindow() const{
     return terrainEditWindow;
 }
 
+editor::EditorExtensions& editor::App::getExtensions(){
+    return extensions;
+}
+
 editor::TilemapEditWindow* editor::App::getTilemapEditWindow() const{
     return tilemapEditWindow;
 }

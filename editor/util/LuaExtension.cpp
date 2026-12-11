@@ -4,6 +4,7 @@
 #include "LuaExtension.h"
 
 #include "EditorExtensions.h"
+#include "ExtensionGizmo.h"
 #include "ExtensionUI.h"
 #include "Project.h"
 #include "util/FileUtils.h"
@@ -139,6 +140,32 @@ namespace {
             }));
         }
         return raise(L, failed);
+    }
+
+    // Editor.addGizmo(draw): draw(view) runs for each scene view being edited
+    int luaAddGizmo(lua_State* L) {
+        luaL_checktype(L, 1, LUA_TFUNCTION);
+        editor::LuaExtension* extension = getExtension(L);
+        const auto function = std::make_shared<LuaFunction>(L, 1);
+        extension->addGizmo([extension, function](const editor::EditorExtension::GizmoView& view) {
+            extension->callFunction(function->ref, [&view](lua_State* L) {
+                lua_createtable(L, 0, 4);
+                lua_pushinteger(L, view.sceneId);
+                lua_setfield(L, -2, "sceneId");
+                lua_pushlstring(L, view.path.data(), view.path.size());
+                lua_setfield(L, -2, "path");
+                lua_pushstring(L, view.type.c_str());
+                lua_setfield(L, -2, "type");
+                lua_createtable(L, static_cast<int>(view.selected.size()), 0);
+                for (size_t i = 0; i < view.selected.size(); i++) {
+                    lua_pushinteger(L, view.selected[i]);
+                    lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+                }
+                lua_setfield(L, -2, "selected");
+                return 1;
+            });
+        });
+        return 0;
     }
 
     // Editor.run(command, callback, options): its id
@@ -559,6 +586,108 @@ namespace {
         return 2;
     }
 
+    void checkGizmo(lua_State* L) {
+        if (!editor::ExtensionGizmo::isDrawing()) luaL_error(L, "Gizmo functions run only while a gizmo draws");
+    }
+
+    // A number of a table, by name or by place; false when it has none
+    bool getNumber(lua_State* L, int table, const char* name, int place, float& value) {
+        if (lua_getfield(L, table, name) == LUA_TNIL) {
+            lua_pop(L, 1);
+            lua_geti(L, table, place);
+        }
+        const bool found = lua_type(L, -1) == LUA_TNUMBER;
+        if (found) value = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        return found;
+    }
+
+    // {x, y, z} or {x = , y = , z = }; z is 0 when left out
+    Vector3 checkPosition(lua_State* L, int index) {
+        luaL_checktype(L, index, LUA_TTABLE);
+        Vector3 position(0, 0, 0);
+        if (!getNumber(L, index, "x", 1, position.x) || !getNumber(L, index, "y", 2, position.y)) {
+            luaL_argerror(L, index, "a position needs x and y");
+        }
+        getNumber(L, index, "z", 3, position.z);
+        return position;
+    }
+
+    // {r, g, b, a} or named, from 0 to 1; nil is the default
+    Vector4 optColor(lua_State* L, int index) {
+        Vector4 color = editor::ExtensionGizmo::getDefaultColor();
+        if (lua_isnoneornil(L, index)) return color;
+        luaL_checktype(L, index, LUA_TTABLE);
+        if (!getNumber(L, index, "r", 1, color.x) || !getNumber(L, index, "g", 2, color.y) || !getNumber(L, index, "b", 3, color.z)) {
+            luaL_argerror(L, index, "a color needs r, g and b");
+        }
+        getNumber(L, index, "a", 4, color.w);
+        return color;
+    }
+
+    void pushPosition(lua_State* L, const Vector3& position) {
+        lua_createtable(L, 0, 3);
+        lua_pushnumber(L, position.x);
+        lua_setfield(L, -2, "x");
+        lua_pushnumber(L, position.y);
+        lua_setfield(L, -2, "y");
+        lua_pushnumber(L, position.z);
+        lua_setfield(L, -2, "z");
+    }
+
+    // Gizmo.line(from, to, color, width)
+    int gizmoLine(lua_State* L) {
+        checkGizmo(L);
+        const Vector3 from = checkPosition(L, 1);
+        const Vector3 to = checkPosition(L, 2);
+        const Vector4 color = optColor(L, 3);
+        const float width = static_cast<float>(luaL_optnumber(L, 4, 1.5));
+        editor::ExtensionGizmo::line(from, to, color, width);
+        return 0;
+    }
+
+    // Gizmo.text(position, text, color)
+    int gizmoText(lua_State* L) {
+        checkGizmo(L);
+        const Vector3 position = checkPosition(L, 1);
+        size_t length = 0;
+        const char* text = luaL_checklstring(L, 2, &length);
+        const Vector4 color = optColor(L, 3);
+        editor::ExtensionGizmo::text(position, std::string(text, length), color);
+        return 0;
+    }
+
+    // Gizmo.point(id, position, options): the position, whether it
+    // moved in this frame and whether its drag ended in it
+    int gizmoPoint(lua_State* L) {
+        checkGizmo(L);
+        const char* id = luaL_checkstring(L, 1);
+        Vector3 position = checkPosition(L, 2);
+        Vector4 color = editor::ExtensionGizmo::getDefaultColor();
+        float size = 5.0f;
+        static const char* const planes[] = {"view", "xy", "xz", "yz"};
+        int plane = 0;
+        if (!lua_isnoneornil(L, 3)) {
+            luaL_checktype(L, 3, LUA_TTABLE);
+            lua_getfield(L, 3, "color");
+            color = optColor(L, lua_gettop(L));
+            lua_getfield(L, 3, "size");
+            size = static_cast<float>(luaL_optnumber(L, -1, size));
+            if (lua_getfield(L, 3, "plane") != LUA_TNIL) {
+                const char* name = lua_tostring(L, -1);
+                for (plane = 0; plane < 4 && (!name || std::strcmp(name, planes[plane]) != 0); plane++) {}
+                if (plane == 4) return luaL_error(L, "Gizmo.point: plane is \"view\", \"xy\", \"xz\" or \"yz\"");
+            }
+            lua_pop(L, 3);
+        }
+        const editor::ExtensionGizmo::Drag drag = editor::ExtensionGizmo::point(id, position, color, size,
+            static_cast<editor::ExtensionGizmo::Plane>(plane));
+        pushPosition(L, position);
+        lua_pushboolean(L, drag.changed);
+        lua_pushboolean(L, drag.released);
+        return 3;
+    }
+
     int traceback(lua_State* L) {
         const char* message = lua_tostring(L, 1);
         luaL_traceback(L, L, message ? message : "error", 1);
@@ -569,6 +698,7 @@ namespace {
         {"addMenuItem", luaAddMenuItem},
         {"addWindow", luaAddWindow},
         {"on", luaOn},
+        {"addGizmo", luaAddGizmo},
         {"openWindow", luaOpenWindow},
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},
@@ -581,6 +711,13 @@ namespace {
         {"pluginName", luaPluginName},
         {"pluginPath", luaPluginPath},
         {"projectPath", luaProjectPath},
+        {nullptr, nullptr}
+    };
+
+    const luaL_Reg gizmoFunctions[] = {
+        {"line", gizmoLine},
+        {"text", gizmoText},
+        {"point", gizmoPoint},
         {nullptr, nullptr}
     };
 
@@ -657,6 +794,8 @@ std::string editor::LuaExtension::load() {
     lua_setglobal(L, "Editor");
     luaL_newlib(L, uiFunctions);
     lua_setglobal(L, "UI");
+    luaL_newlib(L, gizmoFunctions);
+    lua_setglobal(L, "Gizmo");
     lua_pushcfunction(L, luaLog);
     lua_setglobal(L, "print");
 
@@ -678,17 +817,24 @@ std::string editor::LuaExtension::load() {
 }
 
 void editor::LuaExtension::callFunction(int function, const std::vector<std::string>& args, std::optional<int> number) {
+    callFunction(function, [&args, &number](lua_State* L) {
+        if (!lua_checkstack(L, 1 + static_cast<int>(args.size()))) return 0;
+        for (const std::string& arg : args) {
+            lua_pushlstring(L, arg.data(), arg.size());
+        }
+        if (number) lua_pushinteger(L, *number);
+        return static_cast<int>(args.size()) + (number ? 1 : 0);
+    });
+}
+
+void editor::LuaExtension::callFunction(int function, const std::function<int(lua_State*)>& push) {
     lua_State* L = state;
-    if (!L || !lua_checkstack(L, 4 + static_cast<int>(args.size()))) return;
+    if (!L || !lua_checkstack(L, 8)) return;
 
     lua_pushcfunction(L, traceback);
     const int handler = lua_gettop(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, function);
-    for (const std::string& arg : args) {
-        lua_pushlstring(L, arg.data(), arg.size());
-    }
-    if (number) lua_pushinteger(L, *number);
-    if (lua_pcall(L, static_cast<int>(args.size()) + (number ? 1 : 0), 0, handler) != LUA_OK) {
+    if (lua_pcall(L, push(L), 0, handler) != LUA_OK) {
         const char* message = lua_tostring(L, -1);
         failed(message ? message : "error");
         lua_pop(L, 1);

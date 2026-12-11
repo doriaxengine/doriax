@@ -283,6 +283,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
 
     dispatchPending();
     for (auto& extension : extensions) extension->updateRuns();
+    ExtensionGizmo::update();
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);
@@ -428,6 +429,18 @@ void editor::EditorExtensions::runCommand(const std::string& payload) {
         }
         return;
     }
+}
+
+bool editor::EditorExtensions::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {
+    ExtensionGizmo::begin(view);
+    for (auto& extension : extensions) {
+        if (extension->gizmos.empty()) continue;
+        ExtensionGizmo::setOwner(extension->getPlugin());
+        // a copy: a gizmo can add others
+        const auto gizmos = extension->gizmos;
+        for (const auto& draw : gizmos) draw(info);
+    }
+    return ExtensionGizmo::end();
 }
 
 void editor::EditorExtensions::drawWindows() {

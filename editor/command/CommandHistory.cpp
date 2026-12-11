@@ -3,8 +3,62 @@
 
 #include "CommandHistory.h"
 #include <stdio.h>
+#include <utility>
 
 using namespace doriax;
+
+namespace {
+
+    // The commands of a group, done already, as one step
+    class GroupCmd : public editor::Command {
+    private:
+        std::vector<editor::Command*> commands;
+
+    public:
+        explicit GroupCmd(std::vector<editor::Command*> commands) : commands(std::move(commands)) {
+            mergeable = false;
+        }
+
+        ~GroupCmd() override {
+            for (editor::Command* command : commands) delete command;
+        }
+
+        bool execute() override {
+            for (editor::Command* command : commands) command->execute();
+            return true;
+        }
+
+        void undo() override {
+            for (auto it = commands.rbegin(); it != commands.rend(); ++it) (*it)->undo();
+        }
+
+        bool canUndo() const override {
+            for (editor::Command* command : commands) {
+                if (!command->canUndo()) return false;
+            }
+            return true;
+        }
+
+        bool canRedo() const override {
+            for (editor::Command* command : commands) {
+                if (!command->canRedo()) return false;
+            }
+            return true;
+        }
+
+        bool affectsStructure() const override {
+            for (editor::Command* command : commands) {
+                if (command->affectsStructure()) return true;
+            }
+            return false;
+        }
+
+        bool mergeWith(editor::Command*) override {
+            return false;
+        }
+    };
+
+}
 
 std::function<void(size_t, bool)> editor::CommandHistory::onSceneModified = nullptr;
 
@@ -27,7 +81,9 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
             list.erase(list.begin() + index, list.end());
         }
 
-        if (list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
+        // never with what came before a group
+        const bool first = grouping && list.size() <= groupStart;
+        if (!first && list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
             if (cmd->mergeWith(list.back())){
                 list.pop_back();
             }
@@ -47,11 +103,32 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
 }
 
 bool editor::CommandHistory::addCommandNoMerge(Command* cmd){
-    cmd->setNoMerge();
+    if (!grouping) cmd->setNoMerge();
     return addCommand(cmd);
 }
 
+void editor::CommandHistory::beginGroup(){
+    endGroup();
+    grouping = true;
+    groupStart = index;
+}
+
+void editor::CommandHistory::endGroup(){
+    if (!grouping) return;
+    grouping = false;
+    if (index != list.size() || list.size() <= groupStart) return;
+
+    if (list.size() - groupStart > 1){
+        GroupCmd* group = new GroupCmd(std::vector<Command*>(list.begin() + groupStart, list.end()));
+        list.resize(groupStart);
+        list.push_back(group);
+        index = list.size();
+    }
+    list.back()->setNoMerge();
+}
+
 bool editor::CommandHistory::undo(){
+    endGroup();
     if (index > 0 && list[index-1]->canUndo()){
         const bool structural = list[index-1]->affectsStructure();
         list[index-1]->undo();
@@ -70,6 +147,7 @@ bool editor::CommandHistory::undo(){
 }
 
 bool editor::CommandHistory::redo(){
+    endGroup();
     if (index < list.size() && list[index]->canRedo()){
         index++;
         list[index-1]->execute();
@@ -106,4 +184,5 @@ void editor::CommandHistory::clear(){
     }
     list.clear();
     index = 0;
+    grouping = false;
 }

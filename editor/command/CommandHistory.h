@@ -16,6 +16,8 @@ namespace doriax::editor{
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
         size_t sceneId = 0;
+        bool grouping = false;
+        size_t groupStart = 0;
 
     public:
         // Called after any command apply/undo/redo with the scene id and affectsStructure().
@@ -27,6 +29,11 @@ namespace doriax::editor{
         // false when the command did not execute, it is deleted then
         bool addCommand(Command* cmd);
         bool addCommandNoMerge(Command* cmd);
+
+        // Commands added until endGroup() merge where they can, and
+        // undo as one. An undo, redo or clear ends the group
+        void beginGroup();
+        void endGroup();
 
         // false when the history did not move, also when the command refused
         bool undo();

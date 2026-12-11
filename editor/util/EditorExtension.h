@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,6 +32,14 @@ namespace doriax::editor {
             std::function<void()> draw;
             bool open = false;
             std::string error; // stops drawing it until a reload
+        };
+
+        // The scene view a gizmo draws in
+        struct GizmoView {
+            uint32_t sceneId = 0;
+            std::string path; // of its file; empty if never saved
+            std::string type; // "2d", "3d" or "ui"
+            std::vector<uint32_t> selected; // entities
         };
 
         struct Handler {
@@ -82,6 +91,8 @@ namespace doriax::editor {
         // False with no window of this title
         bool setWindowOpen(const std::string& title, bool open);
         std::string on(const std::string& event, std::function<void(const std::vector<std::string>&)> run);
+        // draw runs each frame for each scene view being edited
+        void addGizmo(std::function<void(const GizmoView&)> draw);
         // An editor action; result is set when it ran
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
         // A shell command, or a program with its arguments when it has one.
@@ -98,6 +109,7 @@ namespace doriax::editor {
         std::vector<MenuItem> menuItems;
         std::vector<Window> windows;
         std::vector<Handler> handlers;
+        std::vector<std::function<void(const GizmoView&)>> gizmos;
         std::filesystem::file_time_type sourcesTime;
         // of the last function that failed
         std::string lastError;
@@ -115,6 +127,8 @@ namespace doriax::editor {
         std::filesystem::path dir;
         std::vector<std::unique_ptr<Run>> runs;
         int lastRun = 0;
+        // actions the Output named in the drag of a handle
+        std::set<std::string> dragActions;
 
         void stopRuns();
     };
