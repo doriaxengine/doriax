@@ -168,6 +168,13 @@ namespace doriax{
         std::shared_ptr<MeshLodData> lodData;
         ExternalBuffer lodIndices;
         uint64_t lodKey = 0;
+
+        // MSVC's std::map may throw when moved, and a ComponentArray copies what may throw
+        Submesh() = default;
+        Submesh(const Submesh&) = default;
+        Submesh& operator=(const Submesh&) = default;
+        Submesh(Submesh&&) noexcept = default;
+        Submesh& operator=(Submesh&&) noexcept = default;
     };
 
     struct MeshComponent{
