@@ -4,6 +4,7 @@
 #include "TextLayout.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 using namespace doriax;
@@ -759,4 +760,65 @@ void TextLayout::build(STBText& font, const Options& options, std::vector<TextQu
     this->font = NULL;
     this->options = NULL;
     this->quads = NULL;
+}
+
+size_t TextLayout::getCaretAt(Vector2 point) const{
+    auto getDistance = [](float value, float start, float end){
+        return std::max(std::max(start - value, value - end), 0.0f);
+    };
+
+    //cells of a table can be side by side
+    const TextLine* line = nullptr;
+    Vector2 nearest(0.0f, 0.0f);
+    for (const TextLine& candidate : lines){
+        const Rect& rect = candidate.rect;
+        const Vector2 distance(getDistance(point.x, rect.getX(), rect.getX() + rect.getWidth()), getDistance(point.y, rect.getY(), rect.getY() + rect.getHeight()));
+        if (!line || distance.y < nearest.y || (distance.y == nearest.y && distance.x < nearest.x)){
+            line = &candidate;
+            nearest = distance;
+        }
+    }
+    if (!line)
+        return 0;
+
+    //the order on screen is not the one of the text
+    size_t caret = line->start;
+    float nearestX = -1.0f;
+    for (size_t i = line->start; i < line->end; i++){
+        const CharExtent& extent = charExtents[i];
+        const float distance = getDistance(point.x, extent.left, extent.right);
+        if (nearestX < 0.0f || distance < nearestX){
+            nearestX = distance;
+            const float middle = (extent.left + extent.right) * 0.5f;
+            caret = (extent.rtl ? point.x < middle : point.x > middle) ? i + 1 : i;
+        }
+    }
+
+    return caret;
+}
+
+void TextLayout::getWordAt(size_t character, size_t& start, size_t& end) const{
+    enum class Kind{ SPACE, WORD, SIGN };
+    auto getKind = [this](size_t i){
+        const uint32_t codepoint = text.codepoints[i];
+        if (codepoint == 32 || codepoint == 9 || codepoint == 0xA0 || codepoint == 0x3000)
+            return Kind::SPACE;
+        const bool letter = codepoint < 128 ? std::isalnum((int)codepoint) || codepoint == '_' : codepoint != RichText::IMAGE_CODEPOINT && (codepoint < 0x2000 || codepoint > 0x206F);
+        return letter ? Kind::WORD : Kind::SIGN;
+    };
+
+    start = end = std::min(character, text.codepoints.size());
+    for (const TextLine& line : lines){
+        if (line.start == line.end || character < line.start || character > line.end)
+            continue;
+
+        start = std::min(character, line.end - 1);
+        end = start + 1;
+        const Kind kind = getKind(start);
+        if (kind == Kind::SIGN)
+            return;
+        while (start > line.start && getKind(start - 1) == kind) start--;
+        while (end < line.end && getKind(end) == kind) end++;
+        return;
+    }
 }

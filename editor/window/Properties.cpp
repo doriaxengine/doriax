@@ -7417,6 +7417,14 @@ void editor::Properties::drawTextComponent(ComponentType cpType, SceneProject* s
     propertyRow(RowPropertyType::Color4L, cpType, "shadowColor", "Shadow Color", sceneProject, entities);
     endTable();
 
+    RowSettings settingsSelectable;
+    settingsSelectable.help = "The mouse selects a part of the text, and Ctrl+C copies it";
+    ImGui::SeparatorText("Selection");
+    beginTable(cpType, getLabelSize("Selectable"), "text_settings_selection");
+    propertyRow(RowPropertyType::Bool, cpType, "selectable", "Selectable", sceneProject, entities, settingsSelectable);
+    propertyRow(RowPropertyType::Color4L, cpType, "selectionColor", "Color", sceneProject, entities);
+    endTable();
+
     ImGui::SeparatorText("Fixed size");
     beginTable(cpType, getLabelSize("Height"), "text_settings_fixed");
     propertyRow(RowPropertyType::Bool, cpType, "fixedWidth", "Width", sceneProject, entities);

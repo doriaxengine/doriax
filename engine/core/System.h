@@ -89,8 +89,7 @@ namespace doriax {
         virtual void showVirtualKeyboard(std::wstring text = L"");
         virtual void hideVirtualKeyboard();
 
-        // text of the system clipboard, in UTF-8; on web it is the last text
-        // the game copied or the player pasted
+        // in UTF-8, a web page knows only what was copied or pasted in it
         virtual void setClipboardText(const std::string& text);
         virtual std::string getClipboardText();
 

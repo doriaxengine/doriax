@@ -1323,6 +1323,10 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
         code << ind << "text.shadowOffset = " << formatVector2(text.shadowOffset) << ";\n";
     if (text.shadowColor != defaults.shadowColor)
         code << ind << "text.shadowColor = " << formatVector4(text.shadowColor) << ";\n";
+    if (text.selectable)
+        code << ind << "text.selectable = true;\n";
+    if (text.selectionColor != defaults.selectionColor)
+        code << ind << "text.selectionColor = " << formatVector4(text.selectionColor) << ";\n";
     if (text.richText)
         code << ind << "text.richText = true;\n";
     if (!text.boldFont.empty())

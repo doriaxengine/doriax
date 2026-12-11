@@ -150,6 +150,67 @@ std::string Text::getPlainText() const{
     return richText.getPlainText();
 }
 
+void Text::setSelectable(bool selectable){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.selectable = selectable;
+}
+
+bool Text::isSelectable() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.selectable;
+}
+
+void Text::setSelectionColor(Vector4 color){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.selectionColor = Color::sRGBToLinear(color);
+    textcomp.needUpdateText = true;
+}
+
+void Text::setSelectionColor(const float red, const float green, const float blue, const float alpha){
+    setSelectionColor(Vector4(red, green, blue, alpha));
+}
+
+void Text::setSelectionColor(const float red, const float green, const float blue){
+    setSelectionColor(Vector4(red, green, blue, getSelectionColor().w));
+}
+
+Vector4 Text::getSelectionColor() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return Color::linearTosRGB(textcomp.selectionColor);
+}
+
+void Text::select(int start, int end){
+    scene->getSystem<UISystem>()->selectText(getEntity(), start, end);
+}
+
+void Text::selectAll(){
+    select(0, (int)getNumChars());
+}
+
+void Text::deselect(){
+    select(0, 0);
+}
+
+int Text::getSelectionStart() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return std::min(textcomp.selectionAnchor, textcomp.selectionEnd);
+}
+
+int Text::getSelectionEnd() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return std::max(textcomp.selectionAnchor, textcomp.selectionEnd);
+}
+
+std::string Text::getSelectedText() const{
+    return scene->getSystem<UISystem>()->getSelectedText(getEntity());
+}
+
 std::string Text::escapeTags(const std::string& text){
     return RichText::escape(text);
 }

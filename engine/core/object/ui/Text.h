@@ -97,6 +97,23 @@ namespace doriax{
         void setShadowColor(const float red, const float green, const float blue);
         Vector4 getShadowColor() const;
 
+        // the mouse selects a part, Ctrl+C copies it
+        void setSelectable(bool selectable);
+        bool isSelectable() const;
+
+        void setSelectionColor(Vector4 color);
+        void setSelectionColor(const float red, const float green, const float blue, const float alpha);
+        void setSelectionColor(const float red, const float green, const float blue);
+        Vector4 getSelectionColor() const;
+
+        // characters, counted without tags and line breaks
+        void select(int start, int end);
+        void selectAll();
+        void deselect();
+        int getSelectionStart() const;
+        int getSelectionEnd() const;
+        std::string getSelectedText() const;
+
         void setColor(Vector4 color);
         void setColor(const float red, const float green, const float blue, const float alpha);
         void setColor(const float red, const float green, const float blue);
