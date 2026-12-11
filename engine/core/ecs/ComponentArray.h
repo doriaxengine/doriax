@@ -331,8 +331,7 @@ namespace doriax {
             }
         }
 
-        // One pass for all of them: each component after the first removed moves once, where
-        // removing them one by one shifts the rest of the array once per entity
+        // one pass: each component left moves once
         void entitiesDestroyed(const std::vector<Entity>& entities) override {
             std::vector<size_t> removed;
             for (Entity entity : entities) {

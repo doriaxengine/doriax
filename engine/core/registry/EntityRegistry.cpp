@@ -240,8 +240,8 @@ bool EntityRegistry::recreateEntity(Entity entity) {
 }
 
 void EntityRegistry::destroyEntity(Entity entity) {
-    // destroyEntities is about to remove it: a callback asking again is already answered
-    if (std::find(destroying.begin(), destroying.end(), entity) != destroying.end()) {
+    // destroyEntities is about to remove it
+    if (destroyingSet.count(entity)) {
         return;
     }
 
@@ -255,28 +255,42 @@ void EntityRegistry::destroyEntity(Entity entity) {
 }
 
 void EntityRegistry::destroyEntities(const std::vector<Entity>& entities) {
-    // callbacks run for each entity first, as in destroyEntity, and may destroy others: an entity
-    // they already destroyed is skipped, and one waiting here or in an outer call is left to it
     const size_t start = destroying.size();
-    for (Entity entity : entities) {
-        if (!entityManager.isCreated(entity) ||
-            std::find(destroying.begin(), destroying.end(), entity) != destroying.end()) {
-            continue;
+
+    // also on a callback error, for the ones it already ran for
+    auto removeWaiting = [this, start]() {
+        const std::vector<Entity> destroyed(destroying.begin() + start, destroying.end());
+        componentManager.entitiesDestroyed(destroyed);
+        for (Entity entity : destroyed) {
+            entityManager.destroy(entity);
+            destroyingSet.erase(entity);
         }
-        destroying.push_back(entity);
+        destroying.resize(start);
+    };
 
-        onEntityDestroyed(entity, entityManager.getSignature(entity));
+    // callbacks first: they see the others waiting still alive
+    try {
+        for (Entity entity : entities) {
+            // destroyed by a callback, repeated or in an outer call
+            if (!entityManager.isCreated(entity) || !destroyingSet.insert(entity).second) {
+                continue;
+            }
+            destroying.push_back(entity);
 
-        // a dead parent id would be adopted when the id is reused
-        changeTransformChildren(entity);
+            onEntityDestroyed(entity, entityManager.getSignature(entity));
+
+            // a dead parent id would be adopted when the id is reused
+            changeTransformChildren(entity);
+        }
+    } catch (...) {
+        // the one that failed stays, as in destroyEntity
+        destroyingSet.erase(destroying.back());
+        destroying.pop_back();
+        removeWaiting();
+        throw;
     }
 
-    const std::vector<Entity> destroyed(destroying.begin() + start, destroying.end());
-    componentManager.entitiesDestroyed(destroyed);
-    for (Entity entity : destroyed) {
-        entityManager.destroy(entity);
-    }
-    destroying.resize(start);
+    removeWaiting();
 }
 
 void EntityRegistry::setEntityName(Entity entity, const std::string& name) {

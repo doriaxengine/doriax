@@ -1267,6 +1267,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("recreateEntity", &EntityRegistry::recreateEntity)
         .addFunction("isEntityCreated", &EntityRegistry::isEntityCreated)
         .addFunction("destroyEntity", &EntityRegistry::destroyEntity)
+        .addFunction("destroyEntities", &EntityRegistry::destroyEntities)
         .addFunction("setEntityName", &EntityRegistry::setEntityName)
         .addFunction("getEntityName", &EntityRegistry::getEntityName)
         .addFunction("findEntity",

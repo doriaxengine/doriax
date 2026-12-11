@@ -49,9 +49,8 @@ struct HybridArray {
 
 #else
     T values[Size]{};
-    // Slots from here on were never reached for writing and hold default values, so moves and
-    // copies stop at it: a ComponentArray shifting its components moves the submeshes a mesh
-    // uses, not every slot of every one
+    // slots from here on are default: moves and copies stop at it
+    // set by operator[] and data(), not by a pointer walked past a slot
     std::size_t reached = 0;
 
     HybridArray() = default;
@@ -77,7 +76,7 @@ struct HybridArray {
         }
     }
 
-    // the other's slots past its reached are default, and clear the ones this one had reached
+    // also resets the slots only this one had reached
     HybridArray& operator=(const HybridArray& other) {
         if (this != &other) {
             std::size_t end = (reached > other.reached) ? reached : other.reached;
@@ -104,7 +103,7 @@ struct HybridArray {
         return Size;
     }
 
-    // whatever is written through the pointer is kept
+    // marks every slot, read through the const one
     T* data() {
         reached = Size;
         return values;

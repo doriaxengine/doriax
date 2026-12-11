@@ -26,7 +26,7 @@ bool BufferRender::createBuffer(unsigned int size, void* data, BufferType type, 
         return false;
 }
 
-void BufferRender::updateBuffer(unsigned int size, void* data){
+void BufferRender::updateBuffer(unsigned int size, const void* data){
     backend.updateBuffer(size, data);
 }
 

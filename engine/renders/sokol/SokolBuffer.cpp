@@ -102,7 +102,7 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
 }
 
 // called by draw
-void SokolBuffer::updateBuffer(unsigned int size, void* data){
+void SokolBuffer::updateBuffer(unsigned int size, const void* data){
     if (buffer.id != SG_INVALID_ID && data && size > 0){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_update_buffer(buffer, {data, (size_t)size});

@@ -23,6 +23,7 @@
 #include "subsystem/MeshSystem.h"
 #include <memory>
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <cfloat>
 #include <cmath>
@@ -4824,10 +4825,12 @@ void RenderSystem::updateSkinBuffers(){
 
         const unsigned int size = static_cast<unsigned int>(
             skin.bonesMatrix.size() * sizeof(Matrix4));
+        // read only: the const data() keeps the reached mark
+        const Matrix4* bones = std::as_const(skin.bonesMatrix).data();
         if (skin.bonesBuffer.isCreated())
-            skin.bonesBuffer.updateBuffer(size, skin.bonesMatrix.data());
+            skin.bonesBuffer.updateBuffer(size, bones);
         if (skin.bonesTexture.isCreated())
-            skin.bonesTexture.updateTexture(skin.bonesMatrix.data(), size);
+            skin.bonesTexture.updateTexture(bones, size);
         skin.needUpdateBones = false;
     }
 }

@@ -484,6 +484,13 @@ static void getSpriteQuad(const SpriteComponent& sprite, float width, float heig
     max = Vector2(width * (region.getX() + region.getWidth()) - pivot.x, height * (regionY + region.getHeight()) - pivot.y);
 }
 
+// by index: data() would mark every slot as reached
+static void reverseSubmeshes(MeshComponent& mesh){
+    for (unsigned int s = 0; s < mesh.numSubmeshes / 2; s++){
+        std::swap(mesh.submeshes[s], mesh.submeshes[mesh.numSubmeshes - 1 - s]);
+    }
+}
+
 // flat meshes draw both sides: a UI camera is y-down, which reverses their winding
 static void disableFaceCulling(MeshComponent& mesh){
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
@@ -5753,7 +5760,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
         // a continuous submeshIndex across nodes and finalizes the root mesh once after the loop.
         if (useChildEntities) {
             mesh.numSubmeshes = submeshIndex; // reserved-but-skipped slots (invalid data) dropped
-            std::reverse(mesh.submeshes.data(), mesh.submeshes.data() + mesh.numSubmeshes);
+            reverseSubmeshes(mesh);
             calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(meshEntity));
             mesh.needReload = true;
         }
@@ -6001,7 +6008,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
     if (!useChildEntities) {
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
 
-        std::reverse(mesh.submeshes.data(), mesh.submeshes.data() + mesh.numSubmeshes);
+        reverseSubmeshes(mesh);
 
         calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(entity));
 
@@ -6595,7 +6602,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
         }
     }
 
-    std::reverse(mesh.submeshes.data(), mesh.submeshes.data() + mesh.numSubmeshes);
+    reverseSubmeshes(mesh);
 
     applySubmeshOverrides(submeshOverrides, entity, model);
     // keeps the shader set before loading

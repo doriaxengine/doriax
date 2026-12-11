@@ -10,6 +10,7 @@
 #include "Signature.h"
 #include <memory>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -88,7 +89,9 @@ namespace doriax {
         EntityManager entityManager;
         ComponentManager componentManager;
         EntityPool defaultPool = EntityPool::User;
-        std::vector<Entity> destroying; // waiting in destroyEntities
+        // waiting in destroyEntities, in order and for lookup
+        std::vector<Entity> destroying;
+        std::unordered_set<Entity> destroyingSet;
 
         void sortComponentsByTransform(Signature entitySignature);
         void moveChildAux(Entity entity, bool increase, bool stopIfFound);
@@ -118,7 +121,7 @@ namespace doriax {
         bool isEntityCreated(Entity entity) const;
 
         void destroyEntity(Entity entity);
-        // as destroyEntity on each, in this order, with each component array compacted once
+        // destroyEntity on each, component arrays compacted once
         void destroyEntities(const std::vector<Entity>& entities);
 
         void addEntityChild(Entity parent, Entity child, bool changeTransform);

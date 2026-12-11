@@ -22,7 +22,7 @@ namespace doriax{
         virtual ~BufferRender();
 
         bool createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage);
-        void updateBuffer(unsigned int size, void* data);
+        void updateBuffer(unsigned int size, const void* data);
         int appendBuffer(unsigned int size, const void* data);
         void destroyBuffer();
         bool isCreated();
