@@ -188,7 +188,8 @@ float valueNoiseRepeatX(vec2 p, float period){
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     // half a cell in, so a rounded mod never lands on the period
-    vec2 x = mod(i.x + vec2(0.5, 1.5), period);
+    vec2 x = i.x + vec2(0.5, 1.5);
+    x -= period * floor(x / period);
     return mix(mix(hash12(vec2(x.x, i.y)), hash12(vec2(x.y, i.y)), u.x),
                mix(hash12(vec2(x.x, i.y + 1.0)), hash12(vec2(x.y, i.y + 1.0)), u.x), u.y);
 }
