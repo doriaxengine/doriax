@@ -36,6 +36,8 @@ namespace doriax {
         // The engine keeps seeing a continuous position while captured
         double mousePosX = 0.0;
         double mousePosY = 0.0;
+
+        bool mouseInside = false;
     };
 
 }
