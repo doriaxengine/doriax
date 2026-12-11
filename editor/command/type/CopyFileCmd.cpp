@@ -134,6 +134,12 @@ bool editor::CopyFileCmd::execute(){
     bool touchedShaderSource = false;
     bool changed = false;
 
+    std::vector<fs::path> moved;
+    for (const auto& fdata : files) {
+        if (!copy) moved.push_back(fdata.sourceDirectory / fdata.filename);
+    }
+    ClosedSceneRename closedScenes(copy ? nullptr : project, moved);
+
     for (auto& fdata : files) {
         fs::path sourceFs = fdata.sourceDirectory / fdata.filename;
         try {
@@ -201,6 +207,8 @@ bool editor::CopyFileCmd::execute(){
 
 void editor::CopyFileCmd::undo(){
     bool touchedShaderSource = false;
+
+    ClosedSceneRename closedScenes(copy ? nullptr : project, getTargetPaths());
 
     for (auto& fdata : files) {
         if (fdata.targetFilename.empty()) continue;

@@ -18,7 +18,11 @@ bool editor::SheetEditCmd::apply(const SpriteSheet& from, const SpriteSheet& to)
     // sprites keep a renamed frame, of a sheet that does not pack too
     static const PackedSheet unpacked;
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
-    project->renameSheetFrames(sheetPath, (packed ? *packed : unpacked).getRenamedFrames(from, to));
+    const std::map<std::string, std::string> renamed = (packed ? *packed : unpacked).getRenamedFrames(from, to);
+    if (!renamed.empty()){
+        ClosedSceneRename closedScenes(project, {project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath))});
+        project->renameSheetFrames(sheetPath, renamed);
+    }
     // a sheet that cannot be packed is still saved, and reported
     project->importSpriteSheet(sheetPath);
     return true;

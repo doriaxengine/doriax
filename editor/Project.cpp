@@ -1258,6 +1258,99 @@ void editor::Project::purgeReferencesToScene(uint32_t sceneId) {
     }
 }
 
+std::vector<uint32_t> editor::Project::loadClosedScenes(const std::vector<std::filesystem::path>& files) {
+    // the name is in every path, from the project, the assets or the Lua folder
+    std::vector<std::string> names;
+    for (const fs::path& file : files) {
+        std::error_code ec;
+        names.push_back(FileUtils::pathToUtf8(file.filename()) + (fs::is_directory(file, ec) ? "/" : ""));
+    }
+    auto namesOne = [&](const fs::path& filepath) {
+        std::ifstream stream(getProjectPath() / filepath, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+        return std::any_of(names.begin(), names.end(), [&](const std::string& name) {
+            return text.find(name) != std::string::npos;
+        });
+    };
+
+    for (const fs::path& bundlePath : findBundleFiles()) {
+        if (!entityBundles.count(bundlePath) && namesOne(bundlePath)) {
+            loadBundleFile(bundlePath);
+        }
+    }
+
+    std::vector<uint32_t> sceneIds;
+    for (size_t i = 0; i < scenes.size(); i++) {
+        if (scenes[i].scene || scenes[i].filepath.empty() || !namesOne(scenes[i].filepath)) {
+            continue;
+        }
+        if (loadScene(scenes[i].filepath, false, false)) {
+            sceneIds.push_back(scenes[i].id);
+        }
+    }
+    return sceneIds;
+}
+
+void editor::Project::saveClosedScenes(const std::vector<uint32_t>& sceneIds) {
+    for (uint32_t sceneId : sceneIds) {
+        SceneProject* sceneProject = getScene(sceneId);
+        if (!sceneProject || !sceneProject->scene) {
+            continue;
+        }
+        if (sceneProject->isModified) {
+            writeSceneToPath(sceneId, sceneProject->filepath, false);
+        }
+
+        deleteSceneProject(sceneProject);
+        sceneProject->isModified = false;
+        unlinkAllMaterialFiles(sceneId);
+        cleanupEntityBundlesForScene(sceneId);
+    }
+    // and the bundles loaded without a scene
+    cleanupEntityBundlesForScene(NULL_PROJECT_SCENE);
+}
+
+std::vector<std::filesystem::path> editor::Project::findSheetsWithImage(const std::filesystem::path& image) const {
+    std::vector<fs::path> sheets;
+    if (!SpriteSheet::isSourceImage(image)) {
+        return sheets;
+    }
+
+    const std::string imagePath = FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(image));
+    for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
+        const fs::path sheetFile = resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
+        try {
+            for (const SpriteSheet::Entry& entry : SpriteSheet::load(sheetFile).resolve(getAssetsPath())) {
+                if (entry.path == imagePath) {
+                    sheets.push_back(sheetFile);
+                    break;
+                }
+            }
+        } catch (const std::exception&) {
+            continue;
+        }
+    }
+    return sheets;
+}
+
+editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files)
+    : project(project) {
+    if (project) {
+        sceneIds = project->loadClosedScenes(files);
+    }
+}
+
+editor::ClosedSceneRename::~ClosedSceneRename() {
+    if (!project) {
+        return;
+    }
+    try {
+        project->saveClosedScenes(sceneIds);
+    } catch (const std::exception& e) {
+        Out::error("Closed scenes were not updated: %s", e.what());
+    }
+}
+
 void editor::Project::remapMaterialFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath) {
     if (projectPath.empty()) {
         return;
@@ -9699,6 +9792,21 @@ bool editor::Project::isStandaloneBundle(const std::filesystem::path& filepath) 
     return false;
 }
 
+bool editor::Project::loadBundleFile(const std::filesystem::path& filepath) {
+    EntityBundle bundle;
+    bundle.registry = std::make_unique<EntityRegistry>();
+
+    try {
+        YAML::Node node = TextEncoding::loadYamlFile(getProjectPath() / filepath);
+        Stream::decodeEntitySelection(node, bundle.registry.get(), &bundle.registryEntities);
+        entityBundles.emplace(filepath, std::move(bundle));
+        return true;
+    } catch (const std::exception& e) {
+        Out::error("Failed to load entity bundle: %s", e.what());
+    }
+    return false;
+}
+
 // Loads the listed bundles, dropping the ones whose file is gone or cannot be read
 void editor::Project::setStandaloneBundles(std::vector<std::filesystem::path> bundlePaths) {
     standaloneBundles = std::move(bundlePaths);
@@ -9712,20 +9820,9 @@ void editor::Project::setStandaloneBundles(std::vector<std::filesystem::path> bu
     }
 
     for (auto it = standaloneBundles.begin(); it != standaloneBundles.end();) {
-        const fs::path fullPath = getProjectPath() / *it;
         std::error_code ec;
-
-        if (!entityBundles.count(*it) && fs::exists(fullPath, ec)) {
-            EntityBundle bundle;
-            bundle.registry = std::make_unique<EntityRegistry>();
-
-            try {
-                YAML::Node node = TextEncoding::loadYamlFile(fullPath);
-                Stream::decodeEntitySelection(node, bundle.registry.get(), &bundle.registryEntities);
-                entityBundles.emplace(*it, std::move(bundle));
-            } catch (const std::exception& e) {
-                Out::error("Failed to load entity bundle: %s", e.what());
-            }
+        if (!entityBundles.count(*it) && fs::exists(getProjectPath() / *it, ec)) {
+            loadBundleFile(*it);
         }
 
         if (!entityBundles.count(*it)) {
