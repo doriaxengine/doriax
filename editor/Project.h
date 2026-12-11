@@ -899,7 +899,7 @@ namespace doriax::editor{
         std::string getTextureAssetPath(const std::string& assetPath);
         // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
-        // in the sprites and texts of open scenes and of bundles
+        // in the sprites and texts of loaded scenes and of bundles
         void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
         // a frame named by its image takes the new name of the file
         void renameSheetImage(const std::string& oldImage, const std::string& newImage);
@@ -943,6 +943,11 @@ namespace doriax::editor{
         void remapShaderFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // moves the open tabs of a file or folder
         static void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
+        // See ClosedSceneRename
+        std::vector<uint32_t> loadClosedScenes(const std::vector<std::filesystem::path>& files);
+        void saveClosedScenes(const std::vector<uint32_t>& sceneIds);
+        // Sheets with a frame of this image
+        std::vector<std::filesystem::path> findSheetsWithImage(const std::filesystem::path& image) const;
         void cleanupMaterialFilePath(const std::filesystem::path& deletedPath);
         void cleanupSceneFilePath(const std::filesystem::path& deletedPath);
         void cleanupEntityBundleFilePath(const std::filesystem::path& deletedPath);
@@ -1125,6 +1130,8 @@ namespace doriax::editor{
         const std::vector<std::filesystem::path>& getStandaloneBundles() const;
         void setStandaloneBundles(std::vector<std::filesystem::path> bundlePaths);
         bool isStandaloneBundle(const std::filesystem::path& filepath) const;
+        // the bundle of a file, with no instance yet
+        bool loadBundleFile(const std::filesystem::path& filepath);
         std::vector<std::filesystem::path> findBundleFiles() const;
 
         void saveEntityBundleToDisk(const std::filesystem::path& filepath);
@@ -1204,6 +1211,21 @@ namespace doriax::editor{
         const SceneProject* getRuntimeScene(const Scene* scene) const;
 
         void debugSceneHierarchy();
+    };
+
+    // Scenes and bundles that are not open name files too: those naming one of these are
+    // loaded while it is renamed, then saved with the change
+    class ClosedSceneRename {
+    private:
+        Project* project;
+        std::vector<uint32_t> sceneIds;
+
+    public:
+        ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files);
+        ~ClosedSceneRename();
+
+        ClosedSceneRename(const ClosedSceneRename&) = delete;
+        ClosedSceneRename& operator=(const ClosedSceneRename&) = delete;
     };
 
 }
