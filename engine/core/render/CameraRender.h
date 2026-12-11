@@ -16,8 +16,8 @@ namespace doriax{
         //***
 
         CameraRender();
-        CameraRender(const CameraRender& rhs);
-        CameraRender& operator=(const CameraRender& rhs);
+        CameraRender(const CameraRender& rhs) noexcept;
+        CameraRender& operator=(const CameraRender& rhs) noexcept;
         virtual ~CameraRender();
 
         void setClearColor(Vector4 clearColor);

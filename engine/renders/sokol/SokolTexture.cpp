@@ -83,9 +83,9 @@ SokolTexture::SokolTexture(){
     mipmaps = false;
 }
 
-SokolTexture::SokolTexture(const SokolTexture& rhs): image(rhs.image), sampler(rhs.sampler), view(rhs.view), colorFormat(rhs.colorFormat), mipmaps(rhs.mipmaps) {}
+SokolTexture::SokolTexture(const SokolTexture& rhs) noexcept: image(rhs.image), sampler(rhs.sampler), view(rhs.view), colorFormat(rhs.colorFormat), mipmaps(rhs.mipmaps) {}
 
-SokolTexture& SokolTexture::operator=(const SokolTexture& rhs){
+SokolTexture& SokolTexture::operator=(const SokolTexture& rhs) noexcept{
     image = rhs.image;
     sampler = rhs.sampler;
     view = rhs.view;

@@ -19,7 +19,7 @@ SokolFramebuffer::SokolFramebuffer(){
     colorFormat = ColorFormat::RGBA;
 }
 
-SokolFramebuffer::SokolFramebuffer(const SokolFramebuffer& rhs){
+SokolFramebuffer::SokolFramebuffer(const SokolFramebuffer& rhs) noexcept{
     for (int a = 0; a < MAX_COLOR_ATTACHMENTS; a++){
         for (int i = 0; i < 6; i++){
             colorAttachmentViews[a][i] = rhs.colorAttachmentViews[a][i];
@@ -32,7 +32,7 @@ SokolFramebuffer::SokolFramebuffer(const SokolFramebuffer& rhs){
     colorFormat = rhs.colorFormat;
 }
 
-SokolFramebuffer& SokolFramebuffer::operator=(const SokolFramebuffer& rhs){
+SokolFramebuffer& SokolFramebuffer::operator=(const SokolFramebuffer& rhs) noexcept{
     for (int a = 0; a < MAX_COLOR_ATTACHMENTS; a++){
         for (int i = 0; i < 6; i++){
             colorAttachmentViews[a][i] = rhs.colorAttachmentViews[a][i];

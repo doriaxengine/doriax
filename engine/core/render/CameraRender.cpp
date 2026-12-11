@@ -9,9 +9,9 @@ using namespace doriax;
 
 CameraRender::CameraRender(){ }
 
-CameraRender::CameraRender(const CameraRender& rhs) : backend(rhs.backend) { }
+CameraRender::CameraRender(const CameraRender& rhs) noexcept : backend(rhs.backend) { }
 
-CameraRender& CameraRender::operator=(const CameraRender& rhs) { 
+CameraRender& CameraRender::operator=(const CameraRender& rhs) noexcept { 
     backend = rhs.backend; 
     return *this; 
 }

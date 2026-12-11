@@ -150,7 +150,7 @@ namespace doriax {
     class FunctionSubscribe<Ret(Args...)> {
 
     private:
-        // shared by copies, components are relocated by copying
+        // shared by copies
         struct Subscriber {
             // what a call reads first, in the prefetched line
             std::function<Ret(Args...)> function;
@@ -221,6 +221,10 @@ namespace doriax {
             copyFrom(t);
         }
 
+        // takes the list, so no owner count changes
+        FunctionSubscribe(FunctionSubscribe&& t) noexcept: subscribers(std::move(t.subscribers)), enabled(t.enabled) {
+        }
+
         ~FunctionSubscribe() {
             clear();
         }
@@ -228,6 +232,16 @@ namespace doriax {
         FunctionSubscribe& operator = (const FunctionSubscribe& t){
             if (this != &t) {
                 copyFrom(t);
+            }
+
+            return *this;
+        }
+
+        FunctionSubscribe& operator = (FunctionSubscribe&& t) noexcept {
+            if (this != &t) {
+                clear();
+                subscribers = std::move(t.subscribers);
+                enabled = t.enabled;
             }
 
             return *this;

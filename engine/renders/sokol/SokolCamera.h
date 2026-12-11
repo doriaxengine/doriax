@@ -20,8 +20,8 @@ namespace doriax{
 
     public:
         SokolCamera();
-        SokolCamera(const SokolCamera& rhs);
-        SokolCamera& operator=(const SokolCamera& rhs);
+        SokolCamera(const SokolCamera& rhs) noexcept;
+        SokolCamera& operator=(const SokolCamera& rhs) noexcept;
         virtual ~SokolCamera();
 
         void setClearColor(Vector4 clearColor);

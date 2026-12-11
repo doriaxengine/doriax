@@ -227,7 +227,7 @@ namespace doriax {
 
             // Put it back, then its indices
             for (size_t i = 0; i < span.size(); i++) {
-                componentArray[first + i] = std::move_if_noexcept(span[i]);
+                componentArray[first + i] = std::move(span[i]);
                 indexToEntityMap[first + i] = spanEntities[i];
                 entityToIndexMap.set(spanEntities[i], first + i);
             }

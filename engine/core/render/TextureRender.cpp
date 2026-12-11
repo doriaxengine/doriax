@@ -9,9 +9,9 @@ using namespace doriax;
 TextureRender::TextureRender(){
  }
 
-TextureRender::TextureRender(const TextureRender& rhs) : backend(rhs.backend), transparent(rhs.transparent) { }
+TextureRender::TextureRender(const TextureRender& rhs) noexcept : backend(rhs.backend), transparent(rhs.transparent) { }
 
-TextureRender& TextureRender::operator=(const TextureRender& rhs) { 
+TextureRender& TextureRender::operator=(const TextureRender& rhs) noexcept { 
     backend = rhs.backend;
     transparent = rhs.transparent;
     return *this; 

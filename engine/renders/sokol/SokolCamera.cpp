@@ -18,11 +18,11 @@ SokolCamera::SokolCamera(){
     textureView.id = SG_INVALID_ID;
 }
 
-SokolCamera::SokolCamera(const SokolCamera& rhs) : pass(rhs.pass) {
+SokolCamera::SokolCamera(const SokolCamera& rhs) noexcept : pass(rhs.pass) {
     textureView.id = SG_INVALID_ID;
 }
 
-SokolCamera& SokolCamera::operator=(const SokolCamera& rhs) { 
+SokolCamera& SokolCamera::operator=(const SokolCamera& rhs) noexcept { 
     pass = rhs.pass; 
     return *this;
 }

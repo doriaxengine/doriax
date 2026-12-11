@@ -63,6 +63,13 @@ namespace doriax{
         bool wakeTracked = false;
         bool wakeSternValid = false;
         Entity wakeWater = NULL_ENTITY; // the water it crosses
+
+        // MSVC's std::deque may throw when moved
+        WaterExclusionComponent() = default;
+        WaterExclusionComponent(const WaterExclusionComponent&) = default;
+        WaterExclusionComponent& operator=(const WaterExclusionComponent&) = default;
+        WaterExclusionComponent(WaterExclusionComponent&&) noexcept = default;
+        WaterExclusionComponent& operator=(WaterExclusionComponent&&) noexcept = default;
     };
 
 }

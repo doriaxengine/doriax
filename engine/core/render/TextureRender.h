@@ -17,8 +17,8 @@ namespace doriax {
         //***
 
         TextureRender();
-        TextureRender(const TextureRender& rhs);
-        TextureRender& operator=(const TextureRender& rhs);
+        TextureRender(const TextureRender& rhs) noexcept;
+        TextureRender& operator=(const TextureRender& rhs) noexcept;
 
         virtual ~TextureRender();
 

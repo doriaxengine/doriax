@@ -17,14 +17,6 @@ ObjectRender& ObjectRender::operator=(const ObjectRender& rhs) {
     return *this; 
 }
 
-ObjectRender::ObjectRender(ObjectRender&& rhs) noexcept : backend(std::move(rhs.backend)), primitiveType(rhs.primitiveType) { }
-
-ObjectRender& ObjectRender::operator=(ObjectRender&& rhs) noexcept {
-    backend = std::move(rhs.backend);
-    primitiveType = rhs.primitiveType;
-    return *this;
-}
-
 ObjectRender::~ObjectRender(){
     //Cannot destroy because its a handle
 }

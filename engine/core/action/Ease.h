@@ -89,6 +89,17 @@ namespace doriax {
             return *this;
         }
 
+        Ease(Ease&& ease) noexcept: EaseFunction(std::move(ease)){
+            this->functionType = ease.functionType;
+        }
+
+        Ease& operator = (Ease&& ease) noexcept{
+            EaseFunction::operator=(std::move(ease));
+            this->functionType = ease.functionType;
+
+            return *this;
+        }
+
         Ease& operator = (std::function<float(float)> function){
             setFunction(function);
 

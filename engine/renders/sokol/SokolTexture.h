@@ -42,8 +42,8 @@ namespace doriax{
         static sg_pixel_format getRenderTargetFormat(ColorFormat format);
 
         SokolTexture();
-        SokolTexture(const SokolTexture& rhs);
-        SokolTexture& operator=(const SokolTexture& rhs);
+        SokolTexture(const SokolTexture& rhs) noexcept;
+        SokolTexture& operator=(const SokolTexture& rhs) noexcept;
 
         bool createTexture(
                     const std::string& label, int width, int height,

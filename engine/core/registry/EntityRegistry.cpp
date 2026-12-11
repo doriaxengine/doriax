@@ -6,88 +6,83 @@
 using namespace doriax;
 
 // ComponentArray reorders, grows and erases by moving only what cannot throw;
-// the rest is copied, and a copy of these takes every buffer, texture and map
+// the rest is copied, and a copy takes every buffer, texture and map
 template<typename T>
-constexpr bool movedWithoutCopy = std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>;
-
-static_assert(movedWithoutCopy<Transform>, "Transform must move without throwing");
-static_assert(movedWithoutCopy<MeshComponent>, "MeshComponent must move without throwing");
-static_assert(movedWithoutCopy<InstancedMeshComponent>, "InstancedMeshComponent must move without throwing");
-static_assert(movedWithoutCopy<ModelComponent>, "ModelComponent must move without throwing");
-static_assert(movedWithoutCopy<SpriteComponent>, "SpriteComponent must move without throwing");
-static_assert(movedWithoutCopy<TilemapComponent>, "TilemapComponent must move without throwing");
-static_assert(movedWithoutCopy<PointsComponent>, "PointsComponent must move without throwing");
-static_assert(movedWithoutCopy<LinesComponent>, "LinesComponent must move without throwing");
+static void registerMovable(EntityRegistry& registry){
+    static_assert(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>,
+        "engine components must move without throwing");
+    registry.registerComponent<T>();
+}
 
 EntityRegistry::EntityRegistry() {
-    registerComponent<MeshComponent>();
-    registerComponent<ModelComponent>();
-    registerComponent<BoneComponent>();
-    registerComponent<SkyComponent>();
-    registerComponent<FogComponent>();
-    registerComponent<MirrorComponent>();
-    registerComponent<UIContainerComponent>();
-    registerComponent<UILayoutComponent>();
-    registerComponent<SpriteComponent>();
-    registerComponent<SpriteAnimationComponent>();
-    registerComponent<Transform>();
-    registerComponent<CameraComponent>();
-    registerComponent<LightComponent>();
-    registerComponent<Light2DComponent>();
-    registerComponent<Occluder2DComponent>();
-    registerComponent<ActionComponent>();
-    registerComponent<TimedActionComponent>();
-    registerComponent<PositionActionComponent>();
-    registerComponent<RotationActionComponent>();
-    registerComponent<ScaleActionComponent>();
-    registerComponent<ColorActionComponent>();
-    registerComponent<AlphaActionComponent>();
-    registerComponent<ParticlesComponent>();
-    registerComponent<PointsComponent>();
-    registerComponent<LinesComponent>();
-    registerComponent<TextComponent>();
-    registerComponent<UIComponent>();
-    registerComponent<ImageComponent>();
-    registerComponent<ButtonComponent>();
-    registerComponent<PanelComponent>();
-    registerComponent<ScrollbarComponent>();
-    registerComponent<ProgressbarComponent>();
-    registerComponent<TextEditComponent>();
-    registerComponent<MeshPolygonComponent>();
-    registerComponent<PolygonComponent>();
-    registerComponent<AnimationComponent>();
-    registerComponent<KeyframeTracksComponent>();
-    registerComponent<MorphTracksComponent>();
-    registerComponent<RotateTracksComponent>();
-    registerComponent<TranslateTracksComponent>();
-    registerComponent<ScaleTracksComponent>();
-    registerComponent<ScriptComponent>();
-    registerComponent<TerrainComponent>();
-    registerComponent<SoundComponent>();
-    registerComponent<TilemapComponent>();
-    registerComponent<Bone2DComponent>();
-    registerComponent<IK2DComponent>();
-    registerComponent<IK3DComponent>();
-    registerComponent<Skin2DComponent>();
+    registerMovable<MeshComponent>(*this);
+    registerMovable<ModelComponent>(*this);
+    registerMovable<BoneComponent>(*this);
+    registerMovable<SkyComponent>(*this);
+    registerMovable<FogComponent>(*this);
+    registerMovable<MirrorComponent>(*this);
+    registerMovable<UIContainerComponent>(*this);
+    registerMovable<UILayoutComponent>(*this);
+    registerMovable<SpriteComponent>(*this);
+    registerMovable<SpriteAnimationComponent>(*this);
+    registerMovable<Transform>(*this);
+    registerMovable<CameraComponent>(*this);
+    registerMovable<LightComponent>(*this);
+    registerMovable<Light2DComponent>(*this);
+    registerMovable<Occluder2DComponent>(*this);
+    registerMovable<ActionComponent>(*this);
+    registerMovable<TimedActionComponent>(*this);
+    registerMovable<PositionActionComponent>(*this);
+    registerMovable<RotationActionComponent>(*this);
+    registerMovable<ScaleActionComponent>(*this);
+    registerMovable<ColorActionComponent>(*this);
+    registerMovable<AlphaActionComponent>(*this);
+    registerMovable<ParticlesComponent>(*this);
+    registerMovable<PointsComponent>(*this);
+    registerMovable<LinesComponent>(*this);
+    registerMovable<TextComponent>(*this);
+    registerMovable<UIComponent>(*this);
+    registerMovable<ImageComponent>(*this);
+    registerMovable<ButtonComponent>(*this);
+    registerMovable<PanelComponent>(*this);
+    registerMovable<ScrollbarComponent>(*this);
+    registerMovable<ProgressbarComponent>(*this);
+    registerMovable<TextEditComponent>(*this);
+    registerMovable<MeshPolygonComponent>(*this);
+    registerMovable<PolygonComponent>(*this);
+    registerMovable<AnimationComponent>(*this);
+    registerMovable<KeyframeTracksComponent>(*this);
+    registerMovable<MorphTracksComponent>(*this);
+    registerMovable<RotateTracksComponent>(*this);
+    registerMovable<TranslateTracksComponent>(*this);
+    registerMovable<ScaleTracksComponent>(*this);
+    registerMovable<ScriptComponent>(*this);
+    registerMovable<TerrainComponent>(*this);
+    registerMovable<SoundComponent>(*this);
+    registerMovable<TilemapComponent>(*this);
+    registerMovable<Bone2DComponent>(*this);
+    registerMovable<IK2DComponent>(*this);
+    registerMovable<IK3DComponent>(*this);
+    registerMovable<Skin2DComponent>(*this);
 #ifdef DORIAX_PHYSICS_2D
-    registerComponent<Body2DComponent>();
-    registerComponent<Joint2DComponent>();
-    registerComponent<Ragdoll2DComponent>();
+    registerMovable<Body2DComponent>(*this);
+    registerMovable<Joint2DComponent>(*this);
+    registerMovable<Ragdoll2DComponent>(*this);
 #endif
 #ifdef DORIAX_PHYSICS_3D
-    registerComponent<Body3DComponent>();
-    registerComponent<Joint3DComponent>();
-    registerComponent<Character3DComponent>();
-    registerComponent<SoftBody3DComponent>();
-    registerComponent<Ragdoll3DComponent>();
+    registerMovable<Body3DComponent>(*this);
+    registerMovable<Joint3DComponent>(*this);
+    registerMovable<Character3DComponent>(*this);
+    registerMovable<SoftBody3DComponent>(*this);
+    registerMovable<Ragdoll3DComponent>(*this);
 #endif
-    registerComponent<InstancedMeshComponent>();
-    registerComponent<BundleComponent>();
-    registerComponent<ReflectionProbeComponent>();
-    registerComponent<WaterComponent>();
-    registerComponent<WaterExclusionComponent>();
-    registerComponent<SkinComponent>();
-    registerComponent<NetworkComponent>();
+    registerMovable<InstancedMeshComponent>(*this);
+    registerMovable<BundleComponent>(*this);
+    registerMovable<ReflectionProbeComponent>(*this);
+    registerMovable<WaterComponent>(*this);
+    registerMovable<WaterExclusionComponent>(*this);
+    registerMovable<SkinComponent>(*this);
+    registerMovable<NetworkComponent>(*this);
 }
 
 EntityRegistry::EntityRegistry(EntityPool defaultPool) : EntityRegistry() {

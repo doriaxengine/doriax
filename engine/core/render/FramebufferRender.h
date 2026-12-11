@@ -16,8 +16,8 @@ namespace doriax{
         //***
         
         FramebufferRender();
-        FramebufferRender(const FramebufferRender& rhs);
-        FramebufferRender& operator=(const FramebufferRender& rhs);
+        FramebufferRender(const FramebufferRender& rhs) noexcept;
+        FramebufferRender& operator=(const FramebufferRender& rhs) noexcept;
         virtual ~FramebufferRender();
 
         bool createFramebuffer(TextureType textureType, int width, int height, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool shadowMap, ColorFormat format = ColorFormat::RGBA);

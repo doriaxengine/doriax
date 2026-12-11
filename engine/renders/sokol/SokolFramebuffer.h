@@ -32,8 +32,8 @@ namespace doriax{
 
     public:
         SokolFramebuffer();
-        SokolFramebuffer(const SokolFramebuffer& rhs);
-        SokolFramebuffer& operator=(const SokolFramebuffer& rhs);
+        SokolFramebuffer(const SokolFramebuffer& rhs) noexcept;
+        SokolFramebuffer& operator=(const SokolFramebuffer& rhs) noexcept;
 
         bool createFramebuffer(TextureType textureType, int width, int height, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool shadowMap, ColorFormat format = ColorFormat::RGBA);
         bool createDepthOnlyFramebuffer(int width, int height, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool shadowMap);

@@ -209,52 +209,6 @@ SokolObject& SokolObject::operator=(const SokolObject& rhs) {
     return *this;
 }
 
-SokolObject::SokolObject(SokolObject&& rhs) noexcept {
-    bind = rhs.bind;
-    loadIndexBuffer = rhs.loadIndexBuffer;
-    loadIndexOffset = rhs.loadIndexOffset;
-    pip = rhs.pip;
-    depth_pip = rhs.depth_pip;
-    shadow_depth_pip = rhs.shadow_depth_pip;
-    rtt_pip = rhs.rtt_pip;
-    rtt_invert_pip = rhs.rtt_invert_pip;
-    gbuffer_pip = rhs.gbuffer_pip;
-    nodepth_pip = rhs.nodepth_pip;
-    noblend_pip = rhs.noblend_pip;
-    rtt_nodepth_pip = rhs.rtt_nodepth_pip;
-    rtt_noblend_pip = rhs.rtt_noblend_pip;
-    rtt_coloronly_pip = rhs.rtt_coloronly_pip;
-    zprepass_pip = rhs.zprepass_pip;
-    zprepass_rtt_pip = rhs.zprepass_rtt_pip;
-    loadPipelineDesc = std::move(rhs.loadPipelineDesc);
-    bindSlotIndex = rhs.bindSlotIndex;
-    bufferToBindSlot = std::move(rhs.bufferToBindSlot);
-}
-
-SokolObject& SokolObject::operator=(SokolObject&& rhs) noexcept {
-    bind = rhs.bind;
-    loadIndexBuffer = rhs.loadIndexBuffer;
-    loadIndexOffset = rhs.loadIndexOffset;
-    pip = rhs.pip;
-    depth_pip = rhs.depth_pip;
-    shadow_depth_pip = rhs.shadow_depth_pip;
-    rtt_pip = rhs.rtt_pip;
-    rtt_invert_pip = rhs.rtt_invert_pip;
-    gbuffer_pip = rhs.gbuffer_pip;
-    nodepth_pip = rhs.nodepth_pip;
-    noblend_pip = rhs.noblend_pip;
-    rtt_nodepth_pip = rhs.rtt_nodepth_pip;
-    rtt_noblend_pip = rhs.rtt_noblend_pip;
-    rtt_coloronly_pip = rhs.rtt_coloronly_pip;
-    zprepass_pip = rhs.zprepass_pip;
-    zprepass_rtt_pip = rhs.zprepass_rtt_pip;
-    loadPipelineDesc = std::move(rhs.loadPipelineDesc);
-    bindSlotIndex = rhs.bindSlotIndex;
-    bufferToBindSlot = std::move(rhs.bufferToBindSlot);
-
-    return *this;
-}
-
 sg_vertex_format SokolObject::getVertexFormat(unsigned int elements, AttributeDataType dataType, bool normalized){
     if (dataType == AttributeDataType::BYTE){
         if (elements == 4)

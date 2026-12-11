@@ -8,9 +8,9 @@ using namespace doriax;
 
 FramebufferRender::FramebufferRender(){ }
 
-FramebufferRender::FramebufferRender(const FramebufferRender& rhs) : backend(rhs.backend) { }
+FramebufferRender::FramebufferRender(const FramebufferRender& rhs) noexcept : backend(rhs.backend) { }
 
-FramebufferRender& FramebufferRender::operator=(const FramebufferRender& rhs) { 
+FramebufferRender& FramebufferRender::operator=(const FramebufferRender& rhs) noexcept { 
     backend = rhs.backend;
     return *this; 
 }
