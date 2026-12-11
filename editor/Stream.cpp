@@ -6326,6 +6326,8 @@ YAML::Node editor::Stream::encodeTextComponent(const TextComponent& text) {
     if (text.outlineColor != defaults.outlineColor) node["outlineColor"] = encodeVector4(text.outlineColor);
     if (text.shadowOffset != defaults.shadowOffset) node["shadowOffset"] = encodeVector2(text.shadowOffset);
     if (text.shadowColor != defaults.shadowColor) node["shadowColor"] = encodeVector4(text.shadowColor);
+    if (text.selectable) node["selectable"] = true;
+    if (text.selectionColor != defaults.selectionColor) node["selectionColor"] = encodeVector4(text.selectionColor);
     if (text.richText) node["richText"] = true;
     if (!text.boldFont.empty()) node["boldFont"] = text.boldFont;
     if (!text.italicFont.empty()) node["italicFont"] = text.italicFont;
@@ -6360,6 +6362,10 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
     if (node["fontSize"]) text.fontSize = node["fontSize"].as<unsigned int>();
     if (node["multiline"]) text.multiline = node["multiline"].as<bool>();
     if (node["maxTextSize"]) text.maxTextSize = node["maxTextSize"].as<unsigned int>();
+    // left by the pointer during play
+    text.hoveredLink = -1;
+    text.selectionAnchor = 0;
+    text.selectionEnd = 0;
     if (node["fixedWidth"]) text.fixedWidth = node["fixedWidth"].as<bool>();
     if (node["fixedHeight"]) text.fixedHeight = node["fixedHeight"].as<bool>();
     if (node["pivotBaseline"]) text.pivotBaseline = node["pivotBaseline"].as<bool>();
@@ -6373,6 +6379,8 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
     text.outlineColor = node["outlineColor"] ? decodeVector4(node["outlineColor"]) : defaults.outlineColor;
     text.shadowOffset = node["shadowOffset"] ? decodeVector2(node["shadowOffset"]) : defaults.shadowOffset;
     text.shadowColor = node["shadowColor"] ? decodeVector4(node["shadowColor"]) : defaults.shadowColor;
+    text.selectable = node["selectable"] && node["selectable"].as<bool>();
+    text.selectionColor = node["selectionColor"] ? decodeVector4(node["selectionColor"]) : defaults.selectionColor;
     text.richText = node["richText"] && node["richText"].as<bool>();
     text.boldFont = node["boldFont"] ? node["boldFont"].as<std::string>() : "";
     text.italicFont = node["italicFont"] ? node["italicFont"].as<std::string>() : "";

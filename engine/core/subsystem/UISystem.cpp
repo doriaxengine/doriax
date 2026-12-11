@@ -29,6 +29,8 @@ static constexpr float UI_SCROLL_DECELERATION = 0.135f;
 static constexpr float UI_SCROLL_MIN_SPEED = 10.0f;
 // how fast the speed of a scroll follows the pointer, per second
 static constexpr float UI_SCROLL_SPEED_RATE = 10.0f;
+// speed of a view a selection leaves, per pixel beyond it
+static constexpr float UI_SCROLL_SELECTION_RATE = 8.0f;
 static constexpr float UI_SCROLL_MIN_BAR = 24.0f;
 
 // zero for what a scale of zero hides
@@ -64,6 +66,7 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     lastUIFromClick = NULL_ENTITY;
     lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
+    selectedText = NULL_ENTITY;
     draggedView = NULL_ENTITY;
     hoverUpdates = 0;
     hoveredLinkText = NULL_ENTITY;
@@ -536,6 +539,9 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
     if (text.hoveredLink >= (int)textLayout.text.links.size())
         text.hoveredLink = -1;
     options.hoveredLink = text.hoveredLink;
+    options.selectionStart = std::max(std::min(text.selectionAnchor, text.selectionEnd), 0);
+    options.selectionEnd = std::max(std::max(text.selectionAnchor, text.selectionEnd), 0);
+    options.selectionColor = text.selectionColor;
     const bool finished = loadTextImages(text, options.images);
 
     textLayout.build(*text.stbtext, options, textQuads);
@@ -1199,9 +1205,10 @@ Entity UISystem::findScrollView(Entity entity, Vector2 offset) const{
 }
 
 bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
-    // these have a use for the drag
+    // these have a use for the drag, and a finger selects nothing
     UIComponent* ui = scene->findComponent<UIComponent>(entity);
-    if (scene->findComponent<TextEditComponent>(entity) || (ui && (!ui->onDragStart.empty() || !ui->onDrag.empty())))
+    const bool selects = entity == selectedText && Input::numTouches() == 0;
+    if (selects || scene->findComponent<TextEditComponent>(entity) || (ui && (!ui->onDragStart.empty() || !ui->onDrag.empty())))
         return false;
 
     // along one axis, so a list inside another takes only its own
@@ -2608,6 +2615,8 @@ void UISystem::update(double dt){
         showHint();
     }
 
+    scrollSelection(dt);
+
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -3526,6 +3535,17 @@ bool UISystem::eventOnKeyDown(int key, bool repeat, int mods){
         }
     }
 
+    const Transform* transform = scene->findComponent<Transform>(selectedText);
+    if ((mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) && transform && isVisibleToCamera(*transform)){
+        const TextComponent& text = scene->getComponent<TextComponent>(selectedText);
+        if (key == D_KEY_C || key == D_KEY_INSERT){
+            return copySelection();
+        }else if (key == D_KEY_A && text.selectable && text.layout){
+            selectText(selectedText, 0, (int)text.layout->text.codepoints.size());
+            return true;
+        }
+    }
+
     return false;
 }
 
@@ -3721,6 +3741,12 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         hideVirtualKeyboard();
     }
 
+    if (isOverSelectable(entity, x, y)){
+        const bool extend = (Input::getModifiers() & D_MODIFIER_SHIFT) && entity == selectedText;
+        const int caret = getCaretAt(entity, x, y);
+        selectText(entity, extend ? scene->getComponent<TextComponent>(entity).selectionAnchor : caret, caret);
+    }
+
     if (signature.test(scene->getComponentId<ScrollbarComponent>())){
         ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(entity);
         if (scrollbar.bar != NULL_ENTITY &&
@@ -3835,19 +3861,23 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         scene->getComponent<TextEditComponent>(entity).needUpdateTextEdit = true;
 }
 
+Vector2 UISystem::getTextPoint(Entity entity, const TextComponent& text, float x, float y) const{
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
+    Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
+    point.x += text.pivotCentered ? layout.width / 2.0f : 0.0f;
+    point.y -= text.pivotBaseline ? 0.0f : text.layout->ascent;
+
+    return point;
+}
+
 int UISystem::getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y){
     const TextComponent* text = scene->findComponent<TextComponent>(entity);
     if (!text || !text->layout || ((*text->layout).*areas).empty())
         return -1;
 
-    const Transform& transform = scene->getComponent<Transform>(entity);
-    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-
-    // from the first baseline, as the areas are
-    Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
-    point.x += text->pivotCentered ? layout.width / 2.0f : 0.0f;
-    point.y -= text->pivotBaseline ? 0.0f : text->layout->ascent;
-
+    const Vector2 point = getTextPoint(entity, *text, x, y);
     for (const TextArea& area : (*text->layout).*areas){
         const bool visible = text->visibleCharacters < 0 || (int)area.character < text->visibleCharacters;
         if (visible && Rect(area.rect).contains(point))
@@ -3859,6 +3889,97 @@ int UISystem::getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayou
 
 int UISystem::getLinkAt(Entity entity, float x, float y){
     return getTextAreaAt(entity, &TextLayout::links, x, y);
+}
+
+bool UISystem::isOverSelectable(Entity entity, float x, float y){
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || !text->selectable || !text->layout)
+        return false;
+
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
+    return Rect(0, -text->layout->ascent, layout.width, layout.height).contains(getTextPoint(entity, *text, x, y));
+}
+
+int UISystem::getCaretAt(Entity entity, float x, float y){
+    const TextComponent& text = scene->getComponent<TextComponent>(entity);
+    const int caret = (int)text.layout->getCaretAt(getTextPoint(entity, text, x, y));
+
+    return (text.visibleCharacters >= 0) ? std::min(caret, text.visibleCharacters) : caret;
+}
+
+void UISystem::selectText(Entity entity, int anchor, int end){
+    auto setRange = [this](Entity entity, int anchor, int end){
+        TextComponent* text = scene->findComponent<TextComponent>(entity);
+        if (text && (text->selectionAnchor != anchor || text->selectionEnd != end)){
+            text->selectionAnchor = anchor;
+            text->selectionEnd = end;
+            text->needUpdateText = true;
+        }
+    };
+
+    // one selection in the scene
+    if (entity != selectedText)
+        setRange(selectedText, 0, 0);
+    selectedText = entity;
+    setRange(entity, anchor, end);
+}
+
+std::string UISystem::getSelectedText(Entity entity) const{
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || text->selectionAnchor == text->selectionEnd)
+        return "";
+
+    // it can have changed since the last update
+    RichText content;
+    if (text->richText){
+        content.parse(text->text, text->align, (float)text->fontSize);
+    }else{
+        content.setPlain(text->text, text->align);
+    }
+
+    const int size = (int)content.codepoints.size();
+    const int start = std::clamp(std::min(text->selectionAnchor, text->selectionEnd), 0, size);
+    const int end = std::clamp(std::max(text->selectionAnchor, text->selectionEnd), 0, size);
+
+    return content.getPlainText(start, end);
+}
+
+bool UISystem::copySelection(){
+    const std::string text = getSelectedText(selectedText);
+    if (!text.empty())
+        System::instance().setClipboardText(text);
+
+    return !text.empty();
+}
+
+void UISystem::scrollSelection(double dt){
+    if (!pointerDragging || lastUIFromPointer != selectedText || !scene->findComponent<Transform>(selectedText))
+        return;
+
+    Entity view = scene->getComponent<Transform>(selectedText).parent;
+    while (view != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(view)){
+        const Transform* transform = scene->findComponent<Transform>(view);
+        view = transform ? transform->parent : NULL_ENTITY;
+    }
+    if (view == NULL_ENTITY || !scene->findComponent<UILayoutComponent>(view))
+        return;
+
+    auto getBeyond = [](float value, float start, float size){
+        return std::min(value - start, 0.0f) + std::max(value - start - size, 0.0f);
+    };
+    const Transform& transform = scene->getComponent<Transform>(view);
+    const Rect area = transformRectToWorldAxisAligned(getScrollArea(view), transform.modelMatrix);
+    const Vector2 beyond(getBeyond(hoverPos.x, area.getX(), area.getWidth()), getBeyond(hoverPos.y, area.getY(), area.getHeight()));
+    if (beyond == Vector2(0, 0))
+        return;
+
+    ScrollViewComponent& scrollview = scene->getComponent<ScrollViewComponent>(view);
+    const float rate = UI_SCROLL_SELECTION_RATE * (float)dt;
+    scrollview.scroll.x = std::clamp(scrollview.scroll.x + removeScale(beyond.x, transform.worldScale.x) * rate, 0.0f, scrollview.maxScroll.x);
+    scrollview.scroll.y = std::clamp(scrollview.scroll.y + removeScale(beyond.y, transform.worldScale.y) * rate, 0.0f, scrollview.maxScroll.y);
+
+    selectText(selectedText, scene->getComponent<TextComponent>(selectedText).selectionAnchor, getCaretAt(selectedText, hoverPos.x, hoverPos.y));
 }
 
 int UISystem::getHintAt(Entity entity, float x, float y){
@@ -3995,7 +4116,7 @@ bool UISystem::isPointerInView(Entity entity, float x, float y){
 
 bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
     if (signature.test(scene->getComponentId<TextComponent>())){
-        if (getLinkAt(entity, x, y) < 0)
+        if (getLinkAt(entity, x, y) < 0 && !isOverSelectable(entity, x, y))
             return false;
     }else if (!signature.test(scene->getComponentId<ImageComponent>())){
         return false;
@@ -4060,6 +4181,11 @@ bool UISystem::eventOnPointerDown(float x, float y){
                 }
             }
         }
+    }
+
+    // a button can use the selection, and a bar only moves it
+    if (selectedText != NULL_ENTITY && selectedText != lastUIFromPointer && !scene->findComponent<ButtonComponent>(lastUIFromPointer) && !scene->findComponent<ScrollbarComponent>(lastUIFromPointer)){
+        selectText(NULL_ENTITY, 0, 0);
     }
 
     if (isLiveUIEntity(lastUIFromPointer)){
@@ -4189,6 +4315,11 @@ bool UISystem::eventOnPointerUp(float x, float y){
                         double clickTime = Engine::getSystemTime();
                         if (lastUIFromClick == lastUIFromPointer && clickTime - lastClickTime <= UI_DOUBLE_CLICK_TIME){
                             ui->onDoubleClick.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
+                            if (isLiveUIEntity(lastUIFromPointer) && isOverSelectable(lastUIFromPointer, x, y)){
+                                size_t start, end;
+                                scene->getComponent<TextComponent>(lastUIFromPointer).layout->getWordAt(getCaretAt(lastUIFromPointer, x, y), start, end);
+                                selectText(lastUIFromPointer, (int)start, (int)end);
+                            }
                             lastUIFromClick = NULL_ENTITY;
                             lastClickTime = -1.0;
                         }else{
@@ -4312,6 +4443,10 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
             ui = scene->findComponent<UIComponent>(entity);
             if (!ui)
                 return;
+        }
+
+        if (pointerDragging && selectedText == entity){
+            selectText(entity, scene->getComponent<TextComponent>(entity).selectionAnchor, getCaretAt(entity, x, y));
         }
 
         if (textEditSelecting == entity){
@@ -4461,7 +4596,7 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
                     cursor = CursorType::IBEAM;
 
                 }else if (signature.test(scene->getComponentId<TextComponent>())){
-                    cursor = CursorType::POINTING_HAND;
+                    cursor = getLinkAt(entity, x, y) >= 0 ? CursorType::POINTING_HAND : CursorType::IBEAM;
 
                 }else if (signature.test(scene->getComponentId<PanelComponent>())){
                     PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
@@ -4514,6 +4649,7 @@ void UISystem::resetPointer(){
     lastUIFromClick = NULL_ENTITY;
     lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
+    selectedText = NULL_ENTITY;
     draggedView = NULL_ENTITY;
     hoveredLinkText = NULL_ENTITY;
     pointerDragging = false;
@@ -4668,6 +4804,9 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     if (componentId == scene->getComponentId<TextComponent>()) {
         if (entity == hoveredLinkText) {
             hoveredLinkText = NULL_ENTITY;
+        }
+        if (entity == selectedText) {
+            selectedText = NULL_ENTITY;
         }
         if (entity == hintText) {
             hideHint();

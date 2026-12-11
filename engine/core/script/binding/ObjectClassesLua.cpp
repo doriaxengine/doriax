@@ -1181,6 +1181,17 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("appendText", &Text::appendText)
         .addProperty("richText", &Text::isRichText, &Text::setRichText)
         .addFunction("getPlainText", &Text::getPlainText)
+        .addProperty("selectable", &Text::isSelectable, &Text::setSelectable)
+        .addProperty("selectionColor", &Text::getSelectionColor, (void(Text::*)(Vector4))&Text::setSelectionColor)
+        .addFunction("setSelectionColor",
+            luabridge::overload<const float, const float, const float>(&Text::setSelectionColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setSelectionColor))
+        .addFunction("select", &Text::select)
+        .addFunction("selectAll", &Text::selectAll)
+        .addFunction("deselect", &Text::deselect)
+        .addFunction("getSelectionStart", &Text::getSelectionStart)
+        .addFunction("getSelectionEnd", &Text::getSelectionEnd)
+        .addFunction("getSelectedText", &Text::getSelectedText)
         .addStaticFunction("escapeTags", &Text::escapeTags)
         .addProperty("boldFont", &Text::getBoldFont, &Text::setBoldFont)
         .addProperty("italicFont", &Text::getItalicFont, &Text::setItalicFont)

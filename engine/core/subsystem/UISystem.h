@@ -38,6 +38,7 @@ namespace doriax{
         Entity lastUIFromClick;
         Entity lastPanelFromPointer;
         Entity textEditSelecting;
+        Entity selectedText; // keys copy its selection
         Entity draggedView; // scroll view the pointer holds
         Vector2 hoverPos;
         unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
@@ -105,7 +106,7 @@ namespace doriax{
         void updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent& layout);
 
         //ScrollView
-        // what its content shows in, without the bars
+        // where its content shows, without the bars
         Rect getScrollArea(Entity entity);
         void updateScrollView(double dt, Entity entity);
         void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
@@ -181,7 +182,9 @@ namespace doriax{
         void convertLocalParentSpaceToLayoutSpace(Entity transformParent, Entity layoutParent, float& posX, float& posY) const;
 
         void applyAnchorPreset(UILayoutComponent& layout);
-        // index of the link of a text at the pointer, negative for none
+        // from its first baseline, as a layout is
+        Vector2 getTextPoint(Entity entity, const TextComponent& text, float x, float y) const;
+        // index of the link or hint at the pointer, negative for none
         int getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y);
         int getLinkAt(Entity entity, float x, float y);
         void setHoveredLink(Entity entity, int link);
@@ -189,6 +192,11 @@ namespace doriax{
         void setHoveredHint(Entity entity, int index);
         void showHint();
         void hideHint();
+        bool isOverSelectable(Entity entity, float x, float y);
+        int getCaretAt(Entity entity, float x, float y);
+        // a drag that leaves a scroll view moves it
+        void scrollSelection(double dt);
+        bool copySelection();
         // not cut by a panel or a scroll view
         bool isPointerInView(Entity entity, float x, float y);
         // an image takes the pointer in its rect, a text only on its links
@@ -231,6 +239,10 @@ namespace doriax{
         Vector2 getScrollBarsSize(const ScrollViewComponent& view) const;
         // scrolls every view around the element until it shows
         void scrollIntoView(Entity entity);
+
+        // a range to select, equal numbers for none
+        void selectText(Entity entity, int anchor, int end);
+        std::string getSelectedText(Entity entity) const;
 
         void resetButtonStates();
         // forgets what the pointer is over and holds, without events

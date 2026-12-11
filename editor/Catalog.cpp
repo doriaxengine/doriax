@@ -667,6 +667,8 @@ namespace {
         makeFastProperty<TextComponent, std::string, &TextComponent::italicFont>("italicFont", PropertyType::String, UpdateFlags_Text_Atlas),
         makeFastProperty<TextComponent, std::string, &TextComponent::boldItalicFont>("boldItalicFont", PropertyType::String, UpdateFlags_Text_Atlas),
         makeFastProperty<TextComponent, Texture, &TextComponent::iconTexture>("iconTexture", PropertyType::Texture, UpdateFlags_Text),
+        makeFastProperty<TextComponent, bool, &TextComponent::selectable>("selectable", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<TextComponent, Vector4, &TextComponent::selectionColor>("selectionColor", PropertyType::Vector4, UpdateFlags_Text),
     };
 
     static const FastPropertyDescriptor kJoint2DProperties[] = {

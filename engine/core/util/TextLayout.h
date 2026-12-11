@@ -221,6 +221,11 @@ namespace doriax {
         float ascent = 0.0f;
 
         void build(STBText& font, const Options& options, std::vector<TextQuad>& quads);
+
+        //where a caret goes for a point, from the first baseline
+        size_t getCaretAt(Vector2 point) const;
+        //word a character is in, or the spaces
+        void getWordAt(size_t character, size_t& start, size_t& end) const;
     };
 
 }

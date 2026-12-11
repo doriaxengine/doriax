@@ -47,6 +47,12 @@ namespace doriax{
         std::string italicFont;
         std::string boldItalicFont;
 
+        bool selectable = false; // by the mouse, Ctrl+C copies it
+        Vector4 selectionColor = Vector4(0.25f, 0.45f, 0.85f, 0.6f); //linear
+        // characters selected, the end follows the mouse
+        int selectionAnchor = 0;
+        int selectionEnd = 0;
+
         // images [img] finds by name, in pixels of the texture
         Texture iconTexture = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
         std::vector<SpriteFrameData> icons;
