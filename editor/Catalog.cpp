@@ -644,6 +644,17 @@ namespace {
         makeFastProperty<TextComponent, bool, &TextComponent::fixedHeight>("fixedHeight", PropertyType::Bool, UpdateFlags_Text),
         makeFastProperty<TextComponent, bool, &TextComponent::pivotBaseline>("pivotBaseline", PropertyType::Bool, UpdateFlags_Text),
         makeFastProperty<TextComponent, bool, &TextComponent::pivotCentered>("pivotCentered", PropertyType::Bool, UpdateFlags_Text),
+        makeFastProperty<TextComponent, TextAlign, &TextComponent::align>("align", PropertyType::Enum, UpdateFlags_Text),
+        makeFastProperty<TextComponent, int, &TextComponent::visibleCharacters>("visibleCharacters", PropertyType::Int, UpdateFlags_None),
+        makeFastProperty<TextComponent, float, &TextComponent::outlineSize>("outlineSize", PropertyType::Float, UpdateFlags_Text),
+        makeFastProperty<TextComponent, Vector4, &TextComponent::outlineColor>("outlineColor", PropertyType::Vector4, UpdateFlags_None),
+        makeFastProperty<TextComponent, Vector2, &TextComponent::shadowOffset>("shadowOffset", PropertyType::Vector2, UpdateFlags_Text),
+        makeFastProperty<TextComponent, Vector4, &TextComponent::shadowColor>("shadowColor", PropertyType::Vector4, UpdateFlags_Text),
+        makeFastProperty<TextComponent, bool, &TextComponent::richText>("richText", PropertyType::Bool, UpdateFlags_Text_Atlas),
+        makeFastProperty<TextComponent, std::string, &TextComponent::boldFont>("boldFont", PropertyType::String, UpdateFlags_Text_Atlas),
+        makeFastProperty<TextComponent, std::string, &TextComponent::italicFont>("italicFont", PropertyType::String, UpdateFlags_Text_Atlas),
+        makeFastProperty<TextComponent, std::string, &TextComponent::boldItalicFont>("boldItalicFont", PropertyType::String, UpdateFlags_Text_Atlas),
+        makeFastProperty<TextComponent, Texture, &TextComponent::iconTexture>("iconTexture", PropertyType::Texture, UpdateFlags_Text),
     };
 
     static const FastPropertyDescriptor kJoint2DProperties[] = {

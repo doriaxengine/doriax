@@ -3,9 +3,12 @@
 
 #include "Text.h"
 
+#include <algorithm>
+
 #include "Log.h"
 #include "util/Color.h"
 #include "util/STBText.h"
+#include "util/StringUtils.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
 
@@ -114,6 +117,43 @@ std::string Text::getText() const{
     return textcomp.text;
 }
 
+void Text::appendText(const std::string& text){
+    setText(getText() + text);
+}
+
+void Text::setRichText(bool richText){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.richText != richText){
+        textcomp.richText = richText;
+
+        textcomp.needReloadAtlas = true;
+        textcomp.needUpdateText = true;
+    }
+}
+
+bool Text::isRichText() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.richText;
+}
+
+std::string Text::getPlainText() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (!textcomp.richText)
+        return textcomp.text;
+
+    RichText richText;
+    richText.parse(textcomp.text, textcomp.align, (float)textcomp.fontSize);
+
+    return richText.getPlainText();
+}
+
+std::string Text::escapeTags(const std::string& text){
+    return RichText::escape(text);
+}
+
 void Text::setFont(const std::string &font){
     setFont(0, font);
 }
@@ -149,6 +189,83 @@ std::string Text::getFont(unsigned int index) const{
     return textcomp.font[index];
 }
 
+void Text::setBoldFont(const std::string& font){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.boldFont != font){
+        textcomp.boldFont = font;
+
+        textcomp.needReloadAtlas = true;
+        textcomp.needUpdateText = true;
+    }
+}
+
+std::string Text::getBoldFont() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.boldFont;
+}
+
+void Text::setItalicFont(const std::string& font){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.italicFont != font){
+        textcomp.italicFont = font;
+
+        textcomp.needReloadAtlas = true;
+        textcomp.needUpdateText = true;
+    }
+}
+
+std::string Text::getItalicFont() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.italicFont;
+}
+
+void Text::setBoldItalicFont(const std::string& font){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.boldItalicFont != font){
+        textcomp.boldItalicFont = font;
+
+        textcomp.needReloadAtlas = true;
+        textcomp.needUpdateText = true;
+    }
+}
+
+std::string Text::getBoldItalicFont() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.boldItalicFont;
+}
+
+void Text::setIconTexture(const std::string& path){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.iconTexture.setPath(path);
+    textcomp.needUpdateText = true;
+}
+
+std::string Text::getIconTexture() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.iconTexture.getPath();
+}
+
+void Text::addIcon(const std::string& name, const Rect& rect){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.icons.push_back({name, rect, Rect()});
+    textcomp.needUpdateText = true;
+}
+
+void Text::clearIcons(){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.icons.clear();
+    textcomp.needUpdateText = true;
+}
 
 void Text::setFontSize(unsigned int fontSize){
     TextComponent& textcomp = getComponent<TextComponent>();
@@ -178,6 +295,111 @@ bool Text::getMultiline() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
     return textcomp.multiline;
+}
+
+void Text::setAlign(TextAlign align){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.align != align){
+        textcomp.align = align;
+
+        textcomp.needUpdateText = true;
+    }
+}
+
+TextAlign Text::getAlign() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.align;
+}
+
+void Text::setVisibleCharacters(int visibleCharacters){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.visibleCharacters = visibleCharacters;
+}
+
+int Text::getVisibleCharacters() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.visibleCharacters;
+}
+
+void Text::setOutlineSize(float outlineSize){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.outlineSize != outlineSize){
+        textcomp.outlineSize = outlineSize;
+
+        textcomp.needUpdateText = true;
+    }
+}
+
+float Text::getOutlineSize() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.outlineSize;
+}
+
+void Text::setOutlineColor(Vector4 color){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.outlineColor = Color::sRGBToLinear(color);
+}
+
+void Text::setOutlineColor(const float red, const float green, const float blue, const float alpha){
+    setOutlineColor(Vector4(red, green, blue, alpha));
+}
+
+void Text::setOutlineColor(const float red, const float green, const float blue){
+    setOutlineColor(Vector4(red, green, blue, getOutlineColor().w));
+}
+
+Vector4 Text::getOutlineColor() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return Color::linearTosRGB(textcomp.outlineColor);
+}
+
+void Text::setShadowOffset(Vector2 offset){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    if (textcomp.shadowOffset != offset){
+        textcomp.shadowOffset = offset;
+
+        textcomp.needUpdateText = true;
+    }
+}
+
+void Text::setShadowOffset(const float x, const float y){
+    setShadowOffset(Vector2(x, y));
+}
+
+Vector2 Text::getShadowOffset() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return textcomp.shadowOffset;
+}
+
+void Text::setShadowColor(Vector4 color){
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    textcomp.shadowColor = Color::sRGBToLinear(color);
+    textcomp.needUpdateText = true;
+}
+
+void Text::setShadowColor(const float red, const float green, const float blue, const float alpha){
+    setShadowColor(Vector4(red, green, blue, alpha));
+}
+
+void Text::setShadowColor(const float red, const float green, const float blue){
+    setShadowColor(Vector4(red, green, blue, 1.0f));
+}
+
+Vector4 Text::getShadowColor() const{
+    TextComponent& textcomp = getComponent<TextComponent>();
+
+    return Color::linearTosRGB(textcomp.shadowColor);
 }
 
 void Text::setColor(Vector4 color){
@@ -247,6 +469,15 @@ int Text::getLineHeight() const{
 
 unsigned int Text::getNumChars() const{
     TextComponent& textcomp = getComponent<TextComponent>();
+
+    // set since the last update
+    if (textcomp.needUpdateText && textcomp.richText){
+        RichText richText;
+        richText.parse(textcomp.text, textcomp.align, (float)textcomp.fontSize);
+        return richText.codepoints.size();
+    }else if (textcomp.needUpdateText){
+        return StringUtils::countCodepoints(textcomp.text) - std::count(textcomp.text.begin(), textcomp.text.end(), '\n');
+    }
 
     return textcomp.charPositions.size();
 }

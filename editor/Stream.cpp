@@ -549,6 +549,7 @@ std::string editor::Stream::attributeTypeToString(AttributeType type) {
         case AttributeType::TERRAINNODESIZE: return "terrainnodesize";
         case AttributeType::TERRAINNODERANGE: return "terrainnoderange";
         case AttributeType::TERRAINNODERESOLUTION: return "terrainnoderesolution";
+        case AttributeType::TEXTGLYPH: return "textglyph";
         default: return "position"; // Default
     }
 }
@@ -590,6 +591,7 @@ AttributeType editor::Stream::stringToAttributeType(const std::string& str) {
     if (str == "terrainnodesize") return AttributeType::TERRAINNODESIZE;
     if (str == "terrainnoderange") return AttributeType::TERRAINNODERANGE;
     if (str == "terrainnoderesolution") return AttributeType::TERRAINNODERESOLUTION;
+    if (str == "textglyph") return AttributeType::TEXTGLYPH;
     return AttributeType::POSITION; // Default
 }
 
@@ -1217,6 +1219,26 @@ std::string editor::Stream::pivotPresetToString(PivotPreset preset) {
         default:
             return "bottom_left";
     }
+}
+
+std::string editor::Stream::textAlignToString(TextAlign align) {
+    switch (align) {
+        case TextAlign::CENTER:
+            return "center";
+        case TextAlign::RIGHT:
+            return "right";
+        case TextAlign::JUSTIFY:
+            return "justify";
+        default:
+            return "left";
+    }
+}
+
+TextAlign editor::Stream::stringToTextAlign(const std::string& str) {
+    if (str == "center") return TextAlign::CENTER;
+    if (str == "right") return TextAlign::RIGHT;
+    if (str == "justify") return TextAlign::JUSTIFY;
+    return TextAlign::LEFT;
 }
 
 PivotPreset editor::Stream::stringToPivotPreset(const std::string& str) {
@@ -6229,6 +6251,23 @@ YAML::Node editor::Stream::encodeTextComponent(const TextComponent& text) {
     node["pivotBaseline"] = text.pivotBaseline;
     node["pivotCentered"] = text.pivotCentered;
 
+    // Written only when set
+    const TextComponent defaults;
+    if (text.align != defaults.align) node["align"] = textAlignToString(text.align);
+    if (text.visibleCharacters >= 0) node["visibleCharacters"] = text.visibleCharacters;
+    if (text.outlineSize != defaults.outlineSize) node["outlineSize"] = text.outlineSize;
+    if (text.outlineColor != defaults.outlineColor) node["outlineColor"] = encodeVector4(text.outlineColor);
+    if (text.shadowOffset != defaults.shadowOffset) node["shadowOffset"] = encodeVector2(text.shadowOffset);
+    if (text.shadowColor != defaults.shadowColor) node["shadowColor"] = encodeVector4(text.shadowColor);
+    if (text.richText) node["richText"] = true;
+    if (!text.boldFont.empty()) node["boldFont"] = text.boldFont;
+    if (!text.italicFont.empty()) node["italicFont"] = text.italicFont;
+    if (!text.boldItalicFont.empty()) node["boldItalicFont"] = text.boldItalicFont;
+    if (!text.iconTexture.empty()) node["iconTexture"] = encodeTexture(text.iconTexture);
+    for (const SpriteFrameData& icon : text.icons) {
+        node["icons"].push_back(encodeSpriteFrameData(icon));
+    }
+
     return node;
 }
 
@@ -6258,6 +6297,26 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
     if (node["fixedHeight"]) text.fixedHeight = node["fixedHeight"].as<bool>();
     if (node["pivotBaseline"]) text.pivotBaseline = node["pivotBaseline"].as<bool>();
     if (node["pivotCentered"]) text.pivotCentered = node["pivotCentered"].as<bool>();
+
+    // Written only when set
+    const TextComponent defaults;
+    text.align = node["align"] ? stringToTextAlign(node["align"].as<std::string>()) : defaults.align;
+    text.visibleCharacters = node["visibleCharacters"] ? node["visibleCharacters"].as<int>() : defaults.visibleCharacters;
+    text.outlineSize = node["outlineSize"] ? node["outlineSize"].as<float>() : defaults.outlineSize;
+    text.outlineColor = node["outlineColor"] ? decodeVector4(node["outlineColor"]) : defaults.outlineColor;
+    text.shadowOffset = node["shadowOffset"] ? decodeVector2(node["shadowOffset"]) : defaults.shadowOffset;
+    text.shadowColor = node["shadowColor"] ? decodeVector4(node["shadowColor"]) : defaults.shadowColor;
+    text.richText = node["richText"] && node["richText"].as<bool>();
+    text.boldFont = node["boldFont"] ? node["boldFont"].as<std::string>() : "";
+    text.italicFont = node["italicFont"] ? node["italicFont"].as<std::string>() : "";
+    text.boldItalicFont = node["boldItalicFont"] ? node["boldItalicFont"].as<std::string>() : "";
+    text.iconTexture = node["iconTexture"] ? decodeTexture(node["iconTexture"]) : defaults.iconTexture;
+    text.icons.clear();
+    if (node["icons"]) {
+        for (const YAML::Node& icon : node["icons"]) {
+            text.icons.push_back(decodeSpriteFrameData(icon));
+        }
+    }
 
     return text;
 }

@@ -132,6 +132,7 @@ namespace luabridge
     template<> struct Stack<AnchorPreset> : EnumWrapper<AnchorPreset>{};
     template<> struct Stack<ContainerType> : EnumWrapper<ContainerType>{};
     template<> struct Stack<PivotPreset> : EnumWrapper<PivotPreset>{};
+    template<> struct Stack<TextAlign> : EnumWrapper<TextAlign>{};
 
     template<> struct Stack<ScrollbarType> : EnumWrapper<ScrollbarType>{};
     template<> struct Stack<ProgressbarType> : EnumWrapper<ProgressbarType>{};

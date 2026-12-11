@@ -32,6 +32,17 @@ namespace doriax{
 
         void setText(const std::string& text);
         std::string getText() const;
+        // only the new paragraphs are shaped
+        void appendText(const std::string& text);
+
+        // BBCode tags, as [b]bold[/b]
+        void setRichText(bool richText);
+        bool isRichText() const;
+
+        // without its tags
+        std::string getPlainText() const;
+        // shows the tags of a text that is not yours, as a player's name
+        static std::string escapeTags(const std::string& text);
 
         // index 0 is the main font, the next ones are fallbacks for what it misses
         void setFont(const std::string& font);
@@ -39,11 +50,52 @@ namespace doriax{
         std::string getFont() const;
         std::string getFont(unsigned int index) const;
 
+        // of the [b] and [i] tags, made from the main font when not set
+        void setBoldFont(const std::string& font);
+        std::string getBoldFont() const;
+
+        void setItalicFont(const std::string& font);
+        std::string getItalicFont() const;
+
+        void setBoldItalicFont(const std::string& font);
+        std::string getBoldItalicFont() const;
+
+        // images [img=name] shows, each a rect of the texture in pixels
+        void setIconTexture(const std::string& path);
+        std::string getIconTexture() const;
+        void addIcon(const std::string& name, const Rect& rect);
+        void clearIcons();
+
         void setFontSize(unsigned int fontSize);
         unsigned int getFontSize() const;
 
         void setMultiline(bool multiline);
         bool getMultiline() const;
+
+        void setAlign(TextAlign align);
+        TextAlign getAlign() const;
+
+        // characters that show, negative for all
+        void setVisibleCharacters(int visibleCharacters);
+        int getVisibleCharacters() const;
+
+        void setOutlineSize(float outlineSize);
+        float getOutlineSize() const;
+
+        void setOutlineColor(Vector4 color);
+        void setOutlineColor(const float red, const float green, const float blue, const float alpha);
+        void setOutlineColor(const float red, const float green, const float blue);
+        Vector4 getOutlineColor() const;
+
+        void setShadowOffset(Vector2 offset);
+        void setShadowOffset(const float x, const float y);
+        Vector2 getShadowOffset() const;
+
+        // a transparent one draws no shadow
+        void setShadowColor(Vector4 color);
+        void setShadowColor(const float red, const float green, const float blue, const float alpha);
+        void setShadowColor(const float red, const float green, const float blue);
+        Vector4 getShadowColor() const;
 
         void setColor(Vector4 color);
         void setColor(const float red, const float green, const float blue, const float alpha);

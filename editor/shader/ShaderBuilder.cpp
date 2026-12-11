@@ -1149,6 +1149,7 @@ void editor::ShaderBuilder::addUIPropertyDefinitions(std::vector<shadercompiler:
     if (prop & (1 << 1))  defs.push_back({"HAS_FONTATLAS_TEXTURE", "1"});    // 'Ftx'
     if (prop & (1 << 2))  defs.push_back({"HAS_VERTEX_COLOR_VEC3", "1"});    // 'Vc3'
     if (prop & (1 << 3))  defs.push_back({"HAS_VERTEX_COLOR_VEC4", "1"});    // 'Vc4'
+    if (prop & (1 << 4))  defs.push_back({"HAS_RICH_TEXT", "1"});            // 'Rtx'
 }
 
 void editor::ShaderBuilder::addPointsPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {

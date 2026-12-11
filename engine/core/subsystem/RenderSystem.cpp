@@ -16,6 +16,7 @@
 #include "texture/IBLEnvironment.h"
 #include "util/Angle.h"
 #include "util/Color.h"
+#include "util/TextLayout.h"
 #include "buffer/ExternalBuffer.h"
 #include "math/AABB.h"
 #include "pool/TextureDataPool.h"
@@ -7269,9 +7270,9 @@ void RenderSystem::prepareMeshForDataReload(Entity entity, MeshComponent& mesh){
     destroyMesh(entity, mesh, true);
 }
 
-uint32_t RenderSystem::getUIShaderProperties(bool hasTexture, bool isText){
+uint32_t RenderSystem::getUIShaderProperties(bool hasTexture, bool isText, bool isRichText){
     // a text samples its font atlas, without vertex colors
-    return ShaderPool::getUIProperties(hasTexture && !isText, hasTexture && isText, false, !(hasTexture && isText));
+    return ShaderPool::getUIProperties(hasTexture && !isText, hasTexture && isText, false, !(hasTexture && isText), hasTexture && isRichText);
 }
 
 bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bool isText){
@@ -7285,7 +7286,9 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
 
     render.beginLoad(ui.primitiveType);
 
-    ui.shaderProperties = getUIShaderProperties(!ui.texture.empty(), isText);
+    TextComponent* text = isText ? scene->findComponent<TextComponent>(entity) : NULL;
+
+    ui.shaderProperties = getUIShaderProperties(!ui.texture.empty(), isText, text && text->richText);
     const std::string& uiShaderSrc = ui.shader.empty() ? scene->getDefaultCustomShader(ShaderType::UI) : ui.shader;
     ui.customShaderId = ShaderPool::registerCustomShader(uiShaderSrc);
     ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, ui.customShaderId);
@@ -7356,6 +7359,11 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
         }
         render.addTexture(shaderData.getTextureIndex(TextureShaderType::UI), ShaderStageType::FRAGMENT, textureRender);
     }
+    if (text){
+        text->slotVSTextParams = shaderData.getUniformBlockIndex(UniformBlockType::UI_VS_TEXT_PARAMS);
+        // each range draws with its own
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::TEXTICON), ShaderStageType::FRAGMENT, &emptyWhite);
+    }
     if (!loadShaderTextures(ui.shaderTextures, shaderData, render)){
         return false;
     }
@@ -7374,7 +7382,57 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
     return true;
 }
 
-bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pipType){
+void RenderSystem::drawText(TextComponent& text, UIComponent& ui){
+    ObjectRender& render = ui.render;
+    const std::pair<int, int> iconSlot = ui.shaderRender.get()->shaderData.getTextureIndex(TextureShaderType::TEXTICON);
+
+    vs_rich_text_t richParams = {};
+    if (text.richText){
+        richParams.time.x = effectView.time;
+        const std::vector<TextEffect>& effects = text.layout->text.effects;
+        for (size_t i = 0; i < effects.size(); i++){
+            const std::array<float, 7>& values = effects[i].values;
+            richParams.effects[i * 2] = Vector4((float)effects[i].type + 1.0f, values[0], values[1], values[2]);
+            richParams.effects[i * 2 + 1] = Vector4(values[3], values[4], values[5], values[6]);
+        }
+    }
+
+    for (const TextRange& range : text.layout->ranges){
+        size_t visible = range.characters.size();
+        if (text.visibleCharacters >= 0)
+            visible = std::lower_bound(range.characters.begin(), range.characters.end(), (unsigned int)text.visibleCharacters) - range.characters.begin();
+        if (visible == 0)
+            continue;
+
+        Vector4 color = ui.color;
+        if (range.layer == TextLayer::SHADOW){
+            color = text.shadowColor;
+        }else if (range.layer == TextLayer::OUTLINE){
+            color = text.outlineColor;
+        }
+
+        if (text.richText){
+            richParams.color = Vector4(color.x, color.y, color.z, (range.layer == TextLayer::GLYPHS) ? 1.0f : color.w);
+            render.applyUniformBlock(text.slotVSTextParams, sizeof(vs_rich_text_t), &richParams);
+            color = Vector4(1.0f, 1.0f, 1.0f, ui.color.w);
+
+            if (range.texture >= 0){
+                Texture& texture = (range.texture == 0) ? text.iconTexture : text.imageTextures[range.texture - 1];
+                TextureRender* icon = texture.getRender(&emptyWhite);
+                if (!icon || !icon->isCreated())
+                    continue;
+                render.addTexture(iconSlot, ShaderStageType::FRAGMENT, icon);
+            }
+        }else if (range.layer != TextLayer::GLYPHS){
+            color.w *= ui.color.w;
+        }
+        render.applyUniformBlock(ui.slotFSParams, sizeof(float) * 4, &color);
+
+        render.draw(range.first * 6, (unsigned int)visible * 6, 1);
+    }
+}
+
+bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pipType, TextComponent* text){
     flushSpriteBatch();
     if (ui.loaded && ui.buffer.getSize() > 0){
 
@@ -7412,10 +7470,14 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
         }
         vs_mvp_t vsParams = {transform.modelViewProjectionMatrix, pixelSnap};
         render.applyUniformBlock(ui.slotVSParams, sizeof(vs_mvp_t), &vsParams);
-        //Color
-        render.applyUniformBlock(ui.slotFSParams, sizeof(float) * 4, &ui.color);
         applyParameters(render, ui, scene, ShaderType::UI, transform.modelMatrix, effectView, passResolution);
-        render.draw(0, ui.vertexCount, 1);
+        if (text && text->layout){
+            drawText(*text, ui);
+        }else{
+            //Color
+            render.applyUniformBlock(ui.slotFSParams, sizeof(float) * 4, &ui.color);
+            render.draw(0, ui.vertexCount, 1);
+        }
 
     }
 
@@ -13504,12 +13566,8 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<UIComponent>())){
                 UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-                bool isText = false;
-                if (signature.test(scene->getComponentId<TextComponent>())){
-                    isText = true;
-                }
                 if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
-                    drawUI(ui, transform, colorPip);
+                    drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
 
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
                 PointsComponent& points = scene->getComponent<PointsComponent>(entity);

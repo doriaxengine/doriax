@@ -23,6 +23,7 @@
 #include "component/TextEditComponent.h"
 #include "component/Transform.h"
 #include "component/CameraComponent.h"
+#include "util/TextLayout.h"
 
 namespace doriax{
 
@@ -36,6 +37,8 @@ namespace doriax{
         Entity lastUIFromClick;
         Entity lastPanelFromPointer;
         Entity textEditSelecting;
+        Entity hoveredLinkText; // text whose hoveredLink is under the pointer
+        std::string pressedLink;
         Vector2 lastPointerDownPos;
         Vector2 lastPointerPos;
         Vector2 panelSizeAcc; // to add accumulation from float to int
@@ -52,6 +55,11 @@ namespace doriax{
         int anchorReferenceHeight;
 
         bool pendingImages; // an image waited for its texture in the last update
+
+        // of the text being built, kept for their memory
+        std::vector<TextQuad> textQuads;
+        std::vector<float> textVertices;
+
         uint32_t pendingHighSurrogate; // first half of a character past U+FFFF
 
         void createOrUpdateUiComponent(UILayoutComponent& layout, Entity entity, Signature signature);
@@ -68,7 +76,10 @@ namespace doriax{
         bool isFontAtlasStale(const TextComponent& text) const;
         void syncFontAtlas(TextComponent& text, UIComponent& ui);
         bool loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
-        void createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
+        // false while one of its images is loading
+        bool loadTextImages(TextComponent& text, std::vector<TextLayout::Image>& images);
+        bool createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
+        void writeTextBuffers(TextComponent& text, UIComponent& ui);
 
         //Button
         bool isButtonHighlighted(const ButtonComponent& button, const UIComponent& ui) const;
@@ -142,6 +153,12 @@ namespace doriax{
         void convertLocalParentSpaceToLayoutSpace(Entity transformParent, Entity layoutParent, float& posX, float& posY) const;
 
         void applyAnchorPreset(UILayoutComponent& layout);
+        // index of the link of a text at the pointer, negative for none
+        int getLinkAt(Entity entity, float x, float y);
+        void setHoveredLink(Entity entity, int link);
+        // an image takes the pointer in its rect, a text only on its links
+        bool isPointerOver(Entity entity, Signature signature, float x, float y);
+
         void changeFlipY(UIComponent& ui, CameraComponent& camera);
 
         void destroyText(TextComponent& text);

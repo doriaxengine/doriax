@@ -1177,6 +1177,29 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::constOverload<unsigned int>(&Text::getFont))
         .addProperty("fontSize", &Text::getFontSize, &Text::setFontSize)
         .addProperty("multiline", &Text::getMultiline, &Text::setMultiline)
+        .addFunction("appendText", &Text::appendText)
+        .addProperty("richText", &Text::isRichText, &Text::setRichText)
+        .addFunction("getPlainText", &Text::getPlainText)
+        .addStaticFunction("escapeTags", &Text::escapeTags)
+        .addProperty("boldFont", &Text::getBoldFont, &Text::setBoldFont)
+        .addProperty("italicFont", &Text::getItalicFont, &Text::setItalicFont)
+        .addProperty("boldItalicFont", &Text::getBoldItalicFont, &Text::setBoldItalicFont)
+        .addProperty("iconTexture", &Text::getIconTexture, &Text::setIconTexture)
+        .addFunction("addIcon", &Text::addIcon)
+        .addFunction("clearIcons", &Text::clearIcons)
+        .addProperty("align", &Text::getAlign, &Text::setAlign)
+        .addProperty("visibleCharacters", &Text::getVisibleCharacters, &Text::setVisibleCharacters)
+        .addProperty("outlineSize", &Text::getOutlineSize, &Text::setOutlineSize)
+        .addProperty("outlineColor", &Text::getOutlineColor, (void(Text::*)(Vector4))&Text::setOutlineColor)
+        .addFunction("setOutlineColor",
+            luabridge::overload<const float, const float, const float>(&Text::setOutlineColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setOutlineColor))
+        .addProperty("shadowOffset", &Text::getShadowOffset, (void(Text::*)(Vector2))&Text::setShadowOffset)
+        .addFunction("setShadowOffset", (void(Text::*)(const float, const float))&Text::setShadowOffset)
+        .addProperty("shadowColor", &Text::getShadowColor, (void(Text::*)(Vector4))&Text::setShadowColor)
+        .addFunction("setShadowColor",
+            luabridge::overload<const float, const float, const float>(&Text::setShadowColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setShadowColor))
         .addProperty("color", &Text::getColor, (void(Text::*)(Vector4))&Text::setColor)
         .addFunction("setColor", 
             luabridge::overload<const float, const float, const float>(&Text::setColor),

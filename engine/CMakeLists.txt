@@ -1029,8 +1029,11 @@ set(DORIAX_SRCS
     core/util/Angle.cpp
     core/util/Base64.cpp
     core/util/Color.cpp
+    core/util/RichText.cpp
     core/util/STBText.cpp
     core/util/StringUtils.cpp
+    core/util/TextLayout.cpp
+    core/util/TextStyles.cpp
     core/util/UniqueToken.cpp
     core/util/XMLUtils.cpp
 )
