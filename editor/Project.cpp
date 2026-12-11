@@ -1747,6 +1747,8 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
         assetPath = updated;
         return true;
     });
+
+    renameSheetImage(FileUtils::pathToGenericUtf8(oldRelative), FileUtils::pathToGenericUtf8(newRelative));
 }
 
 void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath) {
@@ -2856,6 +2858,38 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
         if (bundle.registry && rename(bundle.registry.get())) {
             bundle.isModified = true;
             saveEntityBundleToDisk(bundlePath);
+        }
+    }
+}
+
+void editor::Project::renameSheetImage(const std::string& oldImage, const std::string& newImage) {
+    const std::string oldName = SpriteSheet::getDefaultName(oldImage);
+    const std::string newName = SpriteSheet::getDefaultName(newImage);
+    if (oldName == newName || !SpriteSheet::isSourceImage(FileUtils::pathFromUtf8(newImage))) {
+        return;
+    }
+
+    for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
+        SpriteSheet sheet;
+        try {
+            sheet = SpriteSheet::load(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath)));
+        } catch (const std::exception&) {
+            continue;
+        }
+
+        bool renamed = false;
+        bool taken = false;
+        for (const SpriteSheet::Entry& image : sheet.resolve(getAssetsPath())) {
+            if (image.path == newImage) {
+                renamed |= image.name.empty();
+            } else {
+                // the old name is of another image too
+                taken |= (image.name.empty() ? SpriteSheet::getDefaultName(image.path) : image.name) == oldName;
+            }
+        }
+        if (renamed && !taken) {
+            renameSheetFrames(sheetPath, {{oldName, newName}});
+            importSpriteSheet(sheetPath);
         }
     }
 }

@@ -898,8 +898,10 @@ namespace doriax::editor{
         std::string getTextureAssetPath(const std::string& assetPath);
         // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
-        // in the sprites of open scenes and of bundles
+        // in the sprites and texts of open scenes and of bundles
         void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        // a frame named by its image takes the new name of the file
+        void renameSheetImage(const std::string& oldImage, const std::string& newImage);
         // repacks changed sheets and updates their sprites
         void refreshSpriteSheets();
         // a scan runs, whose results the next frames apply
