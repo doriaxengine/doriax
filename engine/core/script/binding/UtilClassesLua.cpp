@@ -10,6 +10,7 @@
 #include "util/Angle.h"
 #include "util/Base64.h"
 #include "util/Color.h"
+#include "util/TextStyles.h"
 
 using namespace doriax;
 
@@ -31,6 +32,14 @@ void LuaBinding::registerUtilClasses(lua_State *L){
         .beginClass<Base64>("Base64")
         //.addStaticFunction("encode", &Base64::encode)  //TODO: read and write data in Lua
         //.addStaticFunction("decode", &Base64::decode)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<TextStyles>("TextStyles")
+        .addStaticFunction("set", &TextStyles::set)
+        .addStaticFunction("get", &TextStyles::get)
+        .addStaticFunction("remove", &TextStyles::remove)
+        .addStaticFunction("clear", &TextStyles::clear)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

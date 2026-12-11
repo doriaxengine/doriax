@@ -684,6 +684,10 @@ static const std::set<std::string>& pluginAppleSourceExtensions() {
     return extensions;
 }
 
+void editor::Generator::setTextStyles(const std::map<std::string, std::string>& textStyles) {
+    this->textStyles = textStyles;
+}
+
 void editor::Generator::setPlugins(const std::vector<NativePluginInfo>& plugins) {
     cppPlugins.clear();
     luaPluginDirs.clear();
@@ -2442,6 +2446,10 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         : "    Engine::setTextureStrategy(TextureStrategy::RESIZE);\n";
 
     mainContent += "    Engine::setMaxAnisotropy(" + std::to_string(maxAnisotropy) + ");\n";
+
+    for (const auto& [name, tags] : textStyles) {
+        mainContent += "    TextStyles::set(" + cppStringLiteral(name) + ", " + cppStringLiteral(tags) + ");\n";
+    }
 
     mainContent += "\n";
 
