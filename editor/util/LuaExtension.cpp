@@ -168,6 +168,76 @@ namespace {
         return 0;
     }
 
+    void pushContext(lua_State* L, const editor::EditorExtension::Context& context) {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, context.sceneId);
+        lua_setfield(L, -2, "sceneId");
+        lua_createtable(L, static_cast<int>(context.entities.size()), 0);
+        for (size_t i = 0; i < context.entities.size(); i++) {
+            lua_pushinteger(L, context.entities[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(L, -2, "entities");
+        lua_createtable(L, static_cast<int>(context.files.size()), 0);
+        for (size_t i = 0; i < context.files.size(); i++) {
+            lua_pushlstring(L, context.files[i].data(), context.files[i].size());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(L, -2, "files");
+    }
+
+    // Editor.addContextItem(menu, path, callback)
+    int luaAddContextItem(lua_State* L) {
+        const char* menu = luaL_checkstring(L, 1);
+        const char* path = luaL_checkstring(L, 2);
+        luaL_checktype(L, 3, LUA_TFUNCTION);
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 3);
+            failed = pushError(L, extension->addContextItem(menu, path, [extension, function](const editor::EditorExtension::Context& context) {
+                extension->callFunction(function->ref, [&context](lua_State* L) {
+                    pushContext(L, context);
+                    return 1;
+                });
+            }));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.addInspector(title, draw, options)
+    int luaAddInspector(lua_State* L) {
+        const char* title = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const bool options = !lua_isnoneornil(L, 3);
+        if (options) luaL_checktype(L, 3, LUA_TTABLE);
+        lua_settop(L, 3);
+        // the component names first, as texts of the stack
+        int count = 0;
+        if (options && lua_getfield(L, 3, "components") != LUA_TNIL) {
+            luaL_checktype(L, 4, LUA_TTABLE);
+            count = static_cast<int>(lua_rawlen(L, 4));
+            luaL_checkstack(L, count + 4, "too many components");
+            for (int i = 1; i <= count; i++) {
+                if (lua_rawgeti(L, 4, i) != LUA_TSTRING) return luaL_error(L, "Editor.addInspector: components is a list of names");
+            }
+        }
+        bool failed = false;
+        {
+            std::vector<std::string> components;
+            for (int i = 0; i < count; i++) components.push_back(lua_tostring(L, 5 + i));
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->addInspector(title, components, [extension, function](const editor::EditorExtension::Context& context) {
+                extension->callFunction(function->ref, [&context](lua_State* L) {
+                    pushContext(L, context);
+                    return 1;
+                });
+            }));
+        }
+        return raise(L, failed);
+    }
+
     // Editor.run(command, callback, options): its id
     int luaRun(lua_State* L) {
         // a shell command, or a program and its arguments
@@ -696,6 +766,8 @@ namespace {
         {"addWindow", luaAddWindow},
         {"on", luaOn},
         {"addGizmo", luaAddGizmo},
+        {"addContextItem", luaAddContextItem},
+        {"addInspector", luaAddInspector},
         {"openWindow", luaOpenWindow},
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},

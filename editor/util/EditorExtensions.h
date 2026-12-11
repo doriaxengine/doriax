@@ -51,6 +51,12 @@ namespace doriax::editor {
         // The extensions' gizmos over a scene view being edited.
         // True when one of their handles has the mouse
         bool drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info);
+        // Inside an open context menu, "entity" or "file": the extensions'
+        // items for it. A picked one runs on the next frame
+        void drawContextItems(const std::string& menu, const EditorExtension::Context& context);
+        // At the end of the Properties window: the extensions' sections for
+        // the selection, whose entities all have these components
+        void drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components);
 
         // Called by the extensions
         Project* getProject() const;
@@ -86,6 +92,9 @@ namespace doriax::editor {
         bool modulesStale = false;
         bool drawing = false;
         double nextScriptsCheck = 0;
+
+        // context menu items picked in the last frame
+        std::vector<std::function<void()>> picked;
 
         std::mutex eventsMutex;
         std::vector<Event> events;

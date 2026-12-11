@@ -457,6 +457,24 @@ namespace doriax_editor {
             guard([&] { functions->done(output, code); });
         }
 
+        // What a context menu item or an inspector acts on
+        struct ContextData {
+            uint32_t sceneId = 0;
+            std::vector<uint32_t> entities;
+            // relative to the project folder, with "/"
+            std::vector<std::string> files;
+        };
+
+        inline void contextCallback(void* user, const DoriaxEditorContext* context) {
+            guard([&] {
+                ContextData data;
+                data.sceneId = context->sceneId;
+                data.entities.assign(context->entities, context->entities + context->entityCount);
+                for (int i = 0; i < context->fileCount; i++) data.files.emplace_back(context->files[i]);
+                (*static_cast<std::function<void(const ContextData&)>*>(user))(data);
+            });
+        }
+
         inline void check(const char* error) {
             if (error) throw std::runtime_error(error);
         }
@@ -520,6 +538,23 @@ namespace doriax_editor {
 
         inline bool closeWindow(const std::string& title) {
             return detail::api()->setWindowOpen(detail::api()->host, title.c_str(), 0) != 0;
+        }
+
+        using Context = detail::ContextData;
+
+        // An item of a context menu: "entity" for the entities of the
+        // Structure window, "file" for the files of the Resources window
+        inline void addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run) {
+            detail::check(detail::api()->addContextItem(detail::api()->host, menu.c_str(), path.c_str(), detail::contextCallback, detail::keep(std::move(run))));
+        }
+
+        // A section of the Properties window, drawn with UI functions when
+        // every selected entity has the components
+        inline void addInspector(const std::string& title, std::function<void(const Context&)> draw, const std::vector<std::string>& components = {}) {
+            std::vector<const char*> list;
+            for (const std::string& component : components) list.push_back(component.c_str());
+            detail::check(detail::api()->addInspector(detail::api()->host, title.c_str(), list.empty() ? nullptr : list.data(),
+                static_cast<int>(list.size()), detail::contextCallback, detail::keep(std::move(draw))));
         }
 
         // Calls the function each time the event happens, with its arguments

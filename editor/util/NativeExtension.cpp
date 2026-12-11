@@ -321,6 +321,38 @@ namespace {
         return (drag.changed ? DORIAX_EDITOR_POINT_CHANGED : 0) | (drag.released ? DORIAX_EDITOR_POINT_RELEASED : 0);
     }
 
+    // The callback over a context, with its lists as C arrays
+    std::function<void(const editor::EditorExtension::Context&)> contextFunction(editor::NativeExtension* extension, DoriaxEditorContextCallback run, void* user) {
+        return [extension, run, user](const editor::EditorExtension::Context& context) {
+            std::vector<const char*> files;
+            for (const std::string& file : context.files) files.push_back(file.c_str());
+            DoriaxEditorContext info;
+            info.sceneId = context.sceneId;
+            info.entities = context.entities.data();
+            info.entityCount = static_cast<int>(context.entities.size());
+            info.files = files.data();
+            info.fileCount = static_cast<int>(files.size());
+            extension->enter();
+            run(user, &info);
+            extension->leave();
+        };
+    }
+
+    const char* apiAddContextItem(void* host, const char* menu, const char* path, DoriaxEditorContextCallback run, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!run) return extension->answer("Editor.addContextItem needs a function");
+        return extension->answer(extension->addContextItem(orEmpty(menu), orEmpty(path), contextFunction(extension, run, user)));
+    }
+
+    const char* apiAddInspector(void* host, const char* title, const char* const* components, int componentCount,
+                                DoriaxEditorContextCallback draw, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!draw) return extension->answer("Editor.addInspector needs a function");
+        std::vector<std::string> list;
+        for (int i = 0; components && i < componentCount; i++) list.push_back(orEmpty(components[i]));
+        return extension->answer(extension->addInspector(orEmpty(title), list, contextFunction(extension, draw, user)));
+    }
+
     std::string embedded(const unsigned char* data, size_t size) {
         return std::string(reinterpret_cast<const char*>(data), size);
     }
@@ -371,6 +403,8 @@ editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::s
     api.gizmoLine = apiGizmoLine;
     api.gizmoText = apiGizmoText;
     api.gizmoPoint = apiGizmoPoint;
+    api.addContextItem = apiAddContextItem;
+    api.addInspector = apiAddInspector;
 }
 
 editor::NativeExtension::~NativeExtension() {

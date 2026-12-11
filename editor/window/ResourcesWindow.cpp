@@ -1367,6 +1367,15 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                     openInFileManager(file.isDirectory ? currentPath / file.name : currentPath);
                 }
 
+                // Items of editor extensions, for the selected files
+                {
+                    EditorExtension::Context context;
+                    for (const std::string& name : selectedFiles) {
+                        context.files.push_back(FileUtils::pathToGenericUtf8((currentPath / name).lexically_relative(project->getProjectPath())));
+                    }
+                    Backend::getApp().getExtensions().drawContextItems("file", context);
+                }
+
                 ImGui::EndPopup();
             }
 

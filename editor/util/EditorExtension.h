@@ -42,6 +42,29 @@ namespace doriax::editor {
             std::vector<uint32_t> selected; // entities
         };
 
+        // What a context menu item or an inspector acts on
+        struct Context {
+            uint32_t sceneId = 0;
+            std::vector<uint32_t> entities;
+            // relative to the project folder, with "/"
+            std::vector<std::string> files;
+        };
+
+        struct ContextItem {
+            std::string menu; // "entity" or "file"
+            std::string path; // "Group/Item"
+            std::function<void(const Context&)> run;
+        };
+
+        // A section of the Properties window
+        struct Inspector {
+            std::string title;
+            // shown when every selected entity has all of them
+            std::vector<std::string> components;
+            std::function<void(const Context&)> draw;
+            std::string error; // stops drawing it until a reload
+        };
+
         struct Handler {
             std::string event;
             std::function<void(const std::vector<std::string>&)> run;
@@ -99,6 +122,9 @@ namespace doriax::editor {
         std::string on(const std::string& event, std::function<void(const std::vector<std::string>&)> run);
         // draw runs each frame for each scene view being edited
         void addGizmo(std::function<void(const GizmoView&)> draw);
+        // An item of the entities' or the files' context menu
+        std::string addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run);
+        std::string addInspector(const std::string& title, const std::vector<std::string>& components, std::function<void(const Context&)> draw);
         // An editor action; result is set when it ran
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
         // A shell command, or a program with its arguments when it has one.
@@ -119,6 +145,8 @@ namespace doriax::editor {
         std::vector<Window> windows;
         std::vector<Handler> handlers;
         std::vector<std::function<void(const GizmoView&)>> gizmos;
+        std::vector<ContextItem> contextItems;
+        std::vector<Inspector> inspectors;
         std::filesystem::file_time_type sourcesTime;
         // of the last function that failed
         std::string lastError;

@@ -16042,6 +16042,16 @@ void editor::Properties::show(){
             }
         }
 
+        // Sections of editor extensions; last, as they can change the scene
+        {
+            EditorExtension::Context context;
+            context.sceneId = sceneProject->id;
+            for (Entity entity : entities) context.entities.push_back(entity);
+            std::vector<std::string> names;
+            for (ComponentType type : components) names.push_back(Catalog::getComponentName(type, true));
+            Backend::getApp().getExtensions().drawInspectors(context, names);
+        }
+
         endScrollRegion();
 
     }else{
