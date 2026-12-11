@@ -78,6 +78,12 @@ namespace doriax::editor {
         virtual void stop();
         // Newest write time of its sources, for the reload on a change
         virtual std::filesystem::file_time_type getSourcesTime() const = 0;
+        // Once a frame
+        virtual void update() {}
+        // What the Output says after a reload, if anything
+        virtual std::string getReloadText() const { return ""; }
+        // Titles of its open windows, and of those that wait for its code
+        std::set<std::string> getOpenWindows() const;
 
         const std::string& getPlugin() const;
         const std::filesystem::path& getDir() const;
@@ -101,6 +107,9 @@ namespace doriax::editor {
                 std::function<void(const std::string&, int)> done, std::function<void(const std::string&)> line);
         // False when it had ended; its done is not called
         bool cancel(int id);
+        // The folder run() takes, of one relative to the project's or
+        // absolute; false when it does not exist
+        bool getRunFolder(const std::string& folder, std::filesystem::path& path) const;
         // A function of the plugin raised an error
         void failed(const std::string& error);
 
@@ -127,6 +136,8 @@ namespace doriax::editor {
         std::filesystem::path dir;
         std::vector<std::unique_ptr<Run>> runs;
         int lastRun = 0;
+        // windows that open again when the code adds them
+        std::set<std::string> reopenWindows;
         // actions the Output named in the drag of a handle
         std::set<std::string> dragActions;
 

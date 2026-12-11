@@ -420,8 +420,9 @@ namespace {
                 }
             }
 
-            if (plugin.hasEditor && !fs::is_regular_file(plugin.getEditorDir() / editor::NativePlugins::editorScriptName, ec)) {
-                reader.fail(std::string("the editor folder has no ") + editor::NativePlugins::editorScriptName);
+            if (plugin.hasEditor && !fs::is_regular_file(plugin.getEditorDir() / editor::NativePlugins::editorScriptName, ec)
+                    && editor::NativePlugins::listFiles(plugin.getEditorDir(), editor::NativePlugins::getSourceExtensions()).empty()) {
+                reader.fail(std::string("the editor folder has no ") + editor::NativePlugins::editorScriptName + " and no C++ sources");
                 return plugin;
             }
         } catch (const YAML::Exception& e) {
@@ -565,6 +566,11 @@ std::string editor::NativePlugins::getCMakeCondition(const std::set<std::string>
         names += systems.at(platform);
     }
     return "CMAKE_SYSTEM_NAME MATCHES \"^(" + names + ")$\"";
+}
+
+const std::set<std::string>& editor::NativePlugins::getSourceExtensions() {
+    static const std::set<std::string> extensions = {".c", ".cc", ".cpp", ".cxx"};
+    return extensions;
 }
 
 std::vector<fs::path> editor::NativePlugins::listFiles(const fs::path& dir, const std::set<std::string>& extensions) {

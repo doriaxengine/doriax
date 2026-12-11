@@ -360,6 +360,22 @@ set(GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(SHADERS_HEADER "${GENERATED_DIR}/shaders.h")
 set(GENERATE_SHADERS_SCRIPT "${CMAKE_SOURCE_DIR}/generate_shaders.cmake")
 
+# The editor extension API headers, which the editor writes into projects
+set(extension_api_header "// Generated from editor/extension-api. Do not edit.\n#pragma once\n\n")
+foreach(api_file IN ITEMS "doriax_editor.h:doriax_editor_api_c" "DoriaxEditor.h:doriax_editor_api_cpp")
+    string(REPLACE ":" ";" api_file "${api_file}")
+    list(GET api_file 0 api_name)
+    list(GET api_file 1 api_symbol)
+    set(api_path "${CMAKE_CURRENT_SOURCE_DIR}/${EDITOR_DIR}/extension-api/${api_name}")
+    file(READ "${api_path}" api_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," api_bytes "${api_hex}")
+    string(APPEND extension_api_header "static const unsigned char ${api_symbol}[] = {${api_bytes}};\n\n")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${api_path}")
+endforeach()
+# Staged through a .in because configure_file only rewrites on a real change.
+file(WRITE "${GENERATED_DIR}/extension_api_files.h.in" "${extension_api_header}")
+configure_file("${GENERATED_DIR}/extension_api_files.h.in" "${GENERATED_DIR}/extension_api_files.h" COPYONLY)
+
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/${EDITOR_DIR}/EditorVersion.h.in"
     "${GENERATED_DIR}/EditorVersion.h"
@@ -601,6 +617,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/ExtensionGizmo.cpp
     ${EDITOR_DIR}/util/ExtensionUI.cpp
     ${EDITOR_DIR}/util/LuaExtension.cpp
+    ${EDITOR_DIR}/util/NativeExtension.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
     ${EDITOR_DIR}/util/TerrainMapFileWriter.cpp
     ${EDITOR_DIR}/util/TerrainMapUtils.cpp

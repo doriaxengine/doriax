@@ -4,6 +4,7 @@
 #include "EditorExtensions.h"
 
 #include "LuaExtension.h"
+#include "NativeExtension.h"
 #include "Project.h"
 #include "AppSettings.h"
 #include "Out.h"
@@ -261,8 +262,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         std::map<std::string, std::set<std::string>> openWindows;
         if (projectPath == loadedProjectPath) {
             for (const auto& extension : extensions) {
-                for (const EditorExtension::Window& window : extension->windows) {
-                    if (window.open) openWindows[extension->getPlugin()].insert(window.title);
+                for (const std::string& title : extension->getOpenWindows()) {
+                    openWindows[extension->getPlugin()].insert(title);
                 }
             }
             // turned off by the user, so not asked again
@@ -282,7 +283,10 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 
     dispatchPending();
-    for (auto& extension : extensions) extension->updateRuns();
+    for (auto& extension : extensions) {
+        extension->updateRuns();
+        extension->update();
+    }
     ExtensionGizmo::update();
 
     const double now = ImGui::GetTime();
@@ -295,7 +299,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         if (extension->getSourcesTime() == extension->sourcesTime) continue;
         extension->stop();
         extension->start();
-        Out::info("[" + extension->getPlugin() + "] Editor scripts reloaded");
+        const std::string text = extension->getReloadText();
+        if (!text.empty()) Out::info("[" + extension->getPlugin() + "] " + text);
     }
 }
 
@@ -322,14 +327,26 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
             untrustedPlugins.push_back(plugin.name);
             continue;
         }
-        auto extension = std::make_unique<LuaExtension>(*this, plugin.name, plugin.getEditorDir());
-        // open before the reload; start() opens them again by title
-        const auto open = openWindows.find(plugin.name);
-        if (open != openWindows.end()) {
-            for (const std::string& title : open->second) extension->windows.push_back({title, nullptr, true, ""});
+        // Lua, C++ or both; a folder with neither says main.lua is missing
+        const fs::path dir = plugin.getEditorDir();
+        const bool native = NativeExtension::hasSources(dir);
+        std::error_code ec;
+        std::vector<std::unique_ptr<EditorExtension>> parts;
+        if (!native || fs::exists(dir / NativePlugins::editorScriptName, ec)) {
+            parts.push_back(std::make_unique<LuaExtension>(*this, plugin.name, dir));
         }
-        extension->start();
-        extensions.push_back(std::move(extension));
+        if (native) {
+            parts.push_back(std::make_unique<NativeExtension>(*this, plugin.name, dir, loadedProjectPath));
+        }
+        for (auto& extension : parts) {
+            // open before the reload; start() opens them again by title
+            const auto open = openWindows.find(plugin.name);
+            if (open != openWindows.end()) {
+                for (const std::string& title : open->second) extension->windows.push_back({title, nullptr, true, ""});
+            }
+            extension->start();
+            extensions.push_back(std::move(extension));
+        }
     }
 }
 
@@ -352,6 +369,16 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         item.command.payload = payload;
         item.checked = checked;
         return item;
+    };
+
+    // A plugin's Lua and C++ parts count their items and windows as one list
+    const auto before = [this](size_t index, bool windows) {
+        size_t count = 0;
+        for (size_t e = 0; e < index; e++) {
+            if (extensions[e]->getPlugin() != extensions[index]->getPlugin()) continue;
+            count += windows ? extensions[e]->windows.size() : extensions[e]->menuItems.size();
+        }
+        return count;
     };
 
     // library tools run in an untrusted project too
@@ -378,7 +405,7 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
                 items = &submenu(*items, path.substr(0, slash)).children;
                 path = path.substr(slash + 1);
             }
-            items->push_back(command(path, "item\n" + extension.getPlugin() + "\n" + std::to_string(i), false));
+            items->push_back(command(path, "item\n" + extension.getPlugin() + "\n" + std::to_string(before(e, false) + i), false));
         }
     }
 
@@ -393,10 +420,11 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
             separator.type = PlatformMenuItemType::Separator;
             menu.children.push_back(separator);
         }
-        for (const auto& extension : extensions) {
-            for (size_t w = 0; w < extension->windows.size(); w++) {
-                const EditorExtension::Window& window = extension->windows[w];
-                menu.children.push_back(command(window.title, "window\n" + extension->getPlugin() + "\n" + std::to_string(w), window.open));
+        for (size_t e = 0; e < extensions.size(); e++) {
+            const EditorExtension& extension = *extensions[e];
+            for (size_t w = 0; w < extension.windows.size(); w++) {
+                const EditorExtension::Window& window = extension.windows[w];
+                menu.children.push_back(command(window.title, "window\n" + extension.getPlugin() + "\n" + std::to_string(before(e, true) + w), window.open));
             }
         }
     }
@@ -416,15 +444,21 @@ void editor::EditorExtensions::runCommand(const std::string& payload) {
     if (second == std::string::npos) return;
     const std::string kind = payload.substr(0, first);
     const std::string plugin = payload.substr(first + 1, second - first - 1);
-    const size_t index = std::strtoul(payload.c_str() + second + 1, nullptr, 10);
+    size_t index = std::strtoul(payload.c_str() + second + 1, nullptr, 10);
 
     for (auto& extension : extensions) {
         if (extension->getPlugin() != plugin) continue;
-        if (kind == "item" && index < extension->menuItems.size()) {
+        // past this part's list: the plugin's next part has it
+        const size_t count = (kind == "window") ? extension->windows.size() : extension->menuItems.size();
+        if (index >= count) {
+            index -= count;
+            continue;
+        }
+        if (kind == "item") {
             // a copy: the item can add others
             const std::function<void()> run = extension->menuItems[index].run;
             run();
-        } else if (kind == "window" && index < extension->windows.size()) {
+        } else if (kind == "window") {
             extension->windows[index].open = !extension->windows[index].open;
         }
         return;
@@ -471,7 +505,7 @@ void editor::EditorExtensions::drawWindows() {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
                     ImGui::TextWrapped("%s", window.error.c_str());
                     ImGui::PopStyleColor();
-                    ImGui::TextDisabled("Fix the script; it reloads when saved.");
+                    ImGui::TextDisabled("Fix the code; it reloads when saved.");
                 }
                 ImGui::PopID();
             }

@@ -1,0 +1,147 @@
+/* (c) Eduardo Doria and contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The Doriax editor's interface for the C or C++ editor part of a plugin.
+ * Experimental: it can change between editor versions. C++ plugins use
+ * DoriaxEditor.h, which wraps it.
+ *
+ * Every function runs on the editor's main thread and takes api->host first.
+ * Texts are UTF-8. A text the editor returns lives until the next call. */
+
+#ifndef DORIAX_EDITOR_H
+#define DORIAX_EDITOR_H
+
+#include <stdint.h>
+
+#define DORIAX_EDITOR_API_VERSION 1
+
+#if defined(_WIN32)
+#define DORIAX_EDITOR_EXPORT __declspec(dllexport)
+#else
+#define DORIAX_EDITOR_EXPORT __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct DoriaxEditorVec3 {
+    float x, y, z;
+} DoriaxEditorVec3;
+
+typedef struct DoriaxEditorColor {
+    float r, g, b, a;
+} DoriaxEditorColor;
+
+/* The scene view a gizmo draws in */
+typedef struct DoriaxEditorGizmoView {
+    uint32_t sceneId;
+    const char* path; /* of the scene's file; empty if never saved */
+    const char* type; /* "3d", "2d" or "ui" */
+    const uint32_t* selected; /* entities */
+    int selectedCount;
+} DoriaxEditorGizmoView;
+
+typedef void (*DoriaxEditorCallback)(void* user);
+typedef void (*DoriaxEditorEventCallback)(void* user, const char* const* args, int count);
+typedef void (*DoriaxEditorGizmoCallback)(void* user, const DoriaxEditorGizmoView* view);
+typedef void (*DoriaxEditorRunCallback)(void* user, const char* output, int code);
+typedef void (*DoriaxEditorLineCallback)(void* user, const char* line);
+
+enum {
+    DORIAX_EDITOR_LOG_INFO = 0,
+    DORIAX_EDITOR_LOG_WARNING = 1,
+    DORIAX_EDITOR_LOG_ERROR = 2
+};
+
+/* What call() returns */
+enum {
+    DORIAX_EDITOR_CALL_OK = 0,         /* result holds the action's data */
+    DORIAX_EDITOR_CALL_FAILED = 1,     /* message tells why */
+    DORIAX_EDITOR_CALL_BUSY = 2,       /* saving, building or starting Play: call again later */
+    DORIAX_EDITOR_CALL_NO_PROJECT = 3,
+    DORIAX_EDITOR_CALL_BAD_ARGUMENTS = 4 /* not the JSON of an object */
+};
+
+/* Where a gizmo point moves as it is dragged */
+enum {
+    DORIAX_EDITOR_PLANE_VIEW = 0,
+    DORIAX_EDITOR_PLANE_XY = 1,
+    DORIAX_EDITOR_PLANE_XZ = 2,
+    DORIAX_EDITOR_PLANE_YZ = 3
+};
+
+/* Bits of what gizmoPoint() returns */
+enum {
+    DORIAX_EDITOR_POINT_CHANGED = 1,  /* moved in this frame */
+    DORIAX_EDITOR_POINT_RELEASED = 2  /* its drag ended in this frame */
+};
+
+typedef struct DoriaxEditorApi {
+    uint32_t size;    /* of this struct in the editor: later functions may be missing */
+    uint32_t version; /* DORIAX_EDITOR_API_VERSION of the editor */
+    void* host;
+
+    void (*log)(void* host, int level, const char* text);
+    /* A function of the plugin failed; a window stops drawing */
+    void (*fail)(void* host, const char* error);
+    const char* (*pluginName)(void* host);
+    const char* (*pluginPath)(void* host);
+    const char* (*projectPath)(void* host);
+
+    /* These three return NULL, or why it can't be done */
+    const char* (*addMenuItem)(void* host, const char* path, DoriaxEditorCallback run, void* user);
+    const char* (*addWindow)(void* host, const char* title, DoriaxEditorCallback draw, void* user, int open);
+    const char* (*on)(void* host, const char* event, DoriaxEditorEventCallback run, void* user);
+    /* 0 with no window of this title */
+    int (*setWindowOpen)(void* host, const char* title, int open);
+    void (*addGizmo)(void* host, DoriaxEditorGizmoCallback draw, void* user);
+
+    /* An editor action. arguments is the JSON of an object, or NULL;
+     * result gets the JSON of its data, message what the editor says */
+    int (*call)(void* host, const char* action, const char* arguments, const char** result, const char** message);
+    /* The actions call() takes, as the JSON of a list */
+    const char* (*tools)(void* host);
+
+    /* Runs a program without stopping the editor. With program, that list
+     * is the program and its arguments, and no shell reads them; else
+     * command goes to the system's shell. folder is NULL for the project's.
+     * Returns its id, or 0 when the folder does not exist. line can be NULL */
+    int (*run)(void* host, const char* command, const char* const* program, int programCount, const char* folder,
+               DoriaxEditorRunCallback done, DoriaxEditorLineCallback line, void* user);
+    /* 0 when it had ended; its done is not called */
+    int (*cancel)(void* host, int id);
+
+    /* Widgets, only while a window draws. The ones with a value
+     * return 1 when it changed in this frame */
+    void (*uiText)(void* host, const char* text);
+    void (*uiTextWrapped)(void* host, const char* text);
+    void (*uiTextDisabled)(void* host, const char* text);
+    void (*uiSeparator)(void* host);
+    void (*uiSameLine)(void* host);
+    void (*uiSpacing)(void* host);
+    int (*uiButton)(void* host, const char* label);
+    int (*uiCollapsingHeader)(void* host, const char* label, int open);
+    int (*uiCheckbox)(void* host, const char* label, int* value);
+    int (*uiInputText)(void* host, const char* label, char* text, int size);
+    int (*uiInputFloat)(void* host, const char* label, float* value);
+    int (*uiInputInt)(void* host, const char* label, int* value);
+    int (*uiSliderFloat)(void* host, const char* label, float* value, float minValue, float maxValue);
+    int (*uiCombo)(void* host, const char* label, int* index, const char* const* items, int count);
+
+    /* Gizmos, only while a gizmo draws. A color of NULL is the default one */
+    void (*gizmoLine)(void* host, DoriaxEditorVec3 from, DoriaxEditorVec3 to, const DoriaxEditorColor* color, float width);
+    void (*gizmoText)(void* host, DoriaxEditorVec3 position, const char* text, const DoriaxEditorColor* color);
+    int (*gizmoPoint)(void* host, const char* id, DoriaxEditorVec3* position, const DoriaxEditorColor* color, float size, int plane);
+} DoriaxEditorApi;
+
+/* What the plugin's library has. Start registers menus, windows, events and
+ * gizmos, and returns 0; the editor forgets them all before it calls Stop */
+DORIAX_EDITOR_EXPORT int doriaxEditorStart(const DoriaxEditorApi* api);
+DORIAX_EDITOR_EXPORT void doriaxEditorStop(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

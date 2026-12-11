@@ -195,11 +195,8 @@ namespace {
         if (!lua_isnil(L, 5) && !lua_isfunction(L, 5)) return luaL_error(L, "Editor.run: onLine must be a function");
         {
             editor::LuaExtension* extension = getExtension(L);
-            editor::Project* project = extension->getManager().getProject();
-            fs::path folder = project ? project->getProjectPath() : fs::path();
-            std::error_code ec;
-            if (lua_isstring(L, 4)) folder /= fs::u8path(lua_tostring(L, 4));
-            if (lua_isnil(L, 4) || fs::is_directory(folder, ec)) {
+            fs::path folder;
+            if (extension->getRunFolder(lua_isstring(L, 4) ? lua_tostring(L, 4) : "", folder)) {
                 std::vector<std::string> program;
                 for (lua_Integer i = 1; i <= count; i++) {
                     lua_rawgeti(L, 1, i);

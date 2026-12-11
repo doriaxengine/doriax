@@ -53,10 +53,7 @@ editor::EditorExtensions& editor::EditorExtension::getManager() const {
 void editor::EditorExtension::start() {
     sourcesTime = getSourcesTime();
     // windows stay open across reloads
-    std::set<std::string> openWindows;
-    for (const Window& window : windows) {
-        if (window.open) openWindows.insert(window.title);
-    }
+    reopenWindows = getOpenWindows();
     std::vector<Window> waiting = std::move(windows);
     menuItems.clear();
     windows.clear();
@@ -69,11 +66,25 @@ void editor::EditorExtension::start() {
         Out::error(error);
         windows = std::move(waiting);
         for (Window& window : windows) window.error = error;
-        return;
     }
-    for (Window& window : windows) {
-        if (openWindows.count(window.title)) window.open = true;
+}
+
+std::set<std::string> editor::EditorExtension::getOpenWindows() const {
+    std::set<std::string> titles = reopenWindows;
+    for (const Window& window : windows) {
+        if (window.open) titles.insert(window.title);
+        else titles.erase(window.title);
     }
+    return titles;
+}
+
+bool editor::EditorExtension::getRunFolder(const std::string& folder, fs::path& path) const {
+    Project* project = manager.getProject();
+    path = project ? project->getProjectPath() : fs::path();
+    if (folder.empty()) return true;
+    path /= fs::u8path(folder);
+    std::error_code ec;
+    return fs::is_directory(path, ec);
 }
 
 void editor::EditorExtension::stop() {
@@ -113,7 +124,7 @@ std::string editor::EditorExtension::addWindow(const std::string& title, std::fu
             return "";
         }
     }
-    windows.push_back({title, std::move(draw), open, ""});
+    windows.push_back({title, std::move(draw), open || reopenWindows.count(title) > 0, ""});
     return "";
 }
 
