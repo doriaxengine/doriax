@@ -706,12 +706,12 @@ EM_BOOL DoriaxWeb::mouse_callback(int eventType, const EmscriptenMouseEvent *e, 
 }
 
 EM_BOOL DoriaxWeb::wheel_callback(int eventType, const EmscriptenWheelEvent *e, void *userData) {
+    // a notch of the wheel is 1, as on desktop: 100 pixels or 3 lines
     float scale;
     switch (e->deltaMode) {
-        case DOM_DELTA_PIXEL: scale = -0.04f; break;
-        case DOM_DELTA_LINE:  scale = -1.33f; break;
-        case DOM_DELTA_PAGE:  scale = -10.0f; break;
-        default:              scale = -0.1f; break;
+        case DOM_DELTA_LINE: scale = -1.0f / 3.0f; break;
+        case DOM_DELTA_PAGE: scale = -2.5f; break;
+        default:             scale = -0.01f; break;
     }
 
     int modifiers = 0;
@@ -720,7 +720,8 @@ EM_BOOL DoriaxWeb::wheel_callback(int eventType, const EmscriptenWheelEvent *e, 
     if (e->mouse.altKey) modifiers |= D_MODIFIER_ALT;
     if (e->mouse.metaKey) modifiers |= D_MODIFIER_SUPER;
 
-    doriax::Engine::systemMouseScroll(scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
+    // up and right are positive, the page counts down and right
+    doriax::Engine::systemMouseScroll(-scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
 
   return 0;
 }

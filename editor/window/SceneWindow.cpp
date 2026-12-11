@@ -1313,8 +1313,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             } else {
                 Engine::systemMouseMove(x, y, mods);
 
-                if (mouseWheel != 0) {
-                    Engine::systemMouseScroll(0, mouseWheel, mods);
+                // ImGui counts to the left, the engine to the right
+                if (mouseWheel != 0 || io.MouseWheelH != 0) {
+                    Engine::systemMouseScroll(-io.MouseWheelH, mouseWheel, mods);
                 }
 
                 for (int i = 0; i < 5; i++) {
