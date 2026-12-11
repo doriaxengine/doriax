@@ -970,12 +970,12 @@ namespace {
         if (!parseIndex(propertyName, pos, boxIndex) || pos >= propertyName.size() || propertyName[pos] != ']') {
             return PropertyData();
         }
-        if (boxIndex >= MAX_CONTAINER_BOXES) {
+        if (boxIndex >= comp->boxes.size()) {
             return PropertyData();
         }
 
         ContainerBox& box = comp->boxes[boxIndex];
-        ContainerBox& defBox = def.boxes[0];
+        ContainerBox& defBox = def.getBox(0);
 
         pos++;
         if (pos == propertyName.size()) {
@@ -3159,11 +3159,11 @@ namespace {
 
         enumerateFromDescriptors(compRef, ps, kUIContainerTopProperties);
 
-        for (int b = 0; b < (compRef ? MAX_CONTAINER_BOXES : 1); b++) {
+        ContainerBox& defBox = def.getBox(0);
+        for (size_t b = 0; b < (compRef ? comp->boxes.size() : 1); b++) {
             std::string idx = compRef ? std::to_string(b) : "";
 
-            ContainerBox& box = compRef ? comp->boxes[b] : def.boxes[0];
-            ContainerBox& defBox = def.boxes[0];
+            ContainerBox& box = compRef ? comp->boxes[b] : defBox;
             float* defRect = defBox.rect.ptr();
             float* boxRect = compRef ? box.rect.ptr() : nullptr;
 

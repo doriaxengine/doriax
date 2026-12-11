@@ -8,6 +8,9 @@
 
 using namespace doriax;
 
+// more is a mistake, as the one before the first
+static const size_t MAX_BOX_ID = 100000;
+
 Container::Container(Scene* scene): UILayout(scene){
     addComponent<UIContainerComponent>();
 }
@@ -98,28 +101,26 @@ void Container::resize(){
 
 void Container::setBoxExpand(bool expand){
     UIContainerComponent& container = getComponent<UIContainerComponent>();
-    for (int b = 0; b < MAX_CONTAINER_BOXES; b++){
-        container.boxes[b].expand = expand;
+
+    container.expandBoxes = expand;
+    for (ContainerBox& box : container.boxes){
+        box.expand = expand;
     }
 }
 
 void Container::setBoxExpand(size_t id, bool expand){
-    if (id >= 0 && id < MAX_CONTAINER_BOXES){
-        UIContainerComponent& container = getComponent<UIContainerComponent>();
-
-        container.boxes[id].expand = expand;
-    }else{
-        Log::error("Cannot find a box container with id %lu", id);
+    if (id > MAX_BOX_ID){
+        Log::error("Cannot find a box container with id %zu", id);
+        return;
     }
+
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.getBox(id).expand = expand;
 }
 
 bool Container::isBoxExpand(size_t id) const{
-    if (id >= 0 && id < MAX_CONTAINER_BOXES){
-        UIContainerComponent& container = getComponent<UIContainerComponent>();
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
 
-        return container.boxes[id].expand;
-    }else{
-        Log::error("Cannot find a box container with id %lu", id);
-        throw std::out_of_range("box container is out of range");
-    }
+    return (id < container.boxes.size()) ? container.boxes[id].expand : container.expandBoxes;
 }
