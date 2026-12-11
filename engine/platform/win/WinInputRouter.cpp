@@ -59,12 +59,25 @@ bool WinInputRouter::handleMessage(HWND window, UINT message, WPARAM wParam,
         }
 
         case WM_MOUSEMOVE:
+            if (!mouseInside) {
+                // WM_MOUSELEAVE comes once for each request
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+                TrackMouseEvent(&track);
+                mouseInside = true;
+                Engine::systemMouseEnter();
+            }
             if (!isCaptured()) {
                 mousePosX = GET_X_LPARAM(lParam);
                 mousePosY = GET_Y_LPARAM(lParam);
                 Engine::systemMouseMove(float(mousePosX), float(mousePosY),
                                         winKeyModifiers());
             }
+            result = 0;
+            return true;
+
+        case WM_MOUSELEAVE:
+            mouseInside = false;
+            Engine::systemMouseLeave();
             result = 0;
             return true;
 
