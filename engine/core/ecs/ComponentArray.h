@@ -23,6 +23,7 @@ namespace doriax {
     public:
         virtual ~ComponentArrayBase() = default;
         virtual void entityDestroyed(Entity entity) = 0;
+        virtual void entitiesDestroyed(const std::vector<Entity>& entities) = 0;
     };
 
 
@@ -311,6 +312,43 @@ namespace doriax {
             if (index != SparseArray::NONE) {
                 removeAt(index);
             }
+        }
+
+        // One pass for all of them: each component after the first removed moves once, where
+        // removing them one by one shifts the rest of the array once per entity
+        void entitiesDestroyed(const std::vector<Entity>& entities) override {
+            std::vector<size_t> removed;
+            for (Entity entity : entities) {
+                size_t index = entityToIndexMap.find(entity);
+                if (index != SparseArray::NONE) {
+                    removed.push_back(index);
+                }
+            }
+            if (removed.size() <= 1) {
+                if (!removed.empty()) {
+                    removeAt(removed[0]);
+                }
+                return;
+            }
+            std::sort(removed.begin(), removed.end());
+            removed.erase(std::unique(removed.begin(), removed.end()), removed.end());
+
+            size_t next = 0;
+            size_t write = removed[0];
+            for (size_t read = removed[0]; read < componentArray.size(); read++) {
+                if (next < removed.size() && read == removed[next]) {
+                    entityToIndexMap.erase(indexToEntityMap[read]);
+                    next++;
+                    continue;
+                }
+                Entity entity = indexToEntityMap[read];
+                componentArray[write] = std::move(componentArray[read]);
+                indexToEntityMap[write] = entity;
+                entityToIndexMap.set(entity, write);
+                write++;
+            }
+            componentArray.erase(componentArray.begin() + write, componentArray.end());
+            indexToEntityMap.resize(write);
         }
 
         void iterateAll(std::function<void(T component)> lambda){
