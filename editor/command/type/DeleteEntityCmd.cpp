@@ -18,9 +18,14 @@ using namespace doriax;
 
 namespace {
 
-void destroyEntityWithoutReconcile(EntityRegistry* registry, Entity entity) {
+void destroyEntityWithoutReconcile(EntityRegistry* registry, Entity entity, const std::vector<Entity>& entities) {
     uint64_t structuralFlags = editor::UpdateFlags_None;
     if (registry->isEntityCreated(entity)) { // locked children are deleted by systems with their parent
+        // no system deletes the nodes a model built as it loaded
+        ModelComponent* model = registry->findComponent<ModelComponent>(entity);
+        if (model && editor::ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
+            editor::ProjectUtils::destroyModelNodes(registry, *model);
+        }
         if (registry->findComponent<LightComponent>(entity)) {
             structuralFlags |= editor::Catalog::getComponentStructuralUpdateFlags(editor::ComponentType::LightComponent);
         }
@@ -359,7 +364,7 @@ void editor::DeleteEntityCmd::snapshotEntities(){
 }
 
 void editor::DeleteEntityCmd::destroyEntity(EntityRegistry* registry, Entity entity, std::vector<Entity>& entities, Project* project, uint32_t sceneId){
-    destroyEntityWithoutReconcile(registry, entity);
+    destroyEntityWithoutReconcile(registry, entity, entities);
     ProjectUtils::reconcileTrackedEntities(registry, entities, project, sceneId);
 }
 
@@ -373,6 +378,11 @@ void editor::DeleteEntityCmd::destroyEntities(EntityRegistry* registry,
     for (Entity entity : entitiesToDestroy) {
         if (!registry->isEntityCreated(entity)) {
             continue;
+        }
+        // no system deletes the nodes a model built as it loaded
+        ModelComponent* model = registry->findComponent<ModelComponent>(entity);
+        if (model && ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
+            ProjectUtils::destroyModelNodes(registry, *model);
         }
         if (registry->findComponent<LightComponent>(entity)) {
             structuralFlags |= Catalog::getComponentStructuralUpdateFlags(ComponentType::LightComponent);

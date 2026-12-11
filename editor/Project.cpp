@@ -5314,6 +5314,14 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         const std::vector<Entity> foliage = meshSystem->getFoliageEntities(terrains->getEntity(i));
         shaderEntities.insert(shaderEntities.end(), foliage.begin(), foliage.end());
     }
+    // Nor are the nodes of a model the scene has only the file of
+    auto models = scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); ++i) {
+        const ModelComponent& model = models->getComponentFromIndex(i);
+        if (ProjectUtils::hasUntrackedModelEntities(scene, model, sceneProject->entities)) {
+            ProjectUtils::collectModelEntities(scene, model, shaderEntities);
+        }
+    }
     // Nor are the entities scripts create during Play; the editor's own are in the system pool
     if (includeRuntimeEntities) {
         const std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());

@@ -21,6 +21,7 @@
 #include <filesystem>
 
 #include "util/FileUtils.h"
+#include "util/ProjectUtils.h"
 #include "util/Util.h"
 
 #include "resources/sky/Daylight_Box_Back_png.h"
@@ -37,8 +38,9 @@ static T sanitizeFiniteNumber(T value) {
     return std::isfinite(value) ? value : static_cast<T>(0);
 }
 
-// model tracks a scene source leaves without keys
+// entities of a scene source, and the model tracks it leaves without keys
 static thread_local const EntityRegistry* sourceRegistry = nullptr;
+static thread_local const std::vector<Entity>* sourceEntities = nullptr;
 static thread_local const std::unordered_set<Entity>* sourceModelTracks = nullptr;
 static thread_local const std::unordered_set<Entity>* sourcePendingTracks = nullptr;
 
@@ -2601,7 +2603,11 @@ std::string editor::Factory::createAnimationComponent(int indentSpaces, EntityRe
 
 std::string editor::Factory::createModelComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
     if (!scene->findComponent<ModelComponent>(entity)) return "";
-    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    ModelComponent model = scene->getComponent<ModelComponent>(entity);
+    // nodes the scene doesn't list are built by the load
+    if (scene == sourceRegistry && ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
+        ProjectUtils::clearModelNodes(model);
+    }
     std::ostringstream code;
     const std::string ind = indentation(indentSpaces);
     code << ind << "ModelComponent modelcomp;\n";
@@ -2933,17 +2939,19 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     std::unordered_set<Entity> pendingTracks;
     std::unordered_set<Entity> modelTracks = Stream::getModelBackedTracks(scene, &pendingTracks);
     struct ModelTracksScope {
-        ModelTracksScope(const EntityRegistry* registry, const std::unordered_set<Entity>* tracks, const std::unordered_set<Entity>* pending) {
+        ModelTracksScope(const EntityRegistry* registry, const std::vector<Entity>* created, const std::unordered_set<Entity>* tracks, const std::unordered_set<Entity>* pending) {
             sourceRegistry = registry;
+            sourceEntities = created;
             sourceModelTracks = tracks;
             sourcePendingTracks = pending;
         }
         ~ModelTracksScope() {
             sourceRegistry = nullptr;
+            sourceEntities = nullptr;
             sourceModelTracks = nullptr;
             sourcePendingTracks = nullptr;
         }
-    } modelTracksScope(scene, &modelTracks, &pendingTracks);
+    } modelTracksScope(scene, &entities, &modelTracks, &pendingTracks);
 
     // Build lookup sets for bundle entities
     std::set<Entity> bundleRoots;
