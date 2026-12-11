@@ -10,7 +10,6 @@
 #include "math/Vector3.h"
 #include "math/Vector4.h"
 #include <cstdint>
-#include <deque>
 #include <vector>
 
 #define MAX_WATER_EXCLUSIONS 8 // per water draw, nearest to the camera first
@@ -55,7 +54,7 @@ namespace doriax{
         AABB worldAABB;
 
         // tracked by RenderSystem
-        std::deque<WaterWakeSample> wakeHistory;
+        std::vector<WaterWakeSample> wakeHistory;
         Vector3 wakeLastPosition;
         Vector2 wakeVelocity;
         Vector2 wakeLastStern;
@@ -63,13 +62,6 @@ namespace doriax{
         bool wakeTracked = false;
         bool wakeSternValid = false;
         Entity wakeWater = NULL_ENTITY; // the water it crosses
-
-        // MSVC's std::deque may throw when moved
-        WaterExclusionComponent() = default;
-        WaterExclusionComponent(const WaterExclusionComponent&) = default;
-        WaterExclusionComponent& operator=(const WaterExclusionComponent&) = default;
-        WaterExclusionComponent(WaterExclusionComponent&&) noexcept = default;
-        WaterExclusionComponent& operator=(WaterExclusionComponent&&) noexcept = default;
     };
 
 }

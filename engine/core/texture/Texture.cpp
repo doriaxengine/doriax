@@ -172,6 +172,7 @@ Texture& Texture::operator=(const Texture& rhs){
 Texture::Texture(Texture&& rhs) noexcept{
     render = std::move(rhs.render);
     framebuffer = rhs.framebuffer;
+    lastFramebufferVersion = rhs.lastFramebufferVersion;
     type = rhs.type;
     id = std::move(rhs.id);
     for (int i = 0; i < 6; i++){
@@ -195,6 +196,7 @@ Texture& Texture::operator=(Texture&& rhs) noexcept{
     if (this != &rhs) {
         render = std::move(rhs.render);
         framebuffer = rhs.framebuffer;
+        lastFramebufferVersion = rhs.lastFramebufferVersion;
         type = rhs.type;
         id = std::move(rhs.id);
         for (int i = 0; i < 6; i++){

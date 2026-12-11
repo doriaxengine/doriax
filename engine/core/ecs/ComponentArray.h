@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <numeric>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include "Entity.h"
 #include "SparseArray.h"
@@ -217,18 +218,34 @@ namespace doriax {
                 return keys[a] < keys[b];
             });
 
-            // The span in its new order, moved when that cannot throw
-            std::vector<T> span;
-            span.reserve(indices.size());
             std::vector<Entity> spanEntities(indices.size());
             for (size_t i = 0; i < indices.size(); i++) {
-                span.push_back(std::move_if_noexcept(componentArray[indices[i]]));
                 spanEntities[i] = indexToEntityMap[indices[i]];
             }
 
-            // Put it back, then its indices
-            for (size_t i = 0; i < span.size(); i++) {
-                componentArray[first + i] = std::move(span[i]);
+            if constexpr (std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>) {
+                // The span in its new order, then back in place
+                std::vector<T> span;
+                span.reserve(indices.size());
+                for (size_t i = 0; i < indices.size(); i++) {
+                    span.push_back(std::move(componentArray[indices[i]]));
+                }
+                for (size_t i = 0; i < span.size(); i++) {
+                    componentArray[first + i] = std::move(span[i]);
+                }
+            } else {
+                // A new array, so a throwing copy changes nothing
+                std::vector<T> newArray;
+                newArray.reserve(componentArray.size());
+                for (size_t i = 0; i < componentArray.size(); i++) {
+                    size_t from = (i >= first && i <= last) ? indices[i - first] : i;
+                    newArray.push_back(std::move_if_noexcept(componentArray[from]));
+                }
+                componentArray = std::move(newArray);
+            }
+
+            // Then the span's indices
+            for (size_t i = 0; i < spanEntities.size(); i++) {
                 indexToEntityMap[first + i] = spanEntities[i];
                 entityToIndexMap.set(spanEntities[i], first + i);
             }

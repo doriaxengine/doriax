@@ -55,7 +55,7 @@ RE_STATIC_ACCESSOR = re.compile(r'&[A-Za-z0-9_]+::(?:get|is|has)[A-Z]')
 RE_GETTER_CAST = re.compile(r'\((.+?)\([A-Za-z0-9_]+::\*\)')
 RE_GETTER_MEMBER = re.compile(r'&([A-Za-z0-9_]+)::([A-Za-z0-9_]+)$')
 # Containers LuaBridge pushes as a new table
-RE_TABLE_CONTAINER = re.compile(r'(?:vector|array|list|map|unordered_map|set|pair|tuple)\s*<')
+RE_TABLE_CONTAINER = re.compile(r'(?:vector|array|list|map|unordered_map|NothrowMap|set|pair|tuple)\s*<')
 # Lambda binding with a trailing return type: [] (const T& self, ...) -> Type {
 RE_LAMBDA_SIGNATURE = re.compile(r'\[\]\s*\(([^)]*)\)\s*->\s*([^{]+?)\s*\{')
 # An old name kept for older scripts: .addProperty("old", ...) // deprecated, use new
@@ -823,7 +823,7 @@ def parse_cpp_headers(base_dir):
     sig_pattern = re.compile(
         r'(?:virtual\s+|inline\s+|static\s+)*'
         r'([A-Za-z0-9_:<>&*\s]+)\s+'
-        r'([A-Za-z0-9_]+)\s*\(([^)]*)\)\s*(?:const)?\s*(?:override|final)?\s*(?:=\s*0\s*)?[;{]'
+        r'([A-Za-z0-9_]+)\s*\(([^)]*)\)\s*(?:const)?\s*(?:noexcept)?\s*(?:override|final)?\s*(?:=\s*0\s*)?[;{]'
     )
     class_start = re.compile(
         r'(?:class|struct)\s+(?:[A-Z0-9_]+\s+)?([A-Za-z0-9_]+)\s*(?::[^{]+)?\{'
@@ -1163,7 +1163,7 @@ def _lua_type(cpp, names):
     m = re.match(r'^(?:vector|array|list|deque|set|unordered_set)\s*<(.*)>$', t)
     if m:
         return (_lua_type(_split_types_raw(m.group(1))[0], names) or 'any') + '[]'
-    m = re.match(r'^(?:map|unordered_map)\s*<(.*)>$', t)
+    m = re.match(r'^(?:map|unordered_map|NothrowMap)\s*<(.*)>$', t)
     if m:
         key, value = (_split_types_raw(m.group(1)) + ['', ''])[:2]
         return f'table<{_lua_type(key, names) or "any"}, {_lua_type(value, names) or "any"}>'

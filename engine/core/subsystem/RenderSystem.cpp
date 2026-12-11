@@ -9126,9 +9126,11 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
         }else{
             exclusion.wakeSternValid = false;
         }
-        while (exclusion.wakeHistory.size() > 256 || (!exclusion.wakeHistory.empty() && exclusion.wakeTime - exclusion.wakeHistory.front().time > 60.0f)){
-            exclusion.wakeHistory.pop_front();
+        size_t expired = 0;
+        while (exclusion.wakeHistory.size() - expired > 256 || (expired < exclusion.wakeHistory.size() && exclusion.wakeTime - exclusion.wakeHistory[expired].time > 60.0f)){
+            expired++;
         }
+        exclusion.wakeHistory.erase(exclusion.wakeHistory.begin(), exclusion.wakeHistory.begin() + expired);
     }
 
     // with nothing to stamp, an empty map stays empty

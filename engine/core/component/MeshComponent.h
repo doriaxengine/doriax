@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "util/HybridArray.h"
+#include "util/NothrowMap.h"
 #include "math/Vector3.h"
 #include "math/Quaternion.h"
 #include "math/AABB.h"
@@ -62,7 +63,7 @@ namespace doriax{
 
     struct DORIAX_API Submesh{
         Material material;
-        std::map<AttributeType, Attribute> attributes;
+        NothrowMap<AttributeType, Attribute> attributes;
 
         ObjectRender render;
         ObjectRender depthRender;
@@ -168,13 +169,6 @@ namespace doriax{
         std::shared_ptr<MeshLodData> lodData;
         ExternalBuffer lodIndices;
         uint64_t lodKey = 0;
-
-        // MSVC's std::map may throw when moved, and a ComponentArray copies what may throw
-        Submesh() = default;
-        Submesh(const Submesh&) = default;
-        Submesh& operator=(const Submesh&) = default;
-        Submesh(Submesh&&) noexcept = default;
-        Submesh& operator=(Submesh&&) noexcept = default;
     };
 
     struct MeshComponent{

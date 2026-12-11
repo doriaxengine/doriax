@@ -15,6 +15,7 @@
 #include "thread/ResourceProgress.h"
 #include "texture/Material.h"
 #include "texture/Framebuffer.h"
+#include "util/NothrowMap.h"
 
 using namespace doriax;
 
@@ -107,6 +108,8 @@ namespace luabridge
     template<> struct Stack<ResourceType> : EnumWrapper<ResourceType>{};
 
     template<> struct Stack<RotationOrder> : EnumWrapper<RotationOrder>{};
+
+    template<class K, class V, class C> struct Stack<NothrowMap<K, V, C>> : Stack<std::map<K, V, C>>{};
 
     template<> struct Stack<FogType> : EnumWrapper<FogType>{};
     template<> struct Stack<WaterExclusionShape> : EnumWrapper<WaterExclusionShape>{};
