@@ -1674,7 +1674,7 @@ void Engine::systemMouseMove(float x, float y, int mods){
     }
 }
 
-void Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
+bool Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
     //-----------------
     Input::setMouseScroll(xoffset, yoffset);
     if (mods != 0)
@@ -1688,11 +1688,13 @@ void Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
                 uiEventReceived = true;
     }
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived){
+    const bool taken = uiEventReceived;
+    if (!ignoreEventsHandledByUI || !taken){
         Engine::onMouseScroll.call(xoffset, yoffset, mods);
     }
     uiEventReceived = false;
     //-----------------
+    return taken;
 }
 
 void Engine::systemMouseEnter(){
@@ -1906,7 +1908,7 @@ bool Engine::releaseSubmit(int gamepad, int button, bool click){
     return true;
 }
 
-void Engine::systemKeyDown(int key, bool repeat, int mods){
+bool Engine::systemKeyDown(int key, bool repeat, int mods){
     //-----------------
     Input::addKeyPressed(key);
     if (mods != 0)
@@ -1927,11 +1929,13 @@ void Engine::systemKeyDown(int key, bool repeat, int mods){
         Engine::onKeyDown.call(key, repeat, mods);
     uiEventReceived = false;
 
+    bool taken = false;
     for (Scene* scene : getScenesSnapshot()){
-        if (canSendUIEvents(scene))
-            scene->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods);
+        if (canSendUIEvents(scene) && scene->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods))
+            taken = true;
     }
     //-----------------
+    return taken;
 }
 
 void Engine::systemKeyUp(int key, bool repeat, int mods){
