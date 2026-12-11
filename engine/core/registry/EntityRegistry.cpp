@@ -3,6 +3,8 @@
 
 #include "EntityRegistry.h"
 
+#include <algorithm>
+
 using namespace doriax;
 
 // ComponentArray reorders, grows and erases by moving only what cannot throw;
@@ -238,6 +240,11 @@ bool EntityRegistry::recreateEntity(Entity entity) {
 }
 
 void EntityRegistry::destroyEntity(Entity entity) {
+    // destroyEntities is about to remove it: a callback asking again is already answered
+    if (std::find(destroying.begin(), destroying.end(), entity) != destroying.end()) {
+        return;
+    }
+
     onEntityDestroyed(entity, entityManager.getSignature(entity));
 
     // a dead parent id would be adopted when the id is reused
@@ -245,6 +252,31 @@ void EntityRegistry::destroyEntity(Entity entity) {
 
     componentManager.entityDestroyed(entity);
     entityManager.destroy(entity);
+}
+
+void EntityRegistry::destroyEntities(const std::vector<Entity>& entities) {
+    // callbacks run for each entity first, as in destroyEntity, and may destroy others: an entity
+    // they already destroyed is skipped, and one waiting here or in an outer call is left to it
+    const size_t start = destroying.size();
+    for (Entity entity : entities) {
+        if (!entityManager.isCreated(entity) ||
+            std::find(destroying.begin(), destroying.end(), entity) != destroying.end()) {
+            continue;
+        }
+        destroying.push_back(entity);
+
+        onEntityDestroyed(entity, entityManager.getSignature(entity));
+
+        // a dead parent id would be adopted when the id is reused
+        changeTransformChildren(entity);
+    }
+
+    const std::vector<Entity> destroyed(destroying.begin() + start, destroying.end());
+    componentManager.entitiesDestroyed(destroyed);
+    for (Entity entity : destroyed) {
+        entityManager.destroy(entity);
+    }
+    destroying.resize(start);
 }
 
 void EntityRegistry::setEntityName(Entity entity, const std::string& name) {

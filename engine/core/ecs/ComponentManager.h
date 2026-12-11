@@ -161,6 +161,14 @@ namespace doriax {
 				}
 			}
 		}
+
+		void entitiesDestroyed(const std::vector<Entity>& entities) {
+			for (auto const& entry : entries) {
+				if (entry.array){
+					entry.array->entitiesDestroyed(entities);
+				}
+			}
+		}
 	};
 
 }

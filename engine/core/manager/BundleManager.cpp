@@ -337,10 +337,8 @@ bool BundleManager::release(Scene* scene, Entity rootEntity, bool keepRoot) {
     if (entry && entry->destroyer) {
         result = entry->destroyer(scene, rootEntity, keepRoot);
     } else {
-        for (auto eit = entities.rbegin(); eit != entities.rend(); ++eit) {
-            if (scene->isEntityCreated(*eit))
-                scene->destroyEntity(*eit);
-        }
+        // children before parents, each component array compacted once for the whole bundle
+        scene->destroyEntities(std::vector<Entity>(entities.rbegin(), entities.rend()));
     }
 
     stoppingEntities.resize(std::min(stoppingEntities.size(), stoppingCount));

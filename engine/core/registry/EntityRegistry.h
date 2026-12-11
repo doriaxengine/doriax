@@ -11,6 +11,7 @@
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "component/MeshComponent.h"
 #include "component/ModelComponent.h"
@@ -87,6 +88,7 @@ namespace doriax {
         EntityManager entityManager;
         ComponentManager componentManager;
         EntityPool defaultPool = EntityPool::User;
+        std::vector<Entity> destroying; // waiting in destroyEntities
 
         void sortComponentsByTransform(Signature entitySignature);
         void moveChildAux(Entity entity, bool increase, bool stopIfFound);
@@ -116,6 +118,8 @@ namespace doriax {
         bool isEntityCreated(Entity entity) const;
 
         void destroyEntity(Entity entity);
+        // as destroyEntity on each, in this order, with each component array compacted once
+        void destroyEntities(const std::vector<Entity>& entities);
 
         void addEntityChild(Entity parent, Entity child, bool changeTransform);
 
