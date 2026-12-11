@@ -369,8 +369,22 @@ void editor::DeleteEntityCmd::destroyEntities(EntityRegistry* registry,
     if (entitiesToDestroy.empty()) {
         return;
     }
+    uint64_t structuralFlags = UpdateFlags_None;
     for (Entity entity : entitiesToDestroy) {
-        destroyEntityWithoutReconcile(registry, entity);
+        if (!registry->isEntityCreated(entity)) {
+            continue;
+        }
+        if (registry->findComponent<LightComponent>(entity)) {
+            structuralFlags |= Catalog::getComponentStructuralUpdateFlags(ComponentType::LightComponent);
+        }
+        if (registry->findComponent<FogComponent>(entity)) {
+            structuralFlags |= Catalog::getComponentStructuralUpdateFlags(ComponentType::FogComponent);
+        }
+    }
+    // one batch: each component array is compacted once
+    registry->destroyEntities(entitiesToDestroy);
+    if (structuralFlags != UpdateFlags_None) {
+        Catalog::updateEntity(registry, NULL_ENTITY, structuralFlags);
     }
     ProjectUtils::reconcileTrackedEntities(registry, entities, project, sceneId);
 }
