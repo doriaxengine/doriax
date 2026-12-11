@@ -283,6 +283,10 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 
     dispatchPending();
+    // out of the menu that showed them, where a scene can change
+    std::vector<std::function<void()>> runs;
+    runs.swap(picked);
+    for (const auto& run : runs) run();
     for (auto& extension : extensions) {
         extension->updateRuns();
         extension->update();
@@ -352,6 +356,8 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
 
 void editor::EditorExtensions::unload() {
     stopFiles();
+    // before the code they call goes
+    picked.clear();
     extensions.clear();
     untrustedPlugins.clear();
     LuaBinding::clearModuleRoots();
@@ -475,6 +481,88 @@ bool editor::EditorExtensions::drawGizmos(const ExtensionGizmo::View& view, cons
         for (const auto& draw : gizmos) draw(info);
     }
     return ExtensionGizmo::end();
+}
+
+namespace {
+
+    // A context menu's items as nested submenus
+    struct ContextNode {
+        std::string label;
+        std::vector<ContextNode> children;
+        const editor::EditorExtension::ContextItem* item = nullptr;
+    };
+
+    void drawContextNode(const ContextNode& node, const editor::EditorExtension::Context& context, std::vector<std::function<void()>>& picked) {
+        for (const ContextNode& child : node.children) {
+            if (child.item) {
+                if (ImGui::MenuItem(child.label.c_str())) {
+                    const auto run = child.item->run;
+                    picked.push_back([run, context]() { run(context); });
+                }
+            } else if (ImGui::BeginMenu(child.label.c_str())) {
+                drawContextNode(child, context, picked);
+                ImGui::EndMenu();
+            }
+        }
+    }
+
+}
+
+void editor::EditorExtensions::drawContextItems(const std::string& menu, const EditorExtension::Context& context) {
+    ContextNode root;
+    for (const auto& extension : extensions) {
+        for (const EditorExtension::ContextItem& item : extension->contextItems) {
+            if (item.menu != menu) continue;
+            ContextNode* node = &root;
+            std::string path = item.path;
+            size_t slash;
+            while ((slash = path.find('/')) != std::string::npos) {
+                const std::string label = path.substr(0, slash);
+                path = path.substr(slash + 1);
+                auto group = std::find_if(node->children.begin(), node->children.end(),
+                    [&label](const ContextNode& child) { return !child.item && child.label == label; });
+                if (group == node->children.end()) {
+                    node->children.push_back({label, {}, nullptr});
+                    group = node->children.end() - 1;
+                }
+                node = &*group;
+            }
+            node->children.push_back({path, {}, &item});
+        }
+    }
+    if (root.children.empty()) return;
+    ImGui::Separator();
+    ImGui::PushID("extensions");
+    drawContextNode(root, context, picked);
+    ImGui::PopID();
+}
+
+void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components) {
+    for (auto& extension : extensions) {
+        for (size_t i = 0; i < extension->inspectors.size(); i++) {
+            EditorExtension::Inspector& inspector = extension->inspectors[i];
+            const bool shown = std::all_of(inspector.components.begin(), inspector.components.end(), [&components](const std::string& name) {
+                return std::find(components.begin(), components.end(), name) != components.end();
+            });
+            if (!shown) continue;
+            ImGui::PushID(("plugin:" + extension->getPlugin() + ":" + inspector.title).c_str());
+            if (ImGui::CollapsingHeader(inspector.title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                if (inspector.error.empty() && inspector.draw) {
+                    extension->lastError.clear();
+                    drawing = true;
+                    inspector.draw(context);
+                    drawing = false;
+                    extension->inspectors[i].error = extension->lastError;
+                } else if (!inspector.error.empty()) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+                    ImGui::TextWrapped("%s", inspector.error.c_str());
+                    ImGui::PopStyleColor();
+                    ImGui::TextDisabled("Fix the code; it reloads when saved.");
+                }
+            }
+            ImGui::PopID();
+        }
+    }
 }
 
 void editor::EditorExtensions::drawWindows() {

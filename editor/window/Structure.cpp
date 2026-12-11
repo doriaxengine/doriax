@@ -1956,6 +1956,18 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                 }
             }
 
+            // Items of editor extensions, for the selection or this entity
+            if (!node.isScene) {
+                EditorExtension::Context context;
+                context.sceneId = project->getSelectedSceneId();
+                if (project->isSelectedEntity(context.sceneId, node.id)) {
+                    for (Entity entity : project->getSelectedEntities(context.sceneId)) context.entities.push_back(entity);
+                } else {
+                    context.entities.push_back(node.id);
+                }
+                Backend::getApp().getExtensions().drawContextItems("entity", context);
+            }
+
             ImGui::EndPopup();
         }
     }

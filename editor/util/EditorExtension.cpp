@@ -59,6 +59,8 @@ void editor::EditorExtension::start() {
     windows.clear();
     handlers.clear();
     gizmos.clear();
+    contextItems.clear();
+    inspectors.clear();
 
     const std::string error = load();
     if (!error.empty()) {
@@ -92,6 +94,8 @@ void editor::EditorExtension::stop() {
     menuItems.clear();
     handlers.clear();
     gizmos.clear();
+    contextItems.clear();
+    inspectors.clear();
     for (Window& window : windows) {
         window.draw = nullptr;
     }
@@ -104,10 +108,18 @@ void editor::EditorExtension::log(LogLevel level, const std::string& text) {
     else Out::info(line);
 }
 
+namespace {
+
+    // "Group/Item", with no empty names
+    bool isMenuPath(const std::string& path) {
+        return !path.empty() && path.front() != '/' && path.back() != '/' && path.find("//") == std::string::npos;
+    }
+
+}
+
 std::string editor::EditorExtension::addMenuItem(const std::string& path, std::function<void()> run) {
     if (manager.isDrawing()) return "Editor.addMenuItem can't run while a window draws";
-    // "Group/Item", with no empty names
-    if (path.empty() || path.front() == '/' || path.back() == '/' || path.find("//") != std::string::npos) {
+    if (!isMenuPath(path)) {
         return "Editor.addMenuItem(\"" + path + "\"): every part of the path needs a name";
     }
     menuItems.push_back({path, std::move(run)});
@@ -145,6 +157,32 @@ std::string editor::EditorExtension::on(const std::string& event, std::function<
         return "Editor.on(\"" + event + "\"): no event with this name";
     }
     handlers.push_back({event, std::move(run)});
+    return "";
+}
+
+std::string editor::EditorExtension::addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run) {
+    if (menu != "entity" && menu != "file") {
+        return "Editor.addContextItem(\"" + menu + "\"): the menu is \"entity\" or \"file\"";
+    }
+    if (!isMenuPath(path)) {
+        return "Editor.addContextItem(\"" + path + "\"): every part of the path needs a name";
+    }
+    contextItems.push_back({menu, path, std::move(run)});
+    return "";
+}
+
+std::string editor::EditorExtension::addInspector(const std::string& title, const std::vector<std::string>& components, std::function<void(const Context&)> draw) {
+    if (manager.isDrawing()) return "Editor.addInspector can't run while a window draws";
+    if (title.empty()) return "Editor.addInspector: the title is empty";
+    for (Inspector& inspector : inspectors) {
+        if (inspector.title == title) {
+            inspector.components = components;
+            inspector.draw = std::move(draw);
+            inspector.error.clear();
+            return "";
+        }
+    }
+    inspectors.push_back({title, components, std::move(draw), ""});
     return "";
 }
 

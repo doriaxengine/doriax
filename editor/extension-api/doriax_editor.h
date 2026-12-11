@@ -42,7 +42,17 @@ typedef struct DoriaxEditorGizmoView {
     int selectedCount;
 } DoriaxEditorGizmoView;
 
+/* What a context menu item or an inspector acts on */
+typedef struct DoriaxEditorContext {
+    uint32_t sceneId;
+    const uint32_t* entities;
+    int entityCount;
+    const char* const* files; /* relative to the project folder, with "/" */
+    int fileCount;
+} DoriaxEditorContext;
+
 typedef void (*DoriaxEditorCallback)(void* user);
+typedef void (*DoriaxEditorContextCallback)(void* user, const DoriaxEditorContext* context);
 typedef void (*DoriaxEditorEventCallback)(void* user, const char* const* args, int count);
 typedef void (*DoriaxEditorGizmoCallback)(void* user, const DoriaxEditorGizmoView* view);
 typedef void (*DoriaxEditorRunCallback)(void* user, const char* output, int code);
@@ -133,6 +143,13 @@ typedef struct DoriaxEditorApi {
     void (*gizmoLine)(void* host, DoriaxEditorVec3 from, DoriaxEditorVec3 to, const DoriaxEditorColor* color, float width);
     void (*gizmoText)(void* host, DoriaxEditorVec3 position, const char* text, const DoriaxEditorColor* color);
     int (*gizmoPoint)(void* host, const char* id, DoriaxEditorVec3* position, const DoriaxEditorColor* color, float size, int plane);
+
+    /* An item of a context menu, "entity" or "file". Returns NULL, or why not */
+    const char* (*addContextItem)(void* host, const char* menu, const char* path, DoriaxEditorContextCallback run, void* user);
+    /* A section of the Properties window, drawn with the ui functions when
+     * every selected entity has these components. Returns NULL, or why not */
+    const char* (*addInspector)(void* host, const char* title, const char* const* components, int componentCount,
+                                DoriaxEditorContextCallback draw, void* user);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and
