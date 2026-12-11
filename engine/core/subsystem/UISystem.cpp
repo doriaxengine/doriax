@@ -505,15 +505,10 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
 
     ui.primitiveType = PrimitiveType::TRIANGLES;
 
-    if (text.text.length() > text.maxTextSize){
-        unsigned int newSize = text.maxTextSize;
-        if (newSize == 0) newSize = 1;
-        while (newSize < text.text.length()){
-            newSize *= 2;
-        }
-
-        Log::warn("Text is bigger than maxTextSize: %i. Increasing it to: %i", text.maxTextSize, newSize);
-        text.maxTextSize = newSize;
+    // room for a longer text the game gives a text edit, zero has no limit
+    const size_t textSize = StringUtils::countCodepoints(text.text);
+    while (text.maxTextSize > 0 && text.maxTextSize < textSize){
+        text.maxTextSize *= 2;
     }
 
     // a copy of the component has its own
@@ -1587,6 +1582,7 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
 
     std::string storedText = text.text;
     Vector4 storedColor = textui.color;
+    const unsigned int storedMaxSize = text.maxTextSize;
     bool showingPlaceholder = storedText.empty() && !textedit.placeholder.empty() && !ui.focused;
     bool showingPassword = textedit.password && !storedText.empty();
 
@@ -1604,6 +1600,9 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
 
     text.text = storedText;
     textui.color = storedColor;
+    // a long placeholder leaves the limit as it was
+    if (showingPlaceholder)
+        text.maxTextSize = storedMaxSize;
 
     if (layout.height == 0){
         layout.height = textlayout.height + img.patchMarginTop + img.patchMarginBottom;
