@@ -18,19 +18,21 @@ namespace doriax {
     public:
 
         // Returns true when the event was consumed, false when the caller should
-        // handle it itself.
-        bool handleEvent(XEvent& event);
+        // handle it itself. A composed key is one the input method took: it still
+        // presses, but writes nothing.
+        bool handleEvent(XEvent& event, bool composed = false);
 
         // Keeps the tracked position in step when a game warps the pointer,
         // which reports no motion of its own while captured.
         void setMousePosition(double x, double y);
 
     private:
-        void handleKey(XKeyEvent& event, bool pressed);
+        void handleKey(XKeyEvent& event, bool pressed, bool composed);
 
         // X11 carries no repeat flag, so a press for a key already held is one.
         // Indexed by X keycode, which Xlib bounds to 8..255.
         bool keyHeld[256]{};
+        Time keyTime[256]{};
         // The engine keeps seeing a continuous position while captured
         double mousePosX = 0.0;
         double mousePosY = 0.0;

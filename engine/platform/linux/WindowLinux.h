@@ -81,6 +81,11 @@ namespace doriax {
         // Answers a window that asks for our text; true when it did
         static bool handleClipboardEvent(const XEvent& event);
 
+        // The focus of the input method follows the window's
+        static void setTextInputFocus(bool focused);
+        // What a key press writes, in UTF-8
+        static std::string getKeyText(XKeyEvent& event);
+
         // Sends WM_DELETE_WINDOW to our own window, so the caller's event loop
         // runs its shutdown instead of the window vanishing inside a script call.
         static void quit();

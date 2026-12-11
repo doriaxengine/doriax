@@ -7,8 +7,9 @@
 #include "WindowLinux.h"
 
 #include "Engine.h"
+#include "util/StringUtils.h"
 
-// XLookupKeysym and XLookupString are declared here, not in Xlib.h
+// XLookupKeysym is declared here, not in Xlib.h
 #include <X11/Xutil.h>
 
 using namespace doriax;
@@ -18,8 +19,12 @@ void LinuxInputRouter::setMousePosition(double x, double y) {
     mousePosY = y;
 }
 
-void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed) {
+void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed, bool composed) {
     const unsigned int keycode = event.keycode & 0xff;
+
+    // An input method sends back the keys it has no use for
+    const bool sentBack = keyHeld[keycode] == pressed && keyTime[keycode] == event.time;
+    keyTime[keycode] = event.time;
 
     // Level-0 keysym keeps a key on its printed position, and where a layout
     // spells none the position it sits in answers for it
@@ -33,34 +38,27 @@ void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed) {
     const bool repeat = pressed && keyHeld[keycode];
     keyHeld[keycode] = pressed;
 
-    if (key != D_KEY_UNKNOWN) {
+    if (key != D_KEY_UNKNOWN && !sentBack) {
         if (pressed) Engine::systemKeyDown(key, repeat, mods);
         else Engine::systemKeyUp(key, false, mods);
     }
 
-    if (!pressed) return;
+    if (!pressed || composed) return;
 
-    // XLookupString returns ISO Latin-1, so each byte is already the codepoint.
-    // That holds because a game never calls setlocale, leaving LC_CTYPE at "C";
-    // non-Latin-1 text would need an XIM/XIC and Xutf8LookupString, the way the
-    // editor backend does it, plus a UTF-8 decode here.
-    char text[32];
-    KeySym ignored = 0;
-    const int length = XLookupString(&event, text, sizeof(text), &ignored, nullptr);
-    for (int i = 0; i < length; ++i) {
-        const unsigned char codepoint = static_cast<unsigned char>(text[i]);
+    bool hadInvalid = false;
+    for (uint32_t codepoint : StringUtils::decodeUtf8ToCodepoints(WindowLinux::getKeyText(event), hadInvalid)) {
         if ((codepoint >= 32 && codepoint != 0x7f) || codepoint == '\t' ||
             codepoint == '\b' || codepoint == '\r' || codepoint == 0x1b)
             Engine::systemCharInput(codepoint);
     }
 }
 
-bool LinuxInputRouter::handleEvent(XEvent& event) {
+bool LinuxInputRouter::handleEvent(XEvent& event, bool composed) {
     Display* display = WindowLinux::display();
 
     switch (event.type) {
         case KeyPress:
-            handleKey(event.xkey, true);
+            handleKey(event.xkey, true, composed);
             return true;
 
         case KeyRelease: {
@@ -74,7 +72,7 @@ bool LinuxInputRouter::handleEvent(XEvent& event) {
                     next.xkey.time - event.xkey.time < 20)
                     return true;
             }
-            handleKey(event.xkey, false);
+            handleKey(event.xkey, false, composed);
             return true;
         }
 

@@ -3,6 +3,8 @@
 
 #include "WindowLinux.h"
 
+#include "util/StringUtils.h"
+
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
@@ -10,6 +12,7 @@
 #include <poll.h>
 
 #include <chrono>
+#include <clocale>
 #include <cstdio>
 #include <cstring>
 
@@ -48,6 +51,10 @@ namespace {
     std::string gClipboardText;
     // Holds the clipboard, as scripts start before the game has its window
     Window gClipboardWindow = None;
+
+    // Composes dead keys and the letters of other scripts
+    XIM gInputMethod = nullptr;
+    XIC gInputContext = nullptr;
 
     std::function<void(int, int)> gResizeCallback;
     int gWidth = 0;
@@ -89,6 +96,36 @@ namespace {
         if (!WindowLinux::openDisplay()) return false;
         gClipboardWindow = XCreateSimpleWindow(gDisplay, gRoot, 0, 0, 1, 1, 0, 0, 0);
         return true;
+    }
+
+    // Its program ended, the server side is gone already
+    void forgetInputMethod(XIM, XPointer, XPointer) {
+        gInputMethod = nullptr;
+        gInputContext = nullptr;
+    }
+
+    void openInputMethod() {
+        // Only the input method reads the player's locale
+        const char* current = std::setlocale(LC_CTYPE, nullptr);
+        const std::string locale = current ? current : "C";
+        if (!std::setlocale(LC_CTYPE, "")) std::setlocale(LC_CTYPE, "C.UTF-8");
+
+        XSetLocaleModifiers("");
+        gInputMethod = XOpenIM(gDisplay, nullptr, nullptr, nullptr);
+        if (!gInputMethod) {
+            // The one of XMODIFIERS is not running, Xlib has its own
+            XSetLocaleModifiers("@im=none");
+            gInputMethod = XOpenIM(gDisplay, nullptr, nullptr, nullptr);
+        }
+        if (gInputMethod) {
+            XIMCallback destroyed{nullptr, forgetInputMethod};
+            XSetIMValues(gInputMethod, XNDestroyCallback, &destroyed, nullptr);
+            gInputContext = XCreateIC(gInputMethod,
+                XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+                XNClientWindow, gWindow, XNFocusWindow, gWindow, nullptr);
+        }
+
+        std::setlocale(LC_CTYPE, locale.c_str());
     }
 
     // A 1x1 transparent pixmap is the portable way to hide the X cursor
@@ -239,6 +276,7 @@ bool WindowLinux::create(const WindowLinuxConfig& config) {
 
     if (!gResizable) applySizeHints(config.width, config.height);
 
+    openInputMethod();
     createInvisibleCursor();
     return true;
 }
@@ -269,6 +307,10 @@ void WindowLinux::destroy() {
         XFreeCursor(gDisplay, gInvisibleCursor);
         gInvisibleCursor = None;
     }
+    if (gInputContext) XDestroyIC(gInputContext);
+    if (gInputMethod) XCloseIM(gInputMethod);
+    gInputContext = nullptr;
+    gInputMethod = nullptr;
     if (gClipboardWindow) XDestroyWindow(gDisplay, gClipboardWindow);
     gClipboardWindow = None;
     if (gOwnsWindow && gWindow) XDestroyWindow(gDisplay, gWindow);
@@ -464,6 +506,34 @@ bool WindowLinux::handleClipboardEvent(const XEvent& event) {
     XSendEvent(gDisplay, request.requestor, False, NoEventMask, &reply);
     XFlush(gDisplay);
     return true;
+}
+
+void WindowLinux::setTextInputFocus(bool focused) {
+    if (!gInputContext) return;
+    if (focused) XSetICFocus(gInputContext);
+    else XUnsetICFocus(gInputContext);
+}
+
+std::string WindowLinux::getKeyText(XKeyEvent& event) {
+    std::string text(64, '\0');
+    if (!gInputContext) {
+        // Latin-1
+        const int length = XLookupString(&event, &text[0], static_cast<int>(text.size()), nullptr, nullptr);
+        std::string utf8;
+        for (int i = 0; i < length; ++i)
+            utf8 += StringUtils::toUTF8(static_cast<unsigned char>(text[i]));
+        return utf8;
+    }
+
+    Status status = 0;
+    int length = Xutf8LookupString(gInputContext, &event, &text[0], static_cast<int>(text.size()), nullptr, &status);
+    if (status == XBufferOverflow) {
+        // A whole sentence of an input method
+        text.resize(static_cast<size_t>(length));
+        length = Xutf8LookupString(gInputContext, &event, &text[0], length, nullptr, &status);
+    }
+    text.resize(status == XLookupChars || status == XLookupBoth ? static_cast<size_t>(length) : 0);
+    return text;
 }
 
 void WindowLinux::quit() {
