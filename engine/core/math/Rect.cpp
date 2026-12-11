@@ -18,7 +18,7 @@ Rect::Rect(float x, float y, float width, float height){
     setRect(x, y, width, height);
 }
 
-Rect::Rect(const Rect& t){
+Rect::Rect(const Rect& t) noexcept{
     this->x = t.x;
     this->y = t.y;
     this->width = t.width;
@@ -44,7 +44,7 @@ float& Rect::operator [] ( const size_t i ){
     return *(&x+i);
 }
 
-Rect& Rect::operator = (const Rect& t){
+Rect& Rect::operator = (const Rect& t) noexcept{
     this->x = t.x;
     this->y = t.y;
     this->width = t.width;

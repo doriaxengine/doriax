@@ -25,6 +25,18 @@ ExternalBuffer& ExternalBuffer::operator=(const ExternalBuffer& rhs){
     return *this;
 }
 
+ExternalBuffer::ExternalBuffer(ExternalBuffer&& rhs) noexcept: Buffer(std::move(rhs)){
+    name = std::move(rhs.name);
+}
+
+ExternalBuffer& ExternalBuffer::operator=(ExternalBuffer&& rhs) noexcept{
+    Buffer::operator =(std::move(rhs));
+
+    name = std::move(rhs.name);
+
+    return *this;
+}
+
 void ExternalBuffer::setData(unsigned char* data, size_t size){
     this->data = data;
     this->size = size;

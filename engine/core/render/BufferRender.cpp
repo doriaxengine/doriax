@@ -8,9 +8,9 @@ using namespace doriax;
 
 BufferRender::BufferRender(){ }
 
-BufferRender::BufferRender(const BufferRender& rhs) : backend(rhs.backend) { }
+BufferRender::BufferRender(const BufferRender& rhs) noexcept : backend(rhs.backend) { }
 
-BufferRender& BufferRender::operator=(const BufferRender& rhs) { 
+BufferRender& BufferRender::operator=(const BufferRender& rhs) noexcept { 
     backend = rhs.backend; 
     return *this; 
 }

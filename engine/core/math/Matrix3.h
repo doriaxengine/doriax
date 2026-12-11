@@ -17,7 +17,7 @@ namespace doriax {
     public:
 
         Matrix3();
-        Matrix3(const Matrix3 &matrix);
+        Matrix3(const Matrix3 &matrix) noexcept;
         Matrix3 (float fEntry00, float fEntry10, float fEntry20,
                  float fEntry01, float fEntry11, float fEntry21,
                  float fEntry02, float fEntry12, float fEntry22);
@@ -25,7 +25,7 @@ namespace doriax {
 
         std::string toString() const;
 
-        Matrix3 &operator=(const Matrix3 &);
+        Matrix3 &operator=(const Matrix3 &) noexcept;
         Matrix3  operator*(const Matrix3 &) const;
         Matrix3  operator+(const Matrix3 &) const;
         Matrix3  operator-(const Matrix3 &) const;

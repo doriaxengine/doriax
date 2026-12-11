@@ -59,6 +59,40 @@ Buffer& Buffer::operator=(const Buffer& rhs){
     return *this;
 }
 
+Buffer::Buffer(Buffer&& rhs) noexcept{
+    attributes = std::move(rhs.attributes);
+    count = rhs.count;
+    type = rhs.type;
+    usage = rhs.usage;
+
+    data = rhs.data;
+    size = rhs.size;
+    stride = rhs.stride;
+
+    renderAttributes = rhs.renderAttributes;
+    instanceBuffer = rhs.instanceBuffer;
+
+    render = rhs.render;
+}
+
+Buffer& Buffer::operator=(Buffer&& rhs) noexcept{
+    attributes = std::move(rhs.attributes);
+    count = rhs.count;
+    type = rhs.type;
+    usage = rhs.usage;
+
+    data = rhs.data;
+    size = rhs.size;
+    stride = rhs.stride;
+
+    renderAttributes = rhs.renderAttributes;
+    instanceBuffer = rhs.instanceBuffer;
+
+    render = rhs.render;
+
+    return *this;
+}
+
 bool Buffer::increase(size_t newSize){
     if (newSize >= size) {
         size = newSize;

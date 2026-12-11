@@ -21,7 +21,7 @@ Quaternion::Quaternion()
     : w(1), x(0), y(0), z(0){
 }
 
-Quaternion::Quaternion( const Quaternion& rhs ) 
+Quaternion::Quaternion( const Quaternion& rhs ) noexcept 
     : w(rhs.w), x(rhs.x), y(rhs.y), z(rhs.z){
 
 }
@@ -88,7 +88,7 @@ const float* Quaternion::ptr() const{
     return &w;
 }
 
-Quaternion& Quaternion::operator = ( const Quaternion& rkQ ){
+Quaternion& Quaternion::operator = ( const Quaternion& rkQ ) noexcept{
     w = rkQ.w;
     x = rkQ.x;
     y = rkQ.y;

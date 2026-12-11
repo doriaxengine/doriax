@@ -36,6 +36,31 @@ InterleavedBuffer& InterleavedBuffer::operator=(const InterleavedBuffer& rhs){
     return *this;
 }
 
+InterleavedBuffer::InterleavedBuffer(InterleavedBuffer&& rhs) noexcept: Buffer(std::move(rhs)){
+    vectorBuffer = std::move(rhs.vectorBuffer);
+    vertexSize = rhs.vertexSize;
+
+    data = vectorBuffer.empty() ? nullptr : &vectorBuffer[0];
+
+    // the bytes are this buffer's now
+    rhs.data = nullptr;
+    rhs.size = 0;
+}
+
+InterleavedBuffer& InterleavedBuffer::operator=(InterleavedBuffer&& rhs) noexcept{
+    Buffer::operator =(std::move(rhs));
+
+    vectorBuffer = std::move(rhs.vectorBuffer);
+    vertexSize = rhs.vertexSize;
+
+    data = vectorBuffer.empty() ? nullptr : &vectorBuffer[0];
+
+    rhs.data = nullptr;
+    rhs.size = 0;
+
+    return *this;
+}
+
 bool InterleavedBuffer::increase(size_t newSize) {
     if (newSize >= vectorBuffer.size()) {
         try {

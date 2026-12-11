@@ -82,6 +82,8 @@ namespace doriax{
         SokolObject();
         SokolObject(const SokolObject& rhs);
         SokolObject& operator=(const SokolObject& rhs);
+        SokolObject(SokolObject&& rhs) noexcept;
+        SokolObject& operator=(SokolObject&& rhs) noexcept;
 
         void beginLoad(PrimitiveType primitiveType);
         void setShader(ShaderRender* shader);

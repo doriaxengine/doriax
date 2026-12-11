@@ -19,8 +19,8 @@ namespace doriax{
 
     public:
         SokolBuffer();
-        SokolBuffer(const SokolBuffer& rhs);
-        SokolBuffer& operator=(const SokolBuffer& rhs);
+        SokolBuffer(const SokolBuffer& rhs) noexcept;
+        SokolBuffer& operator=(const SokolBuffer& rhs) noexcept;
 
         bool createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage);
         void updateBuffer(unsigned int size, void* data);

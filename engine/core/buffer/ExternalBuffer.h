@@ -20,6 +20,8 @@ namespace doriax {
 
         ExternalBuffer(const ExternalBuffer& rhs);
         ExternalBuffer& operator=(const ExternalBuffer& rhs);
+        ExternalBuffer(ExternalBuffer&& rhs) noexcept;
+        ExternalBuffer& operator=(ExternalBuffer&& rhs) noexcept;
 
         void setData(unsigned char* data, size_t size);
 

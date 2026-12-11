@@ -30,7 +30,7 @@ namespace doriax {
 
         Vector3();
         Vector3( const float nx, const float ny, const float nz );
-        Vector3( const Vector3& v );
+        Vector3( const Vector3& v ) noexcept;
         explicit Vector3( const float v[3] );
         explicit Vector3( const int v[3] );
         explicit Vector3( float* const v );
@@ -42,7 +42,7 @@ namespace doriax {
 
         float operator [] ( unsigned i ) const;
         float& operator [] ( unsigned i );
-        Vector3& operator = ( const Vector3& v );
+        Vector3& operator = ( const Vector3& v ) noexcept;
         bool operator == ( const Vector3& v ) const;
         bool operator != ( const Vector3& v ) const;
 

@@ -40,6 +40,8 @@ namespace doriax {
 
         Buffer(const Buffer& rhs);
         Buffer& operator=(const Buffer& rhs);
+        Buffer(Buffer&& rhs) noexcept;
+        Buffer& operator=(Buffer&& rhs) noexcept;
 
         virtual bool increase(size_t newSize);
         virtual void clearAll();

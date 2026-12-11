@@ -13,7 +13,7 @@ Plane::Plane () {
     d = 0.0;
 }
 
-Plane::Plane (const Plane& rhs) {
+Plane::Plane (const Plane& rhs) noexcept {
     normal = rhs.normal;
     d = rhs.d;
 }

@@ -67,6 +67,13 @@ namespace doriax{
         std::string loadedFilename;
         bool loadedMergeStaticMeshes = false;
         bool needUpdateModel = true;
+
+        // MSVC's std::map may throw when moved, and a ComponentArray copies what may throw
+        ModelComponent() = default;
+        ModelComponent(const ModelComponent&) = default;
+        ModelComponent& operator=(const ModelComponent&) = default;
+        ModelComponent(ModelComponent&&) noexcept = default;
+        ModelComponent& operator=(ModelComponent&&) noexcept = default;
     };
 
 }

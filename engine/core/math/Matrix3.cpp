@@ -15,7 +15,7 @@ Matrix3::Matrix3() {
     identity();
 }
 
-Matrix3::Matrix3(const Matrix3 &matrix) {
+Matrix3::Matrix3(const Matrix3 &matrix) noexcept {
     (*this) = matrix;
 }
 
@@ -45,7 +45,7 @@ std::string Matrix3::toString() const{
         ")"; 
 }
 
-Matrix3& Matrix3::operator=(const Matrix3 &m) {
+Matrix3& Matrix3::operator=(const Matrix3 &m) noexcept {
     memcpy(this->matrix, m.matrix, sizeof(matrix));
 
     return *this;

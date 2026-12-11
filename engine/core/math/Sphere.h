@@ -20,9 +20,9 @@ namespace doriax{
 
         Sphere();
         Sphere(Vector3 c, float r);
-        Sphere(const Sphere& s);
+        Sphere(const Sphere& s) noexcept;
 
-        Sphere& operator = (const Sphere& s);
+        Sphere& operator = (const Sphere& s) noexcept;
         bool operator == (const Sphere& s);
         bool operator != (const Sphere& s);
 

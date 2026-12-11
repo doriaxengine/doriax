@@ -169,6 +169,54 @@ Texture& Texture::operator=(const Texture& rhs){
     return *this;
 }
 
+Texture::Texture(Texture&& rhs) noexcept{
+    render = std::move(rhs.render);
+    framebuffer = rhs.framebuffer;
+    type = rhs.type;
+    id = std::move(rhs.id);
+    for (int i = 0; i < 6; i++){
+        paths[i] = std::move(rhs.paths[i]);
+    }
+    data = std::move(rhs.data);
+    numFaces = rhs.numFaces;
+    loadFromPath = rhs.loadFromPath;
+    releaseDataAfterLoad = rhs.releaseDataAfterLoad;
+    needLoad = rhs.needLoad;
+    minFilter = rhs.minFilter;
+    magFilter = rhs.magFilter;
+    wrapU = rhs.wrapU;
+    wrapV = rhs.wrapV;
+    svgScale = rhs.svgScale;
+    alphaBorder = rhs.alphaBorder;
+    alphaBorderAuto = rhs.alphaBorderAuto;
+}
+
+Texture& Texture::operator=(Texture&& rhs) noexcept{
+    if (this != &rhs) {
+        render = std::move(rhs.render);
+        framebuffer = rhs.framebuffer;
+        type = rhs.type;
+        id = std::move(rhs.id);
+        for (int i = 0; i < 6; i++){
+            paths[i] = std::move(rhs.paths[i]);
+        }
+        data = std::move(rhs.data);
+        numFaces = rhs.numFaces;
+        loadFromPath = rhs.loadFromPath;
+        releaseDataAfterLoad = rhs.releaseDataAfterLoad;
+        needLoad = rhs.needLoad;
+        minFilter = rhs.minFilter;
+        magFilter = rhs.magFilter;
+        wrapU = rhs.wrapU;
+        wrapV = rhs.wrapV;
+        svgScale = rhs.svgScale;
+        alphaBorder = rhs.alphaBorder;
+        alphaBorderAuto = rhs.alphaBorderAuto;
+    }
+
+    return *this;
+}
+
 bool Texture::operator == ( const Texture& rhs ) const{
     return (
         framebuffer == rhs.framebuffer &&

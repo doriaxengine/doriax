@@ -47,13 +47,13 @@ namespace doriax{
 
         AABB();
         AABB(BoxType e);
-        AABB(const AABB & rkBox);
+        AABB(const AABB & rkBox) noexcept;
         AABB(const Vector3& min, const Vector3& max);
         AABB(float mx, float my, float mz, float Mx, float My, float Mz);
 
         ~AABB();
 
-        AABB& operator= (const AABB& rhs);
+        AABB& operator= (const AABB& rhs) noexcept;
         bool operator== (const AABB& rhs) const;
         bool operator!= (const AABB& rhs) const;
 

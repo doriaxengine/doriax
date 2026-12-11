@@ -35,6 +35,29 @@ IndexBuffer& IndexBuffer::operator=(const IndexBuffer& rhs){
     return *this;
 }
 
+IndexBuffer::IndexBuffer(IndexBuffer&& rhs) noexcept: Buffer(std::move(rhs)){
+    vectorBuffer = std::move(rhs.vectorBuffer);
+
+    data = vectorBuffer.empty() ? nullptr : &vectorBuffer[0];
+
+    // the bytes are this buffer's now
+    rhs.data = nullptr;
+    rhs.size = 0;
+}
+
+IndexBuffer& IndexBuffer::operator=(IndexBuffer&& rhs) noexcept{
+    Buffer::operator =(std::move(rhs));
+
+    vectorBuffer = std::move(rhs.vectorBuffer);
+
+    data = vectorBuffer.empty() ? nullptr : &vectorBuffer[0];
+
+    rhs.data = nullptr;
+    rhs.size = 0;
+
+    return *this;
+}
+
 void IndexBuffer::createIndexAttribute(){
     Buffer::addAttribute(AttributeType::INDEX, AttributeDataType::UNSIGNED_SHORT, 1, 0);
     Buffer::setStride(sizeof(uint16_t));
