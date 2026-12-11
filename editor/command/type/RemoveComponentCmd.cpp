@@ -27,13 +27,19 @@ bool hasOwnedComponent(Scene* scene, Entity entity, editor::ComponentType compon
     if (!scene || !scene->isEntityCreated(entity)) {
         return false;
     }
-    if (componentType == editor::ComponentType::ActionComponent) {
-        return scene->findComponent<ActionComponent>(entity) != nullptr;
+    switch (componentType) {
+        case editor::ComponentType::ActionComponent:
+        case editor::ComponentType::AnimationComponent:
+        case editor::ComponentType::ButtonComponent:
+        case editor::ComponentType::PanelComponent:
+        case editor::ComponentType::ProgressbarComponent:
+        case editor::ComponentType::ScrollbarComponent:
+        case editor::ComponentType::ScrollViewComponent:
+        case editor::ComponentType::TextEditComponent:
+            return scene->getSignature(entity).test(editor::Catalog::getComponentId(scene, componentType));
+        default:
+            return false;
     }
-    if (componentType == editor::ComponentType::AnimationComponent) {
-        return scene->findComponent<AnimationComponent>(entity) != nullptr;
-    }
-    return false;
 }
 
 // Bundle roots have no registry entity, so their components are local
