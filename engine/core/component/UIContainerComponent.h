@@ -4,10 +4,10 @@
 #ifndef UI_CONTAINER_COMPONENT_H
 #define UI_CONTAINER_COMPONENT_H
 
-#define MAX_CONTAINER_BOXES 30
-
 #include "math/Rect.h"
 #include "ecs/Entity.h"
+
+#include <vector>
 
 namespace doriax{
 
@@ -31,7 +31,9 @@ namespace doriax{
         unsigned int wrapCellWidth = 0;  // 0 = auto (use maxWidth from children)
         unsigned int wrapCellHeight = 0; // 0 = auto (use maxHeight from children)
 
-        ContainerBox boxes[MAX_CONTAINER_BOXES];
+        // the first numBoxes are in use, any after them keep their expand
+        std::vector<ContainerBox> boxes;
+        bool expandBoxes = true; // expand of the boxes still to come
 
         unsigned int numBoxes = 0;
         unsigned int fixedWidth = 0;
@@ -44,6 +46,15 @@ namespace doriax{
         // Used by parent containers to enforce min size for anchor-derived child containers
         unsigned int contentMinWidth = 0;
         unsigned int contentMinHeight = 0;
+
+        ContainerBox& getBox(size_t index){
+            if (index >= boxes.size()){
+                ContainerBox box;
+                box.expand = expandBoxes;
+                boxes.resize(index + 1, box);
+            }
+            return boxes[index];
+        }
     };
     
 }

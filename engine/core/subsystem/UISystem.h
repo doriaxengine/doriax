@@ -58,6 +58,7 @@ namespace doriax{
 
         // of the text being built, kept for their memory
         std::vector<TextQuad> textQuads;
+        std::vector<int> boxSizes; // of the container in layout
         std::vector<float> textVertices;
 
         uint32_t pendingHighSurrogate; // first half of a character past U+FFFF

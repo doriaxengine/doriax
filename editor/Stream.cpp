@@ -6217,6 +6217,10 @@ YAML::Node editor::Stream::encodeUIContainerComponent(const UIContainerComponent
     node["useAllWrapSpace"] = container.useAllWrapSpace;
     node["wrapCellWidth"] = container.wrapCellWidth;
     node["wrapCellHeight"] = container.wrapCellHeight;
+    if (!container.expandBoxes) node["expandBoxes"] = false;
+    for (size_t b = 0; b < container.boxes.size(); b++) {
+        if (container.boxes[b].expand != container.expandBoxes) node["boxExpand"][std::to_string(b)] = container.boxes[b].expand;
+    }
     return node;
 }
 
@@ -6232,6 +6236,12 @@ UIContainerComponent editor::Stream::decodeUIContainerComponent(const YAML::Node
     if (node["fillAvailableSpace"]) container.useAllWrapSpace = node["fillAvailableSpace"].as<bool>();
     if (node["wrapCellWidth"]) container.wrapCellWidth = node["wrapCellWidth"].as<unsigned int>();
     if (node["wrapCellHeight"]) container.wrapCellHeight = node["wrapCellHeight"].as<unsigned int>();
+
+    container.expandBoxes = !node["expandBoxes"] || node["expandBoxes"].as<bool>();
+    for (ContainerBox& box : container.boxes) box.expand = container.expandBoxes;
+    if (node["boxExpand"]) {
+        for (const auto& box : node["boxExpand"]) container.getBox(box.first.as<size_t>()).expand = box.second.as<bool>();
+    }
 
     return container;
 }

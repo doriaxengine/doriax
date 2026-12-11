@@ -2265,8 +2265,6 @@ void UISystem::update(double dt){
 
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
-    // detached after the loop, a detach reorders the layouts
-    std::vector<Entity> overflowed;
 
     for (int i = 0; i < layouts->size(); i++){
         UILayoutComponent& layout = layouts->getComponentFromIndex(i);
@@ -2291,22 +2289,14 @@ void UISystem::update(double dt){
                 UILayoutComponent* parentlayout = scene->findComponent<UILayoutComponent>(layoutParentEntity);
                 UIContainerComponent* parentcontainer = scene->findComponent<UIContainerComponent>(layoutParentEntity);
                 if (parentcontainer && isVisibleInHierarchy(transform)){
-                    if (parentcontainer->numBoxes < MAX_CONTAINER_BOXES){
-                        layout.containerBoxIndex = parentcontainer->numBoxes;
-                        if (!layout.usingAnchors){
-                            layout.anchorPreset = AnchorPreset::TOP_LEFT;
-                            layout.usingAnchors = true;
-                        }
-                        parentcontainer->boxes[layout.containerBoxIndex].layout = entity;
-
-                        parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
-                    }else{
-                        overflowed.push_back(entity);
-                        Log::error("The UI container has exceeded the maximum allowed of %i children. Please, increase MAX_CONTAINER_BOXES value.", MAX_CONTAINER_BOXES);
-                        // it leaves the panel of the parent it loses too
-                        layout.panel = NULL_ENTITY;
-                        continue;
+                    layout.containerBoxIndex = parentcontainer->numBoxes;
+                    if (!layout.usingAnchors){
+                        layout.anchorPreset = AnchorPreset::TOP_LEFT;
+                        layout.usingAnchors = true;
                     }
+                    parentcontainer->getBox(layout.containerBoxIndex).layout = entity;
+
+                    parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
                 }
 
                 PanelComponent* parentpanel = scene->findComponent<PanelComponent>(layoutParentEntity);
@@ -2319,10 +2309,6 @@ void UISystem::update(double dt){
                 }
             }
         }
-    }
-
-    for (Entity entity : overflowed){
-        scene->addEntityChild(NULL_ENTITY, entity, false);
     }
 
     // reverse Transform order to get sizes
@@ -2611,27 +2597,25 @@ void UISystem::update(double dt){
                 // freeze-and-redistribute: non-reducible boxes (images) that exceed
                 // their equal share are frozen at their natural size; the remaining
                 // space is distributed equally among the rest.
-                int resolved[MAX_CONTAINER_BOXES];
-                std::fill(resolved, resolved + container.numBoxes, -1);
+                boxSizes.assign(container.numBoxes, -1);
                 if (container.type == ContainerType::HORIZONTAL || container.type == ContainerType::VERTICAL){
                     bool horiz = (container.type == ContainerType::HORIZONTAL);
                     int available = horiz
                         ? static_cast<int>(layout.width)  - static_cast<int>(container.fixedWidth)
                         : static_cast<int>(layout.height) - static_cast<int>(container.fixedHeight);
-                    bool frozen[MAX_CONTAINER_BOXES] = {};
                     int frozenTotal = 0, frozenCount = 0;
                     bool changed = true;
                     while (changed && available > 0){
                         changed = false;
                         int freeCount = (int)container.numBoxExpand - frozenCount;
                         if (freeCount <= 0) break;
+                        // it only gets smaller, so one pass takes all that exceed it
                         int share = (available - frozenTotal) / freeCount;
                         for (int b = 0; b < container.numBoxes; b++){
-                            if (!frozen[b] && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
-                                bool ar = scene->findComponent<UIContainerComponent>(container.boxes[b].layout) != nullptr;
+                            if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
                                 int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                                if (!ar && nat > share){
-                                    frozen[b] = true; frozenTotal += nat; frozenCount++; changed = true; break;
+                                if (nat > share && !scene->findComponent<UIContainerComponent>(container.boxes[b].layout)){
+                                    boxSizes[b] = nat; frozenTotal += nat; frozenCount++; changed = true;
                                 }
                             }
                         }
@@ -2642,9 +2626,8 @@ void UISystem::update(double dt){
                     int leftover = (fc > 0 && rem > 0) ? rem % fc : 0;
                     int fi = 0;
                     for (int b = 0; b < container.numBoxes; b++){
-                        if (container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
-                            int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                            resolved[b] = frozen[b] ? nat : std::max(1, base + (fi++ < leftover ? 1 : 0));
+                        if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
+                            boxSizes[b] = std::max(1, base + (fi++ < leftover ? 1 : 0));
                         }
                     }
                 }
@@ -2657,8 +2640,8 @@ void UISystem::update(double dt){
                             }
 
                             if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (resolved[b] >= 0){
-                                    container.boxes[b].rect.setWidth(resolved[b]);
+                                if (boxSizes[b] >= 0){
+                                    container.boxes[b].rect.setWidth(boxSizes[b]);
                                 }
                             }
                             container.boxes[b].rect.setHeight(layout.height);
@@ -2668,8 +2651,8 @@ void UISystem::update(double dt){
                             }
 
                             if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (resolved[b] >= 0){
-                                    container.boxes[b].rect.setHeight(resolved[b]);
+                                if (boxSizes[b] >= 0){
+                                    container.boxes[b].rect.setHeight(boxSizes[b]);
                                 }
                             }
                             container.boxes[b].rect.setWidth(layout.width);
