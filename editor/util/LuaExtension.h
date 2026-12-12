@@ -26,8 +26,9 @@ namespace doriax::editor {
         void callFunction(int function, const std::vector<std::string>& args = {}, std::optional<int> number = {});
         // push leaves the arguments on the stack and returns how many
         // answer gets what the function returned to stop something:
-        // its text, or a default one for false
-        void callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer = nullptr);
+        // its text, or falseAnswer for false
+        void callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer = nullptr,
+                          const char* falseAnswer = "it asked to stop");
 
     protected:
         std::string load() override;

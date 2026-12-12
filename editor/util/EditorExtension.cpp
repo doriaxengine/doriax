@@ -5,6 +5,9 @@
 
 #include "EditorExtensions.h"
 #include "ExtensionGizmo.h"
+#include "util/FileUtils.h"
+#include "util/SpriteSheet.h"
+#include "util/Util.h"
 #include "Out.h"
 #include "Project.h"
 #include "util/TextEncoding.h"
@@ -63,7 +66,8 @@ void editor::EditorExtension::start() {
     contextItems.clear();
     inspectors.clear();
     toolbarButtons.clear();
-    fileOpeners.clear();
+    clearAssetTypes();
+    manager.retryImports(plugin);
 
     const std::string error = load();
     if (!error.empty()) {
@@ -100,7 +104,7 @@ void editor::EditorExtension::stop() {
     contextItems.clear();
     inspectors.clear();
     toolbarButtons.clear();
-    fileOpeners.clear();
+    clearAssetTypes();
     for (Window& window : windows) {
         window.draw = nullptr;
     }
@@ -204,18 +208,56 @@ std::string editor::EditorExtension::addToolbarButton(const std::string& label, 
     return "";
 }
 
-std::string editor::EditorExtension::addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run) {
-    FileOpener opener;
-    for (std::string extension : extensions) {
-        if (extension.size() < 2 || extension[0] != '.') {
-            return "Editor.addFileOpener(\"" + extension + "\"): an extension starts with a dot, as \".txt\"";
+void editor::EditorExtension::clearAssetTypes() {
+    if (assetTypes.empty()) return;
+    assetTypes.clear();
+    manager.assetTypesChanged();
+}
+
+std::string editor::EditorExtension::addAssetType(AssetType type) {
+    if (type.name.empty()) return "Editor.addAssetType: the name is empty";
+    if (type.extensions.empty()) return "Editor.addAssetType(\"" + type.name + "\") needs an extension";
+    for (std::string& extension : type.extensions) {
+        if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\") != std::string::npos) {
+            return "Editor.addAssetType(\"" + extension + "\"): an extension starts with a dot, as \".txt\"";
         }
         std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        opener.extensions.push_back(extension);
+        // what the editor opens itself stays its own
+        if (Util::isImageFile(extension) || Util::isSceneFile(extension) || Util::isMaterialFile(extension) || Util::isBundleFile(extension)
+                || Util::isModelFile(extension) || Util::isLuaFile(extension) || Util::isHeaderFile(extension) || Util::isSourceFile(extension)
+                || Util::isAudioFile(extension) || Util::isFontFile(extension) || Util::isGraphFile(extension)
+                || SpriteSheet::isSheetFile(fs::u8path("file" + extension))) {
+            return "Editor.addAssetType(\"" + extension + "\"): the editor has its own type for it";
+        }
+        for (const AssetType& other : assetTypes) {
+            if (std::find(other.extensions.begin(), other.extensions.end(), extension) != other.extensions.end()) {
+                return "Editor.addAssetType(\"" + extension + "\"): the plugin has a type for it already";
+            }
+        }
+        EditorExtension* owner = nullptr;
+        if (manager.findAssetType("file" + extension, &owner) && owner->getPlugin() != plugin) {
+            log(LogLevel::Warning, "Plugin " + owner->getPlugin() + " handles " + extension + " files already, and keeps them");
+        }
     }
-    if (opener.extensions.empty()) return "Editor.addFileOpener needs an extension";
-    opener.run = std::move(run);
-    fileOpeners.push_back(std::move(opener));
+    if (!type.icon.empty()) {
+        const fs::path icon = dir.parent_path() / fs::u8path(type.icon);
+        std::error_code ec;
+        if (!fs::is_regular_file(icon, ec)) return "Editor.addAssetType: no icon at " + FileUtils::pathToGenericUtf8(icon);
+        type.icon = FileUtils::pathToUtf8(icon);
+    }
+    assetTypes.push_back(std::move(type));
+    manager.assetTypesChanged();
+    return "";
+}
+
+std::string editor::EditorExtension::setThumbnail(const std::string& path, const std::string& image) {
+    std::string extension = FileUtils::pathToUtf8(fs::u8path(path).extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const bool mine = std::any_of(assetTypes.begin(), assetTypes.end(), [&extension](const AssetType& type) {
+        return std::find(type.extensions.begin(), type.extensions.end(), extension) != type.extensions.end();
+    });
+    if (!mine) return "Editor.setThumbnail(\"" + path + "\"): the file is of no asset type of the plugin";
+    if (!manager.setThumbnail(path, image)) return "Editor.setThumbnail(\"" + path + "\"): the file is outside the assets";
     return "";
 }
 

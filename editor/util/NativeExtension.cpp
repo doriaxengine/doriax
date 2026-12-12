@@ -360,16 +360,49 @@ namespace {
         return extension->answer(extension->addToolbarButton(orEmpty(label), orEmpty(tooltip), contextFunction(extension, run, user)));
     }
 
-    const char* apiAddFileOpener(void* host, const char* const* extensions, int extensionCount, DoriaxEditorLineCallback run, void* user) {
+    const char* apiAddAssetType(void* host, const DoriaxEditorAssetType* info) {
         editor::NativeExtension* extension = self(host);
-        if (!run) return extension->answer("Editor.addFileOpener needs a function");
-        std::vector<std::string> list;
-        for (int i = 0; extensions && i < extensionCount; i++) list.push_back(orEmpty(extensions[i]));
-        return extension->answer(extension->addFileOpener(list, [extension, run, user](const std::string& path) {
-            extension->enter();
-            run(user, path.c_str());
-            extension->leave();
-        }));
+        if (!info) return extension->answer("Editor.addAssetType needs a type");
+        editor::EditorExtension::AssetType type;
+        type.name = orEmpty(info->name);
+        for (int i = 0; info->extensions && i < info->extensionCount; i++) type.extensions.push_back(orEmpty(info->extensions[i]));
+        type.icon = orEmpty(info->icon);
+        type.version = orEmpty(info->version);
+        void* user = info->user;
+        if (const DoriaxEditorLineCallback open = info->open) {
+            type.open = [extension, open, user](const std::string& path) {
+                extension->enter();
+                open(user, path.c_str());
+                extension->leave();
+            };
+        }
+        if (const DoriaxEditorImportCallback importFile = info->importFile) {
+            type.importFile = [extension, importFile, user](const std::string& path, const std::string& output, const std::string& asset) {
+                extension->enter();
+                const std::string reason = orEmpty(importFile(user, path.c_str(), output.c_str(), asset.c_str()));
+                extension->leave();
+                return reason;
+            };
+        }
+        if (const DoriaxEditorDropCallback drop = info->drop) {
+            type.drop = [extension, drop, user](const std::string& path, const editor::EditorExtension::AssetDrop& where) {
+                DoriaxEditorDrop data;
+                data.sceneId = where.sceneId;
+                data.sceneType = where.sceneType.c_str();
+                data.position = {where.x, where.y, where.z};
+                data.entity = where.entity;
+                data.asset = where.asset.c_str();
+                extension->enter();
+                drop(user, path.c_str(), &data);
+                extension->leave();
+            };
+        }
+        return extension->answer(extension->addAssetType(std::move(type)));
+    }
+
+    const char* apiSetThumbnail(void* host, const char* path, const char* image) {
+        editor::NativeExtension* extension = self(host);
+        return extension->answer(extension->setThumbnail(orEmpty(path), orEmpty(image)));
     }
 
     const char* apiGetSetting(void* host, const char* name, int user) {
@@ -443,7 +476,8 @@ editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::s
     api.addContextItem = apiAddContextItem;
     api.addInspector = apiAddInspector;
     api.addToolbarButton = apiAddToolbarButton;
-    api.addFileOpener = apiAddFileOpener;
+    api.addAssetType = apiAddAssetType;
+    api.setThumbnail = apiSetThumbnail;
     api.getSetting = apiGetSetting;
     api.setSetting = apiSetSetting;
 }

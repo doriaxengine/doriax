@@ -72,10 +72,30 @@ namespace doriax::editor {
             std::function<void(const Context&)> run;
         };
 
-        // Opens files of the Resources window by their extension
-        struct FileOpener {
+        // Where a file was dropped into a scene view
+        struct AssetDrop {
+            uint32_t sceneId = 0;
+            std::string sceneType; // "3d", "2d" or "ui"
+            float x = 0;
+            float y = 0;
+            float z = 0;
+            uint32_t entity = 0; // under the mouse, 0 for none
+            std::string asset; // the file as scenes name it, in the assets
+        };
+
+        // A kind of file the editor does not know, which a plugin handles
+        struct AssetType {
+            std::string name;
             std::vector<std::string> extensions; // lower case, with the dot
-            std::function<void(const std::string&)> run;
+            std::string icon; // absolute, empty for none
+            // imports are made again when it changes
+            std::string version;
+            // each gets the file, relative to the project folder
+            std::function<void(const std::string&)> open;
+            // output: the file in the import mirror, to add extensions to;
+            // asset: as scenes name it. Returns why it failed, or nothing
+            std::function<std::string(const std::string& path, const std::string& output, const std::string& asset)> importFile;
+            std::function<void(const std::string& path, const AssetDrop& drop)> drop;
         };
 
         struct Handler {
@@ -140,8 +160,10 @@ namespace doriax::editor {
         std::string addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run);
         std::string addInspector(const std::string& title, const std::vector<std::string>& components, std::function<void(const Context&)> draw);
         std::string addToolbarButton(const std::string& label, const std::string& tooltip, std::function<void(const Context&)> run);
-        // run gets the file, relative to the project folder
-        std::string addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run);
+        std::string addAssetType(AssetType type);
+        // The image the Resources window shows for a file of its types,
+        // relative to the project folder or absolute; empty removes it
+        std::string setThumbnail(const std::string& path, const std::string& image);
         // A value the plugin keeps: in the project, for everyone, or only
         // for this user. Null when it has none
         ai::Json getSetting(const std::string& name, bool user) const;
@@ -170,7 +192,7 @@ namespace doriax::editor {
         std::vector<ContextItem> contextItems;
         std::vector<Inspector> inspectors;
         std::vector<ToolbarButton> toolbarButtons;
-        std::vector<FileOpener> fileOpeners;
+        std::vector<AssetType> assetTypes;
         std::filesystem::file_time_type sourcesTime;
         // of the last function that failed
         std::string lastError;
@@ -194,6 +216,7 @@ namespace doriax::editor {
         std::set<std::string> dragActions;
 
         void stopRuns();
+        void clearAssetTypes();
     };
 
 }
