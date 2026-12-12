@@ -73,17 +73,7 @@ std::vector<fs::path> editor::CopyFileCmd::getTargetPaths() const{
 }
 
 void editor::CopyFileCmd::remapPaths(const fs::path& from, const fs::path& to, bool isDir, const std::string& extension){
-    if (!project) return;
-
-    // bundles first: a material change saves them where they are now
-    if (isDir || Util::isBundleFile(extension)) project->remapEntityBundleFilePath(from, to);
-    if (isDir || Util::isMaterialFile(extension)) project->remapMaterialFilePath(from, to);
-    if (isDir || Util::isSceneFile(extension)) project->remapSceneFilePath(from, to);
-    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) project->remapScriptFilePath(from, to);
-    if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from)) project->remapAssetFilePath(from, to);
-    if (isDir || Util::isShaderFile(extension)) project->remapShaderFilePath(from, to);
-    // open tabs follow the move
-    Project::remapWindowFilePath(from, to);
+    if (project) project->remapFilePaths(from, to, isDir);
 }
 
 // Two files sharing a scene id make the loader give one a new id on every load
@@ -135,11 +125,11 @@ bool editor::CopyFileCmd::execute(){
     bool touchedShaderSource = false;
     bool changed = false;
 
-    std::vector<fs::path> moved;
+    std::vector<std::pair<fs::path, fs::path>> moves;
     for (const auto& fdata : files) {
-        if (!copy) moved.push_back(fdata.sourceDirectory / fdata.filename);
+        if (!copy) moves.push_back({fdata.sourceDirectory / fdata.filename, fdata.targetDirectory / fdata.filename});
     }
-    ClosedSceneRename closedScenes(copy ? nullptr : project, moved);
+    ClosedSceneRename closedScenes(copy ? nullptr : project, moves);
 
     for (auto& fdata : files) {
         fs::path sourceFs = fdata.sourceDirectory / fdata.filename;
@@ -189,6 +179,7 @@ bool editor::CopyFileCmd::execute(){
             } else {
                 fs::rename(sourceFs, destFs);
                 fdata.targetFilename = targetName;
+                closedScenes.moved(sourceFs, destFs, isDir);
                 remapPaths(sourceFs, destFs, isDir, extension);
             }
             changed = true;
@@ -209,7 +200,11 @@ bool editor::CopyFileCmd::execute(){
 void editor::CopyFileCmd::undo(){
     bool touchedShaderSource = false;
 
-    ClosedSceneRename closedScenes(copy ? nullptr : project, getTargetPaths());
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    for (const auto& fdata : files) {
+        if (!copy && !fdata.targetFilename.empty()) moves.push_back({fdata.targetDirectory / fdata.targetFilename, fdata.sourceDirectory / fdata.filename});
+    }
+    ClosedSceneRename closedScenes(copy ? nullptr : project, moves);
 
     for (auto& fdata : files) {
         if (fdata.targetFilename.empty()) continue;
@@ -225,6 +220,7 @@ void editor::CopyFileCmd::undo(){
                 fs::remove_all(targetFs);
             } else {
                 fs::rename(targetFs, sourceFs);
+                closedScenes.moved(targetFs, sourceFs, isDir);
                 remapPaths(targetFs, sourceFs, isDir, extension);
             }
         } catch (const fs::filesystem_error& e) {

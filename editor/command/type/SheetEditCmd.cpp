@@ -20,7 +20,8 @@ bool editor::SheetEditCmd::apply(const SpriteSheet& from, const SpriteSheet& to)
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
     const std::map<std::string, std::string> renamed = (packed ? *packed : unpacked).getRenamedFrames(from, to);
     if (!renamed.empty()){
-        ClosedSceneRename closedScenes(project, {project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath))});
+        const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
+        ClosedSceneRename closedScenes(project, {{sheetFile, sheetFile}});
         project->renameSheetFrames(sheetPath, renamed);
     }
     // a sheet that cannot be packed is still saved, and reported

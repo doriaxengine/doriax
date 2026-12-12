@@ -948,6 +948,13 @@ namespace doriax::editor{
         // See ClosedSceneRename
         void loadClosedScenes(std::vector<std::filesystem::path> files);
         void saveClosedScenes();
+        // Whether closed scenes and bundles take these moves as text
+        bool canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const;
+        void rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        // What is loaded follows a moved file or folder
+        void remapFilePaths(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        // a closed scene loaded for a move, with the bundles it brings
+        void loadTemporaryScene(size_t index);
         // Sheets with a frame of this image
         std::vector<std::filesystem::path> findSheetsWithImage(const std::filesystem::path& image) const;
         void cleanupMaterialFilePath(const std::filesystem::path& deletedPath);
@@ -1215,14 +1222,19 @@ namespace doriax::editor{
         void debugSceneHierarchy();
     };
 
-    // Scenes and bundles that are not open name files too: those naming one of these are
-    // loaded while it is renamed, then saved with the change
+    // Scenes and bundles that are not open name files too. A move changes their text, or
+    // loads them while it runs and saves them after, never during Play
     class ClosedSceneRename {
     private:
+        enum class Mode { NONE, TEXT, LOAD };
         Project* project;
+        Mode mode = Mode::NONE;
 
     public:
-        ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files);
+        // from and to of each move, before it is made
+        ClosedSceneRename(Project* project, const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves);
+        // after a move, before what is loaded follows it
+        void moved(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
         ~ClosedSceneRename();
 
         ClosedSceneRename(const ClosedSceneRename&) = delete;

@@ -57,6 +57,7 @@
 #include "LuaDebugger.h"
 #include "util/ProjectUtils.h"
 #include "util/Util.h"
+#include "util/StringUtils.h"
 #include "json.hpp"
 #include "tiny_gltf.h"
 
@@ -1258,6 +1259,621 @@ void editor::Project::purgeReferencesToScene(uint32_t sceneId) {
     }
 }
 
+// Scene and bundle files as yaml-cpp writes them, read only around the paths of a move
+namespace {
+
+    // a moved path as written from one of the roots files are read from
+    struct PathForm {
+        std::string from;
+        std::string to;
+    };
+
+    // a scalar before and after, as read
+    struct TextChange {
+        std::string from;
+        std::string to;
+    };
+
+    bool isPathText(const std::string& path) {
+        if (path.empty()) return false;
+        for (unsigned char c : path) {
+            if (c < 0x20 || c == 0x7f || c == '"' || c == '\\') return false;
+        }
+        return true;
+    }
+
+    // stricter than YAML, so what it leaves unquoted reads the same
+    bool isPlainScalar(const std::string& value, bool flow) {
+        if (value.empty() || std::string("-?:,[]{}#&*!|>'\"%@` ").find(value.front()) != std::string::npos)
+            return false;
+        if (value.back() == ' ' || value.back() == ':' || value.find(": ") != std::string::npos || value.find(" #") != std::string::npos)
+            return false;
+        for (unsigned char c : value) {
+            if (c < 0x20 || c == 0x7f) return false;
+        }
+        return !flow || value.find_first_of(",[]{}") == std::string::npos;
+    }
+
+    // as yaml-cpp, false for an escape it would write another way
+    bool encodeQuoted(const std::string& value, std::string& encoded) {
+        encoded = "\"";
+        for (size_t i = 0; i < value.size(); i++) {
+            const unsigned char c = value[i];
+            switch (c) {
+                case '"': encoded += "\\\""; break;
+                case '\\': encoded += "\\\\"; break;
+                case '\n': encoded += "\\n"; break;
+                case '\t': encoded += "\\t"; break;
+                case '\r': encoded += "\\r"; break;
+                case '\b': encoded += "\\b"; break;
+                case '\f': encoded += "\\f"; break;
+                default:
+                    // control characters, the non-breaking space and a byte order mark
+                    if (c < 0x20 || c == 0x7f || (c == 0xC2 && i + 1 < value.size() && (unsigned char)value[i + 1] <= 0xA0) ||
+                            (c == 0xEF && value.compare(i, 3, "\xEF\xBB\xBF") == 0))
+                        return false;
+                    encoded += (char)c;
+            }
+        }
+        encoded += "\"";
+        return true;
+    }
+
+    bool decodeQuoted(const std::string& encoded, std::string& value) {
+        value.clear();
+        for (size_t i = 0; i < encoded.size(); i++) {
+            if (encoded[i] != '\\') {
+                value += encoded[i];
+                continue;
+            }
+            if (++i >= encoded.size()) return false;
+            switch (encoded[i]) {
+                case '\\': value += '\\'; break;
+                case '"': value += '"'; break;
+                case '/': value += '/'; break;
+                case 'n': value += '\n'; break;
+                case 't': value += '\t'; break;
+                case 'r': value += '\r'; break;
+                case 'b': value += '\b'; break;
+                case 'f': value += '\f'; break;
+                case '0': value += '\0'; break;
+                case 'a': value += '\a'; break;
+                case 'e': value += '\x1b'; break;
+                case 'v': value += '\v'; break;
+                case ' ': value += ' '; break;
+                case 'x': case 'u': case 'U': {
+                    const size_t digits = encoded[i] == 'x' ? 2 : (encoded[i] == 'u' ? 4 : 8);
+                    if (i + digits >= encoded.size()) return false;
+                    uint32_t codepoint = 0;
+                    for (size_t d = 1; d <= digits; d++) {
+                        const char h = encoded[i + d];
+                        if (!std::isxdigit((unsigned char)h)) return false;
+                        codepoint = codepoint * 16 + (uint32_t)(std::isdigit((unsigned char)h) ? h - '0' : std::tolower((unsigned char)h) - 'a' + 10);
+                    }
+                    value += StringUtils::toUTF8(codepoint);
+                    i += digits;
+                    break;
+                }
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // a block line: indent, "- " marks, then "key: value", "key:" or a value
+    struct YamlLine {
+        size_t start = 0;
+        size_t end = 0;
+        size_t keyColumn = 0;
+        size_t valueStart = 0;
+        bool hasKey = false;
+        std::string key;
+    };
+
+    YamlLine readYamlLine(const std::string& text, size_t start) {
+        YamlLine line;
+        line.start = start;
+        line.end = text.find('\n', start);
+        if (line.end == std::string::npos) line.end = text.size();
+
+        size_t i = start;
+        while (i < line.end && text[i] == ' ') i++;
+        while (i + 1 < line.end && text[i] == '-' && text[i + 1] == ' ') {
+            i += 2;
+            while (i < line.end && text[i] == ' ') i++;
+        }
+        line.keyColumn = i - start;
+        line.valueStart = i;
+        if (i < line.end && std::string("\"'[{").find(text[i]) == std::string::npos) {
+            for (size_t j = i; j < line.end; j++) {
+                if (text[j] == ':' && (j + 1 == line.end || text[j + 1] == ' ')) {
+                    line.hasKey = true;
+                    line.key = text.substr(i, j - i);
+                    line.valueStart = std::min(j + 2, line.end);
+                    break;
+                }
+            }
+        }
+        return line;
+    }
+
+    // keys of the maps above a line, nearest first, as far as its components
+    std::vector<std::string> parentKeys(const std::string& text, const YamlLine& line) {
+        std::vector<std::string> keys;
+        size_t column = line.keyColumn;
+        size_t start = line.start;
+        while (start > 0 && column > 0) {
+            const size_t newline = (start >= 2) ? text.rfind('\n', start - 2) : std::string::npos;
+            start = (newline == std::string::npos) ? 0 : newline + 1;
+            const YamlLine previous = readYamlLine(text, start);
+            if (previous.hasKey && previous.keyColumn < column) {
+                keys.push_back(previous.key);
+                if (previous.key == "components") break;
+                column = previous.keyColumn;
+            }
+        }
+        return keys;
+    }
+
+    enum class ScalarFind { FOUND, KEY, UNREADABLE };
+
+    // the scalar of a line around pos: where it is written, and whether in quotes or a list
+    ScalarFind findScalar(const std::string& text, const YamlLine& line, size_t pos, size_t& begin, size_t& end, bool& quoted, bool& flow) {
+        const size_t value = line.valueStart;
+        if (pos < value) return ScalarFind::KEY;
+        if (value >= line.end) return ScalarFind::UNREADABLE;
+
+        auto closingQuote = [&](size_t open) {
+            for (size_t j = open + 1; j < line.end; j++) {
+                if (text[j] == '\\') j++;
+                else if (text[j] == '"') return j;
+            }
+            return std::string::npos;
+        };
+
+        quoted = false;
+        flow = false;
+        const char first = text[value];
+        if (first == '"') {
+            const size_t close = closingQuote(value);
+            if (close == std::string::npos || close + 1 != line.end) return ScalarFind::UNREADABLE;
+            begin = value + 1;
+            end = close;
+            quoted = true;
+            return (pos >= begin && pos < end) ? ScalarFind::FOUND : ScalarFind::UNREADABLE;
+        }
+        if (first == '[') {
+            flow = true;
+            size_t j = value + 1;
+            while (j < line.end && text[j] != ']') {
+                while (j < line.end && text[j] == ' ') j++;
+                if (j >= line.end || text[j] == '[' || text[j] == '{') return ScalarFind::UNREADABLE;
+                size_t itemBegin = j;
+                size_t itemEnd = 0;
+                bool itemQuoted = false;
+                if (text[j] == '"') {
+                    const size_t close = closingQuote(j);
+                    if (close == std::string::npos) return ScalarFind::UNREADABLE;
+                    itemBegin = j + 1;
+                    itemEnd = close;
+                    itemQuoted = true;
+                    j = close + 1;
+                } else {
+                    itemEnd = text.find_first_of(",]", j);
+                    if (itemEnd == std::string::npos || itemEnd >= line.end) return ScalarFind::UNREADABLE;
+                    j = itemEnd;
+                }
+                if (pos >= itemBegin && pos < itemEnd) {
+                    begin = itemBegin;
+                    end = itemEnd;
+                    quoted = itemQuoted;
+                    return ScalarFind::FOUND;
+                }
+                while (j < line.end && text[j] == ' ') j++;
+                if (j < line.end && text[j] == ',') j++;
+            }
+            return ScalarFind::UNREADABLE;
+        }
+        if (std::string("{'|>&*!%@`").find(first) != std::string::npos) return ScalarFind::UNREADABLE;
+
+        begin = value;
+        end = line.end;
+        return ScalarFind::FOUND;
+    }
+
+    // the paths in the tags of a rich text, as visitTagValues finds them
+    std::vector<std::tuple<size_t, size_t, bool>> tagValueRanges(const std::string& text) {
+        std::vector<std::tuple<size_t, size_t, bool>> ranges;
+        for (const char* tag : {"font", "img"}) {
+            const std::string open = "[" + std::string(tag) + "=";
+            for (size_t start = text.find(open); start != std::string::npos; start = text.find(open, start + 1)) {
+                const bool quotes = text.compare(start + open.size(), 1, "\"") == 0;
+                const size_t begin = start + open.size() + (quotes ? 1 : 0);
+                const size_t end = text.find_first_of(quotes ? "\"" : "] ", begin);
+                if (end != std::string::npos && end > begin) ranges.emplace_back(begin, end, tag[0] == 'i');
+            }
+        }
+        for (size_t end = text.find("[/img]"); end != std::string::npos; end = text.find("[/img]", end + 6)) {
+            const size_t begin = end > 0 ? text.rfind(']', end - 1) : std::string::npos;
+            if (begin != std::string::npos && begin + 1 < end) ranges.emplace_back(begin + 1, end, true);
+        }
+        std::sort(ranges.begin(), ranges.end(), [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
+        return ranges;
+    }
+
+    // a whole path, or one inside a moved folder
+    bool remapPathValue(std::string& value, const std::vector<PathForm>& forms, bool isDir) {
+        for (const PathForm& form : forms) {
+            if (value == form.from) {
+                value = form.to;
+                return true;
+            }
+            if (isDir && value.size() > form.from.size() && value.compare(0, form.from.size(), form.from) == 0 &&
+                    value[form.from.size()] == '/' && value.find_first_of(" \t\n\r", form.from.size()) == std::string::npos) {
+                value = form.to + value.substr(form.from.size());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // one move in a scene or bundle as written, false for YAML it doesn't read
+    bool rewritePathsInText(std::string& text, const std::vector<PathForm>& forms, bool isDir, std::vector<TextChange>& changes) {
+        auto remap = [&](std::string& value) {
+            return remapPathValue(value, forms, isDir);
+        };
+
+        struct Edit {
+            size_t begin;
+            size_t end;
+            std::string replacement;
+        };
+        std::vector<Edit> edits;
+        std::set<size_t> seen;
+
+        for (const PathForm& form : forms) {
+            for (size_t pos = text.find(form.from); pos != std::string::npos; pos = text.find(form.from, pos + 1)) {
+                const size_t newline = (pos > 0) ? text.rfind('\n', pos - 1) : std::string::npos;
+                const YamlLine line = readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
+                size_t begin = 0;
+                size_t end = 0;
+                bool quoted = false;
+                bool flow = false;
+                const ScalarFind found = findScalar(text, line, pos, begin, end, quoted, flow);
+                if (found == ScalarFind::KEY) continue;
+                if (found == ScalarFind::UNREADABLE) return false;
+                if (!seen.insert(begin).second) continue;
+
+                // a list item is under the key of its list
+                const std::vector<std::string> parents = parentKeys(text, line);
+                const size_t own = line.hasKey ? 0 : 1;
+                const std::string key = line.hasKey ? line.key : (parents.empty() ? "" : parents[0]);
+                const std::string parent = parents.size() > own ? parents[own] : "";
+
+                // as for what is loaded: names, texts and script values keep their words
+                if (std::find(parents.begin(), parents.end(), "properties") != parents.end()) continue;
+                if (key == "className" || key == "displayName" || key == "placeholder") continue;
+                if (key == "name" && parent != "material") continue;
+
+                const std::string encoded = text.substr(begin, end - begin);
+                std::string value = encoded;
+                std::string check;
+                if (quoted && (!decodeQuoted(encoded, value) || !encodeQuoted(value, check) || check != "\"" + encoded + "\"")) return false;
+
+                std::string updated = value;
+                bool changed = false;
+                if (key == "text") {
+                    for (const auto& [rangeBegin, rangeEnd, image] : tagValueRanges(value)) {
+                        std::string path = updated.substr(rangeBegin, rangeEnd - rangeBegin);
+                        if ((!image || path.find('.') != std::string::npos) && remap(path)) {
+                            updated.replace(rangeBegin, rangeEnd - rangeBegin, path);
+                            changed = true;
+                        }
+                    }
+                } else {
+                    changed = remap(updated);
+                }
+                if (!changed) continue;
+
+                std::string replacement = updated;
+                if (quoted || !isPlainScalar(updated, flow)) {
+                    if (!encodeQuoted(updated, replacement)) return false;
+                    if (quoted) replacement = replacement.substr(1, replacement.size() - 2);
+                }
+                edits.push_back({begin, end, replacement});
+                changes.push_back({value, updated});
+            }
+        }
+
+        std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin > b.begin; });
+        for (const Edit& edit : edits) {
+            text.replace(edit.begin, edit.end - edit.begin, edit.replacement);
+        }
+        return true;
+    }
+
+    // the root lines of a key and what is under them
+    std::string withoutRootKeys(const std::string& text, const std::vector<std::string>& keys) {
+        std::string kept;
+        bool skipping = false;
+        size_t pos = 0;
+        while (pos < text.size()) {
+            size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            if (end > pos && text[pos] != ' ' && text[pos] != '-') {
+                skipping = std::any_of(keys.begin(), keys.end(), [&](const std::string& key) {
+                    return text.compare(pos, key.size() + 1, key + ":") == 0;
+                });
+            }
+            if (!skipping) kept.append(text, pos, end - pos).push_back('\n');
+            pos = end + 1;
+        }
+        while (!kept.empty() && kept.back() == '\n') kept.pop_back();
+        return kept;
+    }
+
+    // the items of a root list
+    std::vector<std::string> rootList(const std::string& text, const std::string& key) {
+        std::vector<std::string> items;
+        const std::string head = key + ":\n";
+        size_t pos = head.size();
+        if (text.compare(0, head.size(), head) != 0) {
+            const size_t at = text.find("\n" + head);
+            if (at == std::string::npos) return items;
+            pos = at + 1 + head.size();
+        }
+        while (pos < text.size() && text.compare(pos, 4, "  - ") == 0) {
+            size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            std::string item = text.substr(pos + 4, end - pos - 4);
+            std::string decoded;
+            if (item.size() >= 2 && item.front() == '"' && decodeQuoted(item.substr(1, item.size() - 2), decoded)) item = decoded;
+            items.push_back(item);
+            pos = end + 1;
+        }
+        return items;
+    }
+
+    // a moved path from each root files are read from, the assets one first
+    std::vector<PathForm> pathForms(const editor::Project& project, const fs::path& from, const fs::path& to) {
+        std::vector<PathForm> forms;
+        auto add = [&](const fs::path& oldRelative, const fs::path& newRelative) {
+            const std::string oldText = editor::FileUtils::pathToGenericUtf8(oldRelative);
+            const std::string newText = editor::FileUtils::pathToGenericUtf8(newRelative);
+            if (oldText.empty() || newText.empty() || oldText.rfind("..", 0) == 0 || newText.rfind("..", 0) == 0 || oldRelative.is_absolute())
+                return;
+            for (const PathForm& form : forms) {
+                if (form.from == oldText) return;
+            }
+            forms.push_back({oldText, newText});
+        };
+        if (project.isInsideAssetsPath(from)) {
+            add(project.normalizeToAssetsRelative(from), project.normalizeToAssetsRelative(to));
+        }
+        add(project.normalizeToProjectRelative(from), project.normalizeToProjectRelative(to));
+        add(project.normalizeToLuaRelative(from), project.normalizeToLuaRelative(to));
+        return forms;
+    }
+
+    // the value of a root key
+    std::string rootValue(const std::string& text, const std::string& key) {
+        const std::string head = key + ": ";
+        size_t pos = head.size();
+        if (text.compare(0, head.size(), head) != 0) {
+            const size_t at = text.find("\n" + head);
+            if (at == std::string::npos) return "";
+            pos = at + 1 + head.size();
+        }
+        const size_t end = text.find('\n', pos);
+        std::string value = text.substr(pos, (end == std::string::npos ? text.size() : end) - pos);
+        if (value == "\"\"") value.clear();
+        return value;
+    }
+
+}
+
+void editor::Project::remapFilePaths(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir) {
+    const std::string extension = from.extension().string();
+    // bundles first: a material change saves them where they are now
+    if (isDir || Util::isBundleFile(extension)) remapEntityBundleFilePath(from, to);
+    if (isDir || Util::isMaterialFile(extension)) remapMaterialFilePath(from, to);
+    if (isDir || Util::isSceneFile(extension)) remapSceneFilePath(from, to);
+    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) remapScriptFilePath(from, to);
+    if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from) || SpriteSheet::isSheetFile(to)) remapAssetFilePath(from, to);
+    if (isDir || Util::isShaderFile(extension)) remapShaderFilePath(from, to);
+    // open tabs follow the move
+    remapWindowFilePath(from, to);
+}
+
+bool editor::Project::canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const {
+    std::set<std::string> sheetImages;
+    bool sheetsRead = false;
+    auto inSheet = [&](const fs::path& image) {
+        if (!sheetsRead) {
+            sheetsRead = true;
+            for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
+                try {
+                    for (const SpriteSheet::Entry& entry : SpriteSheet::load(resolveAssetPath(FileUtils::pathFromUtf8(sheetPath))).resolve(getAssetsPath())) {
+                        sheetImages.insert(entry.path);
+                    }
+                } catch (const std::exception&) {
+                    continue;
+                }
+            }
+        }
+        return sheetImages.count(FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(image))) > 0;
+    };
+
+    for (const auto& [from, to] : moves) {
+        // after Play the move is already made
+        std::error_code ec;
+        const fs::path existing = fs::exists(from, ec) ? from : to;
+        if (isInsideAssetsPath(from) != isInsideAssetsPath(to)) {
+            return false;
+        }
+
+        std::vector<fs::path> files;
+        if (fs::is_directory(existing, ec)) {
+            for (fs::recursive_directory_iterator it(existing, ec), end; !ec && it != end; it.increment(ec)) {
+                if (it->is_regular_file(ec)) files.push_back(it->path());
+            }
+            if (ec) return false;
+        } else {
+            files.push_back(existing);
+        }
+        // only a load renames these: bundles name their instances, sheets their frames,
+        // shader files their keys and logic graphs their Lua
+        for (const fs::path& file : files) {
+            const std::string extension = file.extension().string();
+            if (Util::isBundleFile(extension) || SpriteSheet::isSheetFile(file) || Util::isShaderFile(extension) ||
+                    Util::isLogicGraphFile(extension) || (SpriteSheet::isSourceImage(file) && inSheet(file))) {
+                return false;
+            }
+        }
+
+        // the same text read from another root would be another file
+        for (const PathForm& form : pathForms(*this, from, to)) {
+            if (!isPathText(form.from) || !isPathText(form.to)) return false;
+            for (const fs::path& root : {getProjectPath(), getAssetsPath(), getLuaPath()}) {
+                const fs::path other = root / FileUtils::pathFromUtf8(form.from);
+                if (fs::exists(other, ec) && !fs::equivalent(other, existing, ec)) return false;
+            }
+        }
+    }
+    return !moves.empty();
+}
+
+void editor::Project::loadTemporaryScene(size_t index) {
+    std::set<fs::path> loaded;
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        loaded.insert(bundlePath);
+    }
+    const uint32_t sceneId = scenes[index].id;
+    if (loadScene(scenes[index].filepath, false, false)) {
+        if (SceneProject* sceneProject = getScene(sceneId)) sceneProject->temporary = true;
+    }
+    // with the bundles it brought
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        if (!loaded.count(bundlePath)) bundle.temporary = true;
+    }
+}
+
+void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir) {
+    const std::vector<PathForm> forms = pathForms(*this, from, to);
+    if (forms.empty()) {
+        return;
+    }
+    auto named = [&](const std::string& text) {
+        return std::any_of(forms.begin(), forms.end(), [&](const PathForm& form) { return text.find(form.from) != std::string::npos; });
+    };
+    auto readText = [&](const fs::path& file, bool* found = nullptr) {
+        std::ifstream stream(getProjectPath() / file, std::ios::binary);
+        if (found) *found = stream.is_open();
+        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    };
+
+    // the generated sources write the same values as literals
+    const fs::path generatedPath = Generator::getGeneratedPath(getProjectInternalPath());
+    auto patchSource = [&](const fs::path& source, const std::vector<TextChange>& changes) {
+        std::ifstream stream(source, std::ios::binary);
+        if (changes.empty() || !stream) return;
+        std::string code{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+        stream.close();
+        for (const TextChange& change : changes) {
+            const std::string oldLiteral = Factory::formatString(change.from);
+            const std::string newLiteral = Factory::formatString(change.to);
+            for (size_t at = code.find(oldLiteral); at != std::string::npos; at = code.find(oldLiteral, at + newLiteral.size())) {
+                code.replace(at, oldLiteral.size(), newLiteral);
+            }
+        }
+        FileUtils::writeIfChanged(source, code);
+    };
+
+    // bundles first, written before a scene that falls back to a load reads them
+    struct Rewritten {
+        std::string before;
+        std::string after;
+    };
+    std::map<std::string, Rewritten> bundleTexts;
+    for (const fs::path& bundlePath : findBundleFiles()) {
+        if (entityBundles.count(bundlePath)) continue;
+        const std::string text = readText(bundlePath);
+        if (!named(text)) continue;
+        std::string updated = text;
+        std::vector<TextChange> changes;
+        if (!rewritePathsInText(updated, forms, isDir, changes)) {
+            // what is loaded follows the move
+            if (loadBundleFile(bundlePath)) entityBundles[bundlePath].temporary = true;
+            continue;
+        }
+        if (updated == text) continue;
+        if (!FileUtils::writeFileReplacing(getProjectPath() / bundlePath, updated)) {
+            Out::error("Failed to write bundle file: %s", FileUtils::pathToUtf8(bundlePath).c_str());
+            continue;
+        }
+        bundleTexts[FileUtils::pathToGenericUtf8(bundlePath)] = {text, updated};
+        patchSource(generatedPath / (Factory::bundleToFileName(bundlePath) + ".cpp"), changes);
+        patchSource(generatedPath / (Factory::bundleToFileName(bundlePath) + ".h"), changes);
+    }
+
+    // as hashShaderKeySources, from the files
+    auto keysHash = [&](const std::string& text, bool after) {
+        std::string sources = SHA1::hash(withoutRootKeys(text, {"shaderKeys", "shaderKeysHash"}));
+        for (const std::string& bundlePath : rootList(text, "bundles")) {
+            auto rewritten = bundleTexts.find(bundlePath);
+            bool found = true;
+            const std::string bundle = (rewritten != bundleTexts.end()) ? (after ? rewritten->second.after : rewritten->second.before) : readText(FileUtils::pathFromUtf8(bundlePath), &found);
+            sources += "\n" + bundlePath + " " + (found ? SHA1::hash(bundle) : std::string());
+        }
+        return SHA1::hash(sources);
+    };
+
+    bool scriptsChanged = false;
+    for (size_t i = 0; i < scenes.size(); i++) {
+        if (scenes[i].scene || scenes[i].filepath.empty()) continue;
+        const std::string text = readText(scenes[i].filepath);
+        const std::vector<std::string> bundles = rootList(text, "bundles");
+        const bool bundleChanged = std::any_of(bundles.begin(), bundles.end(), [&](const std::string& path) { return bundleTexts.count(path) > 0; });
+        const bool hasPath = named(text);
+        if (!hasPath && !bundleChanged) continue;
+
+        std::string updated = text;
+        std::vector<TextChange> changes;
+        if (hasPath && !rewritePathsInText(updated, forms, isDir, changes)) {
+            loadTemporaryScene(i);
+            continue;
+        }
+        // keys complete before stay so: a moved file changes no shader
+        const std::string storedHash = rootValue(text, "shaderKeysHash");
+        if (!storedHash.empty() && storedHash == keysHash(text, false)) {
+            const std::string line = "\nshaderKeysHash: " + storedHash;
+            const size_t at = updated.find(line);
+            if (at != std::string::npos) updated.replace(at + 17, storedHash.size(), keysHash(updated, true));
+        }
+        if (updated == text) continue;
+        if (!FileUtils::writeFileReplacing(getProjectPath() / scenes[i].filepath, updated)) {
+            Out::error("Failed to write scene file: %s", FileUtils::pathToUtf8(scenes[i].filepath).c_str());
+            continue;
+        }
+        patchSource(generatedPath / (Factory::sceneToFileName(scenes[i].id, scenes[i].name) + ".cpp"), changes);
+
+        // what the generator reads of a closed scene
+        for (SceneScriptSource& script : scenes[i].cppScripts) {
+            for (fs::path* path : {&script.path, &script.headerPath}) {
+                std::string value = FileUtils::pathToGenericUtf8(*path);
+                if (!value.empty() && remapPathValue(value, forms, isDir)) {
+                    *path = FileUtils::pathFromUtf8(value);
+                    scriptsChanged = true;
+                }
+            }
+        }
+    }
+    if (scriptsChanged) {
+        configureGenerator();
+    }
+}
+
 void editor::Project::loadClosedScenes(std::vector<std::filesystem::path> files) {
     // an image gives its name to the frames of sheets, so these count as renamed
     const size_t numFiles = files.size();
@@ -1280,29 +1896,16 @@ void editor::Project::loadClosedScenes(std::vector<std::filesystem::path> files)
         });
     };
 
-    std::set<fs::path> loaded;
-    for (const auto& [bundlePath, bundle] : entityBundles) {
-        loaded.insert(bundlePath);
-    }
-
     for (const fs::path& bundlePath : findBundleFiles()) {
-        if (!entityBundles.count(bundlePath) && namesOne(bundlePath)) {
-            loadBundleFile(bundlePath);
+        if (!entityBundles.count(bundlePath) && namesOne(bundlePath) && loadBundleFile(bundlePath)) {
+            entityBundles[bundlePath].temporary = true;
         }
     }
 
     for (size_t i = 0; i < scenes.size(); i++) {
-        if (scenes[i].scene || scenes[i].filepath.empty() || !namesOne(scenes[i].filepath)) {
-            continue;
+        if (!scenes[i].scene && !scenes[i].filepath.empty() && namesOne(scenes[i].filepath)) {
+            loadTemporaryScene(i);
         }
-        if (loadScene(scenes[i].filepath, false, false)) {
-            scenes[i].temporary = true;
-        }
-    }
-
-    // also the ones the scenes brought
-    for (auto& [bundlePath, bundle] : entityBundles) {
-        bundle.temporary = !loaded.count(bundlePath);
     }
 }
 
@@ -1364,20 +1967,35 @@ std::vector<std::filesystem::path> editor::Project::findSheetsWithImage(const st
     return sheets;
 }
 
-editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files)
+editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves)
     : project(project) {
-    // nothing is saved or generated while a scene plays
-    if (project && project->isAnyScenePlaying()) {
-        Out::warning("Scenes that are not open keep the old path of a file renamed during Play");
-        this->project = nullptr;
+    if (!project || moves.empty()) {
+        return;
     }
-    if (this->project) {
-        this->project->loadClosedScenes(files);
+    // nothing is saved while a scene plays
+    if (project->isAnyScenePlaying()) {
+        Out::warning("Scenes that are not open keep the old path of a file renamed during Play");
+    } else if (project->canRewriteClosedFiles(moves)) {
+        mode = Mode::TEXT;
+    } else {
+        mode = Mode::LOAD;
+        std::vector<std::filesystem::path> files;
+        for (const auto& [from, to] : moves) {
+            files.push_back(from);
+            files.push_back(to);
+        }
+        project->loadClosedScenes(files);
+    }
+}
+
+void editor::ClosedSceneRename::moved(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir) {
+    if (mode == Mode::TEXT) {
+        project->rewriteClosedFiles(from, to, isDir);
     }
 }
 
 editor::ClosedSceneRename::~ClosedSceneRename() {
-    if (!project) {
+    if (mode != Mode::TEXT && mode != Mode::LOAD) {
         return;
     }
     try {
