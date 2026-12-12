@@ -203,6 +203,9 @@ namespace doriax {
         void addTable(const BlockBox& box, float x, double top);
         void addFlow(const FlowBox& flow, float x, double top, float width);
 
+        const TextLine* getLineAt(Vector2 point) const;
+        size_t getCharacterAt(const TextLine& line, float x, bool& after) const;
+
     public:
         RichText text;
 
@@ -224,8 +227,8 @@ namespace doriax {
 
         //where a caret goes for a point, from the first baseline
         size_t getCaretAt(Vector2 point) const;
-        //word a character is in, or the spaces
-        void getWordAt(size_t character, size_t& start, size_t& end) const;
+        //word at a point, or the spaces
+        void getWordAt(Vector2 point, size_t& start, size_t& end) const;
     };
 
 }

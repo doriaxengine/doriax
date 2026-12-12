@@ -7410,6 +7410,9 @@ void RenderSystem::drawText(TextComponent& text, UIComponent& ui){
             color = text.shadowColor;
         }else if (range.layer == TextLayer::OUTLINE){
             color = text.outlineColor;
+        }else if (range.layer == TextLayer::BACKGROUND && !text.richText){
+            // a plain text has no colors in its vertices, and no other background
+            color = text.selectionColor;
         }
 
         if (text.richText){

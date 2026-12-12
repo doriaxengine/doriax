@@ -1264,7 +1264,8 @@ void UISystem::scrollIntoView(Entity entity){
         const Rect area = transformRectToWorldAxisAligned(getScrollArea(parent), parentTransform->modelMatrix);
         const Vector2 offset(getOffset(bounds.getX(), bounds.getWidth(), area.getX(), area.getWidth()), getOffset(bounds.getY(), bounds.getHeight(), area.getY(), area.getHeight()));
 
-        const Vector2 lastScroll = view->scroll;
+        // a scroll to the end waits for the update that knows where that is
+        const Vector2 lastScroll(std::clamp(view->scroll.x, 0.0f, view->maxScroll.x), std::clamp(view->scroll.y, 0.0f, view->maxScroll.y));
         view->scroll.x = std::clamp(lastScroll.x + removeScale(offset.x, parentTransform->worldScale.x), 0.0f, view->maxScroll.x);
         view->scroll.y = std::clamp(lastScroll.y + removeScale(offset.y, parentTransform->worldScale.y), 0.0f, view->maxScroll.y);
         view->velocity = Vector2(0, 0);
@@ -1799,8 +1800,8 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
     }
 
     bool shift = (mods & D_MODIFIER_SHIFT) != 0;
-    // Command on a Mac
-    bool control = (mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) != 0;
+    // Command on a Mac; AltGr, which types a character, comes as Control and Alt
+    bool control = (mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) != 0 && (mods & D_MODIFIER_ALT) == 0;
     size_t numCodepoints = StringUtils::countCodepoints(text.text);
     bool changed = false;
 
@@ -1835,7 +1836,7 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
         return moveCursor(0);
     }else if (key == D_KEY_END){
         return moveCursor(static_cast<int>(numCodepoints));
-    }else if ((control && key == D_KEY_X) || (shift && key == D_KEY_DELETE)){
+    }else if ((control && key == D_KEY_X) || (shift && key == D_KEY_DELETE && textEditHasSelection(textedit))){
         if (textEditHasSelection(textedit) && !textedit.password){
             textEditCopySelection(textedit, text);
             textEditDeleteSelection(textedit, text);
@@ -2138,7 +2139,8 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
     Rect boxRect = Rect(0, 0, parentlayout->width, parentlayout->height);
 
     UIContainerComponent* parentcontainer = scene->findComponent<UIContainerComponent>(layoutParent);
-    if (parentcontainer && layout.containerBoxIndex >= 0){
+    // the index is of the last update, the parent may be another by now
+    if (parentcontainer && layout.containerBoxIndex >= 0 && layout.containerBoxIndex < (int)parentcontainer->boxes.size()){
         boxRect = parentcontainer->boxes[layout.containerBoxIndex].rect;
     }
 
@@ -2840,7 +2842,7 @@ void UISystem::update(double dt){
             UIContainerComponent* parentcontainer = layoutParentEntity != NULL_ENTITY
                 ? scene->findComponent<UIContainerComponent>(layoutParentEntity)
                 : nullptr;
-            if (parentcontainer && layout.containerBoxIndex >= 0){
+            if (parentcontainer && layout.containerBoxIndex >= 0 && layout.containerBoxIndex < (int)parentcontainer->boxes.size()){
                 parentcontainer->boxes[layout.containerBoxIndex].rect = Rect(0, 0, layout.width, layout.height);
             }
         }
@@ -3531,12 +3533,12 @@ bool UISystem::eventOnKeyDown(int key, bool repeat, int mods){
     }
 
     const Transform* transform = scene->findComponent<Transform>(selectedText);
-    if ((mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) && transform && isVisibleToCamera(*transform)){
-        const TextComponent& text = scene->getComponent<TextComponent>(selectedText);
+    const TextComponent* text = scene->findComponent<TextComponent>(selectedText);
+    if ((mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) && !(mods & D_MODIFIER_ALT) && text && transform && isVisibleToCamera(*transform)){
         if (key == D_KEY_C || key == D_KEY_INSERT){
             return copySelection();
-        }else if (key == D_KEY_A && text.selectable && text.layout){
-            selectText(selectedText, 0, (int)text.layout->text.codepoints.size());
+        }else if (key == D_KEY_A && text->selectable && text->layout){
+            selectText(selectedText, 0, (int)text->layout->text.codepoints.size());
             return true;
         }
     }
@@ -3898,6 +3900,9 @@ bool UISystem::isOverSelectable(Entity entity, float x, float y){
 
 int UISystem::getCaretAt(Entity entity, float x, float y){
     const TextComponent& text = scene->getComponent<TextComponent>(entity);
+    // not laid out yet, or the view is being destroyed
+    if (!text.layout)
+        return 0;
     const int caret = (int)text.layout->getCaretAt(getTextPoint(entity, text, x, y));
 
     return (text.visibleCharacters >= 0) ? std::min(caret, text.visibleCharacters) : caret;
@@ -3912,6 +3917,9 @@ void UISystem::selectText(Entity entity, int anchor, int end){
             text->needUpdateText = true;
         }
     };
+
+    if (!scene->findComponent<TextComponent>(entity))
+        entity = NULL_ENTITY;
 
     // one selection in the scene
     if (entity != selectedText)
@@ -4069,28 +4077,38 @@ void UISystem::hideHint(){
 }
 
 void UISystem::setHoveredLink(Entity entity, int link){
+    auto getValue = [this](Entity textEntity, int index){
+        const TextComponent* text = scene->findComponent<TextComponent>(textEntity);
+        const bool known = text && text->layout && index >= 0 && index < (int)text->layout->text.links.size();
+        return known ? text->layout->text.links[index] : TextLink();
+    };
     // each callback can remove its text
-    auto change = [this](Entity textEntity, int index, FunctionSubscribe<void(std::string)> TextComponent::* event, int hovered){
+    auto change = [this](Entity textEntity, const TextLink& link, FunctionSubscribe<void(std::string)> TextComponent::* event, int hovered){
         TextComponent* text = scene->findComponent<TextComponent>(textEntity);
-        if (!text || !text->layout || index < 0 || index >= (int)text->layout->text.links.size())
+        if (!text)
             return;
 
-        const TextLink link = text->layout->text.links[index];
-        text->hoveredLink = hovered;
-        if (link.underline == TextUnderline::HOVER)
+        if (text->hoveredLink != hovered && link.underline == TextUnderline::HOVER)
             text->needUpdateText = true;
+        text->hoveredLink = hovered;
         (text->*event).call(link.value);
     };
 
-    const TextComponent* text = scene->findComponent<TextComponent>(hoveredLinkText);
+    if (link < 0)
+        entity = NULL_ENTITY;
+    // a text set again has other links, the one left is the one entered
+    const TextLink next = getValue(entity, link);
     const Entity lastEntity = hoveredLinkText;
-    const int lastLink = text ? text->hoveredLink : -1;
-    if (lastEntity == entity && lastLink == link)
+    if (lastEntity == entity && (entity == NULL_ENTITY || (hoveredLink.value == next.value && scene->getComponent<TextComponent>(entity).hoveredLink == link)))
         return;
 
-    hoveredLinkText = (link >= 0) ? entity : NULL_ENTITY;
-    change(lastEntity, lastLink, &TextComponent::onLinkLeave, -1);
-    change(entity, link, &TextComponent::onLinkEnter, link);
+    const TextLink last = hoveredLink;
+    hoveredLinkText = entity;
+    hoveredLink = next;
+    if (lastEntity != NULL_ENTITY)
+        change(lastEntity, last, &TextComponent::onLinkLeave, -1);
+    if (entity != NULL_ENTITY && hoveredLinkText == entity)
+        change(entity, next, &TextComponent::onLinkEnter, link);
 }
 
 bool UISystem::isPointerInView(Entity entity, float x, float y){
@@ -4100,12 +4118,17 @@ bool UISystem::isPointerInView(Entity entity, float x, float y){
         return false;
 
     Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
+    // a text starts at its pivot
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (text && text->pivotCentered)
+        uirect.setX(uirect.getX() - uirect.getWidth() / 2.0f);
+    if (text && text->pivotBaseline && text->layout)
+        uirect.setY(uirect.getY() - text->layout->ascent * transform.worldScale.y);
     if (layout.panel != NULL_ENTITY){
         uirect = fitOnPanel(uirect, layout.panel);
     }
 
     // the areas of a text are its own
-    const bool text = scene->findComponent<TextComponent>(entity) != nullptr;
     return ((text && layout.panel == NULL_ENTITY) || containsPointer(uirect, x, y)) && isInsideScrollViews(entity, x, y);
 }
 
@@ -4312,7 +4335,8 @@ bool UISystem::eventOnPointerUp(float x, float y){
                             ui->onDoubleClick.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
                             if (isLiveUIEntity(lastUIFromPointer) && isOverSelectable(lastUIFromPointer, x, y)){
                                 size_t start, end;
-                                scene->getComponent<TextComponent>(lastUIFromPointer).layout->getWordAt(getCaretAt(lastUIFromPointer, x, y), start, end);
+                                const TextComponent& word = scene->getComponent<TextComponent>(lastUIFromPointer);
+                                word.layout->getWordAt(getTextPoint(lastUIFromPointer, word, x, y), start, end);
                                 selectText(lastUIFromPointer, (int)start, (int)end);
                             }
                             lastUIFromClick = NULL_ENTITY;
