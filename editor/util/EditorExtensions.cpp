@@ -74,6 +74,11 @@ void editor::EditorExtensions::post(const std::string& event, const std::vector<
 }
 
 std::string editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
+    // an export takes what the plugins import, made fresh
+    if (event == "beforeExport") {
+        const std::string failed = importAll();
+        if (!failed.empty()) return failed;
+    }
     return dispatch({event, args});
 }
 
@@ -112,7 +117,9 @@ void editor::EditorExtensions::dispatchPending() {
 }
 
 void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double now) {
-    const bool wanted = std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
+    // imports follow the files too
+    const bool imports = hasImports();
+    const bool wanted = imports || std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
         return std::any_of(extension->handlers.begin(), extension->handlers.end(),
             [](const EditorExtension::Handler& handler) { return handler.event.compare(0, 4, "file") == 0; });
     });
@@ -125,8 +132,11 @@ void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double n
             // a failed one gave the last snapshot back, to try again
             if (scan.complete) {
                 filesKnown = true;
-                std::lock_guard<std::mutex> lock(eventsMutex);
-                events.insert(events.end(), scan.events.begin(), scan.events.end());
+                {
+                    std::lock_guard<std::mutex> lock(eventsMutex);
+                    events.insert(events.end(), scan.events.begin(), scan.events.end());
+                }
+                if (imports) reconcileImports(files);
             }
         }
     }
@@ -298,6 +308,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         extension->update();
     }
     ExtensionGizmo::update();
+    runImports(0.03);
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);
@@ -558,18 +569,237 @@ void editor::EditorExtensions::drawToolbar(const EditorExtension::Context& conte
     }
 }
 
-bool editor::EditorExtensions::openFile(const std::string& path) {
-    std::string extension = FileUtils::pathToUtf8(fs::u8path(path).extension());
+const editor::EditorExtension::AssetType* editor::EditorExtensions::findAssetType(const std::string& path, EditorExtension** owner) const {
+    std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).extension());
+    if (extension.empty()) return nullptr;
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (auto& part : extensions) {
-        for (const EditorExtension::FileOpener& opener : part->fileOpeners) {
-            if (std::find(opener.extensions.begin(), opener.extensions.end(), extension) == opener.extensions.end()) continue;
-            const auto run = opener.run;
-            picked.push_back([run, path]() { run(path); });
-            return true;
+    for (const auto& part : extensions) {
+        for (const EditorExtension::AssetType& type : part->assetTypes) {
+            if (std::find(type.extensions.begin(), type.extensions.end(), extension) == type.extensions.end()) continue;
+            if (owner) *owner = part.get();
+            return &type;
         }
     }
-    return false;
+    return nullptr;
+}
+
+bool editor::EditorExtensions::openFile(const std::string& path) {
+    const EditorExtension::AssetType* type = findAssetType(path);
+    if (!type || !type->open) return false;
+    const auto open = type->open;
+    picked.push_back([open, path]() { open(path); });
+    return true;
+}
+
+bool editor::EditorExtensions::canDrop(const std::string& path) const {
+    const EditorExtension::AssetType* type = findAssetType(path);
+    return type && type->drop;
+}
+
+void editor::EditorExtensions::dropFile(const std::string& path, EditorExtension::AssetDrop drop) {
+    const EditorExtension::AssetType* type = findAssetType(path);
+    if (!type || !type->drop) return;
+    drop.asset = toAssetPath(path);
+    const auto run = type->drop;
+    picked.push_back([run, path, drop]() { run(path, drop); });
+}
+
+bool editor::EditorExtensions::getAssetView(const std::string& path, std::string& typeName, std::string& image) {
+    const EditorExtension::AssetType* type = findAssetType(path);
+    if (!type) return false;
+    typeName = type->name;
+    image = type->icon;
+    const PluginImports::Record& record = getAssetRecord();
+    const auto thumbnail = record.thumbnails.find(toAssetPath(path));
+    if (thumbnail != record.thumbnails.end()) {
+        fs::path file = FileUtils::pathFromUtf8(thumbnail->second);
+        if (file.is_relative()) file = loadedProjectPath / file;
+        std::error_code ec;
+        if (fs::is_regular_file(file, ec)) image = FileUtils::pathToUtf8(file);
+    }
+    return true;
+}
+
+uint64_t editor::EditorExtensions::getAssetGeneration() const {
+    return assetGeneration;
+}
+
+void editor::EditorExtensions::assetTypesChanged() {
+    assetGeneration++;
+}
+
+void editor::EditorExtensions::retryImports(const std::string& plugin) {
+    for (auto it = failedImports.begin(); it != failedImports.end();) {
+        if (it->second.stamp.plugin == plugin) it = failedImports.erase(it);
+        else ++it;
+    }
+}
+
+bool editor::EditorExtensions::setThumbnail(const std::string& path, const std::string& image) {
+    const std::string asset = toAssetPath(path);
+    if (asset.empty()) return false;
+    PluginImports::Record& record = getAssetRecord();
+    // one in the project is kept relative to it, which can move
+    fs::path file = FileUtils::pathFromUtf8(image);
+    const fs::path inProject = file.lexically_normal().lexically_relative(project->getProjectPath().lexically_normal());
+    if (file.is_absolute() && !inProject.empty() && *inProject.begin() != "..") file = inProject;
+    if (image.empty()) record.thumbnails.erase(asset);
+    else record.thumbnails[asset] = FileUtils::pathToGenericUtf8(file);
+    saveAssetRecord();
+    // the same path may hold a new picture
+    assetGeneration++;
+    return true;
+}
+
+editor::PluginImports::Record& editor::EditorExtensions::getAssetRecord() {
+    if (assetRecordProject != loadedProjectPath) {
+        assetRecordProject = loadedProjectPath;
+        assetRecord = loadedProjectPath.empty() ? PluginImports::Record() : PluginImports::read(loadedProjectPath);
+        failedImports.clear();
+        importQueue.clear();
+        queuedImports.clear();
+    }
+    return assetRecord;
+}
+
+void editor::EditorExtensions::saveAssetRecord() {
+    if (!assetRecordProject.empty() && !PluginImports::write(assetRecordProject, assetRecord)) {
+        Out::error("Could not write .doriax/plugin-imports.json");
+    }
+}
+
+std::string editor::EditorExtensions::toAssetPath(const std::string& path) const {
+    if (!project || path.empty()) return "";
+    const fs::path file = project->getProjectPath() / FileUtils::pathFromUtf8(path);
+    if (!project->isInsideAssetsPath(file)) return "";
+    return FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(file));
+}
+
+std::string editor::EditorExtensions::fromAssetPath(const std::string& asset) const {
+    if (!project) return "";
+    const fs::path file = (project->getAssetsPath() / FileUtils::pathFromUtf8(asset)).lexically_normal();
+    return FileUtils::pathToGenericUtf8(file.lexically_relative(project->getProjectPath().lexically_normal()));
+}
+
+bool editor::EditorExtensions::hasImports() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
+        return std::any_of(extension->assetTypes.begin(), extension->assetTypes.end(),
+            [](const EditorExtension::AssetType& type) { return static_cast<bool>(type.importFile); });
+    });
+}
+
+void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned) {
+    if (!project) return;
+    PluginImports::Record& record = getAssetRecord();
+    for (const auto& [path, time] : scanned) {
+        EditorExtension* owner = nullptr;
+        const EditorExtension::AssetType* type = findAssetType(path, &owner);
+        if (!type || !type->importFile) continue;
+        const std::string asset = toAssetPath(path);
+        if (asset.empty()) continue;
+        const PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
+        const auto imported = record.imports.find(asset);
+        if (imported != record.imports.end() && imported->second == stamp) continue;
+        const auto failed = failedImports.find(asset);
+        if (failed != failedImports.end() && failed->second.stamp == stamp) continue;
+        if (queuedImports.insert(path).second) importQueue.push_back(path);
+    }
+
+    // what was made from files that are gone goes too
+    bool changed = false;
+    for (auto it = record.imports.begin(); it != record.imports.end();) {
+        if (scanned.count(fromAssetPath(it->first))) {
+            ++it;
+            continue;
+        }
+        PluginImports::removeOutputs(project->getImportPath(), it->first, record);
+        failedImports.erase(it->first);
+        it = record.imports.erase(it);
+        changed = true;
+    }
+    for (auto it = record.thumbnails.begin(); it != record.thumbnails.end();) {
+        if (scanned.count(fromAssetPath(it->first))) {
+            ++it;
+            continue;
+        }
+        it = record.thumbnails.erase(it);
+        changed = true;
+    }
+    if (changed) {
+        saveAssetRecord();
+        assetGeneration++;
+    }
+}
+
+bool editor::EditorExtensions::importAsset(const std::string& path, std::string& failure) {
+    EditorExtension* owner = nullptr;
+    const EditorExtension::AssetType* type = findAssetType(path, &owner);
+    const std::string asset = toAssetPath(path);
+    // no longer one to import
+    if (!type || !type->importFile || asset.empty()) return true;
+    std::error_code ec;
+    const fs::file_time_type time = fs::last_write_time(project->getProjectPath() / FileUtils::pathFromUtf8(path), ec);
+    if (ec) return true;
+
+    // copies: the plugin can add types while it imports
+    const PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
+    const auto importFile = type->importFile;
+    const fs::path importPath = project->getImportPath();
+    const fs::path output = importPath / FileUtils::pathFromUtf8(asset);
+    // made again from nothing, so no file of an older import stays
+    PluginImports::removeOutputs(importPath, asset, getAssetRecord());
+    fs::create_directories(output.parent_path(), ec);
+    const std::string reason = importFile(path, FileUtils::pathToGenericUtf8(output), asset);
+
+    PluginImports::Record& record = getAssetRecord();
+    if (reason.empty()) {
+        record.imports[asset] = stamp;
+        failedImports.erase(asset);
+        Out::info("[" + stamp.plugin + "] Imported " + path);
+    } else {
+        record.imports.erase(asset);
+        failedImports[asset] = {stamp, reason};
+        failure = "Plugin " + stamp.plugin + ": could not import " + path + ": " + reason;
+        Out::error(failure);
+    }
+    saveAssetRecord();
+    assetGeneration++;
+    return reason.empty();
+}
+
+void editor::EditorExtensions::runImports(double seconds) {
+    const auto start = std::chrono::steady_clock::now();
+    while (!importQueue.empty()) {
+        const std::string path = importQueue.front();
+        importQueue.pop_front();
+        queuedImports.erase(path);
+        std::string failure;
+        importAsset(path, failure);
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= seconds) break;
+    }
+}
+
+std::string editor::EditorExtensions::importAll() {
+    if (!project || loadedProjectPath.empty() || !hasImports()) return "";
+    const FileScan scan = scanFiles(loadedProjectPath, {}, false);
+    if (!scan.complete) return "";
+    reconcileImports(scan.files);
+    while (!importQueue.empty()) {
+        const std::string path = importQueue.front();
+        importQueue.pop_front();
+        queuedImports.erase(path);
+        std::string failure;
+        importAsset(path, failure);
+    }
+    // those that failed, now or before, from files still there
+    std::vector<std::string> failures;
+    for (const auto& [asset, failed] : failedImports) {
+        const std::string path = fromAssetPath(asset);
+        if (scan.files.count(path)) failures.push_back("Plugin " + failed.stamp.plugin + ": could not import " + path + ": " + failed.reason);
+    }
+    if (failures.empty()) return "";
+    if (failures.size() == 1) return failures[0];
+    return failures[0] + " (and " + std::to_string(failures.size() - 1) + " more, in the Output window)";
 }
 
 editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {

@@ -12,6 +12,7 @@
 #include "util/FbxImporter.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/PluginImports.h"
 #include "util/ProjectUtils.h"
 #include "util/Util.h"
 #include "util/MsBuildProgress.h"
@@ -2380,6 +2381,9 @@ bool editor::Exporter::copyAssets() try {
     // models link images by path, checked once all is copied
     std::vector<std::pair<fs::path, std::string>> shippedModels;
 
+    // what editor extensions imported, which mirrors the project's assets
+    const PluginImports::Record pluginImports = projectAssets ? PluginImports::read(project->getProjectPath()) : PluginImports::Record();
+
     // References are relative to this directory, so its contents become the export root
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
@@ -2518,6 +2522,23 @@ bool editor::Exporter::copyAssets() try {
             fs::remove(getExportProjectRoot() / "lua" / relPath);
             Out::warning("\"%s\" exists in both the Lua and assets directories; only the asset is exported",
                          relPath.generic_string().c_str());
+        }
+
+        // the files an editor extension imported from it ship beside it
+        if (pluginImports.imports.count(FileUtils::pathToGenericUtf8(relPath))) {
+            for (const fs::path& output : PluginImports::listOutputs(project->getImportPath(), FileUtils::pathToGenericUtf8(relPath), pluginImports)) {
+                const fs::path outputRelPath = relPath.parent_path() / output.filename();
+                // the engine loads the import from that path, so no asset can have it
+                if (fs::exists(assetsSrc / outputRelPath)) {
+                    setError("Cannot export: " + outputRelPath.generic_string() + " would replace the import of " +
+                        relPath.generic_string() + ". Rename it.");
+                    return false;
+                }
+                const fs::path outputPath = assetsDst / outputRelPath;
+                fs::create_directories(outputPath.parent_path());
+                takeLuaPath(outputRelPath);
+                fs::copy_file(output, outputPath, fs::copy_options::overwrite_existing);
+            }
         }
 
         fs::path destPath = assetsDst / relPath;

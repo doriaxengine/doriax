@@ -618,6 +618,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/ExtensionUI.cpp
     ${EDITOR_DIR}/util/LuaExtension.cpp
     ${EDITOR_DIR}/util/NativeExtension.cpp
+    ${EDITOR_DIR}/util/PluginImports.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
     ${EDITOR_DIR}/util/TerrainMapFileWriter.cpp
     ${EDITOR_DIR}/util/TerrainMapUtils.cpp

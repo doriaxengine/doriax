@@ -449,9 +449,6 @@ namespace doriax_editor {
             return answer.empty() ? nullptr : answer.c_str();
         }
 
-        inline void pathCallback(void* user, const char* path) {
-            guard([&] { (*static_cast<std::function<void(const std::string&)>*>(user))(path); });
-        }
 
         inline void lineCallback(void* user, const char* line) {
             guard([&] { static_cast<RunFunctions*>(user)->line(line); });
@@ -586,15 +583,6 @@ namespace doriax_editor {
         // A button of the scene views' toolbar; run gets the scene and its selection
         inline void addToolbarButton(const std::string& label, std::function<void(const Context&)> run, const std::string& tooltip = "") {
             detail::check(detail::api()->addToolbarButton(detail::api()->host, label.c_str(), tooltip.c_str(), detail::contextCallback, detail::keep(std::move(run))));
-        }
-
-        // Opens the files of these extensions, as ".txt", when they are double
-        // clicked in the Resources window; run gets the path in the project
-        inline void addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run) {
-            std::vector<const char*> list;
-            for (const std::string& extension : extensions) list.push_back(extension.c_str());
-            detail::check(detail::api()->addFileOpener(detail::api()->host, list.empty() ? nullptr : list.data(), static_cast<int>(list.size()),
-                detail::pathCallback, detail::keep(std::move(run))));
         }
 
         // A value the plugin keeps between sessions: in the project, for
@@ -818,6 +806,104 @@ namespace doriax_editor {
         // draw runs every frame for each scene view being edited
         inline void addGizmo(std::function<void(const Gizmo::View&)> draw) {
             detail::api()->addGizmo(detail::api()->host, detail::gizmoCallback, detail::keep(std::move(draw)));
+        }
+
+        // Where a file was dropped into a scene view
+        struct Drop {
+            uint32_t sceneId = 0;
+            std::string sceneType; // "3d", "2d" or "ui"
+            Gizmo::Vec3 position{0, 0, 0};
+            uint32_t entity = 0; // under the mouse, 0 for none
+            std::string asset; // the file as scenes name it, in the assets
+        };
+
+        // A kind of file the editor does not know. Every function gets the
+        // file, relative to the project folder, and can be left out
+        struct AssetType {
+            std::string name;
+            std::vector<std::string> extensions; // as ".txt"
+            std::string icon; // an image, relative to the plugin folder
+            std::string version; // imports are made again when it changes
+            // a double click in the Resources window
+            std::function<void(const std::string& path)> open;
+            // writes files named output and an extension more, as
+            // output + ".png", which scenes name asset + ".png". Throws to fail
+            std::function<void(const std::string& path, const std::string& output, const std::string& asset)> importFile;
+            // dropped into a scene view
+            std::function<void(const std::string& path, const Drop& drop)> drop;
+        };
+
+    }
+
+    namespace detail {
+
+        struct AssetFunctions {
+            std::function<void(const std::string&)> open;
+            std::function<void(const std::string&, const std::string&, const std::string&)> importFile;
+            std::function<void(const std::string&, const Editor::Drop&)> drop;
+        };
+
+        inline void assetOpenCallback(void* user, const char* path) {
+            guard([&] { static_cast<AssetFunctions*>(user)->open(path); });
+        }
+
+        // an exception is the reason the import failed, which the editor shows
+        inline const char* assetImportCallback(void* user, const char* path, const char* output, const char* asset) {
+            static std::string reason;
+            reason.clear();
+            try {
+                static_cast<AssetFunctions*>(user)->importFile(path, output, asset);
+            } catch (const std::exception& e) {
+                reason = e.what();
+                if (reason.empty()) reason = "exception";
+            } catch (...) {
+                reason = "unknown exception";
+            }
+            return reason.empty() ? nullptr : reason.c_str();
+        }
+
+        inline void assetDropCallback(void* user, const char* path, const DoriaxEditorDrop* drop) {
+            guard([&] {
+                Editor::Drop info;
+                info.sceneId = drop->sceneId;
+                info.sceneType = drop->sceneType;
+                info.position = drop->position;
+                info.entity = drop->entity;
+                info.asset = drop->asset;
+                static_cast<AssetFunctions*>(user)->drop(path, info);
+            });
+        }
+
+    }
+
+    namespace Editor {
+
+        inline void addAssetType(const AssetType& type) {
+            auto functions = std::make_shared<detail::AssetFunctions>();
+            functions->open = type.open;
+            functions->importFile = type.importFile;
+            functions->drop = type.drop;
+            std::vector<const char*> extensions;
+            for (const std::string& extension : type.extensions) extensions.push_back(extension.c_str());
+            DoriaxEditorAssetType info = {};
+            info.name = type.name.c_str();
+            info.extensions = extensions.empty() ? nullptr : extensions.data();
+            info.extensionCount = static_cast<int>(extensions.size());
+            info.icon = type.icon.empty() ? nullptr : type.icon.c_str();
+            info.version = type.version.c_str();
+            info.open = type.open ? detail::assetOpenCallback : nullptr;
+            info.importFile = type.importFile ? detail::assetImportCallback : nullptr;
+            info.drop = type.drop ? detail::assetDropCallback : nullptr;
+            info.user = functions.get();
+            detail::check(detail::api()->addAssetType(detail::api()->host, &info));
+            detail::state().functions.push_back(functions);
+        }
+
+        // The image the Resources window shows for a file of the plugin's
+        // asset types, relative to the project folder or absolute; empty
+        // removes it
+        inline void setThumbnail(const std::string& path, const std::string& image) {
+            detail::check(detail::api()->setThumbnail(detail::api()->host, path.c_str(), image.empty() ? nullptr : image.c_str()));
         }
 
     }

@@ -6,7 +6,9 @@
 #include "PlatformMenu.h"
 #include "EditorExtension.h"
 #include "ExtensionGizmo.h"
+#include "PluginImports.h"
 
+#include <deque>
 #include <filesystem>
 #include <future>
 #include <map>
@@ -60,9 +62,25 @@ namespace doriax::editor {
         void drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components);
         // In a scene view's toolbar, after its buttons
         void drawToolbar(const EditorExtension::Context& context);
+        // The first of the extensions' asset types for a file, relative to
+        // the project folder; nullptr for none
+        const EditorExtension::AssetType* findAssetType(const std::string& path, EditorExtension** owner = nullptr) const;
         // True when an extension opens files of this type; it runs on the
         // next frame. path is relative to the project folder
         bool openFile(const std::string& path);
+        bool canDrop(const std::string& path) const;
+        // A file dropped into a scene view, given to its type next frame
+        void dropFile(const std::string& path, EditorExtension::AssetDrop drop);
+        // For the Resources window: the name of the file's type and the
+        // image to show, absolute; false when no extension has its type
+        bool getAssetView(const std::string& path, std::string& typeName, std::string& image);
+        // Changes when what getAssetView answers may have changed
+        uint64_t getAssetGeneration() const;
+        void assetTypesChanged();
+        // What a plugin failed to import is tried again: its code changed
+        void retryImports(const std::string& plugin);
+        // False for a file outside the assets
+        bool setThumbnail(const std::string& path, const std::string& image);
         // What the plugins keep, by plugin and name: in the project's
         // plugin-settings.json, or in the user's one under .doriax/user
         ai::Json& getSettings(bool user);
@@ -114,6 +132,20 @@ namespace doriax::editor {
         // the project's and the user's
         SettingsFile settings[2];
 
+        struct FailedImport {
+            PluginImports::Stamp stamp;
+            std::string reason;
+        };
+        PluginImports::Record assetRecord;
+        // the project the record is of
+        std::filesystem::path assetRecordProject;
+        // by asset, until its file or its type changes
+        std::map<std::string, FailedImport> failedImports;
+        // files relative to the project folder
+        std::deque<std::string> importQueue;
+        std::set<std::string> queuedImports;
+        uint64_t assetGeneration = 0;
+
         std::mutex eventsMutex;
         std::vector<Event> events;
         // project files and their write times, for the file events
@@ -131,6 +163,19 @@ namespace doriax::editor {
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();
         // files, and the events since a known previous scan
+        PluginImports::Record& getAssetRecord();
+        void saveAssetRecord();
+        // between paths of the project and of the assets; empty outside
+        std::string toAssetPath(const std::string& path) const;
+        std::string fromAssetPath(const std::string& asset) const;
+        bool hasImports() const;
+        // queues the imports a scan of the project finds due
+        void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned);
+        // false, with failure, when the import failed
+        bool importAsset(const std::string& path, std::string& failure);
+        void runImports(double seconds);
+        // every import that is due, at once; returns what failed
+        std::string importAll();
         static FileScan scanFiles(const std::filesystem::path& projectPath, std::map<std::string, std::filesystem::file_time_type> previous, bool known);
     };
 

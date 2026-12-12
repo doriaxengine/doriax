@@ -263,30 +263,105 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addFileOpener(extensions, callback): one extension or a list
-    int luaAddFileOpener(lua_State* L) {
-        luaL_checktype(L, 2, LUA_TFUNCTION);
-        lua_settop(L, 2);
+    // Editor.addAssetType({name, extensions, icon, version, open, import, drop})
+    int luaAddAssetType(lua_State* L) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        lua_settop(L, 1);
+        // 2 name, 3 extensions, 4 icon, 5 version, 6 open, 7 import, 8 drop
+        for (const char* field : {"name", "extensions", "icon", "version", "open", "import", "drop"}) lua_getfield(L, 1, field);
+        if (lua_type(L, 2) != LUA_TSTRING) return luaL_error(L, "Editor.addAssetType: name is a text");
+        if (!lua_isnil(L, 4) && lua_type(L, 4) != LUA_TSTRING) return luaL_error(L, "Editor.addAssetType: icon is a text");
+        if (!lua_isnil(L, 5) && !lua_isstring(L, 5)) return luaL_error(L, "Editor.addAssetType: version is a text or a number");
+        const char* functions[] = {"open", "import", "drop"};
+        for (int i = 0; i < 3; i++) {
+            if (!lua_isnil(L, 6 + i) && !lua_isfunction(L, 6 + i)) return luaL_error(L, "Editor.addAssetType: %s is a function", functions[i]);
+        }
+        // the extensions from 9
         int count = 1;
-        if (lua_istable(L, 1)) {
-            count = static_cast<int>(lua_rawlen(L, 1));
+        if (lua_istable(L, 3)) {
+            count = static_cast<int>(lua_rawlen(L, 3));
             luaL_checkstack(L, count + 4, "too many extensions");
             for (int i = 1; i <= count; i++) {
-                if (lua_rawgeti(L, 1, i) != LUA_TSTRING) return luaL_error(L, "Editor.addFileOpener: the extensions are texts, as \".txt\"");
+                if (lua_rawgeti(L, 3, i) != LUA_TSTRING) return luaL_error(L, "Editor.addAssetType: extensions is a list of texts, as \".txt\"");
             }
+        } else if (lua_type(L, 3) == LUA_TSTRING) {
+            lua_pushvalue(L, 3);
         } else {
-            luaL_checkstring(L, 1);
-            lua_pushvalue(L, 1);
+            return luaL_error(L, "Editor.addAssetType: extensions is a text or a list of texts, as \".txt\"");
         }
+        // a number becomes its text, in place
+        if (!lua_isnil(L, 5)) lua_tostring(L, 5);
         bool failed = false;
         {
-            std::vector<std::string> extensions;
-            for (int i = 0; i < count; i++) extensions.push_back(lua_tostring(L, 3 + i));
+            editor::EditorExtension::AssetType type;
+            type.name = lua_tostring(L, 2);
+            for (int i = 0; i < count; i++) type.extensions.push_back(lua_tostring(L, 9 + i));
+            if (lua_isstring(L, 4)) type.icon = lua_tostring(L, 4);
+            if (!lua_isnil(L, 5)) type.version = lua_tostring(L, 5);
             editor::LuaExtension* extension = getExtension(L);
-            const auto function = std::make_shared<LuaFunction>(L, 2);
-            failed = pushError(L, extension->addFileOpener(extensions, [extension, function](const std::string& path) {
-                extension->callFunction(function->ref, {path});
-            }));
+            if (lua_isfunction(L, 6)) {
+                const auto function = std::make_shared<LuaFunction>(L, 6);
+                type.open = [extension, function](const std::string& path) {
+                    extension->callFunction(function->ref, {path});
+                };
+            }
+            if (lua_isfunction(L, 7)) {
+                const auto function = std::make_shared<LuaFunction>(L, 7);
+                type.importFile = [extension, function](const std::string& path, const std::string& output, const std::string& asset) {
+                    extension->lastError.clear();
+                    std::string answer;
+                    extension->callFunction(function->ref, [&](lua_State* L) {
+                        if (!lua_checkstack(L, 3)) return 0;
+                        lua_pushlstring(L, path.data(), path.size());
+                        lua_pushlstring(L, output.data(), output.size());
+                        lua_pushlstring(L, asset.data(), asset.size());
+                        return 3;
+                    }, &answer, "it returned false");
+                    // an error is in the Output window already
+                    return extension->lastError.empty() ? answer : std::string("its error is above");
+                };
+            }
+            if (lua_isfunction(L, 8)) {
+                const auto function = std::make_shared<LuaFunction>(L, 8);
+                type.drop = [extension, function](const std::string& path, const editor::EditorExtension::AssetDrop& drop) {
+                    extension->callFunction(function->ref, [&](lua_State* L) {
+                        if (!lua_checkstack(L, 4)) return 0;
+                        lua_pushlstring(L, path.data(), path.size());
+                        lua_createtable(L, 0, 5);
+                        lua_pushinteger(L, drop.sceneId);
+                        lua_setfield(L, -2, "sceneId");
+                        lua_pushstring(L, drop.sceneType.c_str());
+                        lua_setfield(L, -2, "sceneType");
+                        lua_createtable(L, 0, 3);
+                        lua_pushnumber(L, drop.x);
+                        lua_setfield(L, -2, "x");
+                        lua_pushnumber(L, drop.y);
+                        lua_setfield(L, -2, "y");
+                        lua_pushnumber(L, drop.z);
+                        lua_setfield(L, -2, "z");
+                        lua_setfield(L, -2, "position");
+                        if (drop.entity) {
+                            lua_pushinteger(L, drop.entity);
+                            lua_setfield(L, -2, "entity");
+                        }
+                        lua_pushlstring(L, drop.asset.data(), drop.asset.size());
+                        lua_setfield(L, -2, "asset");
+                        return 2;
+                    });
+                };
+            }
+            failed = pushError(L, extension->addAssetType(std::move(type)));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.setThumbnail(path, image): nil removes it
+    int luaSetThumbnail(lua_State* L) {
+        const char* path = luaL_checkstring(L, 1);
+        const char* image = luaL_optstring(L, 2, "");
+        bool failed = false;
+        {
+            failed = pushError(L, getExtension(L)->setThumbnail(path, image));
         }
         return raise(L, failed);
     }
@@ -862,7 +937,8 @@ namespace {
         {"addContextItem", luaAddContextItem},
         {"addInspector", luaAddInspector},
         {"addToolbarButton", luaAddToolbarButton},
-        {"addFileOpener", luaAddFileOpener},
+        {"addAssetType", luaAddAssetType},
+        {"setThumbnail", luaSetThumbnail},
         {"getSetting", luaGetSetting},
         {"setSetting", luaSetSetting},
         {"openWindow", luaOpenWindow},
@@ -993,7 +1069,7 @@ void editor::LuaExtension::callFunction(int function, const std::vector<std::str
     });
 }
 
-void editor::LuaExtension::callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer) {
+void editor::LuaExtension::callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer, const char* falseAnswer) {
     lua_State* L = state;
     if (!L || !lua_checkstack(L, 8)) return;
 
@@ -1003,7 +1079,7 @@ void editor::LuaExtension::callFunction(int function, const std::function<int(lu
     if (lua_pcall(L, push(L), answer ? 1 : 0, handler) == LUA_OK) {
         if (answer) {
             if (lua_type(L, -1) == LUA_TSTRING) *answer = lua_tostring(L, -1);
-            else if (lua_isboolean(L, -1) && !lua_toboolean(L, -1)) *answer = "it asked to stop";
+            else if (lua_isboolean(L, -1) && !lua_toboolean(L, -1)) *answer = falseAnswer;
             lua_pop(L, 1);
         }
     } else {

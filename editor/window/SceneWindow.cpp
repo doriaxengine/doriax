@@ -654,7 +654,38 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                     cachedDragPath.clear();
                 }
 
-                if (isModel && sceneProject->sceneType == SceneType::SCENE_3D) {
+                // a kind of file an editor extension makes entities of
+                EditorExtensions& extensions = Backend::getApp().getExtensions();
+                const bool pluginDrop = insideAssets && extensions.canDrop(droppedRelativePath);
+
+                if (pluginDrop) {
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files", ImGuiDragDropFlags_AcceptBeforeDelivery)) {
+                        if (payload->IsDelivery()) {
+                            Vector3 position;
+                            if (sceneProject->sceneType == SceneType::SCENE_3D) {
+                                position = getModelDropPosition(sceneProject, x, y, selEntity);
+                            } else {
+                                Camera* camera = sceneProject->sceneRender->getCamera();
+                                const RayReturn hit = camera->screenToRay(x, y).intersects(Plane(Vector3(0, 0, 1), Vector3(0, 0, 0)));
+                                position = hit ? hit.point : camera->getTarget();
+                            }
+                            EditorExtension::AssetDrop drop;
+                            drop.sceneId = sceneProject->id;
+                            drop.sceneType = sceneProject->sceneType == SceneType::SCENE_3D ? "3d" : (sceneProject->sceneType == SceneType::SCENE_UI ? "ui" : "2d");
+                            drop.x = position.x;
+                            drop.y = position.y;
+                            drop.z = position.z;
+                            drop.entity = selEntity;
+                            // each file of a kind it drops, at that point
+                            for (const std::string& file : receivedStrings) {
+                                const fs::path filePath = FileUtils::pathFromUtf8(file);
+                                const std::string relative = FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()));
+                                if (project->isInsideAssetsPath(filePath) && extensions.canDrop(relative)) extensions.dropFile(relative, drop);
+                            }
+                            focusSceneWindow(*sceneProject);
+                        }
+                    }
+                } else if (isModel && sceneProject->sceneType == SceneType::SCENE_3D) {
                     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files", ImGuiDragDropFlags_AcceptBeforeDelivery)) {
                         if (payload->IsDelivery() && !insideAssets) {
                             Backend::getApp().registerOutsideAssetsAlert(receivedStrings[0]);

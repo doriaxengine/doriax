@@ -59,6 +59,35 @@ typedef void (*DoriaxEditorGizmoCallback)(void* user, const DoriaxEditorGizmoVie
 typedef void (*DoriaxEditorRunCallback)(void* user, const char* output, int code);
 typedef void (*DoriaxEditorLineCallback)(void* user, const char* line);
 
+/* Where a file was dropped into a scene view */
+typedef struct DoriaxEditorDrop {
+    uint32_t sceneId;
+    const char* sceneType; /* "3d", "2d" or "ui" */
+    DoriaxEditorVec3 position;
+    uint32_t entity; /* under the mouse, 0 for none */
+    const char* asset; /* the file as scenes name it, in the assets */
+} DoriaxEditorDrop;
+
+/* path is relative to the project folder, output the same file in the
+ * import mirror, to add extensions to, and asset the file as scenes name
+ * it. Returns NULL, or why the import failed */
+typedef const char* (*DoriaxEditorImportCallback)(void* user, const char* path, const char* output, const char* asset);
+typedef void (*DoriaxEditorDropCallback)(void* user, const char* path, const DoriaxEditorDrop* drop);
+
+/* A kind of file the editor does not know. Every field but name and
+ * extensions can be NULL; the functions get the same user */
+typedef struct DoriaxEditorAssetType {
+    const char* name;
+    const char* const* extensions; /* as ".txt" */
+    int extensionCount;
+    const char* icon; /* an image, relative to the plugin folder */
+    const char* version; /* imports are made again when it changes */
+    DoriaxEditorLineCallback open; /* a double click: (user, path) */
+    DoriaxEditorImportCallback importFile;
+    DoriaxEditorDropCallback drop;
+    void* user;
+} DoriaxEditorAssetType;
+
 enum {
     DORIAX_EDITOR_LOG_INFO = 0,
     DORIAX_EDITOR_LOG_WARNING = 1,
@@ -153,9 +182,12 @@ typedef struct DoriaxEditorApi {
                                 DoriaxEditorContextCallback draw, void* user);
     /* A button of the scene views' toolbar. tooltip can be NULL. Returns NULL, or why not */
     const char* (*addToolbarButton)(void* host, const char* label, const char* tooltip, DoriaxEditorContextCallback run, void* user);
-    /* Opens the files of these extensions, as ".txt", when they are double
-     * clicked in the Resources window; run gets the path. Returns NULL, or why not */
-    const char* (*addFileOpener)(void* host, const char* const* extensions, int extensionCount, DoriaxEditorLineCallback run, void* user);
+    /* Returns NULL, or why not */
+    const char* (*addAssetType)(void* host, const DoriaxEditorAssetType* type);
+    /* The image the Resources window shows for a file of the plugin's asset
+     * types, relative to the project folder or absolute; NULL removes it.
+     * Returns NULL, or why not */
+    const char* (*setThumbnail)(void* host, const char* path, const char* image);
 
     /* A value the plugin keeps, as JSON: in the project for everyone, or
      * with user != 0 only for this user. getSetting returns NULL when it has

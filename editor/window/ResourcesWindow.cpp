@@ -1235,7 +1235,8 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                 if (notInProject) ImGui::PopStyleVar();
 
                 if (hovered){
-                    ImGui::SetTooltip("%s", file.displayName.c_str());
+                    if (file.typeName.empty()) ImGui::SetTooltip("%s", file.displayName.c_str());
+                    else ImGui::SetTooltip("%s\n%s", file.displayName.c_str(), file.typeName.c_str());
                 }
 
             }else{
@@ -1264,6 +1265,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                 if (notInProject) ImGui::PopStyleVar();
 
                 ImGui::EndGroup(); // classic group
+                if (!file.typeName.empty() && hovered) ImGui::SetTooltip("%s\n%s", file.displayName.c_str(), file.typeName.c_str());
             }
 
             // --- Selection behavior (unified) ------------------------------
@@ -1773,6 +1775,15 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
             }else if (Util::isGraphFile(fileEntry.extension)){
                 fileEntry.type = FileType::GRAPH;
                 fileEntry.icon = Util::isLogicGraphFile(fileEntry.extension) ? logicIconH : shaderIconH;
+            }
+
+            // a kind an editor extension handles, with its picture
+            std::string image;
+            if (fileEntry.type == FileType::NONE && Backend::getApp().getExtensions().getAssetView(
+                    FileUtils::pathToGenericUtf8(entry.path().lexically_relative(project->getProjectPath())), fileEntry.typeName, image)
+                    && !image.empty()) {
+                fileEntry.hasThumbnail = true;
+                fileEntry.thumbnailPath = image;
             }
 
             if (fileEntry.type == FileType::IMAGE || fileEntry.type == FileType::MATERIAL || fileEntry.type == FileType::MODEL ||
@@ -2873,6 +2884,16 @@ void editor::ResourcesWindow::show() {
     // made by a worker, so an idle loop would not draw them
     if (thumbnailsDone)
         Backend::getApp().requestRedraw();
+
+    // editor extensions changed their asset types or pictures
+    const uint64_t extensionsGeneration = Backend::getApp().getExtensions().getAssetGeneration();
+    if (extensionsGeneration != assetGeneration && !currentPath.empty()) {
+        assetGeneration = extensionsGeneration;
+        for (const FileEntry& file : files) {
+            if (!file.typeName.empty() && file.hasThumbnail) evictThumbnailTexture(file.thumbnailPath);
+        }
+        scanDirectory(currentPath);
+    }
 
     timeSinceLastCheck += ImGui::GetIO().DeltaTime;
     if (timeSinceLastCheck >= 1.0f) {
