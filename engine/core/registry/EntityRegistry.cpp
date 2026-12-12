@@ -4,8 +4,38 @@
 #include "EntityRegistry.h"
 
 #include <algorithm>
+#include <exception>
 
 using namespace doriax;
+
+// the outermost destroy compacts the component arrays once
+struct EntityRegistry::DestroyScope {
+    EntityRegistry& registry;
+
+    explicit DestroyScope(EntityRegistry& registry): registry(registry) {
+        registry.destroyDepth++;
+    }
+
+    ~DestroyScope() {
+        if (--registry.destroyDepth == 0) {
+            registry.componentManager.compact();
+        }
+    }
+};
+
+struct EntityRegistry::BatchScope {
+    EntityRegistry& registry;
+
+    explicit BatchScope(EntityRegistry& registry): registry(registry) {
+        registry.batchDepth++;
+    }
+
+    ~BatchScope() {
+        if (--registry.batchDepth == 0) {
+            registry.destroyedAt.clear();
+        }
+    }
+};
 
 // ComponentArray reorders, grows and erases by moving only what cannot throw;
 // the rest is copied, and a copy takes every buffer, texture and map
@@ -92,6 +122,7 @@ EntityRegistry::EntityRegistry(EntityPool defaultPool) : EntityRegistry() {
 }
 
 EntityRegistry::~EntityRegistry(){
+    DestroyScope scope(*this);
     std::vector<Entity> entityList = entityManager.getEntityList();
     while(entityList.size() > 0){
         destroyEntity(entityList.front());
@@ -200,16 +231,20 @@ void EntityRegistry::moveChildAux(Entity entity, bool increase, bool stopIfFound
 
 void EntityRegistry::changeTransformChildren(Entity entity){
     auto transforms = componentManager.getComponentArray<Transform>();
-    size_t index = transforms->findIndex(entity);
-    if (index == SparseArray::NONE){
+    size_t start = transforms->entityToIndexMap.find(entity);
+    if (start == SparseArray::NONE){
         return;
     }
 
-    // its children, all in its branch, go up to its parent
-    Entity newParent = transforms->getComponentFromIndex(index).parent;
-    size_t last = findBranchLastIndex(entity);
-    for (size_t i = index + 1; i <= last; i++){
-        Transform& child = transforms->getComponentFromIndex(i);
+    // its children, all in its branch, go up to its parent;
+    // removed ones too, so a removed slot's parent is alive
+    Entity newParent = transforms->componentArray[start].parent;
+    for (size_t slot = start + 1; slot < transforms->componentArray.size(); slot++){
+        Transform& child = transforms->componentArray[slot];
+        size_t parentSlot = transforms->entityToIndexMap.find(child.parent);
+        if (parentSlot == SparseArray::NONE || parentSlot < start || parentSlot >= slot){
+            break;
+        }
         if (child.parent == entity){
             child.parent = newParent;
             child.needUpdate = true;
@@ -240,63 +275,54 @@ bool EntityRegistry::recreateEntity(Entity entity) {
 }
 
 void EntityRegistry::destroyEntity(Entity entity) {
-    // destroyEntities is about to remove it
-    if (destroyingSet.count(entity)) {
+    // gone already, or asked again by its own callbacks
+    if (!entityManager.isCreated(entity) ||
+        std::find(destroying.begin(), destroying.end(), entity) != destroying.end()) {
         return;
     }
+
+    DestroyScope scope(*this);
+    // allocated first: nothing can fail once it is gone
+    uint64_t* destroyedSlot = (batchDepth > 0) ? &destroyedAt[entity] : nullptr;
+    destroying.push_back(entity);
+    struct Unmark {
+        std::vector<Entity>& destroying;
+        ~Unmark() { destroying.pop_back(); }
+    } unmark{destroying};
 
     onEntityDestroyed(entity, entityManager.getSignature(entity));
 
     // a dead parent id would be adopted when the id is reused
     changeTransformChildren(entity);
 
-    componentManager.entityDestroyed(entity);
+    // out of lookups now, slots freed when the scope ends
+    std::exception_ptr error;
+    Signature kept = componentManager.entityDestroyed(entity, error);
+    if (error) {
+        // what could not go stays, so it can be destroyed again
+        entityManager.setSignature(entity, kept);
+        std::rethrow_exception(error);
+    }
     entityManager.destroy(entity);
+
+    if (destroyedSlot) {
+        *destroyedSlot = ++destroyCount;
+    }
 }
 
-void EntityRegistry::destroyEntities(const std::vector<Entity>& entities) {
-    const size_t start = destroying.size();
+void EntityRegistry::destroyEntities(std::vector<Entity> entities) {
+    DestroyScope scope(*this);
+    BatchScope batch(*this);
 
-    // also on a callback error, for the ones it already ran for
-    auto removeWaiting = [this, start]() {
-        const std::vector<Entity> destroyed(destroying.begin() + start, destroying.end());
-        componentManager.entitiesDestroyed(destroyed);
-        for (Entity entity : destroyed) {
-            entityManager.destroy(entity);
-            destroyingSet.erase(entity);
+    const uint64_t start = destroyCount;
+    for (Entity entity : entities) {
+        // a callback destroyed it: the id may be a new entity
+        auto it = destroyedAt.find(entity);
+        if (it != destroyedAt.end() && it->second > start) {
+            continue;
         }
-        destroying.resize(start);
-    };
-
-    // callbacks first: they see the others waiting still alive
-    Entity current = NULL_ENTITY;
-    try {
-        for (Entity entity : entities) {
-            // destroyed by a callback, repeated or in an outer call
-            if (!entityManager.isCreated(entity) || destroyingSet.count(entity)) {
-                continue;
-            }
-            destroying.push_back(entity);
-            current = entity;
-            destroyingSet.insert(entity);
-
-            onEntityDestroyed(entity, entityManager.getSignature(entity));
-
-            // a dead parent id would be adopted when the id is reused
-            changeTransformChildren(entity);
-            current = NULL_ENTITY;
-        }
-    } catch (...) {
-        // the one that failed stays, as in destroyEntity
-        if (current != NULL_ENTITY) {
-            destroyingSet.erase(current);
-            destroying.pop_back();
-        }
-        removeWaiting();
-        throw;
+        destroyEntity(entity);
     }
-
-    removeWaiting();
 }
 
 void EntityRegistry::setEntityName(Entity entity, const std::string& name) {
@@ -454,6 +480,7 @@ EntityPool EntityRegistry::getDefaultEntityPool() const {
 }
 
 void EntityRegistry::clear() {
+    DestroyScope scope(*this);
     std::vector<Entity> entities = getEntityList();
     for (Entity entity : entities) {
         // An owner's removal callbacks can destroy other entities in this snapshot.

@@ -5,6 +5,7 @@
 #define COMPONENTMANAGER_H
 
 #include <any>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -154,18 +155,28 @@ namespace doriax {
 		    return getComponentArray<T>()->getComponentFromIndex(index);
 	    }
 
-		void entityDestroyed(Entity entity) {
+		// the components that could not go, the first error kept
+		Signature entityDestroyed(Entity entity, std::exception_ptr& error) {
+			Signature kept;
 			for (auto const& entry : entries) {
 				if (entry.array){
-					entry.array->entityDestroyed(entity);
+					try{
+						entry.array->entityDestroyed(entity);
+					}catch (...){
+						if (!error){
+							error = std::current_exception();
+						}
+						kept.set(entry.id);
+					}
 				}
 			}
+			return kept;
 		}
 
-		void entitiesDestroyed(const std::vector<Entity>& entities) {
+		void compact() {
 			for (auto const& entry : entries) {
 				if (entry.array){
-					entry.array->entitiesDestroyed(entities);
+					entry.array->compact();
 				}
 			}
 		}

@@ -23,17 +23,64 @@ namespace doriax {
     class DORIAX_API ComponentArrayBase{
     public:
         virtual ~ComponentArrayBase() = default;
+        // gone from lookups, its slot freed by compact()
         virtual void entityDestroyed(Entity entity) = 0;
-        virtual void entitiesDestroyed(const std::vector<Entity>& entities) = 0;
+        virtual void compact() = 0;
     };
 
 
     template<typename T>
     class ComponentArray : public ComponentArrayBase{
+        friend class EntityRegistry;
+
+        // these move in place, the others are copied to new storage
+        static constexpr bool nothrowMoves =
+            std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>;
+        static_assert(nothrowMoves || (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>),
+            "a component must be copyable or move without throwing");
+
     private:
         std::vector<T> componentArray{};
         SparseArray entityToIndexMap{};
         std::vector<Entity> indexToEntityMap{};
+        // slots of destroyed entities, NULL_ENTITY in indexToEntityMap
+        // until compact(); indices skip them
+        mutable std::vector<size_t> removedSlots{};
+        mutable bool removedSorted = true;
+
+        void sortRemoved() const {
+            if (!removedSorted) {
+                std::sort(removedSlots.begin(), removedSlots.end());
+                removedSorted = true;
+            }
+        }
+
+        size_t toIndex(size_t slot) const {
+            if (removedSlots.empty()) {
+                return slot;
+            }
+            sortRemoved();
+            return slot - (std::lower_bound(removedSlots.begin(), removedSlots.end(), slot) - removedSlots.begin());
+        }
+
+        // removed slot k has (slot - k) live slots before it
+        size_t toSlot(size_t index) const {
+            if (removedSlots.empty()) {
+                return index;
+            }
+            sortRemoved();
+            size_t low = 0;
+            size_t high = removedSlots.size();
+            while (low < high) {
+                size_t mid = (low + high) / 2;
+                if (removedSlots[mid] - mid <= index) {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            return index + low;
+        }
 
         template<typename... Args>
         void emplace(Entity entity, Args&&... args) {
@@ -59,7 +106,16 @@ namespace doriax {
             Entity entity = indexToEntityMap[index];
 
             // Remove component
-            componentArray.erase(componentArray.begin() + index);
+            if constexpr (nothrowMoves) {
+                componentArray.erase(componentArray.begin() + index);
+            } else {
+                // a throwing copy leaves the array as it was
+                std::vector<T> rest;
+                rest.reserve(componentArray.size() - 1);
+                rest.insert(rest.end(), componentArray.begin(), componentArray.begin() + index);
+                rest.insert(rest.end(), componentArray.begin() + index + 1, componentArray.end());
+                componentArray.swap(rest);
+            }
             size_t componentSize = componentArray.size();
 
             // Update maps
@@ -74,17 +130,53 @@ namespace doriax {
         }
 
         void moveRange(size_t start, size_t length, size_t dst){
-            typename std::vector<T>::iterator first, middle, last;
+            size_t first, middle, last;
             if (start < dst){
-                first  = componentArray.begin() + start;
-                middle = first + length;
-                last   = componentArray.begin() + dst + length;
+                first  = start;
+                middle = start + length;
+                last   = dst + length;
             }else{
-                first  = componentArray.begin() + dst;
-                middle = componentArray.begin() + start;
-                last   = middle + length;
+                first  = dst;
+                middle = start;
+                last   = start + length;
             }
-            std::rotate(first, middle, last);
+            auto begin = componentArray.begin();
+            if constexpr (nothrowMoves) {
+                std::rotate(begin + first, begin + middle, begin + last);
+            } else {
+                // a throwing copy leaves the array as it was
+                std::vector<T> rotated;
+                rotated.reserve(componentArray.size());
+                rotated.insert(rotated.end(), begin, begin + first);
+                rotated.insert(rotated.end(), begin + middle, begin + last);
+                rotated.insert(rotated.end(), begin + first, begin + middle);
+                rotated.insert(rotated.end(), begin + last, componentArray.end());
+                componentArray.swap(rotated);
+            }
+        }
+
+        // removed slots out, each component after them moved once
+        void compactSlots() {
+            if constexpr (nothrowMoves) {
+                if (removedSlots.empty()) {
+                    return;
+                }
+                sortRemoved();
+                size_t write = removedSlots.front();
+                for (size_t read = write; read < componentArray.size(); read++) {
+                    Entity entity = indexToEntityMap[read];
+                    if (entity == NULL_ENTITY) {
+                        continue;
+                    }
+                    componentArray[write] = std::move(componentArray[read]);
+                    indexToEntityMap[write] = entity;
+                    entityToIndexMap.set(entity, write);
+                    write++;
+                }
+                componentArray.erase(componentArray.begin() + write, componentArray.end());
+                indexToEntityMap.resize(write);
+                removedSlots.clear();
+            }
         }
 
     public:
@@ -101,6 +193,7 @@ namespace doriax {
         }
 
         void remove(Entity entity) {
+            compactSlots();
             size_t index = entityToIndexMap.find(entity);
             if (index != SparseArray::NONE){
                 removeAt(index);
@@ -110,6 +203,7 @@ namespace doriax {
         }
 
         void moveEntityRangeToIndex(Entity start, Entity end, size_t newIndex){
+            compactSlots();
 
             size_t startIndex = entityToIndexMap.find(start);
             size_t endIndex = entityToIndexMap.find(end);
@@ -130,6 +224,9 @@ namespace doriax {
                 tmp[i] = indexToEntityMap[oldIndex+i];
             }
 
+            // data first: a throwing copy leaves the maps as they were
+            moveRange(oldIndex, length, newIndex);
+
             if (oldIndex > newIndex){
                 for (size_t i = oldIndex+length-1; i > newIndex+length-1; i--){
                     Entity moved = indexToEntityMap[i-length];
@@ -148,17 +245,19 @@ namespace doriax {
                 entityToIndexMap.set(tmp[i], newIndex+i);
                 indexToEntityMap[newIndex+i] = tmp[i];
             }
-
-            moveRange(oldIndex, length, newIndex);
         }
 
         void moveEntityToIndex(Entity entity, size_t newIndex){
+            compactSlots();
 
             size_t oldIndex = entityToIndexMap.find(entity);
             if (oldIndex == SparseArray::NONE || newIndex >= componentArray.size()){
                 Log::error("Cannot move entity to index");
                 return;
             }
+
+            // data first: a throwing copy leaves the maps as they were
+            moveRange(oldIndex, 1, newIndex);
 
             if (oldIndex > newIndex){
                 for (size_t i = oldIndex; i > newIndex; i--){
@@ -176,12 +275,12 @@ namespace doriax {
 
             entityToIndexMap.set(entity, newIndex);
             indexToEntityMap[newIndex] = entity;
-
-            moveRange(oldIndex, 1, newIndex);
         }
 
         template<typename C>
         void sortByComponent(ComponentArray<C>* otherComponent) {
+            compactSlots();
+
             // Each component goes by its place in otherComponent, NONE last
             std::vector<size_t> keys(componentArray.size());
             for (size_t i = 0; i < keys.size(); i++) {
@@ -257,7 +356,8 @@ namespace doriax {
 
         // NONE when the entity has no component
         size_t findIndex(Entity entity) const {
-            return entityToIndexMap.find(entity);
+            size_t slot = entityToIndexMap.find(entity);
+            return (slot == SparseArray::NONE) ? slot : toIndex(slot);
         }
 
         T* findComponent(Entity entity) {
@@ -282,94 +382,73 @@ namespace doriax {
         }
 
         T* findComponentFromIndex(size_t index) {
-            if (index >= componentArray.size()){
+            if (index >= size()){
                 return NULL;
             }
 
-            return &componentArray[index];
+            return &componentArray[toSlot(index)];
         }
 
         T& getComponentFromIndex(size_t index) {
-            try{
-
-                return componentArray.at(index);
-
-            }catch (const std::out_of_range& e){
-                Log::error("Retrieving non-existent component: %s", e.what());
-                throw;
+            if (index >= size()){
+                Log::error("Retrieving non-existent component: index %zu", index);
+                throw std::out_of_range("Retrieving non-existent component");
             }
+
+            return componentArray[toSlot(index)];
         }
 
         size_t getIndex(Entity entity){
-            size_t index = entityToIndexMap.find(entity);
+            size_t slot = entityToIndexMap.find(entity);
 
-            if (index == SparseArray::NONE) {
+            if (slot == SparseArray::NONE) {
                 Log::error("Retrieving non-existent component");
                 throw std::out_of_range("Retrieving non-existent component");
             }
 
-            return index;
+            return toIndex(slot);
         }
 
         Entity getEntity(size_t index){
-            if (index >= indexToEntityMap.size()){
+            if (index >= size()){
                 Log::error("Entity not found");
                 return NULL_ENTITY;
             }
 
-            return indexToEntityMap[index];
+            return indexToEntityMap[toSlot(index)];
         }
 
         size_t size(){
-            return componentArray.size();
+            return componentArray.size() - removedSlots.size();
         }
 
         void entityDestroyed(Entity entity) override {
-            size_t index = entityToIndexMap.find(entity);
-            if (index != SparseArray::NONE) {
-                removeAt(index);
+            size_t slot = entityToIndexMap.find(entity);
+            if (slot == SparseArray::NONE) {
+                return;
+            }
+            if constexpr (nothrowMoves) {
+                // first, so a failed allocation removes nothing
+                removedSlots.push_back(slot);
+                if (removedSlots.size() > 1 && slot < removedSlots[removedSlots.size() - 2]) {
+                    removedSorted = false;
+                }
+                entityToIndexMap.erase(entity);
+                indexToEntityMap[slot] = NULL_ENTITY;
+            } else {
+                removeAt(slot);
             }
         }
 
-        // one pass: each component left moves once
-        void entitiesDestroyed(const std::vector<Entity>& entities) override {
-            std::vector<size_t> removed;
-            for (Entity entity : entities) {
-                size_t index = entityToIndexMap.find(entity);
-                if (index != SparseArray::NONE) {
-                    removed.push_back(index);
-                }
-            }
-            if (removed.size() <= 1) {
-                if (!removed.empty()) {
-                    removeAt(removed[0]);
-                }
-                return;
-            }
-            std::sort(removed.begin(), removed.end());
-            removed.erase(std::unique(removed.begin(), removed.end()), removed.end());
-
-            size_t next = 0;
-            size_t write = removed[0];
-            for (size_t read = removed[0]; read < componentArray.size(); read++) {
-                if (next < removed.size() && read == removed[next]) {
-                    entityToIndexMap.erase(indexToEntityMap[read]);
-                    next++;
-                    continue;
-                }
-                Entity entity = indexToEntityMap[read];
-                componentArray[write] = std::move(componentArray[read]);
-                indexToEntityMap[write] = entity;
-                entityToIndexMap.set(entity, write);
-                write++;
-            }
-            componentArray.erase(componentArray.begin() + write, componentArray.end());
-            indexToEntityMap.resize(write);
+        void compact() override {
+            compactSlots();
         }
 
         void iterateAll(std::function<void(T component)> lambda){
               for(size_t i=0;i<componentArray.size();i++){
-                lambda(componentArray[i]);
+                if (indexToEntityMap[i] != NULL_ENTITY){
+                    lambda(componentArray[i]);
+                }
               }
         }
     };

@@ -8,9 +8,10 @@
 #include "EntityManager.h"
 #include "ComponentManager.h"
 #include "Signature.h"
+#include <cstdint>
 #include <memory>
 #include <type_traits>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -89,9 +90,17 @@ namespace doriax {
         EntityManager entityManager;
         ComponentManager componentManager;
         EntityPool defaultPool = EntityPool::User;
-        // waiting in destroyEntities, in order and for lookup
+        // in destroyEntity now: its callbacks cannot start it again
         std::vector<Entity> destroying;
-        std::unordered_set<Entity> destroyingSet;
+        // the outermost destroy compacts the component arrays
+        size_t destroyDepth = 0;
+        // destroyEntities skips ids destroyed after it started
+        size_t batchDepth = 0;
+        uint64_t destroyCount = 0;
+        std::unordered_map<Entity, uint64_t> destroyedAt;
+
+        struct DestroyScope;
+        struct BatchScope;
 
         void sortComponentsByTransform(Signature entitySignature);
         void moveChildAux(Entity entity, bool increase, bool stopIfFound);
@@ -122,7 +131,7 @@ namespace doriax {
 
         void destroyEntity(Entity entity);
         // destroyEntity on each, component arrays compacted once
-        void destroyEntities(const std::vector<Entity>& entities);
+        void destroyEntities(std::vector<Entity> entities);
 
         void addEntityChild(Entity parent, Entity child, bool changeTransform);
 
