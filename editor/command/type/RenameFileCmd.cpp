@@ -35,20 +35,10 @@ void editor::RenameFileCmd::moveThumbnail(const fs::path& oldThumbnail, const fs
     fs::rename(oldThumbnail, newThumbnail, ec);
 }
 
-// An image gives its name to the frames of sheets, so these count as renamed
-std::vector<fs::path> editor::RenameFileCmd::getRenamedFiles(const fs::path& file) const{
-    std::vector<fs::path> files = {file};
-    if (project && oldFilename.stem() != newFilename.stem()) {
-        const std::vector<fs::path> sheets = project->findSheetsWithImage(file);
-        files.insert(files.end(), sheets.begin(), sheets.end());
-    }
-    return files;
-}
-
 bool editor::RenameFileCmd::execute(){
     fs::path sourceFs = directory / oldFilename;
     fs::path destFs = directory / newFilename;
-    ClosedSceneRename closedScenes(project, getRenamedFiles(sourceFs));
+    ClosedSceneRename closedScenes(project, {sourceFs});
     try {
         if (fs::exists(sourceFs)) {
             bool isDir = fs::is_directory(sourceFs);
@@ -58,14 +48,15 @@ bool editor::RenameFileCmd::execute(){
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
                 std::string extension = sourceFs.extension().string();
+                // bundles first: a material change saves them where they are now
+                if (isDir || Util::isBundleFile(extension)) {
+                    project->remapEntityBundleFilePath(sourceFs, destFs);
+                }
                 if (isDir || Util::isMaterialFile(extension)) {
                     project->remapMaterialFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isSceneFile(extension)) {
                     project->remapSceneFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isBundleFile(extension)) {
-                    project->remapEntityBundleFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);
@@ -91,7 +82,7 @@ bool editor::RenameFileCmd::execute(){
 void editor::RenameFileCmd::undo(){
     fs::path sourceFs = directory / newFilename;
     fs::path destFs = directory / oldFilename;
-    ClosedSceneRename closedScenes(project, getRenamedFiles(sourceFs));
+    ClosedSceneRename closedScenes(project, {sourceFs});
     try {
         if (fs::exists(sourceFs)) {
             bool isDir = fs::is_directory(sourceFs);
@@ -101,14 +92,15 @@ void editor::RenameFileCmd::undo(){
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
                 std::string extension = sourceFs.extension().string();
+                // bundles first: a material change saves them where they are now
+                if (isDir || Util::isBundleFile(extension)) {
+                    project->remapEntityBundleFilePath(sourceFs, destFs);
+                }
                 if (isDir || Util::isMaterialFile(extension)) {
                     project->remapMaterialFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isSceneFile(extension)) {
                     project->remapSceneFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isBundleFile(extension)) {
-                    project->remapEntityBundleFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);

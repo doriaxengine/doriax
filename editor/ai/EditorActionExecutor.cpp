@@ -1812,7 +1812,7 @@ bool validateModelPath(Project* project, const fs::path& relPath, const std::str
 
 // Through the command that lists the parts of the model in the scene
 Command* buildModelCommand(Project* project, uint32_t sceneId, Entity entity, const std::string& propertyName,
-                           const Json& args, std::string& error) {
+                           const Json& args, std::string& error, const Json* merge = nullptr) {
     if (propertyName == "mergeStaticMeshes") {
         if (!valueFieldPresent(args, "bool_value") || !args["bool_value"].is_boolean()) {
             error = "Property requires bool_value.";
@@ -1830,8 +1830,20 @@ Command* buildModelCommand(Project* project, uint32_t sceneId, Entity entity, co
         error = "Property requires string_value.";
         return nullptr;
     }
+    if (args["string_value"].get<std::string>().empty()) {
+        error = "A model file can't be cleared. Set another file or delete the entity.";
+        return nullptr;
+    }
     const fs::path relPath = FileUtils::pathFromUtf8(args["string_value"].get<std::string>());
     if (!validateModelPath(project, relPath, propertyName, error)) return nullptr;
+    // the merge option of the same batch is for this file
+    if (merge) {
+        if (!valueFieldPresent(*merge, "bool_value") || !(*merge)["bool_value"].is_boolean()) {
+            error = "Property requires bool_value.";
+            return nullptr;
+        }
+        return new ModelLoadCmd(project, sceneId, entity, assetPathFromAi(project, relPath), (*merge)["bool_value"].get<bool>());
+    }
     return new ModelLoadCmd(project, sceneId, entity, assetPathFromAi(project, relPath));
 }
 
@@ -8312,7 +8324,29 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
         }
 
         std::string buildError;
-        Command* cmd = buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, item, buildError);
+        Command* cmd = nullptr;
+        if (component == ComponentType::ModelComponent && (propertyName == "filename" || propertyName == "mergeStaticMeshes")) {
+            // one load for both, whatever their order
+            auto findItem = [&](const std::string& name) -> const Json* {
+                for (const Json& other : arguments["properties"]) {
+                    ComponentType otherComponent;
+                    if (other.is_object() && other.value("property", "") == name &&
+                            parseComponentType(other.value("component", ""), otherComponent) && otherComponent == component) {
+                        return &other;
+                    }
+                }
+                return nullptr;
+            };
+            const Json* file = findItem("filename");
+            const Json* merge = findItem("mergeStaticMeshes");
+            if (file && merge && propertyName == "mergeStaticMeshes") {
+                ++applied;
+                continue;
+            }
+            cmd = buildModelCommand(project, sceneId, entity, propertyName, item, buildError, file ? merge : nullptr);
+        } else {
+            cmd = buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, item, buildError);
+        }
         if (!cmd) {
             delete multiCmd;
             return failResult(buildError.empty() ? ("Failed to build property command for " + propertyName) : buildError);

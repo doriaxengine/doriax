@@ -1258,7 +1258,14 @@ void editor::Project::purgeReferencesToScene(uint32_t sceneId) {
     }
 }
 
-std::vector<uint32_t> editor::Project::loadClosedScenes(const std::vector<std::filesystem::path>& files) {
+void editor::Project::loadClosedScenes(std::vector<std::filesystem::path> files) {
+    // an image gives its name to the frames of sheets, so these count as renamed
+    const size_t numFiles = files.size();
+    for (size_t i = 0; i < numFiles; i++) {
+        const std::vector<fs::path> sheets = findSheetsWithImage(files[i]);
+        files.insert(files.end(), sheets.begin(), sheets.end());
+    }
+
     // the name is in every path, from the project, the assets or the Lua folder
     std::vector<std::string> names;
     for (const fs::path& file : files) {
@@ -1273,41 +1280,65 @@ std::vector<uint32_t> editor::Project::loadClosedScenes(const std::vector<std::f
         });
     };
 
+    std::set<fs::path> loaded;
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        loaded.insert(bundlePath);
+    }
+
     for (const fs::path& bundlePath : findBundleFiles()) {
         if (!entityBundles.count(bundlePath) && namesOne(bundlePath)) {
             loadBundleFile(bundlePath);
         }
     }
 
-    std::vector<uint32_t> sceneIds;
     for (size_t i = 0; i < scenes.size(); i++) {
         if (scenes[i].scene || scenes[i].filepath.empty() || !namesOne(scenes[i].filepath)) {
             continue;
         }
         if (loadScene(scenes[i].filepath, false, false)) {
-            sceneIds.push_back(scenes[i].id);
+            scenes[i].temporary = true;
         }
     }
-    return sceneIds;
+
+    // also the ones the scenes brought
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        bundle.temporary = !loaded.count(bundlePath);
+    }
 }
 
-void editor::Project::saveClosedScenes(const std::vector<uint32_t>& sceneIds) {
-    for (uint32_t sceneId : sceneIds) {
-        SceneProject* sceneProject = getScene(sceneId);
-        if (!sceneProject || !sceneProject->scene) {
+void editor::Project::saveClosedScenes() {
+    bool saved = false;
+    for (SceneProject& sceneProject : scenes) {
+        if (!sceneProject.temporary || !sceneProject.scene) {
             continue;
         }
-        if (sceneProject->isModified) {
-            writeSceneToPath(sceneId, sceneProject->filepath, false);
+        if (sceneProject.isModified && saveSceneFile(&sceneProject, sceneProject.filepath, false)) {
+            writeSceneSource(&sceneProject);
+            saved = true;
         }
 
-        deleteSceneProject(sceneProject);
-        sceneProject->isModified = false;
-        unlinkAllMaterialFiles(sceneId);
-        cleanupEntityBundlesForScene(sceneId);
+        deleteSceneProject(&sceneProject);
+        sceneProject.isModified = false;
+        sceneProject.temporary = false;
+        unlinkAllMaterialFiles(sceneProject.id);
+        for (auto& [bundlePath, bundle] : entityBundles) {
+            bundle.instances.erase(sceneProject.id);
+        }
     }
-    // and the bundles loaded without a scene
-    cleanupEntityBundlesForScene(NULL_PROJECT_SCENE);
+    if (saved) {
+        configureGenerator();
+    }
+
+    // only what the rename loaded goes away, under the name it has now
+    for (auto it = entityBundles.begin(); it != entityBundles.end(); ) {
+        EntityBundle& bundle = it->second;
+        const bool unload = bundle.temporary && bundle.instances.empty() && !isStandaloneBundle(it->first);
+        bundle.temporary = false;
+        if (unload && bundle.isModified) {
+            saveEntityBundleToDisk(it->first);
+        }
+        it = unload ? entityBundles.erase(it) : std::next(it);
+    }
 }
 
 std::vector<std::filesystem::path> editor::Project::findSheetsWithImage(const std::filesystem::path& image) const {
@@ -1335,8 +1366,13 @@ std::vector<std::filesystem::path> editor::Project::findSheetsWithImage(const st
 
 editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files)
     : project(project) {
-    if (project) {
-        sceneIds = project->loadClosedScenes(files);
+    // nothing is saved or generated while a scene plays
+    if (project && project->isAnyScenePlaying()) {
+        Out::warning("Scenes that are not open keep the old path of a file renamed during Play");
+        this->project = nullptr;
+    }
+    if (this->project) {
+        this->project->loadClosedScenes(files);
     }
 }
 
@@ -1345,7 +1381,7 @@ editor::ClosedSceneRename::~ClosedSceneRename() {
         return;
     }
     try {
-        project->saveClosedScenes(sceneIds);
+        project->saveClosedScenes();
     } catch (const std::exception& e) {
         Out::error("Closed scenes were not updated: %s", e.what());
     }
@@ -1505,6 +1541,14 @@ void editor::Project::remapEntityBundleFilePath(const std::filesystem::path& old
         for (const auto& [sceneId, instances] : updatedBundle.instances) {
             if (!instances.empty()) {
                 affectedSceneIds.insert(sceneId);
+            }
+        }
+        // the hash of the version each scene holds follows the name
+        for (SceneProject& sceneProject : scenes) {
+            auto hash = sceneProject.bundleHashes.find(it->first.generic_string());
+            if (hash != sceneProject.bundleHashes.end()) {
+                sceneProject.bundleHashes[updatedPath.generic_string()] = hash->second;
+                sceneProject.bundleHashes.erase(it->first.generic_string());
             }
         }
 
@@ -7914,6 +7958,10 @@ bool editor::Project::saveSceneShaderKeys(const SceneProject* sceneProject) {
 }
 
 bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
+    // a renamed path changes no key of a scene that was never drawn
+    if (sceneProject->temporary) {
+        return sceneProject->shaderKeysStale;
+    }
     auto meshSystem = sceneProject->scene->getSystem<MeshSystem>();
     bool keysComplete = !sceneProject->needUpdateRender && sceneProject->scene->getSystem<RenderSystem>()->isAllLoaded() &&
         !meshSystem->hasPendingAsyncModelLoads() && !meshSystem->hasPendingFoliageUpdates();

@@ -131,6 +131,8 @@ namespace doriax::editor{
         std::set<ShaderKey> shaderKeys;
         // Keys may miss variants: file changed outside the editor, or saved before all of it loaded
         bool shaderKeysStale = false;
+        // Loaded only while a file is renamed, and never drawn
+        bool temporary = false;
         // Content hash of the bundle version its instances hold, by bundle path: the scene
         // stores only their roots, and the file can change while it is open
         std::map<std::string, std::string> bundleHashes;
@@ -944,8 +946,8 @@ namespace doriax::editor{
         // moves the open tabs of a file or folder
         static void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // See ClosedSceneRename
-        std::vector<uint32_t> loadClosedScenes(const std::vector<std::filesystem::path>& files);
-        void saveClosedScenes(const std::vector<uint32_t>& sceneIds);
+        void loadClosedScenes(std::vector<std::filesystem::path> files);
+        void saveClosedScenes();
         // Sheets with a frame of this image
         std::vector<std::filesystem::path> findSheetsWithImage(const std::filesystem::path& image) const;
         void cleanupMaterialFilePath(const std::filesystem::path& deletedPath);
@@ -1218,7 +1220,6 @@ namespace doriax::editor{
     class ClosedSceneRename {
     private:
         Project* project;
-        std::vector<uint32_t> sceneIds;
 
     public:
         ClosedSceneRename(Project* project, const std::vector<std::filesystem::path>& files);

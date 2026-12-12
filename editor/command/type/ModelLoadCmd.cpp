@@ -329,6 +329,14 @@ void editor::ModelLoadCmd::finalizeLoad(){
     ModelComponent& newModel = scene->getComponent<ModelComponent>(entity);
     newModel.needUpdateModel = false;
 
+    // asked together with another file, which only now is known
+    std::string reason;
+    if (newModel.mergeStaticMeshes && !scene->getSystem<MeshSystem>()->canMergeStaticModel(newModel, &reason)) {
+        Out::warning("Model '%s' is not merged: %s", newModel.filename.c_str(), reason.c_str());
+        newModel.mergeStaticMeshes = false;
+        newModel.loadedMergeStaticMeshes = false;
+    }
+
     std::vector<Entity> newSubEntities;
     ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
     for (const auto& e : newSubEntities){
@@ -414,7 +422,9 @@ bool editor::ModelLoadCmd::execute(){
     MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
-    if (hasMergeStaticMeshesOverride && mergeStaticMeshesOverride) {
+    // of the file it has: the load itself refuses another one that can't merge
+    if (hasMergeStaticMeshesOverride && mergeStaticMeshesOverride &&
+            MeshSystem::getModelFilenameKey(model.filename) == MeshSystem::getModelFilenameKey(modelPath)) {
         std::string reason;
         if (!scene->getSystem<MeshSystem>()->canMergeStaticModel(model, &reason)) {
             Out::warning("Cannot merge static model '%s': %s", model.filename.c_str(), reason.c_str());
