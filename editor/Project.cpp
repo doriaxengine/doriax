@@ -1874,6 +1874,41 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
     }
 }
 
+void editor::Project::addPendingRename(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir) {
+    // an undo in the same Play takes back the move before it
+    if (!pendingRenames.empty() && pendingRenames.back().sheetPath.empty() && pendingRenames.back().from == to && pendingRenames.back().to == from) {
+        pendingRenames.pop_back();
+        return;
+    }
+    pendingRenames.push_back({from, to, isDir, "", {}});
+}
+
+void editor::Project::addPendingFrameRename(const std::string& sheetPath, const std::map<std::string, std::string>& renamed) {
+    if (!renamed.empty()) {
+        pendingRenames.push_back({{}, {}, false, sheetPath, renamed});
+    }
+}
+
+void editor::Project::applyPendingRenames() {
+    if (pendingRenames.empty() || isAnyScenePlaying()) {
+        return;
+    }
+    std::vector<PendingRename> renames;
+    renames.swap(pendingRenames);
+    for (const PendingRename& rename : renames) {
+        if (!rename.sheetPath.empty()) {
+            const fs::path sheetFile = resolveAssetPath(FileUtils::pathFromUtf8(rename.sheetPath));
+            ClosedSceneRename closedScenes(this, {{sheetFile, sheetFile}});
+            renameSheetFrames(rename.sheetPath, rename.frames);
+            continue;
+        }
+        // open scenes followed it already, closed ones still have the old path
+        ClosedSceneRename closedScenes(this, {{rename.from, rename.to}});
+        closedScenes.moved(rename.from, rename.to, rename.isDir);
+        remapFilePaths(rename.from, rename.to, rename.isDir);
+    }
+}
+
 void editor::Project::loadClosedScenes(std::vector<std::filesystem::path> files) {
     // an image gives its name to the frames of sheets, so these count as renamed
     const size_t numFiles = files.size();
@@ -1972,9 +2007,9 @@ editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector
     if (!project || moves.empty()) {
         return;
     }
-    // nothing is saved while a scene plays
+    // nothing is saved while a scene plays, closed scenes follow after Stop
     if (project->isAnyScenePlaying()) {
-        Out::warning("Scenes that are not open keep the old path of a file renamed during Play");
+        mode = Mode::LATER;
     } else if (project->canRewriteClosedFiles(moves)) {
         mode = Mode::TEXT;
     } else {
@@ -1989,7 +2024,9 @@ editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector
 }
 
 void editor::ClosedSceneRename::moved(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir) {
-    if (mode == Mode::TEXT) {
+    if (mode == Mode::LATER) {
+        project->addPendingRename(from, to, isDir);
+    } else if (mode == Mode::TEXT) {
         project->rewriteClosedFiles(from, to, isDir);
     }
 }

@@ -2495,6 +2495,7 @@ void editor::App::engineRender(){
     project.refreshLinkedMaterials();
     project.refreshFbxImports();
     project.refreshSpriteSheets();
+    project.applyPendingRenames();
     project.updateGeneratedSources();
     renderedSceneThisFrame = false;
     const uint32_t selectedSceneId = project.getSelectedSceneId();

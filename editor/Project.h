@@ -396,6 +396,16 @@ namespace doriax::editor{
         // True when the standalone build sources need an update on the main thread
         std::atomic<bool> generatedSourcesDirty{false};
 
+        // a move made during Play, or frames renamed in a sheet
+        struct PendingRename {
+            std::filesystem::path from;
+            std::filesystem::path to;
+            bool isDir = false;
+            std::string sheetPath;
+            std::map<std::string, std::string> frames;
+        };
+        std::vector<PendingRename> pendingRenames;
+
         std::vector<SceneProject> scenes;
         int sceneTypeChanges = 0;  // queued by setSceneType
         int stopCleanups = 0;      // queued by finalizeStop
@@ -953,6 +963,10 @@ namespace doriax::editor{
         void rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
         // What is loaded follows a moved file or folder
         void remapFilePaths(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        // Closed scenes follow the moves of a Play once it stops
+        void addPendingRename(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        void addPendingFrameRename(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        void applyPendingRenames();
         // a closed scene loaded for a move, with the bundles it brings
         void loadTemporaryScene(size_t index);
         // Sheets with a frame of this image
@@ -1223,10 +1237,10 @@ namespace doriax::editor{
     };
 
     // Scenes and bundles that are not open name files too. A move changes their text, or
-    // loads them while it runs and saves them after, never during Play
+    // loads them while it runs and saves them after; during Play they wait for Stop
     class ClosedSceneRename {
     private:
-        enum class Mode { NONE, TEXT, LOAD };
+        enum class Mode { NONE, TEXT, LOAD, LATER };
         Project* project;
         Mode mode = Mode::NONE;
 

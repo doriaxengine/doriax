@@ -20,6 +20,9 @@ bool editor::SheetEditCmd::apply(const SpriteSheet& from, const SpriteSheet& to)
     const PackedSheet* packed = project->getPackedSheet(sheetPath);
     const std::map<std::string, std::string> renamed = (packed ? *packed : unpacked).getRenamedFrames(from, to);
     if (!renamed.empty()){
+        // after Stop for closed scenes
+        if (project->isAnyScenePlaying())
+            project->addPendingFrameRename(sheetPath, renamed);
         const fs::path sheetFile = project->resolveAssetPath(FileUtils::pathFromUtf8(sheetPath));
         ClosedSceneRename closedScenes(project, {{sheetFile, sheetFile}});
         project->renameSheetFrames(sheetPath, renamed);
