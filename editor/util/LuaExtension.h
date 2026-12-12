@@ -29,12 +29,15 @@ namespace doriax::editor {
         // its text, or falseAnswer for false
         void callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer = nullptr,
                           const char* falseAnswer = "it asked to stop");
+        // Whether the state its functions are kept in is still open
+        std::shared_ptr<bool> getOpen() const;
 
     protected:
         std::string load() override;
 
     private:
         lua_State* state = nullptr;
+        std::shared_ptr<bool> open = std::make_shared<bool>(false);
     };
 
 }

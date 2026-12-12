@@ -875,6 +875,8 @@ namespace doriax::editor{
         std::filesystem::path getImportedModelPath(const std::filesystem::path& fbxPath) const;
         // Stops the reimports while an export reads the scenes
         void setFbxImportsPaused(bool paused);
+        // True while an export runs
+        bool areFbxImportsPaused() const;
         // For exports: applies the reloads of imports done before, fails while one of their models loads
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails

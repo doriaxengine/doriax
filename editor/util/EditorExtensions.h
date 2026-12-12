@@ -128,6 +128,8 @@ namespace doriax::editor {
             ai::Json values;
             std::filesystem::path path;
             std::filesystem::file_time_type time;
+            // there and not JSON, as after a merge: never written over
+            bool broken = false;
         };
         // the project's and the user's
         SettingsFile settings[2];
@@ -145,6 +147,8 @@ namespace doriax::editor {
         std::deque<std::string> importQueue;
         std::set<std::string> queuedImports;
         uint64_t assetGeneration = 0;
+        // the Output said the assets folder is out of the scan
+        bool assetsOutsideTold = false;
 
         std::mutex eventsMutex;
         std::vector<Event> events;
@@ -169,6 +173,8 @@ namespace doriax::editor {
         std::string toAssetPath(const std::string& path) const;
         std::string fromAssetPath(const std::string& asset) const;
         bool hasImports() const;
+        // The project's scan sees the assets folder, whose files it imports
+        bool scansAssets();
         // queues the imports a scan of the project finds due
         void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned);
         // false, with failure, when the import failed

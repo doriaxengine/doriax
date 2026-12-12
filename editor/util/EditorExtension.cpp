@@ -71,10 +71,15 @@ void editor::EditorExtension::start() {
 
     const std::string error = load();
     if (!error.empty()) {
-        // its windows wait for the code, showing why
         Out::error(error);
-        windows = std::move(waiting);
-        for (Window& window : windows) window.error = error;
+        // the windows it did not add again wait for the code, showing why
+        for (Window& window : waiting) {
+            const bool added = std::any_of(windows.begin(), windows.end(), [&window](const Window& other) { return other.title == window.title; });
+            if (added) continue;
+            window.draw = nullptr;
+            window.error = error;
+            windows.push_back(std::move(window));
+        }
     }
 }
 
@@ -220,6 +225,10 @@ std::string editor::EditorExtension::addAssetType(AssetType type) {
     for (std::string& extension : type.extensions) {
         if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\") != std::string::npos) {
             return "Editor.addAssetType(\"" + extension + "\"): an extension starts with a dot, as \".txt\"";
+        }
+        // files are told apart by their last one
+        if (extension.find('.', 1) != std::string::npos) {
+            return "Editor.addAssetType(\"" + extension + "\"): only the last extension of a name counts, as \"" + extension.substr(extension.rfind('.')) + "\"";
         }
         std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         // what the editor opens itself stays its own

@@ -147,7 +147,13 @@ void editor::ExtensionGizmo::text(const Vector3& position, const std::string& te
 
 editor::ExtensionGizmo::Drag editor::ExtensionGizmo::point(const std::string& id, Vector3& position, const Vector4& color, float size, Plane plane) {
     Drag result;
-    const bool mine = drag.active && drag.sceneId == view.sceneId && drag.owner == owner && drag.id == id;
+    bool mine = drag.active && drag.sceneId == view.sceneId && drag.owner == owner && drag.id == id;
+    // an undo or redo ended the drag's step, and so the drag
+    if (mine && !drag.ending && !CommandHandle::get(drag.sceneId)->isGrouping()) {
+        drag = ActiveDrag();
+        mine = false;
+        pressed = true;
+    }
     if (mine && !drag.ending) {
         drag.lastFrame = ImGui::GetFrameCount();
         Vector3 at;

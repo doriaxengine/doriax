@@ -28,29 +28,35 @@ namespace {
     const char* extensionKey = "doriax.editorExtension";
     const int maxJsonDepth = 64;
 
-    // A Lua function kept in the registry while the editor may call it
-    struct LuaFunction {
-        lua_State* L;
-        int ref;
-
-        // the one at this stack index
-        LuaFunction(lua_State* L, int index) : L(L) {
-            lua_pushvalue(L, index);
-            ref = luaL_ref(L, LUA_REGISTRYINDEX);
-        }
-        ~LuaFunction() {
-            luaL_unref(L, LUA_REGISTRYINDEX, ref);
-        }
-        LuaFunction(const LuaFunction&) = delete;
-        LuaFunction& operator=(const LuaFunction&) = delete;
-    };
-
     editor::LuaExtension* getExtension(lua_State* L) {
         lua_getfield(L, LUA_REGISTRYINDEX, extensionKey);
         auto* extension = static_cast<editor::LuaExtension*>(lua_touserdata(L, -1));
         lua_pop(L, 1);
         return extension;
     }
+
+    // A Lua function kept in the registry while the editor may call it
+    struct LuaFunction {
+        // the state's main thread: a coroutine the call came from can go
+        lua_State* L;
+        int ref;
+        std::shared_ptr<bool> open;
+
+        // the one at this stack index
+        LuaFunction(lua_State* from, int index) : open(getExtension(from)->getOpen()) {
+            lua_rawgeti(from, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+            L = lua_tothread(from, -1);
+            lua_pop(from, 1);
+            lua_pushvalue(from, index);
+            ref = luaL_ref(from, LUA_REGISTRYINDEX);
+        }
+        ~LuaFunction() {
+            // nothing to give back to a closed state
+            if (*open) luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        }
+        LuaFunction(const LuaFunction&) = delete;
+        LuaFunction& operator=(const LuaFunction&) = delete;
+    };
 
     // Leaves print()'s text on the stack; Lua builds it, as __tostring can raise
     void pushLogLine(lua_State* L) {
@@ -136,13 +142,15 @@ namespace {
             editor::LuaExtension* extension = getExtension(L);
             const auto function = std::make_shared<LuaFunction>(L, 2);
             failed = pushError(L, extension->on(event, [extension, function](const std::vector<std::string>& args) {
+                extension->lastError.clear();
                 std::string answer;
                 extension->callFunction(function->ref, [&args](lua_State* L) {
                     if (!lua_checkstack(L, static_cast<int>(args.size()))) return 0;
                     for (const std::string& arg : args) lua_pushlstring(L, arg.data(), arg.size());
                     return static_cast<int>(args.size());
                 }, &answer);
-                return answer;
+                // an error stops an export too; it is in the Output window already
+                return extension->lastError.empty() ? answer : std::string("its error is above");
             }));
         }
         return raise(L, failed);
@@ -991,9 +999,16 @@ void editor::LuaExtension::stop() {
     // its functions leave the registry before the state ends
     EditorExtension::stop();
     if (state) {
+        // what a finalizer adds while it closes keeps no reference
+        *open = false;
         lua_close(state);
         state = nullptr;
+        EditorExtension::stop();
     }
+}
+
+std::shared_ptr<bool> editor::LuaExtension::getOpen() const {
+    return open;
 }
 
 fs::file_time_type editor::LuaExtension::getSourcesTime() const {
@@ -1020,6 +1035,8 @@ std::string editor::LuaExtension::load() {
         return "Plugin " + getPlugin() + ": could not create its Lua state";
     }
     state = L;
+    // a new flag: functions of an earlier state keep theirs
+    open = std::make_shared<bool>(true);
     luaL_openlibs(L);
 
     lua_pushlightuserdata(L, this);
@@ -1049,13 +1066,15 @@ std::string editor::LuaExtension::load() {
     if (status == LUA_OK) {
         status = lua_pcall(L, 0, 0, handler);
     }
+    std::string error;
     if (status != LUA_OK) {
+        // its windows show it until the script is fixed
         const char* message = lua_tostring(L, -1);
-        failed(message ? message : "error");
+        error = "Plugin " + getPlugin() + ": " + (message ? message : "error");
         lua_pop(L, 1);
     }
     lua_pop(L, 1);
-    return "";
+    return error;
 }
 
 void editor::LuaExtension::callFunction(int function, const std::vector<std::string>& args, std::optional<int> number) {

@@ -139,6 +139,8 @@ namespace doriax::editor {
         virtual void update() {}
         // What the Output says after a reload, if anything
         virtual std::string getReloadText() const { return ""; }
+        // Its code is not ready yet, as a C++ part that builds
+        virtual bool isLoading() const { return false; }
         // Titles of its open windows, and of those that wait for its code
         std::set<std::string> getOpenWindows() const;
 
