@@ -373,6 +373,33 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
 }
 
+// No file: the entity stays, with what it had besides the model
+void editor::ModelLoadCmd::clearModel(){
+    SceneProject* sceneProject = project->getScene(sceneId);
+    Scene* scene = sceneProject->scene;
+
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const bool hadFile = !model.filename.empty();
+    ProjectUtils::clearModelNodes(model);
+    model.filename.clear();
+    model.loadedFilename.clear();
+    model.loadedMergeStaticMeshes = false;
+    model.needUpdateModel = false;
+
+    // the file built the mesh and skin of the entity itself
+    if (hadFile && scene->findComponent<MeshComponent>(entity)){
+        scene->removeComponent<MeshComponent>(entity);
+    }
+    if (hadFile && scene->findComponent<SkinComponent>(entity)){
+        scene->removeComponent<SkinComponent>(entity);
+    }
+
+    sceneProject->isModified = true;
+    if (project->isEntityInBundle(sceneId, entity)){
+        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, {"filename"});
+    }
+}
+
 void editor::ModelLoadCmd::schedulePoll(){
     auto cancel = cancelFlag;
     Backend::getApp().enqueueMainThreadTask([this, cancel]() {
@@ -394,7 +421,7 @@ void editor::ModelLoadCmd::schedulePoll(){
 
 bool editor::ModelLoadCmd::execute(){
     // An FBX loads from its import, created here the first time
-    if (!project->prepareModelFile(modelPath)) {
+    if (!modelPath.empty() && !project->prepareModelFile(modelPath)) {
         return false;
     }
 
@@ -487,6 +514,9 @@ bool editor::ModelLoadCmd::execute(){
     // snapshot, so the entities on them are also kept when the file changes.
     if (firstExecution && !reuseHierarchy && (sameModelFile || !ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities))) {
         recordArrangement(sceneProject, model, sameModelFile);
+    } else if (firstExecution && modelPath.empty()) {
+        // a cleared model keeps them, under itself
+        parkedEntities = collectAttachments(sceneProject, entity, model);
     }
     parkEntities(sceneProject, entity, parkedEntities);
 
@@ -510,6 +540,11 @@ bool editor::ModelLoadCmd::execute(){
         oldRuntimeNodesDestroyed = ProjectUtils::destroyModelNodes(scene, model);
     }
     model.mergeStaticMeshes = requestedMergeStaticMeshes;
+
+    if (modelPath.empty()){
+        clearModel();
+        return true;
+    }
 
     if (tryLoad()){
         finalizeLoad();

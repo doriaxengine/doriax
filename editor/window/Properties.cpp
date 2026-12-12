@@ -6782,7 +6782,11 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 void editor::Properties::drawModelComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     beginTable(cpType, getLabelSize("Model File"));
 
-    propertyHeader("Model File");
+    // the reset clears the file, and the parts it built
+    const bool hasModelFile = entities.size() == 1 && !sceneProject->scene->getComponent<ModelComponent>(entities[0]).filename.empty();
+    if (propertyHeader("Model File", -1, hasModelFile) && sceneProject->playState == ScenePlayState::STOPPED) {
+        CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new ModelLoadCmd(project, sceneProject->id, entities[0], ""));
+    }
 
     if (entities.size() == 1) {
         Entity entity = entities[0];

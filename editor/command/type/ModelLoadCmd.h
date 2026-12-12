@@ -97,6 +97,7 @@ namespace doriax::editor{
 
         bool tryLoad();
         void finalizeLoad();
+        void clearModel();
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);
