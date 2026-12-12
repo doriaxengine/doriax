@@ -437,12 +437,20 @@ namespace doriax_editor {
             guard([user] { (*static_cast<std::function<void()>*>(user))(); });
         }
 
-        inline void eventCallback(void* user, const char* const* args, int count) {
+        inline const char* eventCallback(void* user, const char* const* args, int count) {
+            // kept for the editor to read after the function returns
+            static std::string answer;
+            answer.clear();
             guard([&] {
                 std::vector<std::string> list;
                 for (int i = 0; i < count; i++) list.emplace_back(args[i]);
-                (*static_cast<std::function<void(const std::vector<std::string>&)>*>(user))(list);
+                answer = (*static_cast<std::function<std::string(const std::vector<std::string>&)>*>(user))(list);
             });
+            return answer.empty() ? nullptr : answer.c_str();
+        }
+
+        inline void pathCallback(void* user, const char* path) {
+            guard([&] { (*static_cast<std::function<void(const std::string&)>*>(user))(path); });
         }
 
         inline void lineCallback(void* user, const char* line) {
@@ -559,7 +567,47 @@ namespace doriax_editor {
 
         // Calls the function each time the event happens, with its arguments
         inline void on(const std::string& event, std::function<void(const std::vector<std::string>&)> run) {
-            detail::check(detail::api()->on(detail::api()->host, event.c_str(), detail::eventCallback, detail::keep(std::move(run))));
+            std::function<std::string(const std::vector<std::string>&)> function = [run](const std::vector<std::string>& args) {
+                run(args);
+                return std::string();
+            };
+            detail::check(detail::api()->on(detail::api()->host, event.c_str(), detail::eventCallback, detail::keep(std::move(function))));
+        }
+
+        // Runs before an export, and can stop it: check returns why, or
+        // an empty text to let it go on. kind is "source", "desktop" or "web"
+        inline void onBeforeExport(std::function<std::string(const std::string& folder, const std::string& kind)> check) {
+            std::function<std::string(const std::vector<std::string>&)> function = [check](const std::vector<std::string>& args) {
+                return check(args.size() > 0 ? args[0] : "", args.size() > 1 ? args[1] : "");
+            };
+            detail::check(detail::api()->on(detail::api()->host, "beforeExport", detail::eventCallback, detail::keep(std::move(function))));
+        }
+
+        // A button of the scene views' toolbar; run gets the scene and its selection
+        inline void addToolbarButton(const std::string& label, std::function<void(const Context&)> run, const std::string& tooltip = "") {
+            detail::check(detail::api()->addToolbarButton(detail::api()->host, label.c_str(), tooltip.c_str(), detail::contextCallback, detail::keep(std::move(run))));
+        }
+
+        // Opens the files of these extensions, as ".txt", when they are double
+        // clicked in the Resources window; run gets the path in the project
+        inline void addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run) {
+            std::vector<const char*> list;
+            for (const std::string& extension : extensions) list.push_back(extension.c_str());
+            detail::check(detail::api()->addFileOpener(detail::api()->host, list.empty() ? nullptr : list.data(), static_cast<int>(list.size()),
+                detail::pathCallback, detail::keep(std::move(run))));
+        }
+
+        // A value the plugin keeps between sessions: in the project, for
+        // everyone, or only for this user. The fallback when it has none
+        inline Value getSetting(const std::string& name, const Value& fallback = Value(), bool user = false) {
+            const char* json = detail::api()->getSetting(detail::api()->host, name.c_str(), user ? 1 : 0);
+            Value value;
+            return (json && Value::parse(json, value)) ? value : fallback;
+        }
+
+        // Nothing, Value(), removes it
+        inline void setSetting(const std::string& name, const Value& value, bool user = false) {
+            detail::check(detail::api()->setSetting(detail::api()->host, name.c_str(), value.isNull() ? nullptr : value.dump().c_str(), user ? 1 : 0));
         }
 
         // What an editor action answered

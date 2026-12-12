@@ -65,7 +65,8 @@ void EditorHost::reloadPlugins() {
 void EditorHost::postPluginEvent(const std::string&, const std::vector<std::string>&) {
 }
 
-void EditorHost::runPluginEvent(const std::string&, const std::vector<std::string>&) {
+std::string EditorHost::runPluginEvent(const std::string&, const std::vector<std::string>&) {
+    return "";
 }
 
 void EditorHost::requestScenePlayFocus(uint32_t) {

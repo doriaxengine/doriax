@@ -53,7 +53,8 @@ typedef struct DoriaxEditorContext {
 
 typedef void (*DoriaxEditorCallback)(void* user);
 typedef void (*DoriaxEditorContextCallback)(void* user, const DoriaxEditorContext* context);
-typedef void (*DoriaxEditorEventCallback)(void* user, const char* const* args, int count);
+/* Returns NULL. For beforeExport, a text returned stops the export with it */
+typedef const char* (*DoriaxEditorEventCallback)(void* user, const char* const* args, int count);
 typedef void (*DoriaxEditorGizmoCallback)(void* user, const DoriaxEditorGizmoView* view);
 typedef void (*DoriaxEditorRunCallback)(void* user, const char* output, int code);
 typedef void (*DoriaxEditorLineCallback)(void* user, const char* line);
@@ -150,6 +151,17 @@ typedef struct DoriaxEditorApi {
      * every selected entity has these components. Returns NULL, or why not */
     const char* (*addInspector)(void* host, const char* title, const char* const* components, int componentCount,
                                 DoriaxEditorContextCallback draw, void* user);
+    /* A button of the scene views' toolbar. tooltip can be NULL. Returns NULL, or why not */
+    const char* (*addToolbarButton)(void* host, const char* label, const char* tooltip, DoriaxEditorContextCallback run, void* user);
+    /* Opens the files of these extensions, as ".txt", when they are double
+     * clicked in the Resources window; run gets the path. Returns NULL, or why not */
+    const char* (*addFileOpener)(void* host, const char* const* extensions, int extensionCount, DoriaxEditorLineCallback run, void* user);
+
+    /* A value the plugin keeps, as JSON: in the project for everyone, or
+     * with user != 0 only for this user. getSetting returns NULL when it has
+     * none. setSetting removes it with a NULL value, and returns NULL or why not */
+    const char* (*getSetting)(void* host, const char* name, int user);
+    const char* (*setSetting)(void* host, const char* name, const char* value, int user);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

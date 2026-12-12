@@ -65,9 +65,23 @@ namespace doriax::editor {
             std::string error; // stops drawing it until a reload
         };
 
+        // A button of the scene views' toolbar
+        struct ToolbarButton {
+            std::string label;
+            std::string tooltip;
+            std::function<void(const Context&)> run;
+        };
+
+        // Opens files of the Resources window by their extension
+        struct FileOpener {
+            std::vector<std::string> extensions; // lower case, with the dot
+            std::function<void(const std::string&)> run;
+        };
+
         struct Handler {
             std::string event;
-            std::function<void(const std::vector<std::string>&)> run;
+            // returns why what the event announces must stop, or nothing
+            std::function<std::string(const std::vector<std::string>&)> run;
         };
 
         // A program of run(), on a thread of its own
@@ -119,12 +133,20 @@ namespace doriax::editor {
         std::string addWindow(const std::string& title, std::function<void()> draw, bool open);
         // False with no window of this title
         bool setWindowOpen(const std::string& title, bool open);
-        std::string on(const std::string& event, std::function<void(const std::vector<std::string>&)> run);
+        std::string on(const std::string& event, std::function<std::string(const std::vector<std::string>&)> run);
         // draw runs each frame for each scene view being edited
         void addGizmo(std::function<void(const GizmoView&)> draw);
         // An item of the entities' or the files' context menu
         std::string addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run);
         std::string addInspector(const std::string& title, const std::vector<std::string>& components, std::function<void(const Context&)> draw);
+        std::string addToolbarButton(const std::string& label, const std::string& tooltip, std::function<void(const Context&)> run);
+        // run gets the file, relative to the project folder
+        std::string addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run);
+        // A value the plugin keeps: in the project, for everyone, or only
+        // for this user. Null when it has none
+        ai::Json getSetting(const std::string& name, bool user) const;
+        // Null removes it. Returns why it could not be saved
+        std::string setSetting(const std::string& name, const ai::Json& value, bool user);
         // An editor action; result is set when it ran
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
         // A shell command, or a program with its arguments when it has one.
@@ -147,6 +169,8 @@ namespace doriax::editor {
         std::vector<std::function<void(const GizmoView&)>> gizmos;
         std::vector<ContextItem> contextItems;
         std::vector<Inspector> inspectors;
+        std::vector<ToolbarButton> toolbarButtons;
+        std::vector<FileOpener> fileOpeners;
         std::filesystem::file_time_type sourcesTime;
         // of the last function that failed
         std::string lastError;

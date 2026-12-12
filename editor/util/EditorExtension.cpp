@@ -13,6 +13,7 @@
 #include "ai/HttpClient.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <set>
 
@@ -61,6 +62,8 @@ void editor::EditorExtension::start() {
     gizmos.clear();
     contextItems.clear();
     inspectors.clear();
+    toolbarButtons.clear();
+    fileOpeners.clear();
 
     const std::string error = load();
     if (!error.empty()) {
@@ -96,6 +99,8 @@ void editor::EditorExtension::stop() {
     gizmos.clear();
     contextItems.clear();
     inspectors.clear();
+    toolbarButtons.clear();
+    fileOpeners.clear();
     for (Window& window : windows) {
         window.draw = nullptr;
     }
@@ -150,7 +155,7 @@ bool editor::EditorExtension::setWindowOpen(const std::string& title, bool open)
     return false;
 }
 
-std::string editor::EditorExtension::on(const std::string& event, std::function<void(const std::vector<std::string>&)> run) {
+std::string editor::EditorExtension::on(const std::string& event, std::function<std::string(const std::vector<std::string>&)> run) {
     const auto known = std::find_if(std::begin(eventNames), std::end(eventNames),
         [&event](const char* name) { return event == name; });
     if (known == std::end(eventNames)) {
@@ -184,6 +189,57 @@ std::string editor::EditorExtension::addInspector(const std::string& title, cons
     }
     inspectors.push_back({title, components, std::move(draw), ""});
     return "";
+}
+
+std::string editor::EditorExtension::addToolbarButton(const std::string& label, const std::string& tooltip, std::function<void(const Context&)> run) {
+    if (label.empty()) return "Editor.addToolbarButton: the label is empty";
+    for (ToolbarButton& button : toolbarButtons) {
+        if (button.label == label) {
+            button.tooltip = tooltip;
+            button.run = std::move(run);
+            return "";
+        }
+    }
+    toolbarButtons.push_back({label, tooltip, std::move(run)});
+    return "";
+}
+
+std::string editor::EditorExtension::addFileOpener(const std::vector<std::string>& extensions, std::function<void(const std::string&)> run) {
+    FileOpener opener;
+    for (std::string extension : extensions) {
+        if (extension.size() < 2 || extension[0] != '.') {
+            return "Editor.addFileOpener(\"" + extension + "\"): an extension starts with a dot, as \".txt\"";
+        }
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        opener.extensions.push_back(extension);
+    }
+    if (opener.extensions.empty()) return "Editor.addFileOpener needs an extension";
+    opener.run = std::move(run);
+    fileOpeners.push_back(std::move(opener));
+    return "";
+}
+
+editor::ai::Json editor::EditorExtension::getSetting(const std::string& name, bool user) const {
+    const ai::Json& all = manager.getSettings(user);
+    const auto mine = all.find(plugin);
+    if (mine == all.end() || !mine->is_object()) return nullptr;
+    const auto value = mine->find(name);
+    return value == mine->end() ? ai::Json(nullptr) : *value;
+}
+
+std::string editor::EditorExtension::setSetting(const std::string& name, const ai::Json& value, bool user) {
+    if (name.empty()) return "Editor.setSetting: the name is empty";
+    ai::Json& all = manager.getSettings(user);
+    if (value.is_null()) {
+        const auto mine = all.find(plugin);
+        if (mine == all.end() || !mine->is_object() || !mine->erase(name)) return "";
+        if (mine->empty()) all.erase(plugin);
+    } else {
+        if (!all[plugin].is_object()) all[plugin] = ai::Json::object();
+        if (all[plugin].contains(name) && all[plugin][name] == value) return "";
+        all[plugin][name] = value;
+    }
+    return manager.saveSettings(user) ? "" : "Editor.setSetting: the settings file could not be written";
 }
 
 void editor::EditorExtension::addGizmo(std::function<void(const GizmoView&)> draw) {

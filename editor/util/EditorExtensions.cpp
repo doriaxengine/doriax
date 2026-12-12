@@ -15,7 +15,9 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <fstream>
 #include <map>
 
 using namespace doriax;
@@ -71,8 +73,8 @@ void editor::EditorExtensions::post(const std::string& event, const std::vector<
     events.push_back({event, args});
 }
 
-void editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
-    dispatch({event, args});
+std::string editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
+    return dispatch({event, args});
 }
 
 void editor::EditorExtensions::closeProject() {
@@ -84,14 +86,18 @@ void editor::EditorExtensions::closeProject() {
     loadedProjectPath.clear();
 }
 
-void editor::EditorExtensions::dispatch(const Event& event) {
+std::string editor::EditorExtensions::dispatch(const Event& event) {
+    std::string stopped;
     for (auto& extension : extensions) {
         // a handler can add others
         const std::vector<EditorExtension::Handler> handlers = extension->handlers;
         for (const EditorExtension::Handler& handler : handlers) {
-            if (handler.event == event.name) handler.run(event.args);
+            if (handler.event != event.name) continue;
+            const std::string reason = handler.run(event.args);
+            if (stopped.empty() && !reason.empty()) stopped = "Plugin " + extension->getPlugin() + ": " + reason;
         }
     }
+    return stopped;
 }
 
 void editor::EditorExtensions::dispatchPending() {
@@ -535,6 +541,71 @@ void editor::EditorExtensions::drawContextItems(const std::string& menu, const E
     ImGui::PushID("extensions");
     drawContextNode(root, context, picked);
     ImGui::PopID();
+}
+
+void editor::EditorExtensions::drawToolbar(const EditorExtension::Context& context) {
+    for (auto& extension : extensions) {
+        for (const EditorExtension::ToolbarButton& button : extension->toolbarButtons) {
+            ImGui::SameLine();
+            ImGui::PushID(("plugin:" + extension->getPlugin() + ":" + button.label).c_str());
+            if (ImGui::Button(button.label.c_str())) {
+                const auto run = button.run;
+                picked.push_back([run, context]() { run(context); });
+            }
+            ImGui::PopID();
+            if (!button.tooltip.empty()) ImGui::SetItemTooltip("%s", button.tooltip.c_str());
+        }
+    }
+}
+
+bool editor::EditorExtensions::openFile(const std::string& path) {
+    std::string extension = FileUtils::pathToUtf8(fs::u8path(path).extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (auto& part : extensions) {
+        for (const EditorExtension::FileOpener& opener : part->fileOpeners) {
+            if (std::find(opener.extensions.begin(), opener.extensions.end(), extension) == opener.extensions.end()) continue;
+            const auto run = opener.run;
+            picked.push_back([run, path]() { run(path); });
+            return true;
+        }
+    }
+    return false;
+}
+
+editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
+    SettingsFile& file = settings[user ? 1 : 0];
+    const fs::path path = loadedProjectPath.empty() ? fs::path()
+        : (user ? loadedProjectPath / ".doriax" / "user" / "plugin-settings.json" : loadedProjectPath / "plugin-settings.json");
+    // read again when another program, such as Git, changed it
+    std::error_code ec;
+    const fs::file_time_type time = path.empty() ? fs::file_time_type() : fs::last_write_time(path, ec);
+    if (path != file.path || ec || time != file.time) {
+        file.path = path;
+        file.time = ec ? fs::file_time_type() : time;
+        file.values = ai::Json::object();
+        std::ifstream in(path, std::ios::binary);
+        if (!path.empty() && in) {
+            ai::Json read = ai::Json::parse(in, nullptr, false);
+            if (read.is_object()) file.values = std::move(read);
+        }
+    }
+    return file.values;
+}
+
+bool editor::EditorExtensions::saveSettings(bool user) {
+    SettingsFile& file = settings[user ? 1 : 0];
+    if (file.path.empty()) return false;
+    std::error_code ec;
+    if (file.values.empty()) {
+        // no file for nothing
+        fs::remove(file.path, ec);
+        file.time = fs::file_time_type();
+        return !ec;
+    }
+    fs::create_directories(file.path.parent_path(), ec);
+    if (!FileUtils::writeIfChanged(file.path, file.values.dump(4, ' ', false, ai::Json::error_handler_t::replace) + "\n")) return false;
+    file.time = fs::last_write_time(file.path, ec);
+    return true;
 }
 
 void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components) {

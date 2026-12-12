@@ -3152,13 +3152,13 @@ void editor::App::postPluginEvent(const std::string& event, const std::vector<st
     extensions.post(event, args);
 }
 
-void editor::App::runPluginEvent(const std::string& event, const std::vector<std::string>& args) {
-    // Lua runs on the main thread only
+std::string editor::App::runPluginEvent(const std::string& event, const std::vector<std::string>& args) {
+    // editor parts run on the main thread only, where they can answer
     if (isMainThread()) {
-        extensions.run(event, args);
-    } else {
-        extensions.post(event, args);
+        return extensions.run(event, args);
     }
+    extensions.post(event, args);
+    return "";
 }
 
 void editor::App::saveAllCodeEditors() {
