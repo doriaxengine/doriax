@@ -521,8 +521,7 @@ static void drawDirectorySetting(
     const char* pathId,
     const char* buttonId,
     fs::path& directory,
-    const fs::path& defaultDirectory,
-    bool keepAbsolutePathOnError = false
+    const fs::path& defaultDirectory
 ) {
     // An empty directory already means the default root
     if (beginSettingsRow(label, !directory.empty() && directory != defaultDirectory)) {
@@ -555,11 +554,19 @@ static void drawDirectorySetting(
 
     std::error_code ec;
     fs::path relativePath = fs::relative(fs::path(selectedPath), project->getProjectPath(), ec);
-    if (!ec && !relativePath.empty()) {
-        directory = relativePath;
-    } else {
-        directory = keepAbsolutePathOnError ? fs::path(selectedPath) : defaultDirectory;
+    if (ec || relativePath.empty()) relativePath = fs::path(selectedPath);
+    // only a folder of the project, which keeps its files inside
+    // "assets directory", "Lua directory"
+    std::string name = label;
+    const size_t space = name.find(' ');
+    if (space != std::string::npos && space + 1 < name.size()) name[space + 1] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[space + 1])));
+    if (name.compare(0, 6, "Assets") == 0) name[0] = 'a';
+    const std::string outside = project->checkRootDir(relativePath, name);
+    if (!outside.empty()) {
+        getEditorHost().registerAlert(label, outside + ".");
+        return;
     }
+    directory = relativePath;
 }
 
 static void drawScriptDirsSetting(Project* project, std::vector<fs::path>& directories) {
@@ -1363,7 +1370,7 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
         );
         drawDirectorySetting(
             m_project, "Lua Directory", nullptr, "##LuaPath", "Browse##lua",
-            m_luaDir, fs::path(Project::defaultLuaDir), true
+            m_luaDir, fs::path(Project::defaultLuaDir)
         );
         drawScriptDirsSetting(m_project, m_scriptDirs);
     });

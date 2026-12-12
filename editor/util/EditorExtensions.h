@@ -34,6 +34,12 @@ namespace doriax::editor {
 
         // Once a frame: follows the project and script changes
         void update(Project* project, ResourcesWindow* resourcesWindow);
+        // Without the editor's windows, as for an export from the command
+        // line: loads the plugins' editor parts and waits for their C++ to
+        // build. trust runs the project's own, as for a trusted project
+        void loadHeadless(Project* project, bool trust);
+        // The plugins whose editor parts wait for the project's trust
+        const std::vector<std::string>& getUntrustedPlugins() const;
         // Reads the project's plugins again
         void reload();
         // Plugins waiting for trust, once per project opening

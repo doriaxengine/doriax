@@ -785,6 +785,9 @@ namespace doriax::editor{
         // Applies new roots: referenced files outside them are moved in keeping their
         // layout, then every stored reference is rewritten and saved. False with error on failure.
         bool changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error = nullptr);
+        // Why dir can't be the assets or Lua directory, named name, or nothing:
+        // it is the project folder or one in it, not hidden, and no link leads out
+        std::string checkRootDir(const std::filesystem::path& dir, const std::string& name) const;
 
         void setPackNativeResources(bool enabled);
         bool shouldPackNativeResources() const;

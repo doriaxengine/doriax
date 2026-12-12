@@ -19,6 +19,7 @@
 #include <chrono>
 #include <fstream>
 #include <map>
+#include <thread>
 
 using namespace doriax;
 
@@ -330,6 +331,35 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         const std::string text = extension->getReloadText();
         if (!text.empty()) Out::info("[" + extension->getPlugin() + "] " + text);
     }
+}
+
+void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
+    unload();
+    this->project = project;
+    resourcesWindow = nullptr;
+    AppSettings::loadTrustedProjects();
+    AppSettings::loadPluginLibrary();
+    loadedProjectPath = project->getProjectPath();
+    loadedDisabledPlugins = project->getDisabledPlugins();
+    loadedLibraryPlugins = project->getLibraryPlugins();
+    loadedLibraryFolders = AppSettings::getPluginLibraryFolders();
+    loadedTrusted = trust || AppSettings::isTrustedProject(loadedProjectPath);
+    load({});
+    // what their C++ adds counts too, as its asset types
+    bool loading = true;
+    while (loading) {
+        loading = false;
+        for (auto& extension : extensions) {
+            extension->updateRuns();
+            extension->update();
+            loading = loading || extension->isLoading();
+        }
+        if (loading) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
+
+const std::vector<std::string>& editor::EditorExtensions::getUntrustedPlugins() const {
+    return untrustedPlugins;
 }
 
 void editor::EditorExtensions::load(const std::map<std::string, std::set<std::string>>& openWindows) {

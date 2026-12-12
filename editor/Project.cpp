@@ -3793,6 +3793,29 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
     return changed;
 }
 
+std::string editor::Project::checkRootDir(const std::filesystem::path& dir, const std::string& name) const{
+    const fs::path root = projectPath.lexically_normal();
+    const fs::path resolved = resolveRootDir(projectPath, dir);
+    const fs::path relative = resolved.lexically_relative(root);
+    const std::string shown = "The " + name + " \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
+    if (relative.empty() || *relative.begin() == ".."){
+        return shown + " is outside the project folder, and a project keeps its files inside it";
+    }
+    for (const fs::path& part : relative){
+        const std::string folder = FileUtils::pathToUtf8(part);
+        if (folder != "." && !folder.empty() && folder[0] == '.'){
+            return shown + " is a hidden folder, which the editor and exports leave out";
+        }
+    }
+    std::error_code ec;
+    const fs::path canonicalRoot = fs::weakly_canonical(root, ec);
+    const fs::path inside = ec ? fs::path() : fs::weakly_canonical(resolved, ec).lexically_relative(canonicalRoot);
+    if (ec || inside.empty() || *inside.begin() == ".."){
+        return shown + " leads outside the project folder through a link";
+    }
+    return "";
+}
+
 bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error){
     const fs::path oldAssetsRoot = getAssetsPath();
     const fs::path oldLuaRoot = getLuaPath();
@@ -3812,6 +3835,14 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         }
         return false;
     };
+
+    // both stay in the project
+    for (const auto& [dir, name] : {std::make_pair(newAssetsDir, "assets directory"), std::make_pair(newLuaDir, "Lua directory")}){
+        const std::string outside = checkRootDir(dir, name);
+        if (!outside.empty()){
+            return fail("Asset directories not changed: " + outside);
+        }
+    }
 
     if (!canHoldDirectory(newAssetsRoot) || !canHoldDirectory(newLuaRoot)){
         return fail("Asset directories not changed: a new directory is a file or lies under one");
@@ -7499,6 +7530,18 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         workspaceMigrationPending = workspace.hasAdoptedLegacyState();
 
         Stream::decodeProject(this, projectNode, workspace);
+        // a project keeps its files inside its folder
+        for (const auto& [dir, name] : {std::make_pair(assetsDir, "assets directory"), std::make_pair(luaDir, "Lua directory")}){
+            const std::string outside = checkRootDir(dir, name);
+            if (!outside.empty()){
+                const std::string message = outside + ". Put its files in a folder of the project and set " +
+                    (std::string(name) == "assets directory" ? "assetsDir" : "luaDir") + " in project.yaml to it.";
+                Out::error("%s", message.c_str());
+                editor::getEditorHost().registerAlert("Folder Outside the Project", message);
+                editor::getEditorHost().updateResourcesPath();
+                return false;
+            }
+        }
         setUnresolvedSceneStates(workspace.statesForUnresolvedScenes(this));
 
         // unlike the other settings they apply while editing too, textures are shared with Play
