@@ -75,9 +75,10 @@ std::vector<fs::path> editor::CopyFileCmd::getTargetPaths() const{
 void editor::CopyFileCmd::remapPaths(const fs::path& from, const fs::path& to, bool isDir, const std::string& extension){
     if (!project) return;
 
+    // bundles first: a material change saves them where they are now
+    if (isDir || Util::isBundleFile(extension)) project->remapEntityBundleFilePath(from, to);
     if (isDir || Util::isMaterialFile(extension)) project->remapMaterialFilePath(from, to);
     if (isDir || Util::isSceneFile(extension)) project->remapSceneFilePath(from, to);
-    if (isDir || Util::isBundleFile(extension)) project->remapEntityBundleFilePath(from, to);
     if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) project->remapScriptFilePath(from, to);
     if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from)) project->remapAssetFilePath(from, to);
     if (isDir || Util::isShaderFile(extension)) project->remapShaderFilePath(from, to);

@@ -35,6 +35,8 @@ public:
     std::vector<Entity> registryEntities;
 
     bool isModified = false;
+    // loaded only while a file is renamed
+    bool temporary = false;
     uint32_t nextInstanceId = 1;
 
     uint32_t getInstanceId(uint32_t sceneId, Entity entity) const;
