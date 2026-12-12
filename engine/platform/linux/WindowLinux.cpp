@@ -47,6 +47,7 @@ namespace {
     Atom gClipboard = None;
     Atom gClipboardTargets = None;
     Atom gClipboardProperty = None;
+    Atom gClipboardIncr = None;
 
     std::string gClipboardText;
     // Holds the clipboard, as scripts start before the game has its window
@@ -89,13 +90,71 @@ namespace {
         gClipboard = XInternAtom(gDisplay, "CLIPBOARD", False);
         gClipboardTargets = XInternAtom(gDisplay, "TARGETS", False);
         gClipboardProperty = XInternAtom(gDisplay, "DORIAX_CLIPBOARD", False);
+        gClipboardIncr = XInternAtom(gDisplay, "INCR", False);
     }
 
     bool openClipboardWindow() {
         if (gClipboardWindow) return true;
         if (!WindowLinux::openDisplay()) return false;
         gClipboardWindow = XCreateSimpleWindow(gDisplay, gRoot, 0, 0, 1, 1, 0, 0, 0);
+        XSelectInput(gDisplay, gClipboardWindow, PropertyChangeMask);
         return true;
+    }
+
+    // the other events stay in the queue
+    bool waitClipboardEvent(int type, XEvent& event) {
+        const auto start = std::chrono::steady_clock::now();
+        while (!XCheckTypedWindowEvent(gDisplay, gClipboardWindow, type, &event)) {
+            if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(500))
+                return false;
+            pollfd connection{ConnectionNumber(gDisplay), POLLIN, 0};
+            poll(&connection, 1, 10);
+        }
+        return true;
+    }
+
+    // Takes the property the owner wrote, false when it is not bytes
+    bool takeClipboardProperty(std::string& text, Atom& type) {
+        int format = 0;
+        unsigned long count = 0;
+        unsigned long remaining = 0;
+        unsigned char* data = nullptr;
+        XGetWindowProperty(gDisplay, gClipboardWindow, gClipboardProperty, 0, 0x1fffffff, True,
+                           AnyPropertyType, &type, &format, &count, &remaining, &data);
+        const bool bytes = data && format == 8;
+        if (bytes) text.append(reinterpret_cast<char*>(data), count);
+        if (data) XFree(data);
+        return bytes;
+    }
+
+    bool readSelection(Atom target, std::string& text) {
+        text.clear();
+        XDeleteProperty(gDisplay, gClipboardWindow, gClipboardProperty);
+        XConvertSelection(gDisplay, gClipboard, target, gClipboardProperty, gClipboardWindow, CurrentTime);
+
+        XEvent event{};
+        if (!waitClipboardEvent(SelectionNotify, event) || event.xselection.property == None)
+            return false;
+
+        Atom type = None;
+        if (takeClipboardProperty(text, type)) return true;
+        if (type != gClipboardIncr) return false;
+
+        // A long text comes in parts, each after the last was taken
+        while (waitClipboardEvent(PropertyNotify, event)) {
+            if (event.xproperty.atom != gClipboardProperty || event.xproperty.state != PropertyNewValue)
+                continue;
+            const size_t size = text.size();
+            type = None;
+            takeClipboardProperty(text, type);
+            // None is the notice of a part already taken, an empty part the end
+            if (type != None && text.size() == size) return true;
+        }
+        return false;
+    }
+
+    int ignoreError(Display*, XErrorEvent*) {
+        return 0;
     }
 
     // Its program ended, the server side is gone already
@@ -448,32 +507,13 @@ std::string WindowLinux::getClipboardText() {
     if (!openClipboardWindow()) return "";
     if (XGetSelectionOwner(gDisplay, gClipboard) == gClipboardWindow) return gClipboardText;
 
-    XConvertSelection(gDisplay, gClipboard, gUtf8String, gClipboardProperty,
-                      gClipboardWindow, CurrentTime);
-
-    // the other events stay in the queue
-    XEvent event{};
-    const auto start = std::chrono::steady_clock::now();
-    while (!XCheckTypedWindowEvent(gDisplay, gClipboardWindow, SelectionNotify, &event)) {
-        if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(500))
-            return "";
-        pollfd connection{ConnectionNumber(gDisplay), POLLIN, 0};
-        poll(&connection, 1, 10);
-    }
-    if (event.xselection.property == None) return "";
-
-    Atom type = None;
-    int format = 0;
-    unsigned long count = 0;
-    unsigned long remaining = 0;
-    unsigned char* data = nullptr;
-    XGetWindowProperty(gDisplay, gClipboardWindow, gClipboardProperty, 0, 0x1fffffff, True,
-                       AnyPropertyType, &type, &format, &count, &remaining, &data);
-
     std::string text;
-    if (data && format == 8) text.assign(reinterpret_cast<char*>(data), count);
-    if (data) XFree(data);
-    return text;
+    if (readSelection(gUtf8String, text)) return text;
+    // An old program has only Latin-1
+    if (!readSelection(XA_STRING, text)) return "";
+    std::string utf8;
+    for (unsigned char c : text) utf8 += StringUtils::toUTF8(c);
+    return utf8;
 }
 
 bool WindowLinux::handleClipboardEvent(const XEvent& event) {
@@ -491,6 +531,10 @@ bool WindowLinux::handleClipboardEvent(const XEvent& event) {
     reply.xselection.target = request.target;
     reply.xselection.time = request.time;
 
+    // The window that asked can be gone by now, which is an error to Xlib
+    XSync(gDisplay, False);
+    const XErrorHandler handler = XSetErrorHandler(ignoreError);
+
     const Atom property = request.property == None ? request.target : request.property;
     if (request.target == gClipboardTargets) {
         Atom targets[] = {gClipboardTargets, gUtf8String, XA_STRING};
@@ -498,13 +542,21 @@ bool WindowLinux::handleClipboardEvent(const XEvent& event) {
                         reinterpret_cast<unsigned char*>(targets), 3);
         reply.xselection.property = property;
     } else if (request.target == gUtf8String || request.target == XA_STRING) {
+        std::string text = gClipboardText;
+        if (request.target == XA_STRING) {
+            // Latin-1
+            text.clear();
+            bool hadInvalid = false;
+            for (uint32_t codepoint : StringUtils::decodeUtf8ToCodepoints(gClipboardText, hadInvalid))
+                text += codepoint < 256 ? static_cast<char>(codepoint) : '?';
+        }
         XChangeProperty(gDisplay, request.requestor, property, request.target, 8, PropModeReplace,
-                        reinterpret_cast<const unsigned char*>(gClipboardText.data()),
-                        static_cast<int>(gClipboardText.size()));
+                        reinterpret_cast<const unsigned char*>(text.data()), static_cast<int>(text.size()));
         reply.xselection.property = property;
     }
     XSendEvent(gDisplay, request.requestor, False, NoEventMask, &reply);
-    XFlush(gDisplay);
+    XSync(gDisplay, False);
+    XSetErrorHandler(handler);
     return true;
 }
 

@@ -24,6 +24,15 @@ namespace {
         return owner;
     }
 
+    // Clipboard viewers and histories hold it for a moment after each change
+    bool openClipboard() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            if (OpenClipboard(clipboardOwner())) return true;
+            Sleep(5);
+        }
+        return false;
+    }
+
 }
 
 SystemWin::SystemWin(WinInputRouter* router) : router(router) {
@@ -108,22 +117,23 @@ void SystemWin::setClipboardText(const std::string& text) {
     }
     const std::wstring wide = winUtf8ToWide(lines);
 
-    if (!OpenClipboard(clipboardOwner())) return;
+    if (!openClipboard()) return;
     EmptyClipboard();
     const size_t size = (wide.size() + 1) * sizeof(wchar_t);
     if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size)) {
-        if (void* data = GlobalLock(memory)) {
+        void* data = GlobalLock(memory);
+        if (data) {
             std::memcpy(data, wide.c_str(), size);
             GlobalUnlock(memory);
         }
         // the clipboard owns it from here
-        if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+        if (!data || !SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
     }
     CloseClipboard();
 }
 
 std::string SystemWin::getClipboardText() {
-    if (!OpenClipboard(clipboardOwner())) return "";
+    if (!openClipboard()) return "";
 
     std::string text;
     if (HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
