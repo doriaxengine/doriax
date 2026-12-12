@@ -3,6 +3,9 @@
 
 #include "LuaBinding.h"
 
+#include <limits>
+#include <vector>
+
 #include "lua.hpp"
 
 #include "LuaBridge.h"
@@ -353,6 +356,44 @@ namespace {
             return luaL_argerror(L, invalid, "a plugin takes nil, booleans, numbers and strings");
 
         return 1;
+    }
+
+    // scene:destroyEntities(list), the sequence part in order
+    int destroyLuaEntities(lua_State* L){
+        int invalid = 0;
+        // a Lua error skips destructors, raised after the values are gone
+        {
+            auto self = luabridge::Stack<EntityRegistry*>::get(L, 1);
+            if (!self || !*self){
+                invalid = 1;
+            }else if (!lua_istable(L, 2)){
+                invalid = 2;
+            }else{
+                std::vector<Entity> entities;
+                const lua_Integer count = (lua_Integer)lua_rawlen(L, 2);
+                for (lua_Integer i = 1; i <= count && invalid == 0; i++){
+                    lua_rawgeti(L, 2, i);
+                    int isInteger = 0;
+                    lua_Integer id = lua_tointegerx(L, -1, &isInteger);
+                    if (lua_type(L, -1) != LUA_TNUMBER || !isInteger || id < 0 ||
+                            id > (lua_Integer)std::numeric_limits<Entity>::max()){
+                        invalid = 2;
+                    }else{
+                        entities.push_back((Entity)id);
+                    }
+                    lua_pop(L, 1);
+                }
+                if (invalid == 0){
+                    (*self)->destroyEntities(std::move(entities));
+                }
+            }
+        }
+        if (invalid == 1)
+            return luaL_argerror(L, 1, "a scene or entity registry");
+        if (invalid == 2)
+            return luaL_argerror(L, 2, "a list of entities");
+
+        return 0;
     }
 }
 #endif
@@ -1267,7 +1308,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("recreateEntity", &EntityRegistry::recreateEntity)
         .addFunction("isEntityCreated", &EntityRegistry::isEntityCreated)
         .addFunction("destroyEntity", &EntityRegistry::destroyEntity)
-        .addFunction("destroyEntities", &EntityRegistry::destroyEntities)
+        .addFunction("destroyEntities", &destroyLuaEntities)
         .addFunction("setEntityName", &EntityRegistry::setEntityName)
         .addFunction("getEntityName", &EntityRegistry::getEntityName)
         .addFunction("findEntity",
