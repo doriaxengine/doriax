@@ -9,6 +9,7 @@
 #include "util/ProjectUtils.h"
 
 #include <algorithm>
+#include <exception>
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
@@ -18,19 +19,52 @@ using namespace doriax;
 
 namespace {
 
-void destroyEntityWithoutReconcile(EntityRegistry* registry, Entity entity) {
+// a light or fog gone changes the shaders of the meshes left
+struct StructuralParts {
+    Entity entity;
+    bool light;
+    bool fog;
+};
+
+// destroyed together, then the scene updates even after an error
+void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& entitiesToDestroy,
+        std::vector<Entity>& entities, editor::Project* project, uint32_t sceneId) {
+    std::vector<StructuralParts> parts;
+    for (Entity entity : entitiesToDestroy) {
+        // locked children are deleted by systems with their parent
+        if (!registry->isEntityCreated(entity)) {
+            continue;
+        }
+        bool light = registry->findComponent<LightComponent>(entity) != nullptr;
+        bool fog = registry->findComponent<FogComponent>(entity) != nullptr;
+        if (light || fog) {
+            parts.push_back({entity, light, fog});
+        }
+    }
+
+    std::exception_ptr error;
+    try {
+        registry->destroyEntities(entitiesToDestroy);
+    } catch (...) {
+        error = std::current_exception();
+    }
+
     uint64_t structuralFlags = editor::UpdateFlags_None;
-    if (registry->isEntityCreated(entity)) { // locked children are deleted by systems with their parent
-        if (registry->findComponent<LightComponent>(entity)) {
+    for (const StructuralParts& part : parts) {
+        if (part.light && !registry->findComponent<LightComponent>(part.entity)) {
             structuralFlags |= editor::Catalog::getComponentStructuralUpdateFlags(editor::ComponentType::LightComponent);
         }
-        if (registry->findComponent<FogComponent>(entity)) {
+        if (part.fog && !registry->findComponent<FogComponent>(part.entity)) {
             structuralFlags |= editor::Catalog::getComponentStructuralUpdateFlags(editor::ComponentType::FogComponent);
         }
-        registry->destroyEntity(entity);
     }
     if (structuralFlags != editor::UpdateFlags_None) {
         editor::Catalog::updateEntity(registry, NULL_ENTITY, structuralFlags);
+    }
+    editor::ProjectUtils::reconcileTrackedEntities(registry, entities, project, sceneId);
+
+    if (error) {
+        std::rethrow_exception(error);
     }
 }
 
@@ -359,8 +393,7 @@ void editor::DeleteEntityCmd::snapshotEntities(){
 }
 
 void editor::DeleteEntityCmd::destroyEntity(EntityRegistry* registry, Entity entity, std::vector<Entity>& entities, Project* project, uint32_t sceneId){
-    destroyEntityWithoutReconcile(registry, entity);
-    ProjectUtils::reconcileTrackedEntities(registry, entities, project, sceneId);
+    destroyAndReconcile(registry, {entity}, entities, project, sceneId);
 }
 
 void editor::DeleteEntityCmd::destroyEntities(EntityRegistry* registry,
@@ -369,24 +402,7 @@ void editor::DeleteEntityCmd::destroyEntities(EntityRegistry* registry,
     if (entitiesToDestroy.empty()) {
         return;
     }
-    uint64_t structuralFlags = UpdateFlags_None;
-    for (Entity entity : entitiesToDestroy) {
-        if (!registry->isEntityCreated(entity)) {
-            continue;
-        }
-        if (registry->findComponent<LightComponent>(entity)) {
-            structuralFlags |= Catalog::getComponentStructuralUpdateFlags(ComponentType::LightComponent);
-        }
-        if (registry->findComponent<FogComponent>(entity)) {
-            structuralFlags |= Catalog::getComponentStructuralUpdateFlags(ComponentType::FogComponent);
-        }
-    }
-    // one batch: each component array is compacted once
-    registry->destroyEntities(entitiesToDestroy);
-    if (structuralFlags != UpdateFlags_None) {
-        Catalog::updateEntity(registry, NULL_ENTITY, structuralFlags);
-    }
-    ProjectUtils::reconcileTrackedEntities(registry, entities, project, sceneId);
+    destroyAndReconcile(registry, entitiesToDestroy, entities, project, sceneId);
 }
 
 bool editor::DeleteEntityCmd::execute(){
