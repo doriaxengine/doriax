@@ -28,7 +28,9 @@
 #include <list>
 #include <memory>
 #include <stdexcept>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -106,10 +108,18 @@ namespace doriax_editor {
         const Value& operator[](const char* name) const { return (*this)[std::string(name)]; }
 
         // An item of a list, from 0; nothing when out of it
-        const Value& operator[](size_t index) const {
-            return (kind == Type::List && index < values.size()) ? values[index] : nothing();
+        // Of any integer type, and also on a value that is not const, where
+        // a 0 would be as near a null name as an index
+        template<typename Index, typename std::enable_if<std::is_integral<Index>::value && !std::is_same<Index, bool>::value, int>::type = 0>
+        const Value& operator[](Index index) const {
+            const long long place = static_cast<long long>(index);
+            return (kind == Type::List && place >= 0 && static_cast<unsigned long long>(place) < values.size())
+                ? values[static_cast<size_t>(place)] : nothing();
         }
-        const Value& operator[](int index) const { return index < 0 ? nothing() : (*this)[static_cast<size_t>(index)]; }
+        template<typename Index, typename std::enable_if<std::is_integral<Index>::value && !std::is_same<Index, bool>::value, int>::type = 0>
+        const Value& operator[](Index index) {
+            return static_cast<const Value&>(*this)[index];
+        }
 
         // Adds to a list; turns nothing into one
         void push(const Value& value) {
@@ -488,17 +498,15 @@ namespace doriax_editor {
             // an editor older than these headers lacks functions
             if (!api || api->version < DORIAX_EDITOR_API_VERSION || api->size < sizeof(DoriaxEditorApi)) return 2;
             state().api = api;
-            bool failed = false;
+            // what it added before an exception stays, as in Lua
             try {
                 main();
             } catch (const std::exception& e) {
                 api->fail(api->host, e.what());
-                failed = true;
             } catch (...) {
                 api->fail(api->host, "unknown exception");
-                failed = true;
             }
-            return failed ? 1 : 0;
+            return 0;
         }
 
         inline void stop() {
@@ -735,7 +743,13 @@ namespace doriax_editor {
     namespace Gizmo {
 
         using Vec3 = DoriaxEditorVec3;
-        using Color = DoriaxEditorColor;
+        // From 0 to 1; a is 1 when left out
+        struct Color {
+            float r = 1;
+            float g = 1;
+            float b = 1;
+            float a = 1;
+        };
 
         // The scene view a gizmo draws in
         struct View {
@@ -753,8 +767,8 @@ namespace doriax_editor {
         };
 
         struct PointOptions {
-            // nullptr for the default one
-            const Color* color = nullptr;
+            // the default one when left out
+            std::optional<Color> color;
             // radius in pixels
             float size = 5.0f;
             Plane plane = Plane::View;
@@ -765,19 +779,30 @@ namespace doriax_editor {
             bool released = false; // the drag ended in this frame
         };
 
-        inline void line(Vec3 from, Vec3 to, const Color* color = nullptr, float width = 1.5f) {
-            detail::api()->gizmoLine(detail::api()->host, from, to, color, width);
+        namespace detail_color {
+            inline const DoriaxEditorColor* get(const std::optional<Color>& color, DoriaxEditorColor& out) {
+                if (!color) return nullptr;
+                out = {color->r, color->g, color->b, color->a};
+                return &out;
+            }
         }
 
-        inline void text(Vec3 position, const std::string& text, const Color* color = nullptr) {
-            detail::api()->gizmoText(detail::api()->host, position, text.c_str(), color);
+        inline void line(Vec3 from, Vec3 to, std::optional<Color> color = std::nullopt, float width = 1.5f) {
+            DoriaxEditorColor value;
+            detail::api()->gizmoLine(detail::api()->host, from, to, detail_color::get(color, value), width);
+        }
+
+        inline void text(Vec3 position, const std::string& text, std::optional<Color> color = std::nullopt) {
+            DoriaxEditorColor value;
+            detail::api()->gizmoText(detail::api()->host, position, text.c_str(), detail_color::get(color, value));
         }
 
         // A handle the user drags, which moves position. What the plugin
         // changes in the scene during a drag is one step of its undo history
         inline Drag point(const std::string& id, Vec3& position, const PointOptions& options = {}) {
-            const int bits = detail::api()->gizmoPoint(detail::api()->host, id.c_str(), &position, options.color, options.size,
-                static_cast<int>(options.plane));
+            DoriaxEditorColor color;
+            const int bits = detail::api()->gizmoPoint(detail::api()->host, id.c_str(), &position, detail_color::get(options.color, color),
+                options.size, static_cast<int>(options.plane));
             Drag drag;
             drag.changed = (bits & DORIAX_EDITOR_POINT_CHANGED) != 0;
             drag.released = (bits & DORIAX_EDITOR_POINT_RELEASED) != 0;

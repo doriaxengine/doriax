@@ -2383,6 +2383,10 @@ bool editor::Exporter::copyAssets() try {
 
     // what editor extensions imported, which mirrors the project's assets
     const PluginImports::Record pluginImports = projectAssets ? PluginImports::read(project->getProjectPath()) : PluginImports::Record();
+    if (!projectAssets && !PluginImports::read(project->getProjectPath()).imports.empty()) {
+        Out::warning("The files editor extensions imported are left out: they are of the project's assets directory, not of %s",
+                     assetsSrc.string().c_str());
+    }
 
     // References are relative to this directory, so its contents become the export root
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AppSettings.h"
 #include "EditorExtension.h"
 #include "extension-api/doriax_editor.h"
 
@@ -21,6 +22,7 @@ namespace doriax::editor {
         void stop() override;
         std::filesystem::file_time_type getSourcesTime() const override;
         void update() override;
+        bool isLoading() const override;
 
         // The folder has C or C++ sources
         static bool hasSources(const std::filesystem::path& dir);
@@ -56,9 +58,10 @@ namespace doriax::editor {
 
         std::filesystem::path getMarkerPath() const;
         void loadLibrary(const std::filesystem::path& built);
+        void clearMarker();
         void unloadLibrary();
         static Build buildLibrary(std::string plugin, std::filesystem::path dir, std::filesystem::path projectPath,
-                                  std::shared_ptr<CommandRunner> runner);
+                                  std::shared_ptr<CommandRunner> runner, LocalBuildSettings settings);
     };
 
 }

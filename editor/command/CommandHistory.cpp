@@ -113,6 +113,10 @@ void editor::CommandHistory::beginGroup(){
     groupStart = index;
 }
 
+bool editor::CommandHistory::isGrouping() const{
+    return grouping;
+}
+
 void editor::CommandHistory::endGroup(){
     if (!grouping) return;
     grouping = false;

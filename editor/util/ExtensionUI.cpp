@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 using namespace doriax;
 
@@ -49,12 +50,13 @@ bool editor::ExtensionUI::checkbox(const char* label, bool& value) {
 }
 
 bool editor::ExtensionUI::inputText(const char* label, std::string& text) {
-    char buffer[4096];
-    const size_t copied = std::min(text.size(), sizeof(buffer) - 1);
-    std::memcpy(buffer, text.data(), copied);
-    buffer[copied] = '\0';
-    const bool changed = ImGui::InputText(label, buffer, sizeof(buffer));
-    text = buffer;
+    // room for the text and what is typed this frame
+    std::vector<char> buffer(std::max<size_t>(text.size() + 1024, 4096));
+    std::memcpy(buffer.data(), text.data(), text.size());
+    buffer[text.size()] = '\0';
+    const bool changed = ImGui::InputText(label, buffer.data(), buffer.size());
+    // untouched, it stays whole
+    if (changed) text = buffer.data();
     return changed;
 }
 

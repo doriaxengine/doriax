@@ -76,6 +76,11 @@ void editor::EditorExtensions::post(const std::string& event, const std::vector<
 std::string editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
     // an export takes what the plugins import, made fresh
     if (event == "beforeExport") {
+        for (const auto& extension : extensions) {
+            if (extension->isLoading()) {
+                return "Plugin " + extension->getPlugin() + ": its C++ editor part is still building; export again once it is loaded";
+            }
+        }
         const std::string failed = importAll();
         if (!failed.empty()) return failed;
     }
@@ -303,6 +308,8 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     std::vector<std::function<void()>> runs;
     runs.swap(picked);
     for (const auto& run : runs) run();
+    // gone before a plugin reloads below
+    runs.clear();
     for (auto& extension : extensions) {
         extension->updateRuns();
         extension->update();
@@ -510,7 +517,10 @@ namespace {
     };
 
     void drawContextNode(const ContextNode& node, const editor::EditorExtension::Context& context, std::vector<std::function<void()>>& picked) {
+        int index = 0;
         for (const ContextNode& child : node.children) {
+            // two plugins can give an item the same path
+            ImGui::PushID(index++);
             if (child.item) {
                 if (ImGui::MenuItem(child.label.c_str())) {
                     const auto run = child.item->run;
@@ -520,6 +530,7 @@ namespace {
                 drawContextNode(child, context, picked);
                 ImGui::EndMenu();
             }
+            ImGui::PopID();
         }
     }
 
@@ -555,14 +566,18 @@ void editor::EditorExtensions::drawContextItems(const std::string& menu, const E
 }
 
 void editor::EditorExtensions::drawToolbar(const EditorExtension::Context& context) {
-    for (auto& extension : extensions) {
+    for (size_t e = 0; e < extensions.size(); e++) {
+        const auto& extension = extensions[e];
         for (const EditorExtension::ToolbarButton& button : extension->toolbarButtons) {
             ImGui::SameLine();
-            ImGui::PushID(("plugin:" + extension->getPlugin() + ":" + button.label).c_str());
+            // a plugin's Lua and C++ parts can have the same label
+            ImGui::PushID(static_cast<int>(e));
+            ImGui::PushID(button.label.c_str());
             if (ImGui::Button(button.label.c_str())) {
                 const auto run = button.run;
                 picked.push_back([run, context]() { run(context); });
             }
+            ImGui::PopID();
             ImGui::PopID();
             if (!button.tooltip.empty()) ImGui::SetItemTooltip("%s", button.tooltip.c_str());
         }
@@ -658,6 +673,7 @@ editor::PluginImports::Record& editor::EditorExtensions::getAssetRecord() {
         failedImports.clear();
         importQueue.clear();
         queuedImports.clear();
+        assetsOutsideTold = false;
     }
     return assetRecord;
 }
@@ -688,8 +704,34 @@ bool editor::EditorExtensions::hasImports() const {
     });
 }
 
+bool editor::EditorExtensions::scansAssets() {
+    if (!project) return false;
+    const fs::path projectPath = project->getProjectPath().lexically_normal();
+    const fs::path assetsPath = project->getAssetsPath().lexically_normal();
+    const fs::path relative = assetsPath.lexically_relative(projectPath);
+    bool inside = !relative.empty() && *relative.begin() != "..";
+    // hidden folders and linked ones are left out of the scan
+    for (const fs::path& part : relative) {
+        const std::string name = FileUtils::pathToUtf8(part);
+        if (name != "." && !name.empty() && name[0] == '.') inside = false;
+    }
+    std::error_code ec;
+    const fs::path canonicalProject = fs::canonical(projectPath, ec);
+    const fs::path canonicalAssets = ec ? fs::path() : fs::canonical(assetsPath, ec);
+    if (inside && !ec) {
+        inside = canonicalAssets == (relative == "." ? canonicalProject : (canonicalProject / relative).lexically_normal());
+    }
+    if (!inside && !assetsOutsideTold) {
+        assetsOutsideTold = true;
+        Out::warning("Editor extensions import files of an assets folder inside the project folder, not linked into it: " +
+            FileUtils::pathToUtf8(assetsPath) + " is not, so nothing in it is imported");
+    }
+    return inside;
+}
+
 void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned) {
-    if (!project) return;
+    // records of files the scan cannot see stay as they are
+    if (!project || !scansAssets()) return;
     PluginImports::Record& record = getAssetRecord();
     for (const auto& [path, time] : scanned) {
         EditorExtension* owner = nullptr;
@@ -768,6 +810,8 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
 }
 
 void editor::EditorExtensions::runImports(double seconds) {
+    // an export copies what imports made
+    if (project && project->areFbxImportsPaused()) return;
     const auto start = std::chrono::steady_clock::now();
     while (!importQueue.empty()) {
         const std::string path = importQueue.front();
@@ -780,7 +824,7 @@ void editor::EditorExtensions::runImports(double seconds) {
 }
 
 std::string editor::EditorExtensions::importAll() {
-    if (!project || loadedProjectPath.empty() || !hasImports()) return "";
+    if (!project || loadedProjectPath.empty() || !hasImports() || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
     if (!scan.complete) return "";
     reconcileImports(scan.files);
@@ -813,10 +857,12 @@ editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
         file.path = path;
         file.time = ec ? fs::file_time_type() : time;
         file.values = ai::Json::object();
+        file.broken = false;
         std::ifstream in(path, std::ios::binary);
         if (!path.empty() && in) {
             ai::Json read = ai::Json::parse(in, nullptr, false);
             if (read.is_object()) file.values = std::move(read);
+            else file.broken = true;
         }
     }
     return file.values;
@@ -825,6 +871,11 @@ editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
 bool editor::EditorExtensions::saveSettings(bool user) {
     SettingsFile& file = settings[user ? 1 : 0];
     if (file.path.empty()) return false;
+    // the values of every plugin are in it
+    if (file.broken) {
+        Out::error(FileUtils::pathToUtf8(file.path) + " is not valid JSON, so the plugins' settings are not saved; fix it first");
+        return false;
+    }
     std::error_code ec;
     if (file.values.empty()) {
         // no file for nothing
@@ -839,14 +890,16 @@ bool editor::EditorExtensions::saveSettings(bool user) {
 }
 
 void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components) {
-    for (auto& extension : extensions) {
+    for (size_t e = 0; e < extensions.size(); e++) {
+        auto& extension = extensions[e];
         for (size_t i = 0; i < extension->inspectors.size(); i++) {
             EditorExtension::Inspector& inspector = extension->inspectors[i];
             const bool shown = std::all_of(inspector.components.begin(), inspector.components.end(), [&components](const std::string& name) {
                 return std::find(components.begin(), components.end(), name) != components.end();
             });
             if (!shown) continue;
-            ImGui::PushID(("plugin:" + extension->getPlugin() + ":" + inspector.title).c_str());
+            ImGui::PushID(static_cast<int>(e));
+            ImGui::PushID(inspector.title.c_str());
             if (ImGui::CollapsingHeader(inspector.title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
                 if (inspector.error.empty() && inspector.draw) {
                     extension->lastError.clear();
@@ -861,6 +914,7 @@ void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& co
                     ImGui::TextDisabled("Fix the code; it reloads when saved.");
                 }
             }
+            ImGui::PopID();
             ImGui::PopID();
         }
     }

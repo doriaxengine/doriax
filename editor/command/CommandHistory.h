@@ -34,6 +34,7 @@ namespace doriax::editor{
         // undo as one. An undo, redo or clear ends the group
         void beginGroup();
         void endGroup();
+        bool isGrouping() const;
 
         // false when the history did not move, also when the command refused
         bool undo();

@@ -2191,6 +2191,10 @@ void editor::Project::importFbxModels() {
     }
 }
 
+bool editor::Project::areFbxImportsPaused() const {
+    return fbxImportsPaused;
+}
+
 void editor::Project::setFbxImportsPaused(bool paused) {
     fbxImportsPaused = paused;
     if (!paused) {

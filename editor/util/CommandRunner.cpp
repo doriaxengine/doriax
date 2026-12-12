@@ -572,7 +572,13 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         std::string workDirStr = workingDir.string();
         std::string cdPrefix;
         if (!workDirStr.empty()) {
-            cdPrefix = "cd \"" + workDirStr + "\" && ";
+            // in single quotes the shell reads no $, ` or \ of the path
+            cdPrefix = "cd '";
+            for (char c : workDirStr) {
+                if (c == '\'') cdPrefix += "'\\''";
+                else cdPrefix += c;
+            }
+            cdPrefix += "' && ";
         }
         std::string shellCommand = cdPrefix + command;
 

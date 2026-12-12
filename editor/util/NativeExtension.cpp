@@ -58,8 +58,19 @@ namespace {
         return text ? text : "";
     }
 
-    std::string cmakePath(const fs::path& path) {
+    // A path for a command line, in its quotes
+    std::string commandPath(const fs::path& path) {
         return editor::FileUtils::pathToGenericUtf8(path);
+    }
+
+    // A quoted CMake argument, which reads no ;, $ or \\ of the path
+    std::string cmakePath(const fs::path& path) {
+        std::string quoted = "\"";
+        for (char c : editor::FileUtils::pathToGenericUtf8(path)) {
+            if (c == '\\' || c == '"' || c == '$' || c == ';') quoted += '\\';
+            quoted += c;
+        }
+        return quoted + "\"";
     }
 
     void* openLibrary(const fs::path& path, std::string& error) {
@@ -133,10 +144,12 @@ namespace {
         return extension->answer(extension->on(orEmpty(event), [extension, run, user](const std::vector<std::string>& args) {
             std::vector<const char*> list;
             for (const std::string& arg : args) list.push_back(arg.c_str());
+            extension->lastError.clear();
             extension->enter();
             const std::string stopped = orEmpty(run(user, list.data(), static_cast<int>(list.size())));
             extension->leave();
-            return stopped;
+            // an exception stops an export too; it is in the Output window already
+            return extension->lastError.empty() ? stopped : std::string("its error is above");
         }));
     }
 
@@ -527,15 +540,33 @@ std::string editor::NativeExtension::load() {
     }
     log(LogLevel::Info, "Building its C++ editor part...");
     runner = std::make_shared<CommandRunner>();
-    build = std::async(std::launch::async, buildLibrary, getPlugin(), getDir(), projectPath, runner);
+    // read here: the settings window writes them on this thread
+    const LocalBuildSettings settings = AppSettings::getBuildSettings(projectPath / "project.yaml");
+    build = std::async(std::launch::async, [plugin = getPlugin(), dir = getDir(), projectPath = projectPath, runner = runner, settings]() {
+        try {
+            return buildLibrary(plugin, dir, projectPath, runner, settings);
+        } catch (const std::exception& e) {
+            Out::error("[" + plugin + "] Its C++ editor part could not build: " + e.what());
+        } catch (...) {
+            Out::error("[" + plugin + "] Its C++ editor part could not build");
+        }
+        return Build();
+    });
     return "";
 }
 
+bool editor::NativeExtension::isLoading() const {
+    return build.valid();
+}
+
+void editor::NativeExtension::clearMarker() {
+    std::error_code ec;
+    fs::remove(getMarkerPath(), ec);
+    markerFrames = 0;
+}
+
 void editor::NativeExtension::update() {
-    if (markerFrames > 0 && --markerFrames == 0) {
-        std::error_code ec;
-        fs::remove(getMarkerPath(), ec);
-    }
+    if (markerFrames > 0 && --markerFrames == 0) clearMarker();
     if (!build.valid() || build.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     const Build result = build.get();
     runner.reset();
@@ -564,11 +595,20 @@ void editor::NativeExtension::loadLibrary(const fs::path& built) {
         return;
     }
 
+    // gone a few frames from now; found by the next editor after a crash,
+    // as of global objects the library makes when it opens
+    fs::create_directories(getMarkerPath().parent_path(), ec);
+    std::ofstream(getMarkerPath()) << getPlugin() << "\n";
+    markerFrames = 3;
+
     std::string error;
+    enter();
     void* handle = openLibrary(copy, error);
+    leave();
     if (!handle) {
         failed("could not load its C++ editor part: " + error);
         fs::remove(copy, ec);
+        clearMarker();
         return;
     }
     using StartFunction = int (*)(const DoriaxEditorApi*);
@@ -579,15 +619,11 @@ void editor::NativeExtension::loadLibrary(const fs::path& built) {
         stopFunction = nullptr;
         closeLibrary(handle);
         fs::remove(copy, ec);
+        clearMarker();
         return;
     }
     library = handle;
     libraryCopy = copy;
-
-    // gone a few frames from now; found by the next editor after a crash
-    fs::create_directories(getMarkerPath().parent_path(), ec);
-    std::ofstream(getMarkerPath()) << getPlugin() << "\n";
-    markerFrames = 3;
 
     enter();
     const int status = start(&api);
@@ -604,6 +640,8 @@ void editor::NativeExtension::loadLibrary(const fs::path& built) {
 }
 
 void editor::NativeExtension::unloadLibrary() {
+    // stopped soon after it started, so it did not crash the editor
+    if (markerFrames > 0) clearMarker();
     if (!library) return;
     if (stopFunction) {
         enter();
@@ -630,7 +668,8 @@ void editor::NativeExtension::stop() {
     unloadLibrary();
 }
 
-editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string plugin, fs::path dir, fs::path projectPath, std::shared_ptr<CommandRunner> runner) {
+editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string plugin, fs::path dir, fs::path projectPath, std::shared_ptr<CommandRunner> runner,
+                                                                     LocalBuildSettings settings) {
     Build result;
     const std::string prefix = "[" + plugin + "] ";
     const fs::path apiDir = projectPath / ".doriax" / "editor-api";
@@ -653,14 +692,14 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     cmake += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
     cmake += "set(CMAKE_C_VISIBILITY_PRESET hidden)\n";
     cmake += "set(CMAKE_CXX_VISIBILITY_PRESET hidden)\n\n";
-    cmake += "set(DORIAX_EDITOR_PART_DIR \"" + cmakePath(dir) + "\")\n";
-    cmake += "file(GLOB_RECURSE DORIAX_EDITOR_SOURCES CONFIGURE_DEPENDS\n";
-    for (const std::string& extension : NativePlugins::getSourceExtensions()) {
-        cmake += "    \"${DORIAX_EDITOR_PART_DIR}/*" + extension + "\"\n";
+    cmake += "set(DORIAX_EDITOR_PART_DIR " + cmakePath(dir) + ")\n";
+    // each source by name: a path can hold what a glob reads, as [ or *
+    cmake += "add_library(" + std::string(targetName) + " SHARED\n";
+    for (const fs::path& source : NativePlugins::listFiles(dir, NativePlugins::getSourceExtensions())) {
+        cmake += "    " + cmakePath(dir / source) + "\n";
     }
     cmake += ")\n";
-    cmake += "add_library(" + std::string(targetName) + " SHARED ${DORIAX_EDITOR_SOURCES})\n";
-    cmake += "target_include_directories(" + std::string(targetName) + " PRIVATE \"" + cmakePath(apiDir) + "\" \"${DORIAX_EDITOR_PART_DIR}\")\n";
+    cmake += "target_include_directories(" + std::string(targetName) + " PRIVATE " + cmakePath(apiDir) + " \"${DORIAX_EDITOR_PART_DIR}\")\n";
     cmake += "set_target_properties(" + std::string(targetName) + " PROPERTIES PREFIX \"\" OUTPUT_NAME \"" + targetName + "\")\n";
     cmake += "# one folder for every generator and configuration\n";
     cmake += "foreach(config \"\" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)\n";
@@ -679,13 +718,15 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     cmake += "endif()\n";
     FileUtils::writeIfChanged(buildDir / "CMakeLists.txt", cmake);
 
-    // the project's compiler, or any: the interface is C
-    const LocalBuildSettings settings = AppSettings::getBuildSettings(projectPath / "project.yaml");
+    // the project's compiler; Default resolved as for Play, or any
+    // there is, as the interface is C
     CMakeKit kit;
     kit.cCompiler = settings.cCompiler;
     kit.cxxCompiler = settings.cxxCompiler;
     kit.generator = settings.generator;
-    const std::string missing = Generator::checkBuildTools(false, &kit);
+    const bool defaultKit = kit.cCompiler.empty() && kit.cxxCompiler.empty() && kit.generator.empty();
+    std::string missing = Generator::checkBuildTools(defaultKit, &kit);
+    if (!missing.empty() && defaultKit) missing = Generator::checkBuildTools(false, &kit);
     if (!missing.empty()) {
         Out::error(prefix + "Its C++ editor part needs build tools that were not found:\n" + missing);
         return result;
@@ -694,8 +735,10 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     const auto print = [&prefix](const std::string& line) {
         Out::build(prefix + line);
     };
-    // another compiler starts from an empty build folder
-    const std::string kitName = kit.generator + "|" + kit.cCompiler + "|" + kit.cxxCompiler;
+    // another compiler, or a project moved or copied, starts from an
+    // empty build folder: the old one has the paths of the first
+    const std::string kitName = kit.generator + "|" + kit.cCompiler + "|" + kit.cxxCompiler + "|"
+        + FileUtils::pathToGenericUtf8(buildDir) + "|" + FileUtils::pathToGenericUtf8(dir);
     std::string builtKit;
     {
         std::ifstream in(buildDir / "kit.txt");
@@ -713,10 +756,10 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
         if (!kit.generator.empty()) configure += "-G \"" + kit.generator + "\" ";
         const std::string platform = Generator::getGeneratorPlatform(kit.generator);
         if (!platform.empty()) configure += "-A " + platform + " ";
-        if (!kit.cCompiler.empty()) configure += "-DCMAKE_C_COMPILER=\"" + cmakePath(fs::u8path(kit.cCompiler)) + "\" ";
-        if (!kit.cxxCompiler.empty()) configure += "-DCMAKE_CXX_COMPILER=\"" + cmakePath(fs::u8path(kit.cxxCompiler)) + "\" ";
+        if (!kit.cCompiler.empty()) configure += "-DCMAKE_C_COMPILER=\"" + commandPath(fs::u8path(kit.cCompiler)) + "\" ";
+        if (!kit.cxxCompiler.empty()) configure += "-DCMAKE_CXX_COMPILER=\"" + commandPath(fs::u8path(kit.cxxCompiler)) + "\" ";
         configure += std::string("-DCMAKE_BUILD_TYPE=") + buildType + " ";
-        configure += "-S \"" + cmakePath(buildDir) + "\" -B \"" + cmakePath(cmakeDir) + "\"";
+        configure += "-S \"" + commandPath(buildDir) + "\" -B \"" + commandPath(cmakeDir) + "\"";
         if (!runner->run(environment + configure, buildDir, print)) {
             if (!runner->isCancelRequested()) Out::error(prefix + "CMake could not configure its C++ editor part");
             fs::remove(cmakeDir / "CMakeCache.txt", ec);
@@ -725,7 +768,7 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     }
 
     std::vector<std::string> errors;
-    const std::string command = Generator::cmakeExecutable() + " --build \"" + cmakePath(cmakeDir) + "\" --config " + buildType
+    const std::string command = Generator::cmakeExecutable() + " --build \"" + commandPath(cmakeDir) + "\" --config " + buildType
         + " --parallel " + std::to_string(settings.buildJobs > 0 ? settings.buildJobs : Generator::getAutomaticParallelBuildJobs());
     const bool built = runner->run(environment + command, buildDir, [&](const std::string& line) {
         print(line);
