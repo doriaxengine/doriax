@@ -674,7 +674,9 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         resumeAudio();
 
         // the text to paste comes after this event, so the key waits for it
-        const bool paste = (code == D_KEY_V && (e->ctrlKey || e->metaKey)) || (code == D_KEY_INSERT && e->shiftKey);
+        // Command on a Mac, where Control pastes nothing
+        static const bool apple = EM_ASM_INT({ return /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 1 : 0; }) != 0;
+        const bool paste = (code == D_KEY_V && (apple ? e->metaKey : e->ctrlKey)) || (code == D_KEY_INSERT && e->shiftKey);
         if (paste){
             emscripten_async_call([](void* arg){
                 const int key = (int)(intptr_t)arg;

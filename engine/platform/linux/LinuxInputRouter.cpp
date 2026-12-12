@@ -22,9 +22,10 @@ void LinuxInputRouter::setMousePosition(double x, double y) {
 void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed, bool composed) {
     const unsigned int keycode = event.keycode & 0xff;
 
-    // An input method sends back the keys it has no use for
-    const bool sentBack = keyHeld[keycode] == pressed && keyTime[keycode] == event.time;
-    keyTime[keycode] = event.time;
+    // An input method sends back the keys it has no use for, with their time
+    Time& lastTime = pressed ? keyPressTime[keycode] : keyReleaseTime[keycode];
+    const bool sentBack = lastTime == event.time;
+    lastTime = event.time;
 
     // Level-0 keysym keeps a key on its printed position, and where a layout
     // spells none the position it sits in answers for it
@@ -36,7 +37,7 @@ void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed, bool composed) 
     // handleEvent swallows the release half of a repeat pair, so a press
     // arriving while the key is still held is a repeat.
     const bool repeat = pressed && keyHeld[keycode];
-    keyHeld[keycode] = pressed;
+    if (!sentBack) keyHeld[keycode] = pressed;
 
     if (key != D_KEY_UNKNOWN && !sentBack) {
         if (pressed) Engine::systemKeyDown(key, repeat, mods);
@@ -69,8 +70,11 @@ bool LinuxInputRouter::handleEvent(XEvent& event, bool composed) {
                 XPeekEvent(display, &next);
                 if (next.type == KeyPress &&
                     next.xkey.keycode == event.xkey.keycode &&
-                    next.xkey.time - event.xkey.time < 20)
+                    next.xkey.time - event.xkey.time < 20) {
+                    // It comes back too
+                    keyReleaseTime[event.xkey.keycode & 0xff] = event.xkey.time;
                     return true;
+                }
             }
             handleKey(event.xkey, false, composed);
             return true;
