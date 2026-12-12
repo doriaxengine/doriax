@@ -18,7 +18,20 @@ namespace doriax {
 template <typename T, std::size_t Size>
 struct HybridArray {
 #ifdef DORIAX_EDITOR
+private:
     std::vector<T> values = std::vector<T>(Size);
+
+public:
+    HybridArray() = default;
+
+    // braced values, as in exports
+    template<std::size_t N>
+    HybridArray(const T (&list)[N]) {
+        static_assert(N <= Size, "too many values for this HybridArray");
+        for (std::size_t i = 0; i < N; i++) {
+            values[i] = list[i];
+        }
+    }
 
     std::size_t size() const {
         return values.size();
@@ -48,11 +61,13 @@ struct HybridArray {
     }
 
 #else
+private:
     T values[Size]{};
-    // slots from here on are default: moves and copies stop at it
-    // set by operator[] and data(), not by a pointer walked past a slot
+    // slots from here on were never written: copies and moves skip
+    // them, so slots are written through operator[] or data()
     std::size_t reached = 0;
 
+public:
     HybridArray() = default;
 
     // braced values, as when this was an aggregate
@@ -70,20 +85,18 @@ struct HybridArray {
         }
     }
 
-    HybridArray(HybridArray&& other) noexcept(std::is_nothrow_move_assignable<T>::value): reached(other.reached) {
-        for (std::size_t i = 0; i < reached; i++) {
-            values[i] = std::move(other.values[i]);
-        }
-    }
+    // each slot moved in: one built empty first could throw
+    HybridArray(HybridArray&& other) = default;
 
-    // also resets the slots only this one had reached
+    // reached never goes down: a pointer or reference to a slot
+    // past the other's values can still write there
     HybridArray& operator=(const HybridArray& other) {
         if (this != &other) {
             std::size_t end = (reached > other.reached) ? reached : other.reached;
             for (std::size_t i = 0; i < end; i++) {
                 values[i] = other.values[i];
             }
-            reached = other.reached;
+            reached = end;
         }
         return *this;
     }
@@ -94,7 +107,7 @@ struct HybridArray {
             for (std::size_t i = 0; i < end; i++) {
                 values[i] = std::move(other.values[i]);
             }
-            reached = other.reached;
+            reached = end;
         }
         return *this;
     }
