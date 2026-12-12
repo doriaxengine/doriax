@@ -285,7 +285,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
         if (projectPath == loadedProjectPath) {
             for (const auto& extension : extensions) {
                 for (const std::string& title : extension->getOpenWindows()) {
-                    openWindows[extension->getPlugin()].insert(title);
+                    openWindows[extension->getPlugin() + "\n" + extension->getKind()].insert(title);
                 }
             }
             // turned off by the user, so not asked again
@@ -356,6 +356,41 @@ void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
         }
         if (loading) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
+    // the frames after a C++ part started, which clear its crash marker
+    for (int frame = 0; frame < 3; frame++) {
+        for (auto& extension : extensions) extension->update();
+    }
+    // programs started from here on are the export's, waited for at the end
+    headlessRuns.clear();
+    for (const auto& extension : extensions) headlessRuns[extension.get()] = extension->getLastRun();
+}
+
+void editor::EditorExtensions::closeHeadless() {
+    // what the export started finishes first, as it would in the editor
+    const auto finishRuns = [this]() {
+        bool told = false;
+        while (true) {
+            dispatchPending();
+            bool running = false;
+            for (auto& extension : extensions) {
+                extension->updateRuns();
+                const auto first = headlessRuns.find(extension.get());
+                if (extension->hasRunsAfter(first != headlessRuns.end() ? first->second : 0)) running = true;
+            }
+            if (!running) return;
+            if (!told) {
+                told = true;
+                Out::info("Waiting for the programs plugins started to end");
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    };
+    finishRuns();
+    run("projectClosed");
+    finishRuns();
+    unload();
+    loadedProjectPath.clear();
+    headlessRuns.clear();
 }
 
 const std::vector<std::string>& editor::EditorExtensions::getUntrustedPlugins() const {
@@ -398,7 +433,7 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
         }
         for (auto& extension : parts) {
             // open before the reload; start() opens them again by title
-            const auto open = openWindows.find(plugin.name);
+            const auto open = openWindows.find(plugin.name + "\n" + extension->getKind());
             if (open != openWindows.end()) {
                 for (const std::string& title : open->second) extension->windows.push_back({title, nullptr, true, ""});
             }
@@ -736,27 +771,31 @@ bool editor::EditorExtensions::hasImports() const {
 
 bool editor::EditorExtensions::scansAssets() {
     if (!project) return false;
-    const fs::path projectPath = project->getProjectPath().lexically_normal();
-    const fs::path assetsPath = project->getAssetsPath().lexically_normal();
-    const fs::path relative = assetsPath.lexically_relative(projectPath);
-    bool inside = !relative.empty() && *relative.begin() != "..";
-    // hidden folders and linked ones are left out of the scan
-    for (const fs::path& part : relative) {
-        const std::string name = FileUtils::pathToUtf8(part);
-        if (name != "." && !name.empty() && name[0] == '.') inside = false;
-    }
+    // no trailing separator, which the real path has not
+    const auto clean = [](fs::path path) {
+        path = path.lexically_normal();
+        if (!path.empty() && path.filename().empty()) path = path.parent_path();
+        return path;
+    };
+    const fs::path projectPath = clean(project->getProjectPath());
+    const fs::path assetsPath = clean(project->getAssetsPath());
+    // the scan names files as the folders are named on disk, and
+    // leaves out hidden folders and links: so the way down matches
+    const fs::path named = assetsPath.lexically_relative(projectPath);
     std::error_code ec;
     const fs::path canonicalProject = fs::canonical(projectPath, ec);
-    const fs::path canonicalAssets = ec ? fs::path() : fs::canonical(assetsPath, ec);
-    if (inside && !ec) {
-        inside = canonicalAssets == (relative == "." ? canonicalProject : (canonicalProject / relative).lexically_normal());
+    const fs::path real = ec ? fs::path() : clean(fs::weakly_canonical(assetsPath, ec)).lexically_relative(canonicalProject);
+    bool scanned = !ec && !named.empty() && *named.begin() != ".." && named == real;
+    for (const fs::path& part : named) {
+        const std::string name = FileUtils::pathToUtf8(part);
+        if (name != "." && !name.empty() && name[0] == '.') scanned = false;
     }
-    if (!inside && !assetsOutsideTold) {
+    if (!scanned && !assetsOutsideTold) {
         assetsOutsideTold = true;
-        Out::warning("Editor extensions import files of an assets folder inside the project folder, not linked into it: " +
+        Out::warning("Editor extensions import only from an assets folder named in the project as on disk, not reached through a link: " +
             FileUtils::pathToUtf8(assetsPath) + " is not, so nothing in it is imported");
     }
-    return inside;
+    return scanned;
 }
 
 void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned) {

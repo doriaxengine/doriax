@@ -23,6 +23,7 @@ namespace doriax::editor {
         std::filesystem::file_time_type getSourcesTime() const override;
         void update() override;
         bool isLoading() const override;
+        const char* getKind() const override { return "native"; }
 
         // The folder has C or C++ sources
         static bool hasSources(const std::filesystem::path& dir);

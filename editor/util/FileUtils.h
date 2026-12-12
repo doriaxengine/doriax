@@ -216,6 +216,16 @@ public:
         return std::string(utf8.begin(), utf8.end());
     }
 
+    // True when path is folder or one in it, whatever the case or the links
+    // folder is reached by; parts of path that do not exist yet count by name
+    static bool isWithin(const std::filesystem::path& path, const std::filesystem::path& folder) {
+        std::error_code ec;
+        for (std::filesystem::path current = path.lexically_normal(); ; current = current.parent_path()) {
+            if (std::filesystem::equivalent(current, folder, ec)) return true;
+            if (current.empty() || current == current.parent_path()) return false;
+        }
+    }
+
     // With '/' separators on every platform
     static std::string pathToGenericUtf8(const std::filesystem::path& path) {
         const auto utf8 = path.generic_u8string();

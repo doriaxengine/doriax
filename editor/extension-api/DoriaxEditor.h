@@ -18,6 +18,7 @@
 
 #include "doriax_editor.h"
 
+#include <algorithm>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -710,10 +711,13 @@ namespace doriax_editor {
         }
 
         inline bool inputText(const std::string& label, std::string& text) {
-            char buffer[4096];
-            std::snprintf(buffer, sizeof(buffer), "%s", text.c_str());
-            const bool changed = detail::api()->uiInputText(detail::api()->host, label.c_str(), buffer, static_cast<int>(sizeof(buffer))) != 0;
-            text = buffer;
+            // room for the text and what is typed in a frame
+            std::vector<char> buffer(std::max<size_t>(text.size() + 1024, 4096));
+            std::memcpy(buffer.data(), text.data(), text.size());
+            buffer[text.size()] = '\0';
+            const bool changed = detail::api()->uiInputText(detail::api()->host, label.c_str(), buffer.data(), static_cast<int>(buffer.size())) != 0;
+            // untouched, it stays whole
+            if (changed) text = buffer.data();
             return changed;
         }
 

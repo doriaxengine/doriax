@@ -40,6 +40,9 @@ namespace doriax::editor {
         void loadHeadless(Project* project, bool trust);
         // The plugins whose editor parts wait for the project's trust
         const std::vector<std::string>& getUntrustedPlugins() const;
+        // After loadHeadless: the events since, programs they started and
+        // projectClosed run to their end, then the editor parts stop
+        void closeHeadless();
         // Reads the project's plugins again
         void reload();
         // Plugins waiting for trust, once per project opening
@@ -155,6 +158,8 @@ namespace doriax::editor {
         uint64_t assetGeneration = 0;
         // the Output said the assets folder is out of the scan
         bool assetsOutsideTold = false;
+        // without windows: each part's last program before the export
+        std::map<const EditorExtension*, int> headlessRuns;
 
         std::mutex eventsMutex;
         std::vector<Event> events;

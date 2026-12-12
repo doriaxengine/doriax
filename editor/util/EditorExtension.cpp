@@ -340,6 +340,14 @@ int editor::EditorExtension::run(const std::string& command, const std::vector<s
     return state->id;
 }
 
+int editor::EditorExtension::getLastRun() const {
+    return lastRun;
+}
+
+bool editor::EditorExtension::hasRunsAfter(int id) const {
+    return std::any_of(runs.begin(), runs.end(), [id](const std::unique_ptr<Run>& run) { return run->id > id; });
+}
+
 bool editor::EditorExtension::cancel(int id) {
     for (auto& run : runs) {
         if (run->id != id || run->cancelled) continue;

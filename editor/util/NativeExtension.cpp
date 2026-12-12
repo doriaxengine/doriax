@@ -672,6 +672,11 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
                                                                      LocalBuildSettings settings) {
     Build result;
     const std::string prefix = "[" + plugin + "] ";
+    // one spelling of the paths, as "-p ." gives "/project/.", so the
+    // generated files and the stamp stay the same whichever opened it
+    std::error_code canonicalEc;
+    projectPath = fs::weakly_canonical(projectPath, canonicalEc);
+    dir = fs::weakly_canonical(dir, canonicalEc);
     const fs::path apiDir = projectPath / ".doriax" / "editor-api";
     const fs::path buildDir = projectPath / ".doriax" / "editor-build" / plugin;
     const fs::path cmakeDir = buildDir / "cmake";

@@ -141,6 +141,11 @@ namespace doriax::editor {
         virtual std::string getReloadText() const { return ""; }
         // Its code is not ready yet, as a C++ part that builds
         virtual bool isLoading() const { return false; }
+        // "lua" or "native", which tells a plugin's two parts apart
+        virtual const char* getKind() const = 0;
+        // The id of its latest program, and whether one after id runs
+        int getLastRun() const;
+        bool hasRunsAfter(int id) const;
         // Titles of its open windows, and of those that wait for its code
         std::set<std::string> getOpenWindows() const;
 

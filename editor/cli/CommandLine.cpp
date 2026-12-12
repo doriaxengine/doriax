@@ -645,8 +645,8 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
     Exporter exporter;
     const bool success = exporter.exportProject(&project, config);
     const ExportProgress progress = exporter.getProgress();
-    // afterExport and projectClosed
-    extensions.closeProject();
+    // afterExport, what the export saved and projectClosed
+    extensions.closeHeadless();
     exportHost.extensions = nullptr;
 
     if (!success) {

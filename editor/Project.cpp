@@ -3793,27 +3793,30 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
     return changed;
 }
 
-std::string editor::Project::checkRootDir(const std::filesystem::path& dir, const std::string& name) const{
-    const fs::path root = projectPath.lexically_normal();
+// Why dir can't be a root directory of the project at projectPath, or nothing
+static std::string checkRootDirOf(const std::filesystem::path& projectPath, const std::filesystem::path& dir, const std::string& name){
     const fs::path resolved = resolveRootDir(projectPath, dir);
-    const fs::path relative = resolved.lexically_relative(root);
-    const std::string shown = "The " + name + " \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
-    if (relative.empty() || *relative.begin() == ".."){
+    const std::string shown = "The " + name + " \"" + editor::FileUtils::pathToGenericUtf8(dir) + "\"";
+    if (!editor::FileUtils::isWithin(resolved, projectPath)){
         return shown + " is outside the project folder, and a project keeps its files inside it";
     }
-    for (const fs::path& part : relative){
-        const std::string folder = FileUtils::pathToUtf8(part);
-        if (folder != "." && !folder.empty() && folder[0] == '.'){
+    // the folders from the project's down to it, as named
+    std::error_code ec;
+    for (fs::path current = resolved.lexically_normal(); !fs::equivalent(current, projectPath, ec) && current != current.parent_path(); current = current.parent_path()){
+        const std::string folder = editor::FileUtils::pathToUtf8(current.filename());
+        if (!folder.empty() && folder != "." && folder[0] == '.'){
             return shown + " is a hidden folder, which the editor and exports leave out";
         }
     }
-    std::error_code ec;
-    const fs::path canonicalRoot = fs::weakly_canonical(root, ec);
-    const fs::path inside = ec ? fs::path() : fs::weakly_canonical(resolved, ec).lexically_relative(canonicalRoot);
-    if (ec || inside.empty() || *inside.begin() == ".."){
+    const fs::path real = fs::weakly_canonical(resolved, ec);
+    if (ec || !editor::FileUtils::isWithin(real, projectPath)){
         return shown + " leads outside the project folder through a link";
     }
     return "";
+}
+
+std::string editor::Project::checkRootDir(const std::filesystem::path& dir, const std::string& name) const{
+    return checkRootDirOf(projectPath, dir, name);
 }
 
 bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error){
@@ -7508,6 +7511,21 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         editor::getEditorHost().reportLoadingProgress("Loading project...");
         YAML::Node projectNode = TextEncoding::loadYamlFile(projectFile);
 
+        // a project keeps its files inside its folder: refused before it takes the open one's place
+        for (const auto& [key, title] : {std::make_pair("assetsDir", "Assets Directory"), std::make_pair("luaDir", "Lua Directory")}){
+            if (!projectNode[key] || !projectNode[key].IsScalar()) continue;
+            std::string name = title;
+            if (name[0] == 'A') name[0] = 'a';
+            name[name.find(' ') + 1] = 'd';
+            const std::string outside = checkRootDirOf(path, FileUtils::pathFromUtf8(projectNode[key].as<std::string>()), name);
+            if (!outside.empty()){
+                const std::string message = outside + ". Put its files in a folder of the project and set " + key + " in project.yaml to it.";
+                Out::error("%s", message.c_str());
+                editor::getEditorHost().registerAlert(title, message);
+                return false;
+            }
+        }
+
         // The workspace is written from the live model, which resetConfigs() is about
         // to drop, so the outgoing project is flushed first
         if (modelLoaded && !projectPath.empty()) {
@@ -7530,18 +7548,6 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         workspaceMigrationPending = workspace.hasAdoptedLegacyState();
 
         Stream::decodeProject(this, projectNode, workspace);
-        // a project keeps its files inside its folder
-        for (const auto& [dir, name] : {std::make_pair(assetsDir, "assets directory"), std::make_pair(luaDir, "Lua directory")}){
-            const std::string outside = checkRootDir(dir, name);
-            if (!outside.empty()){
-                const std::string message = outside + ". Put its files in a folder of the project and set " +
-                    (std::string(name) == "assets directory" ? "assetsDir" : "luaDir") + " in project.yaml to it.";
-                Out::error("%s", message.c_str());
-                editor::getEditorHost().registerAlert("Folder Outside the Project", message);
-                editor::getEditorHost().updateResourcesPath();
-                return false;
-            }
-        }
         setUnresolvedSceneStates(workspace.statesForUnresolvedScenes(this));
 
         // unlike the other settings they apply while editing too, textures are shared with Play
