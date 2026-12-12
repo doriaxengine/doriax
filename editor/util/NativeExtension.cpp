@@ -134,8 +134,9 @@ namespace {
             std::vector<const char*> list;
             for (const std::string& arg : args) list.push_back(arg.c_str());
             extension->enter();
-            run(user, list.data(), static_cast<int>(list.size()));
+            const std::string stopped = orEmpty(run(user, list.data(), static_cast<int>(list.size())));
             extension->leave();
+            return stopped;
         }));
     }
 
@@ -353,6 +354,42 @@ namespace {
         return extension->answer(extension->addInspector(orEmpty(title), list, contextFunction(extension, draw, user)));
     }
 
+    const char* apiAddToolbarButton(void* host, const char* label, const char* tooltip, DoriaxEditorContextCallback run, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!run) return extension->answer("Editor.addToolbarButton needs a function");
+        return extension->answer(extension->addToolbarButton(orEmpty(label), orEmpty(tooltip), contextFunction(extension, run, user)));
+    }
+
+    const char* apiAddFileOpener(void* host, const char* const* extensions, int extensionCount, DoriaxEditorLineCallback run, void* user) {
+        editor::NativeExtension* extension = self(host);
+        if (!run) return extension->answer("Editor.addFileOpener needs a function");
+        std::vector<std::string> list;
+        for (int i = 0; extensions && i < extensionCount; i++) list.push_back(orEmpty(extensions[i]));
+        return extension->answer(extension->addFileOpener(list, [extension, run, user](const std::string& path) {
+            extension->enter();
+            run(user, path.c_str());
+            extension->leave();
+        }));
+    }
+
+    const char* apiGetSetting(void* host, const char* name, int user) {
+        editor::NativeExtension* extension = self(host);
+        const Json value = extension->getSetting(orEmpty(name), user != 0);
+        if (value.is_null()) return nullptr;
+        extension->resultText = value.dump(-1, ' ', false, Json::error_handler_t::replace);
+        return extension->resultText.c_str();
+    }
+
+    const char* apiSetSetting(void* host, const char* name, const char* value, int user) {
+        editor::NativeExtension* extension = self(host);
+        Json json = nullptr;
+        if (value) {
+            json = Json::parse(value, nullptr, false);
+            if (json.is_discarded()) return extension->answer("Editor.setSetting: the value is not JSON");
+        }
+        return extension->answer(extension->setSetting(orEmpty(name), json, user != 0));
+    }
+
     std::string embedded(const unsigned char* data, size_t size) {
         return std::string(reinterpret_cast<const char*>(data), size);
     }
@@ -405,6 +442,10 @@ editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::s
     api.gizmoPoint = apiGizmoPoint;
     api.addContextItem = apiAddContextItem;
     api.addInspector = apiAddInspector;
+    api.addToolbarButton = apiAddToolbarButton;
+    api.addFileOpener = apiAddFileOpener;
+    api.getSetting = apiGetSetting;
+    api.setSetting = apiSetSetting;
 }
 
 editor::NativeExtension::~NativeExtension() {

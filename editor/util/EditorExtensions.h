@@ -39,8 +39,9 @@ namespace doriax::editor {
 
         // An Editor.on event, from any thread, run next frame
         void post(const std::string& event, const std::vector<std::string>& args = {});
-        // Runs it now, on the main thread
-        void run(const std::string& event, const std::vector<std::string>& args = {});
+        // Runs it now, on the main thread. Returns the first reason a
+        // function gave to stop what the event announces
+        std::string run(const std::string& event, const std::vector<std::string>& args = {});
         // projectClosed, then the project's extensions stop
         void closeProject();
 
@@ -57,6 +58,15 @@ namespace doriax::editor {
         // At the end of the Properties window: the extensions' sections for
         // the selection, whose entities all have these components
         void drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components);
+        // In a scene view's toolbar, after its buttons
+        void drawToolbar(const EditorExtension::Context& context);
+        // True when an extension opens files of this type; it runs on the
+        // next frame. path is relative to the project folder
+        bool openFile(const std::string& path);
+        // What the plugins keep, by plugin and name: in the project's
+        // plugin-settings.json, or in the user's one under .doriax/user
+        ai::Json& getSettings(bool user);
+        bool saveSettings(bool user);
 
         // Called by the extensions
         Project* getProject() const;
@@ -96,6 +106,14 @@ namespace doriax::editor {
         // context menu items picked in the last frame
         std::vector<std::function<void()>> picked;
 
+        struct SettingsFile {
+            ai::Json values;
+            std::filesystem::path path;
+            std::filesystem::file_time_type time;
+        };
+        // the project's and the user's
+        SettingsFile settings[2];
+
         std::mutex eventsMutex;
         std::vector<Event> events;
         // project files and their write times, for the file events
@@ -107,7 +125,7 @@ namespace doriax::editor {
         // openWindows: titles by plugin, kept from before a reload
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
         void unload();
-        void dispatch(const Event& event);
+        std::string dispatch(const Event& event);
         void dispatchPending();
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);

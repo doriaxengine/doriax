@@ -1021,8 +1021,8 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    // plugins may write files the export takes
-    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    // plugins may write files the export takes, or stop it
+    const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
 
     this->project = proj;
     this->config = cfg;
@@ -1032,6 +1032,10 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         std::lock_guard<std::mutex> lock(progressMutex);
         this->progress = ExportProgress();
         this->progress.started = true;
+    }
+    if (!stopped.empty()) {
+        setError(stopped);
+        return;
     }
 
     // Launch export process in a separate thread so UI does not block
@@ -1043,7 +1047,7 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
 
     this->project = proj;
     this->config = cfg;
@@ -1053,6 +1057,10 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
         std::lock_guard<std::mutex> lock(progressMutex);
         this->progress = ExportProgress();
         this->progress.started = true;
+    }
+    if (!stopped.empty()) {
+        setError(stopped);
+        return false;
     }
 
     runExport();

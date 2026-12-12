@@ -3191,6 +3191,14 @@ void editor::SceneWindow::show() {
                 ImGui::SetItemTooltip("Exit camera preview (Esc)");
             }
 
+            // Buttons of editor extensions, for this scene and its selection
+            {
+                EditorExtension::Context context;
+                context.sceneId = sceneProject.id;
+                for (Entity entity : project->getSelectedEntities(sceneProject.id)) context.entities.push_back(entity);
+                Backend::getApp().getExtensions().drawToolbar(context);
+            }
+
             drawParentSceneButton(sceneProject);
 
             if (sceneProject.id != fullscreenSceneId) {

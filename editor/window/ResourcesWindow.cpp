@@ -1021,7 +1021,8 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                         graphEditorWindow->openFile(filePath);
                     else if (file.type == FileType::SCENE)
                         project->openScene(filePath);
-                    else
+                    // a type an editor extension opens, or text
+                    else if (!Backend::getApp().getExtensions().openFile(FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()))))
                         codeEditor->openScript(filePath.string());
                 }
             }

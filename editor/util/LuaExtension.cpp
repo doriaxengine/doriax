@@ -136,7 +136,13 @@ namespace {
             editor::LuaExtension* extension = getExtension(L);
             const auto function = std::make_shared<LuaFunction>(L, 2);
             failed = pushError(L, extension->on(event, [extension, function](const std::vector<std::string>& args) {
-                extension->callFunction(function->ref, args);
+                std::string answer;
+                extension->callFunction(function->ref, [&args](lua_State* L) {
+                    if (!lua_checkstack(L, static_cast<int>(args.size()))) return 0;
+                    for (const std::string& arg : args) lua_pushlstring(L, arg.data(), arg.size());
+                    return static_cast<int>(args.size());
+                }, &answer);
+                return answer;
             }));
         }
         return raise(L, failed);
@@ -234,6 +240,93 @@ namespace {
                     return 1;
                 });
             }));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.addToolbarButton(label, callback, tooltip)
+    int luaAddToolbarButton(lua_State* L) {
+        const char* label = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        const char* tooltip = luaL_optstring(L, 3, "");
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->addToolbarButton(label, tooltip, [extension, function](const editor::EditorExtension::Context& context) {
+                extension->callFunction(function->ref, [&context](lua_State* L) {
+                    pushContext(L, context);
+                    return 1;
+                });
+            }));
+        }
+        return raise(L, failed);
+    }
+
+    // Editor.addFileOpener(extensions, callback): one extension or a list
+    int luaAddFileOpener(lua_State* L) {
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        lua_settop(L, 2);
+        int count = 1;
+        if (lua_istable(L, 1)) {
+            count = static_cast<int>(lua_rawlen(L, 1));
+            luaL_checkstack(L, count + 4, "too many extensions");
+            for (int i = 1; i <= count; i++) {
+                if (lua_rawgeti(L, 1, i) != LUA_TSTRING) return luaL_error(L, "Editor.addFileOpener: the extensions are texts, as \".txt\"");
+            }
+        } else {
+            luaL_checkstring(L, 1);
+            lua_pushvalue(L, 1);
+        }
+        bool failed = false;
+        {
+            std::vector<std::string> extensions;
+            for (int i = 0; i < count; i++) extensions.push_back(lua_tostring(L, 3 + i));
+            editor::LuaExtension* extension = getExtension(L);
+            const auto function = std::make_shared<LuaFunction>(L, 2);
+            failed = pushError(L, extension->addFileOpener(extensions, [extension, function](const std::string& path) {
+                extension->callFunction(function->ref, {path});
+            }));
+        }
+        return raise(L, failed);
+    }
+
+    // "project", the default, or "user"
+    bool checkUserScope(lua_State* L, int index) {
+        static const char* const scopes[] = {"project", "user", nullptr};
+        return luaL_checkoption(L, index, "project", scopes) == 1;
+    }
+
+    void pushJson(lua_State* L, const Json& value, int depth);
+    bool toJson(lua_State* L, int index, int depth, Json& out, std::string& error);
+
+    // Editor.getSetting(name, default, scope)
+    int luaGetSetting(lua_State* L) {
+        const char* name = luaL_checkstring(L, 1);
+        const bool user = checkUserScope(L, 3);
+        lua_settop(L, 2);
+        bool found = false;
+        {
+            const Json value = getExtension(L)->getSetting(name, user);
+            found = !value.is_null();
+            if (found) pushJson(L, value, 0);
+        }
+        if (!found) lua_pushvalue(L, 2);
+        return 1;
+    }
+
+    // Editor.setSetting(name, value, scope): nil removes it
+    int luaSetSetting(lua_State* L) {
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checkany(L, 2);
+        const bool user = checkUserScope(L, 3);
+        bool failed = false;
+        {
+            std::string error;
+            Json value;
+            if (!toJson(L, 2, 0, value, error)) error = "Editor.setSetting: " + error;
+            else error = getExtension(L)->setSetting(name, value, user);
+            failed = pushError(L, error);
         }
         return raise(L, failed);
     }
@@ -768,6 +861,10 @@ namespace {
         {"addGizmo", luaAddGizmo},
         {"addContextItem", luaAddContextItem},
         {"addInspector", luaAddInspector},
+        {"addToolbarButton", luaAddToolbarButton},
+        {"addFileOpener", luaAddFileOpener},
+        {"getSetting", luaGetSetting},
+        {"setSetting", luaSetSetting},
         {"openWindow", luaOpenWindow},
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},
@@ -896,14 +993,20 @@ void editor::LuaExtension::callFunction(int function, const std::vector<std::str
     });
 }
 
-void editor::LuaExtension::callFunction(int function, const std::function<int(lua_State*)>& push) {
+void editor::LuaExtension::callFunction(int function, const std::function<int(lua_State*)>& push, std::string* answer) {
     lua_State* L = state;
     if (!L || !lua_checkstack(L, 8)) return;
 
     lua_pushcfunction(L, traceback);
     const int handler = lua_gettop(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, function);
-    if (lua_pcall(L, push(L), 0, handler) != LUA_OK) {
+    if (lua_pcall(L, push(L), answer ? 1 : 0, handler) == LUA_OK) {
+        if (answer) {
+            if (lua_type(L, -1) == LUA_TSTRING) *answer = lua_tostring(L, -1);
+            else if (lua_isboolean(L, -1) && !lua_toboolean(L, -1)) *answer = "it asked to stop";
+            lua_pop(L, 1);
+        }
+    } else {
         const char* message = lua_tostring(L, -1);
         failed(message ? message : "error");
         lua_pop(L, 1);
