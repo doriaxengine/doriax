@@ -182,7 +182,7 @@ TextLayout::LineBox TextLayout::arrangeLine(const TextBlock& block, const Shaped
     line.below = first.lineHeight - line.above;
 
     //a plain text has one style
-    if (text.styles.size() == 1)
+    if (text.styles.size() == 1 && text.images.empty())
         return line;
 
     for (size_t i = block.start + shaped.start; i < block.start + shaped.end; i++){
@@ -762,12 +762,12 @@ void TextLayout::build(STBText& font, const Options& options, std::vector<TextQu
     this->quads = NULL;
 }
 
-size_t TextLayout::getCaretAt(Vector2 point) const{
+//cells of a table can be side by side
+const TextLine* TextLayout::getLineAt(Vector2 point) const{
     auto getDistance = [](float value, float start, float end){
         return std::max(std::max(start - value, value - end), 0.0f);
     };
 
-    //cells of a table can be side by side
     const TextLine* line = nullptr;
     Vector2 nearest(0.0f, 0.0f);
     for (const TextLine& candidate : lines){
@@ -778,26 +778,41 @@ size_t TextLayout::getCaretAt(Vector2 point) const{
             nearest = distance;
         }
     }
-    if (!line)
-        return 0;
 
-    //the order on screen is not the one of the text
-    size_t caret = line->start;
-    float nearestX = -1.0f;
-    for (size_t i = line->start; i < line->end; i++){
+    return line;
+}
+
+//the order on screen is not the one of the text
+size_t TextLayout::getCharacterAt(const TextLine& line, float x, bool& after) const{
+    size_t character = line.start;
+    float nearest = -1.0f;
+    after = false;
+    for (size_t i = line.start; i < line.end; i++){
         const CharExtent& extent = charExtents[i];
-        const float distance = getDistance(point.x, extent.left, extent.right);
-        if (nearestX < 0.0f || distance < nearestX){
-            nearestX = distance;
+        const float distance = std::max(std::max(extent.left - x, x - extent.right), 0.0f);
+        if (nearest < 0.0f || distance < nearest){
+            nearest = distance;
             const float middle = (extent.left + extent.right) * 0.5f;
-            caret = (extent.rtl ? point.x < middle : point.x > middle) ? i + 1 : i;
+            character = i;
+            after = extent.rtl ? x < middle : x > middle;
         }
     }
 
-    return caret;
+    return character;
 }
 
-void TextLayout::getWordAt(size_t character, size_t& start, size_t& end) const{
+size_t TextLayout::getCaretAt(Vector2 point) const{
+    const TextLine* line = getLineAt(point);
+    if (!line)
+        return 0;
+
+    bool after = false;
+    const size_t character = getCharacterAt(*line, point.x, after);
+
+    return (after && line->start < line->end) ? character + 1 : character;
+}
+
+void TextLayout::getWordAt(Vector2 point, size_t& start, size_t& end) const{
     enum class Kind{ SPACE, WORD, SIGN };
     auto getKind = [this](size_t i){
         const uint32_t codepoint = text.codepoints[i];
@@ -807,18 +822,18 @@ void TextLayout::getWordAt(size_t character, size_t& start, size_t& end) const{
         return letter ? Kind::WORD : Kind::SIGN;
     };
 
-    start = end = std::min(character, text.codepoints.size());
-    for (const TextLine& line : lines){
-        if (line.start == line.end || character < line.start || character > line.end)
-            continue;
-
-        start = std::min(character, line.end - 1);
-        end = start + 1;
-        const Kind kind = getKind(start);
-        if (kind == Kind::SIGN)
-            return;
-        while (start > line.start && getKind(start - 1) == kind) start--;
-        while (end < line.end && getKind(end) == kind) end++;
+    //in its line, as the next paragraph starts where this one ends
+    const TextLine* line = getLineAt(point);
+    start = end = line ? line->start : 0;
+    if (!line || line->start == line->end)
         return;
-    }
+
+    bool after = false;
+    start = getCharacterAt(*line, point.x, after);
+    end = start + 1;
+    const Kind kind = getKind(start);
+    if (kind == Kind::SIGN)
+        return;
+    while (start > line->start && getKind(start - 1) == kind) start--;
+    while (end < line->end && getKind(end) == kind) end++;
 }

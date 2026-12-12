@@ -97,11 +97,18 @@ namespace {
         return text;
     }
 
+    const float maxNumber = 1000000.0f;
+    //glyphs bigger than this don't fit the atlas
+    const float maxFontSize = 512.0f;
+    //a longer tag is text
+    const size_t maxTagSize = 4096;
+
     bool parseNumber(const std::string& text, float& number){
         std::istringstream stream(text);
         stream.imbue(std::locale::classic());
 
-        return (stream >> number) && stream.peek() == std::istringstream::traits_type::eof();
+        //no layout needs more, and it stays an exact int
+        return (stream >> number) && stream.peek() == std::istringstream::traits_type::eof() && std::abs(number) <= maxNumber;
     }
 
     bool parseSize(const std::string& text, float whole, float& size){
@@ -140,18 +147,23 @@ namespace {
         return option == tag.options.end() || RichText::parseColor(option->second, color);
     }
 
-    //past the quotes of a value
+    //past the quotes of a value, npos when no tag starts here
     size_t findTagEnd(const std::string& text, size_t pos){
+        const size_t last = std::min(text.size(), pos + maxTagSize);
         bool quoted = false;
-        for (size_t i = pos; i < text.size(); i++){
+        for (size_t i = pos; i < last; i++){
             if (text[i] == '"' && (quoted || text[i - 1] == '=')){
                 quoted = !quoted;
             }else if (text[i] == ']' && !quoted){
                 return i;
+            }else if (text[i] == '[' && !quoted){
+                return std::string::npos;
             }
         }
 
-        return text.find(']', pos);
+        //a quote left open
+        const size_t close = text.find(']', pos);
+        return (close < last) ? close : std::string::npos;
     }
 
     Tag readTag(const std::string& content){
@@ -260,6 +272,7 @@ namespace {
         bool applyTags(const std::string& tags, TextStyle& next, ParagraphState& nextState);
 
         bool readImage(const std::string& source, const Tag& tag, size_t& pos);
+        bool noImageEnd = false;
         bool openTable(const Tag& tag);
         bool openCell(const Tag& tag);
         bool openTag(const Tag& tag);
@@ -422,11 +435,11 @@ namespace {
         }else if (name == "outline_size"){
             return parseSize(tag.value, fontSize, next.outlineSize);
         }else if (name == "size" || name == "font_size"){
-            return parseSize(tag.value, fontSize, next.size) && next.size > 0.0f;
+            return parseSize(tag.value, fontSize, next.size) && next.size > 0.0f && next.size <= maxFontSize;
         }else if (name == "font"){
             next.font = tag.value;
             auto size = tag.options.find("size");
-            return !tag.value.empty() && (size == tag.options.end() || (parseSize(size->second, fontSize, next.size) && next.size > 0.0f));
+            return !tag.value.empty() && (size == tag.options.end() || (parseSize(size->second, fontSize, next.size) && next.size > 0.0f && next.size <= maxFontSize));
         }else if (name == "left"){
             nextState.align = TextAlign::LEFT;
         }else if (name == "center"){
@@ -492,8 +505,10 @@ namespace {
         size_t separator = tag.value.find('x');
         if (tag.value.empty() || (parseNumber(tag.value.substr(0, separator), image.width) &&
                 (separator == std::string::npos || parseNumber(tag.value.substr(separator + 1), image.height)))){
-            size_t close = source.find("[/img]", pos);
-            if (close == std::string::npos)
+            //a search that failed once fails for the rest of the text
+            size_t close = noImageEnd ? std::string::npos : source.find("[/img]", pos);
+            noImageEnd = (close == std::string::npos);
+            if (noImageEnd || image.width < 0.0f || image.height < 0.0f)
                 return false;
             image.name = source.substr(pos, close - pos);
             pos = close + 6;
@@ -584,6 +599,9 @@ namespace {
         }else if (tag.name == "cell"){
             if (!openCell(tag))
                 return false;
+        }else if (text.styles.size() > UINT16_MAX){
+            //no room for one more style
+            return false;
         }else{
             TextStyle next = text.styles[style];
             ParagraphState nextState = state;
@@ -649,9 +667,9 @@ namespace {
         }else if ((name == "ul" || name == "ol") && flows.back().newLine){
             flows.back().skipBreak = true;
         }else if (name == "url"){
-            std::string& value = text.links[text.styles[style].link].value;
-            for (size_t i = level.start; level.noValue && i < text.codepoints.size(); i++){
-                value += StringUtils::toUTF8(text.codepoints[i]);
+            const int link = text.styles[style].link;
+            for (size_t i = level.start; link >= 0 && level.noValue && i < text.codepoints.size(); i++){
+                text.links[link].value += StringUtils::toUTF8(text.codepoints[i]);
             }
         }
 
@@ -662,13 +680,19 @@ namespace {
     }
 
     void Parser::parse(const std::string& source){
+        const size_t lastClose = source.rfind(']');
         size_t pos = 0;
         while (pos < source.size()){
             const size_t open = source.find('[', pos);
-            const size_t close = (open == std::string::npos) ? open : findTagEnd(source, open + 1);
-            if (close == std::string::npos){
+            if (open == std::string::npos || lastClose == std::string::npos || open > lastClose){
                 addText(source.substr(pos));
                 break;
+            }
+            const size_t close = findTagEnd(source, open + 1);
+            if (close == std::string::npos){
+                addText(source.substr(pos, open + 1 - pos));
+                pos = open + 1;
+                continue;
             }
 
             addText(source.substr(pos, open - pos));
@@ -711,19 +735,35 @@ namespace {
         text.blocks = std::move(flows.back().blocks);
     }
 
+    //line breaks are no characters: one only counts between two paragraphs of the range
+    bool inRange(const RichText& text, size_t blockStart, size_t blockEnd, size_t start, size_t end){
+        if (start == 0 && end >= text.codepoints.size())
+            return true;
+        if (blockStart == blockEnd)
+            return start < blockStart && blockStart < end;
+
+        return blockStart < end && blockEnd > start;
+    }
+
     void appendBlocks(const RichText& text, const std::vector<TextBlock>& blocks, size_t start, size_t end, std::string& plain){
         bool first = true;
         for (const TextBlock& block : blocks){
-            if (block.end < start || block.start > end)
+            if (!inRange(text, block.start, block.end, start, end))
                 continue;
             if (!first)
                 plain += '\n';
             first = false;
 
+            //only the cells of the range, a tab apart in a row
+            size_t lastCell = block.cells.size();
             for (size_t i = 0; i < block.cells.size(); i++){
-                if (i > 0)
-                    plain += (i % block.columns == 0) ? '\n' : '\t';
-                appendBlocks(text, block.cells[i].blocks, start, end, plain);
+                const std::vector<TextBlock>& cell = block.cells[i].blocks;
+                if (cell.empty() || !inRange(text, cell.front().start, cell.back().end, start, end))
+                    continue;
+                if (lastCell < block.cells.size())
+                    plain += (i / block.columns != lastCell / block.columns) ? '\n' : '\t';
+                lastCell = i;
+                appendBlocks(text, cell, start, end, plain);
             }
             if (block.columns > 0)
                 continue;

@@ -3,6 +3,8 @@
 
 #include "ScrollView.h"
 
+#include <algorithm>
+
 #include "component/ScrollViewComponent.h"
 #include "subsystem/UISystem.h"
 
@@ -71,7 +73,8 @@ void ScrollView::setScroll(const float x, const float y){
 Vector2 ScrollView::getScroll() const{
     ScrollViewComponent& viewcomp = getComponent<ScrollViewComponent>();
 
-    return viewcomp.scroll;
+    // a scroll to the end is cut by the next update
+    return Vector2(std::min(viewcomp.scroll.x, viewcomp.maxScroll.x), std::min(viewcomp.scroll.y, viewcomp.maxScroll.y));
 }
 
 Vector2 ScrollView::getMaxScroll() const{

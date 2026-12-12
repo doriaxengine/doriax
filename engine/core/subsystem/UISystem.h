@@ -43,6 +43,7 @@ namespace doriax{
         Vector2 hoverPos;
         unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
         Entity hoveredLinkText; // text whose hoveredLink is under the pointer
+        TextLink hoveredLink; // as it was entered
         Entity hintText; // text whose hint is under the pointer
         int hoveredHint;
         std::string hint;
