@@ -1830,8 +1830,12 @@ Command* buildModelCommand(Project* project, uint32_t sceneId, Entity entity, co
         error = "Property requires string_value.";
         return nullptr;
     }
-    // an empty file clears the model and the parts it built
+    // an empty file clears the model, only while stopped
     if (args["string_value"].get<std::string>().empty()) {
+        if (project->isAnyScenePlaying()) {
+            error = busyError(project, "clearing a model file");
+            return nullptr;
+        }
         return new ModelLoadCmd(project, sceneId, entity, "");
     }
     const fs::path relPath = FileUtils::pathFromUtf8(args["string_value"].get<std::string>());

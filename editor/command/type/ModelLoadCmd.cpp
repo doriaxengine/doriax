@@ -373,7 +373,7 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
 }
 
-// No file: the entity stays, with what it had besides the model
+// No file: the entity keeps all but the model
 void editor::ModelLoadCmd::clearModel(){
     SceneProject* sceneProject = project->getScene(sceneId);
     Scene* scene = sceneProject->scene;
@@ -381,9 +381,8 @@ void editor::ModelLoadCmd::clearModel(){
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
     const bool hadFile = !model.filename.empty();
     ProjectUtils::clearModelNodes(model);
-    model.filename.clear();
-    model.loadedFilename.clear();
-    model.loadedMergeStaticMeshes = false;
+    // the file data goes, as when the component is removed
+    scene->getSystem<MeshSystem>()->destroyModel(model);
     model.needUpdateModel = false;
 
     // the file built the mesh and skin of the entity itself
@@ -442,6 +441,16 @@ bool editor::ModelLoadCmd::execute(){
     }
     if (!signature.test(scene->getComponentId<ModelComponent>())){
         Out::error("Entity %lu does not have a ModelComponent", entity);
+        return false;
+    }
+    // a load in flight would fill it again
+    if (modelPath.empty() && scene->getSystem<MeshSystem>()->hasPendingAsyncModelLoads()){
+        Out::warning("Cannot clear the model file while models of the scene are loading");
+        return false;
+    }
+    // an instance takes its nodes from the bundle
+    if (modelPath.empty() && project->isEntityInBundle(sceneId, entity)){
+        Out::warning("Cannot clear the model file of an entity in a bundle");
         return false;
     }
 

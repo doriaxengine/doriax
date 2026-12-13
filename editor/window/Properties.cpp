@@ -92,6 +92,16 @@ using namespace doriax;
 
 // Assets are stored relative to the assets root. A file outside it still previews from
 // its absolute path, but the drop is refused on delivery.
+// a string field grows with what is typed or pasted into it
+static int growStringBuffer(ImGuiInputTextCallbackData* data) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        std::vector<char>* buffer = static_cast<std::vector<char>*>(data->UserData);
+        buffer->resize(data->BufSize);
+        data->Buf = buffer->data();
+    }
+    return 0;
+}
+
 static std::string droppedAssetPath(editor::Project* project, const std::string& path, bool insideAssets) {
     const std::filesystem::path file = editor::FileUtils::pathFromUtf8(path);
     return insideAssets ? project->getTextureAssetPath(editor::FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(file)))
@@ -3396,17 +3406,22 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }else if (type == RowPropertyType::MultilineString){
             const std::string inputName = "##input_string_" + id;
-            if (settings.tagButtons && drawTagButtons(ImGui::GetID(inputName.c_str()), newValue, sceneProject->scene->getComponent<TextComponent>(entities.front()).icons)){
-                for (Entity& entity : entities){
-                    cmd = new PropertyCmd<std::string>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+            if (settings.tagButtons){
+                // tags go into one text at a time
+                ImGui::BeginDisabled(entities.size() > 1);
+                const bool tagged = drawTagButtons(ImGui::GetID(inputName.c_str()), newValue, sceneProject->scene->getComponent<TextComponent>(entities.front()).icons);
+                ImGui::EndDisabled();
+                if (tagged){
+                    cmd = new PropertyCmd<std::string>(project, sceneProject->id, entities.front(), cpType, id, newValue, settings.onValueChanged);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                    finishProperty = true;
                 }
-                finishProperty = true;
             }
             ImGui::SetNextItemWidth(settings.secondColSize);
-            inputChanged = ImGui::InputTextMultiline(inputName.c_str(), buffer.data(), buffer.size(), ImVec2(0, ImGui::GetTextLineHeight() * 6));
+            inputChanged = ImGui::InputTextMultiline(inputName.c_str(), buffer.data(), buffer.size(), ImVec2(0, ImGui::GetTextLineHeight() * 6),
+                ImGuiInputTextFlags_CallbackResize, growStringBuffer, &buffer);
         }else{
-            inputChanged = ImGui::InputText(("##input_string_"+id).c_str(), buffer.data(), buffer.size());
+            inputChanged = ImGui::InputText(("##input_string_"+id).c_str(), buffer.data(), buffer.size(), ImGuiInputTextFlags_CallbackResize, growStringBuffer, &buffer);
         }
 
         if (inputChanged){
@@ -6782,8 +6797,9 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 void editor::Properties::drawModelComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     beginTable(cpType, getLabelSize("Model File"));
 
-    // the reset clears the file, and the parts it built
-    const bool hasModelFile = entities.size() == 1 && !sceneProject->scene->getComponent<ModelComponent>(entities[0]).filename.empty();
+    // the reset clears the file; a bundle instance can't
+    const bool hasModelFile = entities.size() == 1 && !sceneProject->scene->getComponent<ModelComponent>(entities[0]).filename.empty() &&
+        !project->isEntityInBundle(sceneProject->id, entities[0]);
     if (propertyHeader("Model File", -1, hasModelFile) && sceneProject->playState == ScenePlayState::STOPPED) {
         CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new ModelLoadCmd(project, sceneProject->id, entities[0], ""));
     }
@@ -7254,10 +7270,11 @@ void editor::Properties::drawPanelComponent(ComponentType cpType, SceneProject* 
 }
 
 bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, const std::vector<SpriteFrameData>& icons){
-    // the box keeps its selection after it loses the focus
+    // a box keeps its selection; other texts share its id
     size_t start = text.size();
     size_t end = text.size();
-    if (ImGuiInputTextState* state = ImGui::GetInputTextState(inputId)){
+    ImGuiInputTextState* state = ImGui::GetInputTextState(inputId);
+    if (state && state->TextLen == (int)text.size() && (text.empty() || std::memcmp(state->TextA.Data, text.data(), text.size()) == 0)){
         start = std::min<size_t>(state->HasSelection() ? std::min(state->GetSelectionStart(), state->GetSelectionEnd()) : state->GetCursorPos(), text.size());
         end = std::min<size_t>(state->HasSelection() ? std::max(state->GetSelectionStart(), state->GetSelectionEnd()) : start, text.size());
     }
