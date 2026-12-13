@@ -831,7 +831,10 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
 }
 
 void editor::App::showImGuiMenuItems(const std::vector<PlatformMenuItem>& items){
+    int index = 0;
     for (const PlatformMenuItem& item : items) {
+        // items of the same label, as of two plugins, stay apart
+        ImGui::PushID(index++);
         if (item.type == PlatformMenuItemType::Separator) {
             ImGui::Separator();
         } else if (item.type == PlatformMenuItemType::Submenu) {
@@ -845,6 +848,7 @@ void editor::App::showImGuiMenuItems(const std::vector<PlatformMenuItem>& items)
                        item.checked, item.enabled)) {
             executeMenuCommand(item.command);
         }
+        ImGui::PopID();
     }
 }
 

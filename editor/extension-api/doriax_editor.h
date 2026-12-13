@@ -194,6 +194,9 @@ typedef struct DoriaxEditorApi {
      * none. setSetting removes it with a NULL value, and returns NULL or why not */
     const char* (*getSetting)(void* host, const char* name, int user);
     const char* (*setSetting)(void* host, const char* name, const char* value, int user);
+
+    /* 1 in a command line export, which has no windows */
+    int (*isHeadless)(void* host);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

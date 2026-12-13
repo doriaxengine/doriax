@@ -21,6 +21,10 @@
 #include <map>
 #include <thread>
 
+#ifndef _WIN32
+#include <signal.h>
+#endif
+
 using namespace doriax;
 
 namespace fs = std::filesystem;
@@ -37,6 +41,32 @@ namespace {
         item.label = label;
         items.push_back(item);
         return items.back();
+    }
+
+#ifndef _WIN32
+    // Ctrl+C or a stop while a command line export waits
+    volatile sig_atomic_t waitInterrupted = 0;
+
+    void interruptWait(int) {
+        waitInterrupted = 1;
+    }
+#endif
+
+    // With the plugin's name when another plugin uses it too
+    template<typename Uses>
+    std::string pluginLabel(const std::vector<std::unique_ptr<editor::EditorExtension>>& extensions,
+                            const std::string& plugin, const std::string& label, Uses uses) {
+        for (const auto& extension : extensions) {
+            if (extension->getPlugin() != plugin && uses(*extension)) return label + " (" + plugin + ")";
+        }
+        return label;
+    }
+
+    std::string windowLabel(const std::vector<std::unique_ptr<editor::EditorExtension>>& extensions,
+                            const std::string& plugin, const std::string& title) {
+        return pluginLabel(extensions, plugin, title, [&title](const editor::EditorExtension& other) {
+            return std::any_of(other.windows.begin(), other.windows.end(), [&title](const auto& o) { return o.title == title; });
+        });
     }
 
 }
@@ -57,6 +87,14 @@ editor::ResourcesWindow* editor::EditorExtensions::getResourcesWindow() const {
 
 bool editor::EditorExtensions::isDrawing() const {
     return drawing;
+}
+
+bool editor::EditorExtensions::isHeadless() const {
+    return headless;
+}
+
+bool editor::EditorExtensions::areRunsWaited() const {
+    return runsWaited;
 }
 
 void editor::EditorExtensions::reload() {
@@ -142,7 +180,11 @@ void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double n
                     std::lock_guard<std::mutex> lock(eventsMutex);
                     events.insert(events.end(), scan.events.begin(), scan.events.end());
                 }
-                if (imports) reconcileImports(files);
+                // import files are looked for once per project open
+                if (imports) {
+                    reconcileImports(files, !importsChecked);
+                    importsChecked = true;
+                }
             }
         }
     }
@@ -337,6 +379,8 @@ void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
     unload();
     this->project = project;
     resourcesWindow = nullptr;
+    headless = true;
+    runsWaited = false;
     AppSettings::loadTrustedProjects();
     AppSettings::loadPluginLibrary();
     loadedProjectPath = project->getProjectPath();
@@ -360,37 +404,60 @@ void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
     for (int frame = 0; frame < 3; frame++) {
         for (auto& extension : extensions) extension->update();
     }
-    // programs started from here on are the export's, waited for at the end
-    headlessRuns.clear();
-    for (const auto& extension : extensions) headlessRuns[extension.get()] = extension->getLastRun();
+    // programs from the export's events are waited for at the end
+    runsWaited = true;
 }
 
 void editor::EditorExtensions::closeHeadless() {
+#ifndef _WIN32
+    // Ctrl+C stops the wait; the programs end with the plugins
+    waitInterrupted = 0;
+    struct sigaction stop = {};
+    stop.sa_handler = interruptWait;
+    sigemptyset(&stop.sa_mask);
+    struct sigaction oldInt = {};
+    struct sigaction oldTerm = {};
+    sigaction(SIGINT, &stop, &oldInt);
+    sigaction(SIGTERM, &stop, &oldTerm);
+#endif
     // what the export started finishes first, as it would in the editor
-    const auto finishRuns = [this]() {
-        bool told = false;
-        while (true) {
-            dispatchPending();
-            bool running = false;
-            for (auto& extension : extensions) {
-                extension->updateRuns();
-                const auto first = headlessRuns.find(extension.get());
-                if (extension->hasRunsAfter(first != headlessRuns.end() ? first->second : 0)) running = true;
-            }
-            if (!running) return;
-            if (!told) {
-                told = true;
-                Out::info("Waiting for the programs plugins started to end");
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::string told;
+    while (true) {
+#ifndef _WIN32
+        if (waitInterrupted) {
+            Out::warning("Stopped waiting for the programs plugins started: they end now");
+            break;
         }
-    };
-    finishRuns();
+#endif
+        dispatchPending();
+        std::string waiting;
+        for (auto& extension : extensions) {
+            extension->updateRuns();
+            for (const std::string& command : extension->getWaitedRuns()) {
+                waiting += "\n    [" + extension->getPlugin() + "] " + command;
+            }
+        }
+        bool pending = false;
+        {
+            std::lock_guard<std::mutex> lock(eventsMutex);
+            pending = !events.empty();
+        }
+        if (waiting.empty() && !pending) break;
+        if (!waiting.empty() && waiting != told) {
+            Out::info("Waiting for the programs plugins started in the export to end:" + waiting);
+        }
+        told = waiting;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+#ifndef _WIN32
+    sigaction(SIGINT, &oldInt, nullptr);
+    sigaction(SIGTERM, &oldTerm, nullptr);
+#endif
     run("projectClosed");
-    finishRuns();
     unload();
     loadedProjectPath.clear();
-    headlessRuns.clear();
+    headless = false;
+    runsWaited = false;
 }
 
 const std::vector<std::string>& editor::EditorExtensions::getUntrustedPlugins() const {
@@ -403,6 +470,7 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
         std::lock_guard<std::mutex> lock(eventsMutex);
         events.clear();
     }
+    importsChecked = false;
     const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(loadedProjectPath, loadedLibraryFolders),
         loadedDisabledPlugins, loadedLibraryPlugins);
     for (const NativePluginInfo& plugin : plugins) {
@@ -500,7 +568,11 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
                 items = &submenu(*items, path.substr(0, slash)).children;
                 path = path.substr(slash + 1);
             }
-            items->push_back(command(path, "item\n" + extension.getPlugin() + "\n" + std::to_string(before(e, false) + i), false));
+            const std::string& full = extension.menuItems[i].path;
+            const std::string label = pluginLabel(extensions, extension.getPlugin(), path, [&full](const EditorExtension& other) {
+                return std::any_of(other.menuItems.begin(), other.menuItems.end(), [&full](const auto& o) { return o.path == full; });
+            });
+            items->push_back(command(label, "item\n" + extension.getPlugin() + "\n" + std::to_string(before(e, false) + i), false));
         }
     }
 
@@ -519,7 +591,8 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
             const EditorExtension& extension = *extensions[e];
             for (size_t w = 0; w < extension.windows.size(); w++) {
                 const EditorExtension::Window& window = extension.windows[w];
-                menu.children.push_back(command(window.title, "window\n" + extension.getPlugin() + "\n" + std::to_string(before(e, true) + w), window.open));
+                menu.children.push_back(command(windowLabel(extensions, extension.getPlugin(), window.title),
+                    "window\n" + extension.getPlugin() + "\n" + std::to_string(before(e, true) + w), window.open));
             }
         }
     }
@@ -620,7 +693,11 @@ void editor::EditorExtensions::drawContextItems(const std::string& menu, const E
                 }
                 node = &*group;
             }
-            node->children.push_back({path, {}, &item});
+            const std::string label = pluginLabel(extensions, extension->getPlugin(), path, [&item](const EditorExtension& other) {
+                return std::any_of(other.contextItems.begin(), other.contextItems.end(),
+                    [&item](const auto& o) { return o.menu == item.menu && o.path == item.path; });
+            });
+            node->children.push_back({label, {}, &item});
         }
     }
     if (root.children.empty()) return;
@@ -798,10 +875,11 @@ bool editor::EditorExtensions::scansAssets() {
     return scanned;
 }
 
-void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned) {
+void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned, bool checkOutputs) {
     // records of files the scan cannot see stay as they are
     if (!project || !scansAssets()) return;
     PluginImports::Record& record = getAssetRecord();
+    const fs::path importPath = project->getImportPath();
     for (const auto& [path, time] : scanned) {
         EditorExtension* owner = nullptr;
         const EditorExtension::AssetType* type = findAssetType(path, &owner);
@@ -810,7 +888,9 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         if (asset.empty()) continue;
         const PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
         const auto imported = record.imports.find(asset);
-        if (imported != record.imports.end() && imported->second == stamp) continue;
+        // made again when its files are gone
+        if (imported != record.imports.end() && imported->second == stamp
+                && (!checkOutputs || PluginImports::hasOutputs(importPath, asset, imported->second))) continue;
         const auto failed = failedImports.find(asset);
         if (failed != failedImports.end() && failed->second.stamp == stamp) continue;
         if (queuedImports.insert(path).second) importQueue.push_back(path);
@@ -864,7 +944,11 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
 
     PluginImports::Record& record = getAssetRecord();
     if (reason.empty()) {
-        record.imports[asset] = stamp;
+        PluginImports::Stamp made = stamp;
+        for (const fs::path& file : PluginImports::listOutputs(importPath, asset, record)) {
+            made.files.push_back(FileUtils::pathToUtf8(file.filename()));
+        }
+        record.imports[asset] = made;
         failedImports.erase(asset);
         Out::info("[" + stamp.plugin + "] Imported " + path);
     } else {
@@ -896,7 +980,7 @@ std::string editor::EditorExtensions::importAll() {
     if (!project || loadedProjectPath.empty() || !hasImports() || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
     if (!scan.complete) return "";
-    reconcileImports(scan.files);
+    reconcileImports(scan.files, true);
     while (!importQueue.empty()) {
         const std::string path = importQueue.front();
         importQueue.pop_front();
@@ -996,7 +1080,7 @@ void editor::EditorExtensions::drawWindows() {
             if (!extension->windows[w].open) continue;
             const std::string title = extension->windows[w].title;
             // the id keeps plugins apart and docking across reloads
-            const std::string name = title + "###plugin:" + extension->getPlugin() + ":" + title;
+            const std::string name = windowLabel(extensions, extension->getPlugin(), title) + "###plugin:" + extension->getPlugin() + ":" + title;
             // the first time, each one a step from the last
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             const float step = Theme::dpi(28.0f) * static_cast<float>(cascade++ % 8);

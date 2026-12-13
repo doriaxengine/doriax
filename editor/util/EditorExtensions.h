@@ -40,8 +40,8 @@ namespace doriax::editor {
         void loadHeadless(Project* project, bool trust);
         // The plugins whose editor parts wait for the project's trust
         const std::vector<std::string>& getUntrustedPlugins() const;
-        // After loadHeadless: the events since, programs they started and
-        // projectClosed run to their end, then the editor parts stop
+        // After loadHeadless: the export's events and programs end, then
+        // projectClosed runs and the editor parts stop
         void closeHeadless();
         // Reads the project's plugins again
         void reload();
@@ -99,6 +99,10 @@ namespace doriax::editor {
         Project* getProject() const;
         ResourcesWindow* getResourcesWindow() const;
         bool isDrawing() const;
+        // Loaded by loadHeadless(), with no windows
+        bool isHeadless() const;
+        // Programs started now are waited for at the end
+        bool areRunsWaited() const;
 
     private:
         struct Event {
@@ -158,8 +162,11 @@ namespace doriax::editor {
         uint64_t assetGeneration = 0;
         // the Output said the assets folder is out of the scan
         bool assetsOutsideTold = false;
-        // without windows: each part's last program before the export
-        std::map<const EditorExtension*, int> headlessRuns;
+        // import files looked for since the plugins loaded
+        bool importsChecked = false;
+        bool headless = false;
+        // after loadHeadless(), until the plugins stop
+        bool runsWaited = false;
 
         std::mutex eventsMutex;
         std::vector<Event> events;
@@ -187,7 +194,8 @@ namespace doriax::editor {
         // The project's scan sees the assets folder, whose files it imports
         bool scansAssets();
         // queues the imports a scan of the project finds due
-        void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned);
+        // checkOutputs: imports whose files are gone are made again
+        void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned, bool checkOutputs);
         // false, with failure, when the import failed
         bool importAsset(const std::string& path, std::string& failure);
         void runImports(double seconds);

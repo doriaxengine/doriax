@@ -19,7 +19,10 @@ namespace doriax::editor::PluginImports {
         std::string plugin;
         std::string version;
         long long time = 0; // of the asset's file
+        // names of the files it made, beside the asset
+        std::vector<std::string> files;
 
+        // of the same asset file and import code, whatever it made
         bool operator==(const Stamp& other) const {
             return plugin == other.plugin && version == other.version && time == other.time;
         }
@@ -41,5 +44,7 @@ namespace doriax::editor::PluginImports {
     std::vector<std::filesystem::path> listOutputs(const std::filesystem::path& importPath, const std::string& asset, const Record& record);
     // Removes them, and the folders they leave empty
     void removeOutputs(const std::filesystem::path& importPath, const std::string& asset, const Record& record);
+    // Whether the files an import made are all still there
+    bool hasOutputs(const std::filesystem::path& importPath, const std::string& asset, const Stamp& stamp);
 
 }

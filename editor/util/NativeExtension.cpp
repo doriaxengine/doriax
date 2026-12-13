@@ -460,6 +460,9 @@ editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::s
         const char* path = self(host)->answer(project ? FileUtils::pathToGenericUtf8(project->getProjectPath()) : "");
         return path ? path : "";
     };
+    api.isHeadless = [](void* host) -> int {
+        return self(host)->getManager().isHeadless() ? 1 : 0;
+    };
     api.addMenuItem = apiAddMenuItem;
     api.addWindow = apiAddWindow;
     api.on = apiOn;
@@ -674,9 +677,13 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     const std::string prefix = "[" + plugin + "] ";
     // one spelling of the paths, as "-p ." gives "/project/.", so the
     // generated files and the stamp stay the same whichever opened it
-    std::error_code canonicalEc;
-    projectPath = fs::weakly_canonical(projectPath, canonicalEc);
-    dir = fs::weakly_canonical(dir, canonicalEc);
+    const auto spelled = [](const fs::path& path) {
+        std::error_code ec;
+        const fs::path real = fs::weakly_canonical(path, ec);
+        return ec ? path.lexically_normal() : real;
+    };
+    projectPath = spelled(projectPath);
+    dir = spelled(dir);
     const fs::path apiDir = projectPath / ".doriax" / "editor-api";
     const fs::path buildDir = projectPath / ".doriax" / "editor-build" / plugin;
     const fs::path cmakeDir = buildDir / "cmake";

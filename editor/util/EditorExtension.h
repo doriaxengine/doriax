@@ -107,6 +107,10 @@ namespace doriax::editor {
         // A program of run(), on a thread of its own
         struct Run {
             int id = 0;
+            // as the Output shows it
+            std::string command;
+            // a command line export waits for it before it ends
+            bool waited = false;
             std::function<void(const std::string&, int)> done;
             std::function<void(const std::string&)> line;
             CommandRunner runner;
@@ -143,9 +147,8 @@ namespace doriax::editor {
         virtual bool isLoading() const { return false; }
         // "lua" or "native", which tells a plugin's two parts apart
         virtual const char* getKind() const = 0;
-        // The id of its latest program, and whether one after id runs
-        int getLastRun() const;
-        bool hasRunsAfter(int id) const;
+        // The commands of its programs an export waits for
+        std::vector<std::string> getWaitedRuns() const;
         // Titles of its open windows, and of those that wait for its code
         std::set<std::string> getOpenWindows() const;
 
@@ -217,6 +220,8 @@ namespace doriax::editor {
         std::filesystem::path dir;
         std::vector<std::unique_ptr<Run>> runs;
         int lastRun = 0;
+        // whose function runs: what it starts is waited for alike
+        const Run* callingRun = nullptr;
         // windows that open again when the code adds them
         std::set<std::string> reopenWindows;
         // actions the Output named in the drag of a handle

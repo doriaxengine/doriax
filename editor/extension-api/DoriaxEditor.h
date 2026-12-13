@@ -535,6 +535,8 @@ namespace doriax_editor {
         // The plugin's folder
         inline std::string pluginPath() { return detail::api()->pluginPath(detail::api()->host); }
         inline std::string projectPath() { return detail::api()->projectPath(detail::api()->host); }
+        // In a command line export, which has no windows
+        inline bool isHeadless() { return detail::api()->isHeadless(detail::api()->host) != 0; }
 
         // An item of the Plugins menu; "/" in the path makes submenus
         inline void addMenuItem(const std::string& path, std::function<void()> run) {

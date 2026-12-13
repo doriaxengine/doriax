@@ -321,6 +321,9 @@ int editor::EditorExtension::run(const std::string& command, const std::vector<s
     auto run = std::make_unique<Run>();
     Run* state = run.get();
     run->id = ++lastRun;
+    run->command = command;
+    for (const std::string& part : program) run->command += (run->command.empty() ? "" : " ") + part;
+    run->waited = callingRun ? callingRun->waited : manager.areRunsWaited();
     run->done = std::move(done);
     run->line = std::move(line);
     // whole, with its empty lines
@@ -340,12 +343,12 @@ int editor::EditorExtension::run(const std::string& command, const std::vector<s
     return state->id;
 }
 
-int editor::EditorExtension::getLastRun() const {
-    return lastRun;
-}
-
-bool editor::EditorExtension::hasRunsAfter(int id) const {
-    return std::any_of(runs.begin(), runs.end(), [id](const std::unique_ptr<Run>& run) { return run->id > id; });
+std::vector<std::string> editor::EditorExtension::getWaitedRuns() const {
+    std::vector<std::string> commands;
+    for (const auto& run : runs) {
+        if (run->waited) commands.push_back(run->command);
+    }
+    return commands;
 }
 
 bool editor::EditorExtension::cancel(int id) {
@@ -395,7 +398,10 @@ void editor::EditorExtension::updateRuns() {
             std::string line = run->output.substr(run->lineStart, end - run->lineStart);
             run->lineStart = std::min(end + 1, run->output.size());
             if (!line.empty() && line.back() == '\r') line.pop_back();
+            const Run* calling = callingRun;
+            callingRun = run;
             run->line(TextEncoding::consoleToUtf8(line));
+            callingRun = calling;
         }
         if (!ended) continue;
 
@@ -404,7 +410,10 @@ void editor::EditorExtension::updateRuns() {
         runs.erase(runs.begin() + i--);
         finished->thread.join();
         if (!finished->cancelled) {
+            const Run* calling = callingRun;
+            callingRun = finished.get();
             finished->done(TextEncoding::consoleToUtf8(finished->output), finished->runner.getExitCode());
+            callingRun = calling;
         }
     }
 }

@@ -216,14 +216,18 @@ public:
         return std::string(utf8.begin(), utf8.end());
     }
 
-    // True when path is folder or one in it, whatever the case or the links
-    // folder is reached by; parts of path that do not exist yet count by name
+    // path is folder or one in it, compared by name only
     static bool isWithin(const std::filesystem::path& path, const std::filesystem::path& folder) {
-        std::error_code ec;
-        for (std::filesystem::path current = path.lexically_normal(); ; current = current.parent_path()) {
-            if (std::filesystem::equivalent(current, folder, ec)) return true;
-            if (current.empty() || current == current.parent_path()) return false;
+        const std::filesystem::path inner = path.lexically_normal();
+        const std::filesystem::path outer = folder.lexically_normal();
+        auto part = inner.begin();
+        for (auto it = outer.begin(); it != outer.end(); ++it) {
+            // a trailing separator is an empty last part
+            if (it->empty() && std::next(it) == outer.end()) break;
+            if (part == inner.end() || *part != *it) return false;
+            ++part;
         }
+        return true;
     }
 
     // With '/' separators on every platform

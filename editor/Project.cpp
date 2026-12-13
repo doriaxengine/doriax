@@ -3797,19 +3797,31 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
 static std::string checkRootDirOf(const std::filesystem::path& projectPath, const std::filesystem::path& dir, const std::string& name){
     const fs::path resolved = resolveRootDir(projectPath, dir);
     const std::string shown = "The " + name + " \"" + editor::FileUtils::pathToGenericUtf8(dir) + "\"";
-    if (!editor::FileUtils::isWithin(resolved, projectPath)){
+    // with the links resolved and the case as on disk
+    std::error_code projectEc;
+    std::error_code dirEc;
+    const fs::path realProject = fs::weakly_canonical(projectPath, projectEc);
+    const fs::path real = fs::weakly_canonical(resolved, dirEc);
+    const bool resolvedReal = !projectEc && !dirEc;
+    // its folders under the project's, as named or on disk
+    fs::path inside;
+    if (editor::FileUtils::isWithin(resolved, projectPath)){
+        inside = resolved.lexically_normal().lexically_relative(projectPath.lexically_normal());
+    }else if (resolvedReal && editor::FileUtils::isWithin(real, realProject)){
+        inside = real.lexically_relative(realProject);
+    }else{
         return shown + " is outside the project folder, and a project keeps its files inside it";
     }
-    // the folders from the project's down to it, as named
-    std::error_code ec;
-    for (fs::path current = resolved.lexically_normal(); !fs::equivalent(current, projectPath, ec) && current != current.parent_path(); current = current.parent_path()){
-        const std::string folder = editor::FileUtils::pathToUtf8(current.filename());
+    for (const fs::path& part : inside){
+        const std::string folder = editor::FileUtils::pathToUtf8(part);
         if (!folder.empty() && folder != "." && folder[0] == '.'){
             return shown + " is a hidden folder, which the editor and exports leave out";
         }
     }
-    const fs::path real = fs::weakly_canonical(resolved, ec);
-    if (ec || !editor::FileUtils::isWithin(real, projectPath)){
+    if (!resolvedReal){
+        return shown + " could not be checked: " + (projectEc ? projectEc : dirEc).message();
+    }
+    if (!editor::FileUtils::isWithin(real, realProject)){
         return shown + " leads outside the project folder through a link";
     }
     return "";
@@ -7512,16 +7524,18 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         YAML::Node projectNode = TextEncoding::loadYamlFile(projectFile);
 
         // a project keeps its files inside its folder: refused before it takes the open one's place
-        for (const auto& [key, title] : {std::make_pair("assetsDir", "Assets Directory"), std::make_pair("luaDir", "Lua Directory")}){
-            if (!projectNode[key] || !projectNode[key].IsScalar()) continue;
-            std::string name = title;
-            if (name[0] == 'A') name[0] = 'a';
-            name[name.find(' ') + 1] = 'd';
-            const std::string outside = checkRootDirOf(path, FileUtils::pathFromUtf8(projectNode[key].as<std::string>()), name);
+        struct RootDirKey { const char* key; const char* title; const char* name; };
+        for (const RootDirKey& dir : {RootDirKey{"assetsDir", "Assets Directory", "assets directory"}, RootDirKey{"luaDir", "Lua Directory", "Lua directory"}}){
+            const YAML::Node value = projectNode[dir.key];
+            if (!value) continue;
+            // as decodeProject() reads it; a list or map throws there
+            const std::string outside = (value.IsSequence() || value.IsMap())
+                ? std::string("The ") + dir.name + " is not a folder name"
+                : checkRootDirOf(path, FileUtils::pathFromUtf8(value.as<std::string>()), dir.name);
             if (!outside.empty()){
-                const std::string message = outside + ". Put its files in a folder of the project and set " + key + " in project.yaml to it.";
+                const std::string message = outside + ". Put its files in a folder of the project and set " + dir.key + " in project.yaml to it.";
                 Out::error("%s", message.c_str());
-                editor::getEditorHost().registerAlert(title, message);
+                editor::getEditorHost().registerAlert(dir.title, message);
                 return false;
             }
         }

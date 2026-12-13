@@ -36,6 +36,12 @@ editor::PluginImports::Record editor::PluginImports::read(const fs::path& projec
             stamp.plugin = it.value().value("plugin", "");
             stamp.version = it.value().value("version", "");
             stamp.time = it.value().value("time", 0LL);
+            const auto files = it.value().find("files");
+            if (files != it.value().end() && files->is_array()) {
+                for (const Json& file : *files) {
+                    if (file.is_string()) stamp.files.push_back(file.get<std::string>());
+                }
+            }
             record.imports[it.key()] = stamp;
         }
     }
@@ -58,7 +64,7 @@ bool editor::PluginImports::write(const fs::path& projectPath, const Record& rec
     Json json = Json::object();
     Json imports = Json::object();
     for (const auto& [asset, stamp] : record.imports) {
-        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}};
+        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}, {"files", stamp.files}};
     }
     json["imports"] = imports;
     Json thumbnails = Json::object();
@@ -95,6 +101,14 @@ std::vector<fs::path> editor::PluginImports::listOutputs(const fs::path& importP
         if (!another) outputs.push_back(it->path());
     }
     return outputs;
+}
+
+bool editor::PluginImports::hasOutputs(const fs::path& importPath, const std::string& asset, const Stamp& stamp) {
+    const fs::path folder = (importPath / FileUtils::pathFromUtf8(asset)).parent_path();
+    std::error_code ec;
+    return std::all_of(stamp.files.begin(), stamp.files.end(), [&](const std::string& file) {
+        return fs::is_regular_file(folder / FileUtils::pathFromUtf8(file), ec);
+    });
 }
 
 void editor::PluginImports::removeOutputs(const fs::path& importPath, const std::string& asset, const Record& record) {

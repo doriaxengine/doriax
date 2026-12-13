@@ -499,6 +499,12 @@ namespace {
         return 1;
     }
 
+    // Editor.isHeadless(): in a command line export
+    int luaIsHeadless(lua_State* L) {
+        lua_pushboolean(L, getExtension(L)->getManager().isHeadless());
+        return 1;
+    }
+
     void pushJson(lua_State* L, const Json& value, int depth) {
         if (depth > maxJsonDepth || !lua_checkstack(L, 4)) {
             lua_pushnil(L);
@@ -961,6 +967,7 @@ namespace {
         {"pluginName", luaPluginName},
         {"pluginPath", luaPluginPath},
         {"projectPath", luaProjectPath},
+        {"isHeadless", luaIsHeadless},
         {nullptr, nullptr}
     };
 
