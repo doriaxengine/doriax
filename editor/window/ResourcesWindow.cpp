@@ -176,6 +176,10 @@ editor::ResourcesWindow::ResourcesWindow(Project* project, CodeEditor* codeEdito
     this->firstOpen = true;
     this->requestSort = true;
     this->iconSize = 32;
+    this->ctrlPressed = false;
+    this->shiftPressed = false;
+    this->isDragging = false;
+    this->isDragDropTarget = false;
     this->isExternalDragHovering = false;
     this->clipboardCut = false;
     this->isRenaming = false;
