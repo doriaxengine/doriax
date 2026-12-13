@@ -12423,6 +12423,12 @@ void editor::Project::start(uint32_t sceneId) {
             Out::log(LogType::Error, LogSource::Project, "Script crash in scene '" + sceneName + "' (ID: " + std::to_string(sceneId)
                 + ")\nLocation: " + tag + "\nError: " + errorInfo);
 
+            // the jump out of a crash skips the cleanup of a destroy,
+            // and this scene goes on being edited after Stop
+            if (sceneProject && sceneProject->scene) {
+                sceneProject->scene->resetDestroyState();
+            }
+
             // 1. Pause immediately.
             // This sets a flag to prevent the Engine from starting the NEXT frame update.
             pause(sceneId);
