@@ -22,7 +22,11 @@ private:
     std::vector<T> values = std::vector<T>(Size);
 
 public:
+    // {{}}, as when this was an aggregate
+    struct NoValues {};
+
     HybridArray() = default;
+    HybridArray(NoValues) {}
 
     // braced values, as in exports
     template<std::size_t N>
@@ -45,6 +49,22 @@ public:
         return values.data();
     }
 
+    T* begin() {
+        return values.data();
+    }
+
+    T* end() {
+        return values.data() + values.size();
+    }
+
+    const T* begin() const {
+        return values.data();
+    }
+
+    const T* end() const {
+        return values.data() + values.size();
+    }
+
     static bool validIndex(int index) {
         return index >= 0;
     }
@@ -64,11 +84,16 @@ public:
 private:
     T values[Size]{};
     // slots from here on were never written: copies and moves skip
-    // them, so slots are written through operator[] or data()
+    // them, so slots are written through operator[], data() or
+    // begin(), not a pointer walked from one element
     std::size_t reached = 0;
 
 public:
+    // {{}}, as when this was an aggregate
+    struct NoValues {};
+
     HybridArray() = default;
+    HybridArray(NoValues) {}
 
     // braced values, as when this was an aggregate
     template<std::size_t N>
@@ -124,6 +149,25 @@ public:
 
     const T* data() const {
         return values;
+    }
+
+    // as data(): a pointer can reach every slot
+    T* begin() {
+        reached = Size;
+        return values;
+    }
+
+    T* end() {
+        reached = Size;
+        return values + Size;
+    }
+
+    const T* begin() const {
+        return values;
+    }
+
+    const T* end() const {
+        return values + Size;
     }
 
     static bool validIndex(int index) {
