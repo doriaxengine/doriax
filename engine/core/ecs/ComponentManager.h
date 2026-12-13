@@ -155,19 +155,30 @@ namespace doriax {
 		    return getComponentArray<T>()->getComponentFromIndex(index);
 	    }
 
-		// the components that could not go, the first error kept
-		Signature entityDestroyed(Entity entity, std::exception_ptr& error) {
+		size_t getArrayCount() const {
+			return entries.size();
+		}
+
+		// the components that could not go, the first error kept;
+		// holders of what the others held go to releasing, which has
+		// room for one per array
+		Signature entityDestroyed(Entity entity, std::exception_ptr& error,
+				std::vector<std::pair<ComponentArrayBase*, void*>>& releasing) {
 			Signature kept;
-			for (auto const& entry : entries) {
-				if (entry.array){
-					try{
-						entry.array->entityDestroyed(entity);
-					}catch (...){
-						if (!error){
-							error = std::current_exception();
-						}
-						kept.set(entry.id);
+			for (size_t i = 0; i < entries.size(); i++) {
+				ComponentArrayBase* array = entries[i].array.get();
+				if (!array){
+					continue;
+				}
+				try{
+					if (void* holder = array->entityDestroyed(entity)){
+						releasing.emplace_back(array, holder);
 					}
+				}catch (...){
+					if (!error){
+						error = std::current_exception();
+					}
+					kept.set(entries[i].id);
 				}
 			}
 			return kept;

@@ -25,8 +25,10 @@ namespace doriax {
     class DORIAX_API ComponentArrayBase{
     public:
         virtual ~ComponentArrayBase() = default;
-        // gone from lookups, its slot freed by compact()
-        virtual void entityDestroyed(Entity entity) = 0;
+        // out of lookups now, its slot freed by compact(); what it
+        // held waits in the returned holder until release()
+        virtual void* entityDestroyed(Entity entity) = 0;
+        virtual void release(void* holder) = 0;
         virtual void compact() = 0;
     };
 
@@ -49,12 +51,31 @@ namespace doriax {
         // slots of destroyed entities in order, until compact();
         // indices skip them
         std::deque<size_t> removedSlots{};
-        // moved into a removed slot, so its data goes now
-        std::unique_ptr<T> emptyComponent;
+        // what a destroyed component held, out of the array, so
+        // freeing it can destroy entities while the array is whole
+        struct Holder {
+            T content;
+            T empty;
+        };
+        std::vector<std::unique_ptr<Holder>> holders;
+        std::vector<Holder*> freeHolders;
         // the last index looked up, so a loop over them steps on
         mutable size_t cursorIndex = SIZE_MAX;
         mutable size_t cursorSlot = 0;
         mutable size_t cursorRemoved = 0;
+
+        Holder* takeHolder() {
+            if (freeHolders.empty()) {
+                std::unique_ptr<Holder> holder = std::make_unique<Holder>();
+                // so giving one back never allocates
+                freeHolders.reserve(holders.size() + 1);
+                holders.push_back(std::move(holder));
+                return holders.back().get();
+            }
+            Holder* holder = freeHolders.back();
+            freeHolders.pop_back();
+            return holder;
+        }
 
         // a destroy goes either way through a branch
         void addRemoved(size_t slot) {
@@ -112,6 +133,10 @@ namespace doriax {
         // position after the run of consecutive removed slots at k
         size_t removedRunEnd(size_t k) const {
             const size_t key = removedSlots[k] - k;
+            // a destroy from the back makes one run to the end
+            if (removedSlots.back() - (removedSlots.size() - 1) == key) {
+                return removedSlots.size();
+            }
             size_t low = k + 1;
             size_t high = removedSlots.size();
             while (low < high) {
@@ -240,10 +265,26 @@ namespace doriax {
         void remove(Entity entity) {
             compactSlots();
             size_t index = entityToIndexMap.find(entity);
-            if (index != SparseArray::NONE){
-                removeAt(index);
-            } else {
+            if (index == SparseArray::NONE){
                 Log::error("Removing non-existent component");
+                return;
+            }
+            if constexpr (nothrowAssign && std::is_default_constructible_v<T>) {
+                // freed once the array is whole again
+                Holder* holder = nullptr;
+                try {
+                    holder = takeHolder();
+                } catch (...) {
+                }
+                if (holder) {
+                    holder->content = std::move(componentArray[index]);
+                }
+                removeAt(index);
+                if (holder) {
+                    release(holder);
+                }
+            } else {
+                removeAt(index);
             }
         }
 
@@ -468,23 +509,46 @@ namespace doriax {
             return componentArray.size() - removedSlots.size();
         }
 
-        void entityDestroyed(Entity entity) override {
+        void* entityDestroyed(Entity entity) override {
             size_t slot = entityToIndexMap.find(entity);
             if (slot == SparseArray::NONE) {
-                return;
+                return nullptr;
             }
             if constexpr (nothrowAssign && std::is_default_constructible_v<T>) {
-                // its data goes now, as with an erase, so an event of it
-                // stops; any T does, the slot is dropped later
-                if (!emptyComponent) {
-                    emptyComponent = std::make_unique<T>();
+                // nothing may fail now that its callbacks ran: without a
+                // holder its data waits in the slot, and with no room to
+                // wait it is erased at once
+                Holder* holder = nullptr;
+                try {
+                    holder = takeHolder();
+                } catch (...) {
                 }
-                addRemoved(slot);
-                componentArray[slot] = std::move(*emptyComponent);
+                try {
+                    addRemoved(slot);
+                } catch (...) {
+                    if (holder) {
+                        freeHolders.push_back(holder);
+                    }
+                    compactSlots();
+                    removeAt(entityToIndexMap.find(entity));
+                    return nullptr;
+                }
                 entityToIndexMap.erase(entity);
+                if (holder) {
+                    holder->content = std::move(componentArray[slot]);
+                }
+                return holder;
             } else {
                 removeAt(slot);
+                return nullptr;
             }
+        }
+
+        void release(void* holder) override {
+            Holder* owner = static_cast<Holder*>(holder);
+            // can destroy entities, the arrays are whole by now
+            owner->content = std::move(owner->empty);
+            freeHolders.push_back(owner);
         }
 
         void compact() override {

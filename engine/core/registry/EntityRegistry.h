@@ -101,9 +101,13 @@ namespace doriax {
         // a crash guard's jump skips the scopes' destructors; a reset
         // moves the epoch, so the scopes left from before do nothing
         uint32_t destroyEpoch = 0;
+        // what destroyed components held, freed once each entity is
+        // gone, outside every array
+        std::vector<std::pair<ComponentArrayBase*, void*>> releasing;
 
         struct DestroyScope;
         struct BatchScope;
+        void releaseFrom(size_t mark);
 
         void sortComponentsByTransform(Signature entitySignature);
         void moveChildAux(Entity entity, bool increase, bool stopIfFound);

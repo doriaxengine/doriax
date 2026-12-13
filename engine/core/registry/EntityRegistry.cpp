@@ -45,8 +45,18 @@ struct EntityRegistry::BatchScope {
     }
 };
 
+void EntityRegistry::releaseFrom(size_t mark) {
+    // a release can destroy more entities, which release their own
+    while (releasing.size() > mark) {
+        std::pair<ComponentArrayBase*, void*> job = releasing.back();
+        releasing.pop_back();
+        job.first->release(job.second);
+    }
+}
+
 void EntityRegistry::resetDestroyState() {
     destroyEpoch++;
+    releaseFrom(0);
     destroying.clear();
     destroyDepth = 0;
     batchDepth = 0;
@@ -144,7 +154,12 @@ EntityRegistry::~EntityRegistry(){
     DestroyScope scope(*this);
     std::vector<Entity> entityList = entityManager.getEntityList();
     while(entityList.size() > 0){
-        destroyEntity(entityList.front());
+        try{
+            destroyEntity(entityList.front());
+        }catch (...){
+            // a component that keeps failing goes with its array
+            entityManager.destroy(entityList.front());
+        }
         // some entities can destroy other entities (ex: models)
         entityList = entityManager.getEntityList();
     }
@@ -258,7 +273,10 @@ void EntityRegistry::changeTransformChildren(Entity entity){
     // its children, all in its branch, go up to its parent; runs
     // of slots removed in this destroy are jumped over
     const auto& removed = transforms->removedSlots;
-    size_t next = std::upper_bound(removed.begin(), removed.end(), start) - removed.begin();
+    size_t next = removed.size();
+    if (!removed.empty() && removed.back() > start){
+        next = (removed.front() > start) ? 0 : std::upper_bound(removed.begin(), removed.end(), start) - removed.begin();
+    }
     Entity newParent = transforms->componentArray[start].parent;
     for (size_t slot = start + 1; slot < transforms->componentArray.size(); slot++){
         if (next < removed.size() && removed[next] == slot){
@@ -308,8 +326,10 @@ void EntityRegistry::destroyEntity(Entity entity) {
     }
 
     DestroyScope scope(*this);
-    // allocated first: nothing can fail once it is gone
+    // allocated first: nothing can fail once its callbacks ran
     uint64_t* destroyedSlot = (batchDepth > 0) ? &destroyedAt[entity] : nullptr;
+    const size_t releaseMark = releasing.size();
+    releasing.reserve(releaseMark + componentManager.getArrayCount());
     destroying.push_back(entity);
     struct Unmark {
         EntityRegistry& registry;
@@ -332,16 +352,23 @@ void EntityRegistry::destroyEntity(Entity entity) {
 
     // out of lookups now, slots freed when the scope ends
     std::exception_ptr error;
-    Signature kept = componentManager.entityDestroyed(entity, error);
+    Signature kept = componentManager.entityDestroyed(entity, error, releasing);
     if (error) {
         // what could not go stays, so it can be destroyed again
         entityManager.setSignature(entity, kept);
-        std::rethrow_exception(error);
+    } else {
+        entityManager.destroy(entity);
+        if (destroyedSlot && unmark.epoch == destroyEpoch) {
+            *destroyedSlot = ++destroyCount;
+        }
     }
-    entityManager.destroy(entity);
 
-    if (destroyedSlot && unmark.epoch == destroyEpoch) {
-        *destroyedSlot = ++destroyCount;
+    // what its components held goes now, with the entity gone and
+    // the arrays whole: it can destroy more entities
+    releaseFrom(releaseMark);
+
+    if (error) {
+        std::rethrow_exception(error);
     }
 }
 
