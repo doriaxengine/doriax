@@ -98,6 +98,9 @@ namespace doriax {
         size_t batchDepth = 0;
         uint64_t destroyCount = 0;
         std::unordered_map<Entity, uint64_t> destroyedAt;
+        // a crash guard's jump skips the scopes' destructors; a reset
+        // moves the epoch, so the scopes left from before do nothing
+        uint32_t destroyEpoch = 0;
 
         struct DestroyScope;
         struct BatchScope;
@@ -132,6 +135,8 @@ namespace doriax {
         void destroyEntity(Entity entity);
         // destroyEntity on each, component arrays compacted once
         void destroyEntities(std::vector<Entity> entities);
+        // ends unfinished destroys, as after a crash guard's jump
+        void resetDestroyState(); // for internal editor use
 
         void addEntityChild(Entity parent, Entity child, bool changeTransform);
 

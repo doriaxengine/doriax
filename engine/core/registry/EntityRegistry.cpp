@@ -11,13 +11,14 @@ using namespace doriax;
 // the outermost destroy compacts the component arrays once
 struct EntityRegistry::DestroyScope {
     EntityRegistry& registry;
+    const uint32_t epoch;
 
-    explicit DestroyScope(EntityRegistry& registry): registry(registry) {
+    explicit DestroyScope(EntityRegistry& registry): registry(registry), epoch(registry.destroyEpoch) {
         registry.destroyDepth++;
     }
 
     ~DestroyScope() {
-        if (--registry.destroyDepth == 0) {
+        if (epoch == registry.destroyEpoch && --registry.destroyDepth == 0) {
             registry.componentManager.compact();
         }
     }
@@ -25,17 +26,33 @@ struct EntityRegistry::DestroyScope {
 
 struct EntityRegistry::BatchScope {
     EntityRegistry& registry;
+    const uint32_t epoch;
 
-    explicit BatchScope(EntityRegistry& registry): registry(registry) {
+    explicit BatchScope(EntityRegistry& registry): registry(registry), epoch(registry.destroyEpoch) {
         registry.batchDepth++;
     }
 
     ~BatchScope() {
-        if (--registry.batchDepth == 0) {
+        if (epoch != registry.destroyEpoch || --registry.batchDepth > 0) {
+            return;
+        }
+        // a big batch's buckets would slow every later clear
+        if (registry.destroyedAt.bucket_count() > 64) {
+            std::unordered_map<Entity, uint64_t>().swap(registry.destroyedAt);
+        } else {
             registry.destroyedAt.clear();
         }
     }
 };
+
+void EntityRegistry::resetDestroyState() {
+    destroyEpoch++;
+    destroying.clear();
+    destroyDepth = 0;
+    batchDepth = 0;
+    std::unordered_map<Entity, uint64_t>().swap(destroyedAt);
+    componentManager.compact();
+}
 
 // ComponentArray reorders, grows and erases by moving only what cannot throw;
 // the rest is copied, and a copy takes every buffer, texture and map
@@ -122,6 +139,8 @@ EntityRegistry::EntityRegistry(EntityPool defaultPool) : EntityRegistry() {
 }
 
 EntityRegistry::~EntityRegistry(){
+    // a crash guard may have left a destroy unfinished
+    resetDestroyState();
     DestroyScope scope(*this);
     std::vector<Entity> entityList = entityManager.getEntityList();
     while(entityList.size() > 0){
@@ -236,10 +255,17 @@ void EntityRegistry::changeTransformChildren(Entity entity){
         return;
     }
 
-    // its children, all in its branch, go up to its parent;
-    // removed ones too, so a removed slot's parent is alive
+    // its children, all in its branch, go up to its parent; runs
+    // of slots removed in this destroy are jumped over
+    const auto& removed = transforms->removedSlots;
+    size_t next = std::upper_bound(removed.begin(), removed.end(), start) - removed.begin();
     Entity newParent = transforms->componentArray[start].parent;
     for (size_t slot = start + 1; slot < transforms->componentArray.size(); slot++){
+        if (next < removed.size() && removed[next] == slot){
+            next = transforms->removedRunEnd(next);
+            slot = removed[next - 1];
+            continue;
+        }
         Transform& child = transforms->componentArray[slot];
         size_t parentSlot = transforms->entityToIndexMap.find(child.parent);
         if (parentSlot == SparseArray::NONE || parentSlot < start || parentSlot >= slot){
@@ -286,11 +312,20 @@ void EntityRegistry::destroyEntity(Entity entity) {
     uint64_t* destroyedSlot = (batchDepth > 0) ? &destroyedAt[entity] : nullptr;
     destroying.push_back(entity);
     struct Unmark {
-        std::vector<Entity>& destroying;
-        ~Unmark() { destroying.pop_back(); }
-    } unmark{destroying};
+        EntityRegistry& registry;
+        const uint32_t epoch;
+        ~Unmark() {
+            if (epoch == registry.destroyEpoch) {
+                registry.destroying.pop_back();
+            }
+        }
+    } unmark{*this, destroyEpoch};
 
     onEntityDestroyed(entity, entityManager.getSignature(entity));
+    // a callback cleared the registry: its id may be a new entity
+    if (unmark.epoch != destroyEpoch) {
+        return;
+    }
 
     // a dead parent id would be adopted when the id is reused
     changeTransformChildren(entity);
@@ -305,7 +340,7 @@ void EntityRegistry::destroyEntity(Entity entity) {
     }
     entityManager.destroy(entity);
 
-    if (destroyedSlot) {
+    if (destroyedSlot && unmark.epoch == destroyEpoch) {
         *destroyedSlot = ++destroyCount;
     }
 }
@@ -322,6 +357,9 @@ void EntityRegistry::destroyEntities(std::vector<Entity> entities) {
             continue;
         }
         destroyEntity(entity);
+        if (batch.epoch != destroyEpoch) {
+            return;
+        }
     }
 }
 
@@ -480,6 +518,8 @@ EntityPool EntityRegistry::getDefaultEntityPool() const {
 }
 
 void EntityRegistry::clear() {
+    // a crash guard may have left a destroy unfinished
+    resetDestroyState();
     DestroyScope scope(*this);
     std::vector<Entity> entities = getEntityList();
     for (Entity entity : entities) {

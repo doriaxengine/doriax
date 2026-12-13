@@ -6,6 +6,8 @@
     
 #include <array>
 #include <cassert>
+#include <cstdint>
+#include <deque>
 #include <vector>
 #include <algorithm>
 #include <functional>
@@ -33,53 +35,94 @@ namespace doriax {
     class ComponentArray : public ComponentArrayBase{
         friend class EntityRegistry;
 
-        // these move in place, the others are copied to new storage
-        static constexpr bool nothrowMoves =
-            std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>;
-        static_assert(nothrowMoves || (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>),
-            "a component must be copyable or move without throwing");
+        // erase and compaction only move-assign, a rotate also moves
+        // into temporaries; copies keep the array if one throws, and
+        // move-only types that can throw get no such guarantee
+        static constexpr bool nothrowAssign = std::is_nothrow_move_assignable_v<T>;
+        static constexpr bool nothrowMoves = nothrowAssign && std::is_nothrow_move_constructible_v<T>;
+        static constexpr bool copyable = std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>;
 
     private:
         std::vector<T> componentArray{};
         SparseArray entityToIndexMap{};
         std::vector<Entity> indexToEntityMap{};
-        // slots of destroyed entities, NULL_ENTITY in indexToEntityMap
-        // until compact(); indices skip them
-        mutable std::vector<size_t> removedSlots{};
-        mutable bool removedSorted = true;
+        // slots of destroyed entities in order, until compact();
+        // indices skip them
+        std::deque<size_t> removedSlots{};
+        // moved into a removed slot, so its data goes now
+        std::unique_ptr<T> emptyComponent;
+        // the last index looked up, so a loop over them steps on
+        mutable size_t cursorIndex = SIZE_MAX;
+        mutable size_t cursorSlot = 0;
+        mutable size_t cursorRemoved = 0;
 
-        void sortRemoved() const {
-            if (!removedSorted) {
-                std::sort(removedSlots.begin(), removedSlots.end());
-                removedSorted = true;
+        // a destroy goes either way through a branch
+        void addRemoved(size_t slot) {
+            cursorIndex = SIZE_MAX;
+            if (removedSlots.empty() || slot > removedSlots.back()) {
+                removedSlots.push_back(slot);
+            } else if (slot < removedSlots.front()) {
+                removedSlots.push_front(slot);
+            } else {
+                removedSlots.insert(std::upper_bound(removedSlots.begin(), removedSlots.end(), slot), slot);
             }
         }
 
         size_t toIndex(size_t slot) const {
-            if (removedSlots.empty()) {
+            if (removedSlots.empty() || slot < removedSlots.front()) {
                 return slot;
             }
-            sortRemoved();
             return slot - (std::lower_bound(removedSlots.begin(), removedSlots.end(), slot) - removedSlots.begin());
         }
 
         // removed slot k has (slot - k) live slots before it
         size_t toSlot(size_t index) const {
-            if (removedSlots.empty()) {
+            if (removedSlots.empty() || index < removedSlots.front()) {
                 return index;
             }
-            sortRemoved();
-            size_t low = 0;
+            size_t slot;
+            size_t before;
+            if (cursorIndex != SIZE_MAX && index == cursorIndex + 1) {
+                slot = cursorSlot + 1;
+                before = cursorRemoved;
+                while (before < removedSlots.size() && removedSlots[before] == slot) {
+                    before++;
+                    slot++;
+                }
+            } else {
+                size_t low = 0;
+                size_t high = removedSlots.size();
+                while (low < high) {
+                    size_t mid = (low + high) / 2;
+                    if (removedSlots[mid] - mid <= index) {
+                        low = mid + 1;
+                    } else {
+                        high = mid;
+                    }
+                }
+                slot = index + low;
+                before = low;
+            }
+            cursorIndex = index;
+            cursorSlot = slot;
+            cursorRemoved = before;
+            return slot;
+        }
+
+        // position after the run of consecutive removed slots at k
+        size_t removedRunEnd(size_t k) const {
+            const size_t key = removedSlots[k] - k;
+            size_t low = k + 1;
             size_t high = removedSlots.size();
             while (low < high) {
                 size_t mid = (low + high) / 2;
-                if (removedSlots[mid] - mid <= index) {
+                if (removedSlots[mid] - mid == key) {
                     low = mid + 1;
                 } else {
                     high = mid;
                 }
             }
-            return index + low;
+            return low;
         }
 
         template<typename... Args>
@@ -106,7 +149,7 @@ namespace doriax {
             Entity entity = indexToEntityMap[index];
 
             // Remove component
-            if constexpr (nothrowMoves) {
+            if constexpr (nothrowAssign || !copyable) {
                 componentArray.erase(componentArray.begin() + index);
             } else {
                 // a throwing copy leaves the array as it was
@@ -141,7 +184,7 @@ namespace doriax {
                 last   = start + length;
             }
             auto begin = componentArray.begin();
-            if constexpr (nothrowMoves) {
+            if constexpr (nothrowMoves || !copyable) {
                 std::rotate(begin + first, begin + middle, begin + last);
             } else {
                 // a throwing copy leaves the array as it was
@@ -157,17 +200,18 @@ namespace doriax {
 
         // removed slots out, each component after them moved once
         void compactSlots() {
-            if constexpr (nothrowMoves) {
+            if constexpr (nothrowAssign) {
                 if (removedSlots.empty()) {
                     return;
                 }
-                sortRemoved();
+                size_t next = 0;
                 size_t write = removedSlots.front();
                 for (size_t read = write; read < componentArray.size(); read++) {
-                    Entity entity = indexToEntityMap[read];
-                    if (entity == NULL_ENTITY) {
+                    if (next < removedSlots.size() && removedSlots[next] == read) {
+                        next++;
                         continue;
                     }
+                    Entity entity = indexToEntityMap[read];
                     componentArray[write] = std::move(componentArray[read]);
                     indexToEntityMap[write] = entity;
                     entityToIndexMap.set(entity, write);
@@ -176,6 +220,7 @@ namespace doriax {
                 componentArray.erase(componentArray.begin() + write, componentArray.end());
                 indexToEntityMap.resize(write);
                 removedSlots.clear();
+                cursorIndex = SIZE_MAX;
             }
         }
 
@@ -322,8 +367,9 @@ namespace doriax {
                 spanEntities[i] = indexToEntityMap[indices[i]];
             }
 
-            if constexpr (std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>) {
-                // The span in its new order, then back in place
+            if constexpr (nothrowMoves || !copyable) {
+                // The span in its new order, then back in place; with
+                // no copy, a throwing move can leave only the span moved
                 std::vector<T> span;
                 span.reserve(indices.size());
                 for (size_t i = 0; i < indices.size(); i++) {
@@ -427,14 +473,15 @@ namespace doriax {
             if (slot == SparseArray::NONE) {
                 return;
             }
-            if constexpr (nothrowMoves) {
-                // first, so a failed allocation removes nothing
-                removedSlots.push_back(slot);
-                if (removedSlots.size() > 1 && slot < removedSlots[removedSlots.size() - 2]) {
-                    removedSorted = false;
+            if constexpr (nothrowAssign && std::is_default_constructible_v<T>) {
+                // its data goes now, as with an erase, so an event of it
+                // stops; any T does, the slot is dropped later
+                if (!emptyComponent) {
+                    emptyComponent = std::make_unique<T>();
                 }
+                addRemoved(slot);
+                componentArray[slot] = std::move(*emptyComponent);
                 entityToIndexMap.erase(entity);
-                indexToEntityMap[slot] = NULL_ENTITY;
             } else {
                 removeAt(slot);
             }
@@ -445,10 +492,13 @@ namespace doriax {
         }
 
         void iterateAll(std::function<void(T component)> lambda){
+              size_t next = 0;
               for(size_t i=0;i<componentArray.size();i++){
-                if (indexToEntityMap[i] != NULL_ENTITY){
-                    lambda(componentArray[i]);
+                if (next < removedSlots.size() && removedSlots[next] == i){
+                    next++;
+                    continue;
                 }
+                lambda(componentArray[i]);
               }
         }
     };
