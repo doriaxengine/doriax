@@ -66,31 +66,23 @@ namespace doriax::editor {
             return false;
         }
 
-        bool mergeWith(Command* otherCommand) override {
-            MultiPropertyCmd* otherMultiCmd = dynamic_cast<MultiPropertyCmd*>(otherCommand);
-            if (otherMultiCmd) {
-                bool anyMerged = false;
-                
-                for (size_t i = 0; i < otherMultiCmd->commands.size(); i++) {
-                    bool merged = false;
-                    
-                    for (size_t j = 0; j < commands.size(); j++) {
-                        if (commands[j]->mergeWith(otherMultiCmd->commands[i].get())) {
-                            merged = true;
-                            anyMerged = true;
-                            break;
-                        }
-                    }
-
-                    if (!merged) {
-                        commands.push_back(std::move(otherMultiCmd->commands[i]));
-                    }
-                }
-                
-                return anyMerged;
+        // child by child, the next step of one edit; else no change
+        bool canMergeWith(const Command* otherCommand) const override {
+            const MultiPropertyCmd* otherMultiCmd = dynamic_cast<const MultiPropertyCmd*>(otherCommand);
+            if (!otherMultiCmd || otherMultiCmd->commands.size() != commands.size()) return false;
+            for (size_t i = 0; i < commands.size(); i++) {
+                if (!commands[i]->canMergeWith(otherMultiCmd->commands[i].get())) return false;
             }
-            
-            return false;
+            return true;
+        }
+
+        bool mergeWith(Command* otherCommand) override {
+            if (!canMergeWith(otherCommand)) return false;
+            MultiPropertyCmd* otherMultiCmd = static_cast<MultiPropertyCmd*>(otherCommand);
+            for (size_t i = 0; i < commands.size(); i++) {
+                commands[i]->mergeWith(otherMultiCmd->commands[i].get());
+            }
+            return true;
         }
 
     };

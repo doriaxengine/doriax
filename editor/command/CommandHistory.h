@@ -30,8 +30,8 @@ namespace doriax::editor{
         bool addCommand(Command* cmd);
         bool addCommandNoMerge(Command* cmd);
 
-        // Commands added until endGroup() merge where they can, and
-        // undo as one. An undo, redo or clear ends the group
+        // Commands added until endGroup() undo as one, and steps of the
+        // same change merge. An undo, redo or clear ends the group
         void beginGroup();
         void endGroup();
         bool isGrouping() const;
@@ -47,6 +47,8 @@ namespace doriax::editor{
 
         // every command it keeps, done or undone
         void forEach(const std::function<void(Command*)>& function) const;
+        // still has the command, which a merge can delete
+        bool contains(const Command* command) const;
     };
 
 }

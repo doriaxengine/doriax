@@ -37,6 +37,7 @@ namespace doriax::editor{
         bool execute() override;
         void undo() override;
 
+        bool canMergeWith(const Command* otherCommand) const override;
         bool mergeWith(Command* otherCommand) override;
 
         // Only position/rotation/scale, and a gizmo drag issues one per frame.

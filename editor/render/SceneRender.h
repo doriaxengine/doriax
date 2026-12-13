@@ -100,6 +100,8 @@ namespace doriax::editor{
         float selectionOffset;
 
         Command* lastCommand;
+        // the scene whose history has lastCommand
+        size_t lastCommandScene = 0;
 
         CursorSelected cursorSelected;
 

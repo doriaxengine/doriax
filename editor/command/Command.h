@@ -20,6 +20,8 @@ namespace doriax::editor{
         virtual bool canRedo() const { return true; }
 
         virtual bool mergeWith(Command* olderCommand) = 0;
+        // Whether mergeWith() would take olderCommand, changing neither
+        virtual bool canMergeWith(const Command* olderCommand) const { return false; }
 
         // True if this can change what the Structure tree shows. Defaults to true so a
         // new command is never silently stale.

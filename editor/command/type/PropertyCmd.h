@@ -199,10 +199,16 @@ namespace doriax::editor{
             return !isNonStructuralProperty(type, propertyName);
         }
 
+        // the same property of the same component, in the same scene
+        bool canMergeWith(const editor::Command* otherCommand) const override{
+            const PropertyCmd* otherCmd = dynamic_cast<const PropertyCmd*>(otherCommand);
+            return otherCmd != nullptr && sceneId == otherCmd->sceneId && type == otherCmd->type && propertyName == otherCmd->propertyName;
+        }
+
         bool mergeWith(editor::Command* otherCommand) override{
             PropertyCmd* otherCmd = dynamic_cast<PropertyCmd*>(otherCommand);
             if (otherCmd != nullptr){
-                if (sceneId == otherCmd->sceneId && propertyName == otherCmd->propertyName){
+                if (canMergeWith(otherCmd)){
                     for (auto const& [otherEntity, otherValue] : otherCmd->values){
                         if (values.find(otherEntity) != values.end()) {
                             // The older command holds the state a single undo has to restore.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "CommandHistory.h"
+#include <algorithm>
 #include <stdio.h>
 #include <utility>
 
@@ -23,8 +24,13 @@ namespace {
             for (editor::Command* command : commands) delete command;
         }
 
+        // a redo that fails leaves nothing of the group done
         bool execute() override {
-            for (editor::Command* command : commands) command->execute();
+            for (size_t i = 0; i < commands.size(); i++) {
+                if (commands[i]->execute()) continue;
+                while (i > 0) commands[--i]->undo();
+                return false;
+            }
             return true;
         }
 
@@ -81,10 +87,14 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
             list.erase(list.begin() + index, list.end());
         }
 
-        // never with what came before a group
+        // never with what came before a group; in one, only the steps
+        // of the same change merge, whatever asked for no merge
         const bool first = grouping && list.size() <= groupStart;
-        if (!first && list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
-            if (cmd->mergeWith(list.back())){
+        if (!first && !list.empty()){
+            const bool merge = grouping ? cmd->canMergeWith(list.back()) : (list.back()->canMerge() && cmd->canMerge());
+            if (merge && cmd->mergeWith(list.back())){
+                // what the older one held is in cmd now
+                delete list.back();
                 list.pop_back();
             }
         }
@@ -103,7 +113,7 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
 }
 
 bool editor::CommandHistory::addCommandNoMerge(Command* cmd){
-    if (!grouping) cmd->setNoMerge();
+    cmd->setNoMerge();
     return addCommand(cmd);
 }
 
@@ -152,9 +162,9 @@ bool editor::CommandHistory::undo(){
 
 bool editor::CommandHistory::redo(){
     endGroup();
-    if (index < list.size() && list[index]->canRedo()){
+    // a command that can't be redone keeps the history in place
+    if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
-        list[index-1]->execute();
 
         if (onSceneModified){
             onSceneModified(sceneId, list[index-1]->affectsStructure());
@@ -180,6 +190,10 @@ void editor::CommandHistory::forEach(const std::function<void(Command*)>& functi
     for (Command* command : list){
         function(command);
     }
+}
+
+bool editor::CommandHistory::contains(const Command* command) const{
+    return std::find(list.begin(), list.end(), command) != list.end();
 }
 
 void editor::CommandHistory::clear(){

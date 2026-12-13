@@ -80,10 +80,15 @@ void editor::ObjectTransformCmd::undo(){
     sceneProject->isModified = wasModified;
 }
 
+bool editor::ObjectTransformCmd::canMergeWith(const editor::Command* otherCommand) const{
+    const ObjectTransformCmd* otherCmd = dynamic_cast<const ObjectTransformCmd*>(otherCommand);
+    return otherCmd != nullptr && sceneId == otherCmd->sceneId;
+}
+
 bool editor::ObjectTransformCmd::mergeWith(editor::Command* otherCommand){
     ObjectTransformCmd* otherCmd = dynamic_cast<ObjectTransformCmd*>(otherCommand);
     if (otherCmd != nullptr){
-        if (sceneId == otherCmd->sceneId){
+        if (canMergeWith(otherCmd)){
 
             for (auto const& [otherEntity, otherProperty] : otherCmd->props){
                 if (props.find(otherEntity) != props.end()) {
