@@ -366,7 +366,7 @@ namespace {
         // a C++ exception must not unwind through Lua
         char failure[256] = "";
         // a Lua error skips destructors, raised after the values are gone
-        {
+        try{
             auto self = luabridge::Stack<EntityRegistry*>::get(L, 1);
             if (!self || !*self){
                 invalid = 1;
@@ -388,15 +388,13 @@ namespace {
                     lua_pop(L, 1);
                 }
                 if (invalid == 0){
-                    try{
-                        (*self)->destroyEntities(std::move(entities));
-                    }catch (const std::exception& e){
-                        snprintf(failure, sizeof(failure), "%s", e.what());
-                    }catch (...){
-                        snprintf(failure, sizeof(failure), "unknown C++ exception");
-                    }
+                    (*self)->destroyEntities(std::move(entities));
                 }
             }
+        }catch (const std::exception& e){
+            snprintf(failure, sizeof(failure), "%s", e.what());
+        }catch (...){
+            snprintf(failure, sizeof(failure), "unknown C++ exception");
         }
         if (invalid == 1)
             return luaL_argerror(L, 1, "a scene or entity registry");
