@@ -448,69 +448,88 @@ bool editor::DeleteEntityCmd::execute(){
     std::vector<size_t> deleteOrder = prepareDeleteSet();
     snapshotEntities();
 
-    for (size_t index : deleteOrder){
-        DeleteEntityData& entityData = entities[index];
-        // A previously processed structural root (notably a complete bundle instance) may
-        // already have removed this member; that root's snapshot is sufficient for undo.
-        if (!sceneProject->scene->isEntityCreated(entityData.entity)) {
-            continue;
-        }
+    // a removal callback can throw partway through
+    std::string failure;
+    try{
+        for (size_t index : deleteOrder){
+            DeleteEntityData& entityData = entities[index];
+            // A previously processed structural root (notably a complete bundle instance) may
+            // already have removed this member; that root's snapshot is sufficient for undo.
+            if (!sceneProject->scene->isEntityCreated(entityData.entity)) {
+                continue;
+            }
 
-        EntityBundle* bundle = project->getEntityBundle(entityData.bundlePath);
+            EntityBundle* bundle = project->getEntityBundle(entityData.bundlePath);
 
-        if (bundle) {
-            if (entityData.isBundleRoot) {
-                const auto* inst = bundle->getInstance(sceneId, entityData.entity);
-                std::vector<Entity> memberEntities;
-                if (inst) {
-                    for (const auto& member : inst->members) {
-                        memberEntities.push_back(member.localEntity);
+            if (bundle) {
+                if (entityData.isBundleRoot) {
+                    const auto* inst = bundle->getInstance(sceneId, entityData.entity);
+                    std::vector<Entity> memberEntities;
+                    if (inst) {
+                        for (const auto& member : inst->members) {
+                            memberEntities.push_back(member.localEntity);
+                        }
                     }
+                    project->unimportEntityBundle(sceneId, entityData.bundlePath, entityData.entity, memberEntities);
+                } else {
+                    if (!entityData.hasTransform) {
+                        entityData.parent = bundle->getRootEntity(sceneId, entityData.entity);
+                    }
+                    entityData.recoveryBundleData = project->removeEntityFromBundle(sceneId, entityData.entity, true);
                 }
-                project->unimportEntityBundle(sceneId, entityData.bundlePath, entityData.entity, memberEntities);
             } else {
-                if (!entityData.hasTransform) {
-                    entityData.parent = bundle->getRootEntity(sceneId, entityData.entity);
-                }
-                entityData.recoveryBundleData = project->removeEntityFromBundle(sceneId, entityData.entity, true);
-            }
-        } else {
-            std::vector<Entity> allEntities;
-            ProjectUtils::collectEntities(entityData.data, allEntities);
+                std::vector<Entity> allEntities;
+                ProjectUtils::collectEntities(entityData.data, allEntities);
 
-            // A bundle nested below a normal hierarchy root must go through the bundle
-            // bookkeeping path before its encoded root is destroyed with the hierarchy.
-            for (auto it = allEntities.rbegin(); it != allEntities.rend(); ++it) {
-                Entity nestedRoot = *it;
-                const BundleComponent* component = sceneProject->scene->findComponent<BundleComponent>(nestedRoot);
-                if (!component || component->path.empty()) {
-                    continue;
+                // A bundle nested below a normal hierarchy root must go through the bundle
+                // bookkeeping path before its encoded root is destroyed with the hierarchy.
+                for (auto it = allEntities.rbegin(); it != allEntities.rend(); ++it) {
+                    Entity nestedRoot = *it;
+                    const BundleComponent* component = sceneProject->scene->findComponent<BundleComponent>(nestedRoot);
+                    if (!component || component->path.empty()) {
+                        continue;
+                    }
+                    fs::path nestedPath = component->path;
+                    EntityBundle* nestedBundle = project->getEntityBundle(nestedPath);
+                    const EntityBundle::Instance* instance = nestedBundle ? nestedBundle->getInstance(sceneId, nestedRoot) : nullptr;
+                    if (!instance || instance->rootEntity != nestedRoot) {
+                        continue;
+                    }
+                    std::vector<Entity> members;
+                    members.reserve(instance->members.size());
+                    for (const EntityBundle::EntityMember& member : instance->members) {
+                        members.push_back(member.localEntity);
+                    }
+                    project->unimportEntityBundle(sceneId, nestedPath, nestedRoot, members);
                 }
-                fs::path nestedPath = component->path;
-                EntityBundle* nestedBundle = project->getEntityBundle(nestedPath);
-                const EntityBundle::Instance* instance = nestedBundle ? nestedBundle->getInstance(sceneId, nestedRoot) : nullptr;
-                if (!instance || instance->rootEntity != nestedRoot) {
-                    continue;
-                }
-                std::vector<Entity> members;
-                members.reserve(instance->members.size());
-                for (const EntityBundle::EntityMember& member : instance->members) {
-                    members.push_back(member.localEntity);
-                }
-                project->unimportEntityBundle(sceneId, nestedPath, nestedRoot, members);
+
+                destroyEntities(sceneProject->scene, allEntities, sceneProject->entities, project, sceneId);
             }
 
-            destroyEntities(sceneProject->scene, allEntities, sceneProject->entities, project, sceneId);
+            sceneProject->isModified = true;
         }
+    }catch (const std::exception& e){
+        failure = e.what();
+    }catch (...){
+        failure = "unknown error";
+    }
 
-        sceneProject->isModified = true;
+    if (!failure.empty()){
+        // what went stays gone, and undo brings back only that
+        entities.erase(std::remove_if(entities.begin(), entities.end(), [&](const DeleteEntityData& entityData) {
+            return sceneProject->scene->isEntityCreated(entityData.entity);
+        }), entities.end());
+        Out::error("Could not delete every entity: %s", failure.c_str());
+        if (!entities.empty()){
+            sceneProject->isModified = true;
+        }
     }
 
     // unbind framebuffers of textures linked to deleted render-to-texture cameras
     CameraTextureLink::resolve(sceneProject->scene);
     survivingEntities = sceneProject->entities;
 
-    return true;
+    return !entities.empty();
 }
 
 void editor::DeleteEntityCmd::undo(){
