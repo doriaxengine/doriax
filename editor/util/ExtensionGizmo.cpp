@@ -112,6 +112,14 @@ bool editor::ExtensionGizmo::isDrawing() {
     return drawing;
 }
 
+void editor::ExtensionGizmo::abandon() {
+    view.camera = nullptr;
+}
+
+bool editor::ExtensionGizmo::hasView() {
+    return view.camera != nullptr;
+}
+
 bool editor::ExtensionGizmo::isDragging() {
     return drag.active;
 }
@@ -125,6 +133,7 @@ Vector4 editor::ExtensionGizmo::getDefaultColor() {
 }
 
 void editor::ExtensionGizmo::line(const Vector3& from, const Vector3& to, const Vector4& color, float width) {
+    if (!view.camera) return;
     Vector4 a = toClip(from);
     Vector4 b = toClip(to);
     if (a.w < nearW && b.w < nearW) return;
@@ -135,6 +144,7 @@ void editor::ExtensionGizmo::line(const Vector3& from, const Vector3& to, const 
 }
 
 void editor::ExtensionGizmo::text(const Vector3& position, const std::string& text, const Vector4& color) {
+    if (!view.camera) return;
     ImVec2 at;
     if (!toWindow(position, at)) return;
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -147,6 +157,7 @@ void editor::ExtensionGizmo::text(const Vector3& position, const std::string& te
 
 editor::ExtensionGizmo::Drag editor::ExtensionGizmo::point(const std::string& id, Vector3& position, const Vector4& color, float size, Plane plane) {
     Drag result;
+    if (!view.camera) return result;
     bool mine = drag.active && drag.sceneId == view.sceneId && drag.owner == owner && drag.id == id;
     // an undo or redo ended the drag's step, and so the drag
     if (mine && !drag.ending && !CommandHandle::get(drag.sceneId)->isGrouping()) {

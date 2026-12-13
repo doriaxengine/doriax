@@ -69,6 +69,10 @@ std::string EditorHost::runPluginEvent(const std::string&, const std::vector<std
     return "";
 }
 
+std::string EditorHost::importPluginAssets() {
+    return "";
+}
+
 void EditorHost::requestScenePlayFocus(uint32_t) {
 }
 

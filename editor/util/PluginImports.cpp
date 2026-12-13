@@ -36,8 +36,10 @@ editor::PluginImports::Record editor::PluginImports::read(const fs::path& projec
             stamp.plugin = it.value().value("plugin", "");
             stamp.version = it.value().value("version", "");
             stamp.time = it.value().value("time", 0LL);
+            stamp.hash = it.value().value("hash", "");
             const auto files = it.value().find("files");
             if (files != it.value().end() && files->is_array()) {
+                stamp.listed = true;
                 for (const Json& file : *files) {
                     if (file.is_string()) stamp.files.push_back(file.get<std::string>());
                 }
@@ -64,7 +66,7 @@ bool editor::PluginImports::write(const fs::path& projectPath, const Record& rec
     Json json = Json::object();
     Json imports = Json::object();
     for (const auto& [asset, stamp] : record.imports) {
-        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}, {"files", stamp.files}};
+        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}, {"hash", stamp.hash}, {"files", stamp.files}};
     }
     json["imports"] = imports;
     Json thumbnails = Json::object();
@@ -78,6 +80,12 @@ bool editor::PluginImports::write(const fs::path& projectPath, const Record& rec
 std::vector<fs::path> editor::PluginImports::listOutputs(const fs::path& importPath, const std::string& asset, const Record& record) {
     std::vector<fs::path> outputs;
     const fs::path assetPath = FileUtils::pathFromUtf8(asset);
+    const auto found = record.imports.find(asset);
+    if (found != record.imports.end() && found->second.listed) {
+        const fs::path folder = (importPath / assetPath).parent_path();
+        for (const std::string& file : found->second.files) outputs.push_back(folder / FileUtils::pathFromUtf8(file));
+        return outputs;
+    }
     const fs::path source = importPath / assetPath;
     const std::string prefix = FileUtils::pathToUtf8(assetPath.filename()) + ".";
     // the names of assets beside it that start the same way

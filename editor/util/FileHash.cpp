@@ -90,6 +90,10 @@ std::string hashFile(const fs::path& path) {
     return hash;
 }
 
+std::string hashFileContents(const fs::path& path) {
+    return hashContents(path);
+}
+
 std::string hashText(const std::string& text) {
     uint64_t hash = FNV_OFFSET;
     hashBytes(hash, text.data(), text.size());

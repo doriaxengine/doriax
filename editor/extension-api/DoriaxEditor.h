@@ -19,6 +19,7 @@
 #include "doriax_editor.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -26,7 +27,10 @@
 #include <cstring>
 #include <exception>
 #include <functional>
+#include <initializer_list>
+#include <limits>
 #include <list>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <optional>
@@ -77,7 +81,12 @@ namespace doriax_editor {
         double asNumber(double fallback = 0) const { return kind == Type::Number ? number : fallback; }
         long long asInt(long long fallback = 0) const {
             if (kind != Type::Number) return fallback;
-            return whole ? integer : static_cast<long long>(number);
+            if (whole) return integer;
+            // the nearest one for a number past what a long long holds
+            if (std::isnan(number)) return fallback;
+            if (number >= 9223372036854775807.0) return std::numeric_limits<long long>::max();
+            if (number <= -9223372036854775808.0) return std::numeric_limits<long long>::min();
+            return static_cast<long long>(number);
         }
         std::string asString(const std::string& fallback = "") const { return kind == Type::String ? text : fallback; }
 
@@ -381,21 +390,47 @@ namespace doriax_editor {
                 out = Value();
                 return true;
             }
+            // a number as JSON writes it, or nothing
+            const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
             const char* end = at;
-            while ((*end >= '0' && *end <= '9') || *end == '-' || *end == '+' || *end == '.' || *end == 'e' || *end == 'E') end++;
-            if (end == at) return false;
-            std::string digits(at, end);
-            if (digits.find_first_of(".eE") == std::string::npos) {
-                out = Value(std::strtoll(digits.c_str(), nullptr, 10));
+            if (*end == '-') end++;
+            if (*end == '0') {
+                end++;
+            } else if (*end >= '1' && *end <= '9') {
+                while (isDigit(*end)) end++;
             } else {
-                // strtod reads the point of the program's locale
-                const char point = *std::localeconv()->decimal_point;
-                for (char& digit : digits) {
-                    if (digit == '.') digit = point;
-                }
-                out = Value(std::strtod(digits.c_str(), nullptr));
+                return false;
             }
+            bool whole = true;
+            if (*end == '.') {
+                whole = false;
+                if (!isDigit(*++end)) return false;
+                while (isDigit(*end)) end++;
+            }
+            if (*end == 'e' || *end == 'E') {
+                whole = false;
+                end++;
+                if (*end == '+' || *end == '-') end++;
+                if (!isDigit(*end)) return false;
+                while (isDigit(*end)) end++;
+            }
+            std::string digits(at, end);
             at = end;
+            if (whole) {
+                errno = 0;
+                const long long integer = std::strtoll(digits.c_str(), nullptr, 10);
+                // past a long long it stays a number, not the nearest one
+                if (errno != ERANGE) {
+                    out = Value(integer);
+                    return true;
+                }
+            }
+            // strtod reads the point of the program's locale
+            const char point = *std::localeconv()->decimal_point;
+            for (char& digit : digits) {
+                if (digit == '.') digit = point;
+            }
+            out = Value(std::strtod(digits.c_str(), nullptr));
             return true;
         }
     };
@@ -406,12 +441,15 @@ namespace doriax_editor {
             std::function<void(const std::string&, int)> done;
             std::function<void(const std::string&)> line;
             std::list<std::shared_ptr<void>>::iterator self;
+            int id = 0;
         };
 
         struct State {
             const DoriaxEditorApi* api = nullptr;
             // the plugin's functions, which the editor calls by address
             std::list<std::shared_ptr<void>> functions;
+            // the functions of each program still running, by its id
+            std::map<int, std::list<std::shared_ptr<void>>::iterator> runs;
         };
 
         inline State& state() {
@@ -462,13 +500,17 @@ namespace doriax_editor {
 
 
         inline void lineCallback(void* user, const char* line) {
-            guard([&] { static_cast<RunFunctions*>(user)->line(line); });
+            RunFunctions* functions = static_cast<RunFunctions*>(user);
+            // alive until it returns, even when it cancels its own program
+            const std::shared_ptr<void> alive = *functions->self;
+            guard([&] { functions->line(line); });
         }
 
         inline void doneCallback(void* user, const char* output, int code) {
             RunFunctions* functions = static_cast<RunFunctions*>(user);
             // out of the list, and alive until its function returns
             const std::shared_ptr<void> alive = *functions->self;
+            state().runs.erase(functions->id);
             state().functions.erase(functions->self);
             guard([&] { functions->done(output, code); });
         }
@@ -665,6 +707,8 @@ namespace doriax_editor {
                     kept.erase(functions->self);
                     throw std::runtime_error("Editor::run: no folder \"" + options.folder + "\"");
                 }
+                functions->id = id;
+                detail::state().runs[id] = functions->self;
                 return id;
             }
         }
@@ -681,9 +725,22 @@ namespace doriax_editor {
             return detail_run::start("", program, std::move(done), std::move(options));
         }
 
+        // A braced list, which a string's overload would take too
+        inline int run(std::initializer_list<std::string> program, std::function<void(const std::string&, int)> done, RunOptions options = {}) {
+            return run(std::vector<std::string>(program), std::move(done), std::move(options));
+        }
+
         // Stops a program; false when it had ended. Its function is not called
         inline bool cancel(int id) {
-            return detail::api()->cancel(detail::api()->host, id) != 0;
+            const bool running = detail::api()->cancel(detail::api()->host, id) != 0;
+            // the editor calls its functions no more
+            auto& runs = detail::state().runs;
+            const auto found = runs.find(id);
+            if (found != runs.end()) {
+                detail::state().functions.erase(found->second);
+                runs.erase(found);
+            }
+            return running;
         }
 
     }

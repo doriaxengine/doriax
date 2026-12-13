@@ -1802,7 +1802,7 @@ void ProjectSettingsWindow::drawPluginsSettings() {
         if (m_showTrustRow) {
             ImGui::Spacing();
             if (ImGui::CollapsingHeader("Editor Extensions", ImGuiTreeNodeFlags_DefaultOpen)) {
-                drawSectionNote("Editor parts are Lua scripts that run inside the editor with full access to this computer. "
+                drawSectionNote("Editor parts are Lua scripts, or C++ code the editor builds, that run inside the editor with full access to this computer. "
                     "Only allow them for a project you trust. Saved in your user folder on this computer, not in the project.");
 
                 if (beginSettingsTable("##PluginsTrustTable")) {

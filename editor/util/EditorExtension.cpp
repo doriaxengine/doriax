@@ -55,7 +55,7 @@ editor::EditorExtensions& editor::EditorExtension::getManager() const {
 }
 
 void editor::EditorExtension::start() {
-    sourcesTime = getSourcesTime();
+    sourcesState = getSourcesState();
     // windows stay open across reloads
     reopenWindows = getOpenWindows();
     std::vector<Window> waiting = std::move(windows);
@@ -69,8 +69,12 @@ void editor::EditorExtension::start() {
     clearAssetTypes();
     manager.retryImports(plugin);
 
+    startError.clear();
+    starting = true;
     const std::string error = load();
+    starting = false;
     if (!error.empty()) {
+        startError = error;
         Out::error(error);
         // the windows it did not add again wait for the code, showing why
         for (Window& window : waiting) {
@@ -280,7 +284,8 @@ editor::ai::Json editor::EditorExtension::getSetting(const std::string& name, bo
 
 std::string editor::EditorExtension::setSetting(const std::string& name, const ai::Json& value, bool user) {
     if (name.empty()) return "Editor.setSetting: the name is empty";
-    ai::Json& all = manager.getSettings(user);
+    // a copy, which the editor keeps once it is on disk
+    ai::Json all = manager.getSettings(user);
     if (value.is_null()) {
         const auto mine = all.find(plugin);
         if (mine == all.end() || !mine->is_object() || !mine->erase(name)) return "";
@@ -290,7 +295,7 @@ std::string editor::EditorExtension::setSetting(const std::string& name, const a
         if (all[plugin].contains(name) && all[plugin][name] == value) return "";
         all[plugin][name] = value;
     }
-    return manager.saveSettings(user) ? "" : "Editor.setSetting: the settings file could not be written";
+    return manager.saveSettings(user, all) ? "" : "Editor.setSetting: the settings file could not be written";
 }
 
 void editor::EditorExtension::addGizmo(std::function<void(const GizmoView&)> draw) {
@@ -305,7 +310,10 @@ editor::EditorExtension::CallState editor::EditorExtension::call(const std::stri
     const std::string source = "Plugin " + plugin;
     ai::HttpClient httpClient;
     ai::EditorActionExecutor executor(project, manager.getResourcesWindow(), &httpClient);
+    const uint64_t scenes = project->getScenesRevision();
     result = executor.execute(action, arguments);
+    // a scene change from a gizmo takes its view away
+    if (ExtensionGizmo::isDrawing() && project->getScenesRevision() != scenes) ExtensionGizmo::abandon();
     // once for each action in the drag of a handle, which calls every frame
     if (!ExtensionGizmo::isDragging()) dragActions.clear();
     if (result.success && !ai::EditorActionRegistry::isReadOnly(action)
@@ -365,6 +373,25 @@ bool editor::EditorExtension::cancel(int id) {
 void editor::EditorExtension::failed(const std::string& error) {
     Out::error("Plugin " + plugin + ": " + error);
     lastError = error;
+    if (starting && startError.empty()) startError = error;
+}
+
+const std::string& editor::EditorExtension::getStartError() const {
+    return startError;
+}
+
+std::string editor::EditorExtension::getFilesState(const std::vector<fs::path>& files) const {
+    std::vector<std::string> lines;
+    for (const fs::path& file : files) {
+        std::error_code ec;
+        const fs::file_time_type time = fs::last_write_time(dir / file, ec);
+        const uintmax_t size = ec ? 0 : fs::file_size(dir / file, ec);
+        lines.push_back(FileUtils::pathToGenericUtf8(file) + "|" + std::to_string(time.time_since_epoch().count()) + "|" + std::to_string(size));
+    }
+    std::sort(lines.begin(), lines.end());
+    std::string state;
+    for (const std::string& line : lines) state += line + "\n";
+    return state;
 }
 
 void editor::EditorExtension::stopRuns() {
@@ -402,6 +429,15 @@ void editor::EditorExtension::updateRuns() {
             callingRun = run;
             run->line(TextEncoding::consoleToUtf8(line));
             callingRun = calling;
+        }
+        // a program that runs for long keeps its last output only
+        const size_t keep = size_t(8) << 20;
+        if (run->output.size() > keep) {
+            // not into a line its function has not had yet
+            const size_t over = run->output.size() - keep;
+            const size_t cut = run->line ? std::min(over, run->lineStart) : over;
+            run->output.erase(0, cut);
+            run->lineStart -= cut;
         }
         if (!ended) continue;
 

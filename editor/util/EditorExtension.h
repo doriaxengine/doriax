@@ -137,8 +137,8 @@ namespace doriax::editor {
         void start();
         // Ends its programs and all it asked for; windows keep their place
         virtual void stop();
-        // Newest write time of its sources, for the reload on a change
-        virtual std::filesystem::file_time_type getSourcesTime() const = 0;
+        // Its sources with sizes and times, to reload on a change
+        virtual std::string getSourcesState() const = 0;
         // Once a frame
         virtual void update() {}
         // What the Output says after a reload, if anything
@@ -203,16 +203,24 @@ namespace doriax::editor {
         std::vector<Inspector> inspectors;
         std::vector<ToolbarButton> toolbarButtons;
         std::vector<AssetType> assetTypes;
-        std::filesystem::file_time_type sourcesTime;
+        std::string sourcesState;
         // of the last function that failed
         std::string lastError;
 
         // Gives the programs' output to their functions
         void updateRuns();
+        // Why its code did not start, which stops exports
+        const std::string& getStartError() const;
 
     protected:
         // The language's side of start(); a text when the code can't run
         virtual std::string load() = 0;
+        // of files in its editor folder; a deleted one counts
+        std::string getFilesState(const std::vector<std::filesystem::path>& files) const;
+
+        // while its code starts, where a failure is a start error
+        bool starting = false;
+        std::string startError;
 
     private:
         EditorExtensions& manager;

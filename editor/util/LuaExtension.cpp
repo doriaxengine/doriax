@@ -1018,15 +1018,8 @@ std::shared_ptr<bool> editor::LuaExtension::getOpen() const {
     return open;
 }
 
-fs::file_time_type editor::LuaExtension::getSourcesTime() const {
-    // not zero: libstdc++ file times are negative, from 2174
-    fs::file_time_type newest = fs::file_time_type::min();
-    for (const fs::path& file : NativePlugins::listFiles(getDir(), {".lua"})) {
-        std::error_code ec;
-        const fs::file_time_type time = fs::last_write_time(getDir() / file, ec);
-        if (!ec && time > newest) newest = time;
-    }
-    return newest;
+std::string editor::LuaExtension::getSourcesState() const {
+    return getFilesState(NativePlugins::listFiles(getDir(), {".lua"}));
 }
 
 std::string editor::LuaExtension::load() {

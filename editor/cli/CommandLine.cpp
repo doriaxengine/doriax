@@ -97,6 +97,9 @@ struct ExportEditorHost : public EditorHost {
     std::string runPluginEvent(const std::string& event, const std::vector<std::string>& args) override {
         return extensions ? extensions->run(event, args) : std::string();
     }
+    std::string importPluginAssets() override {
+        return extensions ? extensions->importForExport() : std::string();
+    }
 };
 
 struct EditorHostOverrideGuard {
@@ -599,17 +602,10 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         }
     }
 
-    // scripts are read where the export takes them from
+    // scripts come from the export's Lua folder; loadHeadless()
+    // lets them require plugins' Lua, as in the editor
     if (!options.luaDir.empty()) {
         project.setLuaDirOverride(options.luaDir);
-    }
-    // and can require the Lua of plugins, as in the editor
-    const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(project.getProjectPath(), AppSettings::getPluginLibraryFolders()),
-        project.getDisabledPlugins(), project.getLibraryPlugins());
-    for (const NativePluginInfo& plugin : plugins) {
-        if (plugin.hasLua && plugin.error.empty()) {
-            LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
-        }
     }
 
     ExportConfig config;

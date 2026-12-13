@@ -44,6 +44,8 @@ namespace doriax::editor {
         virtual void postPluginEvent(const std::string& event, const std::vector<std::string>& args = {});
         // Returns why an editor part asks to stop what the event announces
         virtual std::string runPluginEvent(const std::string& event, const std::vector<std::string>& args = {});
+        // Imports for an export of the project's assets; what failed
+        virtual std::string importPluginAssets();
         virtual void requestScenePlayFocus(uint32_t sceneId);
         // Gives the engine the size of the scene's play or editing view
         virtual void applySceneViewSize(uint32_t sceneId, bool playView);

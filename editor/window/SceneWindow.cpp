@@ -2466,7 +2466,7 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
         }
 
         // Gizmos of editor extensions; a handle keeps the mouse to itself
-        if (isStopped && !isCameraPreview && sceneProject.sceneRender->getCamera()) {
+        if (isStopped && !isCameraPreview && sceneProject.sceneRender->getCamera() && Backend::getApp().getExtensions().hasGizmos()) {
             ExtensionGizmo::View view;
             view.sceneId = sceneProject.id;
             view.camera = sceneProject.sceneRender->getCamera();
@@ -2481,8 +2481,16 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
             info.path = FileUtils::pathToGenericUtf8(sceneProject.filepath);
             info.type = sceneProject.sceneType == SceneType::SCENE_3D ? "3d" : (sceneProject.sceneType == SceneType::SCENE_UI ? "ui" : "2d");
             for (Entity entity : project->getSelectedEntities(sceneProject.id)) info.selected.push_back(entity);
-            if (Backend::getApp().getExtensions().drawGizmos(view, info)) {
-                suppressLeftMouseUntilRelease[sceneProject.id] = true;
+            const uint32_t sceneId = sceneProject.id;
+            const uint64_t scenesRevision = project->getScenesRevision();
+            const bool captured = Backend::getApp().getExtensions().drawGizmos(view, info);
+            // a gizmo added or closed a scene: sceneProject may be gone
+            if (project->getScenesRevision() != scenesRevision) {
+                ImGui::EndChild();
+                return false;
+            }
+            if (captured) {
+                suppressLeftMouseUntilRelease[sceneId] = true;
             }
         }
 
@@ -2770,6 +2778,7 @@ void editor::SceneWindow::show() {
     }
 
     // Iterate through all scenes in the project
+    const uint64_t scenesRevision = project->getScenesRevision();
     for (auto& sceneProject : project->getScenes()) {
         if (!sceneProject.opened) continue;
 
@@ -3223,7 +3232,7 @@ void editor::SceneWindow::show() {
             }
 
             // Buttons of editor extensions, for this scene and its selection
-            {
+            if (Backend::getApp().getExtensions().hasToolbarButtons()) {
                 EditorExtension::Context context;
                 context.sceneId = sceneProject.id;
                 for (Entity entity : project->getSelectedEntities(sceneProject.id)) context.entities.push_back(entity);
@@ -3235,6 +3244,11 @@ void editor::SceneWindow::show() {
             if (sceneProject.id != fullscreenSceneId) {
                 ImGui::SetCursorPosY(toolbarRowY + ImGui::GetTextLineHeightWithSpacing());
                 showCanvas(sceneProject, gameCursorInSceneRect);
+                // the scenes changed under the loop: the rest waits a frame
+                if (project->getScenesRevision() != scenesRevision) {
+                    ImGui::End();
+                    break;
+                }
             }
         } else {
             sceneProject.isVisible = false;

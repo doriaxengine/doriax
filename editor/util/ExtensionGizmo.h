@@ -40,6 +40,10 @@ namespace doriax::editor::ExtensionGizmo {
     // True when a handle has the mouse, so the view leaves it alone
     bool end();
     bool isDrawing();
+    // A scene changed: the view's camera may be gone, so nothing
+    // more is drawn or picked in it this frame
+    void abandon();
+    bool hasView();
     bool isDragging();
     // Once a frame: ends a drag whose view is not drawn any more
     void update();

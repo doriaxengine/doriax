@@ -506,14 +506,8 @@ bool editor::NativeExtension::hasSources(const fs::path& dir) {
     return !NativePlugins::listFiles(dir, NativePlugins::getSourceExtensions()).empty();
 }
 
-fs::file_time_type editor::NativeExtension::getSourcesTime() const {
-    fs::file_time_type newest = fs::file_time_type::min();
-    for (const fs::path& file : NativePlugins::listFiles(getDir(), watchedExtensions)) {
-        std::error_code ec;
-        const fs::file_time_type time = fs::last_write_time(getDir() / file, ec);
-        if (!ec && time > newest) newest = time;
-    }
-    return newest;
+std::string editor::NativeExtension::getSourcesState() const {
+    return getFilesState(NativePlugins::listFiles(getDir(), watchedExtensions));
 }
 
 void editor::NativeExtension::enter() {
@@ -573,11 +567,13 @@ void editor::NativeExtension::update() {
     if (!build.valid() || build.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     const Build result = build.get();
     runner.reset();
+    starting = true;
     if (result.success) {
         loadLibrary(result.library);
     } else {
         failed("its C++ editor part did not build; the errors are above");
     }
+    starting = false;
 }
 
 void editor::NativeExtension::loadLibrary(const fs::path& built) {
@@ -635,6 +631,7 @@ void editor::NativeExtension::loadLibrary(const fs::path& built) {
         failed("its C++ editor part was built for a newer editor");
     }
     if (status != 0) {
+        if (startError.empty()) failed("its C++ editor part did not start");
         EditorExtension::stop();
         unloadLibrary();
         return;

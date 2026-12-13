@@ -6,6 +6,7 @@
 #include "Workspace.h"
 
 #include "EditorHost.h"
+#include "util/PluginImports.h"
 #include "util/FileUtils.h"
 #include "util/FbxImporter.h"
 #include "util/TextEncoding.h"
@@ -1522,6 +1523,7 @@ void editor::Project::cleanupSceneFilePath(const std::filesystem::path& deletedP
             markParentScenesNeedUpdate(sceneId);
             editor::getEditorHost().clearSceneWindowState(sceneId);
             scenes.erase(it);
+            scenesRevision++;
         }
     }
 
@@ -1683,15 +1685,45 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
     const fs::path oldImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(oldRelative)));
     const fs::path newImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(newRelative)));
 
+    // and the files an editor extension made from it
+    const auto imports = getPluginImportRenames(oldRelative, newRelative);
+
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         std::string updated;
         if (!remapRelativeString(oldRelative, newRelative, assetPath, updated) &&
-                !(sheet && remapRelativeString(oldImage, newImage, assetPath, updated))) {
+                !(sheet && remapRelativeString(oldImage, newImage, assetPath, updated)) &&
+                std::none_of(imports.begin(), imports.end(), [&](const auto& made) {
+                    return remapRelativeString(made.first, made.second, assetPath, updated);
+                })) {
             return false;
         }
         assetPath = updated;
         return true;
     });
+}
+
+bool editor::Project::isPluginImportSource(const std::filesystem::path& path) const {
+    const fs::path relative = normalizeToAssetsRelative(path);
+    return !relative.empty() && PluginImports::read(projectPath).imports.count(FileUtils::pathToGenericUtf8(relative)) > 0;
+}
+
+std::vector<std::pair<fs::path, fs::path>> editor::Project::getPluginImportRenames(const fs::path& oldRelative, const fs::path& newRelative) const {
+    std::vector<std::pair<fs::path, fs::path>> renames;
+    const PluginImports::Record record = PluginImports::read(projectPath);
+    // under either name: the scan may have followed it already
+    for (const fs::path& named : {oldRelative, newRelative}) {
+        const auto found = record.imports.find(FileUtils::pathToGenericUtf8(named));
+        if (found == record.imports.end()) continue;
+        const std::string name = FileUtils::pathToUtf8(named.filename());
+        for (const std::string& file : found->second.files) {
+            if (file.compare(0, name.size(), name) != 0) continue;
+            const std::string suffix = file.substr(name.size());
+            renames.emplace_back(oldRelative.parent_path() / FileUtils::pathFromUtf8(FileUtils::pathToUtf8(oldRelative.filename()) + suffix),
+                                 newRelative.parent_path() / FileUtils::pathFromUtf8(FileUtils::pathToUtf8(newRelative.filename()) + suffix));
+        }
+        break;
+    }
+    return renames;
 }
 
 void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath) {
@@ -1710,9 +1742,13 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
     const bool sheet = SpriteSheet::isSheetFile(deletedRelative);
     const fs::path deletedImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(deletedRelative)));
 
+    // the files an editor extension made from it go with it
+    const auto imports = getPluginImportRenames(deletedRelative, deletedRelative);
+
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         if (!matchesRelativeString(deletedRelative, assetPath) &&
-                !(sheet && matchesRelativeString(deletedImage, assetPath))) {
+                !(sheet && matchesRelativeString(deletedImage, assetPath)) &&
+                std::none_of(imports.begin(), imports.end(), [&](const auto& made) { return matchesRelativeString(made.first, assetPath); })) {
             return false;
         }
         assetPath.clear();
@@ -3170,6 +3206,7 @@ void editor::Project::setSceneType(uint32_t sceneId, SceneType type, YAML::Node 
 
         sceneProject->sceneType = type;
         sceneProject->sceneRender = createSceneRender(type, sceneProject->scene);
+        scenesRevision++;
         sceneProject->defaultCamera = createDefaultCamera(type, sceneProject->scene);
 
         camera = sceneProject->sceneRender->getCamera();
@@ -4643,6 +4680,7 @@ uint32_t editor::Project::createNewSceneInternal(std::string sceneName, SceneTyp
     data.isVisible = true;
 
     scenes.push_back(data);
+    scenesRevision++;
 
     setSelectedSceneId(data.id);
 
@@ -5563,12 +5601,14 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
 
         if (isNewScene) {
             scenes.emplace_back();
+            scenesRevision++;
             appendedScene = true;
             targetScene = &scenes.back();
             std::error_code ec;
             fs::path relPath = fs::relative(fullPath, getProjectPath(), ec);
             if (ec || relPath.empty()) {
                 scenes.pop_back();
+                scenesRevision++;
                 appendedScene = false;
                 Out::error("Scene filepath must be relative to project path: %s", fullPath.string().c_str());
                 return false;
@@ -5677,6 +5717,7 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         targetScene->needUpdateRender = opened;
         targetScene->isModified = false;
         targetScene->opened = opened;
+        scenesRevision++;
 
         if (opened) {
             addTab(TabType::SCENE, targetScene->filepath.string());
@@ -5742,8 +5783,10 @@ void editor::Project::discardHalfLoadedScene(SceneProject* sceneProject, bool ap
 
     if (appended && !scenes.empty()) {
         scenes.pop_back();
+        scenesRevision++;
     } else {
         sceneProject->opened = false;
+        scenesRevision++;
         sceneProject->expandedInline = false;
         sceneProject->isModified = false;
         sceneProject->needUpdateRender = false;
@@ -5884,8 +5927,10 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
         }
 
         scenes.erase(it);
+        scenesRevision++;
     } else {
         it->opened = false;
+        scenesRevision++;
         it->expandedInline = false;
     }
 
@@ -5940,6 +5985,7 @@ void editor::Project::removeScene(uint32_t sceneId) {
     removeTab(TabType::SCENE, it->filepath.string());
     editor::getEditorHost().clearSceneWindowState(sceneId);
     scenes.erase(it);
+    scenesRevision++;
 
     if (startSceneId == sceneId) {
         startSceneId = NULL_PROJECT_SCENE;
@@ -6407,6 +6453,7 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
 
     sceneProject->sceneRender = nullptr;
     sceneProject->scene = nullptr;
+    scenesRevision++;
 
     sceneProject->mainCamera = NULL_ENTITY;
     sceneProject->defaultCamera = NULL_ENTITY;
@@ -6440,6 +6487,7 @@ void editor::Project::resetConfigs() {
         deleteSceneProject(&sceneProject);
     }
     scenes.clear();
+    scenesRevision++;
     unresolvedScenes.clear();
     unresolvedSceneStates.clear();
     entityBundles.clear();
@@ -8521,6 +8569,10 @@ bool editor::Project::selectObjectsByRect(uint32_t sceneId, Vector2 start, Vecto
 
 std::vector<editor::SceneProject>& editor::Project::getScenes(){
     return scenes;
+}
+
+uint64_t editor::Project::getScenesRevision() const{
+    return scenesRevision;
 }
 
 const std::vector<editor::SceneProject>& editor::Project::getScenes() const{

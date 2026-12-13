@@ -9,8 +9,10 @@
 #include "AppSettings.h"
 #include "Out.h"
 #include "Theme.h"
+#include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/Util.h"
 
 #include "imgui.h"
 
@@ -93,6 +95,18 @@ bool editor::EditorExtensions::isHeadless() const {
     return headless;
 }
 
+bool editor::EditorExtensions::hasInspectors() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->inspectors.empty(); });
+}
+
+bool editor::EditorExtensions::hasGizmos() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->gizmos.empty(); });
+}
+
+bool editor::EditorExtensions::hasToolbarButtons() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->toolbarButtons.empty(); });
+}
+
 bool editor::EditorExtensions::areRunsWaited() const {
     return runsWaited;
 }
@@ -119,11 +133,20 @@ std::string editor::EditorExtensions::run(const std::string& event, const std::v
             if (extension->isLoading()) {
                 return "Plugin " + extension->getPlugin() + ": its C++ editor part is still building; export again once it is loaded";
             }
+            // its imports and checks would be missing
+            if (!extension->getStartError().empty()) {
+                return "Plugin " + extension->getPlugin() + ": its editor part did not start, so its imports and export checks can't run. "
+                    "Fix the error in the Output, or turn the plugin off in Project Settings";
+            }
         }
-        const std::string failed = importAll();
-        if (!failed.empty()) return failed;
     }
     return dispatch({event, args});
+}
+
+std::string editor::EditorExtensions::importForExport() {
+    const std::string failed = importAll();
+    flushAssetRecord();
+    return failed;
 }
 
 void editor::EditorExtensions::closeProject() {
@@ -359,6 +382,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
     ExtensionGizmo::update();
     runImports(0.03);
+    flushAssetRecord();
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);
@@ -367,7 +391,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     if (now < nextScriptsCheck) return;
     nextScriptsCheck = now + 1.0;
     for (auto& extension : extensions) {
-        if (extension->getSourcesTime() == extension->sourcesTime) continue;
+        if (extension->getSourcesState() == extension->sourcesState) continue;
         extension->stop();
         extension->start();
         const std::string text = extension->getReloadText();
@@ -512,6 +536,7 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
 }
 
 void editor::EditorExtensions::unload() {
+    flushAssetRecord();
     stopFiles();
     // before the code they call goes
     picked.clear();
@@ -635,12 +660,17 @@ void editor::EditorExtensions::runCommand(const std::string& payload) {
 
 bool editor::EditorExtensions::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {
     ExtensionGizmo::begin(view);
-    for (auto& extension : extensions) {
-        if (extension->gizmos.empty()) continue;
-        ExtensionGizmo::setOwner(extension->getPlugin());
+    for (size_t e = 0; e < extensions.size() && ExtensionGizmo::hasView(); e++) {
+        EditorExtension& extension = *extensions[e];
+        if (extension.gizmos.empty()) continue;
+        ExtensionGizmo::setOwner(extension.getPlugin());
         // a copy: a gizmo can add others
-        const auto gizmos = extension->gizmos;
-        for (const auto& draw : gizmos) draw(info);
+        const auto gizmos = extension.gizmos;
+        for (const auto& draw : gizmos) {
+            draw(info);
+            // one that added or closed a scene ends the view's gizmos
+            if (!ExtensionGizmo::hasView()) break;
+        }
     }
     return ExtensionGizmo::end();
 }
@@ -821,6 +851,12 @@ editor::PluginImports::Record& editor::EditorExtensions::getAssetRecord() {
 }
 
 void editor::EditorExtensions::saveAssetRecord() {
+    assetRecordDirty = true;
+}
+
+void editor::EditorExtensions::flushAssetRecord() {
+    if (!assetRecordDirty) return;
+    assetRecordDirty = false;
     if (!assetRecordProject.empty() && !PluginImports::write(assetRecordProject, assetRecord)) {
         Out::error("Could not write .doriax/plugin-imports.json");
     }
@@ -875,7 +911,7 @@ bool editor::EditorExtensions::scansAssets() {
     return scanned;
 }
 
-void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned, bool checkOutputs) {
+void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned, bool checkOutputs, bool forExport) {
     // records of files the scan cannot see stay as they are
     if (!project || !scansAssets()) return;
     PluginImports::Record& record = getAssetRecord();
@@ -887,17 +923,38 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         const std::string asset = toAssetPath(path);
         if (asset.empty()) continue;
         const PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
+        // the time is a hint; an export reads the bytes
+        const std::string hash = forExport ? hashFileContents(project->getProjectPath() / FileUtils::pathFromUtf8(path)) : std::string();
         const auto imported = record.imports.find(asset);
+        bool current = imported != record.imports.end() && imported->second == stamp;
         // made again when its files are gone
-        if (imported != record.imports.end() && imported->second == stamp
-                && (!checkOutputs || PluginImports::hasOutputs(importPath, asset, imported->second))) continue;
+        if (current && checkOutputs) current = PluginImports::hasOutputs(importPath, asset, imported->second);
+        if (current && forExport) current = imported->second.hash.empty() || imported->second.hash == hash;
+        if (current) continue;
         const auto failed = failedImports.find(asset);
-        if (failed != failedImports.end() && failed->second.stamp == stamp) continue;
+        if (failed != failedImports.end() && failed->second.stamp == stamp && (!forExport || failed->second.stamp.hash == hash)) continue;
         if (queuedImports.insert(path).second) importQueue.push_back(path);
     }
 
     // what was made from files that are gone goes too
     bool changed = false;
+    // and, for an export, those of a plugin without the type now
+    if (forExport) {
+        for (auto it = record.imports.begin(); it != record.imports.end();) {
+            const std::string& plugin = it->second.plugin;
+            const bool runs = std::any_of(extensions.begin(), extensions.end(), [&plugin](const auto& part) { return part->getPlugin() == plugin; });
+            const EditorExtension::AssetType* type = findAssetType(fromAssetPath(it->first));
+            if (!runs || (type && type->importFile)) {
+                ++it;
+                continue;
+            }
+            PluginImports::removeOutputs(importPath, it->first, record);
+            failedImports.erase(it->first);
+            record.thumbnails.erase(it->first);
+            it = record.imports.erase(it);
+            changed = true;
+        }
+    }
     for (auto it = record.imports.begin(); it != record.imports.end();) {
         if (scanned.count(fromAssetPath(it->first))) {
             ++it;
@@ -928,35 +985,74 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     const std::string asset = toAssetPath(path);
     // no longer one to import
     if (!type || !type->importFile || asset.empty()) return true;
+    const fs::path source = project->getProjectPath() / FileUtils::pathFromUtf8(path);
     std::error_code ec;
-    const fs::file_time_type time = fs::last_write_time(project->getProjectPath() / FileUtils::pathFromUtf8(path), ec);
+    const fs::file_time_type time = fs::last_write_time(source, ec);
     if (ec) return true;
 
     // copies: the plugin can add types while it imports
-    const PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
+    PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
+    stamp.hash = hashFileContents(source);
     const auto importFile = type->importFile;
     const fs::path importPath = project->getImportPath();
-    const fs::path output = importPath / FileUtils::pathFromUtf8(asset);
-    // made again from nothing, so no file of an older import stays
-    PluginImports::removeOutputs(importPath, asset, getAssetRecord());
-    fs::create_directories(output.parent_path(), ec);
-    const std::string reason = importFile(path, FileUtils::pathToGenericUtf8(output), asset);
+    const fs::path assetPath = FileUtils::pathFromUtf8(asset);
+    // apart: its files are known, a failure keeps the last
+    const fs::path staging = project->getProjectInternalPath() / "import-staging";
+    fs::remove_all(staging, ec);
+    fs::create_directories(staging, ec);
+    const fs::path staged = staging / assetPath.filename();
+    std::string thumbnail;
+    const bool hadThumbnail = getAssetRecord().thumbnails.count(asset) > 0;
+    if (hadThumbnail) thumbnail = getAssetRecord().thumbnails[asset];
+    const std::string reason = importFile(path, FileUtils::pathToGenericUtf8(staged), asset);
 
     PluginImports::Record& record = getAssetRecord();
     if (reason.empty()) {
+        // the last import's files give way
+        PluginImports::removeOutputs(importPath, asset, record);
+        const fs::path folder = (importPath / assetPath).parent_path();
+        fs::create_directories(folder, ec);
+        const std::string prefix = FileUtils::pathToUtf8(assetPath.filename()) + ".";
         PluginImports::Stamp made = stamp;
-        for (const fs::path& file : PluginImports::listOutputs(importPath, asset, record)) {
-            made.files.push_back(FileUtils::pathToUtf8(file.filename()));
+        made.listed = true;
+        for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code fileEc;
+            const std::string name = FileUtils::pathToUtf8(it->path().filename());
+            if (!it->is_regular_file(fileEc) || name.compare(0, prefix.size(), prefix) != 0) continue;
+            fs::rename(it->path(), folder / it->path().filename(), fileEc);
+            if (fileEc) {
+                fileEc.clear();
+                fs::copy_file(it->path(), folder / it->path().filename(), fs::copy_options::overwrite_existing, fileEc);
+            }
+            if (!fileEc) made.files.push_back(name);
+        }
+        // a thumbnail from where it wrote, now where the files are
+        const auto shown = record.thumbnails.find(asset);
+        if (shown != record.thumbnails.end()) {
+            const fs::path at = FileUtils::pathFromUtf8(shown->second);
+            const fs::path from = staged.lexically_relative(project->getProjectPath());
+            if (at.parent_path() == from.parent_path() || at.parent_path() == staging) {
+                shown->second = FileUtils::pathToGenericUtf8((folder / at.filename()).lexically_relative(project->getProjectPath()));
+            }
         }
         record.imports[asset] = made;
         failedImports.erase(asset);
         Out::info("[" + stamp.plugin + "] Imported " + path);
+        // scenes show the images it made anew
+        for (const std::string& file : made.files) {
+            if (Util::isImageFile(FileUtils::pathToUtf8(FileUtils::pathFromUtf8(file).extension()))) {
+                project->reloadTextureFile(FileUtils::pathToGenericUtf8(assetPath.parent_path() / FileUtils::pathFromUtf8(file)));
+            }
+        }
     } else {
-        record.imports.erase(asset);
+        // the last files stay for Play; exports wait for a fix
+        if (hadThumbnail) record.thumbnails[asset] = thumbnail;
+        else record.thumbnails.erase(asset);
         failedImports[asset] = {stamp, reason};
         failure = "Plugin " + stamp.plugin + ": could not import " + path + ": " + reason;
         Out::error(failure);
     }
+    fs::remove_all(staging, ec);
     saveAssetRecord();
     assetGeneration++;
     return reason.empty();
@@ -980,7 +1076,7 @@ std::string editor::EditorExtensions::importAll() {
     if (!project || loadedProjectPath.empty() || !hasImports() || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
     if (!scan.complete) return "";
-    reconcileImports(scan.files, true);
+    reconcileImports(scan.files, true, true);
     while (!importQueue.empty()) {
         const std::string path = importQueue.front();
         importQueue.pop_front();
@@ -1021,7 +1117,7 @@ editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
     return file.values;
 }
 
-bool editor::EditorExtensions::saveSettings(bool user) {
+bool editor::EditorExtensions::saveSettings(bool user, const ai::Json& values) {
     SettingsFile& file = settings[user ? 1 : 0];
     if (file.path.empty()) return false;
     // the values of every plugin are in it
@@ -1030,14 +1126,18 @@ bool editor::EditorExtensions::saveSettings(bool user) {
         return false;
     }
     std::error_code ec;
-    if (file.values.empty()) {
+    if (values.empty()) {
         // no file for nothing
         fs::remove(file.path, ec);
+        if (ec) return false;
+        file.values = values;
         file.time = fs::file_time_type();
-        return !ec;
+        return true;
     }
     fs::create_directories(file.path.parent_path(), ec);
-    if (!FileUtils::writeIfChanged(file.path, file.values.dump(4, ' ', false, ai::Json::error_handler_t::replace) + "\n")) return false;
+    // whole or not at all
+    if (!FileUtils::writeFileReplacing(file.path, values.dump(4, ' ', false, ai::Json::error_handler_t::replace) + "\n")) return false;
+    file.values = values;
     file.time = fs::last_write_time(file.path, ec);
     return true;
 }

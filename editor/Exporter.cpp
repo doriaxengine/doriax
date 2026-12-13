@@ -959,6 +959,24 @@ namespace {
         return {editor::FileUtils::pathToGenericUtf8(folder), kind};
     }
 
+    // The project's own assets folder, which plugins import from
+    bool takesProjectAssets(const editor::Project* project, fs::path assets) {
+        if (assets.empty()) assets = project->getProjectPath();
+        if (assets.is_relative()) assets = project->getProjectPath() / assets;
+        std::error_code ec;
+        std::error_code projectEc;
+        const fs::path chosen = fs::weakly_canonical(assets, ec);
+        const fs::path own = fs::weakly_canonical(project->getAssetsPath(), projectEc);
+        return !ec && !projectEc && chosen == own;
+    }
+
+    // beforeExport may write files, imported next; both can stop
+    std::string preparePlugins(const editor::Project* project, const editor::ExportConfig& config) {
+        const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(config));
+        if (!stopped.empty() || !takesProjectAssets(project, config.assetsDir)) return stopped;
+        return editor::getEditorHost().importPluginAssets();
+    }
+
 }
 
 editor::Exporter::Exporter() {
@@ -1023,7 +1041,7 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
     }
 
     // plugins may write files the export takes, or stop it
-    const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    const std::string stopped = preparePlugins(proj, cfg);
 
     this->project = proj;
     this->config = cfg;
@@ -1048,7 +1066,7 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    const std::string stopped = preparePlugins(proj, cfg);
 
     this->project = proj;
     this->config = cfg;
@@ -2335,8 +2353,7 @@ bool editor::Exporter::copyAssets() try {
     fs::path assetsDst = getExportProjectRoot() / "assets";
     fs::create_directories(assetsDst);
 
-    std::error_code sameEc;
-    const bool projectAssets = fs::equivalent(assetsSrc, project->getAssetsPath(), sameEc);
+    const bool projectAssets = takesProjectAssets(project, assetsSrc);
     // a scene's or bundle's FBX ships as the project's conversion,
     // which its model parts and shaders come from: another
     // directory must have the same file
@@ -2387,6 +2404,16 @@ bool editor::Exporter::copyAssets() try {
         Out::warning("The files editor extensions imported are left out: they are of the project's assets directory, not of %s",
                      assetsSrc.string().c_str());
     }
+    // only of plugins that are on: one turned off ships nothing
+    std::set<std::string> importers;
+    for (const NativePluginInfo& plugin : NativePlugins::select(NativePlugins::scan(project->getProjectPath(), AppSettings::getPluginLibraryFolders()),
+                                                                 project->getDisabledPlugins(), project->getLibraryPlugins())) {
+        importers.insert(plugin.name);
+    }
+    std::set<std::string> leftOut;
+    // the plugins' settings file is the editor's, not the game's
+    std::error_code settingsEc;
+    const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
     // References are relative to this directory, so its contents become the export root
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);
@@ -2415,6 +2442,7 @@ bool editor::Exporter::copyAssets() try {
 
         // Skip project support files that should not ship as assets
         if (shouldSkipExportSupportFile(relPath)) continue;
+        if (!settingsEc && entry.path() == pluginSettings) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;
@@ -2529,9 +2557,20 @@ bool editor::Exporter::copyAssets() try {
         }
 
         // the files an editor extension imported from it ship beside it
-        if (pluginImports.imports.count(FileUtils::pathToGenericUtf8(relPath))) {
+        const auto imported = pluginImports.imports.find(FileUtils::pathToGenericUtf8(relPath));
+        if (imported != pluginImports.imports.end() && !importers.count(imported->second.plugin)) {
+            if (leftOut.insert(imported->second.plugin).second) {
+                Out::warning("The %s plugin is off or gone, so the files it imported are left out", imported->second.plugin.c_str());
+            }
+        } else if (imported != pluginImports.imports.end()) {
             for (const fs::path& output : PluginImports::listOutputs(project->getImportPath(), FileUtils::pathToGenericUtf8(relPath), pluginImports)) {
                 const fs::path outputRelPath = relPath.parent_path() / output.filename();
+                std::error_code outputEc;
+                if (!fs::is_regular_file(output, outputEc)) {
+                    Out::warning("%s, which the %s plugin imported from %s, is missing: the export goes without it",
+                                 outputRelPath.generic_string().c_str(), imported->second.plugin.c_str(), relPath.generic_string().c_str());
+                    continue;
+                }
                 // the engine loads the import from that path, so no asset can have it
                 if (fs::exists(assetsSrc / outputRelPath)) {
                     setError("Cannot export: " + outputRelPath.generic_string() + " would replace the import of " +
@@ -2610,6 +2649,8 @@ bool editor::Exporter::copyLua() try {
     // Sharing the assets root, copyAssets() ships everything but the Lua sources under the
     // same path; Android merges both trees into one and fails the build on duplicates.
     const bool luaRootIsAssetsRoot = (luaSrc == getAssetsSourceDir());
+    std::error_code settingsEc;
+    const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
     for (auto it = fs::recursive_directory_iterator(luaSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
@@ -2629,6 +2670,7 @@ bool editor::Exporter::copyLua() try {
 
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;
+        if (!settingsEc && entry.path() == pluginSettings) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;

@@ -3165,6 +3165,10 @@ std::string editor::App::runPluginEvent(const std::string& event, const std::vec
     return "";
 }
 
+std::string editor::App::importPluginAssets() {
+    return isMainThread() ? extensions.importForExport() : std::string();
+}
+
 void editor::App::saveAllCodeEditors() {
     if (codeEditor) {
         codeEditor->saveAll();

@@ -18,7 +18,7 @@ namespace doriax::editor {
         ~LuaExtension() override;
 
         void stop() override;
-        std::filesystem::file_time_type getSourcesTime() const override;
+        std::string getSourcesState() const override;
         std::string getReloadText() const override { return "Editor scripts reloaded"; }
         const char* getKind() const override { return "lua"; }
 

@@ -394,6 +394,8 @@ namespace doriax::editor{
         std::atomic<bool> generatedSourcesDirty{false};
 
         std::vector<SceneProject> scenes;
+        // changes as scenes are added, removed, opened or closed
+        uint64_t scenesRevision = 0;
         int sceneTypeChanges = 0;  // queued by setSceneType
         int stopCleanups = 0;      // queued by finalizeStop
 
@@ -515,8 +517,6 @@ namespace doriax::editor{
         void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
         // every sheet, after the assets root moved
         void repackSpriteSheets();
-        // in every scene and bundle
-        void reloadTextureFile(const std::string& path);
         // the frames as packed now; true when one changed
         bool syncSheetSprites(EntityRegistry* registry);
         void syncSheetSprites();
@@ -946,6 +946,13 @@ namespace doriax::editor{
         void cleanupScriptFilePath(const std::filesystem::path& deletedPath);
         void cleanupAssetFilePath(const std::filesystem::path& deletedPath);
         void cleanupShaderFilePath(const std::filesystem::path& deletedPath);
+        // A file editor extensions imported, whose made files follow it
+        bool isPluginImportSource(const std::filesystem::path& path) const;
+        // An asset image loaded again in every scene and bundle
+        void reloadTextureFile(const std::string& path);
+        // Its import's files, named for oldRelative and newRelative
+        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> getPluginImportRenames(
+            const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative) const;
 
         //=== end File path remapping ===
 
@@ -1012,6 +1019,8 @@ namespace doriax::editor{
 
         std::vector<SceneProject>& getScenes();
         const std::vector<SceneProject>& getScenes() const;
+        // A loop over the scenes stops when it changes
+        uint64_t getScenesRevision() const;
 
         // Flushes the compiled shader file caches and flags what uses one for reload,
         // so editing a shader file updates the viewport.

@@ -19,8 +19,12 @@ namespace doriax::editor::PluginImports {
         std::string plugin;
         std::string version;
         long long time = 0; // of the asset's file
-        // names of the files it made, beside the asset
+        // of the asset's bytes, which an export checks
+        std::string hash;
+        // names of the files it made, beside the asset; listed is false
+        // in a record written before they were kept
         std::vector<std::string> files;
+        bool listed = false;
 
         // of the same asset file and import code, whatever it made
         bool operator==(const Stamp& other) const {
@@ -39,8 +43,9 @@ namespace doriax::editor::PluginImports {
     Record read(const std::filesystem::path& projectPath);
     bool write(const std::filesystem::path& projectPath, const Record& record);
 
-    // The files the import of an asset made in the import mirror; those of
-    // a longer asset of the record, as a.lvl.nat for a.lvl, are left out
+    // The files an asset's import made in the mirror, as recorded;
+    // else found by name, without those of a longer asset of the
+    // record, as a.lvl.nat for a.lvl
     std::vector<std::filesystem::path> listOutputs(const std::filesystem::path& importPath, const std::string& asset, const Record& record);
     // Removes them, and the folders they leave empty
     void removeOutputs(const std::filesystem::path& importPath, const std::string& asset, const Record& record);

@@ -16042,14 +16042,17 @@ void editor::Properties::show(){
             }
         }
 
-        // Sections of editor extensions; last, as they can change the scene
-        {
+        // Sections of editor extensions; last, as they can change the
+        // scene. Disabled, as built-in rows, for what Play made
+        if (Backend::getApp().getExtensions().hasInspectors()) {
             EditorExtension::Context context;
             context.sceneId = sceneProject->id;
             for (Entity entity : entities) context.entities.push_back(entity);
             std::vector<std::string> names;
             for (ComponentType type : components) names.push_back(Catalog::getComponentName(type, true));
+            ImGui::BeginDisabled(isRuntimeSelection);
             Backend::getApp().getExtensions().drawInspectors(context, names);
+            ImGui::EndDisabled();
         }
 
         endScrollRegion();

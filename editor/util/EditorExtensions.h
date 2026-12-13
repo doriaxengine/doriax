@@ -55,6 +55,9 @@ namespace doriax::editor {
         std::string run(const std::string& event, const std::vector<std::string>& args = {});
         // projectClosed, then the project's extensions stop
         void closeProject();
+        // For an export, after beforeExport: the imports due, checked
+        // by their bytes too. Returns what failed
+        std::string importForExport();
 
         // The Plugins menu, with payloads for runCommand(); no children, no menu
         PlatformMenuItem buildMenu(uint32_t commandId) const;
@@ -93,7 +96,13 @@ namespace doriax::editor {
         // What the plugins keep, by plugin and name: in the project's
         // plugin-settings.json, or in the user's one under .doriax/user
         ai::Json& getSettings(bool user);
-        bool saveSettings(bool user);
+        // values for all plugins; kept only when written
+        bool saveSettings(bool user, const ai::Json& values);
+
+        // Whether a plugin has any, so views skip what they would pass
+        bool hasInspectors() const;
+        bool hasGizmos() const;
+        bool hasToolbarButtons() const;
 
         // Called by the extensions
         Project* getProject() const;
@@ -164,6 +173,7 @@ namespace doriax::editor {
         bool assetsOutsideTold = false;
         // import files looked for since the plugins loaded
         bool importsChecked = false;
+        bool assetRecordDirty = false;
         bool headless = false;
         // after loadHeadless(), until the plugins stop
         bool runsWaited = false;
@@ -186,16 +196,19 @@ namespace doriax::editor {
         void stopFiles();
         // files, and the events since a known previous scan
         PluginImports::Record& getAssetRecord();
+        // written once a frame, or at once by flushAssetRecord()
         void saveAssetRecord();
+        void flushAssetRecord();
         // between paths of the project and of the assets; empty outside
         std::string toAssetPath(const std::string& path) const;
         std::string fromAssetPath(const std::string& asset) const;
         bool hasImports() const;
         // The project's scan sees the assets folder, whose files it imports
         bool scansAssets();
-        // queues the imports a scan of the project finds due
-        // checkOutputs: imports whose files are gone are made again
-        void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned, bool checkOutputs);
+        // queues the imports a scan finds due; checkOutputs adds those
+        // whose files are gone, forExport those whose bytes changed,
+        // and drops imports of types gone
+        void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned, bool checkOutputs, bool forExport = false);
         // false, with failure, when the import failed
         bool importAsset(const std::string& path, std::string& failure);
         void runImports(double seconds);
