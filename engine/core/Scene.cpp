@@ -139,8 +139,12 @@ void Scene::setCamera(Entity camera){
             if (defaultCamera != NULL_ENTITY){
                 destroyEntity(defaultCamera);
                 defaultCamera = NULL_ENTITY;
+                // the destroy moved the components after it
+                cameracomp = findComponent<CameraComponent>(camera);
             }
-            cameracomp->needUpdate = true;
+            if (cameracomp){
+                cameracomp->needUpdate = true;
+            }
             updateCameraSize();
         }
     }else{
