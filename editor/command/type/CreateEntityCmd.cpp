@@ -343,8 +343,11 @@ bool editor::CreateEntityCmd::execute(){
         sprite.width = 100;
         sprite.height = 100;
 
+        // counted now: a save can come before the first draw
+        MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+        mesh.numSubmeshes = 1;
         // as Sprite does, repeat would bleed the opposite edge
-        Texture& texture = scene->getComponent<MeshComponent>(entity).submeshes[0].material.baseColorTexture;
+        Texture& texture = mesh.submeshes[0].material.baseColorTexture;
         texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
         texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 
