@@ -511,8 +511,21 @@ def _cpp_callee(text):
     m = RE_CALLEE.search(text)
     lam = text.find('[')
     if not m or (0 <= lam < m.start()) or m.group(2) == 'operator':
-        return None
+        return _raw_callee(text)
     return m.group(1), m.group(2)
+
+
+# lua_CFunction wrappers that read a Lua table for an engine method
+RAW_CPP_CALLEES = {
+    'destroyLuaEntities': ('EntityRegistry', 'destroyEntities'),
+}
+RE_RAW_CALLEE = re.compile(r'&\s*([A-Za-z0-9_]+)\s*[,)]')
+
+
+def _raw_callee(text):
+    """(class, member) of a wrapper in RAW_CPP_CALLEES, None for any other."""
+    m = RE_RAW_CALLEE.search(text)
+    return RAW_CPP_CALLEES.get(m.group(1)) if m else None
 
 
 def _is_cpp_method(cls, name, cpp_methods, method_names, bool_members):

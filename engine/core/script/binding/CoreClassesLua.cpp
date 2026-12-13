@@ -3,6 +3,8 @@
 
 #include "LuaBinding.h"
 
+#include <cstdio>
+#include <exception>
 #include <limits>
 #include <vector>
 
@@ -361,6 +363,8 @@ namespace {
     // scene:destroyEntities(list), the sequence part in order
     int destroyLuaEntities(lua_State* L){
         int invalid = 0;
+        // a C++ exception must not unwind through Lua
+        char failure[256] = "";
         // a Lua error skips destructors, raised after the values are gone
         {
             auto self = luabridge::Stack<EntityRegistry*>::get(L, 1);
@@ -384,7 +388,13 @@ namespace {
                     lua_pop(L, 1);
                 }
                 if (invalid == 0){
-                    (*self)->destroyEntities(std::move(entities));
+                    try{
+                        (*self)->destroyEntities(std::move(entities));
+                    }catch (const std::exception& e){
+                        snprintf(failure, sizeof(failure), "%s", e.what());
+                    }catch (...){
+                        snprintf(failure, sizeof(failure), "unknown C++ exception");
+                    }
                 }
             }
         }
@@ -392,6 +402,8 @@ namespace {
             return luaL_argerror(L, 1, "a scene or entity registry");
         if (invalid == 2)
             return luaL_argerror(L, 2, "a list of entities");
+        if (failure[0] != '\0')
+            return luaL_error(L, "destroyEntities: %s", failure);
 
         return 0;
     }
