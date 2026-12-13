@@ -400,7 +400,6 @@ namespace doriax::editor{
         struct PendingRename {
             std::filesystem::path from;
             std::filesystem::path to;
-            bool isDir = false;
             std::string sheetPath;
             std::map<std::string, std::string> frames;
         };
@@ -911,8 +910,8 @@ namespace doriax::editor{
         std::string getTextureAssetPath(const std::string& assetPath);
         // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
-        // in the sprites and texts of loaded scenes and of bundles
-        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        // in loaded scenes and bundles, or only the closed ones
+        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed, bool closedOnly = false);
         // a frame named by its image takes the new name of the file
         void renameSheetImage(const std::string& oldImage, const std::string& newImage);
         // repacks changed sheets and updates their sprites
@@ -958,17 +957,18 @@ namespace doriax::editor{
         // See ClosedSceneRename
         void loadClosedScenes(std::vector<std::filesystem::path> files);
         void saveClosedScenes();
-        // Whether closed scenes and bundles take these moves as text
+        // Whether closed scenes and bundles take the moves as text
         bool canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const;
-        void rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        // canLoad false, after Play: an odd file keeps its path
+        void rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool canLoad);
         // What is loaded follows a moved file or folder
         void remapFilePaths(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
         // Closed scenes follow the moves of a Play once it stops
-        void addPendingRename(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        void addPendingRename(const std::filesystem::path& from, const std::filesystem::path& to);
         void addPendingFrameRename(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
         void applyPendingRenames();
-        // a closed scene loaded for a move, with the bundles it brings
-        void loadTemporaryScene(size_t index);
+        // a closed scene loaded from file, with its bundles
+        void loadTemporaryScene(size_t index, const std::filesystem::path& file);
         // Sheets with a frame of this image
         std::vector<std::filesystem::path> findSheetsWithImage(const std::filesystem::path& image) const;
         void cleanupMaterialFilePath(const std::filesystem::path& deletedPath);
@@ -1236,19 +1236,21 @@ namespace doriax::editor{
         void debugSceneHierarchy();
     };
 
-    // Scenes and bundles that are not open name files too. A move changes their text, or
-    // loads them while it runs and saves them after; during Play they wait for Stop
+    // Closed scenes and bundles follow a move: as text, or
+    // loaded and saved after it; during Play, after Stop
     class ClosedSceneRename {
     private:
         enum class Mode { NONE, TEXT, LOAD, LATER };
         Project* project;
         Mode mode = Mode::NONE;
+        // the moves of a Play that closed scenes take after Stop
+        std::vector<std::filesystem::path> later;
 
     public:
         // from and to of each move, before it is made
         ClosedSceneRename(Project* project, const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves);
         // after a move, before what is loaded follows it
-        void moved(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        void moved(const std::filesystem::path& from, const std::filesystem::path& to);
         ~ClosedSceneRename();
 
         ClosedSceneRename(const ClosedSceneRename&) = delete;

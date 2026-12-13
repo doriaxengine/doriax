@@ -47,7 +47,7 @@ bool editor::RenameFileCmd::execute(){
             fs::rename(sourceFs, destFs);
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
-                closedScenes.moved(sourceFs, destFs, isDir);
+                closedScenes.moved(sourceFs, destFs);
                 project->remapFilePaths(sourceFs, destFs, isDir);
                 if (isDir || Util::isShaderFile(sourceFs.extension().string())) {
                     project->invalidateCustomShaders();
@@ -74,7 +74,7 @@ void editor::RenameFileCmd::undo(){
             fs::rename(sourceFs, destFs);
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
-                closedScenes.moved(sourceFs, destFs, isDir);
+                closedScenes.moved(sourceFs, destFs);
                 project->remapFilePaths(sourceFs, destFs, isDir);
                 if (isDir || Util::isShaderFile(sourceFs.extension().string())) {
                     project->invalidateCustomShaders();

@@ -179,7 +179,7 @@ bool editor::CopyFileCmd::execute(){
             } else {
                 fs::rename(sourceFs, destFs);
                 fdata.targetFilename = targetName;
-                closedScenes.moved(sourceFs, destFs, isDir);
+                closedScenes.moved(sourceFs, destFs);
                 remapPaths(sourceFs, destFs, isDir, extension);
             }
             changed = true;
@@ -220,7 +220,7 @@ void editor::CopyFileCmd::undo(){
                 fs::remove_all(targetFs);
             } else {
                 fs::rename(targetFs, sourceFs);
-                closedScenes.moved(targetFs, sourceFs, isDir);
+                closedScenes.moved(targetFs, sourceFs);
                 remapPaths(targetFs, sourceFs, isDir, extension);
             }
         } catch (const fs::filesystem_error& e) {

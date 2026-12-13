@@ -3679,6 +3679,8 @@ void editor::App::closeWindow(){
     }
 
     project.waitForPlaySessionToFinish();
+    // closed scenes take the renames of that Play
+    project.applyPendingRenames();
     project.stopDebug();
     project.getDebugger().waitForEnd();
 
