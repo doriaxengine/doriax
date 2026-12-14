@@ -278,19 +278,23 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
 
     //a ligature over a cut is shaped again as its letters
     std::vector<hb_feature_t> features;
-    for (auto cut = std::upper_bound(cuts.begin(), cuts.end(), offset); cut != cuts.end() && *cut < offset + length; ++cut){
-        size_t start = offset;
-        size_t end = offset + length;
+    auto cut = std::upper_bound(cuts.begin(), cuts.end(), offset);
+    if (cut != cuts.end() && *cut < offset + length){
+        //where the clusters start, in the order of the text
+        std::vector<size_t> starts(count);
         for (unsigned int i = 0; i < count; i++){
-            if (infos[i].cluster <= *cut)
-                start = std::max(start, (size_t)infos[i].cluster);
-            else
-                end = std::min(end, (size_t)infos[i].cluster);
+            starts[i] = infos[i].cluster;
         }
-        if (start == *cut)
-            continue;
-        for (hb_tag_t tag : {HB_TAG('l','i','g','a'), HB_TAG('c','l','i','g'), HB_TAG('d','l','i','g'), HB_TAG('h','l','i','g')}){
-            features.push_back({tag, 0, (unsigned int)start, (unsigned int)end});
+        std::sort(starts.begin(), starts.end());
+        for (; cut != cuts.end() && *cut < offset + length; ++cut){
+            auto next = std::upper_bound(starts.begin(), starts.end(), *cut);
+            const size_t start = (next != starts.begin()) ? *(next - 1) : offset;
+            if (start == *cut)
+                continue;
+            const size_t end = (next != starts.end()) ? *next : offset + length;
+            for (hb_tag_t tag : {HB_TAG('l','i','g','a'), HB_TAG('c','l','i','g'), HB_TAG('d','l','i','g'), HB_TAG('h','l','i','g')}){
+                features.push_back({tag, 0, (unsigned int)start, (unsigned int)end});
+            }
         }
     }
     if (!features.empty())
