@@ -33,6 +33,7 @@
 #include "command/type/ComponentToBundleLocalCmd.h"
 #include "command/type/ScenePropertyCmd.h"
 #include "render/SceneRender2D.h"
+#include "util/RichText.h"
 #include "shader/ShaderBuilder.h"
 #include "graph/Graph.h"
 #include "window/ResourcesWindow.h"
@@ -7335,7 +7336,9 @@ bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, cons
     if (ImGui::BeginPopup("text_icon")){
         for (const SpriteFrameData& icon : icons){
             if (ImGui::Selectable(icon.name.c_str())){
-                text.insert(end, "[img=" + icon.name + "]");
+                // a name with a quote goes between the tags
+                const std::string value = RichText::quoteTagValue(icon.name);
+                text.insert(end, value.empty() ? "[img]" + icon.name + "[/img]" : "[img=" + value + "]");
                 changed = true;
             }
         }
