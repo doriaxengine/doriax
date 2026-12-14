@@ -28,7 +28,6 @@ namespace doriax::editor{
         void disconnect();
 
         void init(Scene* sceneProject);
-        // The C++ plugins of the library
         void initPlugins();
         void cleanup(Scene* sceneProject);
         void cleanupEntity(Scene* scene, Entity entity);

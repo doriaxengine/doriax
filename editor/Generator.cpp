@@ -1568,7 +1568,6 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
                     it.disable_recursion_pending();
                     continue;
                 }
-                // plugin parts build through their own lists
                 if (it->is_directory() && NativePlugins::isPartDir(it->path())) {
                     it.disable_recursion_pending();
                     continue;
@@ -1621,7 +1620,6 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
         if (!appleSources.empty()) pluginSources += "    if(APPLE)\n        list(APPEND PLUGIN_SOURCES\n" + appleSources + "        )\n    endif()\n";
         pluginSources += "endif()\n";
 
-        // Desktop libraries, which Play loads beside the library
         for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
             if (!plugin.buildsCppFor(platform)) continue;
             const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
@@ -1646,7 +1644,6 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
             pluginBuildFiles += "    include(\"${DORIAX_PLUGIN_DIR}/" + std::string(NativePlugins::cppBuildFileName) + "\")\n";
             pluginBuildFiles += "endif()\n";
         }
-        // plugin headers are included from the project root
         addIncludeDir("${CMAKE_CURRENT_SOURCE_DIR}");
     }
 

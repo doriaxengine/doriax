@@ -28,7 +28,6 @@ namespace doriax {
         static lua_State *luastate;
         static unsigned int luaStateGeneration;
         static std::function<std::string(const std::string&)> scriptPathResolver;
-        // prefix and folder of modules outside the Lua directory
         static std::vector<std::pair<std::string, std::string>> moduleRoots;
         
         static void createLuaState();
@@ -70,7 +69,6 @@ namespace doriax {
         // maps a script path to a file, empty for the usual one
         static void setScriptPathResolver(std::function<std::string(const std::string&)> resolver);
 
-        // require("prefix.x") loads dir/x.lua if the Lua folder lacks it
         static void addModuleRoot(const std::string& prefix, const std::string& dir);
         static void clearModuleRoots();
 

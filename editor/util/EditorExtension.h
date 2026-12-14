@@ -1,0 +1,189 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include "CommandRunner.h"
+#include "ai/AiTypes.h"
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace doriax::editor {
+
+    class ExtensionManager;
+
+    // A plugin's editor part: what it asked of the editor, in any language
+    class EditorExtension {
+    public:
+        struct MenuItem {
+            std::string path; // "Group/Item"
+            std::function<void()> run;
+        };
+
+        struct Window {
+            std::string title;
+            std::function<void()> draw;
+            bool open = false;
+            std::string error; // stops drawing it until a reload
+        };
+
+        struct GizmoView {
+            uint32_t sceneId = 0;
+            std::string path; // of its file; empty if never saved
+            std::string type; // "2d", "3d" or "ui"
+            std::vector<uint32_t> selected; // entities
+        };
+
+        struct Context {
+            uint32_t sceneId = 0;
+            std::vector<uint32_t> entities;
+            std::vector<std::string> files;
+        };
+
+        struct ContextItem {
+            std::string menu; // "entity" or "file"
+            std::string path; // "Group/Item"
+            std::function<void(const Context&)> run;
+        };
+
+        struct Inspector {
+            std::string title;
+            std::vector<std::string> components;
+            std::function<void(const Context&)> draw;
+            std::string error; // stops drawing it until a reload
+        };
+
+        struct ToolbarButton {
+            std::string label;
+            std::string tooltip;
+            std::function<void(const Context&)> run;
+        };
+
+        struct AssetDrop {
+            uint32_t sceneId = 0;
+            std::string sceneType; // "3d", "2d" or "ui"
+            float x = 0;
+            float y = 0;
+            float z = 0;
+            uint32_t entity = 0; // under the mouse, 0 for none
+            std::string asset; // the file as scenes name it, in the assets
+        };
+
+        struct AssetType {
+            std::string name;
+            std::vector<std::string> extensions; // lower case, with the dot
+            std::string icon; // absolute, empty for none
+            std::string version;
+            bool shipSource = false;
+            std::function<void(const std::string&)> open;
+            std::function<std::string(const std::string& path, const std::string& output, const std::string& asset)> importFile;
+            std::function<void(const std::string& path, const AssetDrop& drop)> drop;
+        };
+
+        struct Handler {
+            std::string event;
+            std::function<std::string(const std::vector<std::string>&)> run;
+        };
+
+        struct Run {
+            int id = 0;
+            std::string command;
+            bool waited = false;
+            std::function<void(const std::string&, int)> done;
+            std::function<void(const std::string&)> line;
+            CommandRunner runner;
+            std::thread thread;
+            std::mutex mutex;
+            std::string pending;
+            bool ended = false;
+            std::string output;
+            size_t lineStart = 0;
+            bool cancelled = false;
+        };
+
+        enum class LogLevel { Info, Warning, Error };
+        enum class CallState { Ran, Busy, NoProject };
+
+        EditorExtension(ExtensionManager& manager, const std::string& plugin, const std::filesystem::path& dir);
+        virtual ~EditorExtension();
+
+        EditorExtension(const EditorExtension&) = delete;
+        EditorExtension& operator=(const EditorExtension&) = delete;
+
+        void start();
+        virtual void stop();
+        virtual std::string getSourcesState() const = 0;
+        virtual void update() {}
+        virtual std::string getReloadText() const { return ""; }
+        virtual bool isLoading() const { return false; }
+        virtual const char* getKind() const = 0;
+        std::vector<std::string> getWaitedRuns() const;
+        std::set<std::string> getOpenWindows() const;
+
+        const std::string& getPlugin() const;
+        const std::filesystem::path& getDir() const;
+        ExtensionManager& getManager() const;
+
+        void log(LogLevel level, const std::string& text);
+        std::string addMenuItem(const std::string& path, std::function<void()> run);
+        std::string addWindow(const std::string& title, std::function<void()> draw, bool open);
+        bool setWindowOpen(const std::string& title, bool open);
+        std::string on(const std::string& event, std::function<std::string(const std::vector<std::string>&)> run);
+        void addGizmo(std::function<void(const GizmoView&)> draw);
+        std::string addContextItem(const std::string& menu, const std::string& path, std::function<void(const Context&)> run);
+        std::string addInspector(const std::string& title, const std::vector<std::string>& components, std::function<void(const Context&)> draw);
+        std::string addToolbarButton(const std::string& label, const std::string& tooltip, std::function<void(const Context&)> run);
+        std::string addAssetType(AssetType type);
+        std::string setThumbnail(const std::string& path, const std::string& image);
+        ai::Json getSetting(const std::string& name, bool user) const;
+        std::string setSetting(const std::string& name, const ai::Json& value, bool user);
+        CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
+        int run(const std::string& command, const std::vector<std::string>& program, const std::filesystem::path& folder,
+                std::function<void(const std::string&, int)> done, std::function<void(const std::string&)> line);
+        bool cancel(int id);
+        bool getRunFolder(const std::string& folder, std::filesystem::path& path) const;
+        void failed(const std::string& error);
+
+        std::vector<MenuItem> menuItems;
+        std::vector<Window> windows;
+        std::vector<Handler> handlers;
+        std::vector<std::function<void(const GizmoView&)>> gizmos;
+        std::vector<ContextItem> contextItems;
+        std::vector<Inspector> inspectors;
+        std::vector<ToolbarButton> toolbarButtons;
+        std::vector<AssetType> assetTypes;
+        std::string sourcesState;
+        std::string lastError;
+
+        void updateRuns();
+        const std::string& getStartError() const;
+
+    protected:
+        virtual std::string load() = 0;
+        std::string getFilesState(const std::vector<std::filesystem::path>& files) const;
+
+        bool starting = false;
+        std::string startError;
+
+    private:
+        ExtensionManager& manager;
+        std::string plugin;
+        std::filesystem::path dir;
+        std::vector<std::unique_ptr<Run>> runs;
+        int lastRun = 0;
+        const Run* callingRun = nullptr;
+        std::set<std::string> reopenWindows;
+        std::set<std::string> dragActions;
+
+        void stopRuns();
+        void clearAssetTypes();
+    };
+
+}

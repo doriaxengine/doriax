@@ -11,6 +11,7 @@
 #include "Platform.h"
 #include "Project.h"
 #include "LuaBinding.h"
+#include "util/ExtensionManager.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
 #include "pool/ShaderPool.h"
@@ -51,6 +52,7 @@ using ::doriax::ShaderType;
 namespace fs = std::filesystem;
 
 struct ExportCliOptions {
+    bool trust = false;
     fs::path projectPath;
     fs::path targetDir;
     fs::path assetsDir;
@@ -81,6 +83,20 @@ struct EngineRuntimeGuard {
         ShaderPool::setShaderBuilder(nullptr);
         ShaderBuilder::requestShutdown();
         Engine::systemShutdown();
+    }
+};
+
+struct ExportEditorHost : public EditorHost {
+    ExtensionManager* extensions = nullptr;
+
+    void postPluginEvent(const std::string& event, const std::vector<std::string>& args) override {
+        if (extensions) extensions->post(event, args);
+    }
+    std::string runPluginEvent(const std::string& event, const std::vector<std::string>& args) override {
+        return extensions ? extensions->run(event, args) : std::string();
+    }
+    std::string importPluginAssets() override {
+        return extensions ? extensions->importForExport() : std::string();
     }
 };
 
@@ -295,8 +311,10 @@ static void printUsage(const std::string& commandName) {
         << "Options:\n"
         << "  -p, --project <path>        Project directory or project.yaml file.\n"
         << "  -o, --out <path>            Destination directory. Must be empty.\n"
-        << "      --assets <path>         Asset directory, relative to the project or absolute.\n"
-        << "      --lua <path>            Lua directory, relative to the project or absolute.\n"
+        << "      --assets <path>         Asset directory, in the project folder.\n"
+        << "      --lua <path>            Lua directory, in the project folder.\n"
+        << "      --trust                 Run the editor parts of the project's plugins, their imports and\n"
+        << "                              export checks, as for a project trusted on this computer.\n"
         << "      --start-scene <id|name> Start scene override.\n"
         << "      --backend <list>        opengl, opengles, d3d11, metal-macos, metal-ios, vulkan, all. Can repeat.\n"
         << "      --shader <spec>         Shader type and optional properties, e.g. mesh:Uv1,Nor. A shader\n"
@@ -383,6 +401,8 @@ static bool parseArgs(int argc, char** argv, ExportCliOptions& options, std::str
             options.shaderSpecs.push_back(value);
         } else if (arg == "--list-scenes") {
             options.listScenes = true;
+        } else if (arg == "--trust") {
+            options.trust = true;
         } else {
             error = "Unknown argument: " + arg;
             return false;
@@ -521,7 +541,8 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
     attachHostConsoleIfNeeded();
 
     // headless host, so loading skips the editor windows
-    EditorHostOverrideGuard hostOverride(nullptr);
+    ExportEditorHost exportHost;
+    EditorHostOverrideGuard hostOverride(&exportHost);
 
     const std::string commandName = getCommandName(executableName);
 
@@ -570,17 +591,18 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         return 0;
     }
 
-    // scripts are read where the export takes them from
+    for (const auto& [dir, name] : {std::make_pair(options.assetsDir, "assets directory"), std::make_pair(options.luaDir, "Lua directory")}) {
+        const std::string outside = dir.empty() ? std::string() : project.checkRootDir(dir, name);
+        if (!outside.empty()) {
+            std::cerr << commandName << " export: " << outside << "\n";
+            return 2;
+        }
+    }
+
+    // scripts come from the export's Lua folder; loadHeadless()
+    // lets them require plugins' Lua, as in the editor
     if (!options.luaDir.empty()) {
         project.setLuaDirOverride(options.luaDir);
-    }
-    // and can require the Lua of plugins, as in the editor
-    const std::vector<NativePluginInfo> plugins = NativePlugins::select(NativePlugins::scan(project.getProjectPath(), AppSettings::getPluginLibraryFolders()),
-        project.getDisabledPlugins(), project.getLibraryPlugins());
-    for (const NativePluginInfo& plugin : plugins) {
-        if (plugin.hasLua && plugin.error.empty()) {
-            LuaBinding::addModuleRoot(plugin.name, FileUtils::pathToUtf8(plugin.getLuaDir()));
-        }
     }
 
     ExportConfig config;
@@ -601,9 +623,23 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         Out::warning("Start scene not found: %s", options.startScene.c_str());
     }
 
+    ExtensionManager extensions;
+    exportHost.extensions = &extensions;
+    extensions.loadHeadless(&project, options.trust);
+    if (!extensions.getUntrustedPlugins().empty()) {
+        std::string names;
+        for (const std::string& name : extensions.getUntrustedPlugins()) names += (names.empty() ? "" : ", ") + name;
+        Out::warning("The editor parts of plugins %s do not run, as this project is not trusted on this computer, so their imports "
+                     "and export checks are left out. Pass --trust to run them.", names.c_str());
+    }
+
     Exporter exporter;
     const bool success = exporter.exportProject(&project, config);
     const ExportProgress progress = exporter.getProgress();
+    const bool waited = extensions.closeHeadless();
+    exportHost.extensions = nullptr;
+    // stopped with Ctrl+C while the plugins' programs ran
+    if (!waited) return 130;
 
     if (!success) {
         if (!progress.errorMessage.empty()) {

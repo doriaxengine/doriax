@@ -150,6 +150,8 @@ private:
     ActionResult copyResource(const Json& arguments);
     ActionResult updateMaterialFile(const Json& arguments);
     ActionResult setComponentProperties(const Json& arguments);
+    ActionResult queryEntities(const Json& arguments);
+    ActionResult setEntitiesProperties(const Json& arguments);
     ActionResult inspectScene(const Json& arguments);
     ActionResult addTilemapTile(const Json& arguments);
     ActionResult removeTilemapTile(const Json& arguments);

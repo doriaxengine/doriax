@@ -639,7 +639,7 @@ void writeTrackKey(editor::Project* project, editor::SceneProject* sceneProject,
     }
 
     if (!batch){
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         editor::CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
     }
 }
@@ -954,7 +954,7 @@ void editor::AnimationWindow::snapshotTracks(Scene* scene, SceneProject* scenePr
         }
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
 }
 
@@ -1048,7 +1048,7 @@ void editor::AnimationWindow::keyTargetChannels(Scene* scene, SceneProject* scen
         return;
     }
 
-    batch->setNoMerge();
+    editor::Command::seal(batch);
     CommandHandle::get(sceneProject->id)->addCommand(batch);
 
     // New track entities did not exist when this preview began. Save only their
@@ -1099,7 +1099,7 @@ void editor::AnimationWindow::keyTrackChannel(Scene* scene, SceneProject* sceneP
         return;
     }
 
-    batch->setNoMerge();
+    editor::Command::seal(batch);
     CommandHandle::get(sceneProject->id)->addCommand(batch);
 }
 

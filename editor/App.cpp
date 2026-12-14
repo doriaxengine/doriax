@@ -519,7 +519,6 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuCommand(AppMenuCommand::RemoveScene, "Remove Scene from Project", canRemove)
     }));
 
-    // what the editor parts of the project's plugins add
     PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand));
     if (!pluginsMenu.children.empty()) {
         menu.menus.push_back(std::move(pluginsMenu));
@@ -831,7 +830,10 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
 }
 
 void editor::App::showImGuiMenuItems(const std::vector<PlatformMenuItem>& items){
+    int index = 0;
     for (const PlatformMenuItem& item : items) {
+        // items of the same label, as of two plugins, stay apart
+        ImGui::PushID(index++);
         if (item.type == PlatformMenuItemType::Separator) {
             ImGui::Separator();
         } else if (item.type == PlatformMenuItemType::Submenu) {
@@ -845,6 +847,7 @@ void editor::App::showImGuiMenuItems(const std::vector<PlatformMenuItem>& items)
                        item.checked, item.enabled)) {
             executeMenuCommand(item.command);
         }
+        ImGui::PopID();
     }
 }
 
@@ -1862,7 +1865,7 @@ void editor::App::deleteSelection() {
             }
         }
         if (lastCmd) {
-            lastCmd->setNoMerge();
+            editor::Command::seal(lastCmd);
         }
     }
 }
@@ -2119,8 +2122,9 @@ void editor::App::show(){
             const std::filesystem::path projectPath = project.getProjectPath();
             registerConfirmAlert("Editor Extensions",
                 "This project has editor extensions: " + names + ".\n\n"
-                "They are Lua scripts that run in the editor with full access to this computer,\n"
-                "as any program does. Run them only if you trust where the project came from.\n\n"
+                "They are Lua scripts, or C++ code the editor builds, that run in the editor with\n"
+                "full access to this computer, as any program does. Run them only if you trust\n"
+                "where the project came from.\n\n"
                 "Run them now, and whenever this project opens?",
                 [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
             // its Yes would trust this project, not the one open by then
@@ -3151,13 +3155,17 @@ void editor::App::postPluginEvent(const std::string& event, const std::vector<st
     extensions.post(event, args);
 }
 
-void editor::App::runPluginEvent(const std::string& event, const std::vector<std::string>& args) {
-    // Lua runs on the main thread only
+std::string editor::App::runPluginEvent(const std::string& event, const std::vector<std::string>& args) {
+    // editor parts run on the main thread only, where they can answer
     if (isMainThread()) {
-        extensions.run(event, args);
-    } else {
-        extensions.post(event, args);
+        return extensions.run(event, args);
     }
+    extensions.post(event, args);
+    return "";
+}
+
+std::string editor::App::importPluginAssets() {
+    return isMainThread() ? extensions.importForExport() : std::string();
 }
 
 void editor::App::saveAllCodeEditors() {
@@ -3353,6 +3361,10 @@ editor::AnimationWindow* editor::App::getAnimationWindow() const{
 
 editor::TerrainEditWindow* editor::App::getTerrainEditWindow() const{
     return terrainEditWindow;
+}
+
+editor::ExtensionManager& editor::App::getExtensions(){
+    return extensions;
 }
 
 editor::TilemapEditWindow* editor::App::getTilemapEditWindow() const{

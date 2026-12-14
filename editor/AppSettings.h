@@ -74,10 +74,7 @@ private:
     static std::vector<std::filesystem::path> recentProjects;
     static std::filesystem::path lastProjectPath;
 
-    // Projects whose editor extensions the user lets run,
-    // kept in the user's config folder only
     static std::vector<std::filesystem::path> trustedProjects;
-    // Plugin library folders beside the default one, kept there too
     static std::vector<std::filesystem::path> extraPluginLibraryFolders;
 
     // Last compiler kit chosen in Editor Settings, so new projects inherit it
@@ -155,18 +152,14 @@ public:
     static void addToRecentProjects(const std::filesystem::path& path, bool needSave = true);
     static void clearRecentProjects();
 
-    // Editor extensions run only in projects the user trusts
     static bool isTrustedProject(const std::filesystem::path& projectPath);
     static void setTrustedProject(const std::filesystem::path& projectPath, bool trusted);
-    // Reads them again, for what other editors changed
     static void loadTrustedProjects();
 
-    // The plugin library: <user config>/plugins, then the extra folders
     static std::filesystem::path getDefaultPluginLibraryFolder();
     static std::vector<std::filesystem::path> getPluginLibraryFolders();
     static const std::vector<std::filesystem::path>& getExtraPluginLibraryFolders();
     static void setExtraPluginLibraryFolders(const std::vector<std::filesystem::path>& folders);
-    // Reads the extra folders again, for what other editors changed
     static void loadPluginLibrary();
 
     // Last compiler kit (empty strings = Default toolchain)

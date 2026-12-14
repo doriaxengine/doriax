@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "CommandHistory.h"
+#include "type/GroupCmd.h"
+#include <algorithm>
 #include <stdio.h>
 
 using namespace doriax;
@@ -18,6 +20,13 @@ editor::CommandHistory::~CommandHistory(){
 }
 
 bool editor::CommandHistory::addCommand(editor::Command* cmd){
+    // a pointer kept from an earlier frame: deleted, or here already
+    if (!Command::isAlive(cmd)){
+        return false;
+    }
+    if (contains(cmd)){
+        return true;
+    }
     if (cmd->execute()){
         if (index < list.size()){
             for (auto it = list.begin() + index; it != list.end(); ++it) {
@@ -27,14 +36,22 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
             list.erase(list.begin() + index, list.end());
         }
 
-        if (list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
-            if (cmd->mergeWith(list.back())){
+        // never with what came before a group; in one, only the steps
+        // of the same change merge, whatever asked for no merge
+        const bool first = grouping && list.size() <= groupStart;
+        if (!first && !list.empty()){
+            const bool merge = grouping ? cmd->canMergeWith(list.back()) : (list.back()->canMerge() && cmd->canMerge());
+            if (merge && cmd->mergeWith(list.back())){
+                // what the older one held is in cmd now
+                delete list.back();
                 list.pop_back();
             }
         }
 
         list.push_back(cmd);
         index = list.size();
+        revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, cmd->affectsStructure());
@@ -51,11 +68,38 @@ bool editor::CommandHistory::addCommandNoMerge(Command* cmd){
     return addCommand(cmd);
 }
 
+void editor::CommandHistory::beginGroup(){
+    endGroup();
+    grouping = true;
+    groupStart = index;
+}
+
+bool editor::CommandHistory::isGrouping() const{
+    return grouping;
+}
+
+void editor::CommandHistory::endGroup(){
+    if (!grouping) return;
+    grouping = false;
+    if (index != list.size() || list.size() <= groupStart) return;
+
+    if (list.size() - groupStart > 1){
+        GroupCmd* group = new GroupCmd(std::vector<Command*>(list.begin() + groupStart, list.end()));
+        list.resize(groupStart);
+        list.push_back(group);
+        index = list.size();
+    }
+    list.back()->setNoMerge();
+}
+
 bool editor::CommandHistory::undo(){
+    endGroup();
     if (index > 0 && list[index-1]->canUndo()){
         const bool structural = list[index-1]->affectsStructure();
         list[index-1]->undo();
         index--;
+        revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, structural);
@@ -70,9 +114,11 @@ bool editor::CommandHistory::undo(){
 }
 
 bool editor::CommandHistory::redo(){
-    if (index < list.size() && list[index]->canRedo()){
+    endGroup();
+    if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
-        list[index-1]->execute();
+        revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, list[index-1]->affectsStructure());
@@ -84,6 +130,16 @@ bool editor::CommandHistory::redo(){
         return true;
     }
     return false;
+}
+
+uint64_t editor::CommandHistory::totalRevision = 0;
+
+uint64_t editor::CommandHistory::getTotalRevision(){
+    return totalRevision;
+}
+
+uint64_t editor::CommandHistory::getRevision() const{
+    return revision;
 }
 
 bool editor::CommandHistory::canUndo() const{
@@ -100,10 +156,17 @@ void editor::CommandHistory::forEach(const std::function<void(Command*)>& functi
     }
 }
 
+bool editor::CommandHistory::contains(const Command* command) const{
+    return std::find(list.begin(), list.end(), command) != list.end();
+}
+
 void editor::CommandHistory::clear(){
     for (int i = 0; i < list.size(); i++){
         delete list[i];
     }
     list.clear();
     index = 0;
+    grouping = false;
+    revision++;
+    totalRevision++;
 }

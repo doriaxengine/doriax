@@ -159,6 +159,7 @@ struct ToolDefinition {
     bool readOnly = true;
     // Kept from the editor chat, since a project switch would end its turn
     bool mcpOnly = false;
+    std::string undo = "none";
 };
 
 struct ProviderRequest {

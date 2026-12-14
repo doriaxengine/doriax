@@ -12,6 +12,7 @@ namespace doriax::editor {
     class CrashHandler {
     public:
         static void install(const std::filesystem::path& logFile);
+        static void setContext(const char* text);
     };
 
 }

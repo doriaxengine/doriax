@@ -31,7 +31,7 @@
 #include "window/dialog/ExportWindow.h"
 #include "window/dialog/EditorSettingsWindow.h"
 #include "window/dialog/ProjectSettingsWindow.h"
-#include "util/EditorExtensions.h"
+#include "util/ExtensionManager.h"
 #include "window/dialog/BundlesWindow.h"
 #include "window/dialog/AboutWindow.h"
 #include "window/dialog/ScenesWindow.h"
@@ -211,8 +211,7 @@ namespace doriax::editor{
         ExportWindow exportWindow;
         EditorSettingsWindow editorSettingsWindow;
         ProjectSettingsWindow projectSettingsWindow;
-        // the editor parts of the project's plugins
-        EditorExtensions extensions;
+        ExtensionManager extensions;
         BundlesWindow bundlesWindow;
         AboutWindow aboutWindow;
         ScenesWindow scenesWindow;
@@ -336,7 +335,8 @@ namespace doriax::editor{
         void saveAllCodeEditors() override;
         void reloadPlugins() override;
         void postPluginEvent(const std::string& event, const std::vector<std::string>& args) override;
-        void runPluginEvent(const std::string& event, const std::vector<std::string>& args) override;
+        std::string runPluginEvent(const std::string& event, const std::vector<std::string>& args) override;
+        std::string importPluginAssets() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
         void applySceneViewSize(uint32_t sceneId, bool playView) override;
 
@@ -397,6 +397,7 @@ namespace doriax::editor{
         Structure* getStructureWindow() const;
         TerrainEditWindow* getTerrainEditWindow() const;
         TilemapEditWindow* getTilemapEditWindow() const;
+        ExtensionManager& getExtensions();
         AiChatWindow* getAiChatWindow() const;
         ai::McpServer* getMcpServer() const;
         void openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat = false);

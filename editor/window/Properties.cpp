@@ -787,7 +787,7 @@ void editor::Properties::drawScenePropertyRow(SceneProject* sceneProject, const 
 
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         if (cmd) {
-            cmd->setNoMerge();
+            editor::Command::seal(cmd);
             cmd = nullptr;
         }
     }
@@ -1627,7 +1627,7 @@ void editor::Properties::applyCameraTexture(Entity cameraEntity, ComponentType c
     }
     cmd = multiCmd;
     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-    cmd->setNoMerge();
+    editor::Command::seal(cmd);
 }
 
 // Popup that lets the user configure the sampler settings (min/mag filter, U/V wrap), the
@@ -2118,7 +2118,7 @@ void editor::Properties::handleComponentMenu(SceneProject* sceneProject, std::ve
                         cmd = new ComponentToBundleSharedCmd(project, sceneProject->id, entity, cpType);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
-                    cmd->setNoMerge();
+                    editor::Command::seal(cmd);
                 }
 
             } else {
@@ -2127,7 +2127,7 @@ void editor::Properties::handleComponentMenu(SceneProject* sceneProject, std::ve
                         cmd = new ComponentToBundleLocalCmd(project, sceneProject->id, entity, cpType);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
-                    cmd->setNoMerge();
+                    editor::Command::seal(cmd);
                 }
             }
         }
@@ -2138,7 +2138,7 @@ void editor::Properties::handleComponentMenu(SceneProject* sceneProject, std::ve
                 cmd = new RemoveComponentCmd(project, sceneProject->id, entity, cpType);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
             }
-            cmd->setNoMerge();
+            editor::Command::seal(cmd);
 
             headerOpen = false;
         }
@@ -2623,7 +2623,7 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
             else
                 multiCmd->addPropertyCmd<uint32_t>(project, sceneProject->id, entity, cpType, id, value);
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 }
@@ -5205,7 +5205,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
     if (ImGui::IsItemDeactivatedAfterEdit() || finishProperty) {
         if (cmd){
-            cmd->setNoMerge();
+            editor::Command::seal(cmd);
             cmd = nullptr;
         }
         finishProperty = false;
@@ -5226,7 +5226,7 @@ bool editor::Properties::propertyRowWithAutoButton(RowPropertyType propType, Com
             if (autoVal && *autoVal) {
                 editor::MultiPropertyCmd* cmd = new editor::MultiPropertyCmd();
                 cmd->addPropertyCmd<bool>(project, sceneProject->id, entity, cpType, autoId, false);
-                cmd->setNoMerge();
+                editor::Command::seal(cmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
             }
         }
@@ -5266,7 +5266,7 @@ bool editor::Properties::propertyRowWithAutoButton(RowPropertyType propType, Com
         for (auto& entity : entities) {
             cmdAuto->addPropertyCmd<bool>(project, sceneProject->id, entity, cpType, autoId, targetValue);
         }
-        cmdAuto->setNoMerge();
+        editor::Command::seal(cmdAuto);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmdAuto);
     }
 
@@ -5291,13 +5291,13 @@ bool editor::Properties::propertyRowWithAutoButton(RowPropertyType propType, Com
 
 void editor::Properties::setParticleFrames(ComponentType cpType, const std::string& propertyId, SceneProject* sceneProject, Entity entity, const std::vector<int>& frames) {
     editor::PropertyCmd<std::vector<int>>* frameCmd = new editor::PropertyCmd<std::vector<int>>(project, sceneProject->id, entity, cpType, propertyId, frames);
-    frameCmd->setNoMerge();
+    editor::Command::seal(frameCmd);
     CommandHandle::get(project->getSelectedSceneId())->addCommand(frameCmd);
 }
 
 void editor::Properties::setParticleBursts(ComponentType cpType, SceneProject* sceneProject, Entity entity, const std::vector<ParticleBurst>& bursts) {
     editor::PropertyCmd<std::vector<ParticleBurst>>* burstCmd = new editor::PropertyCmd<std::vector<ParticleBurst>>(project, sceneProject->id, entity, cpType, "bursts", bursts);
-    burstCmd->setNoMerge();
+    editor::Command::seal(burstCmd);
     CommandHandle::get(project->getSelectedSceneId())->addCommand(burstCmd);
 }
 
@@ -5305,7 +5305,7 @@ void editor::Properties::setParticleColorGradient(ComponentType cpType, ScenePro
     ParticleColorGradient normalizedGradient = gradient;
     normalizedGradient.normalize();
     editor::PropertyCmd<ParticleColorGradient>* gradCmd = new editor::PropertyCmd<ParticleColorGradient>(project, sceneProject->id, entity, cpType, "colorGradient", normalizedGradient);
-    gradCmd->setNoMerge();
+    editor::Command::seal(gradCmd);
     CommandHandle::get(project->getSelectedSceneId())->addCommand(gradCmd);
 }
 
@@ -5760,7 +5760,7 @@ void editor::Properties::drawParameterTable(const std::string& id, uint32_t scen
             CommandHandle::get(sceneId)->addCommandNoMerge(makeCmd(newValues));
         }
         if (ImGui::IsItemDeactivatedAfterEdit() && cmd) {
-            cmd->setNoMerge();
+            editor::Command::seal(cmd);
             cmd = nullptr;
         }
     }
@@ -6865,7 +6865,7 @@ void editor::Properties::drawModelComponent(ComponentType cpType, SceneProject* 
                 multiCmd->addPropertyCmd<std::vector<Entity>>(project, sceneProject->id, entity, cpType, "animations", newAnimations, nullptr);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     endTable();
@@ -6919,7 +6919,7 @@ void editor::Properties::drawModelComponent(ComponentType cpType, SceneProject* 
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
@@ -7584,7 +7584,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, "frameRegion", toVector4(Rect()));
                     }
 
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 }
             );
@@ -7606,7 +7606,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                     prefix + ".region", toVector4(Rect()));
                 multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                     "numFramesRect", (unsigned int)(freeSlot + 1));
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
         }
@@ -7733,7 +7733,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], ComponentType::MeshComponent,
                             "submeshes[0].textureRect", Vector4(normalizedFrameRect.getX(), normalizedFrameRect.getY(), normalizedFrameRect.getWidth(), normalizedFrameRect.getHeight()));
                         multiCmd->addPropertyCmd<Vector4>(project, sceneProject->id, entities[0], cpType, "frameRegion", toVector4(sprite.framesRect[i].region));
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     if (ImGui::IsItemHovered()) {
@@ -7760,7 +7760,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                             "width", frameWidth);
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "height", frameHeight);
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     if (ImGui::IsItemHovered()) {
@@ -7851,7 +7851,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "numFramesRect", sprite.numFramesRect - 1);
 
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                         deleted = true;
                     }
@@ -7961,7 +7961,7 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
         }
         editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
         ProjectUtils::addSheetFramesCmds(project, sceneProject->id, entity, packed, picked, multiCmd);
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
         ImGui::CloseCurrentPopup();
     }
@@ -7986,7 +7986,7 @@ void editor::Properties::createFrameAnimations(SceneProject* sceneProject, Entit
         cmd->addProperty<unsigned int>(cpType, "framesTimeSize", (unsigned int)frames.size());
         multiCmd->addCommand(std::move(cmd));
     }
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
 }
 
@@ -8044,7 +8044,7 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
 
         editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
         addAnimationFramesCmds(multiCmd, project, sceneProject->id, entity, frames, framesTime);
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
         ImGui::CloseCurrentPopup();
     }
@@ -8512,7 +8512,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     prefix + ".submeshId", 0);
                 multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                     "numTilesRect", (unsigned int)(freeSlot + 1));
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
         }
@@ -8601,7 +8601,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                         editor::PropertyCmd<bool>* propCmd = new editor::PropertyCmd<bool>(
                             project, sceneProject->id, entities[0], cpType,
                             prefix + ".collision", !rectCollision);
-                        propCmd->setNoMerge();
+                        editor::Command::seal(propCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(propCmd);
                     }
                     if (!rectCollision) {
@@ -8637,7 +8637,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                                 tilePrefix + ".height", tilemap.tilesRect[i].rect.getHeight());
                             multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                                 "numTiles", (unsigned int)(freeSlot + 1));
-                            multiCmd->setNoMerge();
+                            editor::Command::seal(multiCmd);
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                         }
                     }
@@ -8691,7 +8691,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                         }
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "numTilesRect", (unsigned int)(tilemap.numTilesRect - 1));
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                         endTable();
                         ImGui::PopStyleVar();
@@ -8729,7 +8729,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                                         editor::PropertyCmd<int>* propCmd = new editor::PropertyCmd<int>(
                                             project, sceneProject->id, entities[0], cpType,
                                             prefix + ".submeshId", (int)s);
-                                        propCmd->setNoMerge();
+                                        editor::Command::seal(propCmd);
                                         CommandHandle::get(project->getSelectedSceneId())->addCommand(propCmd);
                                     }
                                 }
@@ -8773,7 +8773,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     prefix + ".height", defaultHeight);
                 multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                     "numTiles", (unsigned int)(freeSlot + 1));
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
         }
@@ -9161,7 +9161,7 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
         auto setPoints = [&](const std::vector<Vector2>& newPoints, bool merge){
             editor::PropertyCmd<std::vector<Vector2>>* cmd = new editor::PropertyCmd<std::vector<Vector2>>(project, sceneProject->id, entity, cpType, "points", newPoints);
             if (!merge){
-                cmd->setNoMerge();
+                editor::Command::seal(cmd);
             }
             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
             pointsCmd = cmd;
@@ -9198,7 +9198,7 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
             }
             if (ImGui::IsItemDeactivatedAfterEdit()){
                 if (pointsCmd){
-                    pointsCmd->setNoMerge();
+                    editor::Command::seal(pointsCmd);
                     pointsCmd = nullptr;
                 }
             }
@@ -9608,7 +9608,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 newScripts.push_back(entry);
                 multiCmd->addPropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
         ImGui::EndPopup();
@@ -9672,7 +9672,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 }
             }
-            if (cmd) cmd->setNoMerge();
+            if (cmd) editor::Command::seal(cmd);
             removedScriptThisFrame = true;
         };
 
@@ -9695,7 +9695,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
                 }
-                if (cmd) cmd->setNoMerge();
+                if (cmd) editor::Command::seal(cmd);
             }
 
             bool canMoveDown = scriptIdx < firstScriptComp.scripts.size() - 1;
@@ -9712,7 +9712,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
                 }
-                if (cmd) cmd->setNoMerge();
+                if (cmd) editor::Command::seal(cmd);
             }
 
             if (ImGui::MenuItem(ICON_FA_TRASH " Remove")) {
@@ -9777,7 +9777,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     cmd = new PropertyCmd<bool>(project, sceneProject->id, entity, ComponentType::ScriptComponent, propName, enabled);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 }
-                if (cmd) cmd->setNoMerge();
+                if (cmd) editor::Command::seal(cmd);
             }
 
             ImGui::SameLine();
@@ -10006,7 +10006,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                         }
                     }
-                    if (cmd) cmd->setNoMerge();
+                    if (cmd) editor::Command::seal(cmd);
                 }
 
                 ImGui::EndPopup();
@@ -10262,7 +10262,7 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
                 multiCmd->addPropertyCmd<std::vector<InstanceData>>(project, sceneProject->id, selectedEntity, cpType, "instances", newInstances);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -10329,7 +10329,7 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             removedInstance = true;
             ImGui::PopStyleVar();
@@ -10787,7 +10787,7 @@ void editor::Properties::drawPointsComponent(ComponentType cpType, SceneProject*
                 multiCmd->addPropertyCmd<std::vector<PointData>>(project, sceneProject->id, selectedEntity, cpType, "points", newPoints);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -10846,7 +10846,7 @@ void editor::Properties::drawPointsComponent(ComponentType cpType, SceneProject*
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             removedPoint = true;
             ImGui::PopStyleVar();
@@ -10917,7 +10917,7 @@ void editor::Properties::drawLinesComponent(ComponentType cpType, SceneProject* 
                 multiCmd->addPropertyCmd<std::vector<LineData>>(project, sceneProject->id, selectedEntity, cpType, "lines", newLines);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -10985,7 +10985,7 @@ void editor::Properties::drawLinesComponent(ComponentType cpType, SceneProject* 
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             removedLine = true;
             ImGui::PopStyleVar();
@@ -11045,7 +11045,7 @@ void editor::Properties::drawPolygonComponent(ComponentType cpType, SceneProject
                 multiCmd->addPropertyCmd<std::vector<PolygonPoint>>(project, sceneProject->id, selectedEntity, cpType, "points", newPoints);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -11114,7 +11114,7 @@ void editor::Properties::drawPolygonComponent(ComponentType cpType, SceneProject
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             removedPoint = true;
             ImGui::PopStyleVar();
@@ -11185,7 +11185,7 @@ void editor::Properties::drawMeshPolygonComponent(ComponentType cpType, ScenePro
                 multiCmd->addPropertyCmd<std::vector<PolygonPoint>>(project, sceneProject->id, selectedEntity, cpType, "points", newPoints);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -11254,7 +11254,7 @@ void editor::Properties::drawMeshPolygonComponent(ComponentType cpType, ScenePro
                     }
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             removedPoint = true;
             ImGui::PopStyleVar();
@@ -11414,7 +11414,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
             }
         }
 
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -11451,7 +11451,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                 multiCmd->addPropertyCmd<size_t>(project, sceneProject->id, entity, cpType, "numShapes", boxes.size());
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
         if (ImGui::IsItemHovered()){
@@ -11497,7 +11497,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             ImGui::PopID();
             break;
@@ -11547,7 +11547,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
             bool removedVertex = false;
@@ -11589,7 +11589,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         }
                     }
 
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                     removedVertex = true;
@@ -11637,7 +11637,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
             if (ImGui::IsItemHovered()){
@@ -11666,7 +11666,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
 
@@ -11708,7 +11708,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         }
                     }
 
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                     removedVertex = true;
@@ -11778,7 +11778,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
             if (ImGui::SmallButton(("Centered Box##shape_preset_centered_box_" + std::to_string(s)).c_str())){
@@ -11804,7 +11804,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
             if (ImGui::SmallButton(("Rounded Box##shape_preset_rounded_box_" + std::to_string(s)).c_str())){
@@ -11830,7 +11830,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
         }
@@ -11872,7 +11872,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                     multiCmd->addPropertyCmd<uint8_t>(project, sceneProject->id, entity, cpType, "allowedDOFs", dofs);
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         };
 
@@ -11986,7 +11986,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
             }
         }
 
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -12058,7 +12058,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             ImGui::PopID();
             break;
@@ -12125,7 +12125,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
 
@@ -12156,7 +12156,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
         if (shapeTypeMixed)
@@ -12192,7 +12192,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                     }
                 }
 
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
         }
@@ -12240,7 +12240,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                             multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                         }
                     }
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 }
 
@@ -12275,7 +12275,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                                 multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                             }
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     ImGui::PopStyleVar();
@@ -12314,7 +12314,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                             multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                         }
                     }
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 }
 
@@ -12349,7 +12349,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                                 multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                             }
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     ImGui::PopStyleVar();
@@ -12378,7 +12378,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                             multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                         }
                     }
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 }
 
@@ -12407,7 +12407,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                                 multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                             }
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     ImGui::SameLine();
@@ -12429,7 +12429,7 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                                 multiCmd->addPropertyCmd<Shape3D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                             }
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                     ImGui::PopStyleVar();
@@ -12724,7 +12724,7 @@ void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject*
             multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, cpType, "restScale", transform.scale);
             multiCmd->addPropertyCmd<bool>(project, sceneProject->id, bone, cpType, "hasRest", true);
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the pose of this bone and the ones under it as their rest pose");
@@ -12742,7 +12742,7 @@ void editor::Properties::drawBone2DComponent(ComponentType cpType, SceneProject*
             multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, bone, ComponentType::Transform, "scale", bone2d.restScale);
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -12824,7 +12824,7 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
             chains.push_back(IK3DChain());
             multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneProject->id, entity, cpType, "chains", chains);
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -12897,7 +12897,7 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
                     multiCmd->addPropertyCmd<std::vector<IK3DChain>>(project, sceneProject->id, entity, cpType, "chains", chains);
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             if (open) ImGui::TreePop();
             ImGui::PopID();
@@ -12916,7 +12916,7 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
                         for (Entity entity : entities){
                             multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", bone);
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                 }
@@ -12961,7 +12961,7 @@ void editor::Properties::drawIK3DComponent(ComponentType cpType, SceneProject* s
                     MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                     multiCmd->addPropertyCmd<Vector3>(project, sceneProject->id, chain.target, ComponentType::Transform, "position", position);
                     multiCmd->addPropertyCmd<Quaternion>(project, sceneProject->id, chain.target, ComponentType::Transform, "rotation", rotation);
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 }
                 ImGui::EndDisabled();
@@ -13044,7 +13044,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
             }
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -13073,7 +13073,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
             multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -13136,7 +13136,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
                     multiCmd->addPropertyCmd<std::vector<Ragdoll2DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             if (open) ImGui::TreePop();
             ImGui::PopID();
@@ -13159,7 +13159,7 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
                         for (Entity entity : entities){
                             multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", name);
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                 }
@@ -13234,7 +13234,7 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
             multiCmd->addPropertyCmd<std::vector<Skin2DBone>>(project, sceneProject->id, entity, cpType, "bones", std::vector<Skin2DBone>());
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -13258,7 +13258,7 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
             }
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -13388,7 +13388,7 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
             }
         }
         if (multiCmd){
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
     }
@@ -13406,7 +13406,7 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
             parts.push_back(part);
             multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -13465,7 +13465,7 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
                     multiCmd->addPropertyCmd<std::vector<Ragdoll3DPart>>(project, sceneProject->id, entity, cpType, "parts", parts);
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             if (open) ImGui::TreePop();
             ImGui::PopID();
@@ -13484,7 +13484,7 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
                         for (Entity entity : entities){
                             multiCmd->addPropertyCmd<std::string>(project, sceneProject->id, entity, cpType, key + ".bone", bone.first);
                         }
-                        multiCmd->setNoMerge();
+                        editor::Command::seal(multiCmd);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                     }
                 }
@@ -13668,7 +13668,7 @@ void editor::Properties::drawJoint3DComponent(ComponentType cpType, SceneProject
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
         }
 
@@ -13706,7 +13706,7 @@ void editor::Properties::drawJoint3DComponent(ComponentType cpType, SceneProject
                     }
                 }
 
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                 removedPoint = true;
@@ -13953,7 +13953,7 @@ void editor::Properties::drawActionComponent(ComponentType cpType, SceneProject*
         for (Entity e : entities){
             multiCmd->addPropertyCmd<int>(project, sceneProject->id, e, cpType, "state", newState);
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -14596,7 +14596,7 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
                     "framesTimeSize", nextIndex + 1);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     ImGui::SameLine();
@@ -14783,7 +14783,7 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
                         "frameTimeIndex", std::max(0, nextFrameTimeIndex));
                 }
             }
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             deleted = true;
         }
@@ -14885,7 +14885,7 @@ void editor::Properties::drawAnimationComponent(ComponentType cpType, SceneProje
                 multiCmd->addPropertyCmd<std::vector<ActionFrame>>(project, sceneProject->id, entity, cpType, "actions", newActions, nullptr);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
     endTable();
@@ -14928,7 +14928,7 @@ void editor::Properties::drawAnimationComponent(ComponentType cpType, SceneProje
                         }
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
                 ImGui::PopID();
                 break; // break early to reset next frame cleanly
@@ -14991,7 +14991,7 @@ void editor::Properties::drawAnimationComponent(ComponentType cpType, SceneProje
                         }
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             }
             if (ImGui::IsItemHovered()) {
@@ -15020,7 +15020,7 @@ void editor::Properties::drawAnimationComponent(ComponentType cpType, SceneProje
             // Close command merging like propertyRow does
             if (ImGui::IsItemDeactivatedAfterEdit() || finishProperty) {
                 if (cmd){
-                    cmd->setNoMerge();
+                    editor::Command::seal(cmd);
                     cmd = nullptr;
                 }
                 finishProperty = false;
@@ -15168,7 +15168,7 @@ void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, Scene
                 multiCmd->addPropertyCmd<std::vector<EaseType>>(project, sceneProject->id, entity, cpType, "easings", newEasings);
             }
         }
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -15241,7 +15241,7 @@ void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, Scene
                 if (!multiCmd){
                     return;
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
             };
 
@@ -15291,7 +15291,7 @@ void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, Scene
                         multiCmd->addPropertyCmd<std::vector<EaseType>>(project, sceneProject->id, entity, cpType, "easings", newEasings);
                     }
                 }
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                 ImGui::PopStyleVar();
@@ -15349,7 +15349,7 @@ void editor::Properties::drawTrackValues(ComponentType cpType, SceneProject* sce
             }
         }
 
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -15398,7 +15398,7 @@ void editor::Properties::drawTrackValues(ComponentType cpType, SceneProject* sce
                 }
             }
 
-            multiCmd->setNoMerge();
+            editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
             removedValue = true;
@@ -15509,7 +15509,7 @@ void editor::Properties::drawMorphTracksComponent(ComponentType cpType, ScenePro
             }
         }
 
-        multiCmd->setNoMerge();
+        editor::Command::seal(multiCmd);
         CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
     }
 
@@ -15552,7 +15552,7 @@ void editor::Properties::drawMorphTracksComponent(ComponentType cpType, ScenePro
                     }
                 }
 
-                multiCmd->setNoMerge();
+                editor::Command::seal(multiCmd);
                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                 removedValue = true;
@@ -15733,7 +15733,7 @@ void editor::Properties::show(){
                         cmd = new AddComponentCmd(project, sceneProject->id, entity, cpType);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
-                    cmd->setNoMerge();
+                    editor::Command::seal(cmd);
 
                     // Mark scene as modified
                     sceneProject->isModified = true;
@@ -15818,7 +15818,7 @@ void editor::Properties::show(){
                         multiCmd->addCommand(std::move(propCmd));
                     }
 
-                    multiCmd->setNoMerge();
+                    editor::Command::seal(multiCmd);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                     if (Util::isLogicGraphFile(sourcePath.string()))
@@ -16040,6 +16040,19 @@ void editor::Properties::show(){
 
                 if (compReadOnly) ImGui::EndDisabled();
             }
+        }
+
+        // Sections of editor extensions; last, as they can change the
+        // scene. Disabled, as built-in rows, for what Play made
+        if (Backend::getApp().getExtensions().hasInspectors()) {
+            EditorExtension::Context context;
+            context.sceneId = sceneProject->id;
+            for (Entity entity : entities) context.entities.push_back(entity);
+            std::vector<std::string> names;
+            for (ComponentType type : components) names.push_back(Catalog::getComponentName(type, true));
+            ImGui::BeginDisabled(isRuntimeSelection);
+            Backend::getApp().getExtensions().drawInspectors(context, names);
+            ImGui::EndDisabled();
         }
 
         endScrollRegion();

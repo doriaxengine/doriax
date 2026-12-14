@@ -654,7 +654,38 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                     cachedDragPath.clear();
                 }
 
-                if (isModel && sceneProject->sceneType == SceneType::SCENE_3D) {
+                // a kind of file an editor extension makes entities of
+                ExtensionManager& extensions = Backend::getApp().getExtensions();
+                const bool pluginDrop = insideAssets && extensions.canDrop(droppedRelativePath);
+
+                if (pluginDrop) {
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files", ImGuiDragDropFlags_AcceptBeforeDelivery)) {
+                        if (payload->IsDelivery()) {
+                            Vector3 position;
+                            if (sceneProject->sceneType == SceneType::SCENE_3D) {
+                                position = getModelDropPosition(sceneProject, x, y, selEntity);
+                            } else {
+                                Camera* camera = sceneProject->sceneRender->getCamera();
+                                const RayReturn hit = camera->screenToRay(x, y).intersects(Plane(Vector3(0, 0, 1), Vector3(0, 0, 0)));
+                                position = hit ? hit.point : camera->getTarget();
+                            }
+                            EditorExtension::AssetDrop drop;
+                            drop.sceneId = sceneProject->id;
+                            drop.sceneType = sceneProject->sceneType == SceneType::SCENE_3D ? "3d" : (sceneProject->sceneType == SceneType::SCENE_UI ? "ui" : "2d");
+                            drop.x = position.x;
+                            drop.y = position.y;
+                            drop.z = position.z;
+                            drop.entity = selEntity;
+                            // each file of a kind it drops, at that point
+                            for (const std::string& file : receivedStrings) {
+                                const fs::path filePath = FileUtils::pathFromUtf8(file);
+                                const std::string relative = FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()));
+                                if (project->isInsideAssetsPath(filePath) && extensions.canDrop(relative)) extensions.dropFile(relative, drop);
+                            }
+                            focusSceneWindow(*sceneProject);
+                        }
+                    }
+                } else if (isModel && sceneProject->sceneType == SceneType::SCENE_3D) {
                     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files", ImGuiDragDropFlags_AcceptBeforeDelivery)) {
                         if (payload->IsDelivery() && !insideAssets) {
                             Backend::getApp().registerOutsideAssetsAlert(receivedStrings[0]);
@@ -1013,7 +1044,7 @@ void editor::SceneWindow::handleTileRectDragDrop(SceneProject* sceneProject) {
                                     tilePrefix + ".height", tileH);
                                 multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, ComponentType::TilemapComponent,
                                     "numTiles", (unsigned int)(freeSlot + 1));
-                                multiCmd->setNoMerge();
+                                editor::Command::seal(multiCmd);
                                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                                 focusSceneWindow(*sceneProject);
@@ -2434,8 +2465,37 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
             handleTileRectDragDrop(&sceneProject);
         }
 
+        // Gizmos of editor extensions; a handle keeps the mouse to itself
+        if (isStopped && !isCameraPreview && sceneProject.sceneRender->getCamera() && Backend::getApp().getExtensions().hasGizmos()) {
+            ExtensionGizmo::View view;
+            view.sceneId = sceneProject.id;
+            view.camera = sceneProject.sceneRender->getCamera();
+            view.originX = ImGui::GetWindowPos().x;
+            view.originY = ImGui::GetWindowPos().y;
+            const ImVec2 engineScale = canvasEngineScale(sceneProject.id);
+            view.scaleX = engineScale.x;
+            view.scaleY = engineScale.y;
+            view.hovered = ImGui::IsWindowHovered();
+            EditorExtension::GizmoView info;
+            info.sceneId = sceneProject.id;
+            info.path = FileUtils::pathToGenericUtf8(sceneProject.filepath);
+            info.type = sceneProject.sceneType == SceneType::SCENE_3D ? "3d" : (sceneProject.sceneType == SceneType::SCENE_UI ? "ui" : "2d");
+            for (Entity entity : project->getSelectedEntities(sceneProject.id)) info.selected.push_back(entity);
+            const uint32_t sceneId = sceneProject.id;
+            const uint64_t scenesRevision = project->getScenesRevision();
+            const bool captured = Backend::getApp().getExtensions().drawGizmos(view, info);
+            // a gizmo added or closed a scene: sceneProject may be gone
+            if (project->getScenesRevision() != scenesRevision) {
+                ImGui::EndChild();
+                return false;
+            }
+            if (captured) {
+                suppressLeftMouseUntilRelease[sceneId] = true;
+            }
+        }
+
         // Viewport gizmo click-to-snap (3D scenes only)
-        if (sceneProject.sceneType == SceneType::SCENE_3D && (isStopped || isCameraDetached) && !isCameraPreview) {
+        if (sceneProject.sceneType == SceneType::SCENE_3D && (isStopped || isCameraDetached) && !isCameraPreview && !suppressLeftMouseUntilRelease[sceneProject.id]) {
             if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 ImVec2 windowPos = ImGui::GetWindowPos();
                 ImGuiIO& io = ImGui::GetIO();
@@ -2718,6 +2778,7 @@ void editor::SceneWindow::show() {
     }
 
     // Iterate through all scenes in the project
+    const uint64_t scenesRevision = project->getScenesRevision();
     for (auto& sceneProject : project->getScenes()) {
         if (!sceneProject.opened) continue;
 
@@ -3170,11 +3231,24 @@ void editor::SceneWindow::show() {
                 ImGui::SetItemTooltip("Exit camera preview (Esc)");
             }
 
+            // Buttons of editor extensions, for this scene and its selection
+            if (Backend::getApp().getExtensions().hasToolbarButtons()) {
+                EditorExtension::Context context;
+                context.sceneId = sceneProject.id;
+                for (Entity entity : project->getSelectedEntities(sceneProject.id)) context.entities.push_back(entity);
+                Backend::getApp().getExtensions().drawToolbar(context);
+            }
+
             drawParentSceneButton(sceneProject);
 
             if (sceneProject.id != fullscreenSceneId) {
                 ImGui::SetCursorPosY(toolbarRowY + ImGui::GetTextLineHeightWithSpacing());
                 showCanvas(sceneProject, gameCursorInSceneRect);
+                // the scenes changed under the loop: the rest waits a frame
+                if (project->getScenesRevision() != scenesRevision) {
+                    ImGui::End();
+                    break;
+                }
             }
         } else {
             sceneProject.isVisible = false;

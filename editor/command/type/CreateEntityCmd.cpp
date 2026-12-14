@@ -343,8 +343,11 @@ bool editor::CreateEntityCmd::execute(){
         sprite.width = 100;
         sprite.height = 100;
 
+        // counted now: a save can come before the first draw
+        MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+        mesh.numSubmeshes = 1;
         // as Sprite does, repeat would bleed the opposite edge
-        Texture& texture = scene->getComponent<MeshComponent>(entity).submeshes[0].material.baseColorTexture;
+        Texture& texture = mesh.submeshes[0].material.baseColorTexture;
         texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
         texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
 
@@ -735,7 +738,13 @@ bool editor::CreateEntityCmd::execute(){
         Catalog::updateEntity(scene, child.entity, updateFlags);
         sceneProject->entities.push_back(child.entity);
     }
-    ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
+    // one put last among the transforms is in its place already
+    auto transforms = scene->getComponentArray<Transform>();
+    const bool last = childEntities.empty() && scene->findComponent<Transform>(entity)
+        && transforms->getIndex(entity) + 1 == transforms->size();
+    if (!last){
+        ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
+    }
 
     if (!quiet){
         lastSelected = project->getSelectedEntities(sceneId);

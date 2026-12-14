@@ -59,7 +59,8 @@ bool editor::RenameFileCmd::execute(){
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);
                 }
-                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)) {
+                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)
+                        || project->isPluginImportSource(sourceFs) || project->isPluginImportSource(destFs)) {
                     project->remapAssetFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isShaderFile(extension)) {
@@ -101,7 +102,8 @@ void editor::RenameFileCmd::undo(){
                 if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
                     project->remapScriptFilePath(sourceFs, destFs);
                 }
-                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)) {
+                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)
+                        || project->isPluginImportSource(sourceFs) || project->isPluginImportSource(destFs)) {
                     project->remapAssetFilePath(sourceFs, destFs);
                 }
                 if (isDir || Util::isShaderFile(extension)) {

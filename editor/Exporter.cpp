@@ -12,6 +12,7 @@
 #include "util/FbxImporter.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/PluginImports.h"
 #include "util/ProjectUtils.h"
 #include "util/Util.h"
 #include "util/MsBuildProgress.h"
@@ -118,7 +119,6 @@ namespace {
         }
     }
 
-    // Whether path is dir or inside it, by components
     bool isInsidePath(const fs::path& path, const fs::path& dir) {
         auto part = path.begin();
         for (const fs::path& dirPart : dir) {
@@ -213,7 +213,6 @@ namespace {
                "AND GRAPHIC_BACKEND STREQUAL \"metal\" AND CMAKE_GENERATOR STREQUAL \"Xcode\"";
     }
 
-    // Sources of an Apple part, as Xcode takes them
     std::vector<fs::path> appleSourceFiles(const fs::path& dir, const std::set<std::string>& extensions) {
         std::vector<fs::path> files;
         std::error_code ec;
@@ -958,6 +957,23 @@ namespace {
         return {editor::FileUtils::pathToGenericUtf8(folder), kind};
     }
 
+    bool takesProjectAssets(const editor::Project* project, fs::path assets) {
+        if (assets.empty()) assets = project->getProjectPath();
+        if (assets.is_relative()) assets = project->getProjectPath() / assets;
+        std::error_code ec;
+        std::error_code projectEc;
+        const fs::path chosen = fs::weakly_canonical(assets, ec);
+        const fs::path own = fs::weakly_canonical(project->getAssetsPath(), projectEc);
+        return !ec && !projectEc && chosen == own;
+    }
+
+    // beforeExport may write files, imported next; both can stop
+    std::string preparePlugins(const editor::Project* project, const editor::ExportConfig& config) {
+        const std::string stopped = editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(config));
+        if (!stopped.empty() || !takesProjectAssets(project, config.assetsDir)) return stopped;
+        return editor::getEditorHost().importPluginAssets();
+    }
+
 }
 
 editor::Exporter::Exporter() {
@@ -1021,8 +1037,7 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    // plugins may write files the export takes
-    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    const std::string stopped = preparePlugins(proj, cfg);
 
     this->project = proj;
     this->config = cfg;
@@ -1032,6 +1047,10 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         std::lock_guard<std::mutex> lock(progressMutex);
         this->progress = ExportProgress();
         this->progress.started = true;
+    }
+    if (!stopped.empty()) {
+        setError(stopped);
+        return;
     }
 
     // Launch export process in a separate thread so UI does not block
@@ -1043,7 +1062,7 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    editor::getEditorHost().runPluginEvent("beforeExport", exportEventArgs(cfg));
+    const std::string stopped = preparePlugins(proj, cfg);
 
     this->project = proj;
     this->config = cfg;
@@ -1053,6 +1072,10 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
         std::lock_guard<std::mutex> lock(progressMutex);
         this->progress = ExportProgress();
         this->progress.started = true;
+    }
+    if (!stopped.empty()) {
+        setError(stopped);
+        return false;
     }
 
     runExport();
@@ -1131,6 +1154,7 @@ void editor::Exporter::runExport() {
     if (!copyGenerated()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     // Lua before assets, which skips the sources the lua tree took
+    collectLeftOutSources();
     if (!copyLua()) return;
     if (!copyPluginLua()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
@@ -1646,7 +1670,6 @@ bool editor::Exporter::collectDesktopArtifacts() {
         return false;
     }
 
-    // Libraries of C++ plugins go beside the executable
     const std::string platform = NativePlugins::getHostPlatform();
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.buildsCppFor(platform)) continue;
@@ -2288,7 +2311,6 @@ bool editor::Exporter::copyGenerated() try {
         if (commentPos != std::string::npos) {
             content.replace(commentPos, editorOnlyComment.size(), exportComment);
         }
-        // the class headers of plugins, where the export puts them
         for (const NativePluginInfo& plugin : plugins) {
             if (!plugin.hasCpp || plugin.cppClass.empty()) continue;
             const std::string playInclude = "#include \"" + NativePlugins::getHeaderInclude(plugin, project->getProjectPath()) + "\"\n";
@@ -2313,6 +2335,21 @@ bool editor::Exporter::copyGenerated() try {
     return false;
 }
 
+void editor::Exporter::collectLeftOutSources() {
+    leftOutSources.clear();
+    if (!takesProjectAssets(project, getAssetsSourceDir())) return;
+    std::set<std::string> importers;
+    for (const NativePluginInfo& plugin : NativePlugins::select(NativePlugins::scan(project->getProjectPath(), AppSettings::getPluginLibraryFolders()),
+                                                                 project->getDisabledPlugins(), project->getLibraryPlugins())) {
+        importers.insert(plugin.name);
+    }
+    const fs::path assets = getAssetsSourceDir();
+    for (const auto& [asset, stamp] : PluginImports::read(project->getProjectPath()).imports) {
+        if (!importers.count(stamp.plugin) || stamp.files.empty() || stamp.shipSource) continue;
+        leftOutSources.insert((assets / FileUtils::pathFromUtf8(asset)).lexically_normal());
+    }
+}
+
 bool editor::Exporter::copyAssets() try {
     setProgress("Copying assets...", 0.35f);
 
@@ -2326,8 +2363,7 @@ bool editor::Exporter::copyAssets() try {
     fs::path assetsDst = getExportProjectRoot() / "assets";
     fs::create_directories(assetsDst);
 
-    std::error_code sameEc;
-    const bool projectAssets = fs::equivalent(assetsSrc, project->getAssetsPath(), sameEc);
+    const bool projectAssets = takesProjectAssets(project, assetsSrc);
     // a scene's or bundle's FBX ships as the project's conversion,
     // which its model parts and shaders come from: another
     // directory must have the same file
@@ -2372,6 +2408,21 @@ bool editor::Exporter::copyAssets() try {
     // models link images by path, checked once all is copied
     std::vector<std::pair<fs::path, std::string>> shippedModels;
 
+    const PluginImports::Record pluginImports = projectAssets ? PluginImports::read(project->getProjectPath()) : PluginImports::Record();
+    if (!projectAssets && !PluginImports::read(project->getProjectPath()).imports.empty()) {
+        Out::warning("The files editor extensions imported are left out: they are of the project's assets directory, not of %s",
+                     assetsSrc.string().c_str());
+    }
+    // only of plugins that are on: one turned off ships nothing
+    std::set<std::string> importers;
+    for (const NativePluginInfo& plugin : NativePlugins::select(NativePlugins::scan(project->getProjectPath(), AppSettings::getPluginLibraryFolders()),
+                                                                 project->getDisabledPlugins(), project->getLibraryPlugins())) {
+        importers.insert(plugin.name);
+    }
+    std::set<std::string> leftOut;
+    std::error_code settingsEc;
+    const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
+
     // References are relative to this directory, so its contents become the export root
     for (auto it = fs::recursive_directory_iterator(assetsSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
@@ -2399,6 +2450,7 @@ bool editor::Exporter::copyAssets() try {
 
         // Skip project support files that should not ship as assets
         if (shouldSkipExportSupportFile(relPath)) continue;
+        if (!settingsEc && entry.path() == pluginSettings) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;
@@ -2512,6 +2564,35 @@ bool editor::Exporter::copyAssets() try {
                          relPath.generic_string().c_str());
         }
 
+        const auto imported = pluginImports.imports.find(FileUtils::pathToGenericUtf8(relPath));
+        if (imported != pluginImports.imports.end() && !importers.count(imported->second.plugin)) {
+            if (leftOut.insert(imported->second.plugin).second) {
+                Out::warning("The %s plugin is off or gone, so the files it imported are left out", imported->second.plugin.c_str());
+            }
+        } else if (imported != pluginImports.imports.end()) {
+            for (const fs::path& output : PluginImports::listOutputs(project->getImportPath(), FileUtils::pathToGenericUtf8(relPath), pluginImports)) {
+                const fs::path outputRelPath = relPath.parent_path() / output.filename();
+                std::error_code outputEc;
+                if (!fs::is_regular_file(fs::symlink_status(output, outputEc))) {
+                    setError("Cannot export: " + outputRelPath.generic_string() + ", which the " + imported->second.plugin +
+                        " plugin imported from " + relPath.generic_string() + ", is missing. Open the project in the editor, or export with the plugin running, to import it again.");
+                    return false;
+                }
+                // the engine loads the import from that path, so no asset can have it
+                if (fs::exists(assetsSrc / outputRelPath)) {
+                    setError("Cannot export: " + outputRelPath.generic_string() + " would replace the import of " +
+                        relPath.generic_string() + ". Rename it.");
+                    return false;
+                }
+                const fs::path outputPath = assetsDst / outputRelPath;
+                fs::create_directories(outputPath.parent_path());
+                takeLuaPath(outputRelPath);
+                fs::copy_file(output, outputPath, fs::copy_options::overwrite_existing);
+            }
+            // the game loads what was made from it, as with an FBX
+            if (leftOutSources.count(entry.path().lexically_normal())) continue;
+        }
+
         fs::path destPath = assetsDst / relPath;
         fs::create_directories(destPath.parent_path());
         fs::copy_file(entry.path(), destPath, fs::copy_options::overwrite_existing);
@@ -2577,6 +2658,8 @@ bool editor::Exporter::copyLua() try {
     // Sharing the assets root, copyAssets() ships everything but the Lua sources under the
     // same path; Android merges both trees into one and fails the build on duplicates.
     const bool luaRootIsAssetsRoot = (luaSrc == getAssetsSourceDir());
+    std::error_code settingsEc;
+    const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
     for (auto it = fs::recursive_directory_iterator(luaSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
@@ -2596,6 +2679,8 @@ bool editor::Exporter::copyLua() try {
 
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;
+        if (!settingsEc && entry.path() == pluginSettings) continue;
+        if (leftOutSources.count(entry.path().lexically_normal())) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;
@@ -2809,7 +2894,6 @@ bool editor::Exporter::copyCppScripts() try {
                 if (!FileUtils::isNarrowPath(it->path())) continue;
                 const std::string name = it->path().filename().string();
                 const fs::path relPath = projectRelativePath(it->path());
-                // plugin parts build where their platform does
                 if ((it->is_directory() && (name.empty() || name[0] == '.' || name == "build" || NativePlugins::isPartDir(it->path())))
                     || isExportDir(*it)) {
                     it.disable_recursion_pending();
@@ -3163,7 +3247,6 @@ bool editor::Exporter::copyEngine() {
         Out::warning("Exported CMakeLists.txt is missing the SceneMaxValues marker; using engine default capacities");
     }
 
-    // Plugin parts build only where they belong
     if (!plugins.empty()) {
         for (const auto& [marker, content] : {std::make_pair(std::string("# @DORIAX_PLUGIN_SOURCES@"), buildPluginSourcesCMake()),
                                               std::make_pair(std::string("# @DORIAX_PLUGIN_TARGET@"), buildPluginTargetCMake())}) {
@@ -3725,7 +3808,6 @@ bool editor::Exporter::collectPlugins() {
         plugins.push_back(std::move(plugin));
     }
 
-    // Each part copies into a folder of its own
     std::vector<std::pair<fs::path, std::string>> targets;
     for (const NativePluginInfo& plugin : plugins) {
         const std::pair<const char*, bool> parts[] = {{NativePlugins::cppDirName, plugin.hasCpp},
@@ -3948,7 +4030,6 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
 std::string editor::Exporter::buildPluginTargetCMake() const {
     std::string cmake = "# Build files of the plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
     for (const NativePluginInfo& plugin : plugins) {
-        // the desktop libraries of a cpp part go beside the executable
         for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
             if (!plugin.buildsCppFor(platform)) continue;
             const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
@@ -4649,7 +4730,6 @@ void editor::Exporter::writePlistPlugins(std::string& plist, bool ios) const {
             setPlistValue(plist, key, plistValueXml(value, "\t"));
         }
     }
-    // The plugin manager creates these classes by name
     if (classes.empty()) {
         removePlistKey(plist, "DoriaxPlugins");
     } else {
@@ -4983,7 +5063,6 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
         }
     }
 
-    // Embedded frameworks, in a phase made when there is none
     std::map<std::string, std::string> embedPhaseIds;
     std::set<std::string> newEmbedPhases;
     for (const Target& target : targets) {

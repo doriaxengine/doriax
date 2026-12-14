@@ -394,6 +394,7 @@ namespace doriax::editor{
         std::atomic<bool> generatedSourcesDirty{false};
 
         std::vector<SceneProject> scenes;
+        uint64_t scenesRevision = 0;
         int sceneTypeChanges = 0;  // queued by setSceneType
         int stopCleanups = 0;      // queued by finalizeStop
 
@@ -515,8 +516,6 @@ namespace doriax::editor{
         void applySpriteSheets(const std::map<std::string, SpriteSheetImporter::Result>& results);
         // every sheet, after the assets root moved
         void repackSpriteSheets();
-        // in every scene and bundle
-        void reloadTextureFile(const std::string& path);
         // the frames as packed now; true when one changed
         bool syncSheetSprites(EntityRegistry* registry);
         void syncSheetSprites();
@@ -755,10 +754,8 @@ namespace doriax::editor{
 
         void setDisabledPlugins(const std::set<std::string>& plugins);
         const std::set<std::string>& getDisabledPlugins() const;
-        // Library plugins it uses, with the version it was set up with
         void setLibraryPlugins(const std::map<std::string, std::string>& plugins);
         const std::map<std::string, std::string>& getLibraryPlugins() const;
-        // The valid plugin folders the builds take
         std::vector<NativePluginInfo> collectEnabledPlugins(bool warnInvalid) const;
 
         void setPhysics3DEnabled(bool enabled);
@@ -785,6 +782,7 @@ namespace doriax::editor{
         // Applies new roots: referenced files outside them are moved in keeping their
         // layout, then every stored reference is rewritten and saved. False with error on failure.
         bool changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error = nullptr);
+        std::string checkRootDir(const std::filesystem::path& dir, const std::string& name) const;
 
         void setPackNativeResources(bool enabled);
         bool shouldPackNativeResources() const;
@@ -875,6 +873,7 @@ namespace doriax::editor{
         std::filesystem::path getImportedModelPath(const std::filesystem::path& fbxPath) const;
         // Stops the reimports while an export reads the scenes
         void setFbxImportsPaused(bool paused);
+        bool areFbxImportsPaused() const;
         // For exports: applies the reloads of imports done before, fails while one of their models loads
         bool flushFbxReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
@@ -939,8 +938,17 @@ namespace doriax::editor{
         void cleanupSceneFilePath(const std::filesystem::path& deletedPath);
         void cleanupEntityBundleFilePath(const std::filesystem::path& deletedPath);
         void cleanupScriptFilePath(const std::filesystem::path& deletedPath);
-        void cleanupAssetFilePath(const std::filesystem::path& deletedPath);
+        struct ClearedTextures {
+            size_t visited = 0;
+            std::vector<std::pair<size_t, Texture>> textures;
+        };
+        void cleanupAssetFilePath(const std::filesystem::path& deletedPath, ClearedTextures* cleared = nullptr);
+        void restoreClearedTextures(const ClearedTextures& cleared);
         void cleanupShaderFilePath(const std::filesystem::path& deletedPath);
+        bool isPluginImportSource(const std::filesystem::path& path) const;
+        void reloadTextureFile(const std::string& path);
+        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> getPluginImportRenames(
+            const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative) const;
 
         //=== end File path remapping ===
 
@@ -1007,6 +1015,7 @@ namespace doriax::editor{
 
         std::vector<SceneProject>& getScenes();
         const std::vector<SceneProject>& getScenes() const;
+        uint64_t getScenesRevision() const;
 
         // Flushes the compiled shader file caches and flags what uses one for reload,
         // so editing a shader file updates the viewport.

@@ -123,7 +123,6 @@ public:
     // WebPortals.cpp
     virtual doriax::WebPortalBackend* getWebPortalBackend() override;
 
-    // WebPlugins.cpp
     virtual doriax::NativePluginBackend* getNativePluginBackend() override;
 
 };

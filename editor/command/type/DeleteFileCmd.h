@@ -18,6 +18,8 @@ namespace doriax::editor{
         struct DeleteFilesData{
             fs::path originalFile;
             fs::path trashFile;
+            // textures that named it, put back by an undo
+            Project::ClearedTextures cleared;
         };
 
     private:

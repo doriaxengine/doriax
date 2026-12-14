@@ -40,6 +40,28 @@ namespace {
     std::string cmdQuoting(const std::string& command) {
         return "/s /c \"" + command + "\"";
     }
+
+    // Quoted the way CommandLineToArgvW reads it back
+    void appendArgument(std::string& commandLine, const std::string& arg) {
+        if (!commandLine.empty()) commandLine += ' ';
+        if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) {
+            commandLine += arg;
+            return;
+        }
+        commandLine += '"';
+        size_t backslashes = 0;
+        for (char c : arg) {
+            if (c == '\\') {
+                backslashes++;
+                continue;
+            }
+            commandLine.append(c == '"' ? backslashes * 2 + 1 : backslashes, '\\');
+            commandLine += c;
+            backslashes = 0;
+        }
+        commandLine.append(backslashes * 2, '\\');
+        commandLine += '"';
+    }
 #endif
 }
 
@@ -247,6 +269,14 @@ void editor::CommandRunner::setRawOutput(bool enabled) {
     rawOutput = enabled;
 }
 
+void editor::CommandRunner::setQuiet(bool enabled) {
+    quiet = enabled;
+}
+
+int editor::CommandRunner::getExitCode() const {
+    return exitCode.load(std::memory_order_relaxed);
+}
+
 bool editor::CommandRunner::write(const std::string& text) {
     #ifdef _WIN32
         std::lock_guard<std::mutex> lock(processHandleMutex);
@@ -296,7 +326,30 @@ void editor::CommandRunner::terminateCurrentProcess() {
     #endif
 }
 
+bool editor::CommandRunner::runProgram(const std::vector<std::string>& program, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
+    std::string command;
+    #ifdef _WIN32
+        for (const std::string& arg : program) appendArgument(command, arg);
+        shell = false;
+    #else
+        // the shell only replaces itself; quotes keep each one whole
+        command = "exec";
+        for (const std::string& arg : program) {
+            command += " '";
+            for (char c : arg) {
+                if (c == '\'') command += "'\\''";
+                else command += c;
+            }
+            command += '\'';
+        }
+    #endif
+    const bool result = run(command, workingDir, onLine);
+    shell = true;
+    return result;
+}
+
 bool editor::CommandRunner::run(const std::string& command, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
+    exitCode.store(-1, std::memory_order_relaxed);
     // a cancel that came before the process holds, until resetCancel()
     if (cancelRequested.load(std::memory_order_relaxed)) {
         return false;
@@ -335,7 +388,7 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         si.hStdInput  = hInputRead;
 
         PROCESS_INFORMATION pi{};
-        std::string cmdLine = "cmd.exe " + cmdQuoting(command);
+        std::string cmdLine = shell ? "cmd.exe " + cmdQuoting(command) : command;
 
         // Track the whole child tree in a job object so cancellation can kill
         // cmake and the compilers it spawns, not only cmd.exe. KILL_ON_JOB_CLOSE
@@ -426,7 +479,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             }
         };
 
-        DWORD exitCode = 1;
+        DWORD finishedCode = 1;
+        bool exited = false;
         bool finished = false;
 
         while (!finished) {
@@ -451,7 +505,7 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             DWORD waitResult = WaitForSingleObject(pi.hProcess, 50);
             if (waitResult == WAIT_OBJECT_0) {
                 finished = true;
-                GetExitCodeProcess(pi.hProcess, &exitCode);
+                exited = GetExitCodeProcess(pi.hProcess, &finishedCode) != 0;
             } else if (waitResult == WAIT_FAILED) {
                 finished = true;
             } else {
@@ -468,8 +522,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
             emit(accumulator);
         }
 
-        if (exitCode != 0) {
-            Out::build("Process exited with code %lu", exitCode);
+        if (finishedCode != 0 && !quiet) {
+            Out::build("Process exited with code %lu", finishedCode);
         }
 
         CloseHandle(hReadPipe);
@@ -485,7 +539,8 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         CloseHandle(pi.hProcess);
         if (hJob) CloseHandle(hJob);
 
-        return exitCode == 0;
+        if (exited) exitCode.store(static_cast<int>(finishedCode), std::memory_order_relaxed);
+        return finishedCode == 0;
     #else
         int pipefd[2];
         if (pipe(pipefd) != 0) {
@@ -517,7 +572,13 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         std::string workDirStr = workingDir.string();
         std::string cdPrefix;
         if (!workDirStr.empty()) {
-            cdPrefix = "cd \"" + workDirStr + "\" && ";
+            // in single quotes the shell reads no $, ` or \ of the path
+            cdPrefix = "cd '";
+            for (char c : workDirStr) {
+                if (c == '\'') cdPrefix += "'\\''";
+                else cdPrefix += c;
+            }
+            cdPrefix += "' && ";
         }
         std::string shellCommand = cdPrefix + command;
 
@@ -662,12 +723,13 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
 
         if (WIFEXITED(status)) {
             int code = WEXITSTATUS(status);
-            if (code != 0) {
+            exitCode.store(code, std::memory_order_relaxed);
+            if (code != 0 && !quiet) {
                 Out::build("Process exited with code %d", code);
             }
             return code == 0;
         }
-        if (WIFSIGNALED(status)) {
+        if (WIFSIGNALED(status) && !quiet) {
             Out::warning("Process terminated by signal %d", WTERMSIG(status));
         }
         return false;

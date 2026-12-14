@@ -60,6 +60,7 @@ namespace doriax::editor {
         bool hasThumbnail;
         std::string thumbnailPath;
         fs::file_time_type writeTime;
+        std::string typeName;
     };
 
     struct ThumbnailRequest {
@@ -169,6 +170,7 @@ namespace doriax::editor {
 
         std::filesystem::file_time_type lastWriteTime;
         float timeSinceLastCheck;
+        uint64_t assetGeneration = 0;
 
         // Children of each folder-tree node: renderDirectoryTree() runs every frame,
         // and enumerating there was the tree's whole cost. Re-read only when the

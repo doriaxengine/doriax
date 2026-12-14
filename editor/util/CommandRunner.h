@@ -33,6 +33,9 @@ namespace doriax::editor {
         bool run(const std::string& command, const fs::path& workingDir,
                  const std::function<void(const std::string&)>& onLine = {});
 
+        bool runProgram(const std::vector<std::string>& program, const fs::path& workingDir,
+                        const std::function<void(const std::string&)>& onLine = {});
+
         // The next run() gets a pipe as its input, which write() feeds
         void setInputPipe(bool enabled);
         bool write(const std::string& text);
@@ -40,6 +43,8 @@ namespace doriax::editor {
         void setFirstInput(const std::string& text);
         // The next run() passes the output on as it comes, not line by line
         void setRawOutput(bool enabled);
+        void setQuiet(bool enabled);
+        int getExitCode() const;
 
         // Request cancellation and terminate the running process (if any).
         void cancel();
@@ -69,6 +74,9 @@ namespace doriax::editor {
         std::atomic<bool> cancelRequested{false};
         bool inputPipe = false;
         bool rawOutput = false;
+        bool quiet = false;
+        bool shell = true;
+        std::atomic<int> exitCode{-1};
         std::string firstInput;
 
 #ifdef _WIN32

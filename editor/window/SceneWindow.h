@@ -217,7 +217,7 @@ namespace doriax::editor {
 
             if (ImGui::IsItemDeactivatedAfterEdit()) {
                 if (cmd){
-                    cmd->setNoMerge();
+                    editor::Command::seal(cmd);
                     cmd = nullptr;
                 }
             }

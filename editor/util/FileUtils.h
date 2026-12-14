@@ -216,6 +216,19 @@ public:
         return std::string(utf8.begin(), utf8.end());
     }
 
+    static bool isWithin(const std::filesystem::path& path, const std::filesystem::path& folder) {
+        const std::filesystem::path inner = path.lexically_normal();
+        const std::filesystem::path outer = folder.lexically_normal();
+        if (outer.empty()) return false;
+        auto part = inner.begin();
+        for (auto it = outer.begin(); it != outer.end(); ++it) {
+            if (it->empty() && std::next(it) == outer.end()) break;
+            if (part == inner.end() || *part != *it) return false;
+            ++part;
+        }
+        return true;
+    }
+
     // With '/' separators on every platform
     static std::string pathToGenericUtf8(const std::filesystem::path& path) {
         const auto utf8 = path.generic_u8string();

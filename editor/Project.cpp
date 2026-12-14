@@ -6,6 +6,7 @@
 #include "Workspace.h"
 
 #include "EditorHost.h"
+#include "util/PluginImports.h"
 #include "util/FileUtils.h"
 #include "util/FbxImporter.h"
 #include "util/TextEncoding.h"
@@ -644,10 +645,38 @@ static bool transformTexturePaths(Texture& texture, const std::function<bool(std
     return true;
 }
 
+// What a walk over scene and bundle textures notes, for the
+// undo of a deleted file
+namespace {
+    enum class TextureWalk { Plain, Record, Count, Restore };
+    TextureWalk textureWalk = TextureWalk::Plain;
+    size_t textureWalkIndex = 0;
+    editor::Project::ClearedTextures* textureWalkRecord = nullptr;
+    const editor::Project::ClearedTextures* textureWalkRestore = nullptr;
+}
+
 static bool visitTexturePaths(Texture& texture, const std::function<bool(std::string&)>& transform) {
+    const size_t index = textureWalkIndex++;
+    if (textureWalk == TextureWalk::Count) {
+        return false;
+    }
+    if (textureWalk == TextureWalk::Restore) {
+        for (const auto& [place, saved] : textureWalkRestore->textures) {
+            // only one left empty: a newer choice stays
+            if (place == index && !texture.isFramebuffer() && texture.getPath().empty()) {
+                texture = saved;
+                return true;
+            }
+        }
+        return false;
+    }
+
     Texture updated(texture);
     if (!transformTexturePaths(updated, transform)) {
         return false;
+    }
+    if (textureWalk == TextureWalk::Record && updated.getPath().empty()) {
+        textureWalkRecord->textures.emplace_back(index, texture);
     }
 
     // Renders keep drawing the old GPU texture until the new one exists, so the new path loads
@@ -1522,6 +1551,7 @@ void editor::Project::cleanupSceneFilePath(const std::filesystem::path& deletedP
             markParentScenesNeedUpdate(sceneId);
             editor::getEditorHost().clearSceneWindowState(sceneId);
             scenes.erase(it);
+            scenesRevision++;
         }
     }
 
@@ -1683,10 +1713,15 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
     const fs::path oldImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(oldRelative)));
     const fs::path newImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(newRelative)));
 
+    const auto imports = getPluginImportRenames(oldRelative, newRelative);
+
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         std::string updated;
         if (!remapRelativeString(oldRelative, newRelative, assetPath, updated) &&
-                !(sheet && remapRelativeString(oldImage, newImage, assetPath, updated))) {
+                !(sheet && remapRelativeString(oldImage, newImage, assetPath, updated)) &&
+                std::none_of(imports.begin(), imports.end(), [&](const auto& made) {
+                    return remapRelativeString(made.first, made.second, assetPath, updated);
+                })) {
             return false;
         }
         assetPath = updated;
@@ -1694,7 +1729,55 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
     });
 }
 
-void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath) {
+bool editor::Project::isPluginImportSource(const std::filesystem::path& path) const {
+    const fs::path relative = normalizeToAssetsRelative(path);
+    return !relative.empty() && PluginImports::read(projectPath).imports.count(FileUtils::pathToGenericUtf8(relative)) > 0;
+}
+
+std::vector<std::pair<fs::path, fs::path>> editor::Project::getPluginImportRenames(const fs::path& oldRelative, const fs::path& newRelative) const {
+    std::vector<std::pair<fs::path, fs::path>> renames;
+    const PluginImports::Record record = PluginImports::read(projectPath);
+    // under either name: the scan may have followed it already
+    for (const fs::path& named : {oldRelative, newRelative}) {
+        const auto found = record.imports.find(FileUtils::pathToGenericUtf8(named));
+        if (found == record.imports.end()) continue;
+        const std::string name = FileUtils::pathToUtf8(named.filename());
+        for (const std::string& file : found->second.files) {
+            if (file.compare(0, name.size(), name) != 0) continue;
+            const std::string suffix = file.substr(name.size());
+            renames.emplace_back(oldRelative.parent_path() / FileUtils::pathFromUtf8(FileUtils::pathToUtf8(oldRelative.filename()) + suffix),
+                                 newRelative.parent_path() / FileUtils::pathFromUtf8(FileUtils::pathToUtf8(newRelative.filename()) + suffix));
+        }
+        break;
+    }
+    return renames;
+}
+
+void editor::Project::restoreClearedTextures(const ClearedTextures& cleared) {
+    if (cleared.textures.empty()) {
+        return;
+    }
+    const auto untouched = [](std::string&) { return false; };
+    // the same walk as when cleared, or the places mean nothing
+    textureWalk = TextureWalk::Count;
+    textureWalkIndex = 0;
+    applyAssetPathChange(untouched);
+    const bool same = textureWalkIndex == cleared.visited;
+    textureWalk = TextureWalk::Plain;
+    if (!same) {
+        Out::warning("The scenes changed since the file was deleted, so what used it was not set again");
+        return;
+    }
+
+    textureWalk = TextureWalk::Restore;
+    textureWalkIndex = 0;
+    textureWalkRestore = &cleared;
+    applyAssetPathChange(untouched);
+    textureWalk = TextureWalk::Plain;
+    textureWalkRestore = nullptr;
+}
+
+void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath, ClearedTextures* cleared) {
     if (projectPath.empty()) {
         return;
     }
@@ -1710,14 +1793,27 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
     const bool sheet = SpriteSheet::isSheetFile(deletedRelative);
     const fs::path deletedImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(deletedRelative)));
 
+    const auto imports = getPluginImportRenames(deletedRelative, deletedRelative);
+
+    if (cleared) {
+        textureWalk = TextureWalk::Record;
+        textureWalkRecord = cleared;
+    }
+    textureWalkIndex = 0;
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         if (!matchesRelativeString(deletedRelative, assetPath) &&
-                !(sheet && matchesRelativeString(deletedImage, assetPath))) {
+                !(sheet && matchesRelativeString(deletedImage, assetPath)) &&
+                std::none_of(imports.begin(), imports.end(), [&](const auto& made) { return matchesRelativeString(made.first, assetPath); })) {
             return false;
         }
         assetPath.clear();
         return true;
     });
+    if (cleared) {
+        cleared->visited = textureWalkIndex;
+        textureWalk = TextureWalk::Plain;
+        textureWalkRecord = nullptr;
+    }
 }
 
 void editor::Project::applyCustomShaderPathChange(const std::function<bool(std::string&)>& transform) {
@@ -2189,6 +2285,10 @@ void editor::Project::importFbxModels() {
             importFbxModel(it->path());
         }
     }
+}
+
+bool editor::Project::areFbxImportsPaused() const {
+    return fbxImportsPaused;
 }
 
 void editor::Project::setFbxImportsPaused(bool paused) {
@@ -3166,6 +3266,7 @@ void editor::Project::setSceneType(uint32_t sceneId, SceneType type, YAML::Node 
 
         sceneProject->sceneType = type;
         sceneProject->sceneRender = createSceneRender(type, sceneProject->scene);
+        scenesRevision++;
         sceneProject->defaultCamera = createDefaultCamera(type, sceneProject->scene);
 
         camera = sceneProject->sceneRender->getCamera();
@@ -3789,13 +3890,58 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
     return changed;
 }
 
+static std::string checkRootDirOf(const std::filesystem::path& projectPath, const std::filesystem::path& dir, const std::string& name){
+    const fs::path resolved = resolveRootDir(projectPath, dir);
+    const std::string shown = "The " + name + " \"" + editor::FileUtils::pathToGenericUtf8(dir) + "\"";
+    // ".." after a link goes up from where the link leads
+    if (std::find(dir.begin(), dir.end(), fs::path("..")) != dir.end()){
+        return shown + " has \"..\" in it; name the folder from the project's";
+    }
+    std::error_code projectEc;
+    std::error_code dirEc;
+    const fs::path realProject = fs::weakly_canonical(projectPath, projectEc);
+    const fs::path real = fs::weakly_canonical(resolved, dirEc);
+    const bool resolvedReal = !projectEc && !dirEc;
+    fs::path inside;
+    if (editor::FileUtils::isWithin(resolved, projectPath)){
+        inside = resolved.lexically_normal().lexically_relative(projectPath.lexically_normal());
+    }else if (resolvedReal && editor::FileUtils::isWithin(real, realProject)){
+        inside = real.lexically_relative(realProject);
+    }else{
+        return shown + " is outside the project folder, and a project keeps its files inside it";
+    }
+    for (const fs::path& part : inside){
+        const std::string folder = editor::FileUtils::pathToUtf8(part);
+        if (!folder.empty() && folder != "." && folder[0] == '.'){
+            return shown + " is a hidden folder, which the editor and exports leave out";
+        }
+    }
+    if (!resolvedReal){
+        return shown + " could not be checked: " + (projectEc ? projectEc : dirEc).message();
+    }
+    if (!editor::FileUtils::isWithin(real, realProject)){
+        return shown + " leads outside the project folder through a link";
+    }
+    for (const fs::path& part : real.lexically_relative(realProject)){
+        const std::string folder = editor::FileUtils::pathToUtf8(part);
+        if (!folder.empty() && folder != "." && folder[0] == '.'){
+            return shown + " leads to a hidden folder, which the editor and exports leave out";
+        }
+    }
+    return "";
+}
+
+std::string editor::Project::checkRootDir(const std::filesystem::path& dir, const std::string& name) const{
+    return checkRootDirOf(projectPath, dir, name);
+}
+
 bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error){
     const fs::path oldAssetsRoot = getAssetsPath();
     const fs::path oldLuaRoot = getLuaPath();
     const fs::path newAssetsRoot = resolveRootDir(projectPath, newAssetsDir);
     const fs::path newLuaRoot = resolveRootDir(projectPath, newLuaDir);
 
-    if (projectPath.empty() || (oldAssetsRoot == newAssetsRoot && oldLuaRoot == newLuaRoot)){
+    if (projectPath.empty()){
         assetsDir = newAssetsDir;
         luaDir = newLuaDir;
         return true;
@@ -3808,6 +3954,19 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         }
         return false;
     };
+
+    for (const auto& [dir, name] : {std::make_pair(newAssetsDir, "assets directory"), std::make_pair(newLuaDir, "Lua directory")}){
+        const std::string outside = checkRootDir(dir, name);
+        if (!outside.empty()){
+            return fail("Asset directories not changed: " + outside);
+        }
+    }
+
+    if (oldAssetsRoot == newAssetsRoot && oldLuaRoot == newLuaRoot){
+        assetsDir = newAssetsDir;
+        luaDir = newLuaDir;
+        return true;
+    }
 
     if (!canHoldDirectory(newAssetsRoot) || !canHoldDirectory(newLuaRoot)){
         return fail("Asset directories not changed: a new directory is a file or lies under one");
@@ -4593,6 +4752,7 @@ uint32_t editor::Project::createNewSceneInternal(std::string sceneName, SceneTyp
     data.isVisible = true;
 
     scenes.push_back(data);
+    scenesRevision++;
 
     setSelectedSceneId(data.id);
 
@@ -5513,12 +5673,14 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
 
         if (isNewScene) {
             scenes.emplace_back();
+            scenesRevision++;
             appendedScene = true;
             targetScene = &scenes.back();
             std::error_code ec;
             fs::path relPath = fs::relative(fullPath, getProjectPath(), ec);
             if (ec || relPath.empty()) {
                 scenes.pop_back();
+                scenesRevision++;
                 appendedScene = false;
                 Out::error("Scene filepath must be relative to project path: %s", fullPath.string().c_str());
                 return false;
@@ -5627,6 +5789,7 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         targetScene->needUpdateRender = opened;
         targetScene->isModified = false;
         targetScene->opened = opened;
+        scenesRevision++;
 
         if (opened) {
             addTab(TabType::SCENE, targetScene->filepath.string());
@@ -5692,8 +5855,10 @@ void editor::Project::discardHalfLoadedScene(SceneProject* sceneProject, bool ap
 
     if (appended && !scenes.empty()) {
         scenes.pop_back();
+        scenesRevision++;
     } else {
         sceneProject->opened = false;
+        scenesRevision++;
         sceneProject->expandedInline = false;
         sceneProject->isModified = false;
         sceneProject->needUpdateRender = false;
@@ -5834,8 +5999,10 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
         }
 
         scenes.erase(it);
+        scenesRevision++;
     } else {
         it->opened = false;
+        scenesRevision++;
         it->expandedInline = false;
     }
 
@@ -5890,6 +6057,7 @@ void editor::Project::removeScene(uint32_t sceneId) {
     removeTab(TabType::SCENE, it->filepath.string());
     editor::getEditorHost().clearSceneWindowState(sceneId);
     scenes.erase(it);
+    scenesRevision++;
 
     if (startSceneId == sceneId) {
         startSceneId = NULL_PROJECT_SCENE;
@@ -6357,6 +6525,7 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
 
     sceneProject->sceneRender = nullptr;
     sceneProject->scene = nullptr;
+    scenesRevision++;
 
     sceneProject->mainCamera = NULL_ENTITY;
     sceneProject->defaultCamera = NULL_ENTITY;
@@ -6390,6 +6559,7 @@ void editor::Project::resetConfigs() {
         deleteSceneProject(&sceneProject);
     }
     scenes.clear();
+    scenesRevision++;
     unresolvedScenes.clear();
     unresolvedSceneStates.clear();
     entityBundles.clear();
@@ -7473,6 +7643,23 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         editor::getEditorHost().reportLoadingProgress("Loading project...");
         YAML::Node projectNode = TextEncoding::loadYamlFile(projectFile);
 
+        // a project keeps its files inside its folder: refused before it takes the open one's place
+        struct RootDirKey { const char* key; const char* title; const char* name; };
+        for (const RootDirKey& dir : {RootDirKey{"assetsDir", "Assets Directory", "assets directory"}, RootDirKey{"luaDir", "Lua Directory", "Lua directory"}}){
+            const YAML::Node value = projectNode[dir.key];
+            if (!value) continue;
+            // as decodeProject() reads it; a list or map throws there
+            const std::string outside = (value.IsSequence() || value.IsMap())
+                ? std::string("The ") + dir.name + " is not a folder name"
+                : checkRootDirOf(path, FileUtils::pathFromUtf8(value.as<std::string>()), dir.name);
+            if (!outside.empty()){
+                const std::string message = outside + ". Put its files in a folder of the project and set " + dir.key + " in project.yaml to it.";
+                Out::error("%s", message.c_str());
+                editor::getEditorHost().registerAlert(dir.title, message);
+                return false;
+            }
+        }
+
         // The workspace is written from the live model, which resetConfigs() is about
         // to drop, so the outgoing project is flushed first
         if (modelLoaded && !projectPath.empty()) {
@@ -8454,6 +8641,10 @@ bool editor::Project::selectObjectsByRect(uint32_t sceneId, Vector2 start, Vecto
 
 std::vector<editor::SceneProject>& editor::Project::getScenes(){
     return scenes;
+}
+
+uint64_t editor::Project::getScenesRevision() const{
+    return scenesRevision;
 }
 
 const std::vector<editor::SceneProject>& editor::Project::getScenes() const{

@@ -1327,7 +1327,7 @@ void editor::SceneRender::mouseReleaseEvent(float x, float y){
     toolslayer.mouseRelease();
 
     if (lastCommand){
-        lastCommand->setNoMerge();
+        editor::Command::seal(lastCommand);
         lastCommand = nullptr;
     }
 }

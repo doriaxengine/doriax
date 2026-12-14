@@ -2689,6 +2689,8 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "copy_resource") return copyResource(arguments);
     if (name == "update_material_file") return updateMaterialFile(arguments);
     if (name == "set_component_properties") return setComponentProperties(arguments);
+    if (name == "query_entities") return queryEntities(arguments);
+    if (name == "set_entities_properties") return setEntitiesProperties(arguments);
     if (name == "inspect_scene") return inspectScene(arguments);
     if (name == "add_tilemap_tile") return addTilemapTile(arguments);
     if (name == "remove_tilemap_tile") return removeTilemapTile(arguments);
@@ -4423,7 +4425,7 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
             ProjectUtils::slotTexture(sceneProject->scene, entity, ComponentType::MeshComponent, textureProperty, imagePath));
     }
     ProjectUtils::addSheetFramesCmds(project, sceneId, entity, *packed, frames, multiCmd);
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Added " + std::to_string(frames.size()) + " frames through the command history.",
         Json{{"frame_count", sprite->numFramesRect}});
@@ -8274,10 +8276,217 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
         ++applied;
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
     return okResult("Set component properties through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"applied_count", applied}});
+}
+
+namespace {
+
+bool parseField(const std::string& field, ComponentType& component, std::string& property) {
+    const size_t dot = field.find('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= field.size()) return false;
+    property = field.substr(dot + 1);
+    return parseComponentType(field.substr(0, dot), component);
+}
+
+const char* batchValueField(PropertyType type) {
+    switch (type) {
+        case PropertyType::Bool: return "bool_value";
+        case PropertyType::String:
+        case PropertyType::Ease: return "string_value";
+        case PropertyType::Float:
+        case PropertyType::Double: return "number_value";
+        case PropertyType::Vector2: return "vector2_value";
+        case PropertyType::Vector3: return "vector3_value";
+        case PropertyType::Vector4: return "vector4_value";
+        case PropertyType::Quat: return "quat_value";
+        case PropertyType::Int:
+        case PropertyType::Enum:
+        case PropertyType::UInt:
+        case PropertyType::UInt16: return "int_value";
+        case PropertyType::Texture: return "texture_path";
+        case PropertyType::Entity: return "entity_value";
+        default: return nullptr;
+    }
+}
+
+std::string queryRevision(Project* project) {
+    return std::to_string(project->getScenesRevision()) + "." + std::to_string(CommandHistory::getTotalRevision());
+}
+
+// As it is: a missing shader texture gets no entry made
+PropertyData findStoredProperty(Scene* scene, Entity entity, ComponentType component, const std::string& name) {
+    if (name.find("shaderTextures[") == std::string::npos) return Catalog::findProperty(scene, entity, component, name);
+    const auto properties = Catalog::findEntityProperties(scene, entity, component);
+    const auto found = properties.find(name);
+    return found != properties.end() ? found->second : PropertyData();
+}
+
+bool isWholeValue(PropertyType type, const Json& value) {
+    const auto numbers = [&value](std::initializer_list<const char*> keys) {
+        if (!value.is_object()) return false;
+        for (const char* key : keys) {
+            const auto found = value.find(key);
+            if (found == value.end() || !found->is_number() || !std::isfinite(found->get<double>())) return false;
+        }
+        return true;
+    };
+    switch (type) {
+        case PropertyType::Float:
+        case PropertyType::Double: return value.is_number() && std::isfinite(value.get<double>());
+        case PropertyType::Vector2: return numbers({"x", "y"});
+        case PropertyType::Vector3: return numbers({"x", "y", "z"});
+        case PropertyType::Vector4:
+        case PropertyType::Quat: return numbers({"x", "y", "z", "w"});
+        default: return true;
+    }
+}
+
+}
+
+ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return expectedMissResult("Scene not found.");
+    Scene* scene = sceneProject->scene;
+
+    struct Field {
+        std::string name;
+        ComponentType component;
+        std::string property;
+        Json values = Json::array();
+        std::string type;
+    };
+    std::vector<Field> fields;
+    Signature wanted;
+    const auto components = arguments.find("components");
+    if (components != arguments.end()) {
+        for (const Json& item : *components) {
+            ComponentType component;
+            if (!item.is_string() || !parseComponentType(item.get<std::string>(), component)) {
+                return failResult("Unknown component in components: " + item.dump());
+            }
+            wanted.set(Catalog::getComponentId(scene, component));
+        }
+    }
+    const auto asked = arguments.find("fields");
+    if (asked != arguments.end()) {
+        for (const Json& item : *asked) {
+            Field field;
+            if (!item.is_string() || !parseField(item.get<std::string>(), field.component, field.property)) {
+                return failResult("A field is \"component.property\", as \"transform.position\": " + item.dump());
+            }
+            field.name = item.get<std::string>();
+            wanted.set(Catalog::getComponentId(scene, field.component));
+            fields.push_back(std::move(field));
+        }
+    }
+
+    const bool onlySelected = arguments.value("selected", false);
+    std::unordered_set<Entity> selected;
+    if (onlySelected) {
+        const std::vector<Entity> list = project->getSelectedEntities(sceneId);
+        selected.insert(list.begin(), list.end());
+    }
+
+    Json ids = Json::array();
+    for (Entity entity : sceneProject->entities) {
+        if (onlySelected && !selected.count(entity)) continue;
+        if (!scene->isEntityCreated(entity) || (scene->getSignature(entity) & wanted) != wanted) continue;
+        ids.push_back(entity);
+        for (Field& field : fields) {
+            const PropertyData property = findStoredProperty(scene, entity, field.component, field.property);
+            // a list with a gap would not line up with the ids
+            if (!property.ref) return failResult(field.name + " is not a property of entity " + std::to_string(entity) + ".");
+            if (field.type.empty()) field.type = propertyTypeName(property.type);
+            field.values.push_back(propertyValueToJson(project, field.property, property));
+        }
+    }
+
+    Json values = Json::object();
+    for (Field& field : fields) {
+        values[field.name] = {{"type", field.type}, {"values", std::move(field.values)}};
+    }
+    const size_t count = ids.size();
+    return okResult("Queried " + std::to_string(count) + " entities.",
+                    Json{{"scene_id", sceneId}, {"revision", queryRevision(project)},
+                         {"count", count}, {"entity_ids", std::move(ids)}, {"fields", std::move(values)}});
+}
+
+ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+    Scene* scene = sceneProject->scene;
+
+    const auto revision = arguments.find("revision");
+    if (revision != arguments.end() && (!revision->is_string() || revision->get<std::string>() != queryRevision(project))) {
+        return failResult("The project changed since revision " + revision->dump() + ", or it is not one query_entities returned. Query the entities again.");
+    }
+
+    const std::unordered_set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
+    std::vector<Entity> entities;
+    for (const Json& id : arguments["entity_ids"]) {
+        // the whole number, before it is cut to an entity's size
+        const bool fits = (id.is_number_unsigned() && id.get<uint64_t>() <= std::numeric_limits<Entity>::max())
+            || (id.is_number_integer() && !id.is_number_unsigned() && id.get<int64_t>() >= 0
+                && static_cast<uint64_t>(id.get<int64_t>()) <= std::numeric_limits<Entity>::max());
+        const Entity entity = fits ? static_cast<Entity>(id.get<uint64_t>()) : NULL_ENTITY;
+        if (entity == NULL_ENTITY || !authored.count(entity) || !scene->isEntityCreated(entity)) {
+            return failResult("Entity not found: " + id.dump() + ". Nothing was changed.");
+        }
+        entities.push_back(entity);
+    }
+
+    // all of it is built before any of it is done
+    auto multiCmd = std::make_unique<MultiPropertyCmd>();
+    size_t applied = 0;
+    for (const Json& item : arguments["properties"]) {
+        ComponentType component;
+        std::string propertyName;
+        if (!parseField(item.value("field", ""), component, propertyName)) {
+            return failResult("A field is \"component.property\", as \"transform.position\": " + item.value("field", "") + ". Nothing was changed.");
+        }
+        const auto values = item.find("values");
+        const auto single = item.find("value");
+        if (values != item.end() && values->size() != entities.size()) {
+            return failResult(item.value("field", "") + " has " + std::to_string(values->size()) + " values for " +
+                              std::to_string(entities.size()) + " entities. Nothing was changed.");
+        }
+        for (size_t i = 0; i < entities.size(); i++) {
+            const Entity entity = entities[i];
+            const std::string where = item.value("field", "") + " of entity " + std::to_string(entity);
+            const PropertyData property = findStoredProperty(scene, entity, component, propertyName);
+            if (!property.ref) return failResult("No " + where + ". Nothing was changed.");
+            const char* key = batchValueField(property.type);
+            if (!key) return failResult(where + " is of a type set one entity at a time, with set_component_property. Nothing was changed.");
+            const Json& value = values != item.end() ? (*values)[i] : *single;
+            if (!isWholeValue(property.type, value)) {
+                return failResult(where + ": " + value.dump() + " is not a whole " + propertyTypeName(property.type) + ". Nothing was changed.");
+            }
+            const Json typed = Json{{key, value}};
+
+            std::string error;
+            if (!validateButtonUIProperty(scene, entity, component, propertyName, error) ||
+                    !validateCustomShaderValue(propertyName, typed, error) ||
+                    !validateScriptProperty(scene, entity, component, propertyName, typed, error)) {
+                return failResult(where + ": " + error + " Nothing was changed.");
+            }
+            Command* cmd = buildPropertyCommand(project, sceneId, entity, component, propertyName, property, typed, error);
+            if (!cmd) return failResult(where + ": " + (error.empty() ? "the value does not fit." : error) + " Nothing was changed.");
+            multiCmd->addCommand(std::unique_ptr<Command>(cmd));
+            applied++;
+        }
+    }
+
+    if (!CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd.release())) {
+        return failResult("The changes could not be applied; the scene is as it was.");
+    }
+    return okResult("Set " + std::to_string(applied) + " values of " + std::to_string(entities.size()) + " entities as one step of the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_count", entities.size()}, {"applied_count", applied},
+                         {"revision", queryRevision(project)}});
 }
 
 ActionResult EditorActionExecutor::inspectScene(const Json& arguments) {
@@ -8358,7 +8567,7 @@ ActionResult EditorActionExecutor::addTilemapTile(const Json& arguments) {
                                     tilePrefix + ".height", tileH);
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, ComponentType::TilemapComponent,
                                            "numTiles", freeSlot + 1);
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
     return okResult("Added tilemap tile through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"tile_index", freeSlot}});
@@ -8511,7 +8720,7 @@ ActionResult EditorActionExecutor::setKeyframeTimes(const Json& arguments) {
             project, sceneId, entity, ComponentType::KeyframeTracksComponent, "easings", newEasings);
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Set keyframe times through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"count", times.size()}});
@@ -8674,7 +8883,7 @@ ActionResult EditorActionExecutor::setKeyframeTrack(const Json& arguments) {
     if (!rotations.empty()) setValues(ComponentType::RotateTracksComponent, rotations);
     if (!scales.empty()) setValues(ComponentType::ScaleTracksComponent, scales);
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Set keyframe track through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"count", times.size()}});
