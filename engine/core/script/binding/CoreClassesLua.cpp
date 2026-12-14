@@ -364,7 +364,8 @@ namespace {
     int destroyLuaEntities(lua_State* L){
         int invalid = 0;
         // a C++ exception must not unwind through Lua
-        char failure[256] = "";
+        bool failed = false;
+        char failure[256] = "C++ exception";
         // a Lua error skips destructors, raised after the values are gone
         try{
             auto self = luabridge::Stack<EntityRegistry*>::get(L, 1);
@@ -392,15 +393,18 @@ namespace {
                 }
             }
         }catch (const std::exception& e){
-            snprintf(failure, sizeof(failure), "%s", e.what());
+            failed = true;
+            if (e.what()[0] != '\0'){
+                snprintf(failure, sizeof(failure), "%s", e.what());
+            }
         }catch (...){
-            snprintf(failure, sizeof(failure), "unknown C++ exception");
+            failed = true;
         }
         if (invalid == 1)
             return luaL_argerror(L, 1, "a scene or entity registry");
         if (invalid == 2)
             return luaL_argerror(L, 2, "a list of entities");
-        if (failure[0] != '\0')
+        if (failed)
             return luaL_error(L, "destroyEntities: %s", failure);
 
         return 0;
