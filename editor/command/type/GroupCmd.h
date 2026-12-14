@@ -4,6 +4,7 @@
 #pragma once
 
 #include "command/Command.h"
+#include <cstddef>
 #include <vector>
 
 namespace doriax::editor{
