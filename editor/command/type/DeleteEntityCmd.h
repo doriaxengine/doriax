@@ -28,6 +28,10 @@ namespace doriax::editor{
         NodeRecovery recoveryBundleData;
         bool isBundleRoot = false;
         std::filesystem::path bundlePath;
+
+        // branches a failed delete left alive, out of data: each one
+        // with its parent, to put it back under on undo
+        std::vector<std::pair<Entity, Entity>> survivors;
     };
 
     class DeleteEntityCmd: public Command{

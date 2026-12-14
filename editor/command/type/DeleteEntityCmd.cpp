@@ -26,6 +26,24 @@ struct StructuralParts {
     bool fog;
 };
 
+// live branches leave a snapshot, each noted with its parent
+void pruneSurvivors(EntityRegistry* registry, YAML::Node node, std::vector<std::pair<Entity, Entity>>& survivors) {
+    if (!node.IsMap() || !node["entity"] || !node["children"] || !node["children"].IsSequence()) {
+        return;
+    }
+    const Entity parent = node["entity"].as<Entity>();
+    YAML::Node kept(YAML::NodeType::Sequence);
+    for (YAML::Node child : node["children"]) {
+        if (child.IsMap() && child["entity"] && registry->isEntityCreated(child["entity"].as<Entity>())) {
+            survivors.emplace_back(child["entity"].as<Entity>(), parent);
+        } else {
+            pruneSurvivors(registry, child, survivors);
+            kept.push_back(child);
+        }
+    }
+    node["children"] = kept;
+}
+
 // destroyed together, then the scene updates even after an error
 void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& entitiesToDestroy,
         std::vector<Entity>& entities, editor::Project* project, uint32_t sceneId) {
@@ -370,6 +388,7 @@ void editor::DeleteEntityCmd::snapshotEntities(){
     SceneProject* sceneProject = project->getScene(sceneId);
     for (DeleteEntityData& entityData : entities) {
         entityData.data = YAML::Node();
+        entityData.survivors.clear();
         entityData.recoveryBundleData.clear();
         entityData.isBundleRoot = false;
         entityData.bundlePath.clear();
@@ -449,7 +468,8 @@ bool editor::DeleteEntityCmd::execute(){
     snapshotEntities();
 
     // a removal callback can throw partway through
-    std::string failure;
+    bool failed = false;
+    std::string failure = "unknown error";
     try{
         for (size_t index : deleteOrder){
             DeleteEntityData& entityData = entities[index];
@@ -509,16 +529,23 @@ bool editor::DeleteEntityCmd::execute(){
             sceneProject->isModified = true;
         }
     }catch (const std::exception& e){
-        failure = e.what();
+        failed = true;
+        if (e.what()[0] != '\0'){
+            failure = e.what();
+        }
     }catch (...){
-        failure = "unknown error";
+        failed = true;
     }
 
-    if (!failure.empty()){
-        // what went stays gone, and undo brings back only that
+    if (failed){
+        // what went stays gone, and undo brings back only that: a
+        // hierarchy gone in part keeps its live branches out
         entities.erase(std::remove_if(entities.begin(), entities.end(), [&](const DeleteEntityData& entityData) {
             return sceneProject->scene->isEntityCreated(entityData.entity);
         }), entities.end());
+        for (DeleteEntityData& entityData : entities) {
+            pruneSurvivors(sceneProject->scene, entityData.data, entityData.survivors);
+        }
         Out::error("Could not delete every entity: %s", failure.c_str());
         if (!entities.empty()){
             sceneProject->isModified = true;
@@ -595,6 +622,25 @@ void editor::DeleteEntityCmd::undo(){
                 entityRemap[oldMember.localEntity] = newMember->localEntity;
             }
         }
+    }
+
+    // a failed delete's live branches go back under their parents
+    bool reattached = false;
+    for (const DeleteEntityData& entityData : entities) {
+        for (const std::pair<Entity, Entity>& survivor : entityData.survivors) {
+            Entity parent = survivor.second;
+            if (auto parentRemap = entityRemap.find(parent); parentRemap != entityRemap.end()) {
+                parent = parentRemap->second;
+            }
+            if (sceneProject->scene->findComponent<Transform>(survivor.first) &&
+                    sceneProject->scene->findComponent<Transform>(parent)) {
+                sceneProject->scene->addEntityChild(parent, survivor.first, false);
+                reattached = true;
+            }
+        }
+    }
+    if (reattached) {
+        ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
     }
 
     // recreateEntity normally reclaims the original IDs. If an ID was occupied, decodeEntity
