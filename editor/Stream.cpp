@@ -2106,6 +2106,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (capacities.maxTilemapTiles) capacitiesNode["maxTilemapTiles"] = capacities.maxTilemapTiles;
     if (capacities.maxExternalBuffers) capacitiesNode["maxExternalBuffers"] = capacities.maxExternalBuffers;
     if (capacities.maxSpriteFrames) capacitiesNode["maxSpriteFrames"] = capacities.maxSpriteFrames;
+    if (capacities.maxContainerBoxes) capacitiesNode["maxContainerBoxes"] = capacities.maxContainerBoxes;
     if (capacities.maxBones) capacitiesNode["maxBones"] = capacities.maxBones;
     if (capacities.maxShapes2D) capacitiesNode["maxShapes2D"] = capacities.maxShapes2D;
     if (capacities.maxShapePoints2D) capacitiesNode["maxShapePoints2D"] = capacities.maxShapePoints2D;
@@ -2468,6 +2469,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (capacitiesNode["maxTilemapTiles"]) capacities.maxTilemapTiles = capacitiesNode["maxTilemapTiles"].as<unsigned int>();
         if (capacitiesNode["maxExternalBuffers"]) capacities.maxExternalBuffers = capacitiesNode["maxExternalBuffers"].as<unsigned int>();
         if (capacitiesNode["maxSpriteFrames"]) capacities.maxSpriteFrames = capacitiesNode["maxSpriteFrames"].as<unsigned int>();
+        if (capacitiesNode["maxContainerBoxes"]) capacities.maxContainerBoxes = capacitiesNode["maxContainerBoxes"].as<unsigned int>();
         if (capacitiesNode["maxBones"]) capacities.maxBones = capacitiesNode["maxBones"].as<unsigned int>();
         if (capacitiesNode["maxShapes2D"]) capacities.maxShapes2D = capacitiesNode["maxShapes2D"].as<unsigned int>();
         if (capacitiesNode["maxShapePoints2D"]) capacities.maxShapePoints2D = capacitiesNode["maxShapePoints2D"].as<unsigned int>();
@@ -2836,6 +2838,7 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     maxValuesNode["maxTilemapTiles"] = sceneProject->maxValues.maxTilemapTiles;
     maxValuesNode["maxExternalBuffers"] = sceneProject->maxValues.maxExternalBuffers;
     maxValuesNode["maxSpriteFrames"] = sceneProject->maxValues.maxSpriteFrames;
+    maxValuesNode["maxContainerBoxes"] = sceneProject->maxValues.maxContainerBoxes;
     maxValuesNode["maxBones"] = sceneProject->maxValues.maxBones;
     maxValuesNode["maxShapes2D"] = sceneProject->maxValues.maxShapes2D;
     maxValuesNode["maxShapePoints2D"] = sceneProject->maxValues.maxShapePoints2D;
@@ -2979,6 +2982,7 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         if (maxValuesNode["maxTilemapTiles"]) sceneProject->maxValues.maxTilemapTiles = maxValuesNode["maxTilemapTiles"].as<unsigned int>();
         if (maxValuesNode["maxExternalBuffers"]) sceneProject->maxValues.maxExternalBuffers = maxValuesNode["maxExternalBuffers"].as<unsigned int>();
         if (maxValuesNode["maxSpriteFrames"]) sceneProject->maxValues.maxSpriteFrames = maxValuesNode["maxSpriteFrames"].as<unsigned int>();
+        if (maxValuesNode["maxContainerBoxes"]) sceneProject->maxValues.maxContainerBoxes = maxValuesNode["maxContainerBoxes"].as<unsigned int>();
         if (maxValuesNode["maxBones"]) sceneProject->maxValues.maxBones = maxValuesNode["maxBones"].as<unsigned int>();
         if (maxValuesNode["maxShapes2D"]) sceneProject->maxValues.maxShapes2D = maxValuesNode["maxShapes2D"].as<unsigned int>();
         if (maxValuesNode["maxShapePoints2D"]) sceneProject->maxValues.maxShapePoints2D = maxValuesNode["maxShapePoints2D"].as<unsigned int>();
@@ -6295,7 +6299,7 @@ UIContainerComponent editor::Stream::decodeUIContainerComponent(const YAML::Node
     if (node["wrapCellHeight"]) container.wrapCellHeight = node["wrapCellHeight"].as<unsigned int>();
 
     container.expandBoxes = !node["expandBoxes"] || node["expandBoxes"].as<bool>();
-    for (ContainerBox& box : container.boxes) box.expand = container.expandBoxes;
+    for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = container.expandBoxes;
     if (node["boxExpand"]) {
         for (const auto& box : node["boxExpand"]) container.getBox(box.first.as<size_t>()).expand = box.second.as<bool>();
     }

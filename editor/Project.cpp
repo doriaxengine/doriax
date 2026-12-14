@@ -4614,6 +4614,7 @@ void editor::Project::setCapacities(const SceneMaxValues& capacities){
     this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
     this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
     this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
+    this->capacities.maxContainerBoxes = raised(capacities.maxContainerBoxes, MAX_CONTAINER_BOXES);
     this->capacities.maxBones = raised(capacities.maxBones, MAX_BONES);
     this->capacities.maxShapes2D = raised(capacities.maxShapes2D, MAX_SHAPES_2D);
     this->capacities.maxShapePoints2D = raised(capacities.maxShapePoints2D, MAX_SHAPE_POINTS_2D);
@@ -6016,6 +6017,17 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
     for (size_t i = 0; i < terrains->size(); ++i) {
         for (const TerrainFoliageLayer& layer : terrains->getComponentFromIndex(i).foliageLayers) {
             addModelFile(layer.meshPath, true);
+        }
+    }
+
+    // a box per child with a layout; numBoxes needs a UI update
+    std::unordered_map<Entity, unsigned int> boxes;
+    auto transforms = registry->getComponentArray<Transform>();
+    for (size_t i = 0; i < transforms->size(); ++i) {
+        const Entity parent = transforms->getComponentFromIndex(i).parent;
+        if (parent != NULL_ENTITY && registry->getSignature(transforms->getEntity(i)).test(registry->getComponentId<UILayoutComponent>()) &&
+                registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
+            maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
         }
     }
 

@@ -78,6 +78,7 @@ namespace doriax::editor{
         unsigned int maxTilemapTiles = 0;
         unsigned int maxExternalBuffers = 0;
         unsigned int maxSpriteFrames = 0;
+        unsigned int maxContainerBoxes = 0;
         unsigned int maxBones = 0;
         unsigned int maxShapes2D = 0;
         unsigned int maxShapePoints2D = 0;

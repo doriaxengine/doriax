@@ -1107,27 +1107,6 @@ Rect UISystem::getScrollArea(Entity entity){
     return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
 }
 
-// the height of a text at another width, or its own
-float UISystem::getTextHeightAt(const TextComponent& text, float width){
-    const float current = text.layout ? (float)text.layout->height : 0.0f;
-    // images get their size when loaded, not measured here
-    if (!text.layout || !text.stbtext || text.needUpdateText || !text.layout->text.images.empty())
-        return current;
-
-    TextLayout::Options options;
-    options.fontSize = (float)text.fontSize;
-    options.width = width;
-    options.fixedWidth = true;
-    options.multiline = text.multiline;
-    options.outlineSize = text.outlineSize;
-
-    measureLayout.text = text.layout->text;
-    measureQuads.clear();
-    measureLayout.build(*text.stbtext, options, measureQuads);
-
-    return (float)measureLayout.height;
-}
-
 // the fewest bars that agree, as each can call the other
 void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize){
     Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
@@ -1141,13 +1120,6 @@ void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vec
     const float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom;
     const float barWidth = verticalLayout ? (float)verticalLayout->width : 0.0f;
     const float barHeight = horizontalLayout ? (float)horizontalLayout->height : 0.0f;
-
-    // a text wrapped beside the bar can fit without it: its
-    // height at the whole width decides, or the bar keeps itself
-    const TextComponent* text = scene->findComponent<TextComponent>(view.content);
-    const bool beside = vertical && vertical->visible && view.autoHideBars && barWidth > 0.0f;
-    if (beside && text && text->fixedWidth && !view.scrollHorizontal && contentSize.y > height && contentSize.y <= height * 3.0f)
-        contentSize.y = std::min(contentSize.y, getTextHeightAt(*text, width));
 
     bool showVertical = view.scrollVertical && !view.autoHideBars;
     bool showHorizontal = view.scrollHorizontal && !view.autoHideBars;
@@ -2222,6 +2194,11 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
         const Vector2 bars = getScrollBarsSize(*parentview);
         if (scene->findComponent<UILayoutComponent>(parentview->content) == &layout){
             boxRect = getScrollArea(layoutParent);
+            // a bar that comes and goes keeps its room, or the text
+            // would wrap again each time and call it back
+            const UILayoutComponent* bar = scene->findComponent<UILayoutComponent>(parentview->verticalBar);
+            if (bar && bars.x == 0 && parentview->autoHideBars && parentview->scrollVertical && !parentview->scrollHorizontal)
+                boxRect.setWidth(std::max(boxRect.getWidth() - bar->width, 0.0f));
         }else if (scene->findComponent<UILayoutComponent>(parentview->verticalBar) == &layout){
             boxRect.setHeight(boxRect.getHeight() - bars.y);
         }else if (scene->findComponent<UILayoutComponent>(parentview->horizontalBar) == &layout){
@@ -2708,7 +2685,8 @@ void UISystem::update(double dt){
             if (layoutParentEntity != NULL_ENTITY){
                 UILayoutComponent* parentlayout = scene->findComponent<UILayoutComponent>(layoutParentEntity);
                 UIContainerComponent* parentcontainer = scene->findComponent<UIContainerComponent>(layoutParentEntity);
-                if (parentcontainer && isVisibleInHierarchy(transform)){
+                // a game has MAX_CONTAINER_BOXES of them, set by the project
+                if (parentcontainer && isVisibleInHierarchy(transform) && parentcontainer->boxes.validIndex((int)parentcontainer->numBoxes)){
                     layout.containerBoxIndex = parentcontainer->numBoxes;
                     if (!layout.usingAnchors){
                         layout.anchorPreset = AnchorPreset::TOP_LEFT;

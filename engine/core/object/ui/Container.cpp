@@ -103,8 +103,8 @@ void Container::setBoxExpand(bool expand){
     UIContainerComponent& container = getComponent<UIContainerComponent>();
 
     container.expandBoxes = expand;
-    for (ContainerBox& box : container.boxes){
-        box.expand = expand;
+    for (size_t b = 0; b < container.boxes.size(); b++){
+        container.boxes[b].expand = expand;
     }
 }
 
@@ -116,6 +116,10 @@ void Container::setBoxExpand(size_t id, bool expand){
 
     UIContainerComponent& container = getComponent<UIContainerComponent>();
 
+    if (!container.boxes.validIndex((int)id)){
+        Log::error("Box %zu is past MAX_CONTAINER_BOXES", id);
+        return;
+    }
     container.getBox(id).expand = expand;
 }
 

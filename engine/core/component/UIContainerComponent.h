@@ -4,10 +4,10 @@
 #ifndef UI_CONTAINER_COMPONENT_H
 #define UI_CONTAINER_COMPONENT_H
 
+#include "Engine.h"
 #include "math/Rect.h"
 #include "ecs/Entity.h"
-
-#include <vector>
+#include "util/HybridArray.h"
 
 namespace doriax{
 
@@ -32,7 +32,7 @@ namespace doriax{
         unsigned int wrapCellHeight = 0; // 0 = auto (use maxHeight from children)
 
         // the first numBoxes are in use, any after them keep their expand
-        std::vector<ContainerBox> boxes;
+        HybridArray<ContainerBox, MAX_CONTAINER_BOXES> boxes;
         bool expandBoxes = true; // expand of the boxes still to come
 
         unsigned int numBoxes = 0;
@@ -47,11 +47,10 @@ namespace doriax{
         unsigned int contentMinWidth = 0;
         unsigned int contentMinHeight = 0;
 
+        // index must be valid for boxes: the editor grows them
         ContainerBox& getBox(size_t index){
-            if (index >= boxes.size()){
-                ContainerBox box;
-                box.expand = expandBoxes;
-                boxes.resize(index + 1, box);
+            for (size_t i = boxes.size(); i <= index; i++){
+                boxes[i].expand = expandBoxes;
             }
             return boxes[index];
         }

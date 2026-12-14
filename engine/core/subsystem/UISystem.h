@@ -69,9 +69,6 @@ namespace doriax{
 
         // of the text being built, kept for their memory
         std::vector<TextQuad> textQuads;
-        // to measure a text at another width
-        TextLayout measureLayout;
-        std::vector<TextQuad> measureQuads;
         std::vector<int> boxSizes; // of the container in layout
         std::vector<float> textVertices;
 
@@ -113,7 +110,6 @@ namespace doriax{
         // where its content shows, without the bars
         Rect getScrollArea(Entity entity);
         void updateScrollView(double dt, Entity entity);
-        float getTextHeightAt(const TextComponent& text, float width);
         void fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize);
         void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
         // the view around the element that can go this way

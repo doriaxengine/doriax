@@ -1284,8 +1284,10 @@ std::string editor::Factory::createUIContainerComponent(int indentSpaces, Entity
     code << ind << "container.useAllWrapSpace = " << formatBool(container.useAllWrapSpace) << ";\n";
     code << ind << "container.wrapCellWidth = " << formatUInt(container.wrapCellWidth) << ";\n";
     code << ind << "container.wrapCellHeight = " << formatUInt(container.wrapCellHeight) << ";\n";
-    if (!container.expandBoxes)
+    if (!container.expandBoxes){
         code << ind << "container.expandBoxes = false;\n";
+        code << ind << "for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = false;\n";
+    }
     for (size_t b = 0; b < container.boxes.size(); b++) {
         if (container.boxes[b].expand != container.expandBoxes)
             code << ind << "container.getBox(" << b << ").expand = " << formatBool(container.boxes[b].expand) << ";\n";

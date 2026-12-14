@@ -1469,6 +1469,7 @@ void ProjectSettingsWindow::drawBuildSettings() {
                 drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
                 drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
                 drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
+                drawCapacitySetting("Container Boxes", "##MaxContainerBoxes", c.maxContainerBoxes, MAX_CONTAINER_BOXES, "MAX_CONTAINER_BOXES");
                 drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");
                 drawCapacitySetting("Bones per Skin", "##MaxBones", c.maxBones, MAX_BONES, "MAX_BONES");
                 drawCapacitySetting("Shapes per 2D Body", "##MaxShapes2D", c.maxShapes2D, MAX_SHAPES_2D, "MAX_SHAPES_2D");
