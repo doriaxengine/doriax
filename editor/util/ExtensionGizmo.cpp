@@ -25,6 +25,8 @@ namespace {
         int fixedAxis = -1;
         int lastFrame = 0;
         bool ending = false;
+        size_t historyStart = 0; // where the scene's history was at the press
+        size_t historyIndex = 0; // and in the last frame
     };
 
     editor::ExtensionGizmo::View view;
@@ -96,7 +98,8 @@ namespace {
 
     void endDrag() {
         if (!drag.active) return;
-        editor::CommandHandle::get(drag.sceneId)->endGroup();
+        // all the plugin changed in the drag is one step to undo
+        editor::CommandHandle::get(drag.sceneId)->groupFrom(drag.historyStart);
         drag = ActiveDrag();
     }
 
@@ -177,14 +180,17 @@ editor::ExtensionGizmo::Drag editor::ExtensionGizmo::point(const std::string& id
     Drag result;
     if (!view.camera) return result;
     bool mine = drag.active && drag.sceneId == view.sceneId && drag.owner == owner && drag.id == id;
-    // an undo or redo ended the drag's step, and so the drag
-    if (mine && !drag.ending && !CommandHandle::get(drag.sceneId)->isGrouping()) {
+    CommandHistory* history = mine ? CommandHandle::get(drag.sceneId) : nullptr;
+    if (mine && !drag.ending && history->getIndex() < drag.historyIndex) {
+        // undone in the middle: the rest of the drag goes with it
+        while (history->getIndex() > drag.historyStart && history->undo()) {}
         drag = ActiveDrag();
         mine = false;
         pressed = true;
     }
     if (mine && !drag.ending) {
         drag.lastFrame = ImGui::GetFrameCount();
+        drag.historyIndex = history->getIndex();
         Vector3 at;
         if (planePoint(drag.planeNormal, drag.planeDistance, at)) {
             Vector3 moved = at + drag.offset;
@@ -231,7 +237,8 @@ editor::ExtensionGizmo::Drag editor::ExtensionGizmo::point(const std::string& id
             drag.planeDistance = distance;
             drag.fixedAxis = fixedAxis;
             drag.lastFrame = ImGui::GetFrameCount();
-            CommandHandle::get(view.sceneId)->beginGroup();
+            drag.historyStart = CommandHandle::get(view.sceneId)->getIndex();
+            drag.historyIndex = drag.historyStart;
         }
     }
 

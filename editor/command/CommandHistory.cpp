@@ -36,12 +36,8 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
             list.erase(list.begin() + index, list.end());
         }
 
-        // never with what came before a group; in one, only the steps
-        // of the same change merge, whatever asked for no merge
-        const bool first = grouping && list.size() <= groupStart;
-        if (!first && !list.empty()){
-            const bool merge = grouping ? cmd->canMergeWith(list.back()) : (list.back()->canMerge() && cmd->canMerge());
-            if (merge && cmd->mergeWith(list.back())){
+        if (list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
+            if (cmd->mergeWith(list.back())){
                 // what the older one held is in cmd now
                 delete list.back();
                 list.pop_back();
@@ -67,24 +63,16 @@ bool editor::CommandHistory::addCommandNoMerge(Command* cmd){
     return addCommand(cmd);
 }
 
-void editor::CommandHistory::beginGroup(){
-    endGroup();
-    grouping = true;
-    groupStart = index;
+size_t editor::CommandHistory::getIndex() const{
+    return index;
 }
 
-bool editor::CommandHistory::isGrouping() const{
-    return grouping;
-}
+void editor::CommandHistory::groupFrom(size_t start){
+    if (index != list.size() || start >= index) return;
 
-void editor::CommandHistory::endGroup(){
-    if (!grouping) return;
-    grouping = false;
-    if (index != list.size() || list.size() <= groupStart) return;
-
-    if (list.size() - groupStart > 1){
-        GroupCmd* group = new GroupCmd(std::vector<Command*>(list.begin() + groupStart, list.end()));
-        list.resize(groupStart);
+    if (index - start > 1){
+        GroupCmd* group = new GroupCmd(std::vector<Command*>(list.begin() + start, list.end()));
+        list.resize(start);
         list.push_back(group);
         index = list.size();
     }
@@ -92,7 +80,6 @@ void editor::CommandHistory::endGroup(){
 }
 
 bool editor::CommandHistory::undo(){
-    endGroup();
     if (index > 0 && list[index-1]->canUndo()){
         const bool structural = list[index-1]->affectsStructure();
         list[index-1]->undo();
@@ -112,7 +99,6 @@ bool editor::CommandHistory::undo(){
 }
 
 bool editor::CommandHistory::redo(){
-    endGroup();
     if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
         totalRevision++;
@@ -155,6 +141,5 @@ void editor::CommandHistory::clear(){
     }
     list.clear();
     index = 0;
-    grouping = false;
     totalRevision++;
 }

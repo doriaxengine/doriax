@@ -18,8 +18,6 @@ namespace doriax::editor{
         size_t index = 0; // real index is (index-1)
         static uint64_t totalRevision;
         size_t sceneId = 0;
-        bool grouping = false;
-        size_t groupStart = 0;
 
     public:
         // Called after any command apply/undo/redo with the scene id and affectsStructure().
@@ -32,9 +30,9 @@ namespace doriax::editor{
         bool addCommand(Command* cmd);
         bool addCommandNoMerge(Command* cmd);
 
-        void beginGroup();
-        void endGroup();
-        bool isGrouping() const;
+        // The commands added since the history was at start become one
+        size_t getIndex() const;
+        void groupFrom(size_t start);
 
         // false when the history did not move, also when the command refused
         bool undo();
