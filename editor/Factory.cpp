@@ -1331,16 +1331,16 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
         code << ind << "text.selectionColor = " << formatVector4(text.selectionColor) << ";\n";
     if (text.richText)
         code << ind << "text.richText = true;\n";
-    if (!text.boldFont.empty())
-        code << ind << "text.boldFont = " << formatString(text.boldFont) << ";\n";
-    if (!text.italicFont.empty())
-        code << ind << "text.italicFont = " << formatString(text.italicFont) << ";\n";
-    if (!text.boldItalicFont.empty())
-        code << ind << "text.boldItalicFont = " << formatString(text.boldItalicFont) << ";\n";
-    if (!text.iconTexture.empty())
-        code << formatTexture(indentSpaces, text.iconTexture, "text.iconTexture", projectPath, defaults.iconTexture);
-    for (const SpriteFrameData& icon : text.icons){
-        code << ind << "text.icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
+    if (!text.rich->boldFont.empty())
+        code << ind << "text.rich.edit().boldFont = " << formatString(text.rich->boldFont) << ";\n";
+    if (!text.rich->italicFont.empty())
+        code << ind << "text.rich.edit().italicFont = " << formatString(text.rich->italicFont) << ";\n";
+    if (!text.rich->boldItalicFont.empty())
+        code << ind << "text.rich.edit().boldItalicFont = " << formatString(text.rich->boldItalicFont) << ";\n";
+    if (!text.rich->iconTexture.empty())
+        code << formatTexture(indentSpaces, text.rich->iconTexture, "text.rich.edit().iconTexture", projectPath, defaults.rich->iconTexture);
+    for (const SpriteFrameData& icon : text.rich->icons){
+        code << ind << "text.rich.edit().icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "TextComponent", "text", assignExisting);
     return code.str();

@@ -3410,7 +3410,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             if (settings.tagButtons){
                 // tags go into one text at a time
                 ImGui::BeginDisabled(entities.size() > 1);
-                const bool tagged = drawTagButtons(ImGui::GetID(inputName.c_str()), newValue, sceneProject->scene->getComponent<TextComponent>(entities.front()).icons);
+                const bool tagged = drawTagButtons(ImGui::GetID(inputName.c_str()), newValue, sceneProject->scene->getComponent<TextComponent>(entities.front()).rich->icons);
                 ImGui::EndDisabled();
                 if (tagged){
                     cmd = new PropertyCmd<std::string>(project, sceneProject->id, entities.front(), cpType, id, newValue, settings.onValueChanged);

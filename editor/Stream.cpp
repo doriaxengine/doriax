@@ -6336,11 +6336,11 @@ YAML::Node editor::Stream::encodeTextComponent(const TextComponent& text) {
     if (text.selectable) node["selectable"] = true;
     if (text.selectionColor != defaults.selectionColor) node["selectionColor"] = encodeVector4(text.selectionColor);
     if (text.richText) node["richText"] = true;
-    if (!text.boldFont.empty()) node["boldFont"] = text.boldFont;
-    if (!text.italicFont.empty()) node["italicFont"] = text.italicFont;
-    if (!text.boldItalicFont.empty()) node["boldItalicFont"] = text.boldItalicFont;
-    if (!text.iconTexture.empty()) node["iconTexture"] = encodeTexture(text.iconTexture);
-    for (const SpriteFrameData& icon : text.icons) {
+    if (!text.rich->boldFont.empty()) node["boldFont"] = text.rich->boldFont;
+    if (!text.rich->italicFont.empty()) node["italicFont"] = text.rich->italicFont;
+    if (!text.rich->boldItalicFont.empty()) node["boldItalicFont"] = text.rich->boldItalicFont;
+    if (!text.rich->iconTexture.empty()) node["iconTexture"] = encodeTexture(text.rich->iconTexture);
+    for (const SpriteFrameData& icon : text.rich->icons) {
         node["icons"].push_back(encodeSpriteFrameData(icon));
     }
 
@@ -6389,14 +6389,15 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
     text.selectable = node["selectable"] && node["selectable"].as<bool>();
     text.selectionColor = node["selectionColor"] ? decodeVector4(node["selectionColor"]) : defaults.selectionColor;
     text.richText = node["richText"] && node["richText"].as<bool>();
-    text.boldFont = node["boldFont"] ? node["boldFont"].as<std::string>() : "";
-    text.italicFont = node["italicFont"] ? node["italicFont"].as<std::string>() : "";
-    text.boldItalicFont = node["boldItalicFont"] ? node["boldItalicFont"].as<std::string>() : "";
-    text.iconTexture = node["iconTexture"] ? decodeTexture(node["iconTexture"]) : defaults.iconTexture;
-    text.icons.clear();
+    // only a text with one of these keeps the rich part
+    text.rich = TextRich();
+    if (node["boldFont"]) text.rich.edit().boldFont = node["boldFont"].as<std::string>();
+    if (node["italicFont"]) text.rich.edit().italicFont = node["italicFont"].as<std::string>();
+    if (node["boldItalicFont"]) text.rich.edit().boldItalicFont = node["boldItalicFont"].as<std::string>();
+    if (node["iconTexture"]) text.rich.edit().iconTexture = decodeTexture(node["iconTexture"]);
     if (node["icons"]) {
         for (const YAML::Node& icon : node["icons"]) {
-            text.icons.push_back(decodeSpriteFrameData(icon));
+            text.rich.edit().icons.push_back(decodeSpriteFrameData(icon));
         }
     }
 

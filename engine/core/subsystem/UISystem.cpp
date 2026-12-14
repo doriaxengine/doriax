@@ -273,7 +273,7 @@ std::string UISystem::getFontId(const TextComponent& text) const{
 
     //its sizes and styles do not grow the atlas of the plain texts
     if (text.richText)
-        fontId += "|" + text.boldFont + "|" + text.italicFont + "|" + text.boldItalicFont;
+        fontId += "|" + text.rich->boldFont + "|" + text.rich->italicFont + "|" + text.rich->boldItalicFont;
 
     return fontId;
 }
@@ -315,7 +315,7 @@ bool UISystem::loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutCompo
                 fallbacks.push_back(text.font[i]);
         }
 
-        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize, {text.boldFont, text.italicFont, text.boldItalicFont});
+        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize, {text.rich->boldFont, text.rich->italicFont, text.rich->boldItalicFont});
         if (!text.stbtext) {
             Log::error("Cannot load font atlas from: %s", text.font[0].c_str());
             return false;
@@ -346,8 +346,8 @@ bool UISystem::loadTextImages(TextComponent& text, std::vector<TextLayout::Image
         TextLayout::Image image;
         image.texture = -1;
 
-        auto icon = std::find_if(text.icons.begin(), text.icons.end(), [&](const SpriteFrameData& frame) { return frame.name == textImage.name; });
-        if (icon != text.icons.end()){
+        auto icon = std::find_if(text.rich->icons.begin(), text.rich->icons.end(), [&](const SpriteFrameData& frame) { return frame.name == textImage.name; });
+        if (icon != text.rich->icons.end()){
             image.width = icon->rect.getWidth();
             image.height = icon->rect.getHeight();
             // a trimmed frame keeps its height, not its sides
@@ -355,9 +355,10 @@ bool UISystem::loadTextImages(TextComponent& text, std::vector<TextLayout::Image
                 image.region = Rect(0, icon->region.getY(), 1, icon->region.getHeight());
                 image.height /= icon->region.getHeight();
             }
-            if (load(text.iconTexture)){
-                const float width = text.iconTexture.getWidth();
-                const float height = text.iconTexture.getHeight();
+            Texture& iconTexture = text.rich.edit().iconTexture;
+            if (load(iconTexture)){
+                const float width = iconTexture.getWidth();
+                const float height = iconTexture.getHeight();
                 image.texture = 0;
                 image.rect = Rect(icon->rect.getX() / width, icon->rect.getY() / height, icon->rect.getWidth() / width, icon->rect.getHeight() / height);
             }
@@ -381,7 +382,8 @@ bool UISystem::loadTextImages(TextComponent& text, std::vector<TextLayout::Image
 
         images.push_back(image);
     }
-    text.imageTextures = imageTextures;
+    if (!imageTextures.empty() || !text.rich->imageTextures.empty())
+        text.rich.edit().imageTextures = imageTextures;
 
     return finished;
 }
@@ -4081,9 +4083,7 @@ void UISystem::showHint(){
 
     TextComponent text;
     text.font = owner->font;
-    text.boldFont = owner->boldFont;
-    text.italicFont = owner->italicFont;
-    text.boldItalicFont = owner->boldItalicFont;
+    text.rich = owner->rich;
     text.fontSize = std::max((unsigned int)(owner->fontSize * ownerTransform->worldScale.y * 0.85f), 10u);
     text.richText = true;
     text.text = "[table=1][cell bg=#101014f2 border=#ffffff40 padding=8,5,8,5]" + RichText::escape(hint) + "[/cell][/table]";

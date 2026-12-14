@@ -892,8 +892,11 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
         for (std::string& font : text.font) {
             fontChanged |= !font.empty() && transform(font);
         }
-        for (std::string* font : {&text.boldFont, &text.italicFont, &text.boldItalicFont}) {
-            fontChanged |= !font->empty() && transform(*font);
+        if (text.rich.has()) {
+            TextRichData& rich = text.rich.edit();
+            for (std::string* font : {&rich.boldFont, &rich.italicFont, &rich.boldItalicFont}) {
+                fontChanged |= !font->empty() && transform(*font);
+            }
         }
         fontChanged |= text.richText && visitTagValues(text.text, "font", "", transform);
         if (fontChanged) {
@@ -901,13 +904,13 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
             changed = true;
         }
 
-        bool iconChanged = visitTexturePaths(text.iconTexture, transform);
+        bool iconChanged = text.rich.has() && visitTexturePaths(text.rich.edit().iconTexture, transform);
         // without extension it is the name of an icon
         iconChanged |= text.richText && visitTagValues(text.text, "img", "[/img]", [&](std::string& image) {
             return image.find('.') != std::string::npos && transform(image);
         });
         if (iconChanged) {
-            text.imageTextures.clear();
+            if (text.rich.has()) text.rich.edit().imageTextures.clear();
             text.needUpdateText = true;
             changed = true;
         }
@@ -1060,8 +1063,8 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
     });
 
     visitComponents(registry->getComponentArray<TextComponent>(), [&](TextComponent& text) {
-        addTexture(text.iconTexture, true);
-        for (const Texture& texture : text.imageTextures) {
+        addTexture(text.rich->iconTexture, true);
+        for (const Texture& texture : text.rich->imageTextures) {
             addTexture(texture, true);
         }
     });
@@ -3709,7 +3712,7 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
     auto texts = registry->getComponentArray<TextComponent>();
     for (size_t i = 0; i < texts->size(); i++) {
         TextComponent& text = texts->getComponentFromIndex(i);
-        const std::string sheetPath = SpriteSheet::getSheetPath(text.iconTexture.getPath());
+        const std::string sheetPath = SpriteSheet::getSheetPath(text.rich->iconTexture.getPath());
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
         // a sheet that could not be packed
         if (!packed && !sheetPath.empty()) {
@@ -3722,11 +3725,11 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
                 icons.push_back({frame.name, frame.rect, frame.region});
             }
         }
-        const bool same = std::equal(icons.begin(), icons.end(), text.icons.begin(), text.icons.end(), [](const SpriteFrameData& a, const SpriteFrameData& b) {
+        const bool same = std::equal(icons.begin(), icons.end(), text.rich->icons.begin(), text.rich->icons.end(), [](const SpriteFrameData& a, const SpriteFrameData& b) {
             return a.name == b.name && a.rect == b.rect && a.region == b.region;
         });
         if (!same) {
-            text.icons = icons;
+            text.rich.edit().icons = icons;
             text.needUpdateText = true;
             changed = true;
         }
@@ -3759,7 +3762,7 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
         auto texts = registry->getComponentArray<TextComponent>();
         for (size_t i = 0; i < texts->size(); i++) {
             TextComponent& text = texts->getComponentFromIndex(i);
-            if (!text.richText || SpriteSheet::getSheetPath(text.iconTexture.getPath()) != sheetPath) {
+            if (!text.richText || SpriteSheet::getSheetPath(text.rich->iconTexture.getPath()) != sheetPath) {
                 continue;
             }
             const bool textChanged = visitTagValues(text.text, "img", "[/img]", [&](std::string& name) {

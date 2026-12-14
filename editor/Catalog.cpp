@@ -64,6 +64,18 @@ namespace {
         return {name, type, updateFlags, &nullPropertyPtr, &getMemberRef<Component, Member, MemberPtr>};
     }
 
+    // the rich part of a text, made when a property asks it
+    template<typename Member, Member TextRichData::*MemberPtr>
+    void* getTextRichDef() {
+        static TextRichData defaults;
+        return &(defaults.*MemberPtr);
+    }
+
+    template<typename Member, Member TextRichData::*MemberPtr>
+    void* getTextRichRef(void* comp) {
+        return &(static_cast<TextComponent*>(comp)->rich.edit().*MemberPtr);
+    }
+
     constexpr FastPropertyDescriptor makeCustomProperty(const char* name, PropertyType type, uint64_t updateFlags, FastDefGetter getDef, FastRefGetter getRef) {
         return {name, type, updateFlags, getDef, getRef};
     }
@@ -663,10 +675,10 @@ namespace {
         makeFastProperty<TextComponent, Vector2, &TextComponent::shadowOffset>("shadowOffset", PropertyType::Vector2, UpdateFlags_Text),
         makeFastProperty<TextComponent, Vector4, &TextComponent::shadowColor>("shadowColor", PropertyType::Vector4, UpdateFlags_Text),
         makeFastProperty<TextComponent, bool, &TextComponent::richText>("richText", PropertyType::Bool, UpdateFlags_Text_Atlas),
-        makeFastProperty<TextComponent, std::string, &TextComponent::boldFont>("boldFont", PropertyType::String, UpdateFlags_Text_Atlas),
-        makeFastProperty<TextComponent, std::string, &TextComponent::italicFont>("italicFont", PropertyType::String, UpdateFlags_Text_Atlas),
-        makeFastProperty<TextComponent, std::string, &TextComponent::boldItalicFont>("boldItalicFont", PropertyType::String, UpdateFlags_Text_Atlas),
-        makeFastProperty<TextComponent, Texture, &TextComponent::iconTexture>("iconTexture", PropertyType::Texture, UpdateFlags_Text),
+        makeCustomProperty("boldFont", PropertyType::String, UpdateFlags_Text_Atlas, &getTextRichDef<std::string, &TextRichData::boldFont>, &getTextRichRef<std::string, &TextRichData::boldFont>),
+        makeCustomProperty("italicFont", PropertyType::String, UpdateFlags_Text_Atlas, &getTextRichDef<std::string, &TextRichData::italicFont>, &getTextRichRef<std::string, &TextRichData::italicFont>),
+        makeCustomProperty("boldItalicFont", PropertyType::String, UpdateFlags_Text_Atlas, &getTextRichDef<std::string, &TextRichData::boldItalicFont>, &getTextRichRef<std::string, &TextRichData::boldItalicFont>),
+        makeCustomProperty("iconTexture", PropertyType::Texture, UpdateFlags_Text, &getTextRichDef<Texture, &TextRichData::iconTexture>, &getTextRichRef<Texture, &TextRichData::iconTexture>),
         makeFastProperty<TextComponent, bool, &TextComponent::selectable>("selectable", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<TextComponent, Vector4, &TextComponent::selectionColor>("selectionColor", PropertyType::Vector4, UpdateFlags_Text),
     };

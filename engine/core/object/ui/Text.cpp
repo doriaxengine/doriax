@@ -15,6 +15,11 @@
 
 using namespace doriax;
 
+const TextRichData& TextRich::getDefaults(){
+    static const TextRichData defaults;
+    return defaults;
+}
+
 Text::Text(Scene* scene): UILayout(scene){
     addComponent<UIComponent>();
     addComponent<TextComponent>();
@@ -254,8 +259,8 @@ std::string Text::getFont(unsigned int index) const{
 void Text::setBoldFont(const std::string& font){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    if (textcomp.boldFont != font){
-        textcomp.boldFont = font;
+    if (textcomp.rich->boldFont != font){
+        textcomp.rich.edit().boldFont = font;
 
         textcomp.needReloadAtlas = true;
         textcomp.needUpdateText = true;
@@ -265,14 +270,14 @@ void Text::setBoldFont(const std::string& font){
 std::string Text::getBoldFont() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    return textcomp.boldFont;
+    return textcomp.rich->boldFont;
 }
 
 void Text::setItalicFont(const std::string& font){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    if (textcomp.italicFont != font){
-        textcomp.italicFont = font;
+    if (textcomp.rich->italicFont != font){
+        textcomp.rich.edit().italicFont = font;
 
         textcomp.needReloadAtlas = true;
         textcomp.needUpdateText = true;
@@ -282,14 +287,14 @@ void Text::setItalicFont(const std::string& font){
 std::string Text::getItalicFont() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    return textcomp.italicFont;
+    return textcomp.rich->italicFont;
 }
 
 void Text::setBoldItalicFont(const std::string& font){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    if (textcomp.boldItalicFont != font){
-        textcomp.boldItalicFont = font;
+    if (textcomp.rich->boldItalicFont != font){
+        textcomp.rich.edit().boldItalicFont = font;
 
         textcomp.needReloadAtlas = true;
         textcomp.needUpdateText = true;
@@ -299,34 +304,35 @@ void Text::setBoldItalicFont(const std::string& font){
 std::string Text::getBoldItalicFont() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    return textcomp.boldItalicFont;
+    return textcomp.rich->boldItalicFont;
 }
 
 void Text::setIconTexture(const std::string& path){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    textcomp.iconTexture.setPath(path);
+    textcomp.rich.edit().iconTexture.setPath(path);
     textcomp.needUpdateText = true;
 }
 
 std::string Text::getIconTexture() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    return textcomp.iconTexture.getPath();
+    return textcomp.rich->iconTexture.getPath();
 }
 
 void Text::addIcon(const std::string& name, const Rect& rect){
     TextComponent& textcomp = getComponent<TextComponent>();
 
     // a name added again takes the new rect
-    auto icon = std::find_if(textcomp.icons.begin(), textcomp.icons.end(), [&name](const SpriteFrameData& frame){
+    std::vector<SpriteFrameData>& icons = textcomp.rich.edit().icons;
+    auto icon = std::find_if(icons.begin(), icons.end(), [&name](const SpriteFrameData& frame){
         return frame.name == name;
     });
-    if (icon != textcomp.icons.end()){
+    if (icon != icons.end()){
         icon->rect = rect;
         icon->region = Rect();
     }else{
-        textcomp.icons.push_back({name, rect, Rect()});
+        icons.push_back({name, rect, Rect()});
     }
     textcomp.needUpdateText = true;
 }
@@ -334,7 +340,8 @@ void Text::addIcon(const std::string& name, const Rect& rect){
 void Text::clearIcons(){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    textcomp.icons.clear();
+    if (textcomp.rich.has())
+        textcomp.rich.edit().icons.clear();
     textcomp.needUpdateText = true;
 }
 

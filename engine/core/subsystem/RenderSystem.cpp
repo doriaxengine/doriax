@@ -7422,7 +7422,8 @@ void RenderSystem::drawText(TextComponent& text, UIComponent& ui){
             color = Vector4(1.0f, 1.0f, 1.0f, ui.color.w);
 
             if (range.texture >= 0){
-                Texture& texture = (range.texture == 0) ? text.iconTexture : text.imageTextures[range.texture - 1];
+                TextRichData& rich = text.rich.edit();
+                Texture& texture = (range.texture == 0) ? rich.iconTexture : rich.imageTextures[range.texture - 1];
                 TextureRender* icon = texture.getRender(&emptyWhite);
                 if (!icon || !icon->isCreated())
                     continue;

@@ -93,8 +93,11 @@ extern "C" {
 
     EMSCRIPTEN_KEEPALIVE
     void clipboard_paste_callback(const char* text) {
-        // the browser gives a text only when the player pastes it
+        // the browser gives a text only when the player pastes,
+        // by a key or its menu: the paste is made here, once
         doriax::System::instance().System::setClipboardText(text);
+        doriax::Engine::systemKeyDown(D_KEY_V, false, D_MODIFIER_CONTROL);
+        doriax::Engine::systemKeyUp(D_KEY_V, false, 0);
     }
 
     EMSCRIPTEN_KEEPALIVE 
@@ -673,17 +676,12 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
     if (eventType == EMSCRIPTEN_EVENT_KEYDOWN){
         resumeAudio();
 
-        // the text to paste comes after this event, so the key waits for it
+        // the paste event that follows makes it, with the text
         // Command on a Mac, where Control pastes nothing
         static const bool apple = EM_ASM_INT({ return /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 1 : 0; }) != 0;
         const bool paste = (code == D_KEY_V && (apple ? e->metaKey : e->ctrlKey)) || (code == D_KEY_INSERT && e->shiftKey);
-        if (paste){
-            emscripten_async_call([](void* arg){
-                const int key = (int)(intptr_t)arg;
-                doriax::Engine::systemKeyDown(key >> 8, false, key & 0xFF);
-            }, (void*)(intptr_t)((code << 8) | modifiers), 0);
+        if (paste)
             return 0;
-        }
 
         // the browser would select or copy the page as well
         if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
