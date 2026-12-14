@@ -23,6 +23,8 @@
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
 #include "component/TextEditComponent.h"
+#include "component/TextComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/SoundComponent.h"
 #include "component/ActionComponent.h"
 #include "pool/TexturePool.h"
@@ -969,6 +971,21 @@ void Engine::clearComponentSubscriptions(Scene* scene) {
         TextEditComponent& textEdit = textEdits->getComponentFromIndex(i);
         textEdit.onChange.clear();
         textEdit.onSubmit.clear();
+    }
+
+    auto texts = scene->getComponentArray<TextComponent>();
+    for (size_t i = 0; i < texts->size(); i++) {
+        TextComponent& text = texts->getComponentFromIndex(i);
+        text.onLinkClick.clear();
+        text.onLinkEnter.clear();
+        text.onLinkLeave.clear();
+        text.onHintEnter.clear();
+        text.onHintLeave.clear();
+    }
+
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (size_t i = 0; i < views->size(); i++) {
+        views->getComponentFromIndex(i).onScroll.clear();
     }
 
     auto sounds = scene->getComponentArray<SoundComponent>();
@@ -1925,15 +1942,19 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
             navigationSources.insert({UI_KEYBOARD, key});
     }
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
-        Engine::onKeyDown.call(key, repeat, mods);
-    uiEventReceived = false;
-
+    // a focused field takes its keys before gameplay sees them
     bool taken = false;
     for (Scene* scene : getScenesSnapshot()){
         if (canSendUIEvents(scene) && scene->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods))
             taken = true;
     }
+    // and their release, as for the navigation
+    if (taken && !repeat)
+        navigationSources.insert({UI_KEYBOARD, key});
+
+    if (!ignoreEventsHandledByUI || !(uiEventReceived || taken))
+        Engine::onKeyDown.call(key, repeat, mods);
+    uiEventReceived = false;
     //-----------------
     return taken;
 }
