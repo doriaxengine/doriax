@@ -141,7 +141,6 @@ namespace doriax::editor {
         static std::string getCMakeCondition(const std::set<std::string>& platforms);
 
         // Files with these extensions (all when empty), sorted, relative
-        // Of the C and C++ sources an editor part builds from
         static const std::set<std::string>& getSourceExtensions();
         static std::vector<std::filesystem::path> listFiles(const std::filesystem::path& dir, const std::set<std::string>& extensions);
 

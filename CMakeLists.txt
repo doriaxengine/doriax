@@ -613,7 +613,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/SpriteSheet.cpp
     ${EDITOR_DIR}/util/NativePlugins.cpp
     ${EDITOR_DIR}/util/EditorExtension.cpp
-    ${EDITOR_DIR}/util/EditorExtensions.cpp
+    ${EDITOR_DIR}/util/ExtensionManager.cpp
     ${EDITOR_DIR}/util/ExtensionGizmo.cpp
     ${EDITOR_DIR}/util/ExtensionUI.cpp
     ${EDITOR_DIR}/util/LuaExtension.cpp
@@ -696,6 +696,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/command/CommandHandle.cpp
     ${EDITOR_DIR}/command/CommandHistory.cpp
     ${EDITOR_DIR}/command/type/AddChildSceneCmd.cpp
+    ${EDITOR_DIR}/command/type/GroupCmd.cpp
     ${EDITOR_DIR}/command/type/AddComponentCmd.cpp
     ${EDITOR_DIR}/command/type/RemoveComponentCmd.cpp
     ${EDITOR_DIR}/command/type/CreateEntityCmd.cpp

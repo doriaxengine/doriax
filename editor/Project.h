@@ -394,7 +394,6 @@ namespace doriax::editor{
         std::atomic<bool> generatedSourcesDirty{false};
 
         std::vector<SceneProject> scenes;
-        // changes as scenes are added, removed, opened or closed
         uint64_t scenesRevision = 0;
         int sceneTypeChanges = 0;  // queued by setSceneType
         int stopCleanups = 0;      // queued by finalizeStop
@@ -785,8 +784,6 @@ namespace doriax::editor{
         // Applies new roots: referenced files outside them are moved in keeping their
         // layout, then every stored reference is rewritten and saved. False with error on failure.
         bool changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error = nullptr);
-        // Why dir can't be the assets or Lua directory, named name, or nothing:
-        // it is the project folder or one in it, not hidden, and no link leads out
         std::string checkRootDir(const std::filesystem::path& dir, const std::string& name) const;
 
         void setPackNativeResources(bool enabled);
@@ -878,7 +875,6 @@ namespace doriax::editor{
         std::filesystem::path getImportedModelPath(const std::filesystem::path& fbxPath) const;
         // Stops the reimports while an export reads the scenes
         void setFbxImportsPaused(bool paused);
-        // True while an export runs
         bool areFbxImportsPaused() const;
         // For exports: applies the reloads of imports done before, fails while one of their models loads
         bool flushFbxReloads(std::string& error);
@@ -944,22 +940,15 @@ namespace doriax::editor{
         void cleanupSceneFilePath(const std::filesystem::path& deletedPath);
         void cleanupEntityBundleFilePath(const std::filesystem::path& deletedPath);
         void cleanupScriptFilePath(const std::filesystem::path& deletedPath);
-        // Textures a deleted file was taken out of, by their place in the
-        // walk over scenes and bundles, to put back when it returns
         struct ClearedTextures {
             size_t visited = 0;
             std::vector<std::pair<size_t, Texture>> textures;
         };
         void cleanupAssetFilePath(const std::filesystem::path& deletedPath, ClearedTextures* cleared = nullptr);
-        // Those still empty get their texture back; none when scenes
-        // or bundles changed shape since
         void restoreClearedTextures(const ClearedTextures& cleared);
         void cleanupShaderFilePath(const std::filesystem::path& deletedPath);
-        // A file editor extensions imported, whose made files follow it
         bool isPluginImportSource(const std::filesystem::path& path) const;
-        // An asset image loaded again in every scene and bundle
         void reloadTextureFile(const std::string& path);
-        // Its import's files, named for oldRelative and newRelative
         std::vector<std::pair<std::filesystem::path, std::filesystem::path>> getPluginImportRenames(
             const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative) const;
 
@@ -1028,7 +1017,6 @@ namespace doriax::editor{
 
         std::vector<SceneProject>& getScenes();
         const std::vector<SceneProject>& getScenes() const;
-        // A loop over the scenes stops when it changes
         uint64_t getScenesRevision() const;
 
         // Flushes the compiled shader file caches and flags what uses one for reload,

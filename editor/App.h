@@ -31,7 +31,7 @@
 #include "window/dialog/ExportWindow.h"
 #include "window/dialog/EditorSettingsWindow.h"
 #include "window/dialog/ProjectSettingsWindow.h"
-#include "util/EditorExtensions.h"
+#include "util/ExtensionManager.h"
 #include "window/dialog/BundlesWindow.h"
 #include "window/dialog/AboutWindow.h"
 #include "window/dialog/ScenesWindow.h"
@@ -212,7 +212,7 @@ namespace doriax::editor{
         EditorSettingsWindow editorSettingsWindow;
         ProjectSettingsWindow projectSettingsWindow;
         // the editor parts of the project's plugins
-        EditorExtensions extensions;
+        ExtensionManager extensions;
         BundlesWindow bundlesWindow;
         AboutWindow aboutWindow;
         ScenesWindow scenesWindow;
@@ -398,7 +398,7 @@ namespace doriax::editor{
         Structure* getStructureWindow() const;
         TerrainEditWindow* getTerrainEditWindow() const;
         TilemapEditWindow* getTilemapEditWindow() const;
-        EditorExtensions& getExtensions();
+        ExtensionManager& getExtensions();
         AiChatWindow* getAiChatWindow() const;
         ai::McpServer* getMcpServer() const;
         void openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat = false);

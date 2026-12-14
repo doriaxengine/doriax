@@ -3,7 +3,7 @@
 
 #include "LuaExtension.h"
 
-#include "EditorExtensions.h"
+#include "ExtensionManager.h"
 #include "ExtensionGizmo.h"
 #include "ExtensionUI.h"
 #include "Project.h"
@@ -35,14 +35,12 @@ namespace {
         return extension;
     }
 
-    // A Lua function kept in the registry while the editor may call it
     struct LuaFunction {
         // the state's main thread: a coroutine the call came from can go
         lua_State* L;
         int ref;
         std::shared_ptr<bool> open;
 
-        // the one at this stack index
         LuaFunction(lua_State* from, int index) : open(getExtension(from)->getOpen()) {
             lua_rawgeti(from, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
             L = lua_tothread(from, -1);
@@ -97,7 +95,6 @@ namespace {
         return failed ? lua_error(L) : 0;
     }
 
-    // True when the editor's answer is an error, left on the stack
     bool pushError(lua_State* L, const std::string& error) {
         if (error.empty()) return false;
         lua_pushlstring(L, error.data(), error.size());
@@ -133,7 +130,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.on(event, callback)
     int luaOn(lua_State* L) {
         const char* event = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -156,7 +152,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addGizmo(draw): draw(view) runs for each scene view being edited
     int luaAddGizmo(lua_State* L) {
         luaL_checktype(L, 1, LUA_TFUNCTION);
         editor::LuaExtension* extension = getExtension(L);
@@ -200,7 +195,6 @@ namespace {
         lua_setfield(L, -2, "files");
     }
 
-    // Editor.addContextItem(menu, path, callback)
     int luaAddContextItem(lua_State* L) {
         const char* menu = luaL_checkstring(L, 1);
         const char* path = luaL_checkstring(L, 2);
@@ -219,14 +213,12 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addInspector(title, draw, options)
     int luaAddInspector(lua_State* L) {
         const char* title = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
         const bool options = !lua_isnoneornil(L, 3);
         if (options) luaL_checktype(L, 3, LUA_TTABLE);
         lua_settop(L, 3);
-        // the component names first, as texts of the stack
         int count = 0;
         if (options && lua_getfield(L, 3, "components") != LUA_TNIL) {
             luaL_checktype(L, 4, LUA_TTABLE);
@@ -252,7 +244,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addToolbarButton(label, callback, tooltip)
     int luaAddToolbarButton(lua_State* L) {
         const char* label = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -271,7 +262,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addAssetType({name, extensions, icon, version, ...})
     int luaAddAssetType(lua_State* L) {
         luaL_checktype(L, 1, LUA_TTABLE);
         lua_settop(L, 1);
@@ -297,7 +287,6 @@ namespace {
         } else {
             return luaL_error(L, "Editor.addAssetType: extensions is a text or a list of texts, as \".txt\"");
         }
-        // a number becomes its text, in place
         if (!lua_isnil(L, 5)) lua_tostring(L, 5);
         bool failed = false;
         {
@@ -328,7 +317,6 @@ namespace {
                         lua_pushlstring(L, asset.data(), asset.size());
                         return 3;
                     }, &answer, "it returned false");
-                    // an error is in the Output window already
                     return extension->lastError.empty() ? answer : std::string("its error is above");
                 };
             }
@@ -366,7 +354,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.setThumbnail(path, image): nil removes it
     int luaSetThumbnail(lua_State* L) {
         const char* path = luaL_checkstring(L, 1);
         const char* image = luaL_optstring(L, 2, "");
@@ -377,7 +364,6 @@ namespace {
         return raise(L, failed);
     }
 
-    // "project", the default, or "user"
     bool checkUserScope(lua_State* L, int index) {
         static const char* const scopes[] = {"project", "user", nullptr};
         return luaL_checkoption(L, index, "project", scopes) == 1;
@@ -386,7 +372,6 @@ namespace {
     void pushJson(lua_State* L, const Json& value, int depth);
     bool toJson(lua_State* L, int index, int depth, Json& out, std::string& error);
 
-    // Editor.getSetting(name, default, scope)
     int luaGetSetting(lua_State* L) {
         const char* name = luaL_checkstring(L, 1);
         const bool user = checkUserScope(L, 3);
@@ -401,7 +386,6 @@ namespace {
         return 1;
     }
 
-    // Editor.setSetting(name, value, scope): nil removes it
     int luaSetSetting(lua_State* L) {
         const char* name = luaL_checkstring(L, 1);
         luaL_checkany(L, 2);
@@ -417,9 +401,7 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.run(command, callback, options): its id
     int luaRun(lua_State* L) {
-        // a shell command, or a program and its arguments
         const bool list = lua_istable(L, 1);
         const char* command = list ? "" : luaL_checkstring(L, 1);
         const lua_Integer count = list ? static_cast<lua_Integer>(lua_rawlen(L, 1)) : 0;
@@ -469,7 +451,6 @@ namespace {
         return luaL_error(L, "Editor.run: no folder \"%s\"", lua_tostring(L, 4));
     }
 
-    // Editor.cancel(id): whether the program was still running
     int luaCancel(lua_State* L) {
         const lua_Integer id = luaL_checkinteger(L, 1);
         lua_pushboolean(L, getExtension(L)->cancel(static_cast<int>(id)));
@@ -502,7 +483,6 @@ namespace {
         return 1;
     }
 
-    // Editor.isHeadless(): in a command line export
     int luaIsHeadless(lua_State* L) {
         lua_pushboolean(L, getExtension(L)->getManager().isHeadless());
         return 1;
@@ -632,7 +612,6 @@ namespace {
         }
     }
 
-    // Editor.call(tool, args): data and message, or nil and message
     int luaCall(lua_State* L) {
         const char* name = luaL_checkstring(L, 1);
         bool busy = false;
@@ -682,7 +661,6 @@ namespace {
         return lua_error(L);
     }
 
-    // Editor.tools(): what Editor.call takes
     int luaTools(lua_State* L) {
         const std::vector<editor::ai::ToolDefinition> tools = editor::ai::EditorActionRegistry::tools();
         lua_createtable(L, static_cast<int>(tools.size()), 0);
@@ -758,7 +736,6 @@ namespace {
         return 1;
     }
 
-    // Widgets that edit a value return it, then whether it changed this frame
     int uiCheckbox(lua_State* L) {
         checkDrawing(L);
         bool value = lua_toboolean(L, 2) != 0;
@@ -809,7 +786,6 @@ namespace {
         return 2;
     }
 
-    // UI.combo(label, index, items): index starts at 1, as Lua lists do
     int uiCombo(lua_State* L) {
         checkDrawing(L);
         const char* label = luaL_checkstring(L, 1);
@@ -844,7 +820,6 @@ namespace {
         if (!editor::ExtensionGizmo::isDrawing()) luaL_error(L, "Gizmo functions run only while a gizmo draws");
     }
 
-    // A number of a table, by name or by place; false when it has none
     bool getNumber(lua_State* L, int table, const char* name, int place, float& value) {
         if (lua_getfield(L, table, name) == LUA_TNIL) {
             lua_pop(L, 1);
@@ -856,7 +831,6 @@ namespace {
         return found;
     }
 
-    // {x, y, z} or {x = , y = , z = }; z is 0 when left out
     Vector3 checkPosition(lua_State* L, int index) {
         luaL_checktype(L, index, LUA_TTABLE);
         Vector3 position(0, 0, 0);
@@ -867,7 +841,6 @@ namespace {
         return position;
     }
 
-    // {r, g, b, a} or named, from 0 to 1; nil is the default
     Vector4 optColor(lua_State* L, int index) {
         Vector4 color = editor::ExtensionGizmo::getDefaultColor();
         if (lua_isnoneornil(L, index)) return color;
@@ -889,7 +862,6 @@ namespace {
         lua_setfield(L, -2, "z");
     }
 
-    // Gizmo.line(from, to, color, width)
     int gizmoLine(lua_State* L) {
         checkGizmo(L);
         const Vector3 from = checkPosition(L, 1);
@@ -900,7 +872,6 @@ namespace {
         return 0;
     }
 
-    // Gizmo.text(position, text, color)
     int gizmoText(lua_State* L) {
         checkGizmo(L);
         const Vector3 position = checkPosition(L, 1);
@@ -911,8 +882,6 @@ namespace {
         return 0;
     }
 
-    // Gizmo.point(id, position, options): the position, whether it
-    // moved in this frame and whether its drag ended in it
     int gizmoPoint(lua_State* L) {
         checkGizmo(L);
         const char* id = luaL_checkstring(L, 1);
@@ -1047,7 +1016,6 @@ std::string editor::LuaExtension::load() {
     lua_pushlightuserdata(L, this);
     lua_setfield(L, LUA_REGISTRYINDEX, extensionKey);
 
-    // require() finds the other scripts of the folder
     const std::string dir = FileUtils::pathToGenericUtf8(getDir());
     lua_getglobal(L, "package");
     lua_pushstring(L, (dir + "/?.lua;" + dir + "/?/init.lua").c_str());
@@ -1073,7 +1041,6 @@ std::string editor::LuaExtension::load() {
     }
     std::string error;
     if (status != LUA_OK) {
-        // its windows show it until the script is fixed
         const char* message = lua_tostring(L, -1);
         error = "Plugin " + getPlugin() + ": " + (message ? message : "error");
         lua_pop(L, 1);

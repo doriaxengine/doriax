@@ -33,7 +33,6 @@ namespace doriax::editor {
         bool run(const std::string& command, const fs::path& workingDir,
                  const std::function<void(const std::string&)>& onLine = {});
 
-        // A program and its arguments, as they are: no shell reads them
         bool runProgram(const std::vector<std::string>& program, const fs::path& workingDir,
                         const std::function<void(const std::string&)>& onLine = {});
 
@@ -44,9 +43,7 @@ namespace doriax::editor {
         void setFirstInput(const std::string& text);
         // The next run() passes the output on as it comes, not line by line
         void setRawOutput(bool enabled);
-        // run() doesn't log how the process ended
         void setQuiet(bool enabled);
-        // Of the last run(); -1 when it did not exit by itself
         int getExitCode() const;
 
         // Request cancellation and terminate the running process (if any).

@@ -216,13 +216,11 @@ public:
         return std::string(utf8.begin(), utf8.end());
     }
 
-    // path is folder or one in it, compared by name only
     static bool isWithin(const std::filesystem::path& path, const std::filesystem::path& folder) {
         const std::filesystem::path inner = path.lexically_normal();
         const std::filesystem::path outer = folder.lexically_normal();
         auto part = inner.begin();
         for (auto it = outer.begin(); it != outer.end(); ++it) {
-            // a trailing separator is an empty last part
             if (it->empty() && std::next(it) == outer.end()) break;
             if (part == inner.end() || *part != *it) return false;
             ++part;

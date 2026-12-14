@@ -15,7 +15,7 @@ namespace doriax::editor {
     // sources and loads, which uses the editor through doriax_editor.h
     class NativeExtension : public EditorExtension {
     public:
-        NativeExtension(EditorExtensions& manager, const std::string& plugin, const std::filesystem::path& dir,
+        NativeExtension(ExtensionManager& manager, const std::string& plugin, const std::filesystem::path& dir,
                         const std::filesystem::path& projectPath);
         ~NativeExtension() override;
 
@@ -25,13 +25,10 @@ namespace doriax::editor {
         bool isLoading() const override;
         const char* getKind() const override { return "native"; }
 
-        // The folder has C or C++ sources
         static bool hasSources(const std::filesystem::path& dir);
 
-        // Around a call into the library, for crash reports
         void enter();
         void leave();
-        // Keeps a text for the library to read, until the next one
         const char* answer(const std::string& error);
 
         std::string resultText;
@@ -54,7 +51,6 @@ namespace doriax::editor {
         void (*stopFunction)() = nullptr;
         DoriaxEditorApi api;
         std::string answerText;
-        // frames until the crash marker goes
         int markerFrames = 0;
 
         std::filesystem::path getMarkerPath() const;

@@ -23,7 +23,6 @@ namespace doriax::editor::ExtensionUI {
     bool inputFloat(const char* label, float& value);
     bool inputInt(const char* label, int& value);
     bool sliderFloat(const char* label, float& value, float minValue, float maxValue);
-    // index from 0; out of the list shows no item
     bool combo(const char* label, int& index, const std::vector<std::string>& items);
 
 }

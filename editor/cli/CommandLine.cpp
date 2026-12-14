@@ -11,7 +11,7 @@
 #include "Platform.h"
 #include "Project.h"
 #include "LuaBinding.h"
-#include "util/EditorExtensions.h"
+#include "util/ExtensionManager.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
 #include "pool/ShaderPool.h"
@@ -52,7 +52,6 @@ using ::doriax::ShaderType;
 namespace fs = std::filesystem;
 
 struct ExportCliOptions {
-    // the project's plugins' editor parts run, as for a trusted project
     bool trust = false;
     fs::path projectPath;
     fs::path targetDir;
@@ -87,9 +86,8 @@ struct EngineRuntimeGuard {
     }
 };
 
-// Gives the export's events to the plugins' editor parts
 struct ExportEditorHost : public EditorHost {
-    EditorExtensions* extensions = nullptr;
+    ExtensionManager* extensions = nullptr;
 
     void postPluginEvent(const std::string& event, const std::vector<std::string>& args) override {
         if (extensions) extensions->post(event, args);
@@ -593,7 +591,6 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         return 0;
     }
 
-    // a project keeps its files inside its folder
     for (const auto& [dir, name] : {std::make_pair(options.assetsDir, "assets directory"), std::make_pair(options.luaDir, "Lua directory")}) {
         const std::string outside = dir.empty() ? std::string() : project.checkRootDir(dir, name);
         if (!outside.empty()) {
@@ -626,9 +623,7 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         Out::warning("Start scene not found: %s", options.startScene.c_str());
     }
 
-    // the plugins' editor parts import their files and check the export
-    // as in the editor, when the project is trusted here or with --trust
-    EditorExtensions extensions;
+    ExtensionManager extensions;
     exportHost.extensions = &extensions;
     extensions.loadHeadless(&project, options.trust);
     if (!extensions.getUntrustedPlugins().empty()) {
@@ -641,7 +636,6 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
     Exporter exporter;
     const bool success = exporter.exportProject(&project, config);
     const ExportProgress progress = exporter.getProgress();
-    // afterExport, what the export saved and projectClosed
     extensions.closeHeadless();
     exportHost.extensions = nullptr;
 

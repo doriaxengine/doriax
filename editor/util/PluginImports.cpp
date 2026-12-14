@@ -89,7 +89,6 @@ std::vector<fs::path> editor::PluginImports::listOutputs(const fs::path& importP
     }
     const fs::path source = importPath / assetPath;
     const std::string prefix = FileUtils::pathToUtf8(assetPath.filename()) + ".";
-    // the names of assets beside it that start the same way
     std::vector<std::string> longer;
     for (const auto& [other, stamp] : record.imports) {
         const fs::path otherPath = FileUtils::pathFromUtf8(other);
@@ -123,7 +122,6 @@ bool editor::PluginImports::hasOutputs(const fs::path& importPath, const std::st
 void editor::PluginImports::removeOutputs(const fs::path& importPath, const std::string& asset, const Record& record) {
     std::error_code ec;
     for (const fs::path& output : listOutputs(importPath, asset, record)) fs::remove(output, ec);
-    // no empty folders left in the mirror
     fs::path folder = (importPath / FileUtils::pathFromUtf8(asset)).parent_path();
     const fs::path root = importPath.lexically_normal();
     while (folder.lexically_normal() != root && folder.lexically_normal().native().size() > root.native().size()

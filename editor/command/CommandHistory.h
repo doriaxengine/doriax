@@ -33,8 +33,6 @@ namespace doriax::editor{
         bool addCommand(Command* cmd);
         bool addCommandNoMerge(Command* cmd);
 
-        // Commands added until endGroup() undo as one, and steps of the
-        // same change merge. An undo, redo or clear ends the group
         void beginGroup();
         void endGroup();
         bool isGrouping() const;
@@ -44,9 +42,7 @@ namespace doriax::editor{
         bool redo();
 
         bool canUndo() const;
-        // Changes with every command done, undone or redone
         uint64_t getRevision() const;
-        // The same, over every history of the editor
         static uint64_t getTotalRevision();
         bool canRedo() const;
 
@@ -54,7 +50,6 @@ namespace doriax::editor{
 
         // every command it keeps, done or undone
         void forEach(const std::function<void(Command*)>& function) const;
-        // still has the command, which a merge can delete
         bool contains(const Command* command) const;
     };
 

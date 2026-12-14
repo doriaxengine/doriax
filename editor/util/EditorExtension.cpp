@@ -3,7 +3,7 @@
 
 #include "EditorExtension.h"
 
-#include "EditorExtensions.h"
+#include "ExtensionManager.h"
 #include "ExtensionGizmo.h"
 #include "util/FileUtils.h"
 #include "util/SpriteSheet.h"
@@ -34,7 +34,7 @@ namespace {
 
 }
 
-editor::EditorExtension::EditorExtension(EditorExtensions& manager, const std::string& plugin, const fs::path& dir)
+editor::EditorExtension::EditorExtension(ExtensionManager& manager, const std::string& plugin, const fs::path& dir)
     : manager(manager), plugin(plugin), dir(dir) {
 }
 
@@ -50,13 +50,12 @@ const fs::path& editor::EditorExtension::getDir() const {
     return dir;
 }
 
-editor::EditorExtensions& editor::EditorExtension::getManager() const {
+editor::ExtensionManager& editor::EditorExtension::getManager() const {
     return manager;
 }
 
 void editor::EditorExtension::start() {
     sourcesState = getSourcesState();
-    // windows stay open across reloads
     reopenWindows = getOpenWindows();
     std::vector<Window> waiting = std::move(windows);
     menuItems.clear();
@@ -128,7 +127,6 @@ void editor::EditorExtension::log(LogLevel level, const std::string& text) {
 
 namespace {
 
-    // "Group/Item", with no empty names
     bool isMenuPath(const std::string& path) {
         return !path.empty() && path.front() != '/' && path.back() != '/' && path.find("//") == std::string::npos;
     }
@@ -230,7 +228,6 @@ std::string editor::EditorExtension::addAssetType(AssetType type) {
         if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\") != std::string::npos) {
             return "Editor.addAssetType(\"" + extension + "\"): an extension starts with a dot, as \".txt\"";
         }
-        // files are told apart by their last one
         if (extension.find('.', 1) != std::string::npos) {
             return "Editor.addAssetType(\"" + extension + "\"): only the last extension of a name counts, as \"" + extension.substr(extension.rfind('.')) + "\"";
         }
@@ -312,7 +309,6 @@ editor::EditorExtension::CallState editor::EditorExtension::call(const std::stri
     ai::EditorActionExecutor executor(project, manager.getResourcesWindow(), &httpClient);
     const uint64_t scenes = project->getScenesRevision();
     result = executor.execute(action, arguments);
-    // a scene change from a gizmo takes its view away
     if (ExtensionGizmo::isDrawing() && project->getScenesRevision() != scenes) ExtensionGizmo::abandon();
     // once for each action in the drag of a handle, which calls every frame
     if (!ExtensionGizmo::isDragging()) dragActions.clear();
@@ -334,7 +330,6 @@ int editor::EditorExtension::run(const std::string& command, const std::vector<s
     run->waited = callingRun ? callingRun->waited : manager.areRunsWaited();
     run->done = std::move(done);
     run->line = std::move(line);
-    // whole, with its empty lines
     run->runner.setRawOutput(true);
     run->runner.setQuiet(true);
     run->thread = std::thread([state, command, program, folder]() {
@@ -405,7 +400,6 @@ void editor::EditorExtension::stopRuns() {
 }
 
 void editor::EditorExtension::updateRuns() {
-    // a function can start or cancel others
     for (size_t i = 0; i < runs.size(); i++) {
         Run* run = runs[i].get();
         bool ended = false;
@@ -415,7 +409,6 @@ void editor::EditorExtension::updateRuns() {
             run->pending.clear();
             ended = run->ended;
         }
-        // whole lines, and at the end what is left
         while (run->line && !run->cancelled) {
             size_t end = run->output.find('\n', run->lineStart);
             if (end == std::string::npos) {
@@ -430,7 +423,6 @@ void editor::EditorExtension::updateRuns() {
             run->line(TextEncoding::consoleToUtf8(line));
             callingRun = calling;
         }
-        // a program that runs for long keeps its last output only
         const size_t keep = size_t(8) << 20;
         if (run->output.size() > keep) {
             // not into a line its function has not had yet

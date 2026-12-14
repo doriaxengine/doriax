@@ -87,7 +87,6 @@ bool editor::ObjectTransformCmd::canMergeWith(const editor::Command* otherComman
     if (otherCmd == nullptr || sceneId != otherCmd->sceneId || props.size() != otherCmd->props.size()){
         return false;
     }
-    // of the same entities
     return std::equal(props.begin(), props.end(), otherCmd->props.begin(),
         [](const auto& a, const auto& b) { return a.first == b.first; });
 }

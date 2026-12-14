@@ -2,69 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 #include "CommandHistory.h"
+#include "type/GroupCmd.h"
 #include <algorithm>
 #include <stdio.h>
-#include <utility>
 
 using namespace doriax;
-
-namespace {
-
-    // The commands of a group, done already, as one step
-    class GroupCmd : public editor::Command {
-    private:
-        std::vector<editor::Command*> commands;
-
-    public:
-        explicit GroupCmd(std::vector<editor::Command*> commands) : commands(std::move(commands)) {
-            mergeable = false;
-        }
-
-        ~GroupCmd() override {
-            for (editor::Command* command : commands) delete command;
-        }
-
-        // a redo that fails leaves nothing of the group done
-        bool execute() override {
-            for (size_t i = 0; i < commands.size(); i++) {
-                if (commands[i]->execute()) continue;
-                while (i > 0) commands[--i]->undo();
-                return false;
-            }
-            return true;
-        }
-
-        void undo() override {
-            for (auto it = commands.rbegin(); it != commands.rend(); ++it) (*it)->undo();
-        }
-
-        bool canUndo() const override {
-            for (editor::Command* command : commands) {
-                if (!command->canUndo()) return false;
-            }
-            return true;
-        }
-
-        bool canRedo() const override {
-            for (editor::Command* command : commands) {
-                if (!command->canRedo()) return false;
-            }
-            return true;
-        }
-
-        bool affectsStructure() const override {
-            for (editor::Command* command : commands) {
-                if (command->affectsStructure()) return true;
-            }
-            return false;
-        }
-
-        bool mergeWith(editor::Command*) override {
-            return false;
-        }
-    };
-
-}
 
 std::function<void(size_t, bool)> editor::CommandHistory::onSceneModified = nullptr;
 
@@ -166,7 +108,6 @@ bool editor::CommandHistory::undo(){
 
 bool editor::CommandHistory::redo(){
     endGroup();
-    // a command that can't be redone keeps the history in place
     if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
         revision++;

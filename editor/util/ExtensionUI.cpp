@@ -55,7 +55,6 @@ bool editor::ExtensionUI::inputText(const char* label, std::string& text) {
     std::memcpy(buffer.data(), text.data(), text.size());
     buffer[text.size()] = '\0';
     const bool changed = ImGui::InputText(label, buffer.data(), buffer.size());
-    // untouched, it stays whole
     if (changed) text = buffer.data();
     return changed;
 }

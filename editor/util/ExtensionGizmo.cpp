@@ -19,14 +19,11 @@ namespace {
         uint32_t sceneId = 0;
         std::string owner;
         std::string id;
-        // from the point under the mouse to the handle
         Vector3 offset;
         Vector3 planeNormal;
         float planeDistance = 0;
-        // the coordinate an axis plane keeps, -1 for the view's plane
         int fixedAxis = -1;
         int lastFrame = 0;
-        // released: ends once the plugin's functions of the frame ran
         bool ending = false;
     };
 
@@ -69,7 +66,6 @@ namespace {
         return view.camera->screenToRay((mouse.x - view.originX) * view.scaleX, (mouse.y - view.originY) * view.scaleY);
     }
 
-    // Where the mouse ray meets the drag's plane
     bool planePoint(const Vector3& normal, float distance, Vector3& point) {
         const Ray ray = mouseRay();
         const float along = normal.dotProduct(ray.getDirection());
@@ -137,7 +133,6 @@ void editor::ExtensionGizmo::line(const Vector3& from, const Vector3& to, const 
     Vector4 a = toClip(from);
     Vector4 b = toClip(to);
     if (a.w < nearW && b.w < nearW) return;
-    // the part in front of the camera
     if (a.w < nearW) a = a + (b - a) * ((nearW - a.w) / (b.w - a.w));
     if (b.w < nearW) b = b + (a - b) * ((nearW - b.w) / (a.w - b.w));
     ImGui::GetWindowDrawList()->AddLine(toWindow(a), toWindow(b), toColor(color), Theme::dpi(width));
@@ -150,7 +145,6 @@ void editor::ExtensionGizmo::text(const Vector3& position, const std::string& te
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const char* begin = text.data();
     const char* end = begin + text.size();
-    // a shadow keeps it readable over the scene
     drawList->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, static_cast<int>(200 * color.w)), begin, end);
     drawList->AddText(at, toColor(color), begin, end);
 }

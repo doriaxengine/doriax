@@ -1640,7 +1640,6 @@ std::vector<ToolDefinition> listTools() {
         }
     };
 
-    // where each change can be undone; the rest write at once
     static const std::set<std::string> inProject = {
         "create_folder", "rename_resource", "delete_resource", "import_resource_file", "create_material_file",
         "write_sprite_sheet", "delete_scene", "copy_resource", "update_material_file"

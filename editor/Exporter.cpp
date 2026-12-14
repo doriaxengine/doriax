@@ -959,7 +959,6 @@ namespace {
         return {editor::FileUtils::pathToGenericUtf8(folder), kind};
     }
 
-    // The project's own assets folder, which plugins import from
     bool takesProjectAssets(const editor::Project* project, fs::path assets) {
         if (assets.empty()) assets = project->getProjectPath();
         if (assets.is_relative()) assets = project->getProjectPath() / assets;
@@ -1040,7 +1039,6 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
         exportThread.join();
     }
 
-    // plugins may write files the export takes, or stop it
     const std::string stopped = preparePlugins(proj, cfg);
 
     this->project = proj;
@@ -2414,7 +2412,6 @@ bool editor::Exporter::copyAssets() try {
     // models link images by path, checked once all is copied
     std::vector<std::pair<fs::path, std::string>> shippedModels;
 
-    // what editor extensions imported, which mirrors the project's assets
     const PluginImports::Record pluginImports = projectAssets ? PluginImports::read(project->getProjectPath()) : PluginImports::Record();
     if (!projectAssets && !PluginImports::read(project->getProjectPath()).imports.empty()) {
         Out::warning("The files editor extensions imported are left out: they are of the project's assets directory, not of %s",
@@ -2427,7 +2424,6 @@ bool editor::Exporter::copyAssets() try {
         importers.insert(plugin.name);
     }
     std::set<std::string> leftOut;
-    // the plugins' settings file is the editor's, not the game's
     std::error_code settingsEc;
     const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
@@ -2572,7 +2568,6 @@ bool editor::Exporter::copyAssets() try {
                          relPath.generic_string().c_str());
         }
 
-        // the files an editor extension imported from it ship beside it
         const auto imported = pluginImports.imports.find(FileUtils::pathToGenericUtf8(relPath));
         if (imported != pluginImports.imports.end() && !importers.count(imported->second.plugin)) {
             if (leftOut.insert(imported->second.plugin).second) {
@@ -2689,7 +2684,6 @@ bool editor::Exporter::copyLua() try {
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;
         if (!settingsEc && entry.path() == pluginSettings) continue;
-        // ships as what a plugin made of it, here as in the assets
         if (leftOutSources.count(entry.path().lexically_normal())) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts

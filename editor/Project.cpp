@@ -1713,7 +1713,6 @@ void editor::Project::remapAssetFilePath(const std::filesystem::path& oldPath, c
     const fs::path oldImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(oldRelative)));
     const fs::path newImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(newRelative)));
 
-    // and the files an editor extension made from it
     const auto imports = getPluginImportRenames(oldRelative, newRelative);
 
     applyAssetPathChange([&](std::string& assetPath) -> bool {
@@ -1794,7 +1793,6 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
     const bool sheet = SpriteSheet::isSheetFile(deletedRelative);
     const fs::path deletedImage = FileUtils::pathFromUtf8(SpriteSheet::getImagePath(FileUtils::pathToGenericUtf8(deletedRelative)));
 
-    // the files an editor extension made from it go with it
     const auto imports = getPluginImportRenames(deletedRelative, deletedRelative);
 
     if (cleared) {
@@ -3892,17 +3890,14 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
     return changed;
 }
 
-// Why dir can't be a root directory of the project at projectPath, or nothing
 static std::string checkRootDirOf(const std::filesystem::path& projectPath, const std::filesystem::path& dir, const std::string& name){
     const fs::path resolved = resolveRootDir(projectPath, dir);
     const std::string shown = "The " + name + " \"" + editor::FileUtils::pathToGenericUtf8(dir) + "\"";
-    // with the links resolved and the case as on disk
     std::error_code projectEc;
     std::error_code dirEc;
     const fs::path realProject = fs::weakly_canonical(projectPath, projectEc);
     const fs::path real = fs::weakly_canonical(resolved, dirEc);
     const bool resolvedReal = !projectEc && !dirEc;
-    // its folders under the project's, as named or on disk
     fs::path inside;
     if (editor::FileUtils::isWithin(resolved, projectPath)){
         inside = resolved.lexically_normal().lexically_relative(projectPath.lexically_normal());
@@ -3950,7 +3945,6 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         return false;
     };
 
-    // both stay in the project
     for (const auto& [dir, name] : {std::make_pair(newAssetsDir, "assets directory"), std::make_pair(newLuaDir, "Lua directory")}){
         const std::string outside = checkRootDir(dir, name);
         if (!outside.empty()){

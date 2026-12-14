@@ -3364,7 +3364,7 @@ editor::TerrainEditWindow* editor::App::getTerrainEditWindow() const{
     return terrainEditWindow;
 }
 
-editor::EditorExtensions& editor::App::getExtensions(){
+editor::ExtensionManager& editor::App::getExtensions(){
     return extensions;
 }
 

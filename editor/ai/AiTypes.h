@@ -159,7 +159,6 @@ struct ToolDefinition {
     bool readOnly = true;
     // Kept from the editor chat, since a project switch would end its turn
     bool mcpOnly = false;
-    // Where a change can be undone: "scene", "project" or "none"
     std::string undo = "none";
 };
 

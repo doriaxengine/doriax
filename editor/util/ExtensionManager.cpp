@@ -1,7 +1,7 @@
 // (c) Eduardo Doria and contributors
 // SPDX-License-Identifier: MIT
 
-#include "EditorExtensions.h"
+#include "ExtensionManager.h"
 
 #include "LuaExtension.h"
 #include "NativeExtension.h"
@@ -54,7 +54,6 @@ namespace {
     }
 #endif
 
-    // With the plugin's name when another plugin uses it too
     template<typename Uses>
     std::string pluginLabel(const std::vector<std::unique_ptr<editor::EditorExtension>>& extensions,
                             const std::string& plugin, const std::string& label, Uses uses) {
@@ -73,67 +72,65 @@ namespace {
 
 }
 
-editor::EditorExtensions::EditorExtensions() = default;
+editor::ExtensionManager::ExtensionManager() = default;
 
-editor::EditorExtensions::~EditorExtensions() {
+editor::ExtensionManager::~ExtensionManager() {
     unload();
 }
 
-editor::Project* editor::EditorExtensions::getProject() const {
+editor::Project* editor::ExtensionManager::getProject() const {
     return project;
 }
 
-editor::ResourcesWindow* editor::EditorExtensions::getResourcesWindow() const {
+editor::ResourcesWindow* editor::ExtensionManager::getResourcesWindow() const {
     return resourcesWindow;
 }
 
-bool editor::EditorExtensions::isDrawing() const {
+bool editor::ExtensionManager::isDrawing() const {
     return drawing;
 }
 
-bool editor::EditorExtensions::isHeadless() const {
+bool editor::ExtensionManager::isHeadless() const {
     return headless;
 }
 
-bool editor::EditorExtensions::hasInspectors() const {
+bool editor::ExtensionManager::hasInspectors() const {
     return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->inspectors.empty(); });
 }
 
-bool editor::EditorExtensions::hasGizmos() const {
+bool editor::ExtensionManager::hasGizmos() const {
     return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->gizmos.empty(); });
 }
 
-bool editor::EditorExtensions::hasToolbarButtons() const {
+bool editor::ExtensionManager::hasToolbarButtons() const {
     return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->toolbarButtons.empty(); });
 }
 
-bool editor::EditorExtensions::areRunsWaited() const {
+bool editor::ExtensionManager::areRunsWaited() const {
     return runsWaited;
 }
 
-void editor::EditorExtensions::reload() {
+void editor::ExtensionManager::reload() {
     reloadRequested = true;
 }
 
-std::vector<std::string> editor::EditorExtensions::takeTrustRequest() {
+std::vector<std::string> editor::ExtensionManager::takeTrustRequest() {
     if (trustAsked || untrustedPlugins.empty()) return {};
     trustAsked = true;
     return untrustedPlugins;
 }
 
-void editor::EditorExtensions::post(const std::string& event, const std::vector<std::string>& args) {
+void editor::ExtensionManager::post(const std::string& event, const std::vector<std::string>& args) {
     std::lock_guard<std::mutex> lock(eventsMutex);
     events.push_back({event, args});
 }
 
-std::string editor::EditorExtensions::run(const std::string& event, const std::vector<std::string>& args) {
-    // an export takes what the plugins import, made fresh
+std::string editor::ExtensionManager::run(const std::string& event, const std::vector<std::string>& args) {
     if (event == "beforeExport") {
         for (const auto& extension : extensions) {
             if (extension->isLoading()) {
                 return "Plugin " + extension->getPlugin() + ": its C++ editor part is still building; export again once it is loaded";
             }
-            // its imports and checks would be missing
             if (!extension->getStartError().empty()) {
                 return "Plugin " + extension->getPlugin() + ": its editor part did not start, so its imports and export checks can't run. "
                     "Fix the error in the Output, or turn the plugin off in Project Settings";
@@ -143,14 +140,13 @@ std::string editor::EditorExtensions::run(const std::string& event, const std::v
     return dispatch({event, args});
 }
 
-std::string editor::EditorExtensions::importForExport() {
+std::string editor::ExtensionManager::importForExport() {
     const std::string failed = importAll();
-    // the export reads the record from disk
     if (!flushAssetRecord() && failed.empty()) return "The record of what plugins imported, .doriax/plugin-imports.json, could not be written";
     return failed;
 }
 
-void editor::EditorExtensions::closeProject() {
+void editor::ExtensionManager::closeProject() {
     // what the project did last, then its end
     dispatchPending();
     for (auto& extension : extensions) extension->updateRuns();
@@ -159,7 +155,7 @@ void editor::EditorExtensions::closeProject() {
     loadedProjectPath.clear();
 }
 
-std::string editor::EditorExtensions::dispatch(const Event& event) {
+std::string editor::ExtensionManager::dispatch(const Event& event) {
     std::string stopped;
     for (auto& extension : extensions) {
         // a handler can add others
@@ -173,7 +169,7 @@ std::string editor::EditorExtensions::dispatch(const Event& event) {
     return stopped;
 }
 
-void editor::EditorExtensions::dispatchPending() {
+void editor::ExtensionManager::dispatchPending() {
     std::vector<Event> pending;
     {
         std::lock_guard<std::mutex> lock(eventsMutex);
@@ -184,8 +180,7 @@ void editor::EditorExtensions::dispatchPending() {
     }
 }
 
-void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double now) {
-    // imports follow the files too
+void editor::ExtensionManager::updateFiles(const fs::path& projectPath, double now) {
     const bool imports = hasImports();
     const bool wanted = imports || std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
         return std::any_of(extension->handlers.begin(), extension->handlers.end(),
@@ -204,7 +199,6 @@ void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double n
                     std::lock_guard<std::mutex> lock(eventsMutex);
                     events.insert(events.end(), scan.events.begin(), scan.events.end());
                 }
-                // import files are looked for once per project open
                 if (imports) {
                     reconcileImports(files, !importsChecked);
                     importsChecked = true;
@@ -222,14 +216,14 @@ void editor::EditorExtensions::updateFiles(const fs::path& projectPath, double n
     }
 }
 
-void editor::EditorExtensions::stopFiles() {
+void editor::ExtensionManager::stopFiles() {
     if (filesScan.valid()) filesScan.wait();
     filesScan = {};
     files.clear();
     filesKnown = false;
 }
 
-editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs::path& projectPath, std::map<std::string, fs::file_time_type> previous, bool known) {
+editor::ExtensionManager::FileScan editor::ExtensionManager::scanFiles(const fs::path& projectPath, std::map<std::string, fs::file_time_type> previous, bool known) {
     FileScan scan;
     const std::string root = FileUtils::pathToGenericUtf8(projectPath / "");
     // an unreadable folder or file keeps what it had
@@ -324,7 +318,7 @@ editor::EditorExtensions::FileScan editor::EditorExtensions::scanFiles(const fs:
     return scan;
 }
 
-void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourcesWindow) {
+void editor::ExtensionManager::update(Project* project, ResourcesWindow* resourcesWindow) {
     this->project = project;
     this->resourcesWindow = resourcesWindow;
 
@@ -371,7 +365,6 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 
     dispatchPending();
-    // out of the menu that showed them, where a scene can change
     std::vector<std::function<void()>> runs;
     runs.swap(picked);
     for (const auto& run : runs) run();
@@ -400,7 +393,7 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
 }
 
-void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
+void editor::ExtensionManager::loadHeadless(Project* project, bool trust) {
     unload();
     this->project = project;
     resourcesWindow = nullptr;
@@ -414,7 +407,6 @@ void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
     loadedLibraryFolders = AppSettings::getPluginLibraryFolders();
     loadedTrusted = trust || AppSettings::isTrustedProject(loadedProjectPath);
     load({});
-    // what their C++ adds counts too, as its asset types
     bool loading = true;
     while (loading) {
         loading = false;
@@ -429,11 +421,10 @@ void editor::EditorExtensions::loadHeadless(Project* project, bool trust) {
     for (int frame = 0; frame < 3; frame++) {
         for (auto& extension : extensions) extension->update();
     }
-    // programs from the export's events are waited for at the end
     runsWaited = true;
 }
 
-void editor::EditorExtensions::closeHeadless() {
+void editor::ExtensionManager::closeHeadless() {
 #ifndef _WIN32
     // Ctrl+C stops the wait; the programs end with the plugins
     waitInterrupted = 0;
@@ -445,7 +436,6 @@ void editor::EditorExtensions::closeHeadless() {
     sigaction(SIGINT, &stop, &oldInt);
     sigaction(SIGTERM, &stop, &oldTerm);
 #endif
-    // what the export started finishes first, as it would in the editor
     std::string told;
     while (true) {
 #ifndef _WIN32
@@ -485,11 +475,11 @@ void editor::EditorExtensions::closeHeadless() {
     runsWaited = false;
 }
 
-const std::vector<std::string>& editor::EditorExtensions::getUntrustedPlugins() const {
+const std::vector<std::string>& editor::ExtensionManager::getUntrustedPlugins() const {
     return untrustedPlugins;
 }
 
-void editor::EditorExtensions::load(const std::map<std::string, std::set<std::string>>& openWindows) {
+void editor::ExtensionManager::load(const std::map<std::string, std::set<std::string>>& openWindows) {
     // what happened before they run
     {
         std::lock_guard<std::mutex> lock(eventsMutex);
@@ -513,7 +503,6 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
             untrustedPlugins.push_back(plugin.name);
             continue;
         }
-        // Lua, C++ or both; a folder with neither says main.lua is missing
         const fs::path dir = plugin.getEditorDir();
         const bool native = NativeExtension::hasSources(dir);
         std::error_code ec;
@@ -525,7 +514,6 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
             parts.push_back(std::make_unique<NativeExtension>(*this, plugin.name, dir, loadedProjectPath));
         }
         for (auto& extension : parts) {
-            // open before the reload; start() opens them again by title
             const auto open = openWindows.find(plugin.name + "\n" + extension->getKind());
             if (open != openWindows.end()) {
                 for (const std::string& title : open->second) extension->windows.push_back({title, nullptr, true, ""});
@@ -536,17 +524,16 @@ void editor::EditorExtensions::load(const std::map<std::string, std::set<std::st
     }
 }
 
-void editor::EditorExtensions::unload() {
+void editor::ExtensionManager::unload() {
     flushAssetRecord();
     stopFiles();
-    // before the code they call goes
     picked.clear();
     extensions.clear();
     untrustedPlugins.clear();
     LuaBinding::clearModuleRoots();
 }
 
-editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId) const {
+editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId) const {
     PlatformMenuItem menu;
     menu.type = PlatformMenuItemType::Submenu;
     menu.label = "Plugins";
@@ -560,7 +547,6 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
         return item;
     };
 
-    // A plugin's Lua and C++ parts count their items and windows as one list
     const auto before = [this](size_t index, bool windows) {
         size_t count = 0;
         for (size_t e = 0; e < index; e++) {
@@ -626,7 +612,7 @@ editor::PlatformMenuItem editor::EditorExtensions::buildMenu(uint32_t commandId)
     return menu;
 }
 
-void editor::EditorExtensions::runCommand(const std::string& payload) {
+void editor::ExtensionManager::runCommand(const std::string& payload) {
     if (payload == "trust") {
         // asked again on the next frame
         trustAsked = false;
@@ -659,7 +645,7 @@ void editor::EditorExtensions::runCommand(const std::string& payload) {
     }
 }
 
-bool editor::EditorExtensions::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {
+bool editor::ExtensionManager::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {
     ExtensionGizmo::begin(view);
     for (size_t e = 0; e < extensions.size() && ExtensionGizmo::hasView(); e++) {
         EditorExtension& extension = *extensions[e];
@@ -678,7 +664,6 @@ bool editor::EditorExtensions::drawGizmos(const ExtensionGizmo::View& view, cons
 
 namespace {
 
-    // A context menu's items as nested submenus
     struct ContextNode {
         std::string label;
         std::vector<ContextNode> children;
@@ -688,7 +673,6 @@ namespace {
     void drawContextNode(const ContextNode& node, const editor::EditorExtension::Context& context, std::vector<std::function<void()>>& picked) {
         int index = 0;
         for (const ContextNode& child : node.children) {
-            // two plugins can give an item the same path
             ImGui::PushID(index++);
             if (child.item) {
                 if (ImGui::MenuItem(child.label.c_str())) {
@@ -705,7 +689,7 @@ namespace {
 
 }
 
-void editor::EditorExtensions::drawContextItems(const std::string& menu, const EditorExtension::Context& context) {
+void editor::ExtensionManager::drawContextItems(const std::string& menu, const EditorExtension::Context& context) {
     ContextNode root;
     for (const auto& extension : extensions) {
         for (const EditorExtension::ContextItem& item : extension->contextItems) {
@@ -738,12 +722,11 @@ void editor::EditorExtensions::drawContextItems(const std::string& menu, const E
     ImGui::PopID();
 }
 
-void editor::EditorExtensions::drawToolbar(const EditorExtension::Context& context) {
+void editor::ExtensionManager::drawToolbar(const EditorExtension::Context& context) {
     for (size_t e = 0; e < extensions.size(); e++) {
         const auto& extension = extensions[e];
         for (const EditorExtension::ToolbarButton& button : extension->toolbarButtons) {
             ImGui::SameLine();
-            // a plugin's Lua and C++ parts can have the same label
             ImGui::PushID(static_cast<int>(e));
             ImGui::PushID(button.label.c_str());
             if (ImGui::Button(button.label.c_str())) {
@@ -757,7 +740,7 @@ void editor::EditorExtensions::drawToolbar(const EditorExtension::Context& conte
     }
 }
 
-const editor::EditorExtension::AssetType* editor::EditorExtensions::findAssetType(const std::string& path, EditorExtension** owner) const {
+const editor::EditorExtension::AssetType* editor::ExtensionManager::findAssetType(const std::string& path, EditorExtension** owner) const {
     std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).extension());
     if (extension.empty()) return nullptr;
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -771,7 +754,7 @@ const editor::EditorExtension::AssetType* editor::EditorExtensions::findAssetTyp
     return nullptr;
 }
 
-bool editor::EditorExtensions::openFile(const std::string& path) {
+bool editor::ExtensionManager::openFile(const std::string& path) {
     const EditorExtension::AssetType* type = findAssetType(path);
     if (!type || !type->open) return false;
     const auto open = type->open;
@@ -779,12 +762,12 @@ bool editor::EditorExtensions::openFile(const std::string& path) {
     return true;
 }
 
-bool editor::EditorExtensions::canDrop(const std::string& path) const {
+bool editor::ExtensionManager::canDrop(const std::string& path) const {
     const EditorExtension::AssetType* type = findAssetType(path);
     return type && type->drop;
 }
 
-void editor::EditorExtensions::dropFile(const std::string& path, EditorExtension::AssetDrop drop) {
+void editor::ExtensionManager::dropFile(const std::string& path, EditorExtension::AssetDrop drop) {
     const EditorExtension::AssetType* type = findAssetType(path);
     if (!type || !type->drop) return;
     drop.asset = toAssetPath(path);
@@ -792,7 +775,7 @@ void editor::EditorExtensions::dropFile(const std::string& path, EditorExtension
     picked.push_back([run, path, drop]() { run(path, drop); });
 }
 
-bool editor::EditorExtensions::getAssetView(const std::string& path, std::string& typeName, std::string& image) {
+bool editor::ExtensionManager::getAssetView(const std::string& path, std::string& typeName, std::string& image) {
     const EditorExtension::AssetType* type = findAssetType(path);
     if (!type) return false;
     typeName = type->name;
@@ -808,38 +791,36 @@ bool editor::EditorExtensions::getAssetView(const std::string& path, std::string
     return true;
 }
 
-uint64_t editor::EditorExtensions::getAssetGeneration() const {
+uint64_t editor::ExtensionManager::getAssetGeneration() const {
     return assetGeneration;
 }
 
-void editor::EditorExtensions::assetTypesChanged() {
+void editor::ExtensionManager::assetTypesChanged() {
     assetGeneration++;
 }
 
-void editor::EditorExtensions::retryImports(const std::string& plugin) {
+void editor::ExtensionManager::retryImports(const std::string& plugin) {
     for (auto it = failedImports.begin(); it != failedImports.end();) {
         if (it->second.stamp.plugin == plugin) it = failedImports.erase(it);
         else ++it;
     }
 }
 
-bool editor::EditorExtensions::setThumbnail(const std::string& path, const std::string& image) {
+bool editor::ExtensionManager::setThumbnail(const std::string& path, const std::string& image) {
     const std::string asset = toAssetPath(path);
     if (asset.empty()) return false;
     PluginImports::Record& record = getAssetRecord();
-    // one in the project is kept relative to it, which can move
     fs::path file = FileUtils::pathFromUtf8(image);
     const fs::path inProject = file.lexically_normal().lexically_relative(project->getProjectPath().lexically_normal());
     if (file.is_absolute() && !inProject.empty() && *inProject.begin() != "..") file = inProject;
     if (image.empty()) record.thumbnails.erase(asset);
     else record.thumbnails[asset] = FileUtils::pathToGenericUtf8(file);
     saveAssetRecord();
-    // the same path may hold a new picture
     assetGeneration++;
     return true;
 }
 
-editor::PluginImports::Record& editor::EditorExtensions::getAssetRecord() {
+editor::PluginImports::Record& editor::ExtensionManager::getAssetRecord() {
     if (assetRecordProject != loadedProjectPath) {
         assetRecordProject = loadedProjectPath;
         assetRecord = loadedProjectPath.empty() ? PluginImports::Record() : PluginImports::read(loadedProjectPath);
@@ -851,11 +832,11 @@ editor::PluginImports::Record& editor::EditorExtensions::getAssetRecord() {
     return assetRecord;
 }
 
-void editor::EditorExtensions::saveAssetRecord() {
+void editor::ExtensionManager::saveAssetRecord() {
     assetRecordDirty = true;
 }
 
-bool editor::EditorExtensions::flushAssetRecord() {
+bool editor::ExtensionManager::flushAssetRecord() {
     if (!assetRecordDirty) return true;
     assetRecordDirty = false;
     if (!assetRecordProject.empty() && !PluginImports::write(assetRecordProject, assetRecord)) {
@@ -865,29 +846,28 @@ bool editor::EditorExtensions::flushAssetRecord() {
     return true;
 }
 
-std::string editor::EditorExtensions::toAssetPath(const std::string& path) const {
+std::string editor::ExtensionManager::toAssetPath(const std::string& path) const {
     if (!project || path.empty()) return "";
     const fs::path file = project->getProjectPath() / FileUtils::pathFromUtf8(path);
     if (!project->isInsideAssetsPath(file)) return "";
     return FileUtils::pathToGenericUtf8(project->normalizeToAssetsRelative(file));
 }
 
-std::string editor::EditorExtensions::fromAssetPath(const std::string& asset) const {
+std::string editor::ExtensionManager::fromAssetPath(const std::string& asset) const {
     if (!project) return "";
     const fs::path file = (project->getAssetsPath() / FileUtils::pathFromUtf8(asset)).lexically_normal();
     return FileUtils::pathToGenericUtf8(file.lexically_relative(project->getProjectPath().lexically_normal()));
 }
 
-bool editor::EditorExtensions::hasImports() const {
+bool editor::ExtensionManager::hasImports() const {
     return std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
         return std::any_of(extension->assetTypes.begin(), extension->assetTypes.end(),
             [](const EditorExtension::AssetType& type) { return static_cast<bool>(type.importFile); });
     });
 }
 
-bool editor::EditorExtensions::scansAssets() {
+bool editor::ExtensionManager::scansAssets() {
     if (!project) return false;
-    // no trailing separator, which the real path has not
     const auto clean = [](fs::path path) {
         path = path.lexically_normal();
         if (!path.empty() && path.filename().empty()) path = path.parent_path();
@@ -914,8 +894,7 @@ bool editor::EditorExtensions::scansAssets() {
     return scanned;
 }
 
-void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned, bool checkOutputs, bool forExport) {
-    // records of files the scan cannot see stay as they are
+void editor::ExtensionManager::reconcileImports(const std::map<std::string, fs::file_time_type>& scanned, bool checkOutputs, bool forExport) {
     if (!project || !scansAssets()) return;
     PluginImports::Record& record = getAssetRecord();
     const fs::path importPath = project->getImportPath();
@@ -930,12 +909,10 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         const std::string hash = forExport ? hashFileContents(project->getProjectPath() / FileUtils::pathFromUtf8(path)) : std::string();
         const auto imported = record.imports.find(asset);
         bool current = imported != record.imports.end() && imported->second == stamp;
-        // which exports read from the record
         if (current && imported->second.shipSource != type->shipSource) {
             imported->second.shipSource = type->shipSource;
             saveAssetRecord();
         }
-        // made again when its files are gone
         if (current && checkOutputs) current = PluginImports::hasOutputs(importPath, asset, imported->second);
         // a record from before hashes were kept is made again once
         if (current && forExport) current = imported->second.hash == hash;
@@ -945,9 +922,7 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         if (queuedImports.insert(path).second) importQueue.push_back(path);
     }
 
-    // what was made from files that are gone goes too
     bool changed = false;
-    // and, for an export, those of a plugin without the type now
     if (forExport) {
         for (auto it = record.imports.begin(); it != record.imports.end();) {
             const std::string& plugin = it->second.plugin;
@@ -988,11 +963,10 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
     }
 }
 
-bool editor::EditorExtensions::importAsset(const std::string& path, std::string& failure) {
+bool editor::ExtensionManager::importAsset(const std::string& path, std::string& failure) {
     EditorExtension* owner = nullptr;
     const EditorExtension::AssetType* type = findAssetType(path, &owner);
     const std::string asset = toAssetPath(path);
-    // no longer one to import
     if (!type || !type->importFile || asset.empty()) return true;
     const fs::path source = project->getProjectPath() / FileUtils::pathFromUtf8(path);
     std::error_code ec;
@@ -1021,7 +995,6 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     PluginImports::Stamp made = stamp;
     made.listed = true;
     if (reason.empty()) {
-        // what it wrote, whatever becomes of it below
         const std::string prefix = FileUtils::pathToUtf8(assetPath.filename()) + ".";
         std::vector<fs::path> written;
         for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) {
@@ -1067,7 +1040,6 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     }
 
     if (reason.empty()) {
-        // a thumbnail from where it wrote, now where the files are
         const auto shown = record.thumbnails.find(asset);
         if (shown != record.thumbnails.end()) {
             const fs::path at = FileUtils::pathFromUtf8(shown->second);
@@ -1079,14 +1051,12 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
         record.imports[asset] = made;
         failedImports.erase(asset);
         Out::info("[" + stamp.plugin + "] Imported " + path);
-        // scenes show the images it made anew
         for (const std::string& file : made.files) {
             if (Util::isImageFile(FileUtils::pathToUtf8(FileUtils::pathFromUtf8(file).extension()))) {
                 project->reloadTextureFile(FileUtils::pathToGenericUtf8(assetPath.parent_path() / FileUtils::pathFromUtf8(file)));
             }
         }
     } else {
-        // the last files stay for Play; exports wait for a fix
         if (hadThumbnail) record.thumbnails[asset] = thumbnail;
         else record.thumbnails.erase(asset);
         failedImports[asset] = {stamp, reason};
@@ -1099,8 +1069,7 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     return reason.empty();
 }
 
-void editor::EditorExtensions::runImports(double seconds) {
-    // an export copies what imports made
+void editor::ExtensionManager::runImports(double seconds) {
     if (project && project->areFbxImportsPaused()) return;
     const auto start = std::chrono::steady_clock::now();
     while (!importQueue.empty()) {
@@ -1113,7 +1082,7 @@ void editor::EditorExtensions::runImports(double seconds) {
     }
 }
 
-std::string editor::EditorExtensions::importAll() {
+std::string editor::ExtensionManager::importAll() {
     // with no importer left too: what the last ones made is retired
     if (!project || loadedProjectPath.empty() || (!hasImports() && getAssetRecord().imports.empty()) || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
@@ -1126,7 +1095,6 @@ std::string editor::EditorExtensions::importAll() {
         std::string failure;
         importAsset(path, failure);
     }
-    // those that failed, now or before, from files still there
     std::vector<std::string> failures;
     for (const auto& [asset, failed] : failedImports) {
         const std::string path = fromAssetPath(asset);
@@ -1137,11 +1105,10 @@ std::string editor::EditorExtensions::importAll() {
     return failures[0] + " (and " + std::to_string(failures.size() - 1) + " more, in the Output window)";
 }
 
-editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
+editor::ai::Json& editor::ExtensionManager::getSettings(bool user) {
     SettingsFile& file = settings[user ? 1 : 0];
     const fs::path path = loadedProjectPath.empty() ? fs::path()
         : (user ? loadedProjectPath / ".doriax" / "user" / "plugin-settings.json" : loadedProjectPath / "plugin-settings.json");
-    // read again when another program, such as Git, changed it
     std::error_code ec;
     const fs::file_time_type time = path.empty() ? fs::file_time_type() : fs::last_write_time(path, ec);
     if (path != file.path || ec || time != file.time) {
@@ -1159,17 +1126,15 @@ editor::ai::Json& editor::EditorExtensions::getSettings(bool user) {
     return file.values;
 }
 
-bool editor::EditorExtensions::saveSettings(bool user, const ai::Json& values) {
+bool editor::ExtensionManager::saveSettings(bool user, const ai::Json& values) {
     SettingsFile& file = settings[user ? 1 : 0];
     if (file.path.empty()) return false;
-    // the values of every plugin are in it
     if (file.broken) {
         Out::error(FileUtils::pathToUtf8(file.path) + " is not valid JSON, so the plugins' settings are not saved; fix it first");
         return false;
     }
     std::error_code ec;
     if (values.empty()) {
-        // no file for nothing
         fs::remove(file.path, ec);
         if (ec) return false;
         file.values = values;
@@ -1184,7 +1149,7 @@ bool editor::EditorExtensions::saveSettings(bool user, const ai::Json& values) {
     return true;
 }
 
-void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components) {
+void editor::ExtensionManager::drawInspectors(const EditorExtension::Context& context, const std::vector<std::string>& components) {
     for (size_t e = 0; e < extensions.size(); e++) {
         auto& extension = extensions[e];
         for (size_t i = 0; i < extension->inspectors.size(); i++) {
@@ -1215,7 +1180,7 @@ void editor::EditorExtensions::drawInspectors(const EditorExtension::Context& co
     }
 }
 
-void editor::EditorExtensions::drawWindows() {
+void editor::ExtensionManager::drawWindows() {
     int cascade = 0;
     for (auto& extension : extensions) {
         for (size_t w = 0; w < extension->windows.size(); w++) {

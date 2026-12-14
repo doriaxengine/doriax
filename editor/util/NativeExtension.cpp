@@ -4,7 +4,7 @@
 #include "NativeExtension.h"
 
 #include "AppSettings.h"
-#include "EditorExtensions.h"
+#include "ExtensionManager.h"
 #include "ExtensionGizmo.h"
 #include "ExtensionUI.h"
 #include "Generator.h"
@@ -58,7 +58,6 @@ namespace {
         return text ? text : "";
     }
 
-    // A path for a command line, in its quotes
     std::string commandPath(const fs::path& path) {
         return editor::FileUtils::pathToGenericUtf8(path);
     }
@@ -102,8 +101,6 @@ namespace {
         return dlsym(handle, name);
 #endif
     }
-
-    // The interface, each function over the extension it is called for
 
     void apiLog(void* host, int level, const char* text) {
         using Level = editor::EditorExtension::LogLevel;
@@ -194,7 +191,6 @@ namespace {
             } else {
                 status = answer.success ? DORIAX_EDITOR_CALL_OK : DORIAX_EDITOR_CALL_FAILED;
                 extension->messageText = answer.message;
-                // text that is not UTF-8 is replaced, never thrown
                 if (answer.success) extension->resultText = answer.data.dump(-1, ' ', false, Json::error_handler_t::replace);
             }
         }
@@ -335,7 +331,6 @@ namespace {
         return (drag.changed ? DORIAX_EDITOR_POINT_CHANGED : 0) | (drag.released ? DORIAX_EDITOR_POINT_RELEASED : 0);
     }
 
-    // The callback over a context, with its lists as C arrays
     std::function<void(const editor::EditorExtension::Context&)> contextFunction(editor::NativeExtension* extension, DoriaxEditorContextCallback run, void* user) {
         return [extension, run, user](const editor::EditorExtension::Context& context) {
             std::vector<const char*> files;
@@ -443,7 +438,7 @@ namespace {
 
 }
 
-editor::NativeExtension::NativeExtension(EditorExtensions& manager, const std::string& plugin, const fs::path& dir, const fs::path& projectPath)
+editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::string& plugin, const fs::path& dir, const fs::path& projectPath)
     : EditorExtension(manager, plugin, dir), projectPath(projectPath) {
     api = DoriaxEditorApi();
     api.size = sizeof(DoriaxEditorApi);
@@ -530,7 +525,6 @@ fs::path editor::NativeExtension::getMarkerPath() const {
 
 std::string editor::NativeExtension::load() {
     std::error_code ec;
-    // left by an editor that closed while this library started
     if (fs::exists(getMarkerPath(), ec)) {
         fs::remove(getMarkerPath(), ec);
         return "Plugin " + getPlugin() + ": the editor closed while its C++ editor part started, so it stays off. "
@@ -641,7 +635,6 @@ void editor::NativeExtension::loadLibrary(const fs::path& built) {
 }
 
 void editor::NativeExtension::unloadLibrary() {
-    // stopped soon after it started, so it did not crash the editor
     if (markerFrames > 0) clearMarker();
     if (!library) return;
     if (stopFunction) {
@@ -664,7 +657,6 @@ void editor::NativeExtension::stop() {
         build = {};
         runner.reset();
     }
-    // its functions are forgotten before the library goes
     EditorExtension::stop();
     unloadLibrary();
 }
@@ -689,7 +681,6 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     fs::create_directories(apiDir, ec);
     fs::create_directories(buildDir, ec);
 
-    // the headers of this editor, also where an IDE finds them
     FileUtils::writeIfChanged(apiDir / "doriax_editor.h", embedded(doriax_editor_api_c, sizeof(doriax_editor_api_c)));
     FileUtils::writeIfChanged(apiDir / "DoriaxEditor.h", embedded(doriax_editor_api_cpp, sizeof(doriax_editor_api_cpp)));
 
@@ -728,8 +719,6 @@ editor::NativeExtension::Build editor::NativeExtension::buildLibrary(std::string
     cmake += "endif()\n";
     FileUtils::writeIfChanged(buildDir / "CMakeLists.txt", cmake);
 
-    // the project's compiler; Default resolved as for Play, or any
-    // there is, as the interface is C
     CMakeKit kit;
     kit.cCompiler = settings.cCompiler;
     kit.cxxCompiler = settings.cxxCompiler;

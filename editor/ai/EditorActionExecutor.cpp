@@ -8284,7 +8284,6 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
 
 namespace {
 
-// "component.property", as the batch actions name a field
 bool parseField(const std::string& field, ComponentType& component, std::string& property) {
     const size_t dot = field.find('.');
     if (dot == std::string::npos || dot == 0 || dot + 1 >= field.size()) return false;
@@ -8292,7 +8291,6 @@ bool parseField(const std::string& field, ComponentType& component, std::string&
     return parseComponentType(field.substr(0, dot), component);
 }
 
-// The argument for a value of the type; null when not set in batches
 const char* batchValueField(PropertyType type) {
     switch (type) {
         case PropertyType::Bool: return "bool_value";
@@ -8314,8 +8312,6 @@ const char* batchValueField(PropertyType type) {
     }
 }
 
-// What a query read from: changes with every command of the
-// editor, and as scenes open, close or load again
 std::string queryRevision(Project* project) {
     return std::to_string(project->getScenesRevision()) + "." + std::to_string(CommandHistory::getTotalRevision());
 }
@@ -8328,7 +8324,6 @@ PropertyData findStoredProperty(Scene* scene, Entity entity, ComponentType compo
     return found != properties.end() ? found->second : PropertyData();
 }
 
-// A whole value of the type: each coordinate a finite number
 bool isWholeValue(PropertyType type, const Json& value) {
     const auto numbers = [&value](std::initializer_list<const char*> keys) {
         if (!value.is_object()) return false;
@@ -8384,13 +8379,11 @@ ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
                 return failResult("A field is \"component.property\", as \"transform.position\": " + item.dump());
             }
             field.name = item.get<std::string>();
-            // entities without the field's component have no value to give
             wanted.set(Catalog::getComponentId(scene, field.component));
             fields.push_back(std::move(field));
         }
     }
 
-    // only entities the scene was made with: a batch can set them
     const bool onlySelected = arguments.value("selected", false);
     std::unordered_set<Entity> selected;
     if (onlySelected) {
@@ -8433,7 +8426,6 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
         return failResult("The project changed since revision " + revision->dump() + ", or it is not one query_entities returned. Query the entities again.");
     }
 
-    // every id is one the scene was made with, checked once for all
     const std::unordered_set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> entities;
     for (const Json& id : arguments["entity_ids"]) {

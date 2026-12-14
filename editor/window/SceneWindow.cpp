@@ -655,7 +655,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 }
 
                 // a kind of file an editor extension makes entities of
-                EditorExtensions& extensions = Backend::getApp().getExtensions();
+                ExtensionManager& extensions = Backend::getApp().getExtensions();
                 const bool pluginDrop = insideAssets && extensions.canDrop(droppedRelativePath);
 
                 if (pluginDrop) {

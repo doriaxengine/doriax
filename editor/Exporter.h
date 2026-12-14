@@ -114,7 +114,6 @@ namespace doriax::editor {
         std::set<fs::path> cppExportedPaths;
         // Enabled plugins, from collectPlugins()
         std::vector<NativePluginInfo> plugins;
-        // Files that ship as what a plugin's import made of them
         std::set<std::filesystem::path> leftOutSources;
         void collectLeftOutSources();
 
