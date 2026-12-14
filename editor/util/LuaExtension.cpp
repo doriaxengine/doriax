@@ -271,7 +271,7 @@ namespace {
         return raise(L, failed);
     }
 
-    // Editor.addAssetType({name, extensions, icon, version, open, import, drop})
+    // Editor.addAssetType({name, extensions, icon, version, ...})
     int luaAddAssetType(lua_State* L) {
         luaL_checktype(L, 1, LUA_TTABLE);
         lua_settop(L, 1);
@@ -306,6 +306,9 @@ namespace {
             for (int i = 0; i < count; i++) type.extensions.push_back(lua_tostring(L, 9 + i));
             if (lua_isstring(L, 4)) type.icon = lua_tostring(L, 4);
             if (!lua_isnil(L, 5)) type.version = lua_tostring(L, 5);
+            lua_getfield(L, 1, "shipSource");
+            type.shipSource = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
             editor::LuaExtension* extension = getExtension(L);
             if (lua_isfunction(L, 6)) {
                 const auto function = std::make_shared<LuaFunction>(L, 6);
@@ -685,13 +688,15 @@ namespace {
         lua_createtable(L, static_cast<int>(tools.size()), 0);
         lua_Integer index = 1;
         for (const editor::ai::ToolDefinition& tool : tools) {
-            lua_createtable(L, 0, 4);
+            lua_createtable(L, 0, 5);
             lua_pushstring(L, tool.name.c_str());
             lua_setfield(L, -2, "name");
             lua_pushstring(L, tool.description.c_str());
             lua_setfield(L, -2, "description");
             lua_pushboolean(L, !tool.readOnly);
             lua_setfield(L, -2, "changes");
+            lua_pushstring(L, tool.undo.c_str());
+            lua_setfield(L, -2, "undo");
             pushJson(L, tool.parameters, 0);
             lua_setfield(L, -2, "parameters");
             lua_rawseti(L, -2, index++);

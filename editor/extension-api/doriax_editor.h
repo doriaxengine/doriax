@@ -86,6 +86,7 @@ typedef struct DoriaxEditorAssetType {
     DoriaxEditorImportCallback importFile;
     DoriaxEditorDropCallback drop;
     void* user;
+    int shipSource; /* exports take the file too, not only what its import made */
 } DoriaxEditorAssetType;
 
 enum {

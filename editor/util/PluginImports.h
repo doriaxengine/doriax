@@ -25,6 +25,8 @@ namespace doriax::editor::PluginImports {
         // in a record written before they were kept
         std::vector<std::string> files;
         bool listed = false;
+        // exports take the asset's file too
+        bool shipSource = false;
 
         // of the same asset file and import code, whatever it made
         bool operator==(const Stamp& other) const {

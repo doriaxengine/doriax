@@ -101,6 +101,7 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
 
         list.push_back(cmd);
         index = list.size();
+        revision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, cmd->affectsStructure());
@@ -147,6 +148,7 @@ bool editor::CommandHistory::undo(){
         const bool structural = list[index-1]->affectsStructure();
         list[index-1]->undo();
         index--;
+        revision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, structural);
@@ -165,6 +167,7 @@ bool editor::CommandHistory::redo(){
     // a command that can't be redone keeps the history in place
     if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
+        revision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, list[index-1]->affectsStructure());
@@ -176,6 +179,10 @@ bool editor::CommandHistory::redo(){
         return true;
     }
     return false;
+}
+
+uint64_t editor::CommandHistory::getRevision() const{
+    return revision;
 }
 
 bool editor::CommandHistory::canUndo() const{
@@ -203,4 +210,5 @@ void editor::CommandHistory::clear(){
     list.clear();
     index = 0;
     grouping = false;
+    revision++;
 }

@@ -6,6 +6,7 @@
 #include "Command.h"
 #include <vector>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 
 namespace doriax::editor{
@@ -15,6 +16,7 @@ namespace doriax::editor{
     private:
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
+        uint64_t revision = 0;
         size_t sceneId = 0;
         bool grouping = false;
         size_t groupStart = 0;
@@ -41,6 +43,8 @@ namespace doriax::editor{
         bool redo();
 
         bool canUndo() const;
+        // Changes with every command done, undone or redone
+        uint64_t getRevision() const;
         bool canRedo() const;
 
         void clear();

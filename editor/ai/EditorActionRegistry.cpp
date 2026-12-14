@@ -8,6 +8,7 @@
 
 #include <cctype>
 #include <filesystem>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -165,8 +166,8 @@ Json propertyValueFields(std::initializer_list<std::pair<const char*, Json>> ext
     return fields;
 }
 
-const std::vector<ToolDefinition>& cachedTools() {
-    static const std::vector<ToolDefinition> definitions = {
+std::vector<ToolDefinition> listTools() {
+    std::vector<ToolDefinition> definitions = {
         {
             "get_editor_guidance",
             "Return the editor's complete working rules: the server instructions in full, plus the rules for physics, Lua and C++ scripts, shaders and project builds. Call it once before your first change in a session, since some clients show only the start of the server instructions, or none of them.",
@@ -1425,6 +1426,36 @@ const std::vector<ToolDefinition>& cachedTools() {
             false
         },
         {
+            "query_entities",
+            "Read many entities at once: the ids of the scene's entities that have every listed component, and for each field one value per entity, in the same order as entity_ids. Use it before set_entities_properties to change many entities as one step. A field is \"component.property\", such as \"transform.position\"; an entity without the property gets null. revision changes with every command of the scene.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"components", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Component names the entities must all have, e.g. [\"transform\", \"light\"]. Omit for every entity"}}},
+                {"fields", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Values to read, each \"component.property\"; its component is required of the entities too"}}},
+                {"selected", boolSchema("When true, only among the entities selected in the scene")}
+            }),
+            true
+        },
+        {
+            "set_entities_properties",
+            "Set properties of many entities as one validated step of the command history: one undo restores them all. Nothing changes when any entity, field or value is wrong. Values use the shapes query_entities returns. Colors follow the rules of set_component_property.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
+                {"revision", integerSchema("The revision query_entities returned: the call fails when the scene changed since")},
+                {"entity_ids", {{"type", "array"}, {"items", {{"type", "integer"}}}, {"description", "The entities to change"}}},
+                {"properties", {
+                    {"type", "array"},
+                    {"description", "Each item has field, as \"component.property\", and either values, one per entity in the order of entity_ids, or value, the same for all."},
+                    {"items", {{"type", "object"}, {"properties", {
+                        {"field", stringSchema("\"component.property\", e.g. \"transform.position\"")},
+                        {"values", {{"type", "array"}, {"description", "One value per entity"}}},
+                        {"value", {{"description", "One value for every entity"}}}
+                    }}, {"required", Json::array({"field"})}}}
+                }}
+            }, {"entity_ids", "properties"}),
+            false
+        },
+        {
             "add_tilemap_tile",
             "Add a tile instance to a TilemapComponent using a tile rect index.",
             objectSchema({
@@ -1608,6 +1639,29 @@ const std::vector<ToolDefinition>& cachedTools() {
             true
         }
     };
+
+    // where each change can be undone; the rest write at once
+    static const std::set<std::string> inProject = {
+        "create_folder", "rename_resource", "delete_resource", "import_resource_file", "create_material_file",
+        "write_sprite_sheet", "delete_scene", "copy_resource", "update_material_file"
+    };
+    static const std::set<std::string> atOnce = {
+        "select_entities", "add_project_scene", "create_scene", "save_scene", "save_all_scenes", "set_start_scene",
+        "control_play_mode", "load_child_scene_inline", "create_script", "update_script_file", "create_source_file",
+        "set_project_script_dirs", "set_project_asset_dirs", "set_project_cxx_standard", "set_project_logic_language",
+        "update_project_build_file", "set_standalone_bundle", "export_project", "set_export_shaders", "generate_shaders",
+        "write_shader_file", "edit_graph", "download_curated_asset", "open_scene", "select_scene", "save_project",
+        "set_project_settings", "create_project", "open_project", "undo_editor", "redo_editor"
+    };
+    for (ToolDefinition& tool : definitions) {
+        if (tool.readOnly || atOnce.count(tool.name)) tool.undo = "none";
+        else tool.undo = inProject.count(tool.name) ? "project" : "scene";
+    }
+    return definitions;
+}
+
+const std::vector<ToolDefinition>& cachedTools() {
+    static const std::vector<ToolDefinition> definitions = listTools();
     return definitions;
 }
 
@@ -2201,6 +2255,27 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         }
         return ok();
     }
+    if (name == "query_entities") {
+        for (const char* key : {"components", "fields"}) {
+            if (arguments.contains(key) && !arguments[key].is_array()) return fail(std::string("query_entities takes ") + key + " as a list.");
+        }
+        return ok();
+    }
+    if (name == "set_entities_properties") {
+        if (!arguments.contains("entity_ids") || !arguments["entity_ids"].is_array() || arguments["entity_ids"].empty()) {
+            return fail("set_entities_properties requires a non-empty entity_ids list.");
+        }
+        if (!arguments.contains("properties") || !arguments["properties"].is_array() || arguments["properties"].empty()) {
+            return fail("set_entities_properties requires a non-empty properties list.");
+        }
+        for (const Json& item : arguments["properties"]) {
+            if (!item.is_object() || !hasString(item, "field")) return fail("Each properties entry requires field.");
+            const bool values = item.contains("values");
+            if (values == item.contains("value")) return fail("Each properties entry takes either values or value.");
+            if (values && !item["values"].is_array()) return fail("values is a list with one value per entity.");
+        }
+        return ok();
+    }
     if (name == "set_component_properties") {
         if (!hasEntitySelector(arguments)) return fail("set_component_properties requires entity_id or entity_name.");
         if (!arguments.contains("properties") || !arguments["properties"].is_array() || arguments["properties"].empty()) {
@@ -2625,6 +2700,12 @@ std::string EditorActionRegistry::describe(const std::string& name, const Json& 
     }
     if (name == "set_component_properties") {
         return "Set multiple component properties";
+    }
+    if (name == "query_entities") {
+        return "Query entities";
+    }
+    if (name == "set_entities_properties") {
+        return "Set properties of " + std::to_string(arguments.contains("entity_ids") ? arguments["entity_ids"].size() : 0) + " entities";
     }
     if (name == "add_tilemap_tile") {
         return "Add tilemap tile";

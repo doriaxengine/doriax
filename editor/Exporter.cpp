@@ -2582,6 +2582,8 @@ bool editor::Exporter::copyAssets() try {
                 takeLuaPath(outputRelPath);
                 fs::copy_file(output, outputPath, fs::copy_options::overwrite_existing);
             }
+            // the game loads what was made from it, as with an FBX
+            if (!imported->second.files.empty() && !imported->second.shipSource) continue;
         }
 
         fs::path destPath = assetsDst / relPath;

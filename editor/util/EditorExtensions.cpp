@@ -382,10 +382,10 @@ void editor::EditorExtensions::update(Project* project, ResourcesWindow* resourc
     }
     ExtensionGizmo::update();
     runImports(0.03);
-    flushAssetRecord();
 
     const double now = ImGui::GetTime();
     updateFiles(projectPath, now);
+    flushAssetRecord();
 
     // An edited script restarts its plugin, checked once a second
     if (now < nextScriptsCheck) return;
@@ -927,6 +927,11 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         const std::string hash = forExport ? hashFileContents(project->getProjectPath() / FileUtils::pathFromUtf8(path)) : std::string();
         const auto imported = record.imports.find(asset);
         bool current = imported != record.imports.end() && imported->second == stamp;
+        // which exports read from the record
+        if (current && imported->second.shipSource != type->shipSource) {
+            imported->second.shipSource = type->shipSource;
+            saveAssetRecord();
+        }
         // made again when its files are gone
         if (current && checkOutputs) current = PluginImports::hasOutputs(importPath, asset, imported->second);
         if (current && forExport) current = imported->second.hash.empty() || imported->second.hash == hash;
@@ -993,6 +998,7 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     // copies: the plugin can add types while it imports
     PluginImports::Stamp stamp{owner->getPlugin(), type->version, static_cast<long long>(time.time_since_epoch().count())};
     stamp.hash = hashFileContents(source);
+    stamp.shipSource = type->shipSource;
     const auto importFile = type->importFile;
     const fs::path importPath = project->getImportPath();
     const fs::path assetPath = FileUtils::pathFromUtf8(asset);

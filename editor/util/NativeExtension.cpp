@@ -206,7 +206,7 @@ namespace {
     const char* apiTools(void* host) {
         Json list = Json::array();
         for (const editor::ai::ToolDefinition& tool : editor::ai::EditorActionRegistry::tools()) {
-            list.push_back({{"name", tool.name}, {"description", tool.description}, {"changes", !tool.readOnly}, {"parameters", tool.parameters}});
+            list.push_back({{"name", tool.name}, {"description", tool.description}, {"changes", !tool.readOnly}, {"undo", tool.undo}, {"parameters", tool.parameters}});
         }
         self(host)->resultText = list.dump(-1, ' ', false, Json::error_handler_t::replace);
         return self(host)->resultText.c_str();
@@ -381,6 +381,7 @@ namespace {
         for (int i = 0; info->extensions && i < info->extensionCount; i++) type.extensions.push_back(orEmpty(info->extensions[i]));
         type.icon = orEmpty(info->icon);
         type.version = orEmpty(info->version);
+        type.shipSource = info->shipSource != 0;
         void* user = info->user;
         if (const DoriaxEditorLineCallback open = info->open) {
             type.open = [extension, open, user](const std::string& path) {

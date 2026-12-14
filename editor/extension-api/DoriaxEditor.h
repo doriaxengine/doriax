@@ -912,6 +912,8 @@ namespace doriax_editor {
             std::vector<std::string> extensions; // as ".txt"
             std::string icon; // an image, relative to the plugin folder
             std::string version; // imports are made again when it changes
+            // exports take the file too, not only what its import made
+            bool shipSource = false;
             // a double click in the Resources window
             std::function<void(const std::string& path)> open;
             // writes files named output and an extension more, as
@@ -983,6 +985,7 @@ namespace doriax_editor {
             info.importFile = type.importFile ? detail::assetImportCallback : nullptr;
             info.drop = type.drop ? detail::assetDropCallback : nullptr;
             info.user = functions.get();
+            info.shipSource = type.shipSource ? 1 : 0;
             detail::check(detail::api()->addAssetType(detail::api()->host, &info));
             detail::state().functions.push_back(functions);
         }

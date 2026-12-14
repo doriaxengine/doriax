@@ -90,6 +90,8 @@ namespace doriax::editor {
             std::string icon; // absolute, empty for none
             // imports are made again when it changes
             std::string version;
+            // exports take the file too, not only what its import made
+            bool shipSource = false;
             // each gets the file, relative to the project folder
             std::function<void(const std::string&)> open;
             // output: the file in the import mirror, to add extensions to;

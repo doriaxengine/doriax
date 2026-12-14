@@ -37,6 +37,7 @@ editor::PluginImports::Record editor::PluginImports::read(const fs::path& projec
             stamp.version = it.value().value("version", "");
             stamp.time = it.value().value("time", 0LL);
             stamp.hash = it.value().value("hash", "");
+            stamp.shipSource = it.value().value("shipSource", false);
             const auto files = it.value().find("files");
             if (files != it.value().end() && files->is_array()) {
                 stamp.listed = true;
@@ -66,7 +67,7 @@ bool editor::PluginImports::write(const fs::path& projectPath, const Record& rec
     Json json = Json::object();
     Json imports = Json::object();
     for (const auto& [asset, stamp] : record.imports) {
-        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}, {"hash", stamp.hash}, {"files", stamp.files}};
+        imports[asset] = {{"plugin", stamp.plugin}, {"version", stamp.version}, {"time", stamp.time}, {"hash", stamp.hash}, {"files", stamp.files}, {"shipSource", stamp.shipSource}};
     }
     json["imports"] = imports;
     Json thumbnails = Json::object();
