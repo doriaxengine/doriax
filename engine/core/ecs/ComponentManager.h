@@ -58,6 +58,11 @@ namespace doriax {
 		// Indexed by componentTypeIndex<T>(); unregistered types keep an empty slot.
 		std::vector<ComponentEntry> entries{};
 		ComponentId nextComponentIdId{};
+		// the same arrays by component id
+		std::vector<ComponentArrayBase*> arrays{};
+		// arrays a destroy left removed slots in, room for all
+		std::vector<ComponentArrayBase*> pendingArrays{};
+		Signature pending{};
 
 		const ComponentEntry* findEntry(size_t index) const {
 			if (index >= entries.size() || !entries[index].array){
@@ -85,7 +90,11 @@ namespace doriax {
 			}
 
 			// Ids stay sequential: they are signature bit positions.
-			entries[index].array = std::make_shared<ComponentArray<T>>();
+			std::shared_ptr<ComponentArrayBase> array = std::make_shared<ComponentArray<T>>();
+			// so a destroy never allocates to note an array
+			pendingArrays.reserve(arrays.size() + 1);
+			arrays.push_back(array.get());
+			entries[index].array = std::move(array);
 			entries[index].id = nextComponentIdId;
 
 			++nextComponentIdId;
@@ -160,16 +169,24 @@ namespace doriax {
 			return entries.size();
 		}
 
-		// the components that could not go, the first error kept;
-		// holders of what the others held go to releasing, which has
-		// room for one per array
-		Signature entityDestroyed(Entity entity, std::exception_ptr& error,
+		// visits the arrays of its signature only; returns the
+		// components that could not go, the first error kept;
+		// holders of what the others held go to releasing, which
+		// has room for one per array
+		Signature entityDestroyed(Entity entity, Signature signature, std::exception_ptr& error,
 				std::vector<std::pair<ComponentArrayBase*, void*>>& releasing) {
 			Signature kept;
-			for (size_t i = 0; i < entries.size(); i++) {
-				ComponentArrayBase* array = entries[i].array.get();
-				if (!array){
+			// [] over test(): no range check on this path
+			for (size_t id = 0; id < arrays.size() && signature.any(); id++) {
+				if (!signature[id]){
 					continue;
+				}
+				signature[id] = false;
+				ComponentArrayBase* array = arrays[id];
+				// noted first: a crash guard can jump out of the call
+				if (!pending[id]){
+					pending[id] = true;
+					pendingArrays.push_back(array);
 				}
 				try{
 					if (void* holder = array->entityDestroyed(entity)){
@@ -179,18 +196,18 @@ namespace doriax {
 					if (!error){
 						error = std::current_exception();
 					}
-					kept.set(entries[i].id);
+					kept[id] = true;
 				}
 			}
 			return kept;
 		}
 
 		void compact() {
-			for (auto const& entry : entries) {
-				if (entry.array){
-					entry.array->compact();
-				}
+			for (ComponentArrayBase* array : pendingArrays){
+				array->compact();
 			}
+			pendingArrays.clear();
+			pending.reset();
 		}
 	};
 

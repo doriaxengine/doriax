@@ -355,7 +355,7 @@ void EntityRegistry::destroyEntity(Entity entity) {
 
     // out of lookups now, slots freed when the scope ends
     std::exception_ptr error;
-    Signature kept = componentManager.entityDestroyed(entity, error, releasing);
+    Signature kept = componentManager.entityDestroyed(entity, entityManager.getSignature(entity), error, releasing);
     if (error) {
         // what could not go stays, so it can be destroyed again
         entityManager.setSignature(entity, kept);
