@@ -290,13 +290,10 @@ bool editor::CommandRunner::write(const std::string& text) {
 
 void editor::CommandRunner::terminateCurrentProcess() {
     #ifdef _WIN32
-        HANDLE handleSnapshot = nullptr;
-        HANDLE jobSnapshot = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(processHandleMutex);
-            handleSnapshot = currentProcessHandle;
-            jobSnapshot = currentJobHandle;
-        }
+        // held to the end: run() closes the handles under the same lock
+        std::lock_guard<std::mutex> lock(processHandleMutex);
+        HANDLE handleSnapshot = currentProcessHandle;
+        HANDLE jobSnapshot = currentJobHandle;
         if (jobSnapshot) {
             // Kills every process in the job: cmd.exe plus the cmake/compiler
             // tree it spawned.
@@ -327,25 +324,27 @@ void editor::CommandRunner::terminateCurrentProcess() {
 }
 
 bool editor::CommandRunner::runProgram(const std::vector<std::string>& program, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
+    if (program.empty()) {
+        exitCode.store(-1, std::memory_order_relaxed);
+        return false;
+    }
     std::string command;
     #ifdef _WIN32
         for (const std::string& arg : program) appendArgument(command, arg);
-        shell = false;
     #else
-        // the shell only replaces itself; quotes keep each one whole
-        command = "exec";
-        for (const std::string& arg : program) {
-            command += " '";
-            for (char c : arg) {
-                if (c == '\'') command += "'\\''";
-                else command += c;
-            }
-            command += '\'';
-        }
+        // started as it is, with no shell to read its name or arguments
+        programArgs = program;
     #endif
-    const bool result = run(command, workingDir, onLine);
-    shell = true;
-    return result;
+    // back to a shell whatever happens in run()
+    struct ShellAgain {
+        CommandRunner& runner;
+        ~ShellAgain() {
+            runner.shell = true;
+            runner.programArgs.clear();
+        }
+    } again{*this};
+    shell = false;
+    return run(command, workingDir, onLine);
 }
 
 bool editor::CommandRunner::run(const std::string& command, const fs::path& workingDir, const std::function<void(const std::string&)>& onLine) {
@@ -542,8 +541,20 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         if (exited) exitCode.store(static_cast<int>(finishedCode), std::memory_order_relaxed);
         return finishedCode == 0;
     #else
+        // closed in every other program the editor starts meanwhile, which
+        // would keep this one's output open until it ended itself
+        const auto closedOnExec = [](int fds[2]) {
+        #ifdef __linux__
+            return pipe2(fds, O_CLOEXEC) == 0;
+        #else
+            if (pipe(fds) != 0) return false;
+            fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+            fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+            return true;
+        #endif
+        };
         int pipefd[2];
-        if (pipe(pipefd) != 0) {
+        if (!closedOnExec(pipefd)) {
             Out::error("Failed to create pipe (POSIX): %s", strerror(errno));
             return false;
         }
@@ -554,18 +565,14 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
 
         posix_spawn_file_actions_t actions;
         posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addclose(&actions, pipefd[0]);
         posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDOUT_FILENO);
         posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDERR_FILENO);
-        posix_spawn_file_actions_addclose(&actions, pipefd[1]);
 
         int inputfd[2] = { -1, -1 };
-        if (inputPipe && pipe(inputfd) == 0) {
+        if (inputPipe && closedOnExec(inputfd)) {
             // a write to a process that ended must not end the editor
             signal(SIGPIPE, SIG_IGN);
-            fcntl(inputfd[1], F_SETFD, FD_CLOEXEC);
             posix_spawn_file_actions_adddup2(&actions, inputfd[0], STDIN_FILENO);
-            posix_spawn_file_actions_addclose(&actions, inputfd[0]);
         }
 
         pid_t pid = 0;
@@ -573,7 +580,7 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         std::string cdPrefix;
         if (!workDirStr.empty()) {
             // in single quotes the shell reads no $, ` or \ of the path
-            cdPrefix = "cd '";
+            cdPrefix = "cd -- '";
             for (char c : workDirStr) {
                 if (c == '\'') cdPrefix += "'\\''";
                 else cdPrefix += c;
@@ -595,7 +602,16 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
         posix_spawnattr_setpgroup(&attr, 0);
 
-        int spawnResult = posix_spawn(&pid, "/bin/sh", &actions, &attr, argv, environ);
+        int spawnResult = 0;
+        if (shell) {
+            spawnResult = posix_spawn(&pid, "/bin/sh", &actions, &attr, argv, environ);
+        } else {
+            std::vector<char*> args;
+            for (std::string& arg : programArgs) args.push_back(arg.data());
+            args.push_back(nullptr);
+            if (!workDirStr.empty()) posix_spawn_file_actions_addchdir_np(&actions, workDirStr.c_str());
+            spawnResult = posix_spawnp(&pid, args[0], &actions, &attr, args.data(), environ);
+        }
         posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&actions);
         close(pipefd[1]);
@@ -604,6 +620,13 @@ bool editor::CommandRunner::run(const std::string& command, const fs::path& work
         if (spawnResult != 0) {
             close(pipefd[0]);
             if (inputfd[1] >= 0) close(inputfd[1]);
+            if (!shell) {
+                // as a shell would tell of a program it can't start
+                const std::string why = programArgs[0] + ": " + strerror(spawnResult) + "\n";
+                if (onLine) onLine(why);
+                exitCode.store(spawnResult == ENOENT ? 127 : 126, std::memory_order_relaxed);
+                return false;
+            }
             Out::error("Failed to spawn process (POSIX): %s", strerror(spawnResult));
             return false;
         }

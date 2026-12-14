@@ -76,6 +76,7 @@ namespace doriax::editor {
         bool rawOutput = false;
         bool quiet = false;
         bool shell = true;
+        std::vector<std::string> programArgs; // of runProgram(), run with no shell
         std::atomic<int> exitCode{-1};
         std::string firstInput;
 
