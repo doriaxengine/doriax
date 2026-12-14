@@ -82,7 +82,11 @@ bool editor::DeleteFileCmd::execute(){
             project->cleanupSceneFilePath(deletedPath);
             project->cleanupEntityBundleFilePath(deletedPath);
             project->cleanupScriptFilePath(deletedPath);
-            project->cleanupAssetFilePath(deletedPath);
+            Project::ClearedTextures cleared;
+            project->cleanupAssetFilePath(deletedPath, &cleared);
+            for (DeleteFilesData& file : files) {
+                if (file.originalFile == deletedPath) file.cleared = std::move(cleared);
+            }
             project->cleanupShaderFilePath(deletedPath);
         }
         if (deletedShaderSource)
@@ -108,6 +112,13 @@ void editor::DeleteFileCmd::undo(){
     }
     if (project && restoredShaderSource)
         project->invalidateCustomShaders();
+    // last cleared, first back: each walk sees what the next one left
+    if (project) {
+        for (auto it = files.rbegin(); it != files.rend(); ++it) {
+            project->restoreClearedTextures(it->cleared);
+            it->cleared = Project::ClearedTextures();
+        }
+    }
 }
 
 bool editor::DeleteFileCmd::mergeWith(editor::Command* otherCommand){

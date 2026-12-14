@@ -645,10 +645,38 @@ static bool transformTexturePaths(Texture& texture, const std::function<bool(std
     return true;
 }
 
+// What a walk over scene and bundle textures notes, for the
+// undo of a deleted file
+namespace {
+    enum class TextureWalk { Plain, Record, Count, Restore };
+    TextureWalk textureWalk = TextureWalk::Plain;
+    size_t textureWalkIndex = 0;
+    editor::Project::ClearedTextures* textureWalkRecord = nullptr;
+    const editor::Project::ClearedTextures* textureWalkRestore = nullptr;
+}
+
 static bool visitTexturePaths(Texture& texture, const std::function<bool(std::string&)>& transform) {
+    const size_t index = textureWalkIndex++;
+    if (textureWalk == TextureWalk::Count) {
+        return false;
+    }
+    if (textureWalk == TextureWalk::Restore) {
+        for (const auto& [place, saved] : textureWalkRestore->textures) {
+            // only one left empty: a newer choice stays
+            if (place == index && !texture.isFramebuffer() && texture.getPath().empty()) {
+                texture = saved;
+                return true;
+            }
+        }
+        return false;
+    }
+
     Texture updated(texture);
     if (!transformTexturePaths(updated, transform)) {
         return false;
+    }
+    if (textureWalk == TextureWalk::Record && updated.getPath().empty()) {
+        textureWalkRecord->textures.emplace_back(index, texture);
     }
 
     // Renders keep drawing the old GPU texture until the new one exists, so the new path loads
@@ -1726,7 +1754,31 @@ std::vector<std::pair<fs::path, fs::path>> editor::Project::getPluginImportRenam
     return renames;
 }
 
-void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath) {
+void editor::Project::restoreClearedTextures(const ClearedTextures& cleared) {
+    if (cleared.textures.empty()) {
+        return;
+    }
+    const auto untouched = [](std::string&) { return false; };
+    // the same walk as when cleared, or the places mean nothing
+    textureWalk = TextureWalk::Count;
+    textureWalkIndex = 0;
+    applyAssetPathChange(untouched);
+    const bool same = textureWalkIndex == cleared.visited;
+    textureWalk = TextureWalk::Plain;
+    if (!same) {
+        Out::warning("The scenes changed since the file was deleted, so what used it was not set again");
+        return;
+    }
+
+    textureWalk = TextureWalk::Restore;
+    textureWalkIndex = 0;
+    textureWalkRestore = &cleared;
+    applyAssetPathChange(untouched);
+    textureWalk = TextureWalk::Plain;
+    textureWalkRestore = nullptr;
+}
+
+void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedPath, ClearedTextures* cleared) {
     if (projectPath.empty()) {
         return;
     }
@@ -1745,6 +1797,11 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
     // the files an editor extension made from it go with it
     const auto imports = getPluginImportRenames(deletedRelative, deletedRelative);
 
+    if (cleared) {
+        textureWalk = TextureWalk::Record;
+        textureWalkRecord = cleared;
+    }
+    textureWalkIndex = 0;
     applyAssetPathChange([&](std::string& assetPath) -> bool {
         if (!matchesRelativeString(deletedRelative, assetPath) &&
                 !(sheet && matchesRelativeString(deletedImage, assetPath)) &&
@@ -1754,6 +1811,11 @@ void editor::Project::cleanupAssetFilePath(const std::filesystem::path& deletedP
         assetPath.clear();
         return true;
     });
+    if (cleared) {
+        cleared->visited = textureWalkIndex;
+        textureWalk = TextureWalk::Plain;
+        textureWalkRecord = nullptr;
+    }
 }
 
 void editor::Project::applyCustomShaderPathChange(const std::function<bool(std::string&)>& transform) {

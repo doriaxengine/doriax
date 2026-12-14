@@ -944,7 +944,16 @@ namespace doriax::editor{
         void cleanupSceneFilePath(const std::filesystem::path& deletedPath);
         void cleanupEntityBundleFilePath(const std::filesystem::path& deletedPath);
         void cleanupScriptFilePath(const std::filesystem::path& deletedPath);
-        void cleanupAssetFilePath(const std::filesystem::path& deletedPath);
+        // Textures a deleted file was taken out of, by their place in the
+        // walk over scenes and bundles, to put back when it returns
+        struct ClearedTextures {
+            size_t visited = 0;
+            std::vector<std::pair<size_t, Texture>> textures;
+        };
+        void cleanupAssetFilePath(const std::filesystem::path& deletedPath, ClearedTextures* cleared = nullptr);
+        // Those still empty get their texture back; none when scenes
+        // or bundles changed shape since
+        void restoreClearedTextures(const ClearedTextures& cleared);
         void cleanupShaderFilePath(const std::filesystem::path& deletedPath);
         // A file editor extensions imported, whose made files follow it
         bool isPluginImportSource(const std::filesystem::path& path) const;
