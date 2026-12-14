@@ -111,6 +111,10 @@ namespace doriax::editor{
         // Bumped on structural changes so the Structure window can cache its tree.
         uint64_t structureVersion = 0;
         bool isModified = false;
+        // The file as last read or written, to notice outside edits
+        fs::file_time_type fileTime{};
+        fs::file_time_type pendingFileTime{};
+        std::string fileHash;
         // True while the id has never reached disk, so a scene replacing this one
         // can take it over instead of drawing a new one
         bool transientId = false;
@@ -484,6 +488,11 @@ namespace doriax::editor{
         std::map<MaterialLinkKey, MaterialLinkEntry> materialFileLinks;
         std::chrono::steady_clock::time_point lastMaterialRefreshTime;
         static constexpr double materialRefreshIntervalSec = 0.2;
+        std::chrono::steady_clock::time_point lastSceneFileCheckTime;
+        static constexpr double sceneFileCheckIntervalSec = 1.0;
+        void noteSceneFile(SceneProject* sceneProject);
+        // Closed by a failed reload, opened again once the file is fixed
+        std::set<uint32_t> scenesFailedReload;
 
         std::map<std::filesystem::path, EntityBundle> entityBundles;
         std::vector<std::filesystem::path> standaloneBundles;  // built without a scene instance
@@ -881,6 +890,9 @@ namespace doriax::editor{
         bool isOpenInAnotherEditor(const std::filesystem::path& path) const;
 
         void refreshLinkedMaterials(bool force = false);
+        // Reloads scenes changed on disk, asking first over unsaved edits
+        void refreshChangedSceneFiles();
+        bool reloadSceneFromFile(uint32_t sceneId);
         // Reimports changed FBX files of the scenes' models and reloads them
         void refreshFbxImports();
         // Imports an FBX into its .glb when that is missing or stale, or always when forced. Any thread.

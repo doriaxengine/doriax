@@ -2497,6 +2497,7 @@ void editor::App::engineRender(){
 
     processMainThreadTasks();
     project.refreshLinkedMaterials();
+    project.refreshChangedSceneFiles();
     project.refreshFbxImports();
     project.refreshSpriteSheets();
     project.applyPendingRenames();
