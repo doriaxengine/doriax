@@ -2475,6 +2475,9 @@ bool editor::SceneWindow::showCanvas(SceneProject& sceneProject, bool& gameCurso
             const ImVec2 engineScale = canvasEngineScale(sceneProject.id);
             view.scaleX = engineScale.x;
             view.scaleY = engineScale.y;
+            const ImVec2 canvas = getEditorCanvasSize(&sceneProject);
+            view.width = canvas.x;
+            view.height = canvas.y;
             view.hovered = ImGui::IsWindowHovered();
             EditorExtension::GizmoView info;
             info.sceneId = sceneProject.id;

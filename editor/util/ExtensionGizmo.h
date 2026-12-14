@@ -19,6 +19,8 @@ namespace doriax::editor::ExtensionGizmo {
         float originY = 0;
         float scaleX = 1;
         float scaleY = 1;
+        float width = 0; // of its canvas
+        float height = 0;
         bool hovered = false;
     };
 

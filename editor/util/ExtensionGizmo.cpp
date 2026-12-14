@@ -47,8 +47,8 @@ namespace {
         const CameraComponent& camera = view.camera->getComponent<CameraComponent>();
         const float x = (clip.x / clip.w - camera.shownView.z) / camera.shownView.x;
         const float y = (clip.y / clip.w - camera.shownView.w) / camera.shownView.y;
-        const float canvasX = (x + 1.0f) * 0.5f * Engine::getCanvasWidth();
-        const float canvasY = (1.0f - y) * 0.5f * Engine::getCanvasHeight();
+        const float canvasX = (x + 1.0f) * 0.5f * view.width;
+        const float canvasY = (1.0f - y) * 0.5f * view.height;
         return ImVec2(view.originX + canvasX / view.scaleX, view.originY + canvasY / view.scaleY);
     }
 
@@ -61,16 +61,35 @@ namespace {
         return true;
     }
 
+    // As Camera::screenToRay, over this view's canvas: the engine's own
+    // size is of the scene drawn last. The direction has length 1
+    Ray canvasRay(float x, float y) {
+        const CameraComponent& camera = view.camera->getComponent<CameraComponent>();
+        const float ndcX = (((2.0f * x) / view.width) - 1.0f) * camera.shownView.x + camera.shownView.z;
+        const float ndcY = -(((2.0f * y) / view.height) - 1.0f) * camera.shownView.y + camera.shownView.w;
+        const Matrix4 inverse = camera.viewProjectionMatrix.inverse();
+        Vector4 nearPoint = inverse * Vector4(ndcX, ndcY, -1.0f, 1.0f);
+        Vector4 farPoint = inverse * Vector4(ndcX, ndcY, 1.0f, 1.0f);
+        nearPoint.divideByW();
+        farPoint.divideByW();
+        const Vector3 origin(nearPoint.x, nearPoint.y, nearPoint.z);
+        Vector3 direction = Vector3(farPoint.x, farPoint.y, farPoint.z) - origin;
+        direction.normalize();
+        return Ray(origin, direction);
+    }
+
     Ray mouseRay() {
         const ImVec2 mouse = ImGui::GetIO().MousePos;
-        return view.camera->screenToRay((mouse.x - view.originX) * view.scaleX, (mouse.y - view.originY) * view.scaleY);
+        return canvasRay((mouse.x - view.originX) * view.scaleX, (mouse.y - view.originY) * view.scaleY);
     }
 
     bool planePoint(const Vector3& normal, float distance, Vector3& point) {
         const Ray ray = mouseRay();
         const float along = normal.dotProduct(ray.getDirection());
-        if (std::fabs(along) < 1e-6f) return false;
+        if (std::fabs(along) < 1e-4f) return false;
         const float t = (distance - normal.dotProduct(ray.getOrigin())) / along;
+        // behind the camera, as a ground plane seen above the horizon
+        if (t < 0.0f) return false;
         point = ray.getOrigin() + ray.getDirection() * t;
         return true;
     }
@@ -85,6 +104,7 @@ namespace {
 
 void editor::ExtensionGizmo::begin(const View& current) {
     view = current;
+    if (view.width <= 0.0f || view.height <= 0.0f) view.camera = nullptr;
     drawing = true;
     pressed = false;
 }
@@ -187,7 +207,7 @@ editor::ExtensionGizmo::Drag editor::ExtensionGizmo::point(const std::string& id
         && (mouse.x - at.x) * (mouse.x - at.x) + (mouse.y - at.y) * (mouse.y - at.y) <= reach * reach;
 
     if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        Vector3 normal = view.camera->screenToRay(Engine::getCanvasWidth() * 0.5f, Engine::getCanvasHeight() * 0.5f).getDirection();
+        Vector3 normal = canvasRay(view.width * 0.5f, view.height * 0.5f).getDirection();
         int fixedAxis = -1;
         if (plane == Plane::XY) fixedAxis = 2;
         else if (plane == Plane::XZ) fixedAxis = 1;
