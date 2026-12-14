@@ -24,7 +24,7 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
     if (!Command::isAlive(cmd)){
         return false;
     }
-    if (contains(cmd)){
+    if (std::find(list.begin(), list.end(), cmd) != list.end()){
         return true;
     }
     if (cmd->execute()){
@@ -50,7 +50,6 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
 
         list.push_back(cmd);
         index = list.size();
-        revision++;
         totalRevision++;
 
         if (onSceneModified){
@@ -98,7 +97,6 @@ bool editor::CommandHistory::undo(){
         const bool structural = list[index-1]->affectsStructure();
         list[index-1]->undo();
         index--;
-        revision++;
         totalRevision++;
 
         if (onSceneModified){
@@ -117,7 +115,6 @@ bool editor::CommandHistory::redo(){
     endGroup();
     if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
-        revision++;
         totalRevision++;
 
         if (onSceneModified){
@@ -138,10 +135,6 @@ uint64_t editor::CommandHistory::getTotalRevision(){
     return totalRevision;
 }
 
-uint64_t editor::CommandHistory::getRevision() const{
-    return revision;
-}
-
 bool editor::CommandHistory::canUndo() const{
     return index > 0;
 }
@@ -156,10 +149,6 @@ void editor::CommandHistory::forEach(const std::function<void(Command*)>& functi
     }
 }
 
-bool editor::CommandHistory::contains(const Command* command) const{
-    return std::find(list.begin(), list.end(), command) != list.end();
-}
-
 void editor::CommandHistory::clear(){
     for (int i = 0; i < list.size(); i++){
         delete list[i];
@@ -167,6 +156,5 @@ void editor::CommandHistory::clear(){
     list.clear();
     index = 0;
     grouping = false;
-    revision++;
     totalRevision++;
 }

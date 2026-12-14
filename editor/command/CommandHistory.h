@@ -16,7 +16,6 @@ namespace doriax::editor{
     private:
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
-        uint64_t revision = 0;
         static uint64_t totalRevision;
         size_t sceneId = 0;
         bool grouping = false;
@@ -42,7 +41,6 @@ namespace doriax::editor{
         bool redo();
 
         bool canUndo() const;
-        uint64_t getRevision() const;
         static uint64_t getTotalRevision();
         bool canRedo() const;
 
@@ -50,7 +48,6 @@ namespace doriax::editor{
 
         // every command it keeps, done or undone
         void forEach(const std::function<void(Command*)>& function) const;
-        bool contains(const Command* command) const;
     };
 
 }
