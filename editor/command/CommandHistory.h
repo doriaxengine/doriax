@@ -17,6 +17,7 @@ namespace doriax::editor{
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
         uint64_t revision = 0;
+        static uint64_t totalRevision;
         size_t sceneId = 0;
         bool grouping = false;
         size_t groupStart = 0;
@@ -45,6 +46,8 @@ namespace doriax::editor{
         bool canUndo() const;
         // Changes with every command done, undone or redone
         uint64_t getRevision() const;
+        // The same, over every history of the editor
+        static uint64_t getTotalRevision();
         bool canRedo() const;
 
         void clear();

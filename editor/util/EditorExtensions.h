@@ -198,7 +198,7 @@ namespace doriax::editor {
         PluginImports::Record& getAssetRecord();
         // written once a frame, or at once by flushAssetRecord()
         void saveAssetRecord();
-        void flushAssetRecord();
+        bool flushAssetRecord();
         // between paths of the project and of the assets; empty outside
         std::string toAssetPath(const std::string& path) const;
         std::string fromAssetPath(const std::string& asset) const;

@@ -9,6 +9,7 @@
 #include "ecs/Entity.h"
 #include "component/Transform.h"
 #include "Catalog.h"
+#include <algorithm>
 #include <functional>
 #include <type_traits>
 
@@ -199,16 +200,21 @@ namespace doriax::editor{
             return !isNonStructuralProperty(type, propertyName);
         }
 
-        // the same property of the same component, in the same scene
+        // the same property of the same component and entities
         bool canMergeWith(const editor::Command* otherCommand) const override{
             const PropertyCmd* otherCmd = dynamic_cast<const PropertyCmd*>(otherCommand);
-            return otherCmd != nullptr && sceneId == otherCmd->sceneId && type == otherCmd->type && propertyName == otherCmd->propertyName;
+            if (otherCmd == nullptr || sceneId != otherCmd->sceneId || type != otherCmd->type || propertyName != otherCmd->propertyName
+                    || values.size() != otherCmd->values.size()){
+                return false;
+            }
+            return std::equal(values.begin(), values.end(), otherCmd->values.begin(),
+                [](const auto& a, const auto& b) { return a.first == b.first; });
         }
 
         bool mergeWith(editor::Command* otherCommand) override{
             PropertyCmd* otherCmd = dynamic_cast<PropertyCmd*>(otherCommand);
             if (otherCmd != nullptr){
-                if (canMergeWith(otherCmd)){
+                if (sceneId == otherCmd->sceneId && type == otherCmd->type && propertyName == otherCmd->propertyName){
                     for (auto const& [otherEntity, otherValue] : otherCmd->values){
                         if (values.find(otherEntity) != values.end()) {
                             // The older command holds the state a single undo has to restore.

@@ -1427,7 +1427,7 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "query_entities",
-            "Read many entities at once: the ids of the scene's entities that have every listed component, and for each field one value per entity, in the same order as entity_ids. Use it before set_entities_properties to change many entities as one step. A field is \"component.property\", such as \"transform.position\"; an entity without the property gets null. revision changes with every command of the scene.",
+            "Read many entities at once: the ids of the scene's entities that have every listed component, and for each field one value per entity, in the same order as entity_ids. Use it before set_entities_properties to change many entities as one step. A field is \"component.property\", such as \"transform.position\"; A property an entity lacks fails the query. revision is a text that changes with every command of the editor.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"components", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Component names the entities must all have, e.g. [\"transform\", \"light\"]. Omit for every entity"}}},
@@ -1441,7 +1441,7 @@ std::vector<ToolDefinition> listTools() {
             "Set properties of many entities as one validated step of the command history: one undo restores them all. Nothing changes when any entity, field or value is wrong. Values use the shapes query_entities returns. Colors follow the rules of set_component_property.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
-                {"revision", integerSchema("The revision query_entities returned: the call fails when the scene changed since")},
+                {"revision", stringSchema("The revision query_entities returned: the call fails when the project changed since")},
                 {"entity_ids", {{"type", "array"}, {"items", {{"type", "integer"}}}, {"description", "The entities to change"}}},
                 {"properties", {
                     {"type", "array"},

@@ -102,6 +102,7 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
         list.push_back(cmd);
         index = list.size();
         revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, cmd->affectsStructure());
@@ -149,6 +150,7 @@ bool editor::CommandHistory::undo(){
         list[index-1]->undo();
         index--;
         revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, structural);
@@ -168,6 +170,7 @@ bool editor::CommandHistory::redo(){
     if (index < list.size() && list[index]->canRedo() && list[index]->execute()){
         index++;
         revision++;
+        totalRevision++;
 
         if (onSceneModified){
             onSceneModified(sceneId, list[index-1]->affectsStructure());
@@ -179,6 +182,12 @@ bool editor::CommandHistory::redo(){
         return true;
     }
     return false;
+}
+
+uint64_t editor::CommandHistory::totalRevision = 0;
+
+uint64_t editor::CommandHistory::getTotalRevision(){
+    return totalRevision;
 }
 
 uint64_t editor::CommandHistory::getRevision() const{
@@ -211,4 +220,5 @@ void editor::CommandHistory::clear(){
     index = 0;
     grouping = false;
     revision++;
+    totalRevision++;
 }

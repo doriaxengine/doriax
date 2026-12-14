@@ -1158,6 +1158,7 @@ void editor::Exporter::runExport() {
     if (!copyGenerated()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     // Lua before assets, which skips the sources the lua tree took
+    collectLeftOutSources();
     if (!copyLua()) return;
     if (!copyPluginLua()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
@@ -2340,6 +2341,21 @@ bool editor::Exporter::copyGenerated() try {
     return false;
 }
 
+void editor::Exporter::collectLeftOutSources() {
+    leftOutSources.clear();
+    if (!takesProjectAssets(project, getAssetsSourceDir())) return;
+    std::set<std::string> importers;
+    for (const NativePluginInfo& plugin : NativePlugins::select(NativePlugins::scan(project->getProjectPath(), AppSettings::getPluginLibraryFolders()),
+                                                                 project->getDisabledPlugins(), project->getLibraryPlugins())) {
+        importers.insert(plugin.name);
+    }
+    const fs::path assets = getAssetsSourceDir();
+    for (const auto& [asset, stamp] : PluginImports::read(project->getProjectPath()).imports) {
+        if (!importers.count(stamp.plugin) || stamp.files.empty() || stamp.shipSource) continue;
+        leftOutSources.insert((assets / FileUtils::pathFromUtf8(asset)).lexically_normal());
+    }
+}
+
 bool editor::Exporter::copyAssets() try {
     setProgress("Copying assets...", 0.35f);
 
@@ -2567,9 +2583,9 @@ bool editor::Exporter::copyAssets() try {
                 const fs::path outputRelPath = relPath.parent_path() / output.filename();
                 std::error_code outputEc;
                 if (!fs::is_regular_file(output, outputEc)) {
-                    Out::warning("%s, which the %s plugin imported from %s, is missing: the export goes without it",
-                                 outputRelPath.generic_string().c_str(), imported->second.plugin.c_str(), relPath.generic_string().c_str());
-                    continue;
+                    setError("Cannot export: " + outputRelPath.generic_string() + ", which the " + imported->second.plugin +
+                        " plugin imported from " + relPath.generic_string() + ", is missing. Open the project in the editor, or export with the plugin running, to import it again.");
+                    return false;
                 }
                 // the engine loads the import from that path, so no asset can have it
                 if (fs::exists(assetsSrc / outputRelPath)) {
@@ -2583,7 +2599,7 @@ bool editor::Exporter::copyAssets() try {
                 fs::copy_file(output, outputPath, fs::copy_options::overwrite_existing);
             }
             // the game loads what was made from it, as with an FBX
-            if (!imported->second.files.empty() && !imported->second.shipSource) continue;
+            if (leftOutSources.count(entry.path().lexically_normal())) continue;
         }
 
         fs::path destPath = assetsDst / relPath;
@@ -2673,6 +2689,8 @@ bool editor::Exporter::copyLua() try {
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;
         if (!settingsEc && entry.path() == pluginSettings) continue;
+        // ships as what a plugin made of it, here as in the assets
+        if (leftOutSources.count(entry.path().lexically_normal())) continue;
 
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;

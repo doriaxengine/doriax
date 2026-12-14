@@ -430,7 +430,10 @@ namespace doriax_editor {
             for (char& digit : digits) {
                 if (digit == '.') digit = point;
             }
-            out = Value(std::strtod(digits.c_str(), nullptr));
+            const double number = std::strtod(digits.c_str(), nullptr);
+            // past what a double holds, which JSON could not write back
+            if (!std::isfinite(number)) return false;
+            out = Value(number);
             return true;
         }
     };

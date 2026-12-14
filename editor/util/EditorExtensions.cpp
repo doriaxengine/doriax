@@ -145,7 +145,8 @@ std::string editor::EditorExtensions::run(const std::string& event, const std::v
 
 std::string editor::EditorExtensions::importForExport() {
     const std::string failed = importAll();
-    flushAssetRecord();
+    // the export reads the record from disk
+    if (!flushAssetRecord() && failed.empty()) return "The record of what plugins imported, .doriax/plugin-imports.json, could not be written";
     return failed;
 }
 
@@ -854,12 +855,14 @@ void editor::EditorExtensions::saveAssetRecord() {
     assetRecordDirty = true;
 }
 
-void editor::EditorExtensions::flushAssetRecord() {
-    if (!assetRecordDirty) return;
+bool editor::EditorExtensions::flushAssetRecord() {
+    if (!assetRecordDirty) return true;
     assetRecordDirty = false;
     if (!assetRecordProject.empty() && !PluginImports::write(assetRecordProject, assetRecord)) {
         Out::error("Could not write .doriax/plugin-imports.json");
+        return false;
     }
+    return true;
 }
 
 std::string editor::EditorExtensions::toAssetPath(const std::string& path) const {
@@ -934,7 +937,8 @@ void editor::EditorExtensions::reconcileImports(const std::map<std::string, fs::
         }
         // made again when its files are gone
         if (current && checkOutputs) current = PluginImports::hasOutputs(importPath, asset, imported->second);
-        if (current && forExport) current = imported->second.hash.empty() || imported->second.hash == hash;
+        // a record from before hashes were kept is made again once
+        if (current && forExport) current = imported->second.hash == hash;
         if (current) continue;
         const auto failed = failedImports.find(asset);
         if (failed != failedImports.end() && failed->second.stamp == stamp && (!forExport || failed->second.stamp.hash == hash)) continue;
@@ -1010,28 +1014,59 @@ bool editor::EditorExtensions::importAsset(const std::string& path, std::string&
     std::string thumbnail;
     const bool hadThumbnail = getAssetRecord().thumbnails.count(asset) > 0;
     if (hadThumbnail) thumbnail = getAssetRecord().thumbnails[asset];
-    const std::string reason = importFile(path, FileUtils::pathToGenericUtf8(staged), asset);
+    std::string reason = importFile(path, FileUtils::pathToGenericUtf8(staged), asset);
 
     PluginImports::Record& record = getAssetRecord();
+    const fs::path folder = (importPath / assetPath).parent_path();
+    PluginImports::Stamp made = stamp;
+    made.listed = true;
     if (reason.empty()) {
-        // the last import's files give way
-        PluginImports::removeOutputs(importPath, asset, record);
-        const fs::path folder = (importPath / assetPath).parent_path();
-        fs::create_directories(folder, ec);
+        // what it wrote, whatever becomes of it below
         const std::string prefix = FileUtils::pathToUtf8(assetPath.filename()) + ".";
-        PluginImports::Stamp made = stamp;
-        made.listed = true;
+        std::vector<fs::path> written;
         for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code fileEc;
             const std::string name = FileUtils::pathToUtf8(it->path().filename());
-            if (!it->is_regular_file(fileEc) || name.compare(0, prefix.size(), prefix) != 0) continue;
-            fs::rename(it->path(), folder / it->path().filename(), fileEc);
+            if (it->is_regular_file(fileEc) && name.compare(0, prefix.size(), prefix) == 0) written.push_back(it->path());
+        }
+        // the last import's files step aside, and come back when a new
+        // one can't take its place
+        const fs::path aside = staging / "previous";
+        std::vector<fs::path> previous;
+        if (record.imports.count(asset)) previous = PluginImports::listOutputs(importPath, asset, record);
+        fs::create_directories(aside, ec);
+        fs::create_directories(folder, ec);
+        std::vector<fs::path> moved;
+        for (const fs::path& file : previous) {
+            std::error_code fileEc;
+            if (!fs::is_regular_file(file, fileEc)) continue;
+            fs::rename(file, aside / file.filename(), fileEc);
+            if (!fileEc) moved.push_back(file);
+        }
+        std::vector<fs::path> installed;
+        for (const fs::path& file : written) {
+            const fs::path target = folder / file.filename();
+            std::error_code fileEc;
+            fs::rename(file, target, fileEc);
             if (fileEc) {
                 fileEc.clear();
-                fs::copy_file(it->path(), folder / it->path().filename(), fs::copy_options::overwrite_existing, fileEc);
+                fs::copy_file(file, target, fs::copy_options::overwrite_existing, fileEc);
             }
-            if (!fileEc) made.files.push_back(name);
+            if (fileEc) {
+                reason = "its file " + FileUtils::pathToUtf8(file.filename()) + " could not be put in the import folder: " + fileEc.message();
+                break;
+            }
+            installed.push_back(target);
+            made.files.push_back(FileUtils::pathToUtf8(file.filename()));
         }
+        if (!reason.empty()) {
+            std::error_code fileEc;
+            for (const fs::path& file : installed) fs::remove(file, fileEc);
+            for (const fs::path& file : moved) fs::rename(aside / file.filename(), file, fileEc);
+        }
+    }
+
+    if (reason.empty()) {
         // a thumbnail from where it wrote, now where the files are
         const auto shown = record.thumbnails.find(asset);
         if (shown != record.thumbnails.end()) {
@@ -1079,7 +1114,8 @@ void editor::EditorExtensions::runImports(double seconds) {
 }
 
 std::string editor::EditorExtensions::importAll() {
-    if (!project || loadedProjectPath.empty() || !hasImports() || !scansAssets()) return "";
+    // with no importer left too: what the last ones made is retired
+    if (!project || loadedProjectPath.empty() || (!hasImports() && getAssetRecord().imports.empty()) || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
     if (!scan.complete) return "";
     reconcileImports(scan.files, true, true);

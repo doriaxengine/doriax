@@ -8314,6 +8314,41 @@ const char* batchValueField(PropertyType type) {
     }
 }
 
+// What a query read from: changes with every command of the
+// editor, and as scenes open, close or load again
+std::string queryRevision(Project* project) {
+    return std::to_string(project->getScenesRevision()) + "." + std::to_string(CommandHistory::getTotalRevision());
+}
+
+// As it is: a missing shader texture gets no entry made
+PropertyData findStoredProperty(Scene* scene, Entity entity, ComponentType component, const std::string& name) {
+    if (name.find("shaderTextures[") == std::string::npos) return Catalog::findProperty(scene, entity, component, name);
+    const auto properties = Catalog::findEntityProperties(scene, entity, component);
+    const auto found = properties.find(name);
+    return found != properties.end() ? found->second : PropertyData();
+}
+
+// A whole value of the type: each coordinate a finite number
+bool isWholeValue(PropertyType type, const Json& value) {
+    const auto numbers = [&value](std::initializer_list<const char*> keys) {
+        if (!value.is_object()) return false;
+        for (const char* key : keys) {
+            const auto found = value.find(key);
+            if (found == value.end() || !found->is_number() || !std::isfinite(found->get<double>())) return false;
+        }
+        return true;
+    };
+    switch (type) {
+        case PropertyType::Float:
+        case PropertyType::Double: return value.is_number() && std::isfinite(value.get<double>());
+        case PropertyType::Vector2: return numbers({"x", "y"});
+        case PropertyType::Vector3: return numbers({"x", "y", "z"});
+        case PropertyType::Vector4:
+        case PropertyType::Quat: return numbers({"x", "y", "z", "w"});
+        default: return true;
+    }
+}
+
 }
 
 ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
@@ -8355,18 +8390,24 @@ ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
         }
     }
 
+    // only entities the scene was made with: a batch can set them
     const bool onlySelected = arguments.value("selected", false);
-    std::vector<Entity> selected;
-    if (onlySelected) selected = project->getSelectedEntities(sceneId);
-    const std::vector<Entity>& source = onlySelected ? selected : sceneProject->entities;
+    std::unordered_set<Entity> selected;
+    if (onlySelected) {
+        const std::vector<Entity> list = project->getSelectedEntities(sceneId);
+        selected.insert(list.begin(), list.end());
+    }
 
     Json ids = Json::array();
-    for (Entity entity : source) {
+    for (Entity entity : sceneProject->entities) {
+        if (onlySelected && !selected.count(entity)) continue;
         if (!scene->isEntityCreated(entity) || (scene->getSignature(entity) & wanted) != wanted) continue;
         ids.push_back(entity);
         for (Field& field : fields) {
-            const PropertyData property = Catalog::findProperty(scene, entity, field.component, field.property);
-            if (field.type.empty() && property.ref) field.type = propertyTypeName(property.type);
+            const PropertyData property = findStoredProperty(scene, entity, field.component, field.property);
+            // a list with a gap would not line up with the ids
+            if (!property.ref) return failResult(field.name + " is not a property of entity " + std::to_string(entity) + ".");
+            if (field.type.empty()) field.type = propertyTypeName(property.type);
             field.values.push_back(propertyValueToJson(project, field.property, property));
         }
     }
@@ -8377,7 +8418,7 @@ ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
     }
     const size_t count = ids.size();
     return okResult("Queried " + std::to_string(count) + " entities.",
-                    Json{{"scene_id", sceneId}, {"revision", CommandHandle::get(sceneId)->getRevision()},
+                    Json{{"scene_id", sceneId}, {"revision", queryRevision(project)},
                          {"count", count}, {"entity_ids", std::move(ids)}, {"fields", std::move(values)}});
 }
 
@@ -8388,17 +8429,20 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
     Scene* scene = sceneProject->scene;
 
     const auto revision = arguments.find("revision");
-    if (revision != arguments.end() && revision->is_number_integer()
-            && revision->get<uint64_t>() != CommandHandle::get(sceneId)->getRevision()) {
-        return failResult("The scene changed since revision " + revision->dump() + ". Query the entities again.");
+    if (revision != arguments.end() && (!revision->is_string() || revision->get<std::string>() != queryRevision(project))) {
+        return failResult("The project changed since revision " + revision->dump() + ", or it is not one query_entities returned. Query the entities again.");
     }
 
     // every id is one the scene was made with, checked once for all
     const std::unordered_set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> entities;
     for (const Json& id : arguments["entity_ids"]) {
-        const Entity entity = id.is_number_integer() && id.get<int64_t>() >= 0 ? static_cast<Entity>(id.get<int64_t>()) : NULL_ENTITY;
-        if (!authored.count(entity) || !scene->isEntityCreated(entity)) {
+        // the whole number, before it is cut to an entity's size
+        const bool fits = (id.is_number_unsigned() && id.get<uint64_t>() <= std::numeric_limits<Entity>::max())
+            || (id.is_number_integer() && !id.is_number_unsigned() && id.get<int64_t>() >= 0
+                && static_cast<uint64_t>(id.get<int64_t>()) <= std::numeric_limits<Entity>::max());
+        const Entity entity = fits ? static_cast<Entity>(id.get<uint64_t>()) : NULL_ENTITY;
+        if (entity == NULL_ENTITY || !authored.count(entity) || !scene->isEntityCreated(entity)) {
             return failResult("Entity not found: " + id.dump() + ". Nothing was changed.");
         }
         entities.push_back(entity);
@@ -8422,11 +8466,15 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
         for (size_t i = 0; i < entities.size(); i++) {
             const Entity entity = entities[i];
             const std::string where = item.value("field", "") + " of entity " + std::to_string(entity);
-            const PropertyData property = Catalog::findProperty(scene, entity, component, propertyName);
+            const PropertyData property = findStoredProperty(scene, entity, component, propertyName);
             if (!property.ref) return failResult("No " + where + ". Nothing was changed.");
             const char* key = batchValueField(property.type);
             if (!key) return failResult(where + " is of a type set one entity at a time, with set_component_property. Nothing was changed.");
-            const Json typed = Json{{key, values != item.end() ? (*values)[i] : *single}};
+            const Json& value = values != item.end() ? (*values)[i] : *single;
+            if (!isWholeValue(property.type, value)) {
+                return failResult(where + ": " + value.dump() + " is not a whole " + propertyTypeName(property.type) + ". Nothing was changed.");
+            }
+            const Json typed = Json{{key, value}};
 
             std::string error;
             if (!validateButtonUIProperty(scene, entity, component, propertyName, error) ||
@@ -8446,7 +8494,7 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
     }
     return okResult("Set " + std::to_string(applied) + " values of " + std::to_string(entities.size()) + " entities as one step of the command history.",
                     Json{{"scene_id", sceneId}, {"entity_count", entities.size()}, {"applied_count", applied},
-                         {"revision", CommandHandle::get(sceneId)->getRevision()}});
+                         {"revision", queryRevision(project)}});
 }
 
 ActionResult EditorActionExecutor::inspectScene(const Json& arguments) {
