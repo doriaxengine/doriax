@@ -389,7 +389,7 @@ std::string editor::EditorExtension::getFilesState(const std::vector<fs::path>& 
         std::error_code ec;
         const fs::file_time_type time = fs::last_write_time(dir / file, ec);
         const uintmax_t size = ec ? 0 : fs::file_size(dir / file, ec);
-        lines.push_back(FileUtils::pathToGenericUtf8(file) + "|" + std::to_string(time.time_since_epoch().count()) + "|" + std::to_string(size));
+        lines.push_back(FileUtils::pathToGenericUtf8(file) + "|" + std::to_string(static_cast<long long>(time.time_since_epoch().count())) + "|" + std::to_string(size));
     }
     std::sort(lines.begin(), lines.end());
     std::string state;
