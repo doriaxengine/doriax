@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <numeric>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include "Entity.h"
@@ -43,6 +44,10 @@ namespace doriax {
         static constexpr bool nothrowAssign = std::is_nothrow_move_assignable_v<T>;
         static constexpr bool nothrowMoves = nothrowAssign && std::is_nothrow_move_constructible_v<T>;
         static constexpr bool copyable = std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>;
+        // a destroyed component waits in its slot until compaction;
+        // one with a destructor first hands its data to a holder
+        static constexpr bool waitsInSlot = nothrowAssign && std::is_trivially_destructible_v<T>;
+        static constexpr bool usesHolder = nothrowMoves && !std::is_trivially_destructible_v<T>;
 
     private:
         std::vector<T> componentArray{};
@@ -52,10 +57,11 @@ namespace doriax {
         // indices skip them
         std::deque<size_t> removedSlots{};
         // what a destroyed component held, out of the array, so
-        // freeing it can destroy entities while the array is whole
+        // freeing it can destroy entities while the array is whole;
+        // made from the first one it takes, no T is built empty
         struct Holder {
-            T content;
-            T empty;
+            std::optional<T> content;
+            std::optional<T> empty;
         };
         std::vector<std::unique_ptr<Holder>> holders;
         std::vector<Holder*> freeHolders;
@@ -64,17 +70,33 @@ namespace doriax {
         mutable size_t cursorSlot = 0;
         mutable size_t cursorRemoved = 0;
 
-        Holder* takeHolder() {
+        // nullptr when none can be allocated
+        Holder* takeHolder() noexcept {
             if (freeHolders.empty()) {
-                std::unique_ptr<Holder> holder = std::make_unique<Holder>();
-                // so giving one back never allocates
-                freeHolders.reserve(holders.size() + 1);
-                holders.push_back(std::move(holder));
+                try {
+                    std::unique_ptr<Holder> holder = std::make_unique<Holder>();
+                    holders.reserve(holders.size() + 1);
+                    // so giving one back never allocates
+                    freeHolders.reserve(holders.size() + 1);
+                    holders.push_back(std::move(holder));
+                } catch (...) {
+                    return nullptr;
+                }
                 return holders.back().get();
             }
             Holder* holder = freeHolders.back();
             freeHolders.pop_back();
             return holder;
+        }
+
+        // takes the slot's data: no destructor runs, nothing is freed
+        void fill(Holder* holder, size_t slot) noexcept {
+            if (holder->content) {
+                *holder->content = std::move(componentArray[slot]);
+            } else {
+                holder->content.emplace(std::move(componentArray[slot]));
+                holder->empty.emplace(std::move(componentArray[slot]));
+            }
         }
 
         // a destroy goes either way through a branch
@@ -262,30 +284,24 @@ namespace doriax {
             emplace(entity, std::move(component));
         }
 
-        void remove(Entity entity) {
+        // what it held comes back, freed by release() once the
+        // entity is updated: freeing it can destroy that entity
+        void* remove(Entity entity) {
             compactSlots();
             size_t index = entityToIndexMap.find(entity);
             if (index == SparseArray::NONE){
                 Log::error("Removing non-existent component");
-                return;
+                return nullptr;
             }
-            if constexpr (nothrowAssign && std::is_default_constructible_v<T>) {
-                // freed once the array is whole again
-                Holder* holder = nullptr;
-                try {
-                    holder = takeHolder();
-                } catch (...) {
-                }
+            Holder* holder = nullptr;
+            if constexpr (usesHolder) {
+                holder = takeHolder();
                 if (holder) {
-                    holder->content = std::move(componentArray[index]);
+                    fill(holder, index);
                 }
-                removeAt(index);
-                if (holder) {
-                    release(holder);
-                }
-            } else {
-                removeAt(index);
             }
+            removeAt(index);
+            return holder;
         }
 
         void moveEntityRangeToIndex(Entity start, Entity end, size_t newIndex){
@@ -514,14 +530,13 @@ namespace doriax {
             if (slot == SparseArray::NONE) {
                 return nullptr;
             }
-            if constexpr (nothrowAssign && std::is_default_constructible_v<T>) {
+            if constexpr (waitsInSlot || usesHolder) {
                 // nothing may fail now that its callbacks ran: without a
                 // holder its data waits in the slot, and with no room to
                 // wait it is erased at once
                 Holder* holder = nullptr;
-                try {
+                if constexpr (usesHolder) {
                     holder = takeHolder();
-                } catch (...) {
                 }
                 try {
                     addRemoved(slot);
@@ -535,7 +550,7 @@ namespace doriax {
                 }
                 entityToIndexMap.erase(entity);
                 if (holder) {
-                    holder->content = std::move(componentArray[slot]);
+                    fill(holder, slot);
                 }
                 return holder;
             } else {
@@ -547,7 +562,7 @@ namespace doriax {
         void release(void* holder) override {
             Holder* owner = static_cast<Holder*>(holder);
             // can destroy entities, the arrays are whole by now
-            owner->content = std::move(owner->empty);
+            *owner->content = std::move(*owner->empty);
             freeHolders.push_back(owner);
         }
 

@@ -224,10 +224,17 @@ namespace doriax {
                 changeTransformChildren(entity);
             }
 
-            componentManager.removeComponent<T>(entity);
-            auto signature = entityManager.getSignature(entity);
-            signature.set(componentManager.getComponentId<T>(), false);
-            entityManager.setSignature(entity, signature); 
+            void* holder = componentManager.removeComponent<T>(entity);
+            // gone after a callback: a signature would bring it back
+            if (entityManager.isCreated(entity)) {
+                auto signature = entityManager.getSignature(entity);
+                signature.set(componentManager.getComponentId<T>(), false);
+                entityManager.setSignature(entity, signature);
+            }
+            // freed last: it can destroy this entity
+            if (holder) {
+                componentManager.getComponentArray<T>()->release(holder);
+            }
         }
 
         template<typename T>

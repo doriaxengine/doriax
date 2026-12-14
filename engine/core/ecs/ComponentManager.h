@@ -130,9 +130,10 @@ namespace doriax {
 			getComponentArray<Component>()->insert(entity, std::forward<T>(component));
 		}
 
+		// what it held, freed by the array's release()
 		template<typename T>
-		void removeComponent(Entity entity) {
-			getComponentArray<T>()->remove(entity);
+		void* removeComponent(Entity entity) {
+			return getComponentArray<T>()->remove(entity);
 		}
 
 		template<typename T>
