@@ -334,11 +334,14 @@ void EntityRegistry::destroyEntity(Entity entity) {
     struct Unmark {
         EntityRegistry& registry;
         const uint32_t epoch;
-        ~Unmark() {
-            if (epoch == registry.destroyEpoch) {
+        bool done = false;
+        void now() {
+            if (!done && epoch == registry.destroyEpoch) {
                 registry.destroying.pop_back();
             }
+            done = true;
         }
+        ~Unmark() { now(); }
     } unmark{*this, destroyEpoch};
 
     onEntityDestroyed(entity, entityManager.getSignature(entity));
@@ -361,6 +364,8 @@ void EntityRegistry::destroyEntity(Entity entity) {
         if (destroyedSlot && unmark.epoch == destroyEpoch) {
             *destroyedSlot = ++destroyCount;
         }
+        // the release below may give its id to a new entity
+        unmark.now();
     }
 
     // what its components held goes now, with the entity gone and
@@ -545,8 +550,7 @@ EntityPool EntityRegistry::getDefaultEntityPool() const {
 }
 
 void EntityRegistry::clear() {
-    // a crash guard may have left a destroy unfinished
-    resetDestroyState();
+    // entities a destroy is on are left to it
     DestroyScope scope(*this);
     std::vector<Entity> entities = getEntityList();
     for (Entity entity : entities) {
