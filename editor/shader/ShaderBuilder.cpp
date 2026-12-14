@@ -600,7 +600,9 @@ void setupShaderParameters(shadercompiler::args_t& args, const std::string& shad
         {"uv1", "UV1", passType == ShaderType::UI || (meshPass && (defined("HAS_UV_SET1") || defined("HAS_HOOK_UV1")) && !defined("HAS_TERRAIN"))},
         {"uv2", "UV2", meshPass && (defined("HAS_UV_SET2") || defined("HAS_HOOK_UV2")) && !defined("HAS_TERRAIN")},
         {"normal", "NORMAL", meshPass && (defined("HAS_NORMALS") || defined("HAS_HOOK_NORMALS"))},
-        {"color", "COLOR", (meshPass || primitive) && (defined("HAS_VERTEX_COLOR_VEC3") || defined("HAS_VERTEX_COLOR_VEC4") || defined("HAS_INSTANCING"))},
+        {"color", "COLOR", (meshPass || primitive) && (defined("HAS_VERTEX_COLOR_VEC3") || defined("HAS_VERTEX_COLOR_VEC4") || defined("HAS_INSTANCING") || defined("HAS_RICH_TEXT"))},
+        {"character", "CHARACTER", defined("HAS_RICH_TEXT")},
+        {"fx", "FX", defined("HAS_RICH_TEXT")},
         {"instance", "INSTANCE", meshPass && defined("HAS_INSTANCING")},
         {"worldPosition", "POSITION", primitive}
     };
@@ -1149,6 +1151,7 @@ void editor::ShaderBuilder::addUIPropertyDefinitions(std::vector<shadercompiler:
     if (prop & (1 << 1))  defs.push_back({"HAS_FONTATLAS_TEXTURE", "1"});    // 'Ftx'
     if (prop & (1 << 2))  defs.push_back({"HAS_VERTEX_COLOR_VEC3", "1"});    // 'Vc3'
     if (prop & (1 << 3))  defs.push_back({"HAS_VERTEX_COLOR_VEC4", "1"});    // 'Vc4'
+    if (prop & (1 << 4))  defs.push_back({"HAS_RICH_TEXT", "1"});            // 'Rtx'
 }
 
 void editor::ShaderBuilder::addPointsPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {

@@ -89,6 +89,10 @@ namespace doriax {
         virtual void showVirtualKeyboard(std::wstring text = L"");
         virtual void hideVirtualKeyboard();
 
+        // in UTF-8, a web page knows only what was copied or pasted in it
+        virtual void setClipboardText(const std::string& text);
+        virtual std::string getClipboardText();
+
         virtual bool isFullscreen();
         virtual void requestFullscreen();
         virtual void exitFullscreen();

@@ -4,6 +4,7 @@
 #include "SystemMac.h"
 #include "WindowMac.h"
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #if defined(SOKOL_METAL)
@@ -116,6 +117,18 @@ void SystemMac::setWindowResizable(bool resizable) {
 
 void SystemMac::setWindowTitle(const std::string& title) {
     WindowMac::setTitle(title);
+}
+
+void SystemMac::setClipboardText(const std::string& text) {
+    NSString* value = [NSString stringWithUTF8String:text.c_str()];
+    NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    if (value) [pasteboard setString:value forType:NSPasteboardTypeString];
+}
+
+std::string SystemMac::getClipboardText() {
+    NSString* value = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+    return value ? [value UTF8String] : "";
 }
 
 void SystemMac::quit() {

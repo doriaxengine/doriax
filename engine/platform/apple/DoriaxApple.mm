@@ -18,6 +18,7 @@
 
 #if TARGET_OS_IPHONE
 #import <MetalKit/MetalKit.h>
+#import <UIKit/UIKit.h>
 #endif
 
 // Google Mobile Ads is linked into iOS builds that keep AdMob
@@ -428,6 +429,27 @@ void DoriaxApple::hideVirtualKeyboard(){
 #if TARGET_OS_IPHONE
     [Renderer.view resignFirstResponder];
 #endif
+}
+
+void DoriaxApple::setClipboardText(const std::string& text){
+    NSString* value = [NSString stringWithUTF8String:text.c_str()];
+    if (!value)
+        return;
+#if TARGET_OS_IPHONE
+    [UIPasteboard generalPasteboard].string = value;
+#else
+    [[NSPasteboard generalPasteboard] clearContents];
+    [[NSPasteboard generalPasteboard] setString:value forType:NSPasteboardTypeString];
+#endif
+}
+
+std::string DoriaxApple::getClipboardText(){
+#if TARGET_OS_IPHONE
+    NSString* value = [UIPasteboard generalPasteboard].string;
+#else
+    NSString* value = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+#endif
+    return value ? [value UTF8String] : "";
 }
 
 void DoriaxApple::quit(){

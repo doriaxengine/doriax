@@ -26,7 +26,8 @@ vec4 crt(vec2 uv, vec2 pixel, float curvature, float lineShade, float lines, flo
     shown *= 1.0 - lineShade * visible * (1.0 - wave);
 
     // red, green and blue phosphor stripes, wider on big views
-    float stripe = mod(floor(pixel.x / max(1.0, floor(Engine.resolution.y / 1080.0 + 0.5))), 3.0);
+    float stripe = floor(pixel.x / max(1.0, floor(Engine.resolution.y / 1080.0 + 0.5)));
+    stripe -= 3.0 * floor(stripe / 3.0);
     vec3 phosphor = vec3(step(stripe, 0.5), step(0.5, stripe) * step(stripe, 1.5), step(1.5, stripe));
     shown *= mix(vec3(1.0), phosphor, mask);
 

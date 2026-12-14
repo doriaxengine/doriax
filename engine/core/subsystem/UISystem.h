@@ -18,11 +18,13 @@
 #include "component/ButtonComponent.h"
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/ProgressbarComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/TextEditComponent.h"
 #include "component/Transform.h"
 #include "component/CameraComponent.h"
+#include "util/TextLayout.h"
 
 namespace doriax{
 
@@ -36,6 +38,18 @@ namespace doriax{
         Entity lastUIFromClick;
         Entity lastPanelFromPointer;
         Entity textEditSelecting;
+        Entity selectedText; // keys copy its selection
+        Entity draggedView; // scroll view the pointer holds
+        Vector2 hoverPos;
+        unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
+        Entity hoveredLinkText; // text whose hoveredLink is under the pointer
+        TextLink hoveredLink; // as it was entered
+        Entity hintText; // text whose hint is under the pointer
+        int hoveredHint;
+        std::string hint;
+        double hintTime; // left until its box shows
+        Entity hintBox;
+        std::string pressedLink;
         Vector2 lastPointerDownPos;
         Vector2 lastPointerPos;
         Vector2 panelSizeAcc; // to add accumulation from float to int
@@ -52,6 +66,12 @@ namespace doriax{
         int anchorReferenceHeight;
 
         bool pendingImages; // an image waited for its texture in the last update
+
+        // of the text being built, kept for their memory
+        std::vector<TextQuad> textQuads;
+        std::vector<int> boxSizes; // of the container in layout
+        std::vector<float> textVertices;
+
         uint32_t pendingHighSurrogate; // first half of a character past U+FFFF
 
         void createOrUpdateUiComponent(UILayoutComponent& layout, Entity entity, Signature signature);
@@ -68,7 +88,10 @@ namespace doriax{
         bool isFontAtlasStale(const TextComponent& text) const;
         void syncFontAtlas(TextComponent& text, UIComponent& ui);
         bool loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
-        void createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
+        // false while one of its images is loading
+        bool loadTextImages(TextComponent& text, std::vector<TextLayout::Image>& images);
+        bool createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
+        void writeTextBuffers(TextComponent& text, UIComponent& ui);
 
         //Button
         bool isButtonHighlighted(const ButtonComponent& button, const UIComponent& ui) const;
@@ -82,6 +105,20 @@ namespace doriax{
 
         //Scrollbar
         void updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent& layout);
+
+        //ScrollView
+        // where its content shows, without the bars
+        Rect getScrollArea(Entity entity);
+        void updateScrollView(double dt, Entity entity);
+        void fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize);
+        void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
+        // the view around the element that can go this way
+        Entity findScrollView(Entity entity, Vector2 offset) const;
+        bool startScrollDrag(Entity entity, Vector2 offset);
+        void scrollDrag(Vector2 pointerDiff);
+        void updatePointerHover(float x, float y, CursorType& cursor);
+        void setHovered(Entity entity, float x, float y);
+        bool isInsideScrollViews(Entity entity, float x, float y);
 
         //Progressbar
         void updateProgressbar(Entity entity, ProgressbarComponent& progressbar, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
@@ -103,6 +140,9 @@ namespace doriax{
         int textEditFindCursorIndexFromX(const TextComponent& text, float x) const;
         std::string textEditMaskText(const std::string& text, char maskChar) const;
         void textEditDeleteSelection(TextEditComponent& textedit, TextComponent& text);
+        // over the selection, cut to what still fits
+        bool textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted);
+        void textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const;
         void textEditResetBlink(TextEditComponent& textedit) const;
         TextEditComponent* findTextEditForTextChild(Entity textEntity) const;
 
@@ -121,6 +161,8 @@ namespace doriax{
         void changeFocus(Entity entity, bool focused);
         void hideVirtualKeyboard();
         Rect getImageClipRect(Entity image, const ImageComponent& img);
+        // bounds on the canvas, cut by the images above it
+        Rect getVisibleRect(Entity entity);
         Rect getButtonVisibleRect(Entity entity);
         std::vector<std::pair<Entity, Vector2>> getNavigationTargets();
         bool isNavigationTarget(Entity entity);
@@ -142,6 +184,28 @@ namespace doriax{
         void convertLocalParentSpaceToLayoutSpace(Entity transformParent, Entity layoutParent, float& posX, float& posY) const;
 
         void applyAnchorPreset(UILayoutComponent& layout);
+        // from its first baseline, as a layout is
+        Vector2 getTextPoint(Entity entity, const TextComponent& text, float x, float y) const;
+        // index of the link or hint at the pointer, negative for none
+        // where the reveal of a text ends, or the text itself
+        size_t getRevealedEnd(const TextComponent& text) const;
+        int getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y);
+        int getLinkAt(Entity entity, float x, float y);
+        void setHoveredLink(Entity entity, int link);
+        int getHintAt(Entity entity, float x, float y);
+        void setHoveredHint(Entity entity, int index);
+        void showHint();
+        void hideHint();
+        bool isOverSelectable(Entity entity, float x, float y);
+        int getCaretAt(Entity entity, float x, float y);
+        // a drag that leaves a scroll view moves it
+        void scrollSelection(double dt);
+        bool copySelection();
+        // not cut by a panel or a scroll view
+        bool isPointerInView(Entity entity, float x, float y);
+        // an image takes the pointer in its rect, a text only on its links
+        bool isPointerOver(Entity entity, Signature signature, float x, float y);
+
         void changeFlipY(UIComponent& ui, CameraComponent& camera);
 
         void destroyText(TextComponent& text);
@@ -175,7 +239,18 @@ namespace doriax{
 
         Vector2 getTextMinSize(TextComponent& text);
 
+        // space the visible bars take from the content
+        Vector2 getScrollBarsSize(const ScrollViewComponent& view) const;
+        // scrolls every view around the element until it shows
+        void scrollIntoView(Entity entity);
+
+        // a range to select, equal numbers for none
+        void selectText(Entity entity, int anchor, int end);
+        std::string getSelectedText(Entity entity) const;
+
         void resetButtonStates();
+        // forgets what the pointer is over and holds, without events
+        void resetPointer();
 
         // the focus that keys and gamepads move, NULL_ENTITY clears it
         void setFocus(Entity entity);
@@ -187,6 +262,8 @@ namespace doriax{
         bool eventOnPointerDown(float x, float y);
         bool eventOnPointerUp(float x, float y);
         bool eventOnPointerMove(float x, float y);
+        void eventOnPointerLeave();
+        bool eventOnPointerScroll(float x, float y, float xoffset, float yoffset);
         bool eventOnNavigate(NavigationDirection direction);
         bool eventOnSubmitDown();
         bool eventOnSubmitUp();
@@ -202,6 +279,7 @@ namespace doriax{
         void createButtonObjects(Entity entity, ButtonComponent& button);
         void createPanelObjects(Entity entity, PanelComponent& panel);
         void createScrollbarObjects(Entity entity, ScrollbarComponent& scrollbar);
+        void createScrollViewObjects(Entity entity, ScrollViewComponent& view);
         void createProgressbarObjects(Entity entity, ProgressbarComponent& progressbar);
         void createTextEditObjects(Entity entity, TextEditComponent& textedit);
 

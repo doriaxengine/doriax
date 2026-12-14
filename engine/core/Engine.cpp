@@ -23,6 +23,8 @@
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
 #include "component/TextEditComponent.h"
+#include "component/TextComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/SoundComponent.h"
 #include "component/ActionComponent.h"
 #include "pool/TexturePool.h"
@@ -971,6 +973,21 @@ void Engine::clearComponentSubscriptions(Scene* scene) {
         textEdit.onSubmit.clear();
     }
 
+    auto texts = scene->getComponentArray<TextComponent>();
+    for (size_t i = 0; i < texts->size(); i++) {
+        TextComponent& text = texts->getComponentFromIndex(i);
+        text.onLinkClick.clear();
+        text.onLinkEnter.clear();
+        text.onLinkLeave.clear();
+        text.onHintEnter.clear();
+        text.onHintLeave.clear();
+    }
+
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (size_t i = 0; i < views->size(); i++) {
+        views->getComponentFromIndex(i).onScroll.clear();
+    }
+
     auto sounds = scene->getComponentArray<SoundComponent>();
     for (size_t i = 0; i < sounds->size(); i++) {
         SoundComponent& sound = sounds->getComponentFromIndex(i);
@@ -1517,9 +1534,12 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents())
+            if (scene->canReceiveUIEvents()){
                 if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
                     uiEventReceived = true;
+                // a finger does not hover
+                scene->getSystem<UISystem>()->eventOnPointerLeave();
+            }
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
@@ -1671,13 +1691,27 @@ void Engine::systemMouseMove(float x, float y, int mods){
     }
 }
 
-void Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
+bool Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
     //-----------------
     Input::setMouseScroll(xoffset, yoffset);
     if (mods != 0)
         Input::setModifiers(mods);
-    Engine::onMouseScroll.call(xoffset, yoffset, mods);
+
+    uiEventReceived = false;
+    const Vector2 position = Input::getMousePosition();
+    for (Scene* scene : getScenesSnapshot()){
+        if (canSendUIEvents(scene))
+            if (scene->getSystem<UISystem>()->eventOnPointerScroll(position.x, position.y, xoffset, yoffset))
+                uiEventReceived = true;
+    }
+
+    const bool taken = uiEventReceived;
+    if (!ignoreEventsHandledByUI || !taken){
+        Engine::onMouseScroll.call(xoffset, yoffset, mods);
+    }
+    uiEventReceived = false;
     //-----------------
+    return taken;
 }
 
 void Engine::systemMouseEnter(){
@@ -1690,6 +1724,10 @@ void Engine::systemMouseEnter(){
 void Engine::systemMouseLeave(){
     //-----------------
     Input::releaseMouseEntered();
+    for (Scene* scene : getScenesSnapshot()){
+        if (scene->canReceiveUIEvents())
+            scene->getSystem<UISystem>()->eventOnPointerLeave();
+    }
     Engine::onMouseLeave.call();
     //-----------------
 }
@@ -1887,7 +1925,7 @@ bool Engine::releaseSubmit(int gamepad, int button, bool click){
     return true;
 }
 
-void Engine::systemKeyDown(int key, bool repeat, int mods){
+bool Engine::systemKeyDown(int key, bool repeat, int mods){
     //-----------------
     Input::addKeyPressed(key);
     if (mods != 0)
@@ -1897,22 +1935,31 @@ void Engine::systemKeyDown(int key, bool repeat, int mods){
         uiEventReceived = pressSubmit(UI_KEYBOARD, key, repeat);
     }else{
         uiEventReceived = navigateUI(getKeyNavigation(key, mods));
-        // a key held since before the menu still lets go in gameplay
-        if (!uiEventReceived)
-            navigationSources.erase({UI_KEYBOARD, key});
-        else if (!repeat)
+        // a key held since before the menu still lets go in gameplay;
+        // its repeats stay with who took the press
+        if (uiEventReceived && !repeat)
             navigationSources.insert({UI_KEYBOARD, key});
+        else if (!uiEventReceived && !repeat)
+            navigationSources.erase({UI_KEYBOARD, key});
     }
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
+    // a focused field takes its keys before gameplay sees them,
+    // the one of the scene on top when more have one
+    bool taken = false;
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend() && !taken; ++it){
+        taken = canSendUIEvents(*it) && (*it)->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods);
+    }
+    // and their release, as for the navigation
+    if (taken && !repeat)
+        navigationSources.insert({UI_KEYBOARD, key});
+    const bool owned = repeat && navigationSources.count({UI_KEYBOARD, key}) > 0;
+
+    if (!ignoreEventsHandledByUI || !(uiEventReceived || taken || owned))
         Engine::onKeyDown.call(key, repeat, mods);
     uiEventReceived = false;
-
-    for (Scene* scene : getScenesSnapshot()){
-        if (canSendUIEvents(scene))
-            scene->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods);
-    }
     //-----------------
+    return taken;
 }
 
 void Engine::systemKeyUp(int key, bool repeat, int mods){
@@ -1934,9 +1981,15 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
 void Engine::systemCharInput(wchar_t codepoint){
     onCharInput.call(codepoint);
 
-    for (Scene* scene : getScenesSnapshot()){
-        if (canSendUIEvents(scene))
-            scene->getSystem<UISystem>()->eventOnCharInput(codepoint);
+    // to the field that types, of the scene on top
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend(); ++it){
+        if (!canSendUIEvents(*it))
+            continue;
+        // its own event can take the focus away from it
+        std::shared_ptr<UISystem> ui = (*it)->getSystem<UISystem>();
+        if (ui->eventOnCharInput(codepoint) || ui->isTextEditTyping())
+            break;
     }
 }
 

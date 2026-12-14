@@ -972,6 +972,7 @@ set(DORIAX_SRCS
     core/object/ui/Panel.cpp
     core/object/ui/Polygon.cpp
     core/object/ui/Scrollbar.cpp
+    core/object/ui/ScrollView.cpp
     core/object/ui/Progressbar.cpp
     core/object/ui/Text.cpp
     core/object/ui/TextEdit.cpp
@@ -1029,8 +1030,11 @@ set(DORIAX_SRCS
     core/util/Angle.cpp
     core/util/Base64.cpp
     core/util/Color.cpp
+    core/util/RichText.cpp
     core/util/STBText.cpp
     core/util/StringUtils.cpp
+    core/util/TextLayout.cpp
+    core/util/TextStyles.cpp
     core/util/UniqueToken.cpp
     core/util/XMLUtils.cpp
 )

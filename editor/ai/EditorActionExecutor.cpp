@@ -846,6 +846,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"text", EntityCreationType::TEXT},
         {"button", EntityCreationType::BUTTON},
         {"scrollbar", EntityCreationType::SCROLLBAR},
+        {"scrollview", EntityCreationType::SCROLLVIEW},
         {"progressbar", EntityCreationType::PROGRESSBAR},
         {"textedit", EntityCreationType::TEXTEDIT},
         {"panel", EntityCreationType::PANEL},
@@ -1793,9 +1794,69 @@ Command* buildParticleListCommand(Project* project, uint32_t sceneId, Entity ent
     return new PropertyCmd<ParticleColorGradient>(project, sceneId, entity, component, propertyName, gradient, onChanged);
 }
 
+bool validateModelPath(Project* project, const fs::path& relPath, const std::string& argument, std::string& error) {
+    if (!PathUtils::isSafeRelativePath(relPath) || !Util::isModelFile(relPath.string())) {
+        error = argument + " must be a safe project-relative .gltf, .glb, .obj, or .fbx file.";
+        return false;
+    }
+    if (!fs::exists(project->getProjectPath() / relPath)) {
+        error = "Model file does not exist in the project.";
+        return false;
+    }
+    if (!isInsideAssets(project, relPath)) {
+        error = outsideAssetsError(project, argument);
+        return false;
+    }
+    return true;
+}
+
+// Through the command that lists the parts of the model in the scene
+Command* buildModelCommand(Project* project, uint32_t sceneId, Entity entity, const std::string& propertyName,
+                           const Json& args, std::string& error, const Json* merge = nullptr) {
+    if (propertyName == "mergeStaticMeshes") {
+        if (!valueFieldPresent(args, "bool_value") || !args["bool_value"].is_boolean()) {
+            error = "Property requires bool_value.";
+            return nullptr;
+        }
+        const ModelComponent& model = project->getScene(sceneId)->scene->getComponent<ModelComponent>(entity);
+        if (model.filename.empty()) {
+            error = "The entity has no model file yet.";
+            return nullptr;
+        }
+        return new ModelLoadCmd(project, sceneId, entity, model.filename, args["bool_value"].get<bool>());
+    }
+
+    if (!valueFieldPresent(args, "string_value") || !args["string_value"].is_string()) {
+        error = "Property requires string_value.";
+        return nullptr;
+    }
+    // an empty file clears the model, only while stopped
+    if (args["string_value"].get<std::string>().empty()) {
+        if (project->isAnyScenePlaying()) {
+            error = busyError(project, "clearing a model file");
+            return nullptr;
+        }
+        return new ModelLoadCmd(project, sceneId, entity, "");
+    }
+    const fs::path relPath = FileUtils::pathFromUtf8(args["string_value"].get<std::string>());
+    if (!validateModelPath(project, relPath, propertyName, error)) return nullptr;
+    // the merge option of the same batch is for this file
+    if (merge) {
+        if (!valueFieldPresent(*merge, "bool_value") || !(*merge)["bool_value"].is_boolean()) {
+            error = "Property requires bool_value.";
+            return nullptr;
+        }
+        return new ModelLoadCmd(project, sceneId, entity, assetPathFromAi(project, relPath), (*merge)["bool_value"].get<bool>());
+    }
+    return new ModelLoadCmd(project, sceneId, entity, assetPathFromAi(project, relPath));
+}
+
 Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity, ComponentType component,
                               const std::string& propertyName, const PropertyData& property,
                               const Json& args, std::string& error, std::function<void()> onChanged = nullptr) {
+    if (component == ComponentType::ModelComponent && (propertyName == "filename" || propertyName == "mergeStaticMeshes")) {
+        return buildModelCommand(project, sceneId, entity, propertyName, args, error);
+    }
     switch (property.type) {
         case PropertyType::Bool:
             if (!valueFieldPresent(args, "bool_value") || !args["bool_value"].is_boolean()) {
@@ -3712,7 +3773,9 @@ ActionResult EditorActionExecutor::setComponentProperty(const Json& arguments) {
 
     std::unique_ptr<Command> cmd(buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, arguments, error));
     if (!cmd) return failResult(error);
-    CommandHandle::get(sceneId)->addCommandNoMerge(cmd.release());
+    if (!CommandHandle::get(sceneId)->addCommandNoMerge(cmd.release())) {
+        return failResult("Failed to set the property. Check read_output_log for the reason.");
+    }
     return okResult("Set component property through the command history.");
 }
 
@@ -7475,16 +7538,8 @@ ActionResult EditorActionExecutor::importProjectModel(const Json& arguments) {
     }
 
     fs::path relPath = FileUtils::pathFromUtf8(arguments.value("model_path", ""));
-    if (!PathUtils::isSafeRelativePath(relPath) || !Util::isModelFile(relPath.string())) {
-        return failResult("model_path must be a safe project-relative .gltf, .glb, .obj, or .fbx file.");
-    }
-    fs::path fullPath = project->getProjectPath() / relPath;
-    if (!fs::exists(fullPath)) {
-        return failResult("Model file does not exist in the project.");
-    }
-    if (!isInsideAssets(project, relPath)) {
-        return failResult(outsideAssetsError(project, "model_path"));
-    }
+    std::string error;
+    if (!validateModelPath(project, relPath, "model_path", error)) return failResult(error);
 
     Vector3 position = Vector3::ZERO;
     if (arguments.contains("position")) parseVector3(arguments["position"], position);
@@ -7497,7 +7552,7 @@ ActionResult EditorActionExecutor::importProjectModel(const Json& arguments) {
     }
 
     if (resourcesWindow) {
-        resourcesWindow->requestThumbnailGeneration(fullPath, false);
+        resourcesWindow->requestThumbnailGeneration(project->getProjectPath() / relPath, false);
     }
 
     return okResult("Imported project model through ModelLoadCmd.",
@@ -8078,6 +8133,13 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (hasScaling) project->setScalingMode(scaling);
     if (hasStrategy) project->setTextureStrategy(textureStrategy);
     if (arguments.contains("max_anisotropy")) project->setMaxAnisotropy(arguments["max_anisotropy"].get<unsigned int>());
+    if (arguments.contains("text_styles")) {
+        std::map<std::string, std::string> textStyles;
+        for (const Json& style : arguments["text_styles"]) {
+            textStyles[style["name"].get<std::string>()] = style["tags"].get<std::string>();
+        }
+        project->setTextStyles(textStyles);
+    }
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
                                arguments.value("canvas_height", project->getCanvasHeight()));
@@ -8111,6 +8173,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
         {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
         {"max_anisotropy", project->getMaxAnisotropy()},
+        {"text_styles", project->getTextStyles()},
         {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
         {"vsync", project->isVSyncEnabled()},
         {"loading", loadingSettingsJson(project->getLoadingSettings())},
@@ -8267,7 +8330,29 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
         }
 
         std::string buildError;
-        Command* cmd = buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, item, buildError);
+        Command* cmd = nullptr;
+        if (component == ComponentType::ModelComponent && (propertyName == "filename" || propertyName == "mergeStaticMeshes")) {
+            // one load for both, whatever their order
+            auto findItem = [&](const std::string& name) -> const Json* {
+                for (const Json& other : arguments["properties"]) {
+                    ComponentType otherComponent;
+                    if (other.is_object() && other.value("property", "") == name &&
+                            parseComponentType(other.value("component", ""), otherComponent) && otherComponent == component) {
+                        return &other;
+                    }
+                }
+                return nullptr;
+            };
+            const Json* file = findItem("filename");
+            const Json* merge = findItem("mergeStaticMeshes");
+            if (file && merge && propertyName == "mergeStaticMeshes") {
+                ++applied;
+                continue;
+            }
+            cmd = buildModelCommand(project, sceneId, entity, propertyName, item, buildError, file ? merge : nullptr);
+        } else {
+            cmd = buildPropertyCommand(project, sceneId, entity, component, propertyName, it->second, item, buildError);
+        }
         if (!cmd) {
             delete multiCmd;
             return failResult(buildError.empty() ? ("Failed to build property command for " + propertyName) : buildError);
@@ -8277,7 +8362,9 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
     }
 
     editor::Command::seal(multiCmd);
-    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+    if (!CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd)) {
+        return failResult("Failed to set the properties. Check read_output_log for the reason.");
+    }
     return okResult("Set component properties through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"applied_count", applied}});
 }

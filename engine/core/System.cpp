@@ -226,6 +226,20 @@ std::string System::getSystemLanguage(){
     return "en";
 }
 
+// stays in the game where the platform has no clipboard
+static std::string& gameClipboard(){
+    static std::string text;
+    return text;
+}
+
+void System::setClipboardText(const std::string& text){
+    gameClipboard() = text;
+}
+
+std::string System::getClipboardText(){
+    return gameClipboard();
+}
+
 void System::showVirtualKeyboard(std::wstring text){
 
 }

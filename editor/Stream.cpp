@@ -549,6 +549,7 @@ std::string editor::Stream::attributeTypeToString(AttributeType type) {
         case AttributeType::TERRAINNODESIZE: return "terrainnodesize";
         case AttributeType::TERRAINNODERANGE: return "terrainnoderange";
         case AttributeType::TERRAINNODERESOLUTION: return "terrainnoderesolution";
+        case AttributeType::TEXTGLYPH: return "textglyph";
         default: return "position"; // Default
     }
 }
@@ -590,6 +591,7 @@ AttributeType editor::Stream::stringToAttributeType(const std::string& str) {
     if (str == "terrainnodesize") return AttributeType::TERRAINNODESIZE;
     if (str == "terrainnoderange") return AttributeType::TERRAINNODERANGE;
     if (str == "terrainnoderesolution") return AttributeType::TERRAINNODERESOLUTION;
+    if (str == "textglyph") return AttributeType::TEXTGLYPH;
     return AttributeType::POSITION; // Default
 }
 
@@ -1217,6 +1219,26 @@ std::string editor::Stream::pivotPresetToString(PivotPreset preset) {
         default:
             return "bottom_left";
     }
+}
+
+std::string editor::Stream::textAlignToString(TextAlign align) {
+    switch (align) {
+        case TextAlign::CENTER:
+            return "center";
+        case TextAlign::RIGHT:
+            return "right";
+        case TextAlign::JUSTIFY:
+            return "justify";
+        default:
+            return "left";
+    }
+}
+
+TextAlign editor::Stream::stringToTextAlign(const std::string& str) {
+    if (str == "center") return TextAlign::CENTER;
+    if (str == "right") return TextAlign::RIGHT;
+    if (str == "justify") return TextAlign::JUSTIFY;
+    return TextAlign::LEFT;
 }
 
 PivotPreset editor::Stream::stringToPivotPreset(const std::string& str) {
@@ -2022,6 +2044,9 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     root["scalingMode"] = scalingModeToString(project->getScalingMode());
     root["textureStrategy"] = textureStrategyToString(project->getTextureStrategy());
     root["maxAnisotropy"] = project->getMaxAnisotropy();
+    for (const auto& [name, tags] : project->getTextStyles()) {
+        root["textStyles"][name] = tags;
+    }
     root["vsync"] = project->isVSyncEnabled();
 
     root["windowMode"] = windowModeToString(project->getWindowMode());
@@ -2081,6 +2106,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (capacities.maxTilemapTiles) capacitiesNode["maxTilemapTiles"] = capacities.maxTilemapTiles;
     if (capacities.maxExternalBuffers) capacitiesNode["maxExternalBuffers"] = capacities.maxExternalBuffers;
     if (capacities.maxSpriteFrames) capacitiesNode["maxSpriteFrames"] = capacities.maxSpriteFrames;
+    if (capacities.maxContainerBoxes) capacitiesNode["maxContainerBoxes"] = capacities.maxContainerBoxes;
     if (capacities.maxBones) capacitiesNode["maxBones"] = capacities.maxBones;
     if (capacities.maxShapes2D) capacitiesNode["maxShapes2D"] = capacities.maxShapes2D;
     if (capacities.maxShapePoints2D) capacitiesNode["maxShapePoints2D"] = capacities.maxShapePoints2D;
@@ -2354,6 +2380,10 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         project->setMaxAnisotropy(node["maxAnisotropy"].as<unsigned int>());
     }
 
+    if (node["textStyles"]) {
+        project->setTextStyles(node["textStyles"].as<std::map<std::string, std::string>>());
+    }
+
     if (node["vsync"].IsDefined()) {
         project->setVSyncEnabled(node["vsync"].as<bool>());
     }
@@ -2439,6 +2469,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (capacitiesNode["maxTilemapTiles"]) capacities.maxTilemapTiles = capacitiesNode["maxTilemapTiles"].as<unsigned int>();
         if (capacitiesNode["maxExternalBuffers"]) capacities.maxExternalBuffers = capacitiesNode["maxExternalBuffers"].as<unsigned int>();
         if (capacitiesNode["maxSpriteFrames"]) capacities.maxSpriteFrames = capacitiesNode["maxSpriteFrames"].as<unsigned int>();
+        if (capacitiesNode["maxContainerBoxes"]) capacities.maxContainerBoxes = capacitiesNode["maxContainerBoxes"].as<unsigned int>();
         if (capacitiesNode["maxBones"]) capacities.maxBones = capacitiesNode["maxBones"].as<unsigned int>();
         if (capacitiesNode["maxShapes2D"]) capacities.maxShapes2D = capacitiesNode["maxShapes2D"].as<unsigned int>();
         if (capacitiesNode["maxShapePoints2D"]) capacities.maxShapePoints2D = capacitiesNode["maxShapePoints2D"].as<unsigned int>();
@@ -2807,6 +2838,7 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     maxValuesNode["maxTilemapTiles"] = sceneProject->maxValues.maxTilemapTiles;
     maxValuesNode["maxExternalBuffers"] = sceneProject->maxValues.maxExternalBuffers;
     maxValuesNode["maxSpriteFrames"] = sceneProject->maxValues.maxSpriteFrames;
+    maxValuesNode["maxContainerBoxes"] = sceneProject->maxValues.maxContainerBoxes;
     maxValuesNode["maxBones"] = sceneProject->maxValues.maxBones;
     maxValuesNode["maxShapes2D"] = sceneProject->maxValues.maxShapes2D;
     maxValuesNode["maxShapePoints2D"] = sceneProject->maxValues.maxShapePoints2D;
@@ -2950,6 +2982,7 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         if (maxValuesNode["maxTilemapTiles"]) sceneProject->maxValues.maxTilemapTiles = maxValuesNode["maxTilemapTiles"].as<unsigned int>();
         if (maxValuesNode["maxExternalBuffers"]) sceneProject->maxValues.maxExternalBuffers = maxValuesNode["maxExternalBuffers"].as<unsigned int>();
         if (maxValuesNode["maxSpriteFrames"]) sceneProject->maxValues.maxSpriteFrames = maxValuesNode["maxSpriteFrames"].as<unsigned int>();
+        if (maxValuesNode["maxContainerBoxes"]) sceneProject->maxValues.maxContainerBoxes = maxValuesNode["maxContainerBoxes"].as<unsigned int>();
         if (maxValuesNode["maxBones"]) sceneProject->maxValues.maxBones = maxValuesNode["maxBones"].as<unsigned int>();
         if (maxValuesNode["maxShapes2D"]) sceneProject->maxValues.maxShapes2D = maxValuesNode["maxShapes2D"].as<unsigned int>();
         if (maxValuesNode["maxShapePoints2D"]) sceneProject->maxValues.maxShapePoints2D = maxValuesNode["maxShapePoints2D"].as<unsigned int>();
@@ -3792,6 +3825,13 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
         Signature signature = registry->getSignature(entity);
         YAML::Node components = encodeComponents(entity, registry, signature);
+        // the load builds the nodes of a model the scene has only the file of
+        if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
+            const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+            if (ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
+                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, true);
+            }
+        }
 
         if ((components.IsMap() && components.size() > 0)){
             entityNode["components"] = components;
@@ -4449,6 +4489,11 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::ScrollbarComponent, true)] = encodeScrollbarComponent(scrollbar);
     }
 
+    if (signature.test(registry->getComponentId<ScrollViewComponent>())) {
+        ScrollViewComponent view = registry->getComponent<ScrollViewComponent>(entity);
+        compNode[Catalog::getComponentName(ComponentType::ScrollViewComponent, true)] = encodeScrollViewComponent(view);
+    }
+
     if (signature.test(registry->getComponentId<ProgressbarComponent>())) {
         ProgressbarComponent progressbar = registry->getComponent<ProgressbarComponent>(entity);
         compNode[Catalog::getComponentName(ComponentType::ProgressbarComponent, true)] = encodeProgressbarComponent(progressbar);
@@ -4833,6 +4878,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::ScrollbarComponent, existing, &scrollbar);
             registry->getComponent<ScrollbarComponent>(entity) = scrollbar;
             Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::ScrollViewComponent, true);
+    if (compNode[compName]) {
+        ScrollViewComponent* existing = registry->findComponent<ScrollViewComponent>(entity);
+        ScrollViewComponent view = decodeScrollViewComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<ScrollViewComponent>())){
+            registry->addComponent<ScrollViewComponent>(entity, view);
+        }else{
+            registry->getComponent<ScrollViewComponent>(entity) = view;
         }
     }
 
@@ -5990,6 +6046,40 @@ ScrollbarComponent editor::Stream::decodeScrollbarComponent(const YAML::Node& no
     return scrollbar;
 }
 
+YAML::Node editor::Stream::encodeScrollViewComponent(const ScrollViewComponent& view) {
+    YAML::Node node;
+    node["verticalBar"] = view.verticalBar;
+    node["horizontalBar"] = view.horizontalBar;
+    node["scrollVertical"] = view.scrollVertical;
+    node["scrollHorizontal"] = view.scrollHorizontal;
+    node["scroll"] = encodeVector2(view.scroll);
+    node["wheelStep"] = view.wheelStep;
+    node["dragScroll"] = view.dragScroll;
+    node["autoHideBars"] = view.autoHideBars;
+    node["followEnd"] = view.followEnd;
+    return node;
+}
+
+ScrollViewComponent editor::Stream::decodeScrollViewComponent(const YAML::Node& node, const ScrollViewComponent* oldView) {
+    ScrollViewComponent view;
+
+    if (oldView) {
+        view = *oldView;
+    }
+
+    if (node["verticalBar"]) view.verticalBar = node["verticalBar"].as<Entity>();
+    if (node["horizontalBar"]) view.horizontalBar = node["horizontalBar"].as<Entity>();
+    if (node["scrollVertical"]) view.scrollVertical = node["scrollVertical"].as<bool>();
+    if (node["scrollHorizontal"]) view.scrollHorizontal = node["scrollHorizontal"].as<bool>();
+    if (node["scroll"]) view.scroll = decodeVector2(node["scroll"]);
+    if (node["wheelStep"]) view.wheelStep = node["wheelStep"].as<float>();
+    if (node["dragScroll"]) view.dragScroll = node["dragScroll"].as<bool>();
+    if (node["autoHideBars"]) view.autoHideBars = node["autoHideBars"].as<bool>();
+    if (node["followEnd"]) view.followEnd = node["followEnd"].as<bool>();
+
+    return view;
+}
+
 YAML::Node editor::Stream::encodeProgressbarComponent(const ProgressbarComponent& progressbar) {
     YAML::Node node;
     node["fill"] = progressbar.fill;
@@ -6188,6 +6278,10 @@ YAML::Node editor::Stream::encodeUIContainerComponent(const UIContainerComponent
     node["useAllWrapSpace"] = container.useAllWrapSpace;
     node["wrapCellWidth"] = container.wrapCellWidth;
     node["wrapCellHeight"] = container.wrapCellHeight;
+    if (!container.expandBoxes) node["expandBoxes"] = false;
+    for (size_t b = 0; b < container.boxes.size(); b++) {
+        if (container.boxes[b].expand != container.expandBoxes) node["boxExpand"][std::to_string(b)] = container.boxes[b].expand;
+    }
     return node;
 }
 
@@ -6203,6 +6297,12 @@ UIContainerComponent editor::Stream::decodeUIContainerComponent(const YAML::Node
     if (node["fillAvailableSpace"]) container.useAllWrapSpace = node["fillAvailableSpace"].as<bool>();
     if (node["wrapCellWidth"]) container.wrapCellWidth = node["wrapCellWidth"].as<unsigned int>();
     if (node["wrapCellHeight"]) container.wrapCellHeight = node["wrapCellHeight"].as<unsigned int>();
+
+    container.expandBoxes = !node["expandBoxes"] || node["expandBoxes"].as<bool>();
+    for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = container.expandBoxes;
+    if (node["boxExpand"]) {
+        for (const auto& box : node["boxExpand"]) container.getBox(box.first.as<size_t>()).expand = box.second.as<bool>();
+    }
 
     return container;
 }
@@ -6229,6 +6329,25 @@ YAML::Node editor::Stream::encodeTextComponent(const TextComponent& text) {
     node["pivotBaseline"] = text.pivotBaseline;
     node["pivotCentered"] = text.pivotCentered;
 
+    // Written only when set
+    const TextComponent defaults;
+    if (text.align != defaults.align) node["align"] = textAlignToString(text.align);
+    if (text.visibleCharacters >= 0) node["visibleCharacters"] = text.visibleCharacters;
+    if (text.outlineSize != defaults.outlineSize) node["outlineSize"] = text.outlineSize;
+    if (text.outlineColor != defaults.outlineColor) node["outlineColor"] = encodeVector4(text.outlineColor);
+    if (text.shadowOffset != defaults.shadowOffset) node["shadowOffset"] = encodeVector2(text.shadowOffset);
+    if (text.shadowColor != defaults.shadowColor) node["shadowColor"] = encodeVector4(text.shadowColor);
+    if (text.selectable) node["selectable"] = true;
+    if (text.selectionColor != defaults.selectionColor) node["selectionColor"] = encodeVector4(text.selectionColor);
+    if (text.richText) node["richText"] = true;
+    if (!text.rich->boldFont.empty()) node["boldFont"] = text.rich->boldFont;
+    if (!text.rich->italicFont.empty()) node["italicFont"] = text.rich->italicFont;
+    if (!text.rich->boldItalicFont.empty()) node["boldItalicFont"] = text.rich->boldItalicFont;
+    if (!text.rich->iconTexture.empty()) node["iconTexture"] = encodeTexture(text.rich->iconTexture);
+    for (const SpriteFrameData& icon : text.rich->icons) {
+        node["icons"].push_back(encodeSpriteFrameData(icon));
+    }
+
     return node;
 }
 
@@ -6254,10 +6373,37 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
     if (node["fontSize"]) text.fontSize = node["fontSize"].as<unsigned int>();
     if (node["multiline"]) text.multiline = node["multiline"].as<bool>();
     if (node["maxTextSize"]) text.maxTextSize = node["maxTextSize"].as<unsigned int>();
+    // left by the pointer during play
+    text.hoveredLink = -1;
+    text.selectionAnchor = 0;
+    text.selectionEnd = 0;
     if (node["fixedWidth"]) text.fixedWidth = node["fixedWidth"].as<bool>();
     if (node["fixedHeight"]) text.fixedHeight = node["fixedHeight"].as<bool>();
     if (node["pivotBaseline"]) text.pivotBaseline = node["pivotBaseline"].as<bool>();
     if (node["pivotCentered"]) text.pivotCentered = node["pivotCentered"].as<bool>();
+
+    // Written only when set
+    const TextComponent defaults;
+    text.align = node["align"] ? stringToTextAlign(node["align"].as<std::string>()) : defaults.align;
+    text.visibleCharacters = node["visibleCharacters"] ? node["visibleCharacters"].as<int>() : defaults.visibleCharacters;
+    text.outlineSize = node["outlineSize"] ? node["outlineSize"].as<float>() : defaults.outlineSize;
+    text.outlineColor = node["outlineColor"] ? decodeVector4(node["outlineColor"]) : defaults.outlineColor;
+    text.shadowOffset = node["shadowOffset"] ? decodeVector2(node["shadowOffset"]) : defaults.shadowOffset;
+    text.shadowColor = node["shadowColor"] ? decodeVector4(node["shadowColor"]) : defaults.shadowColor;
+    text.selectable = node["selectable"] && node["selectable"].as<bool>();
+    text.selectionColor = node["selectionColor"] ? decodeVector4(node["selectionColor"]) : defaults.selectionColor;
+    text.richText = node["richText"] && node["richText"].as<bool>();
+    // only a text with one of these keeps the rich part
+    text.rich = TextRich();
+    if (node["boldFont"]) text.rich.edit().boldFont = node["boldFont"].as<std::string>();
+    if (node["italicFont"]) text.rich.edit().italicFont = node["italicFont"].as<std::string>();
+    if (node["boldItalicFont"]) text.rich.edit().boldItalicFont = node["boldItalicFont"].as<std::string>();
+    if (node["iconTexture"]) text.rich.edit().iconTexture = decodeTexture(node["iconTexture"]);
+    if (node["icons"]) {
+        for (const YAML::Node& icon : node["icons"]) {
+            text.rich.edit().icons.push_back(decodeSpriteFrameData(icon));
+        }
+    }
 
     return text;
 }

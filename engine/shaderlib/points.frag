@@ -90,6 +90,8 @@ vec4 getBaseColor(){
         #endif
         context.tint = vec4(1.0);
         context.pixel = gl_FragCoord.xy;
+        context.character = 0.0;
+        context.fx = vec4(0.0);
         return context;
     }
 #endif

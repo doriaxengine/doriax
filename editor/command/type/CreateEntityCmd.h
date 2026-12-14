@@ -30,6 +30,7 @@ namespace doriax::editor{
         TEXT,
         BUTTON,
         SCROLLBAR,
+        SCROLLVIEW,
         PROGRESSBAR,
         TEXTEDIT,
         PANEL,

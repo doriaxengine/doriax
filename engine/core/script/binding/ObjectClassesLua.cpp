@@ -39,6 +39,7 @@
 #include "Button.h"
 #include "Panel.h"
 #include "Scrollbar.h"
+#include "ScrollView.h"
 #include "Progressbar.h"
 #include "TextEdit.h"
 #include "Container.h"
@@ -1177,6 +1178,40 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::constOverload<unsigned int>(&Text::getFont))
         .addProperty("fontSize", &Text::getFontSize, &Text::setFontSize)
         .addProperty("multiline", &Text::getMultiline, &Text::setMultiline)
+        .addFunction("appendText", &Text::appendText)
+        .addProperty("richText", &Text::isRichText, &Text::setRichText)
+        .addFunction("getPlainText", &Text::getPlainText)
+        .addProperty("selectable", &Text::isSelectable, &Text::setSelectable)
+        .addProperty("selectionColor", &Text::getSelectionColor, (void(Text::*)(Vector4))&Text::setSelectionColor)
+        .addFunction("setSelectionColor",
+            luabridge::overload<const float, const float, const float>(&Text::setSelectionColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setSelectionColor))
+        .addFunction("select", &Text::select)
+        .addFunction("selectAll", &Text::selectAll)
+        .addFunction("deselect", &Text::deselect)
+        .addFunction("getSelectionStart", &Text::getSelectionStart)
+        .addFunction("getSelectionEnd", &Text::getSelectionEnd)
+        .addFunction("getSelectedText", &Text::getSelectedText)
+        .addStaticFunction("escapeTags", &Text::escapeTags)
+        .addProperty("boldFont", &Text::getBoldFont, &Text::setBoldFont)
+        .addProperty("italicFont", &Text::getItalicFont, &Text::setItalicFont)
+        .addProperty("boldItalicFont", &Text::getBoldItalicFont, &Text::setBoldItalicFont)
+        .addProperty("iconTexture", &Text::getIconTexture, &Text::setIconTexture)
+        .addFunction("addIcon", &Text::addIcon)
+        .addFunction("clearIcons", &Text::clearIcons)
+        .addProperty("align", &Text::getAlign, &Text::setAlign)
+        .addProperty("visibleCharacters", &Text::getVisibleCharacters, &Text::setVisibleCharacters)
+        .addProperty("outlineSize", &Text::getOutlineSize, &Text::setOutlineSize)
+        .addProperty("outlineColor", &Text::getOutlineColor, (void(Text::*)(Vector4))&Text::setOutlineColor)
+        .addFunction("setOutlineColor",
+            luabridge::overload<const float, const float, const float>(&Text::setOutlineColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setOutlineColor))
+        .addProperty("shadowOffset", &Text::getShadowOffset, (void(Text::*)(Vector2))&Text::setShadowOffset)
+        .addFunction("setShadowOffset", (void(Text::*)(const float, const float))&Text::setShadowOffset)
+        .addProperty("shadowColor", &Text::getShadowColor, (void(Text::*)(Vector4))&Text::setShadowColor)
+        .addFunction("setShadowColor",
+            luabridge::overload<const float, const float, const float>(&Text::setShadowColor),
+            luabridge::overload<const float, const float, const float, const float>(&Text::setShadowColor))
         .addProperty("color", &Text::getColor, (void(Text::*)(Vector4))&Text::setColor)
         .addFunction("setColor", 
             luabridge::overload<const float, const float, const float>(&Text::setColor),
@@ -1363,6 +1398,26 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<int>(&Progressbar::setFillMargin),
             luabridge::overload<int, int, int, int>(&Progressbar::setFillMargin))
         .addFunction("getProgressbarComponent", &Progressbar::getComponent<ProgressbarComponent>)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<ScrollView, Image>("ScrollView")
+        .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
+        .addFunction("getVerticalBarObject", &ScrollView::getVerticalBarObject)
+        .addFunction("getHorizontalBarObject", &ScrollView::getHorizontalBarObject)
+        .addProperty("scrollVertical", &ScrollView::isScrollVertical, &ScrollView::setScrollVertical)
+        .addProperty("scrollHorizontal", &ScrollView::isScrollHorizontal, &ScrollView::setScrollHorizontal)
+        .addProperty("scroll", &ScrollView::getScroll, (void(ScrollView::*)(Vector2))&ScrollView::setScroll)
+        .addFunction("setScroll", (void(ScrollView::*)(const float, const float))&ScrollView::setScroll)
+        .addFunction("getMaxScroll", &ScrollView::getMaxScroll)
+        .addFunction("scrollToStart", &ScrollView::scrollToStart)
+        .addFunction("scrollToEnd", &ScrollView::scrollToEnd)
+        .addFunction("scrollTo", &ScrollView::scrollTo)
+        .addProperty("wheelStep", &ScrollView::getWheelStep, &ScrollView::setWheelStep)
+        .addProperty("dragScroll", &ScrollView::isDragScroll, &ScrollView::setDragScroll)
+        .addProperty("autoHideBars", &ScrollView::isAutoHideBars, &ScrollView::setAutoHideBars)
+        .addProperty("followEnd", &ScrollView::isFollowEnd, &ScrollView::setFollowEnd)
+        .addFunction("getScrollViewComponent", &ScrollView::getComponent<ScrollViewComponent>)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

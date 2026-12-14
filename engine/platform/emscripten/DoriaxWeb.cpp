@@ -91,6 +91,15 @@ extern "C" {
         }
     }
 
+    EMSCRIPTEN_KEEPALIVE
+    void clipboard_paste_callback(const char* text) {
+        // the browser gives a text only when the player pastes,
+        // by a key or its menu: the paste is made here, once
+        doriax::System::instance().System::setClipboardText(text);
+        doriax::Engine::systemKeyDown(D_KEY_V, false, D_MODIFIER_CONTROL);
+        doriax::Engine::systemKeyUp(D_KEY_V, false, 0);
+    }
+
     EMSCRIPTEN_KEEPALIVE 
     void syncfs_callback(const char* err) {
 	    if (!err || err[0]) {
@@ -149,6 +158,27 @@ std::string DoriaxWeb::getSystemLanguage(){
     return tag.empty() ? "en" : tag;
 }
 
+void DoriaxWeb::setClipboardText(const std::string& text){
+    System::setClipboardText(text);
+
+    EM_ASM({
+        var text = UTF8ToString($0);
+        // without HTTPS, or in a frame that is not allowed
+        var copy = function() {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(area);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(copy);
+        else copy();
+    }, text.c_str());
+}
+
 int DoriaxWeb::init(int argc, char **argv){
 
     canvas = "#canvas";
@@ -184,6 +214,13 @@ int DoriaxWeb::init(int argc, char **argv){
     EMSCRIPTEN_RESULT ret = emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
+    EM_ASM({
+        Module.doriaxPaste = function(e) {
+            var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+            ccall('clipboard_paste_callback', null, ['string'], [text]);
+        };
+        window.addEventListener('paste', Module.doriaxPaste);
+    });
     ret = emscripten_set_mousedown_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mouseup_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mousemove_callback(canvas.c_str(), 0, true, mouse_callback);
@@ -261,6 +298,7 @@ void DoriaxWeb::unregisterCallbacks(){
     emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
+    EM_ASM({ window.removeEventListener('paste', Module.doriaxPaste); });
     emscripten_set_mousedown_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mouseup_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mousemove_callback(canvas.c_str(), 0, true, NULL);
@@ -603,6 +641,9 @@ std::string DoriaxWeb::toUTF8(wchar_t cp) {
     return std::string(ch);
 }
 
+// the key of a paste whose press the engine did not get
+static int pasteKey = 0;
+
 EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e, void *userData){
     std::string keyStorage;
     const char* key = e->key;
@@ -637,13 +678,29 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
 
     if (eventType == EMSCRIPTEN_EVENT_KEYDOWN){
         resumeAudio();
-        doriax::Engine::systemKeyDown(code, e->repeat, modifiers);
+
+        // the paste event that follows makes it, with the text
+        // Command on a Mac, where Control pastes nothing
+        static const bool apple = EM_ASM_INT({ return /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 1 : 0; }) != 0;
+        const bool paste = (code == D_KEY_V && (apple ? e->metaKey : e->ctrlKey)) || (code == D_KEY_INSERT && e->shiftKey);
+        if (paste){
+            pasteKey = code;
+            return 0;
+        }
+
+        // the browser would select or copy the page as well
+        if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
         if (skey==1) doriax::Engine::systemCharInput('\t');
         if (skey==2) doriax::Engine::systemCharInput('\b');
         if (skey==4) doriax::Engine::systemCharInput('\r');
         if (skey==8) doriax::Engine::systemCharInput('\x1b');
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYUP){
+        // the press of a paste was left to the browser
+        if (code == pasteKey){
+            pasteKey = 0;
+            return 0;
+        }
         doriax::Engine::systemKeyUp(code, e->repeat, modifiers);
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYPRESS){
@@ -706,12 +763,12 @@ EM_BOOL DoriaxWeb::mouse_callback(int eventType, const EmscriptenMouseEvent *e, 
 }
 
 EM_BOOL DoriaxWeb::wheel_callback(int eventType, const EmscriptenWheelEvent *e, void *userData) {
+    // a notch of the wheel is 1, as on desktop: 100 pixels or 3 lines
     float scale;
     switch (e->deltaMode) {
-        case DOM_DELTA_PIXEL: scale = -0.04f; break;
-        case DOM_DELTA_LINE:  scale = -1.33f; break;
-        case DOM_DELTA_PAGE:  scale = -10.0f; break;
-        default:              scale = -0.1f; break;
+        case DOM_DELTA_LINE: scale = -1.0f / 3.0f; break;
+        case DOM_DELTA_PAGE: scale = -2.5f; break;
+        default:             scale = -0.01f; break;
     }
 
     int modifiers = 0;
@@ -720,9 +777,11 @@ EM_BOOL DoriaxWeb::wheel_callback(int eventType, const EmscriptenWheelEvent *e, 
     if (e->mouse.altKey) modifiers |= D_MODIFIER_ALT;
     if (e->mouse.metaKey) modifiers |= D_MODIFIER_SUPER;
 
-    doriax::Engine::systemMouseScroll(scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
+    // up and right are positive, the page counts down and right
+    const bool taken = doriax::Engine::systemMouseScroll(-scale * (float)e->deltaX, scale * (float)e->deltaY, modifiers);
 
-  return 0;
+    // or the page would scroll with the list
+    return taken;
 }
 
 EM_BOOL DoriaxWeb::touch_callback(int emsc_type, const EmscriptenTouchEvent* emsc_event, void* user_data) {

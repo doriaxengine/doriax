@@ -124,6 +124,18 @@ void Scene::removeSubscriptionsByTag(const std::string& substring) {
         textEdit.onSubmit.removeByTagSubstring(tag);
     });
 
+    removeComponentSubscriptionsByTag<TextComponent>(this, substring, [](TextComponent& text, const std::string& tag) {
+        text.onLinkClick.removeByTagSubstring(tag);
+        text.onLinkEnter.removeByTagSubstring(tag);
+        text.onLinkLeave.removeByTagSubstring(tag);
+        text.onHintEnter.removeByTagSubstring(tag);
+        text.onHintLeave.removeByTagSubstring(tag);
+    });
+
+    removeComponentSubscriptionsByTag<ScrollViewComponent>(this, substring, [](ScrollViewComponent& view, const std::string& tag) {
+        view.onScroll.removeByTagSubstring(tag);
+    });
+
     getSystem<PhysicsSystem>()->removeSubscriptionsByTag(substring);
     getSystem<ActionSystem>()->onPostAnimation.removeByTagSubstring(substring);
 }

@@ -21,6 +21,7 @@
 #include <filesystem>
 
 #include "util/FileUtils.h"
+#include "util/ProjectUtils.h"
 #include "util/Util.h"
 
 #include "resources/sky/Daylight_Box_Back_png.h"
@@ -37,8 +38,9 @@ static T sanitizeFiniteNumber(T value) {
     return std::isfinite(value) ? value : static_cast<T>(0);
 }
 
-// model tracks a scene source leaves without keys
+// entities of a scene source, and the model tracks it leaves without keys
 static thread_local const EntityRegistry* sourceRegistry = nullptr;
+static thread_local const std::vector<Entity>* sourceEntities = nullptr;
 static thread_local const std::unordered_set<Entity>* sourceModelTracks = nullptr;
 static thread_local const std::unordered_set<Entity>* sourcePendingTracks = nullptr;
 
@@ -258,6 +260,15 @@ std::string editor::Factory::formatEaseType(EaseType type) {
 
 std::string editor::Factory::formatEase(const Ease& ease) {
     return "Ease(" + formatEaseType(ease.getType()) + ")";
+}
+
+std::string editor::Factory::formatTextAlign(TextAlign align) {
+    switch (align) {
+        case TextAlign::CENTER: return "TextAlign::CENTER";
+        case TextAlign::RIGHT: return "TextAlign::RIGHT";
+        case TextAlign::JUSTIFY: return "TextAlign::JUSTIFY";
+        default: return "TextAlign::LEFT";
+    }
 }
 
 std::string editor::Factory::formatPivotPreset(PivotPreset preset) {
@@ -552,6 +563,7 @@ std::string editor::Factory::formatAttributeType(AttributeType type) {
         case AttributeType::TERRAINNODESIZE: return "AttributeType::TERRAINNODESIZE";
         case AttributeType::TERRAINNODERANGE: return "AttributeType::TERRAINNODERANGE";
         case AttributeType::TERRAINNODERESOLUTION: return "AttributeType::TERRAINNODERESOLUTION";
+        case AttributeType::TEXTGLYPH: return "AttributeType::TEXTGLYPH";
         default: return "AttributeType::POSITION";
     }
 }
@@ -1105,6 +1117,25 @@ std::string editor::Factory::createScrollbarComponent(int indentSpaces, EntityRe
     return code.str();
 }
 
+std::string editor::Factory::createScrollViewComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<ScrollViewComponent>(entity)) return "";
+    ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "ScrollViewComponent scrollview;\n";
+    code << ind << "scrollview.verticalBar = " << formatEntity(view.verticalBar, entityVarNames) << ";\n";
+    code << ind << "scrollview.horizontalBar = " << formatEntity(view.horizontalBar, entityVarNames) << ";\n";
+    code << ind << "scrollview.scrollVertical = " << formatBool(view.scrollVertical) << ";\n";
+    code << ind << "scrollview.scrollHorizontal = " << formatBool(view.scrollHorizontal) << ";\n";
+    code << ind << "scrollview.scroll = " << formatVector2(view.scroll) << ";\n";
+    code << ind << "scrollview.wheelStep = " << formatFloat(view.wheelStep) << ";\n";
+    code << ind << "scrollview.dragScroll = " << formatBool(view.dragScroll) << ";\n";
+    code << ind << "scrollview.autoHideBars = " << formatBool(view.autoHideBars) << ";\n";
+    code << ind << "scrollview.followEnd = " << formatBool(view.followEnd) << ";\n";
+    addComponentCode(code, ind, sceneName, entityName, entity, "ScrollViewComponent", "scrollview", assignExisting);
+    return code.str();
+}
+
 std::string editor::Factory::createProgressbarComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
     if (!scene->findComponent<ProgressbarComponent>(entity)) return "";
     ProgressbarComponent& progressbar = scene->getComponent<ProgressbarComponent>(entity);
@@ -1253,6 +1284,14 @@ std::string editor::Factory::createUIContainerComponent(int indentSpaces, Entity
     code << ind << "container.useAllWrapSpace = " << formatBool(container.useAllWrapSpace) << ";\n";
     code << ind << "container.wrapCellWidth = " << formatUInt(container.wrapCellWidth) << ";\n";
     code << ind << "container.wrapCellHeight = " << formatUInt(container.wrapCellHeight) << ";\n";
+    if (!container.expandBoxes){
+        code << ind << "container.expandBoxes = false;\n";
+        code << ind << "for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = false;\n";
+    }
+    for (size_t b = 0; b < container.boxes.size(); b++) {
+        if (container.boxes[b].expand != container.expandBoxes)
+            code << ind << "container.getBox(" << b << ").expand = " << formatBool(container.boxes[b].expand) << ";\n";
+    }
     addComponentCode(code, ind, sceneName, entityName, entity, "UIContainerComponent", "container", assignExisting);
     return code.str();
 }
@@ -1275,6 +1314,36 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
     code << ind << "text.fixedHeight = " << formatBool(text.fixedHeight) << ";\n";
     code << ind << "text.pivotBaseline = " << formatBool(text.pivotBaseline) << ";\n";
     code << ind << "text.pivotCentered = " << formatBool(text.pivotCentered) << ";\n";
+    const TextComponent defaults;
+    if (text.align != defaults.align)
+        code << ind << "text.align = " << formatTextAlign(text.align) << ";\n";
+    if (text.visibleCharacters >= 0)
+        code << ind << "text.visibleCharacters = " << formatInt(text.visibleCharacters) << ";\n";
+    if (text.outlineSize != defaults.outlineSize)
+        code << ind << "text.outlineSize = " << formatFloat(text.outlineSize) << ";\n";
+    if (text.outlineColor != defaults.outlineColor)
+        code << ind << "text.outlineColor = " << formatVector4(text.outlineColor) << ";\n";
+    if (text.shadowOffset != defaults.shadowOffset)
+        code << ind << "text.shadowOffset = " << formatVector2(text.shadowOffset) << ";\n";
+    if (text.shadowColor != defaults.shadowColor)
+        code << ind << "text.shadowColor = " << formatVector4(text.shadowColor) << ";\n";
+    if (text.selectable)
+        code << ind << "text.selectable = true;\n";
+    if (text.selectionColor != defaults.selectionColor)
+        code << ind << "text.selectionColor = " << formatVector4(text.selectionColor) << ";\n";
+    if (text.richText)
+        code << ind << "text.richText = true;\n";
+    if (!text.rich->boldFont.empty())
+        code << ind << "text.rich.edit().boldFont = " << formatString(text.rich->boldFont) << ";\n";
+    if (!text.rich->italicFont.empty())
+        code << ind << "text.rich.edit().italicFont = " << formatString(text.rich->italicFont) << ";\n";
+    if (!text.rich->boldItalicFont.empty())
+        code << ind << "text.rich.edit().boldItalicFont = " << formatString(text.rich->boldItalicFont) << ";\n";
+    if (!text.rich->iconTexture.empty())
+        code << formatTexture(indentSpaces, text.rich->iconTexture, "text.rich.edit().iconTexture", projectPath, defaults.rich->iconTexture);
+    for (const SpriteFrameData& icon : text.rich->icons){
+        code << ind << "text.rich.edit().icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
+    }
     addComponentCode(code, ind, sceneName, entityName, entity, "TextComponent", "text", assignExisting);
     return code.str();
 }
@@ -2536,7 +2605,11 @@ std::string editor::Factory::createAnimationComponent(int indentSpaces, EntityRe
 
 std::string editor::Factory::createModelComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
     if (!scene->findComponent<ModelComponent>(entity)) return "";
-    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    ModelComponent model = scene->getComponent<ModelComponent>(entity);
+    // nodes the scene doesn't list are built by the load
+    if (scene == sourceRegistry && ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
+        ProjectUtils::clearModelNodes(model);
+    }
     std::ostringstream code;
     const std::string ind = indentation(indentSpaces);
     code << ind << "ModelComponent modelcomp;\n";
@@ -2770,6 +2843,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::UIComponent: return createUIComponent(indentSpaces, scene, entity, projectPath, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ButtonComponent: return createButtonComponent(indentSpaces, scene, entity, projectPath, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ScrollbarComponent: return createScrollbarComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
+        case ComponentType::ScrollViewComponent: return createScrollViewComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::ProgressbarComponent: return createProgressbarComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::TextEditComponent: return createTextEditComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::PanelComponent: return createPanelComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
@@ -2867,17 +2941,19 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     std::unordered_set<Entity> pendingTracks;
     std::unordered_set<Entity> modelTracks = Stream::getModelBackedTracks(scene, &pendingTracks);
     struct ModelTracksScope {
-        ModelTracksScope(const EntityRegistry* registry, const std::unordered_set<Entity>* tracks, const std::unordered_set<Entity>* pending) {
+        ModelTracksScope(const EntityRegistry* registry, const std::vector<Entity>* created, const std::unordered_set<Entity>* tracks, const std::unordered_set<Entity>* pending) {
             sourceRegistry = registry;
+            sourceEntities = created;
             sourceModelTracks = tracks;
             sourcePendingTracks = pending;
         }
         ~ModelTracksScope() {
             sourceRegistry = nullptr;
+            sourceEntities = nullptr;
             sourceModelTracks = nullptr;
             sourcePendingTracks = nullptr;
         }
-    } modelTracksScope(scene, &modelTracks, &pendingTracks);
+    } modelTracksScope(scene, &entities, &modelTracks, &pendingTracks);
 
     // Build lookup sets for bundle entities
     std::set<Entity> bundleRoots;

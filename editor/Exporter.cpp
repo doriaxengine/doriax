@@ -3459,6 +3459,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         agg.maxTilemapTiles     = std::max(agg.maxTilemapTiles, values.maxTilemapTiles);
         agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
         agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
+        agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
         agg.maxBones            = std::max(agg.maxBones, values.maxBones);
         agg.maxShapes2D         = std::max(agg.maxShapes2D, values.maxShapes2D);
         agg.maxShapePoints2D    = std::max(agg.maxShapePoints2D, values.maxShapePoints2D);
@@ -3487,6 +3488,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         {"MAX_TILEMAP_TILESRECT", capacity(agg.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT)},
         {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
         {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
+        {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
         {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},
         {"MAX_BONES", capacity(agg.maxBones, MAX_BONES)},
         {"MAX_SHAPES_2D", capacity(agg.maxShapes2D, MAX_SHAPES_2D)},

@@ -53,6 +53,11 @@ void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& en
         if (!registry->isEntityCreated(entity)) {
             continue;
         }
+        // no system deletes the nodes a model built as it loaded
+        ModelComponent* model = registry->findComponent<ModelComponent>(entity);
+        if (model && editor::ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
+            editor::ProjectUtils::destroyModelNodes(registry, *model);
+        }
         bool light = registry->findComponent<LightComponent>(entity) != nullptr;
         bool fog = registry->findComponent<FogComponent>(entity) != nullptr;
         if (light || fog) {

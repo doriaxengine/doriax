@@ -3,10 +3,16 @@
 
 #include "WindowLinux.h"
 
+#include "util/StringUtils.h"
+
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 
+#include <poll.h>
+
+#include <chrono>
+#include <clocale>
 #include <cstdio>
 #include <cstring>
 
@@ -38,6 +44,18 @@ namespace {
     Atom gWmStateHidden = None;
     Atom gNetWmName = None;
     Atom gUtf8String = None;
+    Atom gClipboard = None;
+    Atom gClipboardTargets = None;
+    Atom gClipboardProperty = None;
+    Atom gClipboardIncr = None;
+
+    std::string gClipboardText;
+    // Holds the clipboard, as scripts start before the game has its window
+    Window gClipboardWindow = None;
+
+    // Composes dead keys and the letters of other scripts
+    XIM gInputMethod = nullptr;
+    XIC gInputContext = nullptr;
 
     std::function<void(int, int)> gResizeCallback;
     int gWidth = 0;
@@ -69,6 +87,104 @@ namespace {
         gWmStateHidden = XInternAtom(gDisplay, "_NET_WM_STATE_HIDDEN", False);
         gNetWmName = XInternAtom(gDisplay, "_NET_WM_NAME", False);
         gUtf8String = XInternAtom(gDisplay, "UTF8_STRING", False);
+        gClipboard = XInternAtom(gDisplay, "CLIPBOARD", False);
+        gClipboardTargets = XInternAtom(gDisplay, "TARGETS", False);
+        gClipboardProperty = XInternAtom(gDisplay, "DORIAX_CLIPBOARD", False);
+        gClipboardIncr = XInternAtom(gDisplay, "INCR", False);
+    }
+
+    bool openClipboardWindow() {
+        if (gClipboardWindow) return true;
+        if (!WindowLinux::openDisplay()) return false;
+        gClipboardWindow = XCreateSimpleWindow(gDisplay, gRoot, 0, 0, 1, 1, 0, 0, 0);
+        XSelectInput(gDisplay, gClipboardWindow, PropertyChangeMask);
+        return true;
+    }
+
+    // the other events stay in the queue
+    bool waitClipboardEvent(int type, XEvent& event) {
+        const auto start = std::chrono::steady_clock::now();
+        while (!XCheckTypedWindowEvent(gDisplay, gClipboardWindow, type, &event)) {
+            if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(500))
+                return false;
+            pollfd connection{ConnectionNumber(gDisplay), POLLIN, 0};
+            poll(&connection, 1, 10);
+        }
+        return true;
+    }
+
+    // Takes the property the owner wrote, false when it is not bytes
+    bool takeClipboardProperty(std::string& text, Atom& type) {
+        int format = 0;
+        unsigned long count = 0;
+        unsigned long remaining = 0;
+        unsigned char* data = nullptr;
+        XGetWindowProperty(gDisplay, gClipboardWindow, gClipboardProperty, 0, 0x1fffffff, True,
+                           AnyPropertyType, &type, &format, &count, &remaining, &data);
+        const bool bytes = data && format == 8;
+        if (bytes) text.append(reinterpret_cast<char*>(data), count);
+        if (data) XFree(data);
+        return bytes;
+    }
+
+    bool readSelection(Atom target, std::string& text) {
+        text.clear();
+        XDeleteProperty(gDisplay, gClipboardWindow, gClipboardProperty);
+        XConvertSelection(gDisplay, gClipboard, target, gClipboardProperty, gClipboardWindow, CurrentTime);
+
+        XEvent event{};
+        if (!waitClipboardEvent(SelectionNotify, event) || event.xselection.property == None)
+            return false;
+
+        Atom type = None;
+        if (takeClipboardProperty(text, type)) return true;
+        if (type != gClipboardIncr) return false;
+
+        // A long text comes in parts, each after the last was taken
+        while (waitClipboardEvent(PropertyNotify, event)) {
+            if (event.xproperty.atom != gClipboardProperty || event.xproperty.state != PropertyNewValue)
+                continue;
+            const size_t size = text.size();
+            type = None;
+            takeClipboardProperty(text, type);
+            // None is the notice of a part already taken, an empty part the end
+            if (type != None && text.size() == size) return true;
+        }
+        return false;
+    }
+
+    int ignoreError(Display*, XErrorEvent*) {
+        return 0;
+    }
+
+    // Its program ended, the server side is gone already
+    void forgetInputMethod(XIM, XPointer, XPointer) {
+        gInputMethod = nullptr;
+        gInputContext = nullptr;
+    }
+
+    void openInputMethod() {
+        // Only the input method reads the player's locale
+        const char* current = std::setlocale(LC_CTYPE, nullptr);
+        const std::string locale = current ? current : "C";
+        if (!std::setlocale(LC_CTYPE, "")) std::setlocale(LC_CTYPE, "C.UTF-8");
+
+        XSetLocaleModifiers("");
+        gInputMethod = XOpenIM(gDisplay, nullptr, nullptr, nullptr);
+        if (!gInputMethod) {
+            // The one of XMODIFIERS is not running, Xlib has its own
+            XSetLocaleModifiers("@im=none");
+            gInputMethod = XOpenIM(gDisplay, nullptr, nullptr, nullptr);
+        }
+        if (gInputMethod) {
+            XIMCallback destroyed{nullptr, forgetInputMethod};
+            XSetIMValues(gInputMethod, XNDestroyCallback, &destroyed, nullptr);
+            gInputContext = XCreateIC(gInputMethod,
+                XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+                XNClientWindow, gWindow, XNFocusWindow, gWindow, nullptr);
+        }
+
+        std::setlocale(LC_CTYPE, locale.c_str());
     }
 
     // A 1x1 transparent pixmap is the portable way to hide the X cursor
@@ -156,6 +272,8 @@ namespace {
 }
 
 bool WindowLinux::openDisplay() {
+    if (gDisplay) return true;
+
     // Mesa Vulkan WSI threads share this connection; libX11 < 1.8 needs it
     XInitThreads();
 
@@ -217,6 +335,7 @@ bool WindowLinux::create(const WindowLinuxConfig& config) {
 
     if (!gResizable) applySizeHints(config.width, config.height);
 
+    openInputMethod();
     createInvisibleCursor();
     return true;
 }
@@ -247,6 +366,12 @@ void WindowLinux::destroy() {
         XFreeCursor(gDisplay, gInvisibleCursor);
         gInvisibleCursor = None;
     }
+    if (gInputContext) XDestroyIC(gInputContext);
+    if (gInputMethod) XCloseIM(gInputMethod);
+    gInputContext = nullptr;
+    gInputMethod = nullptr;
+    if (gClipboardWindow) XDestroyWindow(gDisplay, gClipboardWindow);
+    gClipboardWindow = None;
     if (gOwnsWindow && gWindow) XDestroyWindow(gDisplay, gWindow);
     if (gOwnsWindow && gColormap) XFreeColormap(gDisplay, gColormap);
     if (gOwnsDisplay) XCloseDisplay(gDisplay);
@@ -369,6 +494,98 @@ void WindowLinux::setTitle(const std::string& title) {
                     reinterpret_cast<const unsigned char*>(title.c_str()),
                     static_cast<int>(title.size()));
     XFlush(gDisplay);
+}
+
+void WindowLinux::setClipboardText(const std::string& text) {
+    if (!openClipboardWindow()) return;
+    gClipboardText = text;
+    XSetSelectionOwner(gDisplay, gClipboard, gClipboardWindow, CurrentTime);
+    XFlush(gDisplay);
+}
+
+std::string WindowLinux::getClipboardText() {
+    if (!openClipboardWindow()) return "";
+    if (XGetSelectionOwner(gDisplay, gClipboard) == gClipboardWindow) return gClipboardText;
+
+    std::string text;
+    if (readSelection(gUtf8String, text)) return text;
+    // An old program has only Latin-1
+    if (!readSelection(XA_STRING, text)) return "";
+    std::string utf8;
+    for (unsigned char c : text) utf8 += StringUtils::toUTF8(c);
+    return utf8;
+}
+
+bool WindowLinux::handleClipboardEvent(const XEvent& event) {
+    if (event.type == SelectionClear) {
+        gClipboardText.clear();
+        return true;
+    }
+    if (event.type != SelectionRequest) return false;
+
+    const XSelectionRequestEvent& request = event.xselectionrequest;
+    XEvent reply{};
+    reply.xselection.type = SelectionNotify;
+    reply.xselection.requestor = request.requestor;
+    reply.xselection.selection = request.selection;
+    reply.xselection.target = request.target;
+    reply.xselection.time = request.time;
+
+    // The window that asked can be gone by now, which is an error to Xlib
+    XSync(gDisplay, False);
+    const XErrorHandler handler = XSetErrorHandler(ignoreError);
+
+    const Atom property = request.property == None ? request.target : request.property;
+    if (request.target == gClipboardTargets) {
+        Atom targets[] = {gClipboardTargets, gUtf8String, XA_STRING};
+        XChangeProperty(gDisplay, request.requestor, property, XA_ATOM, 32, PropModeReplace,
+                        reinterpret_cast<unsigned char*>(targets), 3);
+        reply.xselection.property = property;
+    } else if (request.target == gUtf8String || request.target == XA_STRING) {
+        std::string text = gClipboardText;
+        if (request.target == XA_STRING) {
+            // Latin-1
+            text.clear();
+            bool hadInvalid = false;
+            for (uint32_t codepoint : StringUtils::decodeUtf8ToCodepoints(gClipboardText, hadInvalid))
+                text += codepoint < 256 ? static_cast<char>(codepoint) : '?';
+        }
+        XChangeProperty(gDisplay, request.requestor, property, request.target, 8, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(text.data()), static_cast<int>(text.size()));
+        reply.xselection.property = property;
+    }
+    XSendEvent(gDisplay, request.requestor, False, NoEventMask, &reply);
+    XSync(gDisplay, False);
+    XSetErrorHandler(handler);
+    return true;
+}
+
+void WindowLinux::setTextInputFocus(bool focused) {
+    if (!gInputContext) return;
+    if (focused) XSetICFocus(gInputContext);
+    else XUnsetICFocus(gInputContext);
+}
+
+std::string WindowLinux::getKeyText(XKeyEvent& event) {
+    std::string text(64, '\0');
+    if (!gInputContext) {
+        // Latin-1
+        const int length = XLookupString(&event, &text[0], static_cast<int>(text.size()), nullptr, nullptr);
+        std::string utf8;
+        for (int i = 0; i < length; ++i)
+            utf8 += StringUtils::toUTF8(static_cast<unsigned char>(text[i]));
+        return utf8;
+    }
+
+    Status status = 0;
+    int length = Xutf8LookupString(gInputContext, &event, &text[0], static_cast<int>(text.size()), nullptr, &status);
+    if (status == XBufferOverflow) {
+        // A whole sentence of an input method
+        text.resize(static_cast<size_t>(length));
+        length = Xutf8LookupString(gInputContext, &event, &text[0], length, nullptr, &status);
+    }
+    text.resize(status == XLookupChars || status == XLookupBoth ? static_cast<size_t>(length) : 0);
+    return text;
 }
 
 void WindowLinux::quit() {

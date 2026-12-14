@@ -329,6 +329,14 @@ void editor::ModelLoadCmd::finalizeLoad(){
     ModelComponent& newModel = scene->getComponent<ModelComponent>(entity);
     newModel.needUpdateModel = false;
 
+    // asked together with another file, which only now is known
+    std::string reason;
+    if (newModel.mergeStaticMeshes && !scene->getSystem<MeshSystem>()->canMergeStaticModel(newModel, &reason)) {
+        Out::warning("Model '%s' is not merged: %s", newModel.filename.c_str(), reason.c_str());
+        newModel.mergeStaticMeshes = false;
+        newModel.loadedMergeStaticMeshes = false;
+    }
+
     std::vector<Entity> newSubEntities;
     ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
     for (const auto& e : newSubEntities){
@@ -365,6 +373,32 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
 }
 
+// No file: the entity keeps all but the model
+void editor::ModelLoadCmd::clearModel(){
+    SceneProject* sceneProject = project->getScene(sceneId);
+    Scene* scene = sceneProject->scene;
+
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const bool hadFile = !model.filename.empty();
+    ProjectUtils::clearModelNodes(model);
+    // the file data goes, as when the component is removed
+    scene->getSystem<MeshSystem>()->destroyModel(model);
+    model.needUpdateModel = false;
+
+    // the file built the mesh and skin of the entity itself
+    if (hadFile && scene->findComponent<MeshComponent>(entity)){
+        scene->removeComponent<MeshComponent>(entity);
+    }
+    if (hadFile && scene->findComponent<SkinComponent>(entity)){
+        scene->removeComponent<SkinComponent>(entity);
+    }
+
+    sceneProject->isModified = true;
+    if (project->isEntityInBundle(sceneId, entity)){
+        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, {"filename"});
+    }
+}
+
 void editor::ModelLoadCmd::schedulePoll(){
     auto cancel = cancelFlag;
     Backend::getApp().enqueueMainThreadTask([this, cancel]() {
@@ -386,7 +420,7 @@ void editor::ModelLoadCmd::schedulePoll(){
 
 bool editor::ModelLoadCmd::execute(){
     // An FBX loads from its import, created here the first time
-    if (!project->prepareModelFile(modelPath)) {
+    if (!modelPath.empty() && !project->prepareModelFile(modelPath)) {
         return false;
     }
 
@@ -409,12 +443,24 @@ bool editor::ModelLoadCmd::execute(){
         Out::error("Entity %lu does not have a ModelComponent", entity);
         return false;
     }
+    // a load in flight would fill it again
+    if (modelPath.empty() && scene->getSystem<MeshSystem>()->hasPendingAsyncModelLoads()){
+        Out::warning("Cannot clear the model file while models of the scene are loading");
+        return false;
+    }
+    // an instance takes its nodes from the bundle
+    if (modelPath.empty() && project->isEntityInBundle(sceneId, entity)){
+        Out::warning("Cannot clear the model file of an entity in a bundle");
+        return false;
+    }
 
     Transform& transform = scene->getComponent<Transform>(entity);
     MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
-    if (hasMergeStaticMeshesOverride && mergeStaticMeshesOverride) {
+    // of the file it has: the load itself refuses another one that can't merge
+    if (hasMergeStaticMeshesOverride && mergeStaticMeshesOverride &&
+            MeshSystem::getModelFilenameKey(model.filename) == MeshSystem::getModelFilenameKey(modelPath)) {
         std::string reason;
         if (!scene->getSystem<MeshSystem>()->canMergeStaticModel(model, &reason)) {
             Out::warning("Cannot merge static model '%s': %s", model.filename.c_str(), reason.c_str());
@@ -477,6 +523,9 @@ bool editor::ModelLoadCmd::execute(){
     // snapshot, so the entities on them are also kept when the file changes.
     if (firstExecution && !reuseHierarchy && (sameModelFile || !ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities))) {
         recordArrangement(sceneProject, model, sameModelFile);
+    } else if (firstExecution && modelPath.empty()) {
+        // a cleared model keeps them, under itself
+        parkedEntities = collectAttachments(sceneProject, entity, model);
     }
     parkEntities(sceneProject, entity, parkedEntities);
 
@@ -500,6 +549,11 @@ bool editor::ModelLoadCmd::execute(){
         oldRuntimeNodesDestroyed = ProjectUtils::destroyModelNodes(scene, model);
     }
     model.mergeStaticMeshes = requestedMergeStaticMeshes;
+
+    if (modelPath.empty()){
+        clearModel();
+        return true;
+    }
 
     if (tryLoad()){
         finalizeLoad();

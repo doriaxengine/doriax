@@ -9,8 +9,13 @@ out vec4 g_finalColor;
 #ifdef HAS_VERTEX_COLOR_VEC3
     in vec3 v_color;
 #endif
-#ifdef HAS_VERTEX_COLOR_VEC4
+#if defined(HAS_VERTEX_COLOR_VEC4) || defined(HAS_RICH_TEXT)
     in vec4 v_color;
+#endif
+#ifdef HAS_RICH_TEXT
+    in float v_icon;
+    uniform texture2D u_iconTexture;
+    uniform sampler u_icon_smp;
 #endif
 
 #if defined(HAS_TEXTURE) || defined(HAS_FONTATLAS_TEXTURE)
@@ -22,6 +27,12 @@ out vec4 g_finalColor;
 #endif
 #ifdef HOOK_FRAGMENT_POSITION
     in vec3 v_hookPosition;
+#endif
+#ifdef HOOK_FRAGMENT_CHARACTER
+    in float v_character;
+#endif
+#ifdef HOOK_FRAGMENT_FX
+    in vec4 v_fx;
 #endif
 
 #include "includes/srgb.glsl"
@@ -37,22 +48,33 @@ vec4 getVertexColor(){
     #ifdef HAS_VERTEX_COLOR_VEC3
         color.rgb = v_color.rgb;
     #endif
-    #ifdef HAS_VERTEX_COLOR_VEC4
+    #if defined(HAS_VERTEX_COLOR_VEC4) || defined(HAS_RICH_TEXT)
         color = v_color;
     #endif
 
    return color;
 }
 
-vec4 getBaseColor(){
-    vec4 baseColor = uiParams.color;
+vec4 getTextureColor(){
+    vec4 color = vec4(1.0);
+
     #ifdef HAS_TEXTURE
-        baseColor *= sRGBToLinear(texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1));
+        color = sRGBToLinear(texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1));
     #endif
     #ifdef HAS_FONTATLAS_TEXTURE
-        baseColor *= vec4(1.0, 1.0, 1.0, texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1).r);
+        color.a = texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1).r;
     #endif
-    return baseColor * getVertexColor();
+    #ifdef HAS_RICH_TEXT
+        vec4 icon = texture(sampler2D(u_iconTexture, u_icon_smp), v_uv1);
+        if (v_icon > 0.5)
+            color = vec4(sRGBToLinear(icon.rgb), icon.a);
+    #endif
+
+    return color;
+}
+
+vec4 getBaseColor(){
+    return uiParams.color * getTextureColor() * getVertexColor();
 }
 
 #ifdef USE_FRAGMENT_HOOKS
@@ -61,20 +83,22 @@ vec4 getBaseColor(){
         FragmentContext context;
         context.worldPosition = vec3(0.0);
         context.uv1 = vec2(0.0);
+        context.character = 0.0;
+        context.fx = vec4(0.0);
         #ifdef HOOK_FRAGMENT_POSITION
             context.worldPosition = v_hookPosition;
+        #endif
+        #ifdef HOOK_FRAGMENT_CHARACTER
+            context.character = v_character;
+        #endif
+        #ifdef HOOK_FRAGMENT_FX
+            context.fx = v_fx;
         #endif
         #if defined(HAS_TEXTURE) || defined(HAS_FONTATLAS_TEXTURE) || defined(HOOK_FRAGMENT_UV1)
             context.uv1 = v_uv1;
         #endif
         context.color = getVertexColor();
-        context.textureColor = vec4(1.0);
-        #ifdef HAS_TEXTURE
-            context.textureColor = sRGBToLinear(texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1));
-        #endif
-        #ifdef HAS_FONTATLAS_TEXTURE
-            context.textureColor.a = texture(sampler2D(u_uiTexture, u_ui_smp), v_uv1).r;
-        #endif
+        context.textureColor = getTextureColor();
         context.tint = uiParams.color;
         context.pixel = gl_FragCoord.xy;
         return context;

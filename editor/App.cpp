@@ -2499,6 +2499,7 @@ void editor::App::engineRender(){
     project.refreshLinkedMaterials();
     project.refreshFbxImports();
     project.refreshSpriteSheets();
+    project.applyPendingRenames();
     project.updateGeneratedSources();
     renderedSceneThisFrame = false;
     const uint32_t selectedSceneId = project.getSelectedSceneId();
@@ -3304,7 +3305,9 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v105: vertices snap to pixels.
     // v106: the blit takes a source rect.
     // v107: snapped ties round unflipped, water snaps too.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v107";
+    // v108: rich texts.
+    // v109: no overloaded functions in HLSL.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v109";
 }
 
 void editor::App::pushTabNotificationStyle(){
@@ -3688,6 +3691,8 @@ void editor::App::closeWindow(){
     }
 
     project.waitForPlaySessionToFinish();
+    // closed scenes take the renames of that Play
+    project.applyPendingRenames();
     project.stopDebug();
     project.getDebugger().waitForEnd();
 

@@ -74,6 +74,9 @@ namespace doriax::editor {
         static std::string pivotPresetToString(PivotPreset preset);
         static PivotPreset stringToPivotPreset(const std::string& str);
 
+        static std::string textAlignToString(TextAlign align);
+        static TextAlign stringToTextAlign(const std::string& str);
+
         static std::string anchorPresetToString(AnchorPreset preset);
         static AnchorPreset stringToAnchorPreset(const std::string& str);
 
@@ -293,6 +296,9 @@ namespace doriax::editor {
 
         static YAML::Node encodeScrollbarComponent(const ScrollbarComponent& scrollbar);
         static ScrollbarComponent decodeScrollbarComponent(const YAML::Node& node, const ScrollbarComponent* oldScrollbar = nullptr);
+
+        static YAML::Node encodeScrollViewComponent(const ScrollViewComponent& view);
+        static ScrollViewComponent decodeScrollViewComponent(const YAML::Node& node, const ScrollViewComponent* oldView = nullptr);
 
         static YAML::Node encodeProgressbarComponent(const ProgressbarComponent& progressbar);
         static ProgressbarComponent decodeProgressbarComponent(const YAML::Node& node, const ProgressbarComponent* oldProgressbar = nullptr);

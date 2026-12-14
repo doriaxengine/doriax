@@ -6,6 +6,8 @@
 #include "WinInputRouter.h"
 #include "WindowWin.h"
 
+#include <cstring>
+
 #if defined(SOKOL_VULKAN)
 #include "VulkanContext.h"
 #elif defined(SOKOL_D3D11)
@@ -13,6 +15,25 @@
 #endif
 
 using namespace doriax;
+
+namespace {
+
+    // Holds the clipboard, as scripts start before the game has its window
+    HWND clipboardOwner() {
+        static HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+        return owner;
+    }
+
+    // Clipboard viewers and histories hold it for a moment after each change
+    bool openClipboard() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            if (OpenClipboard(clipboardOwner())) return true;
+            Sleep(5);
+        }
+        return false;
+    }
+
+}
 
 SystemWin::SystemWin(WinInputRouter* router) : router(router) {
 }
@@ -85,6 +106,53 @@ void SystemWin::setWindowResizable(bool resizable) {
 
 void SystemWin::setWindowTitle(const std::string& title) {
     WindowWin::setTitle(title);
+}
+
+void SystemWin::setClipboardText(const std::string& text) {
+    // other programs expect CRLF
+    std::string lines;
+    for (char c : text) {
+        if (c == '\n') lines += '\r';
+        if (c != '\r') lines += c;
+    }
+    const std::wstring wide = winUtf8ToWide(lines);
+
+    if (!openClipboard()) return;
+    EmptyClipboard();
+    const size_t size = (wide.size() + 1) * sizeof(wchar_t);
+    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size)) {
+        void* data = GlobalLock(memory);
+        if (data) {
+            std::memcpy(data, wide.c_str(), size);
+            GlobalUnlock(memory);
+        }
+        // the clipboard owns it from here
+        if (!data || !SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+    }
+    CloseClipboard();
+}
+
+std::string SystemWin::getClipboardText() {
+    if (!openClipboard()) return "";
+
+    std::string text;
+    if (HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* data = static_cast<const wchar_t*>(GlobalLock(memory))) {
+            const int size = WideCharToMultiByte(CP_UTF8, 0, data, -1, nullptr, 0, nullptr, nullptr);
+            if (size > 1) {
+                text.resize(size - 1);
+                WideCharToMultiByte(CP_UTF8, 0, data, -1, &text[0], size, nullptr, nullptr);
+            }
+            GlobalUnlock(memory);
+        }
+    }
+    CloseClipboard();
+
+    std::string lines;
+    for (char c : text) {
+        if (c != '\r') lines += c;
+    }
+    return lines;
 }
 
 void SystemWin::quit() {

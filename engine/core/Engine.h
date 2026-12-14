@@ -78,6 +78,10 @@
 #define MAX_TILEMAP_TILES 512
 #endif
 
+#ifndef MAX_CONTAINER_BOXES
+#define MAX_CONTAINER_BOXES 30
+#endif
+
 #ifndef MAX_SPRITE_FRAMES
 #define MAX_SPRITE_FRAMES 32
 #endif
@@ -499,11 +503,13 @@ namespace doriax {
         static void systemMouseDown(int button, float x, float y, int mods);
         static void systemMouseUp(int button, float x, float y, int mods);
         static void systemMouseMove(float x, float y, int mods);
-        static void systemMouseScroll(float xoffset, float yoffset, int mods);
+        // true when the UI took it
+        static bool systemMouseScroll(float xoffset, float yoffset, int mods);
         static void systemMouseEnter();
         static void systemMouseLeave();
 
-        static void systemKeyDown(int key, bool repeat, int mods);
+        // true when a text of the UI took it
+        static bool systemKeyDown(int key, bool repeat, int mods);
         static void systemKeyUp(int key, bool repeat, int mods);
 
         static void systemCharInput(wchar_t codepoint);

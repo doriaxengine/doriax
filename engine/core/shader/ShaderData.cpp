@@ -146,6 +146,8 @@ int ShaderData::getAttrIndex(AttributeType type){
         attrstr = "i_terrainnode_range";
     }else if (type == AttributeType::TERRAINNODERESOLUTION){
         attrstr = "i_terrainnode_resolution";
+    }else if (type == AttributeType::TEXTGLYPH){
+        attrstr = "a_glyph";
     }
 
     if (attrstr.empty()){
@@ -207,6 +209,8 @@ int ShaderData::getUniformBlockIndex(UniformBlockType type){
         ustr = "u_vs_uiParams";
     }else if (type == UniformBlockType::UI_FS_PARAMS){
         ustr = "u_fs_uiParams";
+    }else if (type == UniformBlockType::UI_VS_TEXT_PARAMS){
+        ustr = "u_vs_textParams";
     }else if (type == UniformBlockType::SPRITE_VS_PARAMS){
         ustr = "u_vs_spriteParams";
     }else if (type == UniformBlockType::POINTS_VS_PARAMS){
@@ -394,6 +398,8 @@ std::pair<int, int> ShaderData::getTextureIndex(TextureShaderType type){
         texstr = "u_waterWakeTexture";
     }else if (type == TextureShaderType::SKYCAPTURE){
         texstr = "u_skyCaptureTexture";
+    }else if (type == TextureShaderType::TEXTICON){
+        texstr = "u_iconTexture";
     }else if (type == TextureShaderType::BLOOMTEXTURE){
         texstr = "u_bloomTexture";
     }

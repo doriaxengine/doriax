@@ -52,6 +52,7 @@
 #include "component/ImageComponent.h"
 #include "component/PanelComponent.h"
 #include "component/ScrollbarComponent.h"
+#include "component/ScrollViewComponent.h"
 #include "component/ProgressbarComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/MeshPolygonComponent.h"
@@ -685,7 +686,7 @@ std::string editor::ProjectUtils::getComponentShader(Scene* scene, ComponentType
     return shader.empty() ? scene->getDefaultCustomShader(shaderType) : shader;
 }
 
-void editor::ProjectUtils::collectModelEntities(Scene* scene, const ModelComponent& model, std::vector<Entity>& out){
+void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out){
     if (!model.nodesIdMapping.empty()) {
         for (const auto& node : model.nodesIdMapping){
             out.push_back(node.second);
@@ -711,7 +712,7 @@ void editor::ProjectUtils::collectModelEntities(Scene* scene, const ModelCompone
     }
 }
 
-bool editor::ProjectUtils::destroyModelNodes(Scene* scene, ModelComponent& model){
+bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelComponent& model){
     std::vector<Entity> entities;
     collectModelEntities(scene, model, entities);
 
@@ -726,12 +727,18 @@ bool editor::ProjectUtils::destroyModelNodes(Scene* scene, ModelComponent& model
     return destroyed;
 }
 
-bool editor::ProjectUtils::hasTrackedModelEntities(Scene* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+bool editor::ProjectUtils::hasTrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
     std::vector<Entity> modelEntities;
     collectModelEntities(scene, model, modelEntities);
     return std::any_of(modelEntities.begin(), modelEntities.end(), [&](Entity entity){
         return std::find(entities.begin(), entities.end(), entity) != entities.end();
     });
+}
+
+bool editor::ProjectUtils::hasUntrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+    std::vector<Entity> modelEntities;
+    collectModelEntities(scene, model, modelEntities);
+    return !modelEntities.empty() && !hasTrackedModelEntities(scene, model, entities);
 }
 
 void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
@@ -842,7 +849,7 @@ bool editor::ProjectUtils::hasCustomMeshParenting(Scene* scene, Entity model) {
     return scene->getSystem<MeshSystem>()->hasCustomMeshParenting(model, scene->getComponent<ModelComponent>(model));
 }
 
-// Button, scrollbar, progress bar, text edit and panel parts
+// Button, scrollbar, scroll view, progress bar, text edit and panel parts
 static Entity getLockedUIParent(Scene* scene, Entity entity){
     Signature signature = scene->getSignature(entity);
     if (!signature.test(scene->getComponentId<Transform>())){
@@ -867,6 +874,13 @@ static Entity getLockedUIParent(Scene* scene, Entity entity){
     if (parentSignature.test(scene->getComponentId<ScrollbarComponent>())){
         ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(parent);
         if (scrollbar.bar == entity){
+            return parent;
+        }
+    }
+
+    if (parentSignature.test(scene->getComponentId<ScrollViewComponent>())){
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(parent);
+        if (view.verticalBar == entity || view.horizontalBar == entity){
             return parent;
         }
     }
@@ -1737,6 +1751,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<ScrollbarComponent>(entity, Stream::decodeScrollbarComponent(componentNode));
             }
             break;
+        case ComponentType::ScrollViewComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<ScrollViewComponent>(entity, {});
+            }else{
+                registry->addComponent<ScrollViewComponent>(entity, Stream::decodeScrollViewComponent(componentNode));
+            }
+            break;
         case ComponentType::SkyComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<SkyComponent>(entity, {});
@@ -1953,6 +1974,38 @@ std::vector<Entity> editor::ProjectUtils::getOwnedCascadeEntities(EntityRegistry
             for (const ActionFrame& frame : animation->actions) {
                 append(frame.action);
             }
+        }
+    }
+
+    // the parts a widget takes with it, as UISystem does
+    auto appendPart = [&](Entity part) {
+        if (part != NULL_ENTITY && registry->isEntityCreated(part) && registry->isParentOf(owner, part)) {
+            append(part);
+        }
+    };
+    if (componentType == ComponentType::ButtonComponent) {
+        if (const ButtonComponent* button = registry->findComponent<ButtonComponent>(owner)) {
+            appendPart(button->label);
+        }
+    } else if (componentType == ComponentType::PanelComponent) {
+        if (const PanelComponent* panel = registry->findComponent<PanelComponent>(owner)) {
+            for (Entity part : {panel->headerimage, panel->headercontainer, panel->headertext}) appendPart(part);
+        }
+    } else if (componentType == ComponentType::ProgressbarComponent) {
+        if (const ProgressbarComponent* progressbar = registry->findComponent<ProgressbarComponent>(owner)) {
+            appendPart(progressbar->fill);
+        }
+    } else if (componentType == ComponentType::ScrollbarComponent) {
+        if (const ScrollbarComponent* scrollbar = registry->findComponent<ScrollbarComponent>(owner)) {
+            appendPart(scrollbar->bar);
+        }
+    } else if (componentType == ComponentType::ScrollViewComponent) {
+        if (const ScrollViewComponent* view = registry->findComponent<ScrollViewComponent>(owner)) {
+            for (Entity part : {view->verticalBar, view->horizontalBar}) appendPart(part);
+        }
+    } else if (componentType == ComponentType::TextEditComponent) {
+        if (const TextEditComponent* textedit = registry->findComponent<TextEditComponent>(owner)) {
+            for (Entity part : {textedit->text, textedit->selection, textedit->cursor}) appendPart(part);
         }
     }
 
@@ -2208,12 +2261,18 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
             }
             registry->removeComponent<MeshPolygonComponent>(entity);
             break;
-        case ComponentType::ModelComponent:
+        case ComponentType::ModelComponent: {
+            ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+            const bool onlyFile = hasUntrackedModelEntities(registry, model, entities);
             if (encodeComponent){
-                oldComponent = Stream::encodeModelComponent(registry->getComponent<ModelComponent>(entity));
+                oldComponent = Stream::encodeModelComponent(model, onlyFile);
+            }
+            if (onlyFile){
+                destroyModelNodes(registry, model);
             }
             registry->removeComponent<ModelComponent>(entity);
             break;
+        }
         case ComponentType::MorphTracksComponent:
             if (encodeComponent){
                 oldComponent = Stream::encodeMorphTracksComponent(registry->getComponent<MorphTracksComponent>(entity));
@@ -2291,6 +2350,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeScrollbarComponent(registry->getComponent<ScrollbarComponent>(entity));
             }
             registry->removeComponent<ScrollbarComponent>(entity);
+            break;
+        case ComponentType::ScrollViewComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeScrollViewComponent(registry->getComponent<ScrollViewComponent>(entity));
+            }
+            registry->removeComponent<ScrollViewComponent>(entity);
             break;
         case ComponentType::SkyComponent:
             if (encodeComponent){
@@ -2837,6 +2902,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<SoundComponent>()))       return handleClass("Sound");
     if (signature.test(scene->getComponentId<ButtonComponent>()))      return objectClass("Button");
     if (signature.test(scene->getComponentId<ScrollbarComponent>()))   return objectClass("Scrollbar");
+    if (signature.test(scene->getComponentId<ScrollViewComponent>()))  return objectClass("ScrollView");
     if (signature.test(scene->getComponentId<ProgressbarComponent>())) return objectClass("Progressbar");
     if (signature.test(scene->getComponentId<TextEditComponent>()))    return objectClass("TextEdit");
     if (signature.test(scene->getComponentId<TextComponent>()))        return objectClass("Text");

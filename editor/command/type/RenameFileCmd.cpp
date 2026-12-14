@@ -38,6 +38,7 @@ void editor::RenameFileCmd::moveThumbnail(const fs::path& oldThumbnail, const fs
 bool editor::RenameFileCmd::execute(){
     fs::path sourceFs = directory / oldFilename;
     fs::path destFs = directory / newFilename;
+    ClosedSceneRename closedScenes(project, {{sourceFs, destFs}});
     try {
         if (fs::exists(sourceFs)) {
             bool isDir = fs::is_directory(sourceFs);
@@ -46,28 +47,11 @@ bool editor::RenameFileCmd::execute(){
             fs::rename(sourceFs, destFs);
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
-                std::string extension = sourceFs.extension().string();
-                if (isDir || Util::isMaterialFile(extension)) {
-                    project->remapMaterialFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isSceneFile(extension)) {
-                    project->remapSceneFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isBundleFile(extension)) {
-                    project->remapEntityBundleFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
-                    project->remapScriptFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)
-                        || project->isPluginImportSource(sourceFs) || project->isPluginImportSource(destFs)) {
-                    project->remapAssetFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isShaderFile(extension)) {
-                    project->remapShaderFilePath(sourceFs, destFs);
+                closedScenes.moved(sourceFs, destFs);
+                project->remapFilePaths(sourceFs, destFs, isDir);
+                if (isDir || Util::isShaderFile(sourceFs.extension().string())) {
                     project->invalidateCustomShaders();
                 }
-                Project::remapWindowFilePath(sourceFs, destFs);
             }
         }
     } catch (const fs::filesystem_error& e) {
@@ -81,6 +65,7 @@ bool editor::RenameFileCmd::execute(){
 void editor::RenameFileCmd::undo(){
     fs::path sourceFs = directory / newFilename;
     fs::path destFs = directory / oldFilename;
+    ClosedSceneRename closedScenes(project, {{sourceFs, destFs}});
     try {
         if (fs::exists(sourceFs)) {
             bool isDir = fs::is_directory(sourceFs);
@@ -89,28 +74,11 @@ void editor::RenameFileCmd::undo(){
             fs::rename(sourceFs, destFs);
             if (project) {
                 moveThumbnail(oldThumbnail, destFs);
-                std::string extension = sourceFs.extension().string();
-                if (isDir || Util::isMaterialFile(extension)) {
-                    project->remapMaterialFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isSceneFile(extension)) {
-                    project->remapSceneFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isBundleFile(extension)) {
-                    project->remapEntityBundleFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) {
-                    project->remapScriptFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(sourceFs) || SpriteSheet::isSheetFile(destFs)
-                        || project->isPluginImportSource(sourceFs) || project->isPluginImportSource(destFs)) {
-                    project->remapAssetFilePath(sourceFs, destFs);
-                }
-                if (isDir || Util::isShaderFile(extension)) {
-                    project->remapShaderFilePath(sourceFs, destFs);
+                closedScenes.moved(sourceFs, destFs);
+                project->remapFilePaths(sourceFs, destFs, isDir);
+                if (isDir || Util::isShaderFile(sourceFs.extension().string())) {
                     project->invalidateCustomShaders();
                 }
-                Project::remapWindowFilePath(sourceFs, destFs);
             }
         }
     } catch (const fs::filesystem_error& e) {

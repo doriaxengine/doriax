@@ -78,6 +78,7 @@ namespace doriax::editor{
         unsigned int maxTilemapTiles = 0;
         unsigned int maxExternalBuffers = 0;
         unsigned int maxSpriteFrames = 0;
+        unsigned int maxContainerBoxes = 0;
         unsigned int maxBones = 0;
         unsigned int maxShapes2D = 0;
         unsigned int maxShapePoints2D = 0;
@@ -131,6 +132,8 @@ namespace doriax::editor{
         std::set<ShaderKey> shaderKeys;
         // Keys may miss variants: file changed outside the editor, or saved before all of it loaded
         bool shaderKeysStale = false;
+        // Loaded only while a file is renamed, and never drawn
+        bool temporary = false;
         // Content hash of the bundle version its instances hold, by bundle path: the scene
         // stores only their roots, and the file can change while it is open
         std::map<std::string, std::string> bundleHashes;
@@ -343,6 +346,7 @@ namespace doriax::editor{
         TextureStrategy textureStrategy;
         unsigned int maxAnisotropy;
         unsigned int appliedMaxAnisotropy; // used until the project is reopened
+        std::map<std::string, std::string> textStyles;
         bool vsyncEnabled;
         WindowMode windowMode;
         unsigned int windowWidth;
@@ -392,6 +396,15 @@ namespace doriax::editor{
 
         // True when the standalone build sources need an update on the main thread
         std::atomic<bool> generatedSourcesDirty{false};
+
+        // a move made during Play, or frames renamed in a sheet
+        struct PendingRename {
+            std::filesystem::path from;
+            std::filesystem::path to;
+            std::string sheetPath;
+            std::map<std::string, std::string> frames;
+        };
+        std::vector<PendingRename> pendingRenames;
 
         std::vector<SceneProject> scenes;
         uint64_t scenesRevision = 0;
@@ -604,6 +617,7 @@ namespace doriax::editor{
         // and marking affected scenes/bundles modified. The transform mutates the path in place
         // and returns whether it changed.
         void applyCustomShaderPathChange(const std::function<bool(std::string&)>& transform);
+        void applyBundleMaterialChange(const std::function<bool(std::string&)>& transform);
         void remapSubgraphFunctions(const fs::path& oldRelative, const fs::path& newRelative);
         bool removeMissingChildSceneReferences(SceneProject& sceneProject);
         bool detachChildSceneFromParents(uint32_t childSceneId, const std::set<uint32_t>& skippedSceneIds);
@@ -704,6 +718,10 @@ namespace doriax::editor{
 
         void setMaxAnisotropy(unsigned int maxAnisotropy);
         unsigned int getMaxAnisotropy() const;
+
+        // name and tags of the [style] tag, see TextStyles
+        void setTextStyles(const std::map<std::string, std::string>& textStyles);
+        const std::map<std::string, std::string>& getTextStyles() const;
 
         void setVSyncEnabled(bool enabled);
         bool isVSyncEnabled() const;
@@ -892,8 +910,10 @@ namespace doriax::editor{
         std::string getTextureAssetPath(const std::string& assetPath);
         // when its image is missing or stale, or always when forced
         bool importSpriteSheet(const std::string& sheetPath, bool force = false);
-        // in the sprites of open scenes and of bundles
-        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        // in loaded scenes and bundles, or only the closed ones
+        void renameSheetFrames(const std::string& sheetPath, const std::map<std::string, std::string>& renamed, bool closedOnly = false);
+        // a frame named by its image takes the new name of the file
+        void renameSheetImage(const std::string& oldImage, const std::string& newImage);
         // repacks changed sheets and updates their sprites
         void refreshSpriteSheets();
         // a scan runs, whose results the next frames apply
@@ -934,6 +954,23 @@ namespace doriax::editor{
         void remapShaderFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // moves the open tabs of a file or folder
         static void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
+        // See ClosedSceneRename
+        void loadClosedScenes(std::vector<std::filesystem::path> files);
+        void saveClosedScenes();
+        // Whether closed scenes and bundles take the moves as text
+        bool canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const;
+        // canLoad false, after Play: an odd file keeps its path
+        void rewriteClosedFiles(const std::filesystem::path& from, const std::filesystem::path& to, bool canLoad);
+        // What is loaded follows a moved file or folder
+        void remapFilePaths(const std::filesystem::path& from, const std::filesystem::path& to, bool isDir);
+        // Closed scenes follow the moves of a Play once it stops
+        void addPendingRename(const std::filesystem::path& from, const std::filesystem::path& to);
+        void addPendingFrameRename(const std::string& sheetPath, const std::map<std::string, std::string>& renamed);
+        void applyPendingRenames();
+        // a closed scene loaded from file, with its bundles
+        void loadTemporaryScene(size_t index, const std::filesystem::path& file);
+        // Sheets with a frame of this image
+        std::vector<std::filesystem::path> findSheetsWithImage(const std::filesystem::path& image) const;
         void cleanupMaterialFilePath(const std::filesystem::path& deletedPath);
         void cleanupSceneFilePath(const std::filesystem::path& deletedPath);
         void cleanupEntityBundleFilePath(const std::filesystem::path& deletedPath);
@@ -1126,6 +1163,8 @@ namespace doriax::editor{
         const std::vector<std::filesystem::path>& getStandaloneBundles() const;
         void setStandaloneBundles(std::vector<std::filesystem::path> bundlePaths);
         bool isStandaloneBundle(const std::filesystem::path& filepath) const;
+        // the bundle of a file, with no instance yet
+        bool loadBundleFile(const std::filesystem::path& filepath);
         std::vector<std::filesystem::path> findBundleFiles() const;
 
         void saveEntityBundleToDisk(const std::filesystem::path& filepath);
@@ -1205,6 +1244,27 @@ namespace doriax::editor{
         const SceneProject* getRuntimeScene(const Scene* scene) const;
 
         void debugSceneHierarchy();
+    };
+
+    // Closed scenes and bundles follow a move: as text, or
+    // loaded and saved after it; during Play, after Stop
+    class ClosedSceneRename {
+    private:
+        enum class Mode { NONE, TEXT, LOAD, LATER };
+        Project* project;
+        Mode mode = Mode::NONE;
+        // the moves of a Play that closed scenes take after Stop
+        std::vector<std::filesystem::path> later;
+
+    public:
+        // from and to of each move, before it is made
+        ClosedSceneRename(Project* project, const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves);
+        // after a move, before what is loaded follows it
+        void moved(const std::filesystem::path& from, const std::filesystem::path& to);
+        ~ClosedSceneRename();
+
+        ClosedSceneRename(const ClosedSceneRename&) = delete;
+        ClosedSceneRename& operator=(const ClosedSceneRename&) = delete;
     };
 
 }

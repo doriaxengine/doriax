@@ -13,12 +13,38 @@
 #include "System.h"
 #include "util/STBText.h"
 #include "util/StringUtils.h"
+#include "util/TextLayout.h"
+#include "util/TextStyles.h"
 #include "pool/FontPool.h"
 
 using namespace doriax;
 
 static constexpr float UI_DRAG_START_DISTANCE = 4.0f;
 static constexpr double UI_DOUBLE_CLICK_TIME = 0.3;
+static constexpr double UI_HINT_DELAY = 0.5;
+// widest box of a hint, in letters of its size
+static constexpr float UI_HINT_WIDTH = 24.0f;
+// speed left of a scroll one second after the pointer let it go
+static constexpr float UI_SCROLL_DECELERATION = 0.135f;
+static constexpr float UI_SCROLL_MIN_SPEED = 10.0f;
+// how fast the speed of a scroll follows the pointer, per second
+static constexpr float UI_SCROLL_SPEED_RATE = 10.0f;
+// speed of a view a selection leaves, per pixel beyond it
+static constexpr float UI_SCROLL_SELECTION_RATE = 8.0f;
+static constexpr float UI_SCROLL_MIN_BAR = 24.0f;
+
+// zero for what a scale of zero hides
+static float removeScale(float value, float scale){
+    return (scale != 0.0f) ? value / scale : 0.0f;
+}
+
+// without margins when it has none
+static const ImageComponent& getImage(Scene* scene, Entity entity){
+    static const ImageComponent none;
+    const ImageComponent* img = scene->findComponent<ImageComponent>(entity);
+
+    return img ? *img : none;
+}
 
 // screen space, y grows down
 static Vector2 getNavigationAxis(NavigationDirection direction){
@@ -40,6 +66,14 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     lastUIFromClick = NULL_ENTITY;
     lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
+    selectedText = NULL_ENTITY;
+    draggedView = NULL_ENTITY;
+    hoverUpdates = 0;
+    hoveredLinkText = NULL_ENTITY;
+    hintText = NULL_ENTITY;
+    hoveredHint = -1;
+    hintTime = 0.0;
+    hintBox = NULL_ENTITY;
     lastPointerDownPos = Vector2(-1, -1);
     lastPointerPos = Vector2(-1, -1);
     pointerDragging = false;
@@ -235,7 +269,13 @@ std::string UISystem::getFontId(const TextComponent& text) const{
             fontId += std::string(";") + text.font[i];
     }
 
-    return fontId + std::string("|") + std::to_string(text.fontSize);
+    fontId += std::string("|") + std::to_string(text.fontSize);
+
+    //its sizes and styles do not grow the atlas of the plain texts
+    if (text.richText)
+        fontId += "|" + text.rich->boldFont + "|" + text.rich->italicFont + "|" + text.rich->boldItalicFont;
+
+    return fontId;
 }
 
 std::string UISystem::getFontTextureId(const TextComponent& text) const{
@@ -275,7 +315,7 @@ bool UISystem::loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutCompo
                 fallbacks.push_back(text.font[i]);
         }
 
-        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize);
+        text.stbtext = FontPool::get(fontId, text.font[0], fallbacks, text.fontSize, {text.rich->boldFont, text.rich->italicFont, text.rich->boldItalicFont});
         if (!text.stbtext) {
             Log::error("Cannot load font atlas from: %s", text.font[0].c_str());
             return false;
@@ -291,149 +331,278 @@ bool UISystem::loadFontAtlas(TextComponent& text, UIComponent& ui, UILayoutCompo
     return true;
 }
 
-// glyph quads are (x0,y0) (x1,y0) (x1,y1) (x0,y1), with y0 < y1 in both flipY modes
-static void clipTextQuad(Buffer& buffer, Attribute* atrVertice, Attribute* atrTexcoord, int firstVertex, const Rect& clip, bool clipWidth, bool clipHeight){
-    Vector3 p0 = buffer.getVector3(atrVertice, firstVertex);
-    Vector3 p1 = buffer.getVector3(atrVertice, firstVertex + 1);
-    Vector3 p2 = buffer.getVector3(atrVertice, firstVertex + 2);
-    Vector3 p3 = buffer.getVector3(atrVertice, firstVertex + 3);
+bool UISystem::loadTextImages(TextComponent& text, std::vector<TextLayout::Image>& images){
+    bool finished = true;
 
-    Vector2 uv0 = buffer.getVector2(atrTexcoord, firstVertex);
-    Vector2 uv1 = buffer.getVector2(atrTexcoord, firstVertex + 1);
-    Vector2 uv2 = buffer.getVector2(atrTexcoord, firstVertex + 2);
-    Vector2 uv3 = buffer.getVector2(atrTexcoord, firstVertex + 3);
+    auto load = [&finished](Texture& texture){
+        texture.setAlphaBorderAuto(true);
+        if (texture.getWidth() == 0 && !texture.empty())
+            finished = (texture.load().state != ResourceLoadState::Loading) && finished;
+        return texture.getWidth() > 0 && texture.getHeight() > 0;
+    };
 
-    float left = clip.getX();
-    float right = clip.getX() + clip.getWidth();
-    float bottom = clip.getY();
-    float top = clip.getY() + clip.getHeight();
+    std::vector<Texture> imageTextures;
+    for (const TextImage& textImage : text.layout->text.images){
+        TextLayout::Image image;
+        image.texture = -1;
 
-    if ((clipWidth && (p1.x <= left || p0.x >= right)) || (clipHeight && (p2.y <= bottom || p0.y >= top))){
-        for (int i = 0; i < 4; i++){
-            buffer.setVector3(firstVertex + i, atrVertice, Vector3(0, 0, 0));
+        auto icon = std::find_if(text.rich->icons.begin(), text.rich->icons.end(), [&](const SpriteFrameData& frame) { return frame.name == textImage.name; });
+        if (icon != text.rich->icons.end()){
+            image.width = icon->rect.getWidth();
+            image.height = icon->rect.getHeight();
+            // a trimmed frame keeps its height, not its sides
+            if (!icon->region.isZero()){
+                image.region = Rect(0, icon->region.getY(), 1, icon->region.getHeight());
+                image.height /= icon->region.getHeight();
+            }
+            Texture& iconTexture = text.rich.edit().iconTexture;
+            if (load(iconTexture)){
+                const float width = iconTexture.getWidth();
+                const float height = iconTexture.getHeight();
+                image.texture = 0;
+                image.rect = Rect(icon->rect.getX() / width, icon->rect.getY() / height, icon->rect.getWidth() / width, icon->rect.getHeight() / height);
+            }
+        }else if (textImage.name.find('.') != std::string::npos){
+            size_t index = 0;
+            while (index < imageTextures.size() && imageTextures[index].getPath() != textImage.name){
+                index++;
+            }
+            if (index == imageTextures.size()){
+                imageTextures.push_back(Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE));
+                imageTextures.back().setPath(textImage.name);
+            }
+            if (load(imageTextures[index])){
+                image.texture = (int)index + 1;
+                image.width = imageTextures[index].getWidth();
+                image.height = imageTextures[index].getHeight();
+            }
+        }else{
+            text.layout->text.unknownTags.push_back("[img=" + textImage.name + "]");
         }
+
+        images.push_back(image);
+    }
+    if (!imageTextures.empty() || !text.rich->imageTextures.empty())
+        text.rich.edit().imageTextures = imageTextures;
+
+    return finished;
+}
+
+// y0 < y1 in both flipY modes
+static void clipTextQuad(TextQuad& quad, const Rect& clip, bool clipWidth, bool clipHeight){
+    const float left = clip.getX();
+    const float right = clip.getX() + clip.getWidth();
+    const float bottom = clip.getY();
+    const float top = clip.getY() + clip.getHeight();
+
+    if ((clipWidth && (quad.x1 <= left || quad.x0 >= right)) || (clipHeight && (quad.y1 <= bottom || quad.y0 >= top))){
+        quad.x0 = quad.y0 = quad.x1 = quad.y1 = 0.0f;
         return;
     }
 
-    if (clipWidth && p0.x < left){
-        float ratio = (left - p0.x) / (p1.x - p0.x);
-        uv0.x = uv0.x + (uv1.x - uv0.x) * ratio;
-        uv3.x = uv3.x + (uv2.x - uv3.x) * ratio;
-        p0.x = left;
-        p3.x = left;
+    if (clipWidth && quad.x0 < left){
+        quad.s0 += (quad.s1 - quad.s0) * (left - quad.x0) / (quad.x1 - quad.x0);
+        quad.x0 = left;
     }
-
-    if (clipWidth && p1.x > right){
-        float ratio = (right - p0.x) / (p1.x - p0.x);
-        uv1.x = uv0.x + (uv1.x - uv0.x) * ratio;
-        uv2.x = uv3.x + (uv2.x - uv3.x) * ratio;
-        p1.x = right;
-        p2.x = right;
+    if (clipWidth && quad.x1 > right){
+        quad.s1 = quad.s0 + (quad.s1 - quad.s0) * (right - quad.x0) / (quad.x1 - quad.x0);
+        quad.x1 = right;
     }
-
-    if (clipHeight && p0.y < bottom){
-        float ratio = (bottom - p0.y) / (p2.y - p0.y);
-        uv0.y = uv0.y + (uv3.y - uv0.y) * ratio;
-        uv1.y = uv1.y + (uv2.y - uv1.y) * ratio;
-        p0.y = bottom;
-        p1.y = bottom;
+    if (clipHeight && quad.y0 < bottom){
+        quad.t0 += (quad.t1 - quad.t0) * (bottom - quad.y0) / (quad.y1 - quad.y0);
+        quad.y0 = bottom;
     }
-
-    if (clipHeight && p2.y > top){
-        float ratio = (top - p0.y) / (p2.y - p0.y);
-        uv3.y = uv0.y + (uv3.y - uv0.y) * ratio;
-        uv2.y = uv1.y + (uv2.y - uv1.y) * ratio;
-        p2.y = top;
-        p3.y = top;
+    if (clipHeight && quad.y1 > top){
+        quad.t1 = quad.t0 + (quad.t1 - quad.t0) * (top - quad.y0) / (quad.y1 - quad.y0);
+        quad.y1 = top;
     }
-
-    buffer.setVector3(firstVertex, atrVertice, p0);
-    buffer.setVector3(firstVertex + 1, atrVertice, p1);
-    buffer.setVector3(firstVertex + 2, atrVertice, p2);
-    buffer.setVector3(firstVertex + 3, atrVertice, p3);
-
-    buffer.setVector2(firstVertex, atrTexcoord, uv0);
-    buffer.setVector2(firstVertex + 1, atrTexcoord, uv1);
-    buffer.setVector2(firstVertex + 2, atrTexcoord, uv2);
-    buffer.setVector2(firstVertex + 3, atrTexcoord, uv3);
 }
 
-void UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout){
+void UISystem::writeTextBuffers(TextComponent& text, UIComponent& ui){
+    // changed by the tags it starts or stops reading
+    if (text.richText != (ui.buffer.getAttribute(AttributeType::TEXTGLYPH) != NULL)){
+        ui.buffer.clearAll();
+        ui.needReload = ui.needReload || ui.loadCalled;
+    }
 
-    ui.primitiveType = PrimitiveType::TRIANGLES;
+    unsigned int maxQuads = std::max(text.maxTextSize, 1u);
+    while (maxQuads < textQuads.size()){
+        maxQuads *= 2;
+    }
+    // GPU buffers keep the size they were loaded with
+    if (ui.loadCalled && maxQuads * 4 <= ui.minBufferCount){
+        maxQuads = ui.minBufferCount / 4;
+    }else if (ui.loadCalled){
+        ui.needReload = true;
+    }
+
+    ui.minBufferCount = maxQuads * 4;
+    ui.minIndicesCount = maxQuads * 6;
 
     ui.buffer.clear();
     ui.buffer.addAttribute(AttributeType::POSITION, 3);
     ui.buffer.addAttribute(AttributeType::TEXCOORD1, 2);
+    if (text.richText){
+        ui.buffer.addAttribute(AttributeType::COLOR, 4);
+        ui.buffer.addAttribute(AttributeType::TEXTGLYPH, 4);
+    }
     ui.buffer.setUsage(BufferUsage::DYNAMIC);
 
-    ui.indices.clear();
-    ui.indices.setUsage(BufferUsage::DYNAMIC);
+    ui.aabb = AABB::ZERO;
 
-    std::vector<uint16_t> indices_array;
-
-    if (text.text.length() > text.maxTextSize){
-        unsigned int newSize = text.maxTextSize;
-        if (newSize == 0) newSize = 1;
-        while (newSize < text.text.length()){
-            newSize *= 2;
+    std::vector<float>& vertices = textVertices;
+    vertices.clear();
+    for (const TextQuad& quad : textQuads){
+        const float corners[4][4] = {
+            {quad.x0, quad.y0, quad.s0, quad.t0}, {quad.x1, quad.y0, quad.s1, quad.t0},
+            {quad.x1, quad.y1, quad.s1, quad.t1}, {quad.x0, quad.y1, quad.s0, quad.t1}
+        };
+        for (const float* corner : corners){
+            vertices.insert(vertices.end(), {corner[0], corner[1], 0.0f, corner[2], corner[3]});
+            if (text.richText){
+                vertices.insert(vertices.end(), {quad.color.x, quad.color.y, quad.color.z, quad.color.w});
+                vertices.insert(vertices.end(), {quad.effectX, (float)quad.effectCharacter, (float)quad.effects, quad.texture >= 0 ? 1.0f : 0.0f});
+            }
         }
 
-        Log::warn("Text is bigger than maxTextSize: %i. Increasing it to: %i", text.maxTextSize, newSize);
-        text.maxTextSize = newSize;
+        ui.aabb.merge(Vector3(quad.x0, quad.y0, 0.0f));
+        ui.aabb.merge(Vector3(quad.x1, quad.y1, 0.0f));
+    }
+    ui.needUpdateAABB = true;
+
+    const unsigned int numVertices = (unsigned int)textQuads.size() * 4;
+    ui.buffer.importData(vertices.data(), vertices.size() * sizeof(float));
+    for (AttributeType type : {AttributeType::POSITION, AttributeType::TEXCOORD1, AttributeType::COLOR, AttributeType::TEXTGLYPH}){
+        if (Attribute* attribute = ui.buffer.getAttribute(type))
+            attribute->setCount(numVertices);
+    }
+    ui.buffer.setCount(numVertices);
+
+    static const unsigned int corners[6] = {0, 1, 2, 0, 2, 3};
+    auto writeIndices = [&](auto index, AttributeDataType type){
+        std::vector<decltype(index)> indices;
+        indices.reserve(textQuads.size() * 6);
+        for (size_t i = 0; i < textQuads.size() * 6; i++){
+            indices.push_back((decltype(index))(i / 6 * 4 + corners[i % 6]));
+        }
+
+        ui.indices.clear();
+        ui.indices.setUsage(BufferUsage::DYNAMIC);
+        ui.indices.addAttribute(AttributeType::INDEX, type, 1, 0);
+        ui.indices.setStride(sizeof(index));
+        ui.indices.setValues(0, ui.indices.getAttribute(AttributeType::INDEX), (unsigned int)indices.size(), (char*)indices.data(), sizeof(index));
+    };
+    // a reload follows a change of type, as the size changed
+    if (ui.minBufferCount > 65536){
+        writeIndices(uint32_t(0), AttributeDataType::UNSIGNED_INT);
+    }else{
+        writeIndices(uint16_t(0), AttributeDataType::UNSIGNED_SHORT);
     }
 
-    // GPU buffers keep the size they were loaded with
-    if (ui.loaded && text.maxTextSize * 4 > ui.minBufferCount){
-        ui.needReload = true;
+    if (ui.loaded)
+        ui.needUpdateBuffer = true;
+}
+
+bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout){
+
+    ui.primitiveType = PrimitiveType::TRIANGLES;
+
+    // a copy of the component has its own
+    if (!text.layout || text.layout.use_count() > 1)
+        text.layout = std::make_shared<TextLayout>();
+    TextLayout& textLayout = *text.layout;
+
+    if (text.richText){
+        textLayout.text.parse(text.text, text.align, (float)text.fontSize);
+    }else{
+        textLayout.text.setPlain(text.text, text.align);
+    }
+    text.stylesVersion = TextStyles::getVersion();
+
+    // room for a longer text, zero has no limit;
+    // a rich text counts the letters it shows, not its tags
+    const size_t textSize = text.richText ? textLayout.text.codepoints.size() : StringUtils::countCodepoints(text.text);
+    while (text.maxTextSize > 0 && text.maxTextSize < textSize){
+        text.maxTextSize *= 2;
     }
 
-    ui.minBufferCount = text.maxTextSize * 4;
-    ui.minIndicesCount = text.maxTextSize * 6;
+    TextLayout::Options options;
+    options.fontSize = (float)text.fontSize;
+    options.width = (float)layout.width;
+    options.fixedWidth = text.fixedWidth;
+    options.multiline = text.multiline;
+    options.outlineSize = text.outlineSize;
+    options.shadow = text.shadowColor.w > 0.0f;
+    options.shadowOffset = text.shadowOffset;
+    if (text.hoveredLink >= (int)textLayout.text.links.size())
+        text.hoveredLink = -1;
+    options.hoveredLink = text.hoveredLink;
+    options.selectionStart = std::max(std::min(text.selectionAnchor, text.selectionEnd), 0);
+    options.selectionEnd = std::max(std::max(text.selectionAnchor, text.selectionEnd), 0);
+    options.selectionColor = text.selectionColor;
+    const bool finished = loadTextImages(text, options.images);
 
-    text.stbtext->createText(text.text, &ui.buffer, indices_array, text.charPositions, text.charExtents, layout.width, layout.height, text.fixedWidth, text.fixedHeight, text.multiline, ui.flipY);
+    // the layout fills the arrays the component keeps
+    textLayout.charPositions.swap(text.charPositions);
+    textLayout.charExtents.swap(text.charExtents);
+    textLayout.build(*text.stbtext, options, textQuads);
+
+    text.charPositions.swap(textLayout.charPositions);
+    text.charExtents.swap(textLayout.charExtents);
+
+    if (!text.fixedWidth)
+        layout.width = textLayout.width;
+    if (!text.fixedHeight)
+        layout.height = textLayout.height;
 
     syncFontAtlas(text, ui);
 
-    float baselineOffsetY = ui.flipY ? (layout.height - text.stbtext->getAscent()) : text.stbtext->getAscent();
+    float baselineOffsetY = ui.flipY ? (layout.height - textLayout.ascent) : textLayout.ascent;
     float offsetX = text.pivotCentered ? -(layout.width / 2.0f) : 0.0f;
     float offsetY = text.pivotBaseline ? 0.0f : baselineOffsetY;
-
-    if (text.pivotCentered || !text.pivotBaseline){
-        Attribute* atrVertice = ui.buffer.getAttribute(AttributeType::POSITION);
-        for (int i = 0; i < ui.buffer.getCount(); i++){
-            Vector3 vertice = ui.buffer.getVector3(atrVertice, i);
-
-            vertice.x = vertice.x + offsetX;
-            vertice.y = vertice.y + offsetY;
-
-            ui.buffer.setVector3(i, atrVertice, vertice);
-        }
-    }
 
     // a size not resolved yet would clip every glyph away
     bool clipWidth = text.fixedWidth && layout.width > 0;
     bool clipHeight = text.fixedHeight && layout.height > 0;
+    // the layout rect follows the same pivot offset applied to the glyphs
+    const Rect clip(offsetX, offsetY - baselineOffsetY, layout.width, layout.height);
+    float outlineMargin = text.outlineSize;
+    for (const TextStyle& style : textLayout.text.styles){
+        outlineMargin = std::max(outlineMargin, style.outlineSize);
+    }
 
-    if (clipWidth || clipHeight){
-        // the layout rect follows the same pivot offset applied to the glyphs
-        Rect clip(offsetX, offsetY - baselineOffsetY, layout.width, layout.height);
+    for (TextQuad& quad : textQuads){
+        if (ui.flipY){
+            std::swap(quad.t0, quad.t1);
+            std::swap(quad.y0, quad.y1);
+            quad.y0 = -quad.y0;
+            quad.y1 = -quad.y1;
+        }
 
-        Attribute* atrVertice = ui.buffer.getAttribute(AttributeType::POSITION);
-        Attribute* atrTexcoord = ui.buffer.getAttribute(AttributeType::TEXCOORD1);
-        for (int i = 0; i + 3 < ui.buffer.getCount(); i += 4){
-            clipTextQuad(ui.buffer, atrVertice, atrTexcoord, i, clip, clipWidth, clipHeight);
+        quad.x0 += offsetX;
+        quad.x1 += offsetX;
+        quad.y0 += offsetY;
+        quad.y1 += offsetY;
+
+        if (clipWidth || clipHeight){
+            // an edge letter keeps its outline and shadow
+            Vector2 margin(0.0f, 0.0f);
+            if (quad.layer == TextLayer::OUTLINE || quad.layer == TextLayer::SHADOW)
+                margin = Vector2(outlineMargin, outlineMargin);
+            if (quad.layer == TextLayer::SHADOW)
+                margin += Vector2(std::abs(text.shadowOffset.x), std::abs(text.shadowOffset.y));
+
+            clipTextQuad(quad, Rect(clip.getX() - margin.x, clip.getY() - margin.y, clip.getWidth() + margin.x * 2.0f, clip.getHeight() + margin.y * 2.0f), clipWidth, clipHeight);
         }
     }
 
-    ui.indices.setValues(
-            0, ui.indices.getAttribute(AttributeType::INDEX),
-            indices_array.size(), (char*)&indices_array[0], sizeof(uint16_t));
+    // nothing to draw still needs a buffer
+    if (textQuads.empty())
+        textQuads.emplace_back();
 
-    calculateUIAABB(ui);
+    writeTextBuffers(text, ui);
 
-    if (ui.loaded)
-        ui.needUpdateBuffer = true;
+    return finished;
 }
 
 void UISystem::createButtonObjects(Entity entity, ButtonComponent& button){
@@ -558,6 +727,39 @@ void UISystem::createScrollbarObjects(Entity entity, ScrollbarComponent& scrollb
         UILayoutComponent& barlayout = scene->getComponent<UILayoutComponent>(scrollbar.bar);
 
         barlayout.ignoreEvents = true;
+    }
+}
+
+void UISystem::createScrollViewObjects(Entity entity, ScrollViewComponent& view){
+    for (ScrollbarType type : {ScrollbarType::VERTICAL, ScrollbarType::HORIZONTAL}){
+        Entity& bar = (type == ScrollbarType::VERTICAL) ? view.verticalBar : view.horizontalBar;
+        if (bar != NULL_ENTITY && !scene->findComponent<ScrollbarComponent>(bar)){
+            bar = NULL_ENTITY;
+        }
+        if (bar == NULL_ENTITY){
+            bar = scene->createEntity();
+
+            scene->addComponent<Transform>(bar);
+            scene->addComponent<UILayoutComponent>(bar);
+            scene->addComponent<UIComponent>(bar);
+            scene->addComponent<ImageComponent>(bar);
+            scene->addComponent<ScrollbarComponent>(bar);
+
+            scene->addEntityChild(entity, bar, false);
+
+            ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(bar);
+            scrollbar.type = type;
+            createScrollbarObjects(bar, scrollbar);
+
+            UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(bar);
+            layout.width = 10;
+            layout.height = 10;
+            layout.anchorPreset = (type == ScrollbarType::VERTICAL) ? AnchorPreset::RIGHT_WIDE : AnchorPreset::BOTTOM_WIDE;
+            layout.usingAnchors = true;
+
+            scene->getComponent<UIComponent>(bar).color = Vector4(0.0f, 0.0f, 0.0f, 0.25f);
+            scene->getComponent<UIComponent>(scrollbar.bar).color = Vector4(0.45f, 0.45f, 0.5f, 1.0f);
+        }
     }
 }
 
@@ -881,6 +1083,260 @@ void UISystem::updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent&
         scrollbar.onChange.call(step);
 }
 
+Vector2 UISystem::getScrollBarsSize(const ScrollViewComponent& view) const{
+    const Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
+    const Transform* horizontal = scene->findComponent<Transform>(view.horizontalBar);
+
+    Vector2 size(0, 0);
+    if (vertical && vertical->visible)
+        size.x = scene->getComponent<UILayoutComponent>(view.verticalBar).width;
+    if (horizontal && horizontal->visible)
+        size.y = scene->getComponent<UILayoutComponent>(view.horizontalBar).height;
+
+    return size;
+}
+
+Rect UISystem::getScrollArea(Entity entity){
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    const ImageComponent& img = getImage(scene, entity);
+    const Vector2 bars = getScrollBarsSize(scene->getComponent<ScrollViewComponent>(entity));
+
+    float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight - bars.x;
+    float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom - bars.y;
+
+    return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
+}
+
+// the fewest bars that agree, as each can call the other
+void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize){
+    Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
+    Transform* horizontal = scene->findComponent<Transform>(view.horizontalBar);
+    const UILayoutComponent* verticalLayout = scene->findComponent<UILayoutComponent>(view.verticalBar);
+    const UILayoutComponent* horizontalLayout = scene->findComponent<UILayoutComponent>(view.horizontalBar);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    const ImageComponent& img = getImage(scene, entity);
+
+    const float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight;
+    const float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom;
+    const float barWidth = verticalLayout ? (float)verticalLayout->width : 0.0f;
+    const float barHeight = horizontalLayout ? (float)horizontalLayout->height : 0.0f;
+
+    bool showVertical = view.scrollVertical && !view.autoHideBars;
+    bool showHorizontal = view.scrollHorizontal && !view.autoHideBars;
+    // from none, a bar only adds the other
+    for (int i = 0; i < 3 && view.autoHideBars; i++){
+        const bool needVertical = view.scrollVertical && contentSize.y > height - (showHorizontal ? barHeight : 0.0f) + 0.001f;
+        const bool needHorizontal = view.scrollHorizontal && contentSize.x > width - (showVertical ? barWidth : 0.0f) + 0.001f;
+        if (needVertical == showVertical && needHorizontal == showHorizontal)
+            break;
+        showVertical = needVertical;
+        showHorizontal = needHorizontal;
+    }
+
+    if (vertical)
+        vertical->visible = showVertical;
+    if (horizontal)
+        horizontal->visible = showHorizontal;
+}
+
+void UISystem::updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll){
+    ScrollbarComponent* scrollbar = scene->findComponent<ScrollbarComponent>(bar);
+    if (!scrollbar)
+        return;
+
+    float barSize = 1.0f;
+    if (maxScroll > 0)
+        barSize = std::clamp(areaSize / contentSize, std::min(UI_SCROLL_MIN_BAR / std::max(areaSize, 1.0f), 1.0f), 1.0f);
+    float step = (maxScroll > 0) ? scroll / maxScroll : 0.0f;
+
+    if (scrollbar->barSize != barSize || scrollbar->step != step){
+        scrollbar->barSize = barSize;
+        scrollbar->step = step;
+        scrollbar->needUpdateScrollbar = true;
+    }
+}
+
+void UISystem::updateScrollView(double dt, Entity entity){
+    ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+    const UILayoutComponent* content = scene->findComponent<UILayoutComponent>(view.content);
+    Transform* transform = scene->findComponent<Transform>(view.content);
+
+    Vector2 contentSize(0, 0);
+    if (content && transform)
+        contentSize = Vector2(content->width * transform->scale.x, content->height * transform->scale.y);
+
+    fitScrollBars(entity, view, contentSize);
+    const Rect area = getScrollArea(entity);
+
+    const Vector2 lastMax = view.maxScroll;
+    view.maxScroll.x = view.scrollHorizontal ? std::max(contentSize.x - area.getWidth(), 0.0f) : 0.0f;
+    view.maxScroll.y = view.scrollVertical ? std::max(contentSize.y - area.getHeight(), 0.0f) : 0.0f;
+
+    if (view.followEnd && view.scroll.x >= lastMax.x && view.maxScroll.x > lastMax.x)
+        view.scroll.x = view.maxScroll.x;
+    if (view.followEnd && view.scroll.y >= lastMax.y && view.maxScroll.y > lastMax.y)
+        view.scroll.y = view.maxScroll.y;
+
+    if (draggedView == entity){
+        // smoothed, the pointer moves between two updates or not
+        if (dt > 0)
+            view.velocity += ((view.scroll - view.lastScroll) / (float)dt - view.velocity) * std::min((float)dt * UI_SCROLL_SPEED_RATE, 1.0f);
+    }else if (view.velocity != Vector2(0, 0)){
+        view.scroll += view.velocity * (float)dt;
+        view.velocity = view.velocity * std::pow(UI_SCROLL_DECELERATION, (float)dt);
+        if (view.velocity.length() < UI_SCROLL_MIN_SPEED)
+            view.velocity = Vector2(0, 0);
+    }
+
+    // a bar in hand leads, at any other time it follows
+    const ScrollbarComponent* vertical = scene->findComponent<ScrollbarComponent>(view.verticalBar);
+    const ScrollbarComponent* horizontal = scene->findComponent<ScrollbarComponent>(view.horizontalBar);
+    if (vertical && vertical->barPointerDown)
+        view.scroll.y = vertical->step * view.maxScroll.y;
+    if (horizontal && horizontal->barPointerDown)
+        view.scroll.x = horizontal->step * view.maxScroll.x;
+
+    const Vector2 scroll(std::clamp(view.scroll.x, 0.0f, view.maxScroll.x), std::clamp(view.scroll.y, 0.0f, view.maxScroll.y));
+    if (scroll.x != view.scroll.x)
+        view.velocity.x = 0;
+    if (scroll.y != view.scroll.y)
+        view.velocity.y = 0;
+    view.scroll = scroll;
+
+    // the layout moved it by the last limits
+    if (transform && transform->parent == entity && view.appliedScroll != scroll){
+        transform->position -= Vector3(scroll.x - view.appliedScroll.x, scroll.y - view.appliedScroll.y, 0);
+        transform->needUpdate = true;
+        view.appliedScroll = scroll;
+    }
+
+    updateScrollViewBar(view, view.verticalBar, area.getHeight(), contentSize.y, scroll.y, view.maxScroll.y);
+    updateScrollViewBar(view, view.horizontalBar, area.getWidth(), contentSize.x, scroll.x, view.maxScroll.x);
+
+    if (view.lastScroll != scroll){
+        view.lastScroll = scroll;
+        view.onScroll.call(scroll.x, scroll.y);
+    }
+}
+
+Entity UISystem::findScrollView(Entity entity, Vector2 offset) const{
+    auto moves = [](float offset, float scroll, float maxScroll){
+        return (offset < 0 && scroll > 0) || (offset > 0 && scroll < maxScroll);
+    };
+
+    while (entity != NULL_ENTITY){
+        const ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(entity);
+        if (view && (moves(offset.x, view->scroll.x, view->maxScroll.x) || moves(offset.y, view->scroll.y, view->maxScroll.y)))
+            return entity;
+
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        entity = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return NULL_ENTITY;
+}
+
+bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
+    // these have a use for the drag, and a finger selects nothing
+    UIComponent* ui = scene->findComponent<UIComponent>(entity);
+    const bool selects = entity == selectedText && Input::numTouches() == 0;
+    if (selects || scene->findComponent<TextEditComponent>(entity) || (ui && (!ui->onDragStart.empty() || !ui->onDrag.empty())))
+        return false;
+
+    // along one axis, so a list inside another takes only its own
+    const Vector2 along = (std::abs(offset.x) > std::abs(offset.y)) ? Vector2(offset.x, 0) : Vector2(0, offset.y);
+    Entity view = findScrollView(entity, along);
+    // one at its end can still go back
+    if (view == NULL_ENTITY)
+        view = findScrollView(entity, along * -1.0f);
+    if (view == NULL_ENTITY || !scene->getComponent<ScrollViewComponent>(view).dragScroll)
+        return false;
+
+    draggedView = view;
+    pointerInternalGesture = true;
+
+    // what was pressed is let go without a click
+    ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
+    if (button && ui && button->pressed){
+        button->pressed = false;
+        applyButtonVisual(entity, *button, *ui, true);
+        button->onRelease.call();
+    }
+
+    return true;
+}
+
+void UISystem::scrollDrag(Vector2 pointerDiff){
+    ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(draggedView);
+    const Transform* transform = scene->findComponent<Transform>(draggedView);
+    if (!view || !transform)
+        return;
+
+    view->scroll.x = std::clamp(view->scroll.x - removeScale(pointerDiff.x, transform->worldScale.x), 0.0f, view->maxScroll.x);
+    view->scroll.y = std::clamp(view->scroll.y - removeScale(pointerDiff.y, transform->worldScale.y), 0.0f, view->maxScroll.y);
+}
+
+void UISystem::scrollIntoView(Entity entity){
+    const UILayoutComponent* layout = scene->findComponent<UILayoutComponent>(entity);
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (!layout || !transform)
+        return;
+
+    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout->width, layout->height), transform->modelMatrix);
+
+    // the start wins for what is larger than the area
+    auto getOffset = [](float start, float size, float areaStart, float areaSize){
+        const float offset = std::max(start + size - areaStart - areaSize, 0.0f);
+        return std::min(offset, start - areaStart);
+    };
+
+    for (Entity parent = transform->parent; parent != NULL_ENTITY; parent = scene->getComponent<Transform>(parent).parent){
+        const Transform* parentTransform = scene->findComponent<Transform>(parent);
+        if (!parentTransform)
+            return;
+        ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent);
+        if (!view || !scene->findComponent<UILayoutComponent>(parent))
+            continue;
+
+        const Rect area = transformRectToWorldAxisAligned(getScrollArea(parent), parentTransform->modelMatrix);
+        const Vector2 offset(getOffset(bounds.getX(), bounds.getWidth(), area.getX(), area.getWidth()), getOffset(bounds.getY(), bounds.getHeight(), area.getY(), area.getHeight()));
+
+        // a scroll to the end waits for the update that knows where that is
+        const Vector2 lastScroll(std::clamp(view->scroll.x, 0.0f, view->maxScroll.x), std::clamp(view->scroll.y, 0.0f, view->maxScroll.y));
+        view->scroll.x = std::clamp(lastScroll.x + removeScale(offset.x, parentTransform->worldScale.x), 0.0f, view->maxScroll.x);
+        view->scroll.y = std::clamp(lastScroll.y + removeScale(offset.y, parentTransform->worldScale.y), 0.0f, view->maxScroll.y);
+        view->velocity = Vector2(0, 0);
+
+        // where it is for the next view out
+        bounds.setX(bounds.getX() - (view->scroll.x - lastScroll.x) * parentTransform->worldScale.x);
+        bounds.setY(bounds.getY() - (view->scroll.y - lastScroll.y) * parentTransform->worldScale.y);
+    }
+}
+
+bool UISystem::isInsideScrollViews(Entity entity, float x, float y){
+    if (scene->getComponentArray<ScrollViewComponent>()->size() == 0)
+        return true;
+
+    Entity child = entity;
+    const Transform* transform = scene->findComponent<Transform>(child);
+    while (transform && transform->parent != NULL_ENTITY){
+        const Entity parent = transform->parent;
+        transform = scene->findComponent<Transform>(parent);
+
+        const ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent);
+        if (view && transform && scene->findComponent<UILayoutComponent>(parent)){
+            const bool bar = child == view->verticalBar || child == view->horizontalBar;
+            const Rect area = bar ? getImageClipRect(parent, getImage(scene, parent)) : transformRectToWorldAxisAligned(getScrollArea(parent), transform->modelMatrix);
+            if (!Rect(area).contains(Vector2(x, y)))
+                return false;
+        }
+
+        child = parent;
+    }
+
+    return true;
+}
+
 void UISystem::updateProgressbar(Entity entity, ProgressbarComponent& progressbar, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
     if (progressbar.value > 1){
         progressbar.value = 1;
@@ -1097,6 +1553,38 @@ void UISystem::textEditDeleteSelection(TextEditComponent& textedit, TextComponen
     textedit.selectionAnchor = textedit.cursorIndex;
 }
 
+bool UISystem::textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted){
+    const size_t selected = static_cast<size_t>(textEditSelectionEnd(textedit) - textEditSelectionStart(textedit));
+    const size_t kept = StringUtils::countCodepoints(text.text) - selected;
+
+    size_t count = StringUtils::countCodepoints(inserted);
+    const size_t room = (text.maxTextSize > 0) ? std::max((size_t)text.maxTextSize, kept) - kept : count;
+    if (count > room){
+        StringUtils::eraseCodepointsUtf8(inserted, room, count);
+        count = room;
+    }
+    if (count == 0)
+        return false;
+
+    textEditDeleteSelection(textedit, text);
+    StringUtils::insertUtf8AtCodepoint(text.text, static_cast<size_t>(textedit.cursorIndex), inserted);
+    textedit.cursorIndex += static_cast<int>(count);
+    textedit.selectionAnchor = textedit.cursorIndex;
+
+    return true;
+}
+
+void UISystem::textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const{
+    // a password stays in its field
+    if (textedit.password || !textEditHasSelection(textedit))
+        return;
+
+    std::string copied = text.text;
+    StringUtils::eraseCodepointsUtf8(copied, static_cast<size_t>(textEditSelectionEnd(textedit)), StringUtils::countCodepoints(copied));
+    StringUtils::eraseCodepointsUtf8(copied, 0, static_cast<size_t>(textEditSelectionStart(textedit)));
+    System::instance().setClipboardText(copied);
+}
+
 void UISystem::textEditResetBlink(TextEditComponent& textedit) const{
     textedit.cursorBlinkTimer = 0;
     if (Transform* cursortransform = scene->findComponent<Transform>(textedit.cursor)){
@@ -1132,6 +1620,7 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
 
     std::string storedText = text.text;
     Vector4 storedColor = textui.color;
+    const unsigned int storedMaxSize = text.maxTextSize;
     bool showingPlaceholder = storedText.empty() && !textedit.placeholder.empty() && !ui.focused;
     bool showingPassword = textedit.password && !storedText.empty();
 
@@ -1143,11 +1632,15 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     }
 
     text.multiline = false;
+    text.richText = false;
     text.needUpdateText = true;
     createOrUpdateText(text, textui, textlayout);
 
     text.text = storedText;
     textui.color = storedColor;
+    // a long placeholder leaves the limit as it was
+    if (showingPlaceholder)
+        text.maxTextSize = storedMaxSize;
 
     if (layout.height == 0){
         layout.height = textlayout.height + img.patchMarginTop + img.patchMarginBottom;
@@ -1164,12 +1657,8 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     if (cursorPixelX - textedit.scrollOffset < 0){
         textedit.scrollOffset = cursorPixelX;
     }
-    if (textlayout.width - textedit.scrollOffset < widthArea && textlayout.width > widthArea){
-        textedit.scrollOffset = textlayout.width - widthArea;
-    }
-    if (textedit.scrollOffset < 0){
-        textedit.scrollOffset = 0;
-    }
+    // a text that fits shows its start
+    textedit.scrollOffset = std::clamp(textedit.scrollOffset, 0.0f, std::max((float)textlayout.width - widthArea, 0.0f));
 
     float textX = static_cast<float>(img.patchMarginLeft) - textedit.scrollOffset;
     float textY = static_cast<float>(img.patchMarginTop) + (heightArea / 2.0f) - (textlayout.height / 2.0f);
@@ -1328,24 +1817,9 @@ bool UISystem::handleTextEditCharInput(TextEditComponent& textedit, TextComponen
             textedit.selectionAnchor = textedit.cursorIndex;
         }
     }else if (codepoint >= 32 || codepoint == '\t'){
-        std::string insertText = StringUtils::toUTF8(codepoint);
-        size_t insertCount = StringUtils::countCodepoints(insertText);
-        size_t currentCount = StringUtils::countCodepoints(text.text);
-        size_t selectionSize = textEditHasSelection(textedit)
-            ? static_cast<size_t>(textEditSelectionEnd(textedit) - textEditSelectionStart(textedit))
-            : 0;
-
-        if (text.maxTextSize > 0 && currentCount - selectionSize + insertCount > text.maxTextSize){
+        if (!textEditInsert(textedit, text, StringUtils::toUTF8(codepoint))){
             return true;
         }
-
-        if (textEditHasSelection(textedit)){
-            textEditDeleteSelection(textedit, text);
-        }
-
-        StringUtils::insertUtf8AtCodepoint(text.text, static_cast<size_t>(textedit.cursorIndex), insertText);
-        textedit.cursorIndex += static_cast<int>(insertCount);
-        textedit.selectionAnchor = textedit.cursorIndex;
     }else{
         return false;
     }
@@ -1363,9 +1837,15 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
     }
 
     bool shift = (mods & D_MODIFIER_SHIFT) != 0;
-    bool control = (mods & D_MODIFIER_CONTROL) != 0;
+    // Command on a Mac; AltGr, which types a character, comes as Control and Alt
+    bool control = (mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) != 0 && (mods & D_MODIFIER_ALT) == 0;
     size_t numCodepoints = StringUtils::countCodepoints(text.text);
     bool changed = false;
+
+    if (control && (key == D_KEY_C || key == D_KEY_INSERT)){
+        textEditCopySelection(textedit, text);
+        return true;
+    }
 
     if (control && key == D_KEY_A){
         textedit.selectionAnchor = 0;
@@ -1382,17 +1862,30 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
         }
         textEditResetBlink(textedit);
         textedit.needUpdateTextEdit = true;
-        changed = true;
+        return true;
     };
 
     if (key == D_KEY_LEFT){
-        moveCursor(textEditVisualStep(text, textedit.cursorIndex, -1));
+        return moveCursor(textEditVisualStep(text, textedit.cursorIndex, -1));
     }else if (key == D_KEY_RIGHT){
-        moveCursor(textEditVisualStep(text, textedit.cursorIndex, 1));
+        return moveCursor(textEditVisualStep(text, textedit.cursorIndex, 1));
     }else if (key == D_KEY_HOME){
-        moveCursor(0);
+        return moveCursor(0);
     }else if (key == D_KEY_END){
-        moveCursor(static_cast<int>(numCodepoints));
+        return moveCursor(static_cast<int>(numCodepoints));
+    }else if ((control && key == D_KEY_X) || (shift && key == D_KEY_DELETE && textEditHasSelection(textedit))){
+        if (textEditHasSelection(textedit) && !textedit.password){
+            textEditCopySelection(textedit, text);
+            textEditDeleteSelection(textedit, text);
+            changed = true;
+        }
+    }else if ((control && key == D_KEY_V) || (shift && key == D_KEY_INSERT)){
+        // it has a single line
+        std::string pasted;
+        for (char c : System::instance().getClipboardText()){
+            if (c != '\r') pasted += (c == '\n') ? ' ' : c;
+        }
+        changed = textEditInsert(textedit, text, pasted);
     }else if (key == D_KEY_DELETE){
         if (textEditHasSelection(textedit)){
             textEditDeleteSelection(textedit, text);
@@ -1409,11 +1902,12 @@ bool UISystem::handleTextEditKeyDown(TextEditComponent& textedit, TextComponent&
 
     if (changed){
         text.needUpdateText = true;
+        textEditResetBlink(textedit);
+        textedit.needUpdateTextEdit = true;
         textedit.onChange.call();
-        return true;
     }
 
-    return changed;
+    return true;
 }
 
 void UISystem::createUIPolygon(PolygonComponent& polygon, UIComponent& ui, UILayoutComponent& layout){
@@ -1524,7 +2018,7 @@ bool UISystem::createOrUpdateText(TextComponent& text, UIComponent& ui, UILayout
         destroyText(text);
     }
 
-    if (isFontAtlasStale(text)){
+    if (isFontAtlasStale(text) || (text.richText && text.stylesVersion != TextStyles::getVersion())){
         text.needUpdateText = true;
     }
 
@@ -1537,12 +2031,11 @@ bool UISystem::createOrUpdateText(TextComponent& text, UIComponent& ui, UILayout
         if (!text.loaded){
             loadFontAtlas(text, ui, layout);
         }
-        createText(text, ui, layout);
-
-        text.needUpdateText = false;
+        // again when its images arrive
+        text.needUpdateText = !createText(text, ui, layout);
     }
 
-    return true;
+    return !text.needUpdateText;
 }
 
 // --- Layout / anchor ---
@@ -1683,7 +2176,8 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
     Rect boxRect = Rect(0, 0, parentlayout->width, parentlayout->height);
 
     UIContainerComponent* parentcontainer = scene->findComponent<UIContainerComponent>(layoutParent);
-    if (parentcontainer && layout.containerBoxIndex >= 0){
+    // the index is of the last update, the parent may be another by now
+    if (parentcontainer && layout.containerBoxIndex >= 0 && layout.containerBoxIndex < (int)parentcontainer->boxes.size()){
         boxRect = parentcontainer->boxes[layout.containerBoxIndex].rect;
     }
 
@@ -1693,6 +2187,23 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
         boxRect.setWidth(boxRect.getWidth() - parentimage->patchMarginRight - parentimage->patchMarginLeft);
         boxRect.setY(boxRect.getY() + parentimage->patchMarginTop);
         boxRect.setHeight(boxRect.getHeight() - parentimage->patchMarginBottom - parentimage->patchMarginTop);
+    }
+
+    if (const ScrollViewComponent* parentview = scene->findComponent<ScrollViewComponent>(layoutParent)){
+        // each bar leaves the corner to the other
+        const Vector2 bars = getScrollBarsSize(*parentview);
+        if (scene->findComponent<UILayoutComponent>(parentview->content) == &layout){
+            boxRect = getScrollArea(layoutParent);
+            // a bar that comes and goes keeps its room, or the text
+            // would wrap again each time and call it back
+            const UILayoutComponent* bar = scene->findComponent<UILayoutComponent>(parentview->verticalBar);
+            if (bar && bars.x == 0 && parentview->autoHideBars && parentview->scrollVertical && !parentview->scrollHorizontal)
+                boxRect.setWidth(std::max(boxRect.getWidth() - bar->width, 0.0f));
+        }else if (scene->findComponent<UILayoutComponent>(parentview->verticalBar) == &layout){
+            boxRect.setHeight(boxRect.getHeight() - bars.y);
+        }else if (scene->findComponent<UILayoutComponent>(parentview->horizontalBar) == &layout){
+            boxRect.setWidth(boxRect.getWidth() - bars.x);
+        }
     }
 
     if (worldPosition){
@@ -1889,6 +2400,8 @@ void UISystem::destroyText(TextComponent& text){
     if (text.stbtext){
         text.stbtext.reset();
     }
+    // its glyphs are of that font
+    text.layout.reset();
 }
 
 void UISystem::destroyButton(ButtonComponent& button){
@@ -1957,8 +2470,8 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
                 if (text.needUpdateText || text.needReloadAtlas || isFontAtlasStale(text)){
                     ownerEdit->needUpdateTextEdit = true;
                 }
-            }else{
-                createOrUpdateText(text, ui, layout);
+            }else if (!createOrUpdateText(text, ui, layout)){
+                pendingImages = true;
             }
         }
 
@@ -2127,10 +2640,24 @@ void UISystem::update(double dt){
         setNavigating(false);
     }
 
+    if (hoverUpdates > 0 && --hoverUpdates == 0){
+        CursorType cursor = CursorType::ARROW;
+        updatePointerHover(hoverPos.x, hoverPos.y, cursor);
+        Engine::setMouseCursor(cursor);
+    }
+
+    // the text can move, close or change under a still pointer
+    if (hintText != NULL_ENTITY && (!isLiveUIEntity(hintText) || !isVisibleToCamera(scene->getComponent<Transform>(hintText)) || getHintAt(hintText, hoverPos.x, hoverPos.y) != hoveredHint)){
+        setHoveredHint(NULL_ENTITY, -1);
+    }
+    if (hintTime > 0 && (hintTime -= dt) <= 0){
+        showHint();
+    }
+
+    scrollSelection(dt);
+
     // need to be ordered by Transform
     auto layouts = scene->getComponentArray<UILayoutComponent>();
-    // detached after the loop, a detach reorders the layouts
-    std::vector<Entity> overflowed;
 
     for (int i = 0; i < layouts->size(); i++){
         UILayoutComponent& layout = layouts->getComponentFromIndex(i);
@@ -2146,6 +2673,10 @@ void UISystem::update(double dt){
             container.numBoxes = 0;
         }
 
+        if (signature.test(scene->getComponentId<ScrollViewComponent>())){
+            scene->getComponent<ScrollViewComponent>(entity).content = NULL_ENTITY;
+        }
+
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
             // a hidden child gets no box, and its index from an earlier update may be a sibling's now
@@ -2154,22 +2685,31 @@ void UISystem::update(double dt){
             if (layoutParentEntity != NULL_ENTITY){
                 UILayoutComponent* parentlayout = scene->findComponent<UILayoutComponent>(layoutParentEntity);
                 UIContainerComponent* parentcontainer = scene->findComponent<UIContainerComponent>(layoutParentEntity);
-                if (parentcontainer && isVisibleInHierarchy(transform)){
-                    if (parentcontainer->numBoxes < MAX_CONTAINER_BOXES){
-                        layout.containerBoxIndex = parentcontainer->numBoxes;
-                        if (!layout.usingAnchors){
-                            layout.anchorPreset = AnchorPreset::TOP_LEFT;
-                            layout.usingAnchors = true;
-                        }
-                        parentcontainer->boxes[layout.containerBoxIndex].layout = entity;
+                // a game has MAX_CONTAINER_BOXES of them, set by the project
+                if (parentcontainer && isVisibleInHierarchy(transform) && parentcontainer->boxes.validIndex((int)parentcontainer->numBoxes)){
+                    layout.containerBoxIndex = parentcontainer->numBoxes;
+                    if (!layout.usingAnchors){
+                        layout.anchorPreset = AnchorPreset::TOP_LEFT;
+                        layout.usingAnchors = true;
+                    }
+                    parentcontainer->getBox(layout.containerBoxIndex).layout = entity;
 
-                        parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
-                    }else{
-                        overflowed.push_back(entity);
-                        Log::error("The UI container has exceeded the maximum allowed of %i children. Please, increase MAX_CONTAINER_BOXES value.", MAX_CONTAINER_BOXES);
-                        // it leaves the panel of the parent it loses too
-                        layout.panel = NULL_ENTITY;
-                        continue;
+                    parentcontainer->numBoxes = parentcontainer->numBoxes + 1;
+                }
+
+                ScrollViewComponent* parentview = scene->findComponent<ScrollViewComponent>(layoutParentEntity);
+                if (parentview && parentview->content == NULL_ENTITY && transform.visible && entity != parentview->verticalBar && entity != parentview->horizontalBar){
+                    parentview->content = entity;
+                    if (!layout.usingAnchors){
+                        // a text or a container fills a view that only goes down
+                        TextComponent* text = scene->findComponent<TextComponent>(entity);
+                        const bool wide = !parentview->scrollHorizontal && (text || signature.test(scene->getComponentId<UIContainerComponent>()));
+                        if (wide && text){
+                            text->fixedWidth = true;
+                            text->needUpdateText = true;
+                        }
+                        layout.anchorPreset = wide ? AnchorPreset::TOP_WIDE : AnchorPreset::TOP_LEFT;
+                        layout.usingAnchors = true;
                     }
                 }
 
@@ -2183,10 +2723,6 @@ void UISystem::update(double dt){
                 }
             }
         }
-    }
-
-    for (Entity entity : overflowed){
-        scene->addEntityChild(NULL_ENTITY, entity, false);
     }
 
     // reverse Transform order to get sizes
@@ -2216,6 +2752,14 @@ void UISystem::update(double dt){
 
         if (signature.test(scene->getComponentId<UIContainerComponent>())){
             UIContainerComponent& container = scene->getComponent<UIContainerComponent>(entity);
+
+            // the content of a scroll view is as long as its boxes
+            const Transform* transform = scene->findComponent<Transform>(entity);
+            const ScrollViewComponent* view = transform ? scene->findComponent<ScrollViewComponent>(findNearestLayoutParent(transform->parent)) : nullptr;
+            if (view && view->content == entity){
+                if (view->scrollHorizontal) layout.width = 0;
+                if (view->scrollVertical) layout.height = 0;
+            }
 
             // reset cached intrinsic minimums for this frame
             container.contentMinWidth = 0;
@@ -2281,7 +2825,6 @@ void UISystem::update(double dt){
                     }
                 }
 
-
                 if (container.type == ContainerType::HORIZONTAL){
                     layout.width = (layout.width > contentMinTotalWidth)? layout.width : contentMinTotalWidth;
                     layout.height = (layout.height > contentMinMaxHeight)? layout.height : contentMinMaxHeight;
@@ -2342,7 +2885,7 @@ void UISystem::update(double dt){
             UIContainerComponent* parentcontainer = layoutParentEntity != NULL_ENTITY
                 ? scene->findComponent<UIContainerComponent>(layoutParentEntity)
                 : nullptr;
-            if (parentcontainer && layout.containerBoxIndex >= 0){
+            if (parentcontainer && layout.containerBoxIndex >= 0 && layout.containerBoxIndex < (int)parentcontainer->boxes.size()){
                 parentcontainer->boxes[layout.containerBoxIndex].rect = Rect(0, 0, layout.width, layout.height);
             }
         }
@@ -2372,6 +2915,9 @@ void UISystem::update(double dt){
             float abAnchorBottom = (anchorRefRect.getHeight() * layout.anchorPointBottom) + anchorRefRect.getY();
 
             if (layout.usingAnchors){
+                ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(findNearestLayoutParent(transform.parent));
+                if (view && view->content != entity)
+                    view = nullptr;
 
                 if (layout.needUpdateAnchorOffsets){
                     float rawPosX = transform.position.x;
@@ -2380,6 +2926,10 @@ void UISystem::update(double dt){
                     if (transform.parent != NULL_ENTITY){
                         Entity layoutParentEntity = findNearestLayoutParent(transform.parent);
                         convertLocalParentSpaceToLayoutSpace(transform.parent, layoutParentEntity, rawPosX, rawPosY);
+                    }
+                    if (view){
+                        rawPosX += view->appliedScroll.x;
+                        rawPosY += view->appliedScroll.y;
                     }
 
                     if (layout.anchorPreset == AnchorPreset::NONE){
@@ -2421,6 +2971,12 @@ void UISystem::update(double dt){
 
                 posX += layout.positionOffset.x;
                 posY += layout.positionOffset.y;
+                if (view){
+                    // in the last limits, updateScrollView moves the rest
+                    view->appliedScroll = Vector2(std::clamp(view->scroll.x, 0.0f, view->maxScroll.x), std::clamp(view->scroll.y, 0.0f, view->maxScroll.y));
+                    posX -= view->appliedScroll.x;
+                    posY -= view->appliedScroll.y;
+                }
 
                 if (transform.parent != NULL_ENTITY){
                     Entity layoutParentEntity = findNearestLayoutParent(transform.parent);
@@ -2475,27 +3031,25 @@ void UISystem::update(double dt){
                 // freeze-and-redistribute: non-reducible boxes (images) that exceed
                 // their equal share are frozen at their natural size; the remaining
                 // space is distributed equally among the rest.
-                int resolved[MAX_CONTAINER_BOXES];
-                std::fill(resolved, resolved + container.numBoxes, -1);
+                boxSizes.assign(container.numBoxes, -1);
                 if (container.type == ContainerType::HORIZONTAL || container.type == ContainerType::VERTICAL){
                     bool horiz = (container.type == ContainerType::HORIZONTAL);
                     int available = horiz
                         ? static_cast<int>(layout.width)  - static_cast<int>(container.fixedWidth)
                         : static_cast<int>(layout.height) - static_cast<int>(container.fixedHeight);
-                    bool frozen[MAX_CONTAINER_BOXES] = {};
                     int frozenTotal = 0, frozenCount = 0;
                     bool changed = true;
                     while (changed && available > 0){
                         changed = false;
                         int freeCount = (int)container.numBoxExpand - frozenCount;
                         if (freeCount <= 0) break;
+                        // it only gets smaller, so one pass takes all that exceed it
                         int share = (available - frozenTotal) / freeCount;
                         for (int b = 0; b < container.numBoxes; b++){
-                            if (!frozen[b] && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
-                                bool ar = scene->findComponent<UIContainerComponent>(container.boxes[b].layout) != nullptr;
+                            if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
                                 int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                                if (!ar && nat > share){
-                                    frozen[b] = true; frozenTotal += nat; frozenCount++; changed = true; break;
+                                if (nat > share && !scene->findComponent<UIContainerComponent>(container.boxes[b].layout)){
+                                    boxSizes[b] = nat; frozenTotal += nat; frozenCount++; changed = true;
                                 }
                             }
                         }
@@ -2506,9 +3060,8 @@ void UISystem::update(double dt){
                     int leftover = (fc > 0 && rem > 0) ? rem % fc : 0;
                     int fi = 0;
                     for (int b = 0; b < container.numBoxes; b++){
-                        if (container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
-                            int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                            resolved[b] = frozen[b] ? nat : std::max(1, base + (fi++ < leftover ? 1 : 0));
+                        if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
+                            boxSizes[b] = std::max(1, base + (fi++ < leftover ? 1 : 0));
                         }
                     }
                 }
@@ -2521,8 +3074,8 @@ void UISystem::update(double dt){
                             }
 
                             if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (resolved[b] >= 0){
-                                    container.boxes[b].rect.setWidth(resolved[b]);
+                                if (boxSizes[b] >= 0){
+                                    container.boxes[b].rect.setWidth(boxSizes[b]);
                                 }
                             }
                             container.boxes[b].rect.setHeight(layout.height);
@@ -2532,8 +3085,8 @@ void UISystem::update(double dt){
                             }
 
                             if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (resolved[b] >= 0){
-                                    container.boxes[b].rect.setHeight(resolved[b]);
+                                if (boxSizes[b] >= 0){
+                                    container.boxes[b].rect.setHeight(boxSizes[b]);
                                 }
                             }
                             container.boxes[b].rect.setWidth(layout.width);
@@ -2699,6 +3252,18 @@ void UISystem::update(double dt){
         
     }
 
+    // after every size, with a callback that can change the views
+    std::vector<Entity> scrollViews;
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (int i = 0; i < views->size(); i++){
+        scrollViews.push_back(views->getEntity(i));
+    }
+    for (Entity entity : scrollViews){
+        if (scene->findComponent<ScrollViewComponent>(entity) && scene->findComponent<UILayoutComponent>(entity)){
+            updateScrollView(dt, entity);
+        }
+    }
+
     auto textedits = scene->getComponentArray<TextEditComponent>();
     for (int i = 0; i < textedits->size(); i++){
         Entity entity = textedits->getEntity(i);
@@ -2841,6 +3406,7 @@ void UISystem::setFocus(Entity entity){
     }
 
     if (isLiveUIEntity(entity)){
+        scrollIntoView(entity);
         changeFocus(entity, true);
         if (request != focusRequest)
             return;
@@ -2870,12 +3436,17 @@ Rect UISystem::getButtonVisibleRect(Entity entity){
     if (!button || !layout || button->disabled || layout->ignoreEvents || !isLiveUIEntity(entity))
         return Rect(0, 0, 0, 0);
 
-    Transform& transform = scene->getComponent<Transform>(entity);
-    if (!isVisibleToCamera(transform))
+    if (!isVisibleToCamera(scene->getComponent<Transform>(entity)))
         return Rect(0, 0, 0, 0);
 
+    return getVisibleRect(entity);
+}
+
+Rect UISystem::getVisibleRect(Entity entity){
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
     // bounds of the drawn corners, so rotation and pivot count as in RenderSystem
-    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout->width, layout->height), transform.modelMatrix);
+    Rect bounds = transformRectToWorldAxisAligned(Rect(0, 0, layout.width, layout.height), scene->getComponent<Transform>(entity).modelMatrix);
     float left = bounds.getX();
     float top = bounds.getY();
     float right = left + bounds.getWidth();
@@ -2887,6 +3458,10 @@ Rect UISystem::getButtonVisibleRect(Entity entity){
         Entity parent = scene->getComponent<Transform>(current).parent;
         if (!scene->findComponent<UILayoutComponent>(parent) || !scene->findComponent<Transform>(parent))
             break;
+
+        // the focus scrolls to it, wherever it is in the content
+        if (scene->findComponent<ScrollViewComponent>(parent))
+            return (right > left && bottom > top && getVisibleRect(parent).getWidth() > 0) ? Rect(left, top, right - left, bottom - top) : Rect(0, 0, 0, 0);
 
         ImageComponent* img = scene->findComponent<ImageComponent>(parent);
         if (img && !scene->findComponent<ButtonComponent>(parent)){
@@ -2997,6 +3572,17 @@ bool UISystem::eventOnKeyDown(int key, bool repeat, int mods){
                     return true;
                 }
             }
+        }
+    }
+
+    const Transform* transform = scene->findComponent<Transform>(selectedText);
+    const TextComponent* text = scene->findComponent<TextComponent>(selectedText);
+    if ((mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) && !(mods & D_MODIFIER_ALT) && text && transform && isVisibleToCamera(*transform)){
+        if (key == D_KEY_C || key == D_KEY_INSERT){
+            return copySelection();
+        }else if (key == D_KEY_A && text->selectable && text->layout){
+            selectText(selectedText, 0, (int)getRevealedEnd(*text));
+            return true;
         }
     }
 
@@ -3195,6 +3781,12 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         hideVirtualKeyboard();
     }
 
+    if (isOverSelectable(entity, x, y)){
+        const bool extend = (Input::getModifiers() & D_MODIFIER_SHIFT) && entity == selectedText;
+        const int caret = getCaretAt(entity, x, y);
+        selectText(entity, extend ? scene->getComponent<TextComponent>(entity).selectionAnchor : caret, caret);
+    }
+
     if (signature.test(scene->getComponentId<ScrollbarComponent>())){
         ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(entity);
         if (scrollbar.bar != NULL_ENTITY &&
@@ -3309,6 +3901,331 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
         scene->getComponent<TextEditComponent>(entity).needUpdateTextEdit = true;
 }
 
+Vector2 UISystem::getTextPoint(Entity entity, const TextComponent& text, float x, float y) const{
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
+    Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
+    point.x += text.pivotCentered ? layout.width / 2.0f : 0.0f;
+    // as the quads were placed, flipped or not
+    const UIComponent* ui = scene->findComponent<UIComponent>(entity);
+    if (ui && ui->flipY){
+        point.y = (text.pivotBaseline ? 0.0f : layout.height - text.layout->ascent) - point.y;
+    }else{
+        point.y -= text.pivotBaseline ? 0.0f : text.layout->ascent;
+    }
+
+    return point;
+}
+
+size_t UISystem::getRevealedEnd(const TextComponent& text) const{
+    const size_t size = text.layout ? text.layout->text.codepoints.size() : 0;
+
+    return (text.visibleCharacters >= 0) ? std::min(size, (size_t)text.visibleCharacters) : size;
+}
+
+int UISystem::getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y){
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || !text->layout || ((*text->layout).*areas).empty())
+        return -1;
+    const TextLayout& layout = *text->layout;
+
+    // a fixed size cuts off what it doesn't draw
+    const Vector2 point = getTextPoint(entity, *text, x, y);
+    const UILayoutComponent& box = scene->getComponent<UILayoutComponent>(entity);
+    if (text->fixedWidth && box.width > 0 && (point.x < 0.0f || point.x > box.width))
+        return -1;
+    if (text->fixedHeight && box.height > 0 && (point.y < -layout.ascent || point.y > box.height - layout.ascent))
+        return -1;
+
+    for (const TextArea& area : layout.*areas){
+        if (!Rect(area.rect).contains(point))
+            continue;
+        if (text->visibleCharacters < 0)
+            return area.index;
+        // only the letters shown yet, the one under the pointer
+        const int character = layout.getCharacterAt(point, text->charExtents);
+        if (character < 0 || (size_t)character >= getRevealedEnd(*text))
+            continue;
+        const TextStyle& style = layout.text.styles[layout.text.styleIndices[character]];
+        if ((areas == &TextLayout::links ? style.link : style.hint) == area.index)
+            return area.index;
+    }
+
+    return -1;
+}
+
+int UISystem::getLinkAt(Entity entity, float x, float y){
+    return getTextAreaAt(entity, &TextLayout::links, x, y);
+}
+
+bool UISystem::isOverSelectable(Entity entity, float x, float y){
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || !text->selectable || !text->layout)
+        return false;
+
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+
+    return Rect(0, -text->layout->ascent, layout.width, layout.height).contains(getTextPoint(entity, *text, x, y));
+}
+
+int UISystem::getCaretAt(Entity entity, float x, float y){
+    const TextComponent& text = scene->getComponent<TextComponent>(entity);
+    // not laid out yet, or the view is being destroyed
+    if (!text.layout)
+        return 0;
+    const int caret = (int)text.layout->getCaretAt(getTextPoint(entity, text, x, y), text.charExtents);
+
+    return (text.visibleCharacters >= 0) ? std::min(caret, text.visibleCharacters) : caret;
+}
+
+void UISystem::selectText(Entity entity, int anchor, int end){
+    auto setRange = [this](Entity entity, int anchor, int end){
+        TextComponent* text = scene->findComponent<TextComponent>(entity);
+        if (text && (text->selectionAnchor != anchor || text->selectionEnd != end)){
+            text->selectionAnchor = anchor;
+            text->selectionEnd = end;
+            text->needUpdateText = true;
+        }
+    };
+
+    if (!scene->findComponent<TextComponent>(entity))
+        entity = NULL_ENTITY;
+
+    // one selection in the scene
+    if (entity != selectedText)
+        setRange(selectedText, 0, 0);
+    selectedText = entity;
+    setRange(entity, anchor, end);
+}
+
+std::string UISystem::getSelectedText(Entity entity) const{
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (!text || text->selectionAnchor == text->selectionEnd)
+        return "";
+
+    // it can have changed since the last update
+    RichText content;
+    if (text->richText){
+        content.parse(text->text, text->align, (float)text->fontSize);
+    }else{
+        content.setPlain(text->text, text->align);
+    }
+
+    const int size = (int)content.codepoints.size();
+    const int start = std::clamp(std::min(text->selectionAnchor, text->selectionEnd), 0, size);
+    const int end = std::clamp(std::max(text->selectionAnchor, text->selectionEnd), 0, size);
+
+    return content.getPlainText(start, end);
+}
+
+bool UISystem::copySelection(){
+    // the keys copy what shows, a reveal can be behind
+    if (TextComponent* shown = scene->findComponent<TextComponent>(selectedText)){
+        if (shown->visibleCharacters >= 0 && std::max(shown->selectionAnchor, shown->selectionEnd) > shown->visibleCharacters)
+            selectText(selectedText, std::min(shown->selectionAnchor, shown->visibleCharacters), std::min(shown->selectionEnd, shown->visibleCharacters));
+    }
+    const std::string text = getSelectedText(selectedText);
+    if (!text.empty())
+        System::instance().setClipboardText(text);
+
+    return !text.empty();
+}
+
+void UISystem::scrollSelection(double dt){
+    if (!pointerDragging || lastUIFromPointer != selectedText || !scene->findComponent<Transform>(selectedText))
+        return;
+
+    Entity view = scene->getComponent<Transform>(selectedText).parent;
+    while (view != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(view)){
+        const Transform* transform = scene->findComponent<Transform>(view);
+        view = transform ? transform->parent : NULL_ENTITY;
+    }
+    if (view == NULL_ENTITY || !scene->findComponent<UILayoutComponent>(view))
+        return;
+
+    auto getBeyond = [](float value, float start, float size){
+        return std::min(value - start, 0.0f) + std::max(value - start - size, 0.0f);
+    };
+    const Transform& transform = scene->getComponent<Transform>(view);
+    const Rect area = transformRectToWorldAxisAligned(getScrollArea(view), transform.modelMatrix);
+    const Vector2 beyond(getBeyond(hoverPos.x, area.getX(), area.getWidth()), getBeyond(hoverPos.y, area.getY(), area.getHeight()));
+    if (beyond == Vector2(0, 0))
+        return;
+
+    ScrollViewComponent& scrollview = scene->getComponent<ScrollViewComponent>(view);
+    const float rate = UI_SCROLL_SELECTION_RATE * (float)dt;
+    scrollview.scroll.x = std::clamp(scrollview.scroll.x + removeScale(beyond.x, transform.worldScale.x) * rate, 0.0f, scrollview.maxScroll.x);
+    scrollview.scroll.y = std::clamp(scrollview.scroll.y + removeScale(beyond.y, transform.worldScale.y) * rate, 0.0f, scrollview.maxScroll.y);
+
+    selectText(selectedText, scene->getComponent<TextComponent>(selectedText).selectionAnchor, getCaretAt(selectedText, hoverPos.x, hoverPos.y));
+}
+
+int UISystem::getHintAt(Entity entity, float x, float y){
+    const int area = getTextAreaAt(entity, &TextLayout::hints, x, y);
+
+    return (area >= 0 && isPointerInView(entity, x, y)) ? area : -1;
+}
+
+void UISystem::setHoveredHint(Entity entity, int index){
+    // the event of a link can have changed or removed it
+    const TextComponent* hinted = scene->findComponent<TextComponent>(entity);
+    if (!hinted || !hinted->layout || index < 0 || index >= (int)hinted->layout->text.hints.size())
+        index = -1;
+    if (index < 0)
+        entity = NULL_ENTITY;
+    // a text set again can have another hint at the same place
+    const std::string value = (index >= 0) ? hinted->layout->text.hints[index] : "";
+    if (entity == hintText && index == hoveredHint && value == hint)
+        return;
+
+    const Entity lastEntity = hintText;
+    const std::string lastHint = hint;
+    hideHint();
+    hintText = (index >= 0) ? entity : NULL_ENTITY;
+    hoveredHint = index;
+    hint = value;
+    hintTime = (index >= 0) ? UI_HINT_DELAY : 0.0;
+
+    if (TextComponent* text = scene->findComponent<TextComponent>(lastEntity))
+        text->onHintLeave.call(lastHint);
+    if (TextComponent* text = scene->findComponent<TextComponent>(index >= 0 ? entity : NULL_ENTITY))
+        text->onHintEnter.call(value);
+}
+
+void UISystem::showHint(){
+    const TextComponent* owner = scene->findComponent<TextComponent>(hintText);
+    const Transform* ownerTransform = scene->findComponent<Transform>(hintText);
+    // one with a handler shows its own
+    if (!owner || !ownerTransform || !owner->onHintEnter.empty())
+        return;
+
+    TextComponent text;
+    text.font = owner->font;
+    // the fonts of its text, not its icons
+    if (owner->rich.has()){
+        TextRichData& rich = text.rich.edit();
+        rich.boldFont = owner->rich->boldFont;
+        rich.italicFont = owner->rich->italicFont;
+        rich.boldItalicFont = owner->rich->boldItalicFont;
+    }
+    text.fontSize = std::max((unsigned int)(owner->fontSize * ownerTransform->worldScale.y * 0.85f), 10u);
+    text.richText = true;
+    text.text = "[table=1][cell bg=#101014f2 border=#ffffff40 padding=8,5,8,5]" + RichText::escape(hint) + "[/cell][/table]";
+
+    uint32_t layers = ownerTransform->layers;
+    for (Entity parent = ownerTransform->parent; !layers && parent != NULL_ENTITY; parent = scene->getComponent<Transform>(parent).parent){
+        layers = scene->getComponent<Transform>(parent).layers;
+    }
+
+    // the last root draws over the others
+    hintBox = scene->createSystemEntity();
+    scene->addComponent<Transform>(hintBox);
+    scene->addComponent<UILayoutComponent>(hintBox);
+    scene->addComponent<UIComponent>(hintBox);
+    scene->addComponent<TextComponent>(hintBox, text);
+
+    Transform& transform = scene->getComponent<Transform>(hintBox);
+    UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(hintBox);
+    TextComponent& boxText = scene->getComponent<TextComponent>(hintBox);
+    layout.ignoreEvents = true;
+    createOrUpdateText(boxText, scene->getComponent<UIComponent>(hintBox), layout);
+
+    const unsigned int maxWidth = (unsigned int)(UI_HINT_WIDTH * text.fontSize);
+    if (layout.width > maxWidth){
+        boxText.fixedWidth = true;
+        boxText.needUpdateText = true;
+        layout.width = maxWidth;
+        createOrUpdateText(boxText, scene->getComponent<UIComponent>(hintBox), layout);
+    }
+
+    // below the pointer, or above it at the bottom of the canvas
+    const Rect canvas = getAnchorReferenceRect(layout, transform, false);
+    const float offset = text.fontSize * 0.75f;
+    transform.layers = layers;
+    transform.position.x = std::max(std::min(hoverPos.x + offset, canvas.getWidth() - layout.width), 0.0f);
+    transform.position.y = hoverPos.y + offset;
+    if (transform.position.y + layout.height > canvas.getHeight())
+        transform.position.y = std::max(hoverPos.y - offset - layout.height, 0.0f);
+    transform.needUpdate = true;
+}
+
+void UISystem::hideHint(){
+    hintTime = 0.0;
+
+    const Entity box = hintBox;
+    hintBox = NULL_ENTITY;
+    if (box != NULL_ENTITY && scene->isEntityCreated(box))
+        scene->destroyEntity(box);
+}
+
+void UISystem::setHoveredLink(Entity entity, int link){
+    auto getValue = [this](Entity textEntity, int index){
+        const TextComponent* text = scene->findComponent<TextComponent>(textEntity);
+        const bool known = text && text->layout && index >= 0 && index < (int)text->layout->text.links.size();
+        return known ? text->layout->text.links[index] : TextLink();
+    };
+    // each callback can remove its text
+    auto change = [this](Entity textEntity, const TextLink& link, FunctionSubscribe<void(std::string)> TextComponent::* event, int hovered){
+        TextComponent* text = scene->findComponent<TextComponent>(textEntity);
+        if (!text)
+            return;
+
+        if (text->hoveredLink != hovered && link.underline == TextUnderline::HOVER)
+            text->needUpdateText = true;
+        text->hoveredLink = hovered;
+        (text->*event).call(link.value);
+    };
+
+    if (link < 0)
+        entity = NULL_ENTITY;
+    // a text set again has other links, the one left is the one entered
+    const TextLink next = getValue(entity, link);
+    const Entity lastEntity = hoveredLinkText;
+    if (lastEntity == entity && (entity == NULL_ENTITY || (hoveredLink.value == next.value && scene->getComponent<TextComponent>(entity).hoveredLink == link)))
+        return;
+
+    const TextLink last = hoveredLink;
+    hoveredLinkText = entity;
+    hoveredLink = next;
+    if (lastEntity != NULL_ENTITY)
+        change(lastEntity, last, &TextComponent::onLinkLeave, -1);
+    if (entity != NULL_ENTITY && hoveredLinkText == entity)
+        change(entity, next, &TextComponent::onLinkEnter, link);
+}
+
+bool UISystem::isPointerInView(Entity entity, float x, float y){
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    if (layout.ignoreEvents)
+        return false;
+
+    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
+    // a text starts at its pivot
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (text && text->pivotCentered)
+        uirect.setX(uirect.getX() - uirect.getWidth() / 2.0f);
+    if (text && text->pivotBaseline && text->layout)
+        uirect.setY(uirect.getY() - text->layout->ascent * transform.worldScale.y);
+    if (layout.panel != NULL_ENTITY){
+        uirect = fitOnPanel(uirect, layout.panel);
+    }
+
+    // the areas of a text are its own
+    return ((text && layout.panel == NULL_ENTITY) || containsPointer(uirect, x, y)) && isInsideScrollViews(entity, x, y);
+}
+
+bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
+    if (signature.test(scene->getComponentId<TextComponent>())){
+        if (getLinkAt(entity, x, y) < 0 && !isOverSelectable(entity, x, y))
+            return false;
+    }else if (!signature.test(scene->getComponentId<ImageComponent>())){
+        return false;
+    }
+
+    return isPointerInView(entity, x, y);
+}
+
 bool UISystem::eventOnPointerDown(float x, float y){
     setNavigating(false);
 
@@ -3320,8 +4237,10 @@ bool UISystem::eventOnPointerDown(float x, float y){
     lastPanelFromPointer = NULL_ENTITY;
     lastPointerDownPos = Vector2(x, y);
     lastPointerPos = Vector2(x, y);
+    hideHint();
     pointerDragging = false;
     pointerInternalGesture = false;
+    draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -3342,23 +4261,9 @@ bool UISystem::eventOnPointerDown(float x, float y){
             Transform& transform = scene->getComponent<Transform>(entity);
 
             if (isVisibleToCamera(transform)){
-                if (signature.test(scene->getComponentId<ImageComponent>())){
-                    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout->width * transform.worldScale.x, layout->height * transform.worldScale.y);
-
-                    if (layout->panel != NULL_ENTITY){
-                        uirect = fitOnPanel(uirect, layout->panel);
-                    }
-
-                    if (containsPointer(uirect, x, y) && !layout->ignoreEvents){ //TODO: inside to polygon
-                        lastUIFromPointer = entity;
-                        lastPanelFromPointer = layout->panel;
-                    }
-
-                    if (signature.test(scene->getComponentId<PanelComponent>())){
-                        if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
-                            lastPanelFromPointer = entity;
-                        }
-                    }
+                if (isPointerOver(entity, signature, x, y)){ //TODO: inside to polygon
+                    lastUIFromPointer = entity;
+                    lastPanelFromPointer = signature.test(scene->getComponentId<PanelComponent>()) ? entity : layout->panel;
                 }
 
                 if (signature.test(scene->getComponentId<UIComponent>())){
@@ -3379,8 +4284,20 @@ bool UISystem::eventOnPointerDown(float x, float y){
         }
     }
 
+    // a button can use the selection, and a bar only moves it
+    if (selectedText != NULL_ENTITY && selectedText != lastUIFromPointer && !scene->findComponent<ButtonComponent>(lastUIFromPointer) && !scene->findComponent<ScrollbarComponent>(lastUIFromPointer)){
+        selectText(NULL_ENTITY, 0, 0);
+    }
+
     if (isLiveUIEntity(lastUIFromPointer)){
         Entity entity = lastUIFromPointer;
+        // holding a view that still moves stops it
+        for (Entity parent = entity; parent != NULL_ENTITY; parent = scene->findComponent<Transform>(parent) ? scene->getComponent<Transform>(parent).parent : NULL_ENTITY){
+            if (ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent))
+                view->velocity = Vector2(0, 0);
+        }
+        const int link = getLinkAt(entity, x, y);
+        pressedLink = link >= 0 ? scene->getComponent<TextComponent>(entity).layout->text.links[link].value : "";
         pointerDownOnUI(entity, x, y, request);
 
         if (movesFocus && request == focusRequest && isNavigationTarget(entity)){
@@ -3411,6 +4328,7 @@ bool UISystem::eventOnPointerDown(float x, float y){
 
 bool UISystem::eventOnPointerUp(float x, float y){
     lastPointerPos = Vector2(-1, -1);
+    draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
     Entity currentUIFromPointer = NULL_ENTITY;
@@ -3432,16 +4350,8 @@ bool UISystem::eventOnPointerUp(float x, float y){
         Transform* transform = scene->findComponent<Transform>(entity);
         UIComponent* ui = scene->findComponent<UIComponent>(entity);
 
-        if (isVisibleToCamera(*transform) && signature.test(scene->getComponentId<ImageComponent>())){
-            Rect uirect(transform->worldPosition.x, transform->worldPosition.y, layout->width * transform->worldScale.x, layout->height * transform->worldScale.y);
-
-            if (layout->panel != NULL_ENTITY){
-                uirect = fitOnPanel(uirect, layout->panel);
-            }
-
-            if (containsPointer(uirect, x, y) && !layout->ignoreEvents){
-                currentUIFromPointer = entity;
-            }
+        if (isVisibleToCamera(*transform) && isPointerOver(entity, signature, x, y)){
+            currentUIFromPointer = entity;
         }
 
         if (signature.test(scene->getComponentId<ButtonComponent>())){
@@ -3490,7 +4400,15 @@ bool UISystem::eventOnPointerUp(float x, float y){
                 if (canClick){
                     float localX = x - transform->worldPosition.x;
                     float localY = y - transform->worldPosition.y;
+                    // before the callback changes the text
+                    const int link = getLinkAt(lastUIFromPointer, x, y);
+                    const std::string linkValue = link >= 0 ? scene->getComponent<TextComponent>(lastUIFromPointer).layout->text.links[link].value : "";
                     ui->onClick.call(localX, localY);
+
+                    if (TextComponent* text = scene->findComponent<TextComponent>(lastUIFromPointer)){
+                        if (link >= 0 && linkValue == pressedLink)
+                            text->onLinkClick.call(linkValue);
+                    }
 
                     transform = scene->findComponent<Transform>(lastUIFromPointer);
                     ui = scene->findComponent<UIComponent>(lastUIFromPointer);
@@ -3498,6 +4416,13 @@ bool UISystem::eventOnPointerUp(float x, float y){
                         double clickTime = Engine::getSystemTime();
                         if (lastUIFromClick == lastUIFromPointer && clickTime - lastClickTime <= UI_DOUBLE_CLICK_TIME){
                             ui->onDoubleClick.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
+                            if (isLiveUIEntity(lastUIFromPointer) && isOverSelectable(lastUIFromPointer, x, y)){
+                                size_t start, end;
+                                const TextComponent& word = scene->getComponent<TextComponent>(lastUIFromPointer);
+                                word.layout->getWordAt(getTextPoint(lastUIFromPointer, word, x, y), word.charExtents, start, end);
+                                const size_t shown = getRevealedEnd(word);
+                                selectText(lastUIFromPointer, (int)std::min(start, shown), (int)std::min(end, shown));
+                            }
                             lastUIFromClick = NULL_ENTITY;
                             lastClickTime = -1.0;
                         }else{
@@ -3623,6 +4548,10 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
                 return;
         }
 
+        if (pointerDragging && selectedText == entity){
+            selectText(entity, scene->getComponent<TextComponent>(entity).selectionAnchor, getCaretAt(entity, x, y));
+        }
+
         if (textEditSelecting == entity){
             TextEditComponent* textedit = scene->findComponent<TextEditComponent>(entity);
             if (textedit && !textedit->disabled){
@@ -3696,78 +4625,8 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
     }
 }
 
-bool UISystem::eventOnPointerMove(float x, float y){
-    // a still pointer can keep sending its position, and the first one is no move
-    if (lastPointerPos != Vector2(-1, -1) && Vector2(x, y) != lastPointerPos){
-        setNavigating(false);
-    }
-
-    auto layouts = scene->getComponentArray<UILayoutComponent>();
-
-    CursorType cursor = CursorType::ARROW;
-    Entity currentUIFromPointerHover = NULL_ENTITY;
-
-    for (int i = 0; i < layouts->size(); i++){
-        UILayoutComponent& layout = layouts->getComponentFromIndex(i);
-
-        Entity entity = layouts->getEntity(i);
-        Signature signature = scene->getSignature(entity);
-        if (signature.test(scene->getComponentId<Transform>())){
-            Transform& transform = scene->getComponent<Transform>(entity);
-
-            if (isVisibleToCamera(transform)){
-                if (signature.test(scene->getComponentId<ImageComponent>())){
-                    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
-
-                    if (layout.panel != NULL_ENTITY){
-                        uirect = fitOnPanel(uirect, layout.panel);
-                    }
-
-                    if (containsPointer(uirect, x, y) && !layout.ignoreEvents){
-                        currentUIFromPointerHover = entity;
-                        cursor = CursorType::ARROW;
-
-                        if (signature.test(scene->getComponentId<TextEditComponent>())){
-                            cursor = CursorType::IBEAM;
-
-                        }else if (signature.test(scene->getComponentId<PanelComponent>())){
-                            PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
-
-                            UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-                            Transform& transform = scene->getComponent<Transform>(entity);
-                            UILayoutComponent defaultHeaderLayout;
-                            const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
-                                ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
-                                : defaultHeaderLayout;
-
-                            Rect edgeRight;
-                            Rect edgeRightBottom;
-                            Rect edgeBottom;
-                            Rect edgeLeftBottom;
-                            Rect edgeLeft;
-                            getPanelEdges(panel, layout, transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
-
-                            if (panel.canResize){
-                                if (edgeRight.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_EW;
-                                }else if (edgeRightBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NWSE;
-                                }else if (edgeBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NS;
-                                }else if (edgeLeftBottom.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_NESW;
-                                }else if (edgeLeft.contains(Vector2(x, y))){
-                                    cursor = CursorType::RESIZE_EW;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (currentUIFromPointerHover != lastUIFromPointerHover){
+void UISystem::setHovered(Entity entity, float x, float y){
+    if (entity != lastUIFromPointerHover){
         if (isLiveUIEntity(lastUIFromPointerHover)){
             Signature signature = scene->getSignature(lastUIFromPointerHover);
             Transform* transform = scene->findComponent<Transform>(lastUIFromPointerHover);
@@ -3785,16 +4644,16 @@ bool UISystem::eventOnPointerMove(float x, float y){
             }
         }
 
-        if (isLiveUIEntity(currentUIFromPointerHover)){
-            Signature signature = scene->getSignature(currentUIFromPointerHover);
-            Transform* transform = scene->findComponent<Transform>(currentUIFromPointerHover);
-            UIComponent* ui = scene->findComponent<UIComponent>(currentUIFromPointerHover);
+        if (isLiveUIEntity(entity)){
+            Signature signature = scene->getSignature(entity);
+            Transform* transform = scene->findComponent<Transform>(entity);
+            UIComponent* ui = scene->findComponent<UIComponent>(entity);
             if (transform && ui){
                 if (signature.test(scene->getComponentId<ButtonComponent>())){
-                    ButtonComponent* button = scene->findComponent<ButtonComponent>(currentUIFromPointerHover);
+                    ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
                     if (button){
                         button->hovered = true;
-                        applyButtonVisual(currentUIFromPointerHover, *button, *ui, true);
+                        applyButtonVisual(entity, *button, *ui, true);
                     }
                 }
 
@@ -3802,11 +4661,137 @@ bool UISystem::eventOnPointerMove(float x, float y){
             }
         }
 
-        lastUIFromPointerHover = currentUIFromPointerHover;
+        lastUIFromPointerHover = entity;
+    }
+}
+
+void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
+    auto layouts = scene->getComponentArray<UILayoutComponent>();
+
+    Entity currentUIFromPointerHover = NULL_ENTITY;
+    Entity currentHintText = NULL_ENTITY;
+
+    for (int i = 0; i < layouts->size(); i++){
+        UILayoutComponent& layout = layouts->getComponentFromIndex(i);
+
+        Entity entity = layouts->getEntity(i);
+        Signature signature = scene->getSignature(entity);
+        if (signature.test(scene->getComponentId<Transform>())){
+            Transform& transform = scene->getComponent<Transform>(entity);
+
+            if (!isVisibleToCamera(transform))
+                continue;
+
+            // a hint does not take the pointer, but what does can cover it
+            const bool over = isPointerOver(entity, signature, x, y);
+            const int hintAt = getHintAt(entity, x, y);
+            if (over || hintAt >= 0)
+                currentHintText = entity;
+
+            if (over){
+                currentUIFromPointerHover = entity;
+                cursor = CursorType::ARROW;
+
+                if (signature.test(scene->getComponentId<TextEditComponent>())){
+                    cursor = CursorType::IBEAM;
+
+                }else if (signature.test(scene->getComponentId<TextComponent>())){
+                    cursor = getLinkAt(entity, x, y) >= 0 ? CursorType::POINTING_HAND : CursorType::IBEAM;
+
+                }else if (signature.test(scene->getComponentId<PanelComponent>())){
+                    PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
+
+                    UILayoutComponent defaultHeaderLayout;
+                    const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
+                        ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
+                        : defaultHeaderLayout;
+
+                    Rect edgeRight;
+                    Rect edgeRightBottom;
+                    Rect edgeBottom;
+                    Rect edgeLeftBottom;
+                    Rect edgeLeft;
+                    getPanelEdges(panel, layout, transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
+
+                    if (panel.canResize){
+                        if (edgeRight.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_EW;
+                        }else if (edgeRightBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NWSE;
+                        }else if (edgeBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NS;
+                        }else if (edgeLeftBottom.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_NESW;
+                        }else if (edgeLeft.contains(Vector2(x, y))){
+                            cursor = CursorType::RESIZE_EW;
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    if (isLiveUIEntity(lastUIFromPointer)){
-        pointerMoveOnUI(lastUIFromPointer, x, y, Vector2(x, y) - lastPointerPos, cursor);
+    setHoveredLink(currentUIFromPointerHover, getLinkAt(currentUIFromPointerHover, x, y));
+    // after the link events, which can change the text
+    setHoveredHint(currentHintText, currentHintText != NULL_ENTITY ? getHintAt(currentHintText, x, y) : -1);
+    setHovered(currentUIFromPointerHover, x, y);
+}
+
+void UISystem::eventOnPointerLeave(){
+    hoverUpdates = 0;
+    setHoveredLink(NULL_ENTITY, -1);
+    setHoveredHint(NULL_ENTITY, -1);
+    setHovered(NULL_ENTITY, hoverPos.x, hoverPos.y);
+}
+
+void UISystem::resetPointer(){
+    lastUIFromPointer = NULL_ENTITY;
+    lastUIFromPointerHover = NULL_ENTITY;
+    lastUIFromClick = NULL_ENTITY;
+    lastPanelFromPointer = NULL_ENTITY;
+    textEditSelecting = NULL_ENTITY;
+    selectedText = NULL_ENTITY;
+    draggedView = NULL_ENTITY;
+    hoveredLinkText = NULL_ENTITY;
+    pointerDragging = false;
+    pointerInternalGesture = false;
+    lastPointerPos = Vector2(-1, -1);
+    hoverUpdates = 0;
+
+    hideHint();
+    hintText = NULL_ENTITY;
+    hoveredHint = -1;
+
+    auto views = scene->getComponentArray<ScrollViewComponent>();
+    for (int i = 0; i < views->size(); i++){
+        views->getComponentFromIndex(i).velocity = Vector2(0, 0);
+    }
+    auto scrollbars = scene->getComponentArray<ScrollbarComponent>();
+    for (int i = 0; i < scrollbars->size(); i++){
+        scrollbars->getComponentFromIndex(i).barPointerDown = false;
+    }
+}
+
+bool UISystem::eventOnPointerMove(float x, float y){
+    // a still pointer can keep sending its position, and the first one is no move
+    if (lastPointerPos != Vector2(-1, -1) && Vector2(x, y) != lastPointerPos){
+        setNavigating(false);
+    }
+
+    CursorType cursor = CursorType::ARROW;
+    updatePointerHover(x, y, cursor);
+    hoverPos = Vector2(x, y);
+
+    const Vector2 pointerPos(x, y);
+    const bool moved = pointerPos.squaredDistance(lastPointerDownPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE;
+    if (draggedView != NULL_ENTITY){
+        scrollDrag(pointerPos - lastPointerPos);
+    }else if (isLiveUIEntity(lastUIFromPointer)){
+        if (moved && !pointerDragging && !pointerInternalGesture && startScrollDrag(lastUIFromPointer, lastPointerDownPos - pointerPos)){
+            scrollDrag(pointerPos - lastPointerDownPos);
+        }else{
+            pointerMoveOnUI(lastUIFromPointer, x, y, pointerPos - lastPointerPos, cursor);
+        }
     }
 
     Engine::setMouseCursor(cursor);
@@ -3817,6 +4802,54 @@ bool UISystem::eventOnPointerMove(float x, float y){
         return true;
 
     return false;
+}
+
+bool UISystem::eventOnPointerScroll(float x, float y, float xoffset, float yoffset){
+    Entity over = NULL_ENTITY;
+    auto layouts = scene->getComponentArray<UILayoutComponent>();
+    for (int i = 0; i < layouts->size(); i++){
+        Entity entity = layouts->getEntity(i);
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        if (!transform || !isVisibleToCamera(*transform))
+            continue;
+        // a view takes it without an image too
+        const Signature signature = scene->getSignature(entity);
+        if (isPointerOver(entity, signature, x, y) || (signature.test(scene->getComponentId<ScrollViewComponent>()) && isPointerInView(entity, x, y)))
+            over = entity;
+    }
+
+    // up is positive in the wheel, down in the content
+    Vector2 offset(xoffset, -yoffset);
+    if (Input::getModifiers() & D_MODIFIER_SHIFT)
+        offset = Vector2(offset.y, offset.x);
+
+    // a wheel alone moves a view that only goes sideways
+    Entity entity = findScrollView(over, offset);
+    if (entity == NULL_ENTITY && offset.x == 0){
+        entity = findScrollView(over, Vector2(offset.y, 0));
+        if (entity != NULL_ENTITY)
+            offset = Vector2(offset.y, 0);
+    }
+
+    if (entity != NULL_ENTITY){
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+        view.scroll.x = std::clamp(view.scroll.x + offset.x * view.wheelStep, 0.0f, view.maxScroll.x);
+        view.scroll.y = std::clamp(view.scroll.y + offset.y * view.wheelStep, 0.0f, view.maxScroll.y);
+        view.velocity = Vector2(0, 0);
+
+        // the content moves in the next update
+        hoverPos = Vector2(x, y);
+        hoverUpdates = 2;
+        return true;
+    }
+
+    // one at its end keeps the wheel from the game too
+    while (over != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(over)){
+        const Transform* transform = scene->findComponent<Transform>(over);
+        over = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return over != NULL_ENTITY;
 }
 
 bool UISystem::isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout){
@@ -3869,6 +4902,23 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         }
     }
 
+    if (componentId == scene->getComponentId<TextComponent>()) {
+        if (entity == hoveredLinkText) {
+            hoveredLinkText = NULL_ENTITY;
+        }
+        if (entity == selectedText) {
+            selectedText = NULL_ENTITY;
+        }
+        if (entity == hintText) {
+            hideHint();
+            hintText = NULL_ENTITY;
+            hoveredHint = -1;
+        }
+        if (entity == hintBox) {
+            hintBox = NULL_ENTITY;
+        }
+    }
+
     if (componentId == scene->getComponentId<ButtonComponent>()) {
         ButtonComponent& button = scene->getComponent<ButtonComponent>(entity);
         if (button.label != NULL_ENTITY){
@@ -3905,6 +4955,17 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
                 scene->destroyEntity(scrollbar.bar);
             }
             scrollbar.bar = NULL_ENTITY;
+        }
+    } else if (componentId == scene->getComponentId<ScrollViewComponent>()) {
+        ScrollViewComponent& view = scene->getComponent<ScrollViewComponent>(entity);
+        for (Entity* bar : {&view.verticalBar, &view.horizontalBar}){
+            if (*bar != NULL_ENTITY && isEntityChild(*bar, entity)){
+                scene->destroyEntity(*bar);
+            }
+            *bar = NULL_ENTITY;
+        }
+        if (entity == draggedView) {
+            draggedView = NULL_ENTITY;
         }
     } else if (componentId == scene->getComponentId<ProgressbarComponent>()) {
         ProgressbarComponent& progressbar = scene->getComponent<ProgressbarComponent>(entity);

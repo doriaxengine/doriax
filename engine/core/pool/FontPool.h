@@ -20,7 +20,7 @@ namespace doriax{
 
     public:
         static std::shared_ptr<STBText> get(const std::string& id);
-        static std::shared_ptr<STBText> get(const std::string& id, const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize);
+        static std::shared_ptr<STBText> get(const std::string& id, const std::string& fontpath, const std::vector<std::string>& fallbackPaths, unsigned int fontSize, const STBText::StyleFonts& styleFonts);
         static void remove(const std::string& id);
 
         // necessary for engine shutdown
