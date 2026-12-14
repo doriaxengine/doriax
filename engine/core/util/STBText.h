@@ -157,7 +157,7 @@ namespace doriax {
         //first face with the codepoint, or the one in use
         unsigned int selectFace(uint32_t codepoint, const FontChain& chain, unsigned int current) const;
 
-        //cuts: where no optional ligature crosses, kerning stays
+        //cuts: sorted, where no optional ligature crosses
         void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, const std::vector<size_t>& cuts, std::vector<ShapedGlyph>& shaped);
         //splits the bidi run again, one piece per face and per script
         void shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped);

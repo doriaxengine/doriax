@@ -261,27 +261,41 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
     const FontFace fontFace = faces[face];
 
     hb_buffer_t* buffer = hb_buffer_create();
+    unsigned int count = 0;
+    hb_glyph_info_t* infos = NULL;
 
-    hb_buffer_add_utf32(buffer, codepoints.data(), (int)codepoints.size(), (unsigned int)offset, (int)length);
-    //direction and script are already resolved for this run, only language is guessed
-    hb_buffer_set_direction(buffer, rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
-    hb_buffer_set_script(buffer, (hb_script_t)script);
-    hb_buffer_guess_segment_properties(buffer);
+    auto shapeWith = [&](const std::vector<hb_feature_t>& features){
+        hb_buffer_clear_contents(buffer);
+        hb_buffer_add_utf32(buffer, codepoints.data(), (int)codepoints.size(), (unsigned int)offset, (int)length);
+        //direction and script are already resolved for this run, only language is guessed
+        hb_buffer_set_direction(buffer, rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+        hb_buffer_set_script(buffer, (hb_script_t)script);
+        hb_buffer_guess_segment_properties(buffer);
+        hb_shape(files[fontFace.file]->font, buffer, features.empty() ? NULL : features.data(), (unsigned int)features.size());
+        infos = hb_buffer_get_glyph_infos(buffer, &count);
+    };
+    shapeWith({});
 
-    //letters around a cut keep their kerning, without ligatures,
-    //which can start up to three letters before it
+    //a ligature over a cut is shaped again as its letters
     std::vector<hb_feature_t> features;
-    for (size_t cut : cuts){
-        const unsigned int start = (unsigned int)std::max(offset, cut >= 3 ? cut - 3 : 0);
+    for (auto cut = std::upper_bound(cuts.begin(), cuts.end(), offset); cut != cuts.end() && *cut < offset + length; ++cut){
+        size_t start = offset;
+        size_t end = offset + length;
+        for (unsigned int i = 0; i < count; i++){
+            if (infos[i].cluster <= *cut)
+                start = std::max(start, (size_t)infos[i].cluster);
+            else
+                end = std::min(end, (size_t)infos[i].cluster);
+        }
+        if (start == *cut)
+            continue;
         for (hb_tag_t tag : {HB_TAG('l','i','g','a'), HB_TAG('c','l','i','g'), HB_TAG('d','l','i','g'), HB_TAG('h','l','i','g')}){
-            features.push_back({tag, 0, start, (unsigned int)cut + 1});
+            features.push_back({tag, 0, (unsigned int)start, (unsigned int)end});
         }
     }
+    if (!features.empty())
+        shapeWith(features);
 
-    hb_shape(files[fontFace.file]->font, buffer, features.empty() ? NULL : features.data(), (unsigned int)features.size());
-
-    unsigned int count = 0;
-    hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
     hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer, &count);
 
     const bool joined = script == HB_SCRIPT_ARABIC || script == HB_SCRIPT_SYRIAC || script == HB_SCRIPT_NKO || script == HB_SCRIPT_MONGOLIAN || script == HB_SCRIPT_ADLAM;

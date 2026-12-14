@@ -1986,9 +1986,9 @@ void Engine::systemCharInput(wchar_t codepoint){
     for (auto it = layers.rbegin(); it != layers.rend(); ++it){
         if (!canSendUIEvents(*it))
             continue;
+        // its own event can take the focus away from it
         std::shared_ptr<UISystem> ui = (*it)->getSystem<UISystem>();
-        ui->eventOnCharInput(codepoint);
-        if (ui->isTextEditTyping())
+        if (ui->eventOnCharInput(codepoint) || ui->isTextEditTyping())
             break;
     }
 }
