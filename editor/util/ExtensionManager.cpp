@@ -33,7 +33,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-    // A menu path as nested submenus
     editor::PlatformMenuItem& submenu(std::vector<editor::PlatformMenuItem>& items, const std::string& label) {
         for (auto& item : items) {
             if (item.type == editor::PlatformMenuItemType::Submenu && item.label == label) return item;
@@ -340,7 +339,6 @@ void editor::ExtensionManager::update(Project* project, ResourcesWindow* resourc
     if (reloadRequested || projectPath != loadedProjectPath || disabled != loadedDisabledPlugins || library != loadedLibraryPlugins
             || libraryFolders != loadedLibraryFolders || trusted != loadedTrusted) {
         reloadRequested = false;
-        // the same project keeps its windows open
         std::map<std::string, std::set<std::string>> openWindows;
         if (projectPath == loadedProjectPath) {
             for (const auto& extension : extensions) {
@@ -588,7 +586,6 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId)
         }
     }
 
-    // a check item per window, by plugin
     bool windows = false;
     for (const auto& extension : extensions) {
         if (!extension->windows.empty()) windows = true;
@@ -614,7 +611,6 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId)
 
 void editor::ExtensionManager::runCommand(const std::string& payload) {
     if (payload == "trust") {
-        // asked again on the next frame
         trustAsked = false;
         return;
     }
@@ -1188,7 +1184,6 @@ void editor::ExtensionManager::drawWindows() {
             const std::string title = extension->windows[w].title;
             // the id keeps plugins apart and docking across reloads
             const std::string name = windowLabel(extensions, extension->getPlugin(), title) + "###plugin:" + extension->getPlugin() + ":" + title;
-            // the first time, each one a step from the last
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             const float step = Theme::dpi(28.0f) * static_cast<float>(cascade++ % 8);
             ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.3f + step,

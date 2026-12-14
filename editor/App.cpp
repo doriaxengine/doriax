@@ -519,7 +519,6 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuCommand(AppMenuCommand::RemoveScene, "Remove Scene from Project", canRemove)
     }));
 
-    // what the editor parts of the project's plugins add
     PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand));
     if (!pluginsMenu.children.empty()) {
         menu.menus.push_back(std::move(pluginsMenu));

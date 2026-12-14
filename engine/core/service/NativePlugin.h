@@ -64,7 +64,6 @@ namespace doriax {
         template<typename>
         inline constexpr bool unsupported = false;
 
-        // How well a value fits a parameter: -1 not at all, higher is closer
         template<typename T>
         int fit(const PluginValue& value){
             using V = std::decay_t<T>;
@@ -74,7 +73,6 @@ namespace doriax {
             }else if constexpr (std::is_same_v<V, bool>){
                 return (type == PluginValueType::BOOLEAN) ? 2 : -1;
             }else if constexpr (std::is_integral_v<V>){
-                // a float loses its fraction, so it fits least
                 return (type == PluginValueType::INTEGER) ? 2 : (type == PluginValueType::NUMBER) ? 0 : -1;
             }else if constexpr (std::is_floating_point_v<V>){
                 return (type == PluginValueType::NUMBER) ? 2 : (type == PluginValueType::INTEGER) ? 1 : -1;
@@ -137,7 +135,6 @@ namespace doriax {
             entry.fit = [](const std::vector<PluginValue>& values){
                 (void)values;
                 const int fits[] = {0, plugin_detail::fit<Args>(values[I])...};
-                // one more than any number of values gets
                 int total = 1;
                 for (int fit : fits){
                     if (fit < 0) return -1;
@@ -170,8 +167,6 @@ namespace doriax {
         void emitValues(const std::string& event, std::vector<PluginValue> values);
 
     protected:
-        // Callable by this name. Takes bool, numbers, std::string or PluginValue;
-        // one std::vector<PluginValue> parameter takes any values
         template<typename T, typename Ret, typename... Args>
         void addMethod(const std::string& method, Ret (T::*function)(Args...)){
             T* object = static_cast<T*>(this);
@@ -188,13 +183,11 @@ namespace doriax {
             }));
         }
 
-        // A lambda or a function
         template<typename F, std::enable_if_t<!std::is_member_function_pointer_v<std::decay_t<F>>, int> = 0>
         void addMethod(const std::string& method, F function){
             addFunction(method, std::function(std::move(function)));
         }
 
-        // To NativePlugin::onEvent at the start of a frame, from any thread
         template<typename... Values>
         void emit(const std::string& event, Values&&... values){
             emitValues(event, std::vector<PluginValue>{PluginValue(std::forward<Values>(values))...});
@@ -207,7 +200,6 @@ namespace doriax {
         Plugin(const Plugin&) = delete;
         Plugin& operator=(const Plugin&) = delete;
 
-        // The name NativePlugin calls it by
         const std::string& getName() const;
 
         virtual void onCreate() {}
@@ -215,7 +207,6 @@ namespace doriax {
         virtual void onPause() {}
         virtual void onResume() {}
 
-        // False when no method of that name takes these values
         bool call(const std::string& method, const std::vector<PluginValue>& args, PluginValue& result);
     };
 
@@ -230,7 +221,6 @@ namespace doriax {
         // nil when the plugin has no such method, or it failed
         virtual PluginValue call(const std::string& plugin, const std::string& method, const std::vector<PluginValue>& args) = 0;
 
-        // Engine pauses, for plugins the platform doesn't tell
         virtual void onPause() {}
         virtual void onResume() {}
     };
@@ -245,7 +235,6 @@ namespace doriax {
         static std::vector<std::function<void()>> pendingEvents;
 
         static std::map<std::string, std::unique_ptr<Plugin>> plugins;
-        // missing plugins already warned about
         static std::set<std::string> warnedPlugins;
 
         static bool hasPlatformPlugin(const std::string& name);
@@ -256,17 +245,13 @@ namespace doriax {
         static void removeSubscriptionsByTag(const std::string& substring);
 
     public:
-        // C++ plugins end and events drop: at shutdown, at Play stop
         static void reset();
-        // The app paused or resumed, from Engine and from Play
         static void pausePlugins();
         static void resumePlugins();
 
-        // Names of the plugins in this build, sorted
         static std::vector<std::string> getPlugins();
         static bool has(const std::string& plugin);
 
-        // Nil when missing or for no result; a platform plugin answers first
         static PluginValue callArgs(const std::string& plugin, const std::string& method, const std::vector<PluginValue>& args);
 
         template<typename... Args>
@@ -274,18 +259,14 @@ namespace doriax {
             return callArgs(plugin, method, std::vector<PluginValue>{PluginValue(std::forward<Args>(args))...});
         }
 
-        // A C++ plugin, replacing one of the same name; left out where
-        // a platform part of that name answers
         static void addPlugin(const std::string& name, std::unique_ptr<Plugin> plugin);
 
-        // The same, creating T only where it will run
         template<typename T>
         static void addPlugin(const std::string& name){
             if (!hasPlatformPlugin(name)) addPlugin(name, std::make_unique<T>());
         }
         static bool removePlugin(const std::string& name);
         static void clearPlugins();
-        // The C++ plugin of that name, null for a platform one
         static Plugin* getPlugin(const std::string& name);
 
         // plugin, event and the values the plugin sent with it

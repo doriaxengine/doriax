@@ -754,10 +754,8 @@ namespace doriax::editor{
 
         void setDisabledPlugins(const std::set<std::string>& plugins);
         const std::set<std::string>& getDisabledPlugins() const;
-        // Library plugins it uses, with the version it was set up with
         void setLibraryPlugins(const std::map<std::string, std::string>& plugins);
         const std::map<std::string, std::string>& getLibraryPlugins() const;
-        // The valid plugin folders the builds take
         std::vector<NativePluginInfo> collectEnabledPlugins(bool warnInvalid) const;
 
         void setPhysics3DEnabled(bool enabled);

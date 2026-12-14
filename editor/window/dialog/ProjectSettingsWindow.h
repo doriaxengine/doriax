@@ -116,19 +116,12 @@ namespace doriax::editor {
         // Found in the project when the dialog opens
         std::vector<NativePluginInfo> m_plugins;
         std::set<std::string> m_disabledPlugins;
-        // kept in the user's config folder, not the project
         bool m_trustedProject = false;
-        // saved only when changed, as another editor may change it
         bool m_trustedProjectOnOpen = false;
-        // its row, decided on opening so unticking doesn't hide it
         bool m_showTrustRow = false;
-        // Refresh or a copy changed the plugins; OK tells the editor
         bool m_pluginsRescanned = false;
-        // The plugin library ones the project uses, by version
         std::map<std::string, std::string> m_libraryPlugins;
-        // Library plugin folders Copy to Project takes in on OK
         std::set<std::filesystem::path> m_pendingCopies;
-        // Why Copy to Project can't
         std::string m_libraryStatus;
 
         void drawSettings();
@@ -142,9 +135,7 @@ namespace doriax::editor {
         // Each platform section draws rows into the table its header opens.
         void drawPlatformsSettings();
         void drawPluginsSettings();
-        // Reads the plugins of the project and of the library again
         void rescanPlugins();
-        // A library plugin into the project's plugins folder, as its own
         bool copyPluginToProject(const NativePluginInfo& plugin);
         void drawWebSettings();
         void drawLinuxSettings();

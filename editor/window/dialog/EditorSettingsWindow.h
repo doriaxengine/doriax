@@ -72,12 +72,10 @@ namespace doriax::editor {
         std::filesystem::path m_defaultExportDirectory;
         std::string m_cacheStatus;
 
-        // The plugin library: extra folders as edited, and its plugins
         std::vector<std::filesystem::path> m_extraLibraryFolders;
         std::vector<NativePluginInfo> m_libraryPlugins;
         std::vector<std::string> m_libraryFolderErrors;
         std::string m_libraryStatus;
-        // Refresh read the folders again; OK tells the editor
         bool m_libraryRescanned = false;
 
         ai::Settings m_aiSettings;

@@ -119,7 +119,6 @@ namespace {
         }
     }
 
-    // Whether path is dir or inside it, by components
     bool isInsidePath(const fs::path& path, const fs::path& dir) {
         auto part = path.begin();
         for (const fs::path& dirPart : dir) {
@@ -214,7 +213,6 @@ namespace {
                "AND GRAPHIC_BACKEND STREQUAL \"metal\" AND CMAKE_GENERATOR STREQUAL \"Xcode\"";
     }
 
-    // Sources of an Apple part, as Xcode takes them
     std::vector<fs::path> appleSourceFiles(const fs::path& dir, const std::set<std::string>& extensions) {
         std::vector<fs::path> files;
         std::error_code ec;
@@ -1672,7 +1670,6 @@ bool editor::Exporter::collectDesktopArtifacts() {
         return false;
     }
 
-    // Libraries of C++ plugins go beside the executable
     const std::string platform = NativePlugins::getHostPlatform();
     for (const NativePluginInfo& plugin : plugins) {
         if (!plugin.buildsCppFor(platform)) continue;
@@ -2314,7 +2311,6 @@ bool editor::Exporter::copyGenerated() try {
         if (commentPos != std::string::npos) {
             content.replace(commentPos, editorOnlyComment.size(), exportComment);
         }
-        // the class headers of plugins, where the export puts them
         for (const NativePluginInfo& plugin : plugins) {
             if (!plugin.hasCpp || plugin.cppClass.empty()) continue;
             const std::string playInclude = "#include \"" + NativePlugins::getHeaderInclude(plugin, project->getProjectPath()) + "\"\n";
@@ -2898,7 +2894,6 @@ bool editor::Exporter::copyCppScripts() try {
                 if (!FileUtils::isNarrowPath(it->path())) continue;
                 const std::string name = it->path().filename().string();
                 const fs::path relPath = projectRelativePath(it->path());
-                // plugin parts build where their platform does
                 if ((it->is_directory() && (name.empty() || name[0] == '.' || name == "build" || NativePlugins::isPartDir(it->path())))
                     || isExportDir(*it)) {
                     it.disable_recursion_pending();
@@ -3252,7 +3247,6 @@ bool editor::Exporter::copyEngine() {
         Out::warning("Exported CMakeLists.txt is missing the SceneMaxValues marker; using engine default capacities");
     }
 
-    // Plugin parts build only where they belong
     if (!plugins.empty()) {
         for (const auto& [marker, content] : {std::make_pair(std::string("# @DORIAX_PLUGIN_SOURCES@"), buildPluginSourcesCMake()),
                                               std::make_pair(std::string("# @DORIAX_PLUGIN_TARGET@"), buildPluginTargetCMake())}) {
@@ -3814,7 +3808,6 @@ bool editor::Exporter::collectPlugins() {
         plugins.push_back(std::move(plugin));
     }
 
-    // Each part copies into a folder of its own
     std::vector<std::pair<fs::path, std::string>> targets;
     for (const NativePluginInfo& plugin : plugins) {
         const std::pair<const char*, bool> parts[] = {{NativePlugins::cppDirName, plugin.hasCpp},
@@ -4037,7 +4030,6 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
 std::string editor::Exporter::buildPluginTargetCMake() const {
     std::string cmake = "# Build files of the plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
     for (const NativePluginInfo& plugin : plugins) {
-        // the desktop libraries of a cpp part go beside the executable
         for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
             if (!plugin.buildsCppFor(platform)) continue;
             const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
@@ -4738,7 +4730,6 @@ void editor::Exporter::writePlistPlugins(std::string& plist, bool ios) const {
             setPlistValue(plist, key, plistValueXml(value, "\t"));
         }
     }
-    // The plugin manager creates these classes by name
     if (classes.empty()) {
         removePlistKey(plist, "DoriaxPlugins");
     } else {
@@ -5072,7 +5063,6 @@ bool editor::Exporter::addXcodePluginSettings(std::string& xcodeProject) {
         }
     }
 
-    // Embedded frameworks, in a phase made when there is none
     std::map<std::string, std::string> embedPhaseIds;
     std::set<std::string> newEmbedPhases;
     for (const Target& target : targets) {

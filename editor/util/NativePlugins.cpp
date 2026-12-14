@@ -441,7 +441,6 @@ namespace {
 
     // The plugins in folder and below; skip is left out, like the project
     void scanFolder(const fs::path& folder, const fs::path& skip, std::vector<editor::NativePluginInfo>& plugins) {
-        // a plugin at the root keeps its folder name
         const fs::path root = folder.has_filename() ? folder : folder.parent_path();
         std::error_code ec;
         if (!skip.empty() && fs::equivalent(root, skip, ec)) return;

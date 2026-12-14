@@ -32,14 +32,11 @@ namespace doriax::editor {
         ExtensionManager(const ExtensionManager&) = delete;
         ExtensionManager& operator=(const ExtensionManager&) = delete;
 
-        // Once a frame: follows the project and script changes
         void update(Project* project, ResourcesWindow* resourcesWindow);
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
         void closeHeadless();
-        // Reads the project's plugins again
         void reload();
-        // Plugins waiting for trust, once per project opening
         std::vector<std::string> takeTrustRequest();
 
         // An Editor.on event, from any thread, run next frame
@@ -49,7 +46,6 @@ namespace doriax::editor {
         void closeProject();
         std::string importForExport();
 
-        // The Plugins menu, with payloads for runCommand(); no children, no menu
         PlatformMenuItem buildMenu(uint32_t commandId) const;
         void runCommand(const std::string& payload);
         void drawWindows();
@@ -100,11 +96,9 @@ namespace doriax::editor {
         std::map<std::string, std::string> loadedLibraryPlugins;
         std::vector<std::filesystem::path> loadedLibraryFolders;
         bool loadedTrusted = false;
-        // editor parts that wait for the project to be trusted
         std::vector<std::string> untrustedPlugins;
         bool trustAsked = false;
         bool reloadRequested = false;
-        // modules cached from plugins as they were before a reload
         bool modulesStale = false;
         bool drawing = false;
         double nextScriptsCheck = 0;
@@ -143,7 +137,6 @@ namespace doriax::editor {
         bool filesKnown = false;
         double nextFilesScan = 0;
 
-        // openWindows: titles by plugin, kept from before a reload
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
         void unload();
         std::string dispatch(const Event& event);

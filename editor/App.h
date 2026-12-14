@@ -211,7 +211,6 @@ namespace doriax::editor{
         ExportWindow exportWindow;
         EditorSettingsWindow editorSettingsWindow;
         ProjectSettingsWindow projectSettingsWindow;
-        // the editor parts of the project's plugins
         ExtensionManager extensions;
         BundlesWindow bundlesWindow;
         AboutWindow aboutWindow;

@@ -104,15 +104,11 @@ namespace doriax::editor {
         std::set<std::string> sheetImagesLeftOut;
         // FBX the scenes use, and the source id they were saved from
         std::map<std::string, std::string> sceneFbxModels;
-        // Lua tree paths written by copyLua() and copyPluginLua(),
-        // which copyAssets() skips: Android merges both trees
         std::set<fs::path> luaExportedPaths;
-        // Links to folders the export met and left out, each told once
         std::set<fs::path> warnedLinks;
         // C++ files copyGenerated() and copyCppScripts() wrote, relative to the project root,
         // so the Xcode workspace leaves out files an earlier export left there
         std::set<fs::path> cppExportedPaths;
-        // Enabled plugins, from collectPlugins()
         std::vector<NativePluginInfo> plugins;
         std::set<std::filesystem::path> leftOutSources;
         void collectLeftOutSources();
@@ -165,32 +161,22 @@ namespace doriax::editor {
         bool copyGenerated();
         bool copyAssets();
         bool copyLua();
-        // The lua parts of plugins into the lua tree, as Name/module.lua
         bool copyPluginLua();
         bool copyCppScripts();
-        // Warns once of a link to a folder, which the export doesn't follow
         void warnLinkedFolder(const fs::directory_entry& entry);
         bool copyEngine();
-        // Where the engine sources of this editor are, empty when not found
         fs::path findSdkRoot() const;
         bool writeExportSettingsScript(std::string& cmakeContent);
         bool writeAndroidProjectSettings();
-        // The enabled plugins of the project; fails on an invalid one
         bool collectPlugins();
-        // Part folders into project/plugins, web parts as one script
         bool copyPlugins();
-        // project/plugins/<folder>/<part>; library: plugins/library/<name>
         fs::path getPluginExportDir(const NativePluginInfo& plugin, const char* part) const;
         std::string getPluginExportPath(const NativePluginInfo& plugin, const char* part) const;
-        // The CMake of the plugins, before and after the target exists
         std::string buildPluginSourcesCMake() const;
         std::string buildPluginTargetCMake() const;
-        // Web parts as one script run before the engine, or none
         bool buildWebPluginsScript(const fs::path& sdkRoot, std::string& script);
-        // The android parts as Gradle modules the app depends on
         bool writeAndroidPlugins(const std::vector<NativePluginInfo>& androidPlugins, unsigned int minSdk, unsigned int compileSdk,
                                  std::string& appGradle);
-        // Plugin parts in the iOS and macOS targets
         bool addXcodePluginSettings(std::string& xcodeProject);
         void writePlistPlugins(std::string& plist, bool ios) const;
         bool writeAppleProjectSettings();
