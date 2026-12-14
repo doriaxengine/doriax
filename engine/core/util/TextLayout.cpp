@@ -14,6 +14,14 @@ static const float indentSize = 1.5f;
 static const float markerGap = 0.35f;
 static const float tableSpacing = 0.25f;
 
+//the opacity [fade] gives a character
+static float getFade(const TextStyle& style, size_t character){
+    if (style.fadeLength <= 0 || (int)character < style.fadeStart)
+        return 1.0f;
+
+    return std::max(0.0f, 1.0f - ((int)character - style.fadeStart) / (float)style.fadeLength);
+}
+
 void TextLayout::shapeLine(STBText& font, const ShapedParagraph& paragraph, size_t start, size_t end, ShapedLine& line){
     line.start = start;
     line.end = end;
@@ -21,7 +29,7 @@ void TextLayout::shapeLine(STBText& font, const ShapedParagraph& paragraph, size
     line.width = 0.0f;
     line.wrapped = false;
 
-    font.shape(paragraph.codepoints, paragraph.chains, paragraph.boxes, start, end - start, line.glyphs);
+    font.shape(paragraph.codepoints, paragraph.chains, paragraph.boxes, paragraph.breaks, start, end - start, line.glyphs);
 
     for (const STBText::ShapedGlyph& glyph : line.glyphs){
         line.width += glyph.xAdvance;
@@ -103,6 +111,11 @@ std::shared_ptr<TextLayout::ShapedParagraph> TextLayout::getParagraph(const Text
 
     for (size_t i = block.start; i < block.end; i++){
         paragraph->chains.push_back(styleChains[text.styleIndices[i]]);
+        // a ligature takes one style, so it stays inside one
+        if (i > block.start && text.styleIndices[i] != text.styleIndices[i - 1]){
+            paragraph->breaks.resize(block.end - block.start, 0);
+            paragraph->breaks[i - block.start] = 1;
+        }
     }
     for (size_t i = getFirstImage(block.start); i < text.images.size() && text.images[i].character < block.end; i++){
         paragraph->boxes.resize(block.end - block.start, 0.0f);
@@ -118,13 +131,15 @@ std::shared_ptr<TextLayout::ShapedParagraph> TextLayout::getParagraph(const Text
     };
     add(paragraph->codepoints.data(), paragraph->codepoints.size() * sizeof(uint32_t));
     add(paragraph->chains.data(), paragraph->chains.size() * sizeof(unsigned int));
+    add(paragraph->breaks.data(), paragraph->breaks.size());
     add(&width, sizeof(width));
 
     for (auto* cache : {&paragraphs, &lastParagraphs}){
         auto range = cache->equal_range(hash);
         for (auto it = range.first; it != range.second; ++it){
             const ShapedParagraph& cached = *it->second;
-            if (cached.width == width && cached.codepoints == paragraph->codepoints && cached.chains == paragraph->chains && cached.boxes == paragraph->boxes){
+            if (cached.width == width && cached.codepoints == paragraph->codepoints && cached.chains == paragraph->chains && cached.boxes == paragraph->boxes &&
+                    cached.breaks == paragraph->breaks){
                 std::shared_ptr<ShapedParagraph> found = it->second;
                 if (cache == &lastParagraphs)
                     paragraphs.emplace(hash, found);
@@ -319,7 +334,7 @@ TextLayout::FlowBox TextLayout::arrangeFlow(const std::vector<TextBlock>& blocks
                 RichText marker;
                 marker.setPlain(block.marker, TextAlign::LEFT);
                 const std::vector<unsigned int> chains(marker.codepoints.size(), styleChains[block.style]);
-                font->shape(marker.codepoints, chains, std::vector<float>(), 0, marker.codepoints.size(), box.marker);
+                font->shape(marker.codepoints, chains, std::vector<float>(), std::vector<unsigned char>(), 0, marker.codepoints.size(), box.marker);
             }
         }
 
@@ -494,9 +509,7 @@ void TextLayout::addLine(const BlockBox& box, const LineBox& line, float x, doub
         }
         joining = glyph.joined && !space;
 
-        float alpha = 1.0f;
-        if (style.fadeLength > 0 && (int)character >= style.fadeStart)
-            alpha = std::max(0.0f, 1.0f - ((int)character - style.fadeStart) / (float)style.fadeLength);
+        const float alpha = getFade(style, character);
 
         TextQuad quad;
         quad.character = (unsigned int)character;
@@ -622,9 +635,12 @@ void TextLayout::addDecorations(size_t start, size_t end, double top, double bas
             addArea(hints, firstHint, style.hint, i, extent);
 
         const STBText::LineMetrics& metrics = font->getMetrics(styleChains[text.styleIndices[i]]);
+        // a line under faded letters fades with them
         auto addStroke = [&](float y, float size, const Vector4& color){
             const double y0 = std::floor(baseline + y + 0.5);
-            addQuad(TextLayer::GLYPHS, i, extent.left, y0, extent.right, y0 + std::floor(size + 0.5f), color.x < 0.0f ? style.color : color);
+            Vector4 stroke = color.x < 0.0f ? style.color : color;
+            stroke.w *= getFade(style, i);
+            addQuad(TextLayer::GLYPHS, i, extent.left, y0, extent.right, y0 + std::floor(size + 0.5f), stroke);
             quads->back().effects = style.effects;
             quads->back().effectX = extent.left;
             quads->back().effectCharacter = (unsigned int)i;
@@ -783,12 +799,12 @@ const TextLine* TextLayout::getLineAt(Vector2 point) const{
 }
 
 //the order on screen is not the one of the text
-size_t TextLayout::getCharacterAt(const TextLine& line, float x, bool& after) const{
+size_t TextLayout::getCharacterAt(const TextLine& line, float x, bool& after, const std::vector<CharExtent>& extents) const{
     size_t character = line.start;
     float nearest = -1.0f;
     after = false;
-    for (size_t i = line.start; i < line.end; i++){
-        const CharExtent& extent = charExtents[i];
+    for (size_t i = line.start; i < line.end && i < extents.size(); i++){
+        const CharExtent& extent = extents[i];
         const float distance = std::max(std::max(extent.left - x, x - extent.right), 0.0f);
         if (nearest < 0.0f || distance < nearest){
             nearest = distance;
@@ -801,18 +817,18 @@ size_t TextLayout::getCharacterAt(const TextLine& line, float x, bool& after) co
     return character;
 }
 
-size_t TextLayout::getCaretAt(Vector2 point) const{
+size_t TextLayout::getCaretAt(Vector2 point, const std::vector<CharExtent>& extents) const{
     const TextLine* line = getLineAt(point);
     if (!line)
         return 0;
 
     bool after = false;
-    const size_t character = getCharacterAt(*line, point.x, after);
+    const size_t character = getCharacterAt(*line, point.x, after, extents);
 
     return (after && line->start < line->end) ? character + 1 : character;
 }
 
-void TextLayout::getWordAt(Vector2 point, size_t& start, size_t& end) const{
+void TextLayout::getWordAt(Vector2 point, const std::vector<CharExtent>& extents, size_t& start, size_t& end) const{
     enum class Kind{ SPACE, WORD, SIGN };
     auto getKind = [this](size_t i){
         const uint32_t codepoint = text.codepoints[i];
@@ -829,11 +845,25 @@ void TextLayout::getWordAt(Vector2 point, size_t& start, size_t& end) const{
         return;
 
     bool after = false;
-    start = getCharacterAt(*line, point.x, after);
+    start = getCharacterAt(*line, point.x, after, extents);
     end = start + 1;
     const Kind kind = getKind(start);
     if (kind == Kind::SIGN)
         return;
     while (start > line->start && getKind(start - 1) == kind) start--;
     while (end < line->end && getKind(end) == kind) end++;
+}
+
+int TextLayout::getCharacterAt(Vector2 point, const std::vector<CharExtent>& extents) const{
+    for (const TextLine& line : lines){
+        const Rect& rect = line.rect;
+        if (point.y < rect.getY() || point.y > rect.getY() + rect.getHeight())
+            continue;
+        for (size_t i = line.start; i < line.end && i < extents.size(); i++){
+            if (point.x >= extents[i].left && point.x <= extents[i].right)
+                return (int)i;
+        }
+    }
+
+    return -1;
 }

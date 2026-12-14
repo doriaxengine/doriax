@@ -9,6 +9,7 @@
 #include "util/Color.h"
 #include "util/STBText.h"
 #include "util/StringUtils.h"
+#include "util/TextStyles.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
 
@@ -317,7 +318,16 @@ std::string Text::getIconTexture() const{
 void Text::addIcon(const std::string& name, const Rect& rect){
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    textcomp.icons.push_back({name, rect, Rect()});
+    // a name added again takes the new rect
+    auto icon = std::find_if(textcomp.icons.begin(), textcomp.icons.end(), [&name](const SpriteFrameData& frame){
+        return frame.name == name;
+    });
+    if (icon != textcomp.icons.end()){
+        icon->rect = rect;
+        icon->region = Rect();
+    }else{
+        textcomp.icons.push_back({name, rect, Rect()});
+    }
     textcomp.needUpdateText = true;
 }
 
@@ -531,8 +541,9 @@ int Text::getLineHeight() const{
 unsigned int Text::getNumChars() const{
     TextComponent& textcomp = getComponent<TextComponent>();
 
-    // set since the last update
-    if (textcomp.needUpdateText && textcomp.richText){
+    // set since the last update, or a named style changed since
+    const bool stylesChanged = textcomp.richText && textcomp.stylesVersion != TextStyles::getVersion();
+    if ((textcomp.needUpdateText || stylesChanged) && textcomp.richText){
         RichText richText;
         richText.parse(textcomp.text, textcomp.align, (float)textcomp.fontSize);
         return richText.codepoints.size();

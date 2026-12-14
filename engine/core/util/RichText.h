@@ -162,6 +162,9 @@ namespace doriax {
 
         static std::string escape(const std::string& text);
         static bool parseColor(const std::string& text, Vector4& color);
+        //for [tag=value], quoted when it has a space or bracket;
+        //empty for a value with a quote, which no tag holds
+        static std::string quoteTagValue(const std::string& value);
     };
 
 }

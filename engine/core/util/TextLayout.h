@@ -125,6 +125,8 @@ namespace doriax {
             std::vector<uint32_t> codepoints;
             std::vector<unsigned int> chains;
             std::vector<float> boxes;
+            //1 where another style starts, empty for one style
+            std::vector<unsigned char> breaks;
             //negative does not wrap
             float width;
 
@@ -204,12 +206,13 @@ namespace doriax {
         void addFlow(const FlowBox& flow, float x, double top, float width);
 
         const TextLine* getLineAt(Vector2 point) const;
-        size_t getCharacterAt(const TextLine& line, float x, bool& after) const;
+        size_t getCharacterAt(const TextLine& line, float x, bool& after, const std::vector<CharExtent>& extents) const;
 
     public:
         RichText text;
 
-        //of each character, the trailing pen position and the span
+        //of each character, the trailing pen position and the span; a
+        //build fills them and the text component takes them after
         std::vector<Vector2> charPositions;
         std::vector<CharExtent> charExtents;
 
@@ -225,10 +228,13 @@ namespace doriax {
 
         void build(STBText& font, const Options& options, std::vector<TextQuad>& quads);
 
+        //extents: the ones this layout built, kept by the component
         //where a caret goes for a point, from the first baseline
-        size_t getCaretAt(Vector2 point) const;
+        size_t getCaretAt(Vector2 point, const std::vector<CharExtent>& extents) const;
         //word at a point, or the spaces
-        void getWordAt(Vector2 point, size_t& start, size_t& end) const;
+        void getWordAt(Vector2 point, const std::vector<CharExtent>& extents, size_t& start, size_t& end) const;
+        //the character drawn at a point, -1 for none
+        int getCharacterAt(Vector2 point, const std::vector<CharExtent>& extents) const;
     };
 
 }

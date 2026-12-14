@@ -93,7 +93,15 @@ void ScrollView::scrollToEnd(){
 }
 
 void ScrollView::scrollTo(Entity entity){
-    scene->getSystem<UISystem>()->scrollIntoView(entity);
+    // only what is inside this view, with the views around it
+    for (Entity parent = entity; parent != NULL_ENTITY; ){
+        if (parent == this->entity){
+            scene->getSystem<UISystem>()->scrollIntoView(entity);
+            return;
+        }
+        const Transform* transform = scene->findComponent<Transform>(parent);
+        parent = transform ? transform->parent : NULL_ENTITY;
+    }
 }
 
 void ScrollView::setWheelStep(float wheelStep){

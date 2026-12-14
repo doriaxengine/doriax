@@ -7400,7 +7400,8 @@ void RenderSystem::drawText(TextComponent& text, UIComponent& ui){
 
     for (const TextRange& range : text.layout->ranges){
         size_t visible = range.characters.size();
-        if (text.visibleCharacters >= 0)
+        // a reveal at the end also shows what follows the last letter
+        if (text.visibleCharacters >= 0 && (size_t)text.visibleCharacters < text.charPositions.size())
             visible = std::lower_bound(range.characters.begin(), range.characters.end(), (unsigned int)text.visibleCharacters) - range.characters.begin();
         if (visible == 0)
             continue;

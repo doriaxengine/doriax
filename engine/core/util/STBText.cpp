@@ -300,7 +300,7 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
     hb_buffer_destroy(buffer);
 }
 
-void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped){
+void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped){
     if (length == 0)
         return;
 
@@ -320,6 +320,22 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
 
     hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
 
+    //a style edge splits optional ligatures, not joined scripts
+    auto canBreak = [unicode, &codepoints](size_t i, hb_script_t before, hb_script_t after){
+        auto optional = [](hb_script_t script){
+            return script == HB_SCRIPT_LATIN || script == HB_SCRIPT_GREEK || script == HB_SCRIPT_CYRILLIC || script == HB_SCRIPT_COMMON ||
+                script == HB_SCRIPT_ARMENIAN || script == HB_SCRIPT_GEORGIAN || script == HB_SCRIPT_HAN || script == HB_SCRIPT_HIRAGANA ||
+                script == HB_SCRIPT_KATAKANA;
+        };
+        const uint32_t codepoint = codepoints[i];
+        const hb_unicode_general_category_t category = hb_unicode_general_category(unicode, codepoint);
+        const bool mark = category == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK || category == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
+            category == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK;
+        const bool joiner = codepoint == 0x200C || codepoint == 0x200D || (codepoint >= 0xFE00 && codepoint <= 0xFE0F) ||
+            (codepoint >= 0x1F3FB && codepoint <= 0x1F3FF) || (codepoint >= 0xE0100 && codepoint <= 0xE01EF);
+        return !mark && !joiner && optional(before) && optional(after);
+    };
+
     std::vector<Item> items;
     size_t start = offset;
     unsigned int face = getFaceAt(offset, NO_FACE);
@@ -337,7 +353,8 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
             nextScript = charScript;
         }
 
-        if (nextFace == face && (nextScript == script || script == HB_SCRIPT_COMMON)){
+        const bool styleBreak = i > offset && i < breaks.size() && breaks[i] && canBreak(i, script, nextScript);
+        if (!styleBreak && nextFace == face && (nextScript == script || script == HB_SCRIPT_COMMON)){
             //a run that started on neutrals adopts the first real script it meets
             script = nextScript;
             continue;
@@ -365,7 +382,7 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
     }
 }
 
-void STBText::shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped){
+void STBText::shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped){
     if (length == 0 || !fontLoaded)
         return;
 
@@ -376,7 +393,7 @@ void STBText::shape(const std::vector<uint32_t>& codepoints, const std::vector<u
 
     SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence);
     if (!algorithm){
-        shapeRunItems(codepoints, chainIndices, boxes, offset, length, false, shaped);
+        shapeRunItems(codepoints, chainIndices, boxes, breaks, offset, length, false, shaped);
         return;
     }
 
@@ -390,12 +407,12 @@ void STBText::shape(const std::vector<uint32_t>& codepoints, const std::vector<u
         const SBRun* runs = SBLineGetRunsPtr(bidiLine);
 
         for (SBUInteger i = 0; i < runCount; i++){
-            shapeRunItems(codepoints, chainIndices, boxes, (size_t)runs[i].offset, (size_t)runs[i].length, (runs[i].level & 1) != 0, shaped);
+            shapeRunItems(codepoints, chainIndices, boxes, breaks, (size_t)runs[i].offset, (size_t)runs[i].length, (runs[i].level & 1) != 0, shaped);
         }
 
         SBLineRelease(bidiLine);
     }else{
-        shapeRunItems(codepoints, chainIndices, boxes, offset, length, false, shaped);
+        shapeRunItems(codepoints, chainIndices, boxes, breaks, offset, length, false, shaped);
     }
 
     if (paragraph)

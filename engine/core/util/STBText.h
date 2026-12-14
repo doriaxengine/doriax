@@ -159,7 +159,7 @@ namespace doriax {
 
         void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, std::vector<ShapedGlyph>& shaped);
         //splits the bidi run again, one piece per face and per script
-        void shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped);
+        void shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped);
 
         void resetAtlas(unsigned int width, unsigned int height);
         bool packRect(int width, int height, int& outX, int& outY);
@@ -192,7 +192,8 @@ namespace doriax {
         unsigned int getOutlineFace(unsigned int face, float outlineSize);
 
         //in visual order, boxes are the widths of images
-        void shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped);
+        //breaks: where a style starts, which splits a ligature
+        void shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped);
 
         const FontGlyph* getGlyph(unsigned int face, uint32_t glyphIndex);
         Vector2 getSolidTexcoord() const;

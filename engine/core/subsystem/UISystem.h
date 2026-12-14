@@ -110,6 +110,7 @@ namespace doriax{
         // where its content shows, without the bars
         Rect getScrollArea(Entity entity);
         void updateScrollView(double dt, Entity entity);
+        void fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize);
         void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
         // the view around the element that can go this way
         Entity findScrollView(Entity entity, Vector2 offset) const;
@@ -186,6 +187,8 @@ namespace doriax{
         // from its first baseline, as a layout is
         Vector2 getTextPoint(Entity entity, const TextComponent& text, float x, float y) const;
         // index of the link or hint at the pointer, negative for none
+        // where the reveal of a text ends, or the text itself
+        size_t getRevealedEnd(const TextComponent& text) const;
         int getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y);
         int getLinkAt(Entity entity, float x, float y);
         void setHoveredLink(Entity entity, int link);

@@ -103,12 +103,17 @@ namespace {
     //a longer tag is text
     const size_t maxTagSize = 4096;
 
+    //all of the text or nothing: 2stars is no number
     bool parseNumber(const std::string& text, float& number){
         std::istringstream stream(text);
         stream.imbue(std::locale::classic());
 
         //no layout needs more, and it stays an exact int
-        return (stream >> number) && stream.peek() == std::istringstream::traits_type::eof() && std::abs(number) <= maxNumber;
+        float value = 0.0f;
+        if (!(stream >> value) || stream.peek() != std::istringstream::traits_type::eof() || std::abs(value) > maxNumber)
+            return false;
+        number = value;
+        return true;
     }
 
     bool parseSize(const std::string& text, float whole, float& size){
@@ -502,9 +507,17 @@ namespace {
         TextImage image;
         image.name = tag.value;
 
-        size_t separator = tag.value.find('x');
-        if (tag.value.empty() || (parseNumber(tag.value.substr(0, separator), image.width) &&
-                (separator == std::string::npos || parseNumber(tag.value.substr(separator + 1), image.height)))){
+        //a size only as a whole: [img=16xcoin.png] is a name
+        const size_t separator = tag.value.find('x');
+        float sizeX = image.width;
+        float sizeY = image.height;
+        const bool size = !tag.value.empty() && parseNumber(tag.value.substr(0, separator), sizeX) &&
+            (separator == std::string::npos || parseNumber(tag.value.substr(separator + 1), sizeY));
+        if (size){
+            image.width = sizeX;
+            image.height = sizeY;
+        }
+        if (tag.value.empty() || size){
             //a search that failed once fails for the rest of the text
             size_t close = noImageEnd ? std::string::npos : source.find("[/img]", pos);
             noImageEnd = (close == std::string::npos);
@@ -802,6 +815,15 @@ std::string RichText::getPlainText(size_t start, size_t end) const{
     appendBlocks(*this, blocks, start, end, plain);
 
     return plain;
+}
+
+std::string RichText::quoteTagValue(const std::string& value){
+    if (value.find('"') != std::string::npos)
+        return "";
+    if (value.find_first_of(" []") != std::string::npos)
+        return "\"" + value + "\"";
+
+    return value;
 }
 
 std::string RichText::escape(const std::string& text){

@@ -505,12 +505,6 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
 
     ui.primitiveType = PrimitiveType::TRIANGLES;
 
-    // room for a longer text the game gives a text edit, zero has no limit
-    const size_t textSize = StringUtils::countCodepoints(text.text);
-    while (text.maxTextSize > 0 && text.maxTextSize < textSize){
-        text.maxTextSize *= 2;
-    }
-
     // a copy of the component has its own
     if (!text.layout || text.layout.use_count() > 1)
         text.layout = std::make_shared<TextLayout>();
@@ -522,6 +516,13 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
         textLayout.text.setPlain(text.text, text.align);
     }
     text.stylesVersion = TextStyles::getVersion();
+
+    // room for a longer text, zero has no limit;
+    // a rich text counts the letters it shows, not its tags
+    const size_t textSize = text.richText ? textLayout.text.codepoints.size() : StringUtils::countCodepoints(text.text);
+    while (text.maxTextSize > 0 && text.maxTextSize < textSize){
+        text.maxTextSize *= 2;
+    }
 
     TextLayout::Options options;
     options.fontSize = (float)text.fontSize;
@@ -541,8 +542,9 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
 
     textLayout.build(*text.stbtext, options, textQuads);
 
-    text.charPositions = textLayout.charPositions;
-    text.charExtents = textLayout.charExtents;
+    // the component keeps them, the layout reuses the old ones
+    text.charPositions.swap(textLayout.charPositions);
+    text.charExtents.swap(textLayout.charExtents);
 
     if (!text.fixedWidth)
         layout.width = textLayout.width;
@@ -1101,13 +1103,42 @@ Rect UISystem::getScrollArea(Entity entity){
     return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
 }
 
+// the fewest bars that agree, as each can call the other
+void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize){
+    Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
+    Transform* horizontal = scene->findComponent<Transform>(view.horizontalBar);
+    const UILayoutComponent* verticalLayout = scene->findComponent<UILayoutComponent>(view.verticalBar);
+    const UILayoutComponent* horizontalLayout = scene->findComponent<UILayoutComponent>(view.horizontalBar);
+    const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+    const ImageComponent& img = getImage(scene, entity);
+
+    const float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight;
+    const float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom;
+    const float barWidth = verticalLayout ? (float)verticalLayout->width : 0.0f;
+    const float barHeight = horizontalLayout ? (float)horizontalLayout->height : 0.0f;
+
+    bool showVertical = view.scrollVertical && !view.autoHideBars;
+    bool showHorizontal = view.scrollHorizontal && !view.autoHideBars;
+    // from none, a bar only adds the other
+    for (int i = 0; i < 3 && view.autoHideBars; i++){
+        const bool needVertical = view.scrollVertical && contentSize.y > height - (showHorizontal ? barHeight : 0.0f) + 0.001f;
+        const bool needHorizontal = view.scrollHorizontal && contentSize.x > width - (showVertical ? barWidth : 0.0f) + 0.001f;
+        if (needVertical == showVertical && needHorizontal == showHorizontal)
+            break;
+        showVertical = needVertical;
+        showHorizontal = needHorizontal;
+    }
+
+    if (vertical)
+        vertical->visible = showVertical;
+    if (horizontal)
+        horizontal->visible = showHorizontal;
+}
+
 void UISystem::updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll){
     ScrollbarComponent* scrollbar = scene->findComponent<ScrollbarComponent>(bar);
     if (!scrollbar)
         return;
-
-    const bool scrolls = (bar == view.verticalBar) ? view.scrollVertical : view.scrollHorizontal;
-    scene->getComponent<Transform>(bar).visible = scrolls && (maxScroll > 0 || !view.autoHideBars);
 
     float barSize = 1.0f;
     if (maxScroll > 0)
@@ -1126,10 +1157,12 @@ void UISystem::updateScrollView(double dt, Entity entity){
     const UILayoutComponent* content = scene->findComponent<UILayoutComponent>(view.content);
     Transform* transform = scene->findComponent<Transform>(view.content);
 
-    const Rect area = getScrollArea(entity);
     Vector2 contentSize(0, 0);
     if (content && transform)
         contentSize = Vector2(content->width * transform->scale.x, content->height * transform->scale.y);
+
+    fitScrollBars(entity, view, contentSize);
+    const Rect area = getScrollArea(entity);
 
     const Vector2 lastMax = view.maxScroll;
     view.maxScroll.x = view.scrollHorizontal ? std::max(contentSize.x - area.getWidth(), 0.0f) : 0.0f;
@@ -3538,7 +3571,7 @@ bool UISystem::eventOnKeyDown(int key, bool repeat, int mods){
         if (key == D_KEY_C || key == D_KEY_INSERT){
             return copySelection();
         }else if (key == D_KEY_A && text->selectable && text->layout){
-            selectText(selectedText, 0, (int)text->layout->text.codepoints.size());
+            selectText(selectedText, 0, (int)getRevealedEnd(*text));
             return true;
         }
     }
@@ -3869,15 +3902,37 @@ Vector2 UISystem::getTextPoint(Entity entity, const TextComponent& text, float x
     return point;
 }
 
+size_t UISystem::getRevealedEnd(const TextComponent& text) const{
+    const size_t size = text.layout ? text.layout->text.codepoints.size() : 0;
+
+    return (text.visibleCharacters >= 0) ? std::min(size, (size_t)text.visibleCharacters) : size;
+}
+
 int UISystem::getTextAreaAt(Entity entity, const std::vector<TextArea> TextLayout::* areas, float x, float y){
     const TextComponent* text = scene->findComponent<TextComponent>(entity);
     if (!text || !text->layout || ((*text->layout).*areas).empty())
         return -1;
+    const TextLayout& layout = *text->layout;
 
+    // a fixed size cuts off what it doesn't draw
     const Vector2 point = getTextPoint(entity, *text, x, y);
-    for (const TextArea& area : (*text->layout).*areas){
-        const bool visible = text->visibleCharacters < 0 || (int)area.character < text->visibleCharacters;
-        if (visible && Rect(area.rect).contains(point))
+    const UILayoutComponent& box = scene->getComponent<UILayoutComponent>(entity);
+    if (text->fixedWidth && box.width > 0 && (point.x < 0.0f || point.x > box.width))
+        return -1;
+    if (text->fixedHeight && box.height > 0 && (point.y < -layout.ascent || point.y > box.height - layout.ascent))
+        return -1;
+
+    for (const TextArea& area : layout.*areas){
+        if (!Rect(area.rect).contains(point))
+            continue;
+        if (text->visibleCharacters < 0)
+            return area.index;
+        // only the letters shown yet, the one under the pointer
+        const int character = layout.getCharacterAt(point, text->charExtents);
+        if (character < 0 || (size_t)character >= getRevealedEnd(*text))
+            continue;
+        const TextStyle& style = layout.text.styles[layout.text.styleIndices[character]];
+        if ((areas == &TextLayout::links ? style.link : style.hint) == area.index)
             return area.index;
     }
 
@@ -3903,7 +3958,7 @@ int UISystem::getCaretAt(Entity entity, float x, float y){
     // not laid out yet, or the view is being destroyed
     if (!text.layout)
         return 0;
-    const int caret = (int)text.layout->getCaretAt(getTextPoint(entity, text, x, y));
+    const int caret = (int)text.layout->getCaretAt(getTextPoint(entity, text, x, y), text.charExtents);
 
     return (text.visibleCharacters >= 0) ? std::min(caret, text.visibleCharacters) : caret;
 }
@@ -3992,16 +4047,19 @@ int UISystem::getHintAt(Entity entity, float x, float y){
 }
 
 void UISystem::setHoveredHint(Entity entity, int index){
-    // the event of a link can have removed it
+    // the event of a link can have changed or removed it
     const TextComponent* hinted = scene->findComponent<TextComponent>(entity);
-    if (!hinted || !hinted->layout)
+    if (!hinted || !hinted->layout || index < 0 || index >= (int)hinted->layout->text.hints.size())
         index = -1;
-    if (entity == hintText && index == hoveredHint)
+    if (index < 0)
+        entity = NULL_ENTITY;
+    // a text set again can have another hint at the same place
+    const std::string value = (index >= 0) ? hinted->layout->text.hints[index] : "";
+    if (entity == hintText && index == hoveredHint && value == hint)
         return;
 
     const Entity lastEntity = hintText;
     const std::string lastHint = hint;
-    const std::string value = (index >= 0) ? hinted->layout->text.hints[index] : "";
     hideHint();
     hintText = (index >= 0) ? entity : NULL_ENTITY;
     hoveredHint = index;
@@ -4336,8 +4394,9 @@ bool UISystem::eventOnPointerUp(float x, float y){
                             if (isLiveUIEntity(lastUIFromPointer) && isOverSelectable(lastUIFromPointer, x, y)){
                                 size_t start, end;
                                 const TextComponent& word = scene->getComponent<TextComponent>(lastUIFromPointer);
-                                word.layout->getWordAt(getTextPoint(lastUIFromPointer, word, x, y), start, end);
-                                selectText(lastUIFromPointer, (int)start, (int)end);
+                                word.layout->getWordAt(getTextPoint(lastUIFromPointer, word, x, y), word.charExtents, start, end);
+                                const size_t shown = getRevealedEnd(word);
+                                selectText(lastUIFromPointer, (int)std::min(start, shown), (int)std::min(end, shown));
                             }
                             lastUIFromClick = NULL_ENTITY;
                             lastClickTime = -1.0;
@@ -4586,7 +4645,6 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
 
     Entity currentUIFromPointerHover = NULL_ENTITY;
     Entity currentHintText = NULL_ENTITY;
-    int currentHint = -1;
 
     for (int i = 0; i < layouts->size(); i++){
         UILayoutComponent& layout = layouts->getComponentFromIndex(i);
@@ -4602,10 +4660,8 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
             // a hint does not take the pointer, but what does can cover it
             const bool over = isPointerOver(entity, signature, x, y);
             const int hintAt = getHintAt(entity, x, y);
-            if (over || hintAt >= 0){
+            if (over || hintAt >= 0)
                 currentHintText = entity;
-                currentHint = hintAt;
-            }
 
             if (over){
                 currentUIFromPointerHover = entity;
@@ -4651,7 +4707,8 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
     }
 
     setHoveredLink(currentUIFromPointerHover, getLinkAt(currentUIFromPointerHover, x, y));
-    setHoveredHint(currentHintText, currentHint);
+    // after the link events, which can change the text
+    setHoveredHint(currentHintText, currentHintText != NULL_ENTITY ? getHintAt(currentHintText, x, y) : -1);
     setHovered(currentUIFromPointerHover, x, y);
 }
 
