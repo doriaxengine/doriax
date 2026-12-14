@@ -144,6 +144,7 @@ std::string editor::EditorExtension::addMenuItem(const std::string& path, std::f
 
 std::string editor::EditorExtension::addWindow(const std::string& title, std::function<void()> draw, bool open) {
     if (manager.isDrawing()) return "Editor.addWindow can't run while a window draws";
+    if (title.empty()) return "Editor.addWindow: the title is empty";
     for (Window& window : windows) {
         if (window.title == title) {
             window.draw = std::move(draw);
@@ -267,7 +268,7 @@ std::string editor::EditorExtension::setThumbnail(const std::string& path, const
         return std::find(type.extensions.begin(), type.extensions.end(), extension) != type.extensions.end();
     });
     if (!mine) return "Editor.setThumbnail(\"" + path + "\"): the file is of no asset type of the plugin";
-    if (!manager.setThumbnail(path, image)) return "Editor.setThumbnail(\"" + path + "\"): the file is outside the assets";
+    if (!manager.setThumbnail(path, image)) return "Editor.setThumbnail(\"" + path + "\"): the file is outside the assets, or the image outside the project";
     return "";
 }
 
@@ -304,6 +305,13 @@ editor::EditorExtension::CallState editor::EditorExtension::call(const std::stri
     if (!project) return CallState::NoProject;
     if (ai::EditorActionExecutor::mustWait(project, action, arguments)) return CallState::Busy;
 
+    // from a draw, an import or beforeExport it would run in itself
+    if (action == "export_project" && (manager.isBusy() || ExtensionGizmo::isDrawing())) {
+        result = ai::ActionResult();
+        result.success = false;
+        result.message = "export_project can't run from a draw function, an import or beforeExport; call it from a menu item or a button's next frame";
+        return CallState::Ran;
+    }
     const std::string source = "Plugin " + plugin;
     ai::HttpClient httpClient;
     ai::EditorActionExecutor executor(project, manager.getResourcesWindow(), &httpClient);
@@ -427,9 +435,13 @@ void editor::EditorExtension::updateRuns() {
         if (run->output.size() > keep) {
             // not into a line its function has not had yet
             const size_t over = run->output.size() - keep;
-            const size_t cut = run->line ? std::min(over, run->lineStart) : over;
-            run->output.erase(0, cut);
-            run->lineStart -= cut;
+            // a line longer than all of it gives way too
+            const size_t cut = (run->line && run->lineStart > 0) ? std::min(over, run->lineStart) : over;
+            // from the start of a character
+            size_t whole = cut;
+            while (whole < run->output.size() && (static_cast<unsigned char>(run->output[whole]) & 0xC0) == 0x80) whole++;
+            run->output.erase(0, whole);
+            run->lineStart = run->lineStart > whole ? run->lineStart - whole : 0;
         }
         if (!ended) continue;
 

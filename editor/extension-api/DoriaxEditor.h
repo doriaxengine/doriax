@@ -313,6 +313,8 @@ namespace doriax_editor {
                                 at = next;
                             }
                         }
+                        // half of a pair alone is no character
+                        if (code >= 0xD800 && code < 0xE000) code = 0xFFFD;
                         appendUtf8(out, code);
                         break;
                     }
@@ -556,7 +558,11 @@ namespace doriax_editor {
         }
 
         inline void stop() {
+            // out of reach first: a destructor may call cancel()
+            state().runs.clear();
+            std::list<std::shared_ptr<void>> functions = std::move(state().functions);
             state().functions.clear();
+            guard([&] { functions.clear(); });
             state().api = nullptr;
         }
 
@@ -996,7 +1002,7 @@ namespace doriax_editor {
         // The image the Resources window shows for a file of the plugin's
         // asset types, relative to the project folder or absolute; empty
         // removes it
-        inline void setThumbnail(const std::string& path, const std::string& image) {
+        inline void setThumbnail(const std::string& path, const std::string& image = "") {
             detail::check(detail::api()->setThumbnail(detail::api()->host, path.c_str(), image.empty() ? nullptr : image.c_str()));
         }
 

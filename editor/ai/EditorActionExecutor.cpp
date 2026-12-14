@@ -4425,7 +4425,7 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
             ProjectUtils::slotTexture(sceneProject->scene, entity, ComponentType::MeshComponent, textureProperty, imagePath));
     }
     ProjectUtils::addSheetFramesCmds(project, sceneId, entity, *packed, frames, multiCmd);
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Added " + std::to_string(frames.size()) + " frames through the command history.",
         Json{{"frame_count", sprite->numFramesRect}});
@@ -8276,7 +8276,7 @@ ActionResult EditorActionExecutor::setComponentProperties(const Json& arguments)
         ++applied;
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
     return okResult("Set component properties through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"applied_count", applied}});
@@ -8567,7 +8567,7 @@ ActionResult EditorActionExecutor::addTilemapTile(const Json& arguments) {
                                     tilePrefix + ".height", tileH);
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, ComponentType::TilemapComponent,
                                            "numTiles", freeSlot + 1);
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
     return okResult("Added tilemap tile through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"tile_index", freeSlot}});
@@ -8720,7 +8720,7 @@ ActionResult EditorActionExecutor::setKeyframeTimes(const Json& arguments) {
             project, sceneId, entity, ComponentType::KeyframeTracksComponent, "easings", newEasings);
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Set keyframe times through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"count", times.size()}});
@@ -8883,7 +8883,7 @@ ActionResult EditorActionExecutor::setKeyframeTrack(const Json& arguments) {
     if (!rotations.empty()) setValues(ComponentType::RotateTracksComponent, rotations);
     if (!scales.empty()) setValues(ComponentType::ScaleTracksComponent, scales);
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     CommandHandle::get(sceneId)->addCommand(multiCmd);
     return okResult("Set keyframe track through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"count", times.size()}});

@@ -1327,8 +1327,7 @@ void editor::SceneRender::mouseReleaseEvent(float x, float y){
     toolslayer.mouseRelease();
 
     if (lastCommand){
-        // a newer command may have taken it over in a merge
-        if (CommandHandle::get(lastCommandScene)->contains(lastCommand)) lastCommand->setNoMerge();
+        editor::Command::seal(lastCommand);
         lastCommand = nullptr;
     }
 }
@@ -1375,7 +1374,6 @@ Vector2 editor::SceneRender::lockObject2DAspectRatio(const Vector2& startSize, c
 
 void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio){
     mouseRay = camera->screenToRay(x, y);
-    lastCommandScene = sceneId;
 
     if (TerrainEditWindow* terrainEditWindow = Backend::getApp().getTerrainEditWindow()){
         if (terrainEditWindow->isEditingScene(scene)){
@@ -2118,7 +2116,6 @@ float editor::SceneRender::snapAnchorPoint(float value, float threshold, const s
 }
 
 void editor::SceneRender::dragAnchors(const Vector3& point, Project* project, size_t sceneId, Entity entity, bool moveCorner, bool snap){
-    lastCommandScene = sceneId;
     SceneProject* sceneProject = project->getScene(sceneId);
     float areaWidth = anchorStartArea.getWidth();
     float areaHeight = anchorStartArea.getHeight();

@@ -55,6 +55,10 @@ namespace doriax::editor{
             return otherCmd != nullptr && sceneId == otherCmd->sceneId && entity == otherCmd->entity;
         }
 
+        void getTargets(std::vector<uint32_t>& entities) const override{
+            entities.push_back(entity);
+        }
+
         bool mergeWith(Command* otherCommand) override{
             UILayoutSizeCmd* otherCmd = dynamic_cast<UILayoutSizeCmd*>(otherCommand);
             if (canMergeWith(otherCmd)){

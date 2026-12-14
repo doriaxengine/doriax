@@ -3893,6 +3893,10 @@ bool editor::Project::visitMaterialFiles(const std::function<bool(Material&)>& v
 static std::string checkRootDirOf(const std::filesystem::path& projectPath, const std::filesystem::path& dir, const std::string& name){
     const fs::path resolved = resolveRootDir(projectPath, dir);
     const std::string shown = "The " + name + " \"" + editor::FileUtils::pathToGenericUtf8(dir) + "\"";
+    // ".." after a link goes up from where the link leads
+    if (std::find(dir.begin(), dir.end(), fs::path("..")) != dir.end()){
+        return shown + " has \"..\" in it; name the folder from the project's";
+    }
     std::error_code projectEc;
     std::error_code dirEc;
     const fs::path realProject = fs::weakly_canonical(projectPath, projectEc);
@@ -3918,6 +3922,12 @@ static std::string checkRootDirOf(const std::filesystem::path& projectPath, cons
     if (!editor::FileUtils::isWithin(real, realProject)){
         return shown + " leads outside the project folder through a link";
     }
+    for (const fs::path& part : real.lexically_relative(realProject)){
+        const std::string folder = editor::FileUtils::pathToUtf8(part);
+        if (!folder.empty() && folder != "." && folder[0] == '.'){
+            return shown + " leads to a hidden folder, which the editor and exports leave out";
+        }
+    }
     return "";
 }
 
@@ -3931,7 +3941,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     const fs::path newAssetsRoot = resolveRootDir(projectPath, newAssetsDir);
     const fs::path newLuaRoot = resolveRootDir(projectPath, newLuaDir);
 
-    if (projectPath.empty() || (oldAssetsRoot == newAssetsRoot && oldLuaRoot == newLuaRoot)){
+    if (projectPath.empty()){
         assetsDir = newAssetsDir;
         luaDir = newLuaDir;
         return true;
@@ -3950,6 +3960,12 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         if (!outside.empty()){
             return fail("Asset directories not changed: " + outside);
         }
+    }
+
+    if (oldAssetsRoot == newAssetsRoot && oldLuaRoot == newLuaRoot){
+        assetsDir = newAssetsDir;
+        luaDir = newLuaDir;
+        return true;
     }
 
     if (!canHoldDirectory(newAssetsRoot) || !canHoldDirectory(newLuaRoot)){

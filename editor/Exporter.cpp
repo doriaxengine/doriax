@@ -2573,7 +2573,7 @@ bool editor::Exporter::copyAssets() try {
             for (const fs::path& output : PluginImports::listOutputs(project->getImportPath(), FileUtils::pathToGenericUtf8(relPath), pluginImports)) {
                 const fs::path outputRelPath = relPath.parent_path() / output.filename();
                 std::error_code outputEc;
-                if (!fs::is_regular_file(output, outputEc)) {
+                if (!fs::is_regular_file(fs::symlink_status(output, outputEc))) {
                     setError("Cannot export: " + outputRelPath.generic_string() + ", which the " + imported->second.plugin +
                         " plugin imported from " + relPath.generic_string() + ", is missing. Open the project in the editor, or export with the plugin running, to import it again.");
                     return false;

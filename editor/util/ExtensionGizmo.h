@@ -34,6 +34,8 @@ namespace doriax::editor::ExtensionGizmo {
     bool end();
     bool isDrawing();
     void abandon();
+    // Ends a drag whose plugin goes, with its undo step
+    void cancel();
     bool hasView();
     bool isDragging();
     void update();

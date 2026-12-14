@@ -93,6 +93,10 @@ bool editor::ExtensionManager::isHeadless() const {
     return headless;
 }
 
+bool editor::ExtensionManager::isBusy() const {
+    return busy > 0 || drawing;
+}
+
 bool editor::ExtensionManager::hasInspectors() const {
     return std::any_of(extensions.begin(), extensions.end(), [](const auto& part) { return !part->inspectors.empty(); });
 }
@@ -136,7 +140,11 @@ std::string editor::ExtensionManager::run(const std::string& event, const std::v
             }
         }
     }
-    return dispatch({event, args});
+    if (event != "beforeExport") return dispatch({event, args});
+    busy++;
+    const std::string stopped = dispatch({event, args});
+    busy--;
+    return stopped;
 }
 
 std::string editor::ExtensionManager::importForExport() {
@@ -198,7 +206,8 @@ void editor::ExtensionManager::updateFiles(const fs::path& projectPath, double n
                     std::lock_guard<std::mutex> lock(eventsMutex);
                     events.insert(events.end(), scan.events.begin(), scan.events.end());
                 }
-                if (imports) {
+                // not under an export, which copies what imports made
+                if (imports && !(project && project->areFbxImportsPaused())) {
                     reconcileImports(files, !importsChecked);
                     importsChecked = true;
                 }
@@ -422,7 +431,7 @@ void editor::ExtensionManager::loadHeadless(Project* project, bool trust) {
     runsWaited = true;
 }
 
-void editor::ExtensionManager::closeHeadless() {
+bool editor::ExtensionManager::closeHeadless() {
 #ifndef _WIN32
     // Ctrl+C stops the wait; the programs end with the plugins
     waitInterrupted = 0;
@@ -471,6 +480,11 @@ void editor::ExtensionManager::closeHeadless() {
     loadedProjectPath.clear();
     headless = false;
     runsWaited = false;
+#ifndef _WIN32
+    return !waitInterrupted;
+#else
+    return true;
+#endif
 }
 
 const std::vector<std::string>& editor::ExtensionManager::getUntrustedPlugins() const {
@@ -524,6 +538,7 @@ void editor::ExtensionManager::load(const std::map<std::string, std::set<std::st
 
 void editor::ExtensionManager::unload() {
     flushAssetRecord();
+    ExtensionGizmo::cancel();
     stopFiles();
     picked.clear();
     extensions.clear();
@@ -646,7 +661,7 @@ bool editor::ExtensionManager::drawGizmos(const ExtensionGizmo::View& view, cons
     for (size_t e = 0; e < extensions.size() && ExtensionGizmo::hasView(); e++) {
         EditorExtension& extension = *extensions[e];
         if (extension.gizmos.empty()) continue;
-        ExtensionGizmo::setOwner(extension.getPlugin());
+        ExtensionGizmo::setOwner(extension.getPlugin() + ":" + extension.getKind());
         // a copy: a gizmo can add others
         const auto gizmos = extension.gizmos;
         for (const auto& draw : gizmos) {
@@ -806,9 +821,10 @@ bool editor::ExtensionManager::setThumbnail(const std::string& path, const std::
     const std::string asset = toAssetPath(path);
     if (asset.empty()) return false;
     PluginImports::Record& record = getAssetRecord();
-    fs::path file = FileUtils::pathFromUtf8(image);
-    const fs::path inProject = file.lexically_normal().lexically_relative(project->getProjectPath().lexically_normal());
-    if (file.is_absolute() && !inProject.empty() && *inProject.begin() != "..") file = inProject;
+    fs::path file = FileUtils::pathFromUtf8(image).lexically_normal();
+    if (file.is_absolute()) file = file.lexically_relative(project->getProjectPath().lexically_normal());
+    // an image of the project, as the record names nothing outside it
+    if (!image.empty() && (file.empty() || file.is_absolute() || *file.begin() == "..")) return false;
     if (image.empty()) record.thumbnails.erase(asset);
     else record.thumbnails[asset] = FileUtils::pathToGenericUtf8(file);
     saveAssetRecord();
@@ -909,7 +925,7 @@ void editor::ExtensionManager::reconcileImports(const std::map<std::string, fs::
             imported->second.shipSource = type->shipSource;
             saveAssetRecord();
         }
-        if (current && checkOutputs) current = PluginImports::hasOutputs(importPath, asset, imported->second);
+        if (current && checkOutputs) current = imported->second.listed && PluginImports::hasOutputs(importPath, asset, imported->second);
         // a record from before hashes were kept is made again once
         if (current && forExport) current = imported->second.hash == hash;
         if (current) continue;
@@ -984,7 +1000,9 @@ bool editor::ExtensionManager::importAsset(const std::string& path, std::string&
     std::string thumbnail;
     const bool hadThumbnail = getAssetRecord().thumbnails.count(asset) > 0;
     if (hadThumbnail) thumbnail = getAssetRecord().thumbnails[asset];
+    busy++;
     std::string reason = importFile(path, FileUtils::pathToGenericUtf8(staged), asset);
+    busy--;
 
     PluginImports::Record& record = getAssetRecord();
     const fs::path folder = (importPath / assetPath).parent_path();
@@ -1039,9 +1057,10 @@ bool editor::ExtensionManager::importAsset(const std::string& path, std::string&
         const auto shown = record.thumbnails.find(asset);
         if (shown != record.thumbnails.end()) {
             const fs::path at = FileUtils::pathFromUtf8(shown->second);
-            const fs::path from = staged.lexically_relative(project->getProjectPath());
+            const fs::path root = project->getProjectPath().lexically_normal();
+            const fs::path from = staged.lexically_normal().lexically_relative(root);
             if (at.parent_path() == from.parent_path() || at.parent_path() == staging) {
-                shown->second = FileUtils::pathToGenericUtf8((folder / at.filename()).lexically_relative(project->getProjectPath()));
+                shown->second = FileUtils::pathToGenericUtf8((folder / at.filename()).lexically_normal().lexically_relative(root));
             }
         }
         record.imports[asset] = made;
@@ -1082,7 +1101,7 @@ std::string editor::ExtensionManager::importAll() {
     // with no importer left too: what the last ones made is retired
     if (!project || loadedProjectPath.empty() || (!hasImports() && getAssetRecord().imports.empty()) || !scansAssets()) return "";
     const FileScan scan = scanFiles(loadedProjectPath, {}, false);
-    if (!scan.complete) return "";
+    if (!scan.complete) return "The project's files could not be read to import what plugins make of them";
     reconcileImports(scan.files, true, true);
     while (!importQueue.empty()) {
         const std::string path = importQueue.front();
@@ -1183,7 +1202,7 @@ void editor::ExtensionManager::drawWindows() {
             if (!extension->windows[w].open) continue;
             const std::string title = extension->windows[w].title;
             // the id keeps plugins apart and docking across reloads
-            const std::string name = windowLabel(extensions, extension->getPlugin(), title) + "###plugin:" + extension->getPlugin() + ":" + title;
+            const std::string name = windowLabel(extensions, extension->getPlugin(), title) + "###plugin:" + extension->getPlugin() + ":" + extension->getKind() + ":" + title;
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             const float step = Theme::dpi(28.0f) * static_cast<float>(cascade++ % 8);
             ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.3f + step,

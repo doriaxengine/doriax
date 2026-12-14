@@ -1044,7 +1044,7 @@ void editor::SceneWindow::handleTileRectDragDrop(SceneProject* sceneProject) {
                                     tilePrefix + ".height", tileH);
                                 multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entity, ComponentType::TilemapComponent,
                                     "numTiles", (unsigned int)(freeSlot + 1));
-                                multiCmd->setNoMerge();
+                                editor::Command::seal(multiCmd);
                                 CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
 
                                 focusSceneWindow(*sceneProject);

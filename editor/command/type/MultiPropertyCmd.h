@@ -6,6 +6,7 @@
 #include "command/Command.h"
 #include "PropertyCmd.h"
 #include <vector>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -66,22 +67,68 @@ namespace doriax::editor {
             return false;
         }
 
-        // child by child, the next step of one edit; else no change
         bool canMergeWith(const Command* otherCommand) const override {
             const MultiPropertyCmd* otherMultiCmd = dynamic_cast<const MultiPropertyCmd*>(otherCommand);
-            if (!otherMultiCmd || otherMultiCmd->commands.size() != commands.size()) return false;
-            for (size_t i = 0; i < commands.size(); i++) {
-                if (!commands[i]->canMergeWith(otherMultiCmd->commands[i].get())) return false;
+            if (!otherMultiCmd) return false;
+            for (const auto& older : otherMultiCmd->commands) {
+                for (const auto& cmd : commands) {
+                    if (cmd->canMergeWith(older.get())) return true;
+                }
             }
-            return true;
+            return false;
         }
 
+        // Each older child goes into the child of the same property that
+        // has its entities, or stays whole, placed first
         bool mergeWith(Command* otherCommand) override {
             if (!canMergeWith(otherCommand)) return false;
             MultiPropertyCmd* otherMultiCmd = static_cast<MultiPropertyCmd*>(otherCommand);
+
+            std::vector<std::vector<uint32_t>> targets(commands.size());
             for (size_t i = 0; i < commands.size(); i++) {
-                commands[i]->mergeWith(otherMultiCmd->commands[i].get());
+                commands[i]->getTargets(targets[i]);
             }
+            const auto has = [](const std::vector<uint32_t>& list, uint32_t entity) {
+                return std::find(list.begin(), list.end(), entity) != list.end();
+            };
+
+            std::vector<std::unique_ptr<Command>> kept;
+            const size_t count = commands.size();
+            for (auto& older : otherMultiCmd->commands) {
+                std::vector<uint32_t> entities;
+                older->getTargets(entities);
+                // the child that shares most entities with it
+                size_t best = count;
+                size_t shared = 0;
+                for (size_t i = 0; i < count; i++) {
+                    if (!commands[i]->canMergeWith(older.get())) continue;
+                    size_t common = 0;
+                    for (uint32_t entity : entities) common += has(targets[i], entity) ? 1 : 0;
+                    if (best == count || common > shared) {
+                        best = i;
+                        shared = common;
+                    }
+                }
+                // its other entities can't be of a sibling of that child
+                bool merge = best != count;
+                for (size_t i = 0; merge && i < count; i++) {
+                    if (i == best || !commands[i]->canMergeWith(older.get())) continue;
+                    for (uint32_t entity : entities) {
+                        if (!has(targets[best], entity) && has(targets[i], entity)) merge = false;
+                    }
+                }
+                if (merge && commands[best]->mergeWith(older.get())) {
+                    for (uint32_t entity : entities) {
+                        if (!has(targets[best], entity)) targets[best].push_back(entity);
+                    }
+                } else {
+                    kept.push_back(std::move(older));
+                }
+            }
+            for (auto& cmd : commands) {
+                kept.push_back(std::move(cmd));
+            }
+            commands = std::move(kept);
             return true;
         }
 

@@ -2665,7 +2665,7 @@ editor::Command* editor::ProjectUtils::buildDuplicateTileCmd(Project* project, u
 
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(newSlot + 1));
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     return multiCmd;
 }
 
@@ -2705,7 +2705,7 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
     // Decrement count
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(tilemap->numTiles - 1));
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     return multiCmd;
 }
 
@@ -2724,7 +2724,7 @@ editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, 
     newInstances.erase(newInstances.begin() + instanceIndex);
 
     auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances);
-    cmd->setNoMerge();
+    editor::Command::seal(cmd);
     return cmd;
 }
 
@@ -2743,7 +2743,7 @@ editor::Command* editor::ProjectUtils::buildDuplicateInstanceCmd(Project* projec
     newInstances.push_back(instmesh->instances[instanceIndex]);
 
     auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances);
-    cmd->setNoMerge();
+    editor::Command::seal(cmd);
     return cmd;
 }
 

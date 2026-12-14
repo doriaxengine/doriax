@@ -35,7 +35,7 @@ namespace doriax::editor {
         void update(Project* project, ResourcesWindow* resourcesWindow);
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
-        void closeHeadless();
+        bool closeHeadless();
         void reload();
         std::vector<std::string> takeTrustRequest();
 
@@ -73,6 +73,7 @@ namespace doriax::editor {
         ResourcesWindow* getResourcesWindow() const;
         bool isDrawing() const;
         bool isHeadless() const;
+        bool isBusy() const;
         bool areRunsWaited() const;
 
     private:
@@ -126,6 +127,8 @@ namespace doriax::editor {
         bool assetsOutsideTold = false;
         bool importsChecked = false;
         bool assetRecordDirty = false;
+        // inside beforeExport or an import, where an export can't start
+        int busy = 0;
         bool headless = false;
         bool runsWaited = false;
 

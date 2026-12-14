@@ -3,8 +3,6 @@
 
 #include "ObjectTransformCmd.h"
 
-#include <algorithm>
-
 using namespace doriax;
 
 editor::ObjectTransformCmd::ObjectTransformCmd(Project* project, size_t sceneId, Entity entity, Matrix4 localMatrix){
@@ -84,11 +82,13 @@ void editor::ObjectTransformCmd::undo(){
 
 bool editor::ObjectTransformCmd::canMergeWith(const editor::Command* otherCommand) const{
     const ObjectTransformCmd* otherCmd = dynamic_cast<const ObjectTransformCmd*>(otherCommand);
-    if (otherCmd == nullptr || sceneId != otherCmd->sceneId || props.size() != otherCmd->props.size()){
-        return false;
+    return otherCmd != nullptr && sceneId == otherCmd->sceneId;
+}
+
+void editor::ObjectTransformCmd::getTargets(std::vector<uint32_t>& entities) const{
+    for (auto const& [entity, value] : props){
+        entities.push_back(entity);
     }
-    return std::equal(props.begin(), props.end(), otherCmd->props.begin(),
-        [](const auto& a, const auto& b) { return a.first == b.first; });
 }
 
 bool editor::ObjectTransformCmd::mergeWith(editor::Command* otherCommand){

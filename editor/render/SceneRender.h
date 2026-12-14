@@ -100,7 +100,6 @@ namespace doriax::editor{
         float selectionOffset;
 
         Command* lastCommand;
-        size_t lastCommandScene = 0;
 
         CursorSelected cursorSelected;
 

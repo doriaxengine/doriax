@@ -636,8 +636,10 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
     Exporter exporter;
     const bool success = exporter.exportProject(&project, config);
     const ExportProgress progress = exporter.getProgress();
-    extensions.closeHeadless();
+    const bool waited = extensions.closeHeadless();
     exportHost.extensions = nullptr;
+    // stopped with Ctrl+C while the plugins' programs ran
+    if (!waited) return 130;
 
     if (!success) {
         if (!progress.errorMessage.empty()) {

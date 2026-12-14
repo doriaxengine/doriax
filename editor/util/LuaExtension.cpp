@@ -288,16 +288,18 @@ namespace {
             return luaL_error(L, "Editor.addAssetType: extensions is a text or a list of texts, as \".txt\"");
         }
         if (!lua_isnil(L, 5)) lua_tostring(L, 5);
+        // read with no C++ object alive, as its __index can raise
+        lua_getfield(L, 1, "shipSource");
+        const bool shipSource = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
         bool failed = false;
         {
             editor::EditorExtension::AssetType type;
             type.name = lua_tostring(L, 2);
+            type.shipSource = shipSource;
             for (int i = 0; i < count; i++) type.extensions.push_back(lua_tostring(L, 9 + i));
             if (lua_isstring(L, 4)) type.icon = lua_tostring(L, 4);
             if (!lua_isnil(L, 5)) type.version = lua_tostring(L, 5);
-            lua_getfield(L, 1, "shipSource");
-            type.shipSource = lua_toboolean(L, -1) != 0;
-            lua_pop(L, 1);
             editor::LuaExtension* extension = getExtension(L);
             if (lua_isfunction(L, 6)) {
                 const auto function = std::make_shared<LuaFunction>(L, 6);
@@ -430,8 +432,10 @@ namespace {
             if (extension->getRunFolder(lua_isstring(L, 4) ? lua_tostring(L, 4) : "", folder)) {
                 std::vector<std::string> program;
                 for (lua_Integer i = 1; i <= count; i++) {
+                    // the options' __index may have changed the list since
                     lua_rawgeti(L, 1, i);
-                    program.push_back(lua_tostring(L, -1));
+                    const char* text = lua_tostring(L, -1);
+                    program.push_back(text ? text : "");
                     lua_pop(L, 1);
                 }
                 const auto done = std::make_shared<LuaFunction>(L, 2);

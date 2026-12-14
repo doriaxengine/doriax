@@ -20,6 +20,13 @@ editor::CommandHistory::~CommandHistory(){
 }
 
 bool editor::CommandHistory::addCommand(editor::Command* cmd){
+    // a pointer kept from an earlier frame: deleted, or here already
+    if (!Command::isAlive(cmd)){
+        return false;
+    }
+    if (contains(cmd)){
+        return true;
+    }
     if (cmd->execute()){
         if (index < list.size()){
             for (auto it = list.begin() + index; it != list.end(); ++it) {

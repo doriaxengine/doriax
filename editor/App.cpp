@@ -1865,7 +1865,7 @@ void editor::App::deleteSelection() {
             }
         }
         if (lastCmd) {
-            lastCmd->setNoMerge();
+            editor::Command::seal(lastCmd);
         }
     }
 }

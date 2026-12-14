@@ -219,6 +219,7 @@ public:
     static bool isWithin(const std::filesystem::path& path, const std::filesystem::path& folder) {
         const std::filesystem::path inner = path.lexically_normal();
         const std::filesystem::path outer = folder.lexically_normal();
+        if (outer.empty()) return false;
         auto part = inner.begin();
         for (auto it = outer.begin(); it != outer.end(); ++it) {
             if (it->empty() && std::next(it) == outer.end()) break;

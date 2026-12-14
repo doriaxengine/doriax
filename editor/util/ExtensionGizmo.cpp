@@ -108,6 +108,10 @@ bool editor::ExtensionGizmo::isDrawing() {
     return drawing;
 }
 
+void editor::ExtensionGizmo::cancel() {
+    endDrag();
+}
+
 void editor::ExtensionGizmo::abandon() {
     view.camera = nullptr;
 }

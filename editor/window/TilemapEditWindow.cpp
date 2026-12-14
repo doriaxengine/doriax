@@ -361,7 +361,7 @@ Command* editor::TilemapEditWindow::buildApplySliceCmd(Project* project, uint32_
             "tiles[" + std::to_string(i) + "].rectId", rectRemap[rectId]);
     }
 
-    multiCmd->setNoMerge();
+    editor::Command::seal(multiCmd);
     return multiCmd;
 }
 
@@ -1184,7 +1184,7 @@ void editor::TilemapEditWindow::drawLayerBar(SceneProject* sceneProject){
         }
         if (Widgets::iconButton("##tilemap_vis", visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH, ImVec2(buttonSize, buttonSize))){
             PropertyCmd<bool>* cmd = new PropertyCmd<bool>(project, sceneProject->id, selectedEntity, ComponentType::Transform, "visible", !visible);
-            cmd->setNoMerge();
+            editor::Command::seal(cmd);
             CommandHandle::get(sceneProject->id)->addCommand(cmd);
         }
         if (!visible){
@@ -1688,7 +1688,7 @@ void editor::TilemapEditWindow::drawGridPalette(SceneProject* sceneProject, Tile
             if (ImGui::MenuItem(rd.collision ? "Disable Collision" : "Enable Collision")){
                 PropertyCmd<bool>* cmd = new PropertyCmd<bool>(project, sceneProject->id, selectedEntity, ComponentType::TilemapComponent,
                     "tilesRect[" + std::to_string(i) + "].collision", !rd.collision);
-                cmd->setNoMerge();
+                editor::Command::seal(cmd);
                 CommandHandle::get(sceneProject->id)->addCommand(cmd);
             }
             ImGui::EndPopup();

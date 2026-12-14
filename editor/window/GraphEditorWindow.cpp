@@ -2071,7 +2071,7 @@ void editor::GraphEditorWindow::show() {
 
         // a drag or typing that ended closes its step
         if (instance.lastEdit && !ImGui::IsAnyItemActive()) {
-            instance.lastEdit->setNoMerge();
+            editor::Command::seal(instance.lastEdit);
             instance.lastEdit = nullptr;
         }
 
