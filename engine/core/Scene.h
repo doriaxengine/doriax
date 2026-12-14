@@ -85,11 +85,17 @@ namespace doriax{
                 viewCamera = NULL_ENTITY;
             }
             viewShaderParameters.erase(entity);
+            // its ids found once, not a test of every bit per system
+            ComponentId ids[Signature().size()];
+            size_t count = 0;
+            for (size_t id = 0; id < signature.size(); id++) {
+                if (signature[id]) {
+                    ids[count++] = static_cast<ComponentId>(id);
+                }
+            }
             for (auto const& pair : systems) {
-                for (ComponentId componentId = 0; componentId < signature.size(); ++componentId) {
-                    if (signature.test(componentId)) {
-                        pair.second->onComponentRemoved(entity, componentId);
-                    }
+                for (size_t i = 0; i < count; i++) {
+                    pair.second->onComponentRemoved(entity, ids[i]);
                 }
             }
         }
