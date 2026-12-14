@@ -641,6 +641,9 @@ std::string DoriaxWeb::toUTF8(wchar_t cp) {
     return std::string(ch);
 }
 
+// the key of a paste whose press the engine did not get
+static int pasteKey = 0;
+
 EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e, void *userData){
     std::string keyStorage;
     const char* key = e->key;
@@ -680,8 +683,10 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         // Command on a Mac, where Control pastes nothing
         static const bool apple = EM_ASM_INT({ return /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 1 : 0; }) != 0;
         const bool paste = (code == D_KEY_V && (apple ? e->metaKey : e->ctrlKey)) || (code == D_KEY_INSERT && e->shiftKey);
-        if (paste)
+        if (paste){
+            pasteKey = code;
             return 0;
+        }
 
         // the browser would select or copy the page as well
         if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
@@ -691,6 +696,11 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         if (skey==8) doriax::Engine::systemCharInput('\x1b');
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYUP){
+        // the press of a paste was left to the browser
+        if (code == pasteKey){
+            pasteKey = 0;
+            return 0;
+        }
         doriax::Engine::systemKeyUp(code, e->repeat, modifiers);
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYPRESS){

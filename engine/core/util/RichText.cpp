@@ -511,7 +511,7 @@ namespace {
         const size_t separator = tag.value.find('x');
         float sizeX = image.width;
         float sizeY = image.height;
-        const bool size = !tag.value.empty() && parseNumber(tag.value.substr(0, separator), sizeX) &&
+        const bool size = RichText::isImageSize(tag.value) && parseNumber(tag.value.substr(0, separator), sizeX) &&
             (separator == std::string::npos || parseNumber(tag.value.substr(separator + 1), sizeY));
         if (size){
             image.width = sizeX;
@@ -824,6 +824,23 @@ std::string RichText::quoteTagValue(const std::string& value){
         return "\"" + value + "\"";
 
     return value;
+}
+
+bool RichText::isImageSize(const std::string& value){
+    const std::string text = unquote(value);
+    const size_t separator = text.find('x');
+    float size = 0.0f;
+
+    return !text.empty() && parseNumber(text.substr(0, separator), size) &&
+        (separator == std::string::npos || parseNumber(text.substr(separator + 1), size));
+}
+
+std::string RichText::getImageTag(const std::string& name){
+    const std::string value = quoteTagValue(name);
+    if (value.empty() || isImageSize(name))
+        return "[img]" + name + "[/img]";
+
+    return "[img=" + value + "]";
 }
 
 std::string RichText::escape(const std::string& text){

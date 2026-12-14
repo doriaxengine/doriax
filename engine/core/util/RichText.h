@@ -165,6 +165,11 @@ namespace doriax {
         //for [tag=value], quoted when it has a space or bracket;
         //empty for a value with a quote, which no tag holds
         static std::string quoteTagValue(const std::string& value);
+        //whether [img=value] reads the value as a size, not a name
+        static bool isImageSize(const std::string& value);
+        //the tag of an image by name: [img=name], or [img]name[/img]
+        //for a name that would read as a size or has a quote
+        static std::string getImageTag(const std::string& name);
     };
 
 }

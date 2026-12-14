@@ -157,7 +157,8 @@ namespace doriax {
         //first face with the codepoint, or the one in use
         unsigned int selectFace(uint32_t codepoint, const FontChain& chain, unsigned int current) const;
 
-        void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, std::vector<ShapedGlyph>& shaped);
+        //cuts: where no optional ligature crosses, kerning stays
+        void shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, const std::vector<size_t>& cuts, std::vector<ShapedGlyph>& shaped);
         //splits the bidi run again, one piece per face and per script
         void shapeRunItems(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, bool rtl, std::vector<ShapedGlyph>& shaped);
 
@@ -192,7 +193,7 @@ namespace doriax {
         unsigned int getOutlineFace(unsigned int face, float outlineSize);
 
         //in visual order, boxes are the widths of images
-        //breaks: where a style starts, which splits a ligature
+        //breaks: where a style starts, which no ligature crosses
         void shape(const std::vector<uint32_t>& codepoints, const std::vector<unsigned int>& chainIndices, const std::vector<float>& boxes, const std::vector<unsigned char>& breaks, size_t offset, size_t length, std::vector<ShapedGlyph>& shaped);
 
         const FontGlyph* getGlyph(unsigned int face, uint32_t glyphIndex);

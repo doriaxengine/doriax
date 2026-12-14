@@ -1935,24 +1935,27 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
         uiEventReceived = pressSubmit(UI_KEYBOARD, key, repeat);
     }else{
         uiEventReceived = navigateUI(getKeyNavigation(key, mods));
-        // a key held since before the menu still lets go in gameplay
-        if (!uiEventReceived)
-            navigationSources.erase({UI_KEYBOARD, key});
-        else if (!repeat)
+        // a key held since before the menu still lets go in gameplay;
+        // its repeats stay with who took the press
+        if (uiEventReceived && !repeat)
             navigationSources.insert({UI_KEYBOARD, key});
+        else if (!uiEventReceived && !repeat)
+            navigationSources.erase({UI_KEYBOARD, key});
     }
 
-    // a focused field takes its keys before gameplay sees them
+    // a focused field takes its keys before gameplay sees them,
+    // the one of the scene on top when more have one
     bool taken = false;
-    for (Scene* scene : getScenesSnapshot()){
-        if (canSendUIEvents(scene) && scene->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods))
-            taken = true;
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend() && !taken; ++it){
+        taken = canSendUIEvents(*it) && (*it)->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods);
     }
     // and their release, as for the navigation
     if (taken && !repeat)
         navigationSources.insert({UI_KEYBOARD, key});
+    const bool owned = repeat && navigationSources.count({UI_KEYBOARD, key}) > 0;
 
-    if (!ignoreEventsHandledByUI || !(uiEventReceived || taken))
+    if (!ignoreEventsHandledByUI || !(uiEventReceived || taken || owned))
         Engine::onKeyDown.call(key, repeat, mods);
     uiEventReceived = false;
     //-----------------
@@ -1978,9 +1981,15 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
 void Engine::systemCharInput(wchar_t codepoint){
     onCharInput.call(codepoint);
 
-    for (Scene* scene : getScenesSnapshot()){
-        if (canSendUIEvents(scene))
-            scene->getSystem<UISystem>()->eventOnCharInput(codepoint);
+    // to the field that types, of the scene on top
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend(); ++it){
+        if (!canSendUIEvents(*it))
+            continue;
+        std::shared_ptr<UISystem> ui = (*it)->getSystem<UISystem>();
+        ui->eventOnCharInput(codepoint);
+        if (ui->isTextEditTyping())
+            break;
     }
 }
 

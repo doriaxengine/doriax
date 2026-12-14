@@ -542,9 +542,11 @@ bool UISystem::createText(TextComponent& text, UIComponent& ui, UILayoutComponen
     options.selectionColor = text.selectionColor;
     const bool finished = loadTextImages(text, options.images);
 
+    // the layout fills the arrays the component keeps
+    textLayout.charPositions.swap(text.charPositions);
+    textLayout.charExtents.swap(text.charExtents);
     textLayout.build(*text.stbtext, options, textQuads);
 
-    // the component keeps them, the layout reuses the old ones
     text.charPositions.swap(textLayout.charPositions);
     text.charExtents.swap(textLayout.charExtents);
 
@@ -1105,6 +1107,27 @@ Rect UISystem::getScrollArea(Entity entity){
     return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
 }
 
+// the height of a text at another width, or its own
+float UISystem::getTextHeightAt(const TextComponent& text, float width){
+    const float current = text.layout ? (float)text.layout->height : 0.0f;
+    // images get their size when loaded, not measured here
+    if (!text.layout || !text.stbtext || text.needUpdateText || !text.layout->text.images.empty())
+        return current;
+
+    TextLayout::Options options;
+    options.fontSize = (float)text.fontSize;
+    options.width = width;
+    options.fixedWidth = true;
+    options.multiline = text.multiline;
+    options.outlineSize = text.outlineSize;
+
+    measureLayout.text = text.layout->text;
+    measureQuads.clear();
+    measureLayout.build(*text.stbtext, options, measureQuads);
+
+    return (float)measureLayout.height;
+}
+
 // the fewest bars that agree, as each can call the other
 void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize){
     Transform* vertical = scene->findComponent<Transform>(view.verticalBar);
@@ -1118,6 +1141,13 @@ void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vec
     const float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom;
     const float barWidth = verticalLayout ? (float)verticalLayout->width : 0.0f;
     const float barHeight = horizontalLayout ? (float)horizontalLayout->height : 0.0f;
+
+    // a text wrapped beside the bar can fit without it: its
+    // height at the whole width decides, or the bar keeps itself
+    const TextComponent* text = scene->findComponent<TextComponent>(view.content);
+    const bool beside = vertical && vertical->visible && view.autoHideBars && barWidth > 0.0f;
+    if (beside && text && text->fixedWidth && !view.scrollHorizontal && contentSize.y > height && contentSize.y <= height * 3.0f)
+        contentSize.y = std::min(contentSize.y, getTextHeightAt(*text, width));
 
     bool showVertical = view.scrollVertical && !view.autoHideBars;
     bool showHorizontal = view.scrollHorizontal && !view.autoHideBars;
@@ -3899,7 +3929,13 @@ Vector2 UISystem::getTextPoint(Entity entity, const TextComponent& text, float x
 
     Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
     point.x += text.pivotCentered ? layout.width / 2.0f : 0.0f;
-    point.y -= text.pivotBaseline ? 0.0f : text.layout->ascent;
+    // as the quads were placed, flipped or not
+    const UIComponent* ui = scene->findComponent<UIComponent>(entity);
+    if (ui && ui->flipY){
+        point.y = (text.pivotBaseline ? 0.0f : layout.height - text.layout->ascent) - point.y;
+    }else{
+        point.y -= text.pivotBaseline ? 0.0f : text.layout->ascent;
+    }
 
     return point;
 }
@@ -4006,6 +4042,11 @@ std::string UISystem::getSelectedText(Entity entity) const{
 }
 
 bool UISystem::copySelection(){
+    // the keys copy what shows, a reveal can be behind
+    if (TextComponent* shown = scene->findComponent<TextComponent>(selectedText)){
+        if (shown->visibleCharacters >= 0 && std::max(shown->selectionAnchor, shown->selectionEnd) > shown->visibleCharacters)
+            selectText(selectedText, std::min(shown->selectionAnchor, shown->visibleCharacters), std::min(shown->selectionEnd, shown->visibleCharacters));
+    }
     const std::string text = getSelectedText(selectedText);
     if (!text.empty())
         System::instance().setClipboardText(text);
@@ -4083,7 +4124,13 @@ void UISystem::showHint(){
 
     TextComponent text;
     text.font = owner->font;
-    text.rich = owner->rich;
+    // the fonts of its text, not its icons
+    if (owner->rich.has()){
+        TextRichData& rich = text.rich.edit();
+        rich.boldFont = owner->rich->boldFont;
+        rich.italicFont = owner->rich->italicFont;
+        rich.boldItalicFont = owner->rich->boldItalicFont;
+    }
     text.fontSize = std::max((unsigned int)(owner->fontSize * ownerTransform->worldScale.y * 0.85f), 10u);
     text.richText = true;
     text.text = "[table=1][cell bg=#101014f2 border=#ffffff40 padding=8,5,8,5]" + RichText::escape(hint) + "[/cell][/table]";

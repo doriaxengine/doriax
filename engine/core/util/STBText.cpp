@@ -254,7 +254,7 @@ unsigned int STBText::selectFace(uint32_t codepoint, const FontChain& chain, uns
     return chain.faces[0];
 }
 
-void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, std::vector<ShapedGlyph>& shaped){
+void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, size_t length, bool rtl, unsigned int face, uint32_t script, const std::vector<size_t>& cuts, std::vector<ShapedGlyph>& shaped){
     if (length == 0 || face >= faces.size())
         return;
 
@@ -268,7 +268,17 @@ void STBText::shapeRun(const std::vector<uint32_t>& codepoints, size_t offset, s
     hb_buffer_set_script(buffer, (hb_script_t)script);
     hb_buffer_guess_segment_properties(buffer);
 
-    hb_shape(files[fontFace.file]->font, buffer, NULL, 0);
+    //letters around a cut keep their kerning, without ligatures,
+    //which can start up to three letters before it
+    std::vector<hb_feature_t> features;
+    for (size_t cut : cuts){
+        const unsigned int start = (unsigned int)std::max(offset, cut >= 3 ? cut - 3 : 0);
+        for (hb_tag_t tag : {HB_TAG('l','i','g','a'), HB_TAG('c','l','i','g'), HB_TAG('d','l','i','g'), HB_TAG('h','l','i','g')}){
+            features.push_back({tag, 0, start, (unsigned int)cut + 1});
+        }
+    }
+
+    hb_shape(files[fontFace.file]->font, buffer, features.empty() ? NULL : features.data(), (unsigned int)features.size());
 
     unsigned int count = 0;
     hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
@@ -320,7 +330,7 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
 
     hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
 
-    //a style edge splits optional ligatures, not joined scripts
+    //a style edge stops optional ligatures, not joined scripts
     auto canBreak = [unicode, &codepoints](size_t i, hb_script_t before, hb_script_t after){
         auto optional = [](hb_script_t script){
             return script == HB_SCRIPT_LATIN || script == HB_SCRIPT_GREEK || script == HB_SCRIPT_CYRILLIC || script == HB_SCRIPT_COMMON ||
@@ -337,6 +347,7 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
     };
 
     std::vector<Item> items;
+    std::vector<size_t> cuts;
     size_t start = offset;
     unsigned int face = getFaceAt(offset, NO_FACE);
     hb_script_t script = HB_SCRIPT_COMMON;
@@ -353,8 +364,9 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
             nextScript = charScript;
         }
 
-        const bool styleBreak = i > offset && i < breaks.size() && breaks[i] && canBreak(i, script, nextScript);
-        if (!styleBreak && nextFace == face && (nextScript == script || script == HB_SCRIPT_COMMON)){
+        if (i > offset && i < breaks.size() && breaks[i] && canBreak(i, script, nextScript))
+            cuts.push_back(i);
+        if (nextFace == face && (nextScript == script || script == HB_SCRIPT_COMMON)){
             //a run that started on neutrals adopts the first real script it meets
             script = nextScript;
             continue;
@@ -372,7 +384,7 @@ void STBText::shapeRunItems(const std::vector<uint32_t>& codepoints, const std::
     for (size_t i = 0; i < items.size(); i++){
         const Item& item = rtl ? items[items.size() - 1 - i] : items[i];
         if (item.face != NO_FACE){
-            shapeRun(codepoints, item.offset, item.length, rtl, item.face, (uint32_t)item.script, shaped);
+            shapeRun(codepoints, item.offset, item.length, rtl, item.face, (uint32_t)item.script, cuts, shaped);
             continue;
         }
         for (size_t j = 0; j < item.length; j++){

@@ -112,6 +112,11 @@ void Text::setText(const std::string &text){
     TextComponent& textcomp = getComponent<TextComponent>();
 
     if (textcomp.text != text){
+        // another text is not what the player selected, more of it is
+        if (text.compare(0, textcomp.text.size(), textcomp.text) != 0){
+            textcomp.selectionAnchor = 0;
+            textcomp.selectionEnd = 0;
+        }
         textcomp.text = text;
         textcomp.needUpdateText = true;
     }
