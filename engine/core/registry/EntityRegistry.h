@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <memory>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -94,10 +93,6 @@ namespace doriax {
         std::vector<Entity> destroying;
         // the outermost destroy compacts the component arrays
         size_t destroyDepth = 0;
-        // destroyEntities skips ids destroyed after it started
-        size_t batchDepth = 0;
-        uint64_t destroyCount = 0;
-        std::unordered_map<Entity, uint64_t> destroyedAt;
         // a crash guard's jump skips the scopes' destructors; a reset
         // moves the epoch, so the scopes left from before do nothing
         uint32_t destroyEpoch = 0;
@@ -106,7 +101,6 @@ namespace doriax {
         std::vector<std::pair<ComponentArrayBase*, void*>> releasing;
 
         struct DestroyScope;
-        struct BatchScope;
         void releaseFrom(size_t mark);
 
         void sortComponentsByTransform(Signature entitySignature);

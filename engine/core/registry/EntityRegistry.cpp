@@ -24,27 +24,6 @@ struct EntityRegistry::DestroyScope {
     }
 };
 
-struct EntityRegistry::BatchScope {
-    EntityRegistry& registry;
-    const uint32_t epoch;
-
-    explicit BatchScope(EntityRegistry& registry): registry(registry), epoch(registry.destroyEpoch) {
-        registry.batchDepth++;
-    }
-
-    ~BatchScope() {
-        if (epoch != registry.destroyEpoch || --registry.batchDepth > 0) {
-            return;
-        }
-        // a big batch's buckets would slow every later clear
-        if (registry.destroyedAt.bucket_count() > 64) {
-            std::unordered_map<Entity, uint64_t>().swap(registry.destroyedAt);
-        } else {
-            registry.destroyedAt.clear();
-        }
-    }
-};
-
 void EntityRegistry::releaseFrom(size_t mark) {
     // a release can destroy more entities, which release their own
     while (releasing.size() > mark) {
@@ -59,8 +38,6 @@ void EntityRegistry::resetDestroyState() {
     releaseFrom(0);
     destroying.clear();
     destroyDepth = 0;
-    batchDepth = 0;
-    std::unordered_map<Entity, uint64_t>().swap(destroyedAt);
     componentManager.compact();
 }
 
@@ -327,7 +304,6 @@ void EntityRegistry::destroyEntity(Entity entity) {
 
     DestroyScope scope(*this);
     // allocated first: nothing can fail once its callbacks ran
-    uint64_t* destroyedSlot = (batchDepth > 0) ? &destroyedAt[entity] : nullptr;
     const size_t releaseMark = releasing.size();
     releasing.reserve(releaseMark + componentManager.getArrayCount());
     destroying.push_back(entity);
@@ -361,9 +337,6 @@ void EntityRegistry::destroyEntity(Entity entity) {
         entityManager.setSignature(entity, kept);
     } else {
         entityManager.destroy(entity);
-        if (destroyedSlot && unmark.epoch == destroyEpoch) {
-            *destroyedSlot = ++destroyCount;
-        }
         // the release below may give its id to a new entity
         unmark.now();
     }
@@ -379,17 +352,16 @@ void EntityRegistry::destroyEntity(Entity entity) {
 
 void EntityRegistry::destroyEntities(std::vector<Entity> entities) {
     DestroyScope scope(*this);
-    BatchScope batch(*this);
 
-    const uint64_t start = destroyCount;
+    const uint32_t epoch = destroyEpoch;
+    const uint64_t start = entityManager.getCreationCount();
     for (Entity entity : entities) {
-        // a callback destroyed it: the id may be a new entity
-        auto it = destroyedAt.find(entity);
-        if (it != destroyedAt.end() && it->second > start) {
+        // a callback gave a listed id to a new entity
+        if (entityManager.createdAfter(entity, start)) {
             continue;
         }
         destroyEntity(entity);
-        if (batch.epoch != destroyEpoch) {
+        if (epoch != destroyEpoch) {
             return;
         }
     }

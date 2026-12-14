@@ -5,6 +5,7 @@
 #define ENTITYMANAGER_H
 
 #include <algorithm>
+#include <cstdint>
 #include <set>
 #include <vector>
 #include <string>
@@ -35,6 +36,10 @@ namespace doriax{
         std::vector<Entity> rowEntities;
         std::vector<Signature> signatures;
         std::vector<std::string> names;
+        // when each row was created: a destroy batch skips what was
+        // created after it started
+        std::vector<uint64_t> creations;
+        uint64_t creationCount = 0;
         std::set<Entity> entities; // the same ids in order, as getEntityList returns them
 
         // one list per open record, each gets what is created while it is open
@@ -49,6 +54,7 @@ namespace doriax{
                     rowEntities.push_back(entity);
                     signatures.emplace_back();
                     names.emplace_back();
+                    creations.push_back(creationCount + 1);
                     for (std::vector<Entity>& record : records){
                         record.push_back(entity);
                         recordedIn++;
@@ -56,6 +62,7 @@ namespace doriax{
                     entities.insert(entity);
                     // the id exists only once its row is complete
                     rows.set(entity, row);
+                    creationCount++;
                 }catch (...){
                     // a failed allocation creates nothing
                     entities.erase(entity);
@@ -65,6 +72,7 @@ namespace doriax{
                     rowEntities.resize(row);
                     signatures.resize(row);
                     names.resize(row);
+                    creations.resize(row);
                     throw;
                 }
             }
@@ -111,6 +119,16 @@ namespace doriax{
                 }
             }
             return found;
+        }
+
+        uint64_t getCreationCount() const{
+            return creationCount;
+        }
+
+        // created after getCreationCount() gave count
+        bool createdAfter(Entity entity, uint64_t count) const{
+            size_t row = rows.find(entity);
+            return row != SparseArray::NONE && creations[row] > count;
         }
 
         void resetCounters(){
@@ -210,11 +228,13 @@ namespace doriax{
                     rowEntities[row] = rowEntities[last];
                     signatures[row] = signatures[last];
                     names[row] = std::move(names[last]);
+                    creations[row] = creations[last];
                     rows.set(rowEntities[row], row);
                 }
                 rowEntities.pop_back();
                 signatures.pop_back();
                 names.pop_back();
+                creations.pop_back();
                 rows.erase(entity);
             }
             entities.erase(entity);
