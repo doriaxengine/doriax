@@ -671,17 +671,27 @@ static bool visitTexturePaths(Texture& texture, const std::function<bool(std::st
 // so an undo gives the same text; one with a quote stays
 static bool visitTagValues(std::string& text, const std::string& tag, const std::string& close, const std::function<bool(std::string&)>& visit) {
     bool changed = false;
+    const bool image = tag == "img";
     auto visitRange = [&](size_t begin, size_t end, bool inTag, bool quoted) {
         std::string value = text.substr(begin, end - begin);
-        if (value.empty() || !visit(value)) {
-            return;
-        }
-        const std::string written = inTag ? RichText::quoteTagValue(value) : value;
-        if (written.empty()) {
+        // [img=16] is a size, and the name comes before [/img]
+        if (value.empty() || (inTag && image && RichText::isImageSize(value)) || !visit(value)) {
             return;
         }
         const size_t from = quoted ? begin - 1 : begin;
         const size_t to = quoted ? end + 1 : end;
+        std::string written = inTag ? RichText::quoteTagValue(value) : value;
+        // a name that would read as a size goes before [/img] too
+        const size_t tagEnd = text.find(']', to);
+        if (inTag && image && (written.empty() || RichText::isImageSize(value)) && tagEnd != std::string::npos) {
+            const std::string options = text.substr(to, tagEnd - to);
+            text.replace(from - 1, tagEnd + 1 - (from - 1), options + "]" + value + "[/img]");
+            changed = true;
+            return;
+        }
+        if (written.empty()) {
+            return;
+        }
         text.replace(from, to - from, written);
         changed = true;
     };

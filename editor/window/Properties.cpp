@@ -7336,9 +7336,7 @@ bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, cons
     if (ImGui::BeginPopup("text_icon")){
         for (const SpriteFrameData& icon : icons){
             if (ImGui::Selectable(icon.name.c_str())){
-                // a name with a quote goes between the tags
-                const std::string value = RichText::quoteTagValue(icon.name);
-                text.insert(end, value.empty() ? "[img]" + icon.name + "[/img]" : "[img=" + value + "]");
+                text.insert(end, RichText::getImageTag(icon.name));
                 changed = true;
             }
         }
