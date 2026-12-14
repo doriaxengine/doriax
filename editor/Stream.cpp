@@ -32,6 +32,15 @@
 
 using namespace doriax;
 
+// Whole pixels: a hand-written 100.5 rounds, the scene still loads
+static unsigned int decodePixelSize(const YAML::Node& node) {
+    try {
+        return node.as<unsigned int>();
+    } catch (const YAML::Exception&) {
+        return (unsigned int)std::lround(std::max(0.0, node.as<double>()));
+    }
+}
+
 // The customShaderId in a key is a session-local registry index, so a shader file is
 // named by its project-relative path instead, the way scenes name theirs.
 // Both directions normalize, keeping a since-retired property bit out of the file.
@@ -6247,8 +6256,8 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
         layout = *oldLayout;
     }
 
-    if (node["width"]) layout.width = node["width"].as<unsigned int>();
-    if (node["height"]) layout.height = node["height"].as<unsigned int>();
+    if (node["width"]) layout.width = decodePixelSize(node["width"]);
+    if (node["height"]) layout.height = decodePixelSize(node["height"]);
     if (node["anchorPointLeft"]) layout.anchorPointLeft = node["anchorPointLeft"].as<float>();
     if (node["anchorPointTop"]) layout.anchorPointTop = node["anchorPointTop"].as<float>();
     if (node["anchorPointRight"]) layout.anchorPointRight = node["anchorPointRight"].as<float>();
@@ -6483,8 +6492,8 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     sprite.pixelFrameRect = Rect();
     sprite.needUpdateFrameRect = false;
 
-    if (node["width"]) sprite.width = node["width"].as<unsigned int>();
-    if (node["height"]) sprite.height = node["height"].as<unsigned int>();
+    if (node["width"]) sprite.width = decodePixelSize(node["width"]);
+    if (node["height"]) sprite.height = decodePixelSize(node["height"]);
     if (node["automaticFlipY"]) sprite.automaticFlipY = node["automaticFlipY"].as<bool>();
     if (node["flipY"]) sprite.flipY = node["flipY"].as<bool>();
     if (node["textureScaleFactor"]) sprite.textureScaleFactor = node["textureScaleFactor"].as<float>();
@@ -6547,8 +6556,8 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
         tilemap = *oldTilemap;
     }
 
-    if (node["width"]) tilemap.width = node["width"].as<unsigned int>();
-    if (node["height"]) tilemap.height = node["height"].as<unsigned int>();
+    if (node["width"]) tilemap.width = decodePixelSize(node["width"]);
+    if (node["height"]) tilemap.height = decodePixelSize(node["height"]);
     if (node["automaticFlipY"]) tilemap.automaticFlipY = node["automaticFlipY"].as<bool>();
     if (node["flipY"]) tilemap.flipY = node["flipY"].as<bool>();
     if (node["textureScaleFactor"]) tilemap.textureScaleFactor = node["textureScaleFactor"].as<float>();
@@ -10067,8 +10076,8 @@ MeshPolygonComponent editor::Stream::decodeMeshPolygonComponent(const YAML::Node
     MeshPolygonComponent polygon;
     if (oldPolygon) { polygon = *oldPolygon; }
 
-    if (node["width"]) polygon.width = node["width"].as<unsigned int>();
-    if (node["height"]) polygon.height = node["height"].as<unsigned int>();
+    if (node["width"]) polygon.width = decodePixelSize(node["width"]);
+    if (node["height"]) polygon.height = decodePixelSize(node["height"]);
     if (node["automaticFlipY"]) polygon.automaticFlipY = node["automaticFlipY"].as<bool>();
     if (node["flipY"]) polygon.flipY = node["flipY"].as<bool>();
 
