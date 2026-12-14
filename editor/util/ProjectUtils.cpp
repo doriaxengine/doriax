@@ -1164,9 +1164,18 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
         }
     }
 
+    // only names that start as this one can take it or its numbers
+    std::string cleanBase = baseName;
+    size_t nameCount = 2;
+    splitTrailingDuplicateNumber(baseName, cleanBase, nameCount);
+
     std::unordered_set<std::string> existingNames;
     for (Entity sceneEntity : entities) {
         if (ignoredEntities.find(sceneEntity) != ignoredEntities.end()) {
+            continue;
+        }
+        const std::string name = scene->getEntityName(sceneEntity);
+        if (name.compare(0, cleanBase.size(), cleanBase) != 0) {
             continue;
         }
 
@@ -1178,7 +1187,7 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
             }
         }
         if (taken) {
-            existingNames.insert(scene->getEntityName(sceneEntity));
+            existingNames.insert(name);
         }
     }
 

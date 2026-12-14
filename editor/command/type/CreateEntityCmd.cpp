@@ -738,7 +738,13 @@ bool editor::CreateEntityCmd::execute(){
         Catalog::updateEntity(scene, child.entity, updateFlags);
         sceneProject->entities.push_back(child.entity);
     }
-    ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
+    // one put last among the transforms is in its place already
+    auto transforms = scene->getComponentArray<Transform>();
+    const bool last = childEntities.empty() && scene->findComponent<Transform>(entity)
+        && transforms->getIndex(entity) + 1 == transforms->size();
+    if (!last){
+        ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
+    }
 
     if (!quiet){
         lastSelected = project->getSelectedEntities(sceneId);
