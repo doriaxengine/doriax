@@ -45,6 +45,9 @@ namespace doriax::editor {
         static bool inputInt3(const char* label, int value[3], ImGuiInputTextFlags flags = 0);
         static bool inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step = nullptr, const void* stepFast = nullptr, const char* format = nullptr, ImGuiInputTextFlags flags = 0);
 
+        // The next toolbar button, on a new row if it would be cut
+        static void toolbarSameLine(const char* label, float spacing = -1.0f);
+
         // Draws the folders below currentPath as a tree, writing the clicked one
         // into selectedPath. Shared by the creation dialogs.
         static void directoryTreeBrowser(const std::filesystem::path& currentPath,

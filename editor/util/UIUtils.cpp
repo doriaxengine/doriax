@@ -746,6 +746,12 @@ bool UIUtils::sliderInt(const char* label, int* value, int minValue, int maxValu
     return sliderScalar(label, ImGuiDataType_S32, value, &minValue, &maxValue, format, flags);
 }
 
+void UIUtils::toolbarSameLine(const char* label, float spacing) {
+    const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SameLine(0.0f, spacing);
+    if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+}
+
 bool UIUtils::inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step, const void* stepFast, const char* format, ImGuiInputTextFlags flags) {
     const NumberField field = numberField(inputFieldId(label, step != nullptr, flags), false, dataType, data, format);
     const bool changed = ImGui::InputScalar(label, dataType, data, step, stepFast, trimmedFormat(field.format, dataType, data).c_str(), flags);

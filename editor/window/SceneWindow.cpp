@@ -391,7 +391,7 @@ void editor::SceneWindow::drawParentSceneButton(const SceneProject& sceneProject
     const std::string popupId = "ParentScenePopup##" + std::to_string(sceneProject.id);
     const std::string buttonId = std::string(ICON_FA_ARROW_TURN_UP) + " Parent##ParentScene" + std::to_string(sceneProject.id);
 
-    ImGui::SameLine(0, Theme::dpi(10.0f));
+    UIUtils::toolbarSameLine(buttonId.c_str(), Theme::dpi(10.0f));
     ImGui::BeginDisabled(project->isAnyScenePlaying());
     if (ImGui::Button(buttonId.c_str())) {
         if (parentScenes.size() == 1) {
@@ -2602,6 +2602,7 @@ void editor::SceneWindow::drawPlayAspectButton() {
     }
     buttonLabel += "###PlayAspect";
 
+    UIUtils::toolbarSameLine(buttonLabel.c_str());
     if (fixedAspect) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
     if (ImGui::Button(buttonLabel.c_str())) {
         ImGui::OpenPopup("PlayAspectPopup");
@@ -2852,6 +2853,7 @@ void editor::SceneWindow::show() {
             // spacing above/below (same layout pattern as the code editor status row)
             float toolbarRowY = ImGui::GetCursorPosY();
             ImGui::SetCursorPosY(toolbarRowY - (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f);
+            const float firstRowTop = ImGui::GetCursorPosY();
 
             // The run buttons also serve a scene that runs with the debugger
             const ScenePlayState runState = project->getControlState(&sceneProject);
@@ -2873,7 +2875,7 @@ void editor::SceneWindow::show() {
 
             // Debug button - the scene in a window of its own, where breakpoints stop
             ImGui::BeginDisabled(!canStart);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_BUG);
             if (ImGui::Button(ICON_FA_BUG)) {
                 project->startDebug();
             }
@@ -2882,7 +2884,7 @@ void editor::SceneWindow::show() {
 
             // Pause button - disabled unless it runs
             ImGui::BeginDisabled(!runs);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_PAUSE " Pause");
             if (ImGui::Button(ICON_FA_PAUSE " Pause")) {
                 project->pause(sceneProject.id);
             }
@@ -2890,7 +2892,7 @@ void editor::SceneWindow::show() {
 
             // Stop button - disabled when stopped
             ImGui::BeginDisabled(idle || runState == ScenePlayState::SAVING || runState == ScenePlayState::CANCELLING);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_STOP " Stop");
             if (ImGui::Button(ICON_FA_STOP " Stop")) {
                 project->stop(sceneProject.id);
             }
@@ -2901,7 +2903,7 @@ void editor::SceneWindow::show() {
 
             // Detach camera toggle - only while the scene runs
             ImGui::BeginDisabled(!isPlaying && !isPaused);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_VIDEO);
             if (isCameraDetached) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
             if (ImGui::Button(ICON_FA_VIDEO)) {
                 project->toggleCameraDetached(sceneProject.id);
@@ -2912,7 +2914,7 @@ void editor::SceneWindow::show() {
 
             // Full screen - only while the scene runs
             ImGui::BeginDisabled(!isPlaying && !isPaused);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_MAXIMIZE);
             if (ImGui::Button(ICON_FA_MAXIMIZE)) {
                 toggleFullscreen(sceneProject.id);
             }
@@ -2922,7 +2924,7 @@ void editor::SceneWindow::show() {
             // Touch simulation toggle - disabled while any scene plays
             bool simulateTouch = project->isSimulateTouch();
             ImGui::BeginDisabled(project->isAnyScenePlaying());
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_MOBILE_SCREEN);
             if (simulateTouch) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
             if (ImGui::Button(ICON_FA_MOBILE_SCREEN)) {
                 project->setSimulateTouch(!simulateTouch);
@@ -2932,7 +2934,6 @@ void editor::SceneWindow::show() {
             ImGui::SetItemTooltip("Play as a touch device (the mouse acts as one finger)");
             ImGui::EndDisabled();
 
-            ImGui::SameLine();
             drawPlayAspectButton();
 
             ImGui::SameLine(0, Theme::dpi(10.0f));
@@ -2948,7 +2949,7 @@ void editor::SceneWindow::show() {
             ImGui::BeginDisabled(isCameraPreview);
 
             ImGui::BeginDisabled(cursorSelected == CursorSelected::POINTER);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_ARROW_POINTER);
             if (ImGui::Button(ICON_FA_ARROW_POINTER)) {
                 sceneProject.sceneRender->enableCursorPointer();
             }
@@ -2956,7 +2957,7 @@ void editor::SceneWindow::show() {
             ImGui::EndDisabled();
 
             ImGui::BeginDisabled(cursorSelected == CursorSelected::HAND);
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(ICON_FA_HAND);
             if (ImGui::Button(ICON_FA_HAND)) {
                 sceneProject.sceneRender->enableCursorHand();
             }
@@ -2974,7 +2975,7 @@ void editor::SceneWindow::show() {
 
                 if (sceneProject.sceneType != SceneType::SCENE_3D){
                     ImGui::BeginDisabled(gizmoSelected == GizmoSelected::OBJECT2D);
-                    ImGui::SameLine();
+                    UIUtils::toolbarSameLine(ICON_FA_EXPAND);
                     if (ImGui::Button(ICON_FA_EXPAND)) {
                         sceneProject.sceneRender->getToolsLayer()->enableObject2DGizmo();
                     }
@@ -2983,7 +2984,7 @@ void editor::SceneWindow::show() {
                 }
 
                 ImGui::BeginDisabled(gizmoSelected == GizmoSelected::TRANSLATE);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT);
                 if (ImGui::Button(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT)) {
                     sceneProject.sceneRender->getToolsLayer()->enableTranslateGizmo();
                 }
@@ -2991,7 +2992,7 @@ void editor::SceneWindow::show() {
                 ImGui::EndDisabled();
 
                 ImGui::BeginDisabled(gizmoSelected == GizmoSelected::ROTATE);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_ROTATE);
                 if (ImGui::Button(ICON_FA_ROTATE)) {
                     sceneProject.sceneRender->getToolsLayer()->enableRotateGizmo();
                 }
@@ -2999,7 +3000,7 @@ void editor::SceneWindow::show() {
                 ImGui::EndDisabled();
 
                 ImGui::BeginDisabled(gizmoSelected == GizmoSelected::SCALE);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER);
                 if (ImGui::Button(ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER)) {
                     sceneProject.sceneRender->getToolsLayer()->enableScaleGizmo();
                 }
@@ -3013,7 +3014,7 @@ void editor::SceneWindow::show() {
                 bool useGlobalTransform = sceneProject.sceneRender->isUseGlobalTransform();
 
                 ImGui::BeginDisabled(useGlobalTransform || gizmoSelected == GizmoSelected::OBJECT2D || multipleEntitiesSelected);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_GLOBE);
                 if (ImGui::Button(ICON_FA_GLOBE)) {
                     sceneProject.sceneRender->setUseGlobalTransform(true);
                 }
@@ -3021,7 +3022,7 @@ void editor::SceneWindow::show() {
                 ImGui::EndDisabled();
 
                 ImGui::BeginDisabled(!useGlobalTransform || gizmoSelected == GizmoSelected::OBJECT2D || multipleEntitiesSelected);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_LOCATION_DOT);
                 if (ImGui::Button(ICON_FA_LOCATION_DOT)) {
                     sceneProject.sceneRender->setUseGlobalTransform(false);
                 }
@@ -3037,7 +3038,7 @@ void editor::SceneWindow::show() {
 
             {
                 std::string sceneSettingsPopupId = "SceneSettingsPopup" + std::to_string(sceneProject.id);
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine(ICON_FA_GEAR);
                 if (ImGui::Button(ICON_FA_GEAR)) {
                     ImGui::OpenPopup(sceneSettingsPopupId.c_str());
                 }
@@ -3260,7 +3261,11 @@ void editor::SceneWindow::show() {
             drawParentSceneButton(sceneProject);
 
             if (sceneProject.id != fullscreenSceneId) {
-                ImGui::SetCursorPosY(toolbarRowY + ImGui::GetTextLineHeightWithSpacing());
+                // the rows the buttons that did not fit went to
+                ImGui::SameLine();
+                const float wrapped = ImGui::GetCursorPosY() - firstRowTop;
+                ImGui::NewLine();
+                ImGui::SetCursorPosY(toolbarRowY + ImGui::GetTextLineHeightWithSpacing() + wrapped);
                 showCanvas(sceneProject, gameCursorInSceneRect);
                 // the scenes changed under the loop: the rest waits a frame
                 if (project->getScenesRevision() != scenesRevision) {

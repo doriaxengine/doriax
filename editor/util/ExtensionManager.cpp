@@ -12,6 +12,7 @@
 #include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 
 #include "imgui.h"
@@ -737,7 +738,7 @@ void editor::ExtensionManager::drawToolbar(const EditorExtension::Context& conte
     for (size_t e = 0; e < extensions.size(); e++) {
         const auto& extension = extensions[e];
         for (const EditorExtension::ToolbarButton& button : extension->toolbarButtons) {
-            ImGui::SameLine();
+            UIUtils::toolbarSameLine(button.label.c_str());
             ImGui::PushID(static_cast<int>(e));
             ImGui::PushID(button.label.c_str());
             if (ImGui::Button(button.label.c_str())) {
