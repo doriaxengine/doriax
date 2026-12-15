@@ -50,6 +50,9 @@ public:
     // Number of writes currently in the failed state (for user-facing messages).
     size_t failedCount();
 
+    // writes under a moved file or folder follow it; an empty to drops them
+    void moved(const std::filesystem::path& from, const std::filesystem::path& to);
+
     ~TerrainMapFileWriter();
 
     TerrainMapFileWriter(const TerrainMapFileWriter&) = delete;

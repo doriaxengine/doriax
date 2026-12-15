@@ -4,6 +4,7 @@
 #include "util/TerrainMapFileWriter.h"
 
 #include "Out.h"
+#include "util/FileUtils.h"
 #include "util/PngWriter.h"
 #include "stb_image_write.h"
 
@@ -57,6 +58,24 @@ bool TerrainMapFileWriter::flushAll(){
 size_t TerrainMapFileWriter::failedCount(){
     std::unique_lock<std::mutex> lock(mutex);
     return failedJobs.size();
+}
+
+void TerrainMapFileWriter::moved(const fs::path& from, const fs::path& to){
+    std::unique_lock<std::mutex> lock(mutex);
+    const fs::path source = from.lexically_normal();
+    for (std::map<std::string, Job>* queue : {&jobs, &failedJobs}){
+        std::map<std::string, Job> kept;
+        for (auto& [path, job] : *queue){
+            const fs::path file = fs::path(path).lexically_normal();
+            if (path == writingPath || !FileUtils::isWithin(file, source)){
+                kept[path] = std::move(job);
+            }else if (!to.empty()){
+                const fs::path inside = file.lexically_relative(source);
+                kept[(inside == "." ? to : to / inside).lexically_normal().string()] = std::move(job);
+            }
+        }
+        queue->swap(kept);
+    }
 }
 
 TerrainMapFileWriter::~TerrainMapFileWriter(){

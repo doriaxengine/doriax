@@ -2166,6 +2166,7 @@ editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector
 }
 
 void editor::ClosedSceneRename::moved(const std::filesystem::path& from, const std::filesystem::path& to) {
+    TerrainMapFileWriter::get().moved(from, to);
     if (mode == Mode::LATER && std::find(later.begin(), later.end(), from) != later.end()) {
         project->addPendingRename(from, to);
     } else if (mode == Mode::TEXT) {
@@ -5428,6 +5429,9 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     // Buffers must reach disk before their files move, as a play session does
     editor::getEditorHost().saveAllCodeEditors();
+    if (!TerrainMapFileWriter::get().flushAll()){
+        return fail("Asset directories not changed: a terrain map could not be written");
+    }
 
     const bool assetsChanged = oldAssetsRoot != newAssetsRoot;
     const bool luaChanged = oldLuaRoot != newLuaRoot;

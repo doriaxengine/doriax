@@ -4,6 +4,7 @@
 #include "DeleteFileCmd.h"
 
 #include "util/Util.h"
+#include "util/TerrainMapFileWriter.h"
 
 #include <filesystem>
 #include <string>
@@ -41,6 +42,7 @@ bool editor::DeleteFileCmd::execute(){
     if (!fs::exists(trash)) {
         fs::create_directory(trash);
     }
+    TerrainMapFileWriter::get().flushAll();
 
     std::vector<fs::path> deletedPaths;
     bool deletedShaderSource = false;
@@ -59,6 +61,7 @@ bool editor::DeleteFileCmd::execute(){
                     } else {
                         fs::remove(file.originalFile);
                     }
+                    TerrainMapFileWriter::get().moved(file.originalFile, fs::path());
                 } else {
                     // Normal deletion - move to trash with unique name
                     if (!fs::exists(trash)) {
@@ -66,6 +69,7 @@ bool editor::DeleteFileCmd::execute(){
                     }
                     file.trashFile = generateUniqueTrashPath(trash, file.originalFile);
                     fs::rename(file.originalFile, file.trashFile);
+                    TerrainMapFileWriter::get().moved(file.originalFile, file.trashFile);
                 }
 
                 deletedPaths.push_back(file.originalFile);
@@ -97,12 +101,14 @@ bool editor::DeleteFileCmd::execute(){
 }
 
 void editor::DeleteFileCmd::undo(){
+    TerrainMapFileWriter::get().flushAll();
     bool restoredShaderSource = false;
     for (DeleteFilesData& file : files){
         try {
             // Only attempt to restore if the file was moved to trash (not permanently deleted)
             if (!file.trashFile.empty() && fs::exists(file.trashFile)) {
                 fs::rename(file.trashFile, file.originalFile);
+                TerrainMapFileWriter::get().moved(file.trashFile, file.originalFile);
                 restoredShaderSource |= fs::is_directory(file.originalFile) ||
                                         Util::isShaderFile(file.originalFile.string());
             }

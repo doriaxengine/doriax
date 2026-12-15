@@ -8,6 +8,7 @@
 #include "util/SpriteSheet.h"
 #include "util/FileUtils.h"
 #include "util/TextEncoding.h"
+#include "util/TerrainMapFileWriter.h"
 
 using namespace doriax;
 
@@ -130,6 +131,8 @@ bool editor::CopyFileCmd::execute(){
         if (!copy) moves.push_back({fdata.sourceDirectory / fdata.filename, fdata.targetDirectory / fdata.filename});
     }
     ClosedSceneRename closedScenes(copy ? nullptr : project, moves);
+    // a copy takes the strokes still queued
+    if (copy) TerrainMapFileWriter::get().flushAll();
 
     for (auto& fdata : files) {
         fs::path sourceFs = fdata.sourceDirectory / fdata.filename;
