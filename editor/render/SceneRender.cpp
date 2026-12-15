@@ -2207,6 +2207,11 @@ bool editor::SceneRender::isAnyGizmoSideSelected() const{
     return (toolslayer.getGizmoSideSelected() != editor::GizmoSideSelected::NONE || toolslayer.getGizmo2DSideSelected() != Gizmo2DSideSelected::NONE || toolslayer.getAnchorSideSelected() != AnchorSideSelected::NONE);
 }
 
+// a container or a spacer is seen only through the guides of a 2D view
+bool editor::SceneRender::isGizmoHidden(Entity entity) const{
+    return scene->findComponent<UILayoutComponent>(entity) && !scene->findComponent<UIComponent>(entity);
+}
+
 bool editor::SceneRender::isTerrainEditing() const{
     if (TerrainEditWindow* terrainEditWindow = Backend::getApp().getTerrainEditWindow()){
         return terrainEditWindow->isEditingScene(scene);

@@ -251,7 +251,7 @@ namespace doriax::editor{
 
         virtual bool isAnyGizmoSideSelected() const;
         // a gizmo-only entity not drawn now, so a click passes it
-        virtual bool isGizmoHidden(Entity entity) const { return false; }
+        virtual bool isGizmoHidden(Entity entity) const;
         bool isTerrainEditing() const;
         bool isTilemapEditing() const;
         // Gizmo hover highlight, terrain brush, or tilemap brush, which follow the mouse

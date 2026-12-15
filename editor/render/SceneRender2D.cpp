@@ -1706,7 +1706,15 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
 }
 
 bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
-    return scene->findComponent<Bone2DComponent>(entity) && !drawnBones.count(entity);
+    if (scene->findComponent<Bone2DComponent>(entity)){
+        return !drawnBones.count(entity);
+    }
+    if (scene->findComponent<UILayoutComponent>(entity) && !scene->findComponent<UIComponent>(entity)){
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        return displaySettings.hideContainerGuides || !transform || !transform->visibleInHierarchy;
+    }
+
+    return false;
 }
 
 void editor::SceneRender2D::zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor){
