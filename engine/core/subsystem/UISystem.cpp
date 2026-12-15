@@ -2833,20 +2833,20 @@ void UISystem::update(double dt){
                         UIContainerComponent* childContainer = scene->findComponent<UIContainerComponent>(container.boxes[b].layout);
 
                         // the share of a fitted child is not its own size
-                        const bool countWidth = !(fitWidth && expand);
-                        const bool countHeight = !(fitHeight && expand);
+                        const bool shareWidth = fitWidth && expand;
+                        const bool shareHeight = fitHeight && expand;
 
-                        if (countWidth && !widthFromParent){
+                        if (!widthFromParent && !shareWidth){
                             contentMinTotalWidth += container.boxes[b].rect.getWidth();
                             contentMinMaxWidth = std::max(contentMinMaxWidth, (unsigned int)container.boxes[b].rect.getWidth());
-                        } else if (countWidth && childContainer) {
+                        } else if (childContainer) {
                             contentMinTotalWidth += childContainer->contentMinWidth;
                             contentMinMaxWidth = std::max(contentMinMaxWidth, childContainer->contentMinWidth);
                         }
-                        if (countHeight && !heightFromParent){
+                        if (!heightFromParent && !shareHeight){
                             contentMinTotalHeight += container.boxes[b].rect.getHeight();
                             contentMinMaxHeight = std::max(contentMinMaxHeight, (unsigned int)container.boxes[b].rect.getHeight());
-                        } else if (countHeight && childContainer) {
+                        } else if (childContainer) {
                             contentMinTotalHeight += childContainer->contentMinHeight;
                             contentMinMaxHeight = std::max(contentMinMaxHeight, childContainer->contentMinHeight);
                         }
@@ -3086,26 +3086,35 @@ void UISystem::update(double dt){
                         : innerHeight - static_cast<int>(container.fixedHeight);
                     available -= spacing * (numBoxes - 1);
                     int frozenTotal = 0;
-                    bool changed = !container.fitChildren;
+                    bool changed = true;
                     while (changed && available > 0){
                         changed = false;
                         // it only gets smaller, so one pass takes all that exceed it
                         double unit = (stretch > 0) ? (available - frozenTotal) / stretch : 0;
                         for (int b = 0; b < numBoxes; b++){
                             if (boxStretches[b] >= 0){
-                                int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                                if (nat > (int)(unit * boxStretches[b]) && !scene->findComponent<UIContainerComponent>(container.boxes[b].layout)){
-                                    boxSizes[b] = nat; frozenTotal += nat; stretch -= boxStretches[b]; changed = true;
+                                // fitted, only a container keeps its least size
+                                const UIContainerComponent* nested = scene->findComponent<UIContainerComponent>(container.boxes[b].layout);
+                                int nat = -1;
+                                if (container.fitChildren){
+                                    if (nested) nat = horiz ? nested->contentMinWidth : nested->contentMinHeight;
+                                }else if (!nested){
+                                    nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
+                                }
+                                if (nat >= 0 && nat > (int)(unit * boxStretches[b])){
+                                    boxSizes[b] = nat; frozenTotal += nat; changed = true;
                                     boxStretches[b] = -1.0f;
                                 }
                             }
                         }
+                        if (changed){
+                            stretch = 0;
+                            for (int b = 0; b < numBoxes; b++){
+                                if (boxStretches[b] >= 0) stretch += boxStretches[b];
+                            }
+                        }
                     }
 
-                    stretch = 0;
-                    for (int b = 0; b < numBoxes; b++){
-                        if (boxStretches[b] >= 0) stretch += boxStretches[b];
-                    }
                     int rem = (stretch > 0) ? std::max(0, available - frozenTotal) : 0;
                     int leftover = rem;
                     for (int b = 0; b < numBoxes; b++){

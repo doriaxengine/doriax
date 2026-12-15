@@ -1953,6 +1953,18 @@ std::vector<PolygonPoint> editor::ProjectUtils::getPolygonGrid(const std::vector
     return grid;
 }
 
+// as UISystem finds the parent of a layout
+Entity editor::ProjectUtils::findLayoutParent(EntityRegistry* registry, Entity entity){
+    Transform* transform = registry->findComponent<Transform>(entity);
+    Entity parent = transform ? transform->parent : NULL_ENTITY;
+    while (parent != NULL_ENTITY && !registry->findComponent<UILayoutComponent>(parent)){
+        transform = registry->findComponent<Transform>(parent);
+        parent = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return parent;
+}
+
 std::vector<Entity> editor::ProjectUtils::getOwnedCascadeEntities(EntityRegistry* registry,
         Entity owner, ComponentType componentType) {
     std::vector<Entity> result;
@@ -2909,7 +2921,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<PanelComponent>()))       return objectClass("Panel");
     if (signature.test(scene->getComponentId<ImageComponent>()))       return objectClass("Image");
     if (signature.test(scene->getComponentId<UIContainerComponent>())) return objectClass("Container");
-    if (signature.test(scene->getComponentId<UIComponent>()))          return objectClass("UILayout");
+    if (signature.test(scene->getComponentId<UILayoutComponent>()))    return objectClass("UILayout");
     if (signature.test(scene->getComponentId<Light2DComponent>()))     return objectClass("Light2D");
     if (signature.test(scene->getComponentId<Occluder2DComponent>()))  return objectClass("Occluder2D");
     if (signature.test(scene->getComponentId<Bone2DComponent>()))      return objectClass("Bone2D");

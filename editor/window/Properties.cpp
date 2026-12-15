@@ -7604,9 +7604,10 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     propertyRow(RowPropertyType::Bool, cpType, "ignoreEvents", "Ignore Events", sceneProject, entities);
     endTable();
 
+    // hidden children have no box, but are of the container
     bool inContainer = true;
     for (const Entity& entity : entities){
-        if (sceneProject->scene->getComponent<UILayoutComponent>(entity).containerBoxIndex < 0){
+        if (!sceneProject->scene->findComponent<UIContainerComponent>(ProjectUtils::findLayoutParent(sceneProject->scene, entity))){
             inContainer = false;
         }
     }
@@ -7691,7 +7692,11 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
             propertyRow(RowPropertyType::Label, cpType, "boxes["+std::to_string(b)+"].layout", "Layout Entity", sceneProject, entities, settingsLayout);
             std::vector<Entity> children;
             for (Entity& entity : entities){
-                children.push_back(sceneProject->scene->getComponent<UIContainerComponent>(entity).boxes[b].layout);
+                Entity child = sceneProject->scene->getComponent<UIContainerComponent>(entity).boxes[b].layout;
+                const UILayoutComponent* childLayout = sceneProject->scene->findComponent<UILayoutComponent>(child);
+                if (childLayout && childLayout->containerBoxIndex == (int)b){
+                    children.push_back(child);
+                }
             }
             propertyRow(RowPropertyType::Bool, ComponentType::UILayoutComponent, "expand", "Expand", sceneProject, children);
             propertyRow(RowPropertyType::FloatPositive, ComponentType::UILayoutComponent, "stretch", "Stretch", sceneProject, children, settingsStretch);

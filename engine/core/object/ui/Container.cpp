@@ -169,6 +169,10 @@ unsigned int Container::getPaddingTop() const{
 unsigned int Container::getContentWidth() const{
     UIContainerComponent& container = getComponent<UIContainerComponent>();
 
+    if (container.numBoxes == 0){
+        return 0;
+    }
+
     float maxX = 0.0f;
     for (int b = 0; b < container.numBoxes; b++){
         if (container.boxes[b].layout != NULL_ENTITY){
@@ -181,6 +185,10 @@ unsigned int Container::getContentWidth() const{
 
 unsigned int Container::getContentHeight() const{
     UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    if (container.numBoxes == 0){
+        return 0;
+    }
 
     float maxY = 0.0f;
     for (int b = 0; b < container.numBoxes; b++){

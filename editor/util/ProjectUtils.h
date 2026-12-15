@@ -62,6 +62,7 @@ public:
     static void addEntityComponent(EntityRegistry* registry, Entity entity, ComponentType componentType, std::vector<Entity>& entities, YAML::Node componentNode = YAML::Node());
     static YAML::Node removeEntityComponent(EntityRegistry* registry, Entity entity, ComponentType componentType, std::vector<Entity>& entities, bool encodeComponent = false);
     static void reconcileTrackedEntities(EntityRegistry* registry, std::vector<Entity>& entities, Project* project = nullptr, uint32_t sceneId = NULL_PROJECT_SCENE);
+    static Entity findLayoutParent(EntityRegistry* registry, Entity entity);
 
     // --- Virtual children utilities ---
     static Entity getVirtualParent(Scene* scene, Entity entity);
