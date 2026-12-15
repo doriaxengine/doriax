@@ -952,7 +952,7 @@ std::vector<ToolDefinition> listTools() {
             objectSchema({
                 {"assets_dir", stringSchema("Project-relative assets directory, e.g. assets, or . for the project root. Created when missing")},
                 {"lua_dir", stringSchema("Project-relative Lua directory, e.g. scripts, or . for the project root. Created when missing")},
-                {"terrain_maps_dir", stringSchema("Folder inside the assets directory where the Terrain Editor writes its maps, e.g. terrain/maps (default terrain_maps). Everything in the old folder moves there, with its references")}
+                {"terrain_maps_dir", stringSchema("Folder inside the assets directory where the Terrain Editor writes its maps, e.g. terrain/maps (default terrain_maps). The maps the editor made in the old folder move there, with their references")}
             }),
             false
         },

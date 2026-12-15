@@ -5270,7 +5270,7 @@ std::string editor::Project::checkRootDir(const std::filesystem::path& dir, cons
 std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& dir) const{
     const std::string shown = "The terrain maps directory \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
     const fs::path normal = dir.lexically_normal();
-    if (dir.is_absolute() || normal.empty() || normal == "." || *normal.begin() == ".."){
+    if (dir.has_root_path() || normal.empty() || normal == "." || *normal.begin() == ".."){
         return shown + " is not a folder inside the assets directory";
     }
     for (const fs::path& part : normal){
@@ -5306,6 +5306,9 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         terrainMapsDir = dir;
         return true;
     }
+    if (isAnyScenePlaying()){
+        return fail("Terrain maps directory not changed: stop the running scene first.");
+    }
 
     // pending strokes would land in the old folder
     if (!TerrainMapFileWriter::get().flushAll()){
@@ -5324,13 +5327,14 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
     }
     std::vector<std::pair<fs::path, fs::path>> moves;
     for (const fs::directory_entry& entry : files){
-        // the new folder may be inside the old one
-        if (FileUtils::isWithin(newPath, entry.path())){
+        // only the maps the editor and its AI tools made
+        const std::string name = FileUtils::pathToUtf8(entry.path().filename());
+        std::error_code fileEc;
+        if (!entry.is_regular_file(fileEc) || (name.rfind("terrain_edit_", 0) != 0 && name.rfind("terrain_ai_", 0) != 0)){
             continue;
         }
         const fs::path target = newPath / entry.path().filename();
-        std::error_code existsEc;
-        if (fs::exists(target, existsEc)){
+        if (fs::exists(target, fileEc)){
             return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(target) + " already exists.");
         }
         moves.push_back({entry.path(), target});
@@ -5368,7 +5372,7 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
 
         // open scenes keep the new paths on disk too
         for (SceneProject& sceneProject : scenes){
-            if (sceneProject.isModified && !sceneProject.filepath.empty()){
+            if (sceneProject.isModified && !sceneProject.temporary && !sceneProject.filepath.empty()){
                 saveSceneToPath(sceneProject.id, sceneProject.filepath);
             }else if (modified.count(sceneProject.id)){
                 sceneProject.isModified = true;

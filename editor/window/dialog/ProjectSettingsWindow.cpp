@@ -1463,7 +1463,7 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
         drawDirectorySetting(
             m_project, "Terrain Maps Directory",
             "Where the Terrain Editor writes the maps it paints, inside the assets directory. "
-            "Changing it moves the folder's files. Maps moved elsewhere can still be painted, "
+            "Changing it moves the maps there. Maps moved elsewhere can still be painted, "
             "but unused ones are only removed from this folder.",
             "##TerrainMapsPath", "Browse##terrainMaps",
             m_terrainMapsDir, fs::path(Project::defaultTerrainMapsDir), m_assetsDir,

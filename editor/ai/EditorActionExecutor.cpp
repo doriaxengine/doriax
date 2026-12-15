@@ -5406,7 +5406,7 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
         return failResult(busyError(project, "changing the asset directories"));
     }
     // The change saves every open buffer
-    if (hasUnsavedScriptEdits()) {
+    if ((arguments.contains("assets_dir") || arguments.contains("lua_dir")) && hasUnsavedScriptEdits()) {
         return failResult(kUnsavedScriptEdits);
     }
 
