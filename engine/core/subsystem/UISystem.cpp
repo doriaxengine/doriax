@@ -2877,7 +2877,10 @@ void UISystem::update(double dt){
                         int numRows = (container.numBoxes + itemsPerRow - 1) / itemsPerRow;
                         unsigned int minHeight = numRows * effCellH + (numRows - 1) * container.lineSpacing + paddingHeight;
                         layout.height = (layout.height > minHeight)? layout.height : minHeight;
-                        contentMinMaxHeight = std::max(contentMinMaxHeight, minHeight);
+                        // its lines, unless the parent sets its width
+                        if (!layout.usingAnchors || layout.anchorPointLeft == layout.anchorPointRight){
+                            contentMinMaxHeight = std::max(contentMinMaxHeight, minHeight);
+                        }
                     }else{
                         layout.height = std::max(layout.height, container.maxHeight + paddingHeight);
                     }
@@ -2891,7 +2894,9 @@ void UISystem::update(double dt){
                         int numCols = (container.numBoxes + itemsPerCol - 1) / itemsPerCol;
                         unsigned int minWidth = numCols * effCellW + (numCols - 1) * container.lineSpacing + paddingWidth;
                         layout.width = (layout.width > minWidth)? layout.width : minWidth;
-                        contentMinMaxWidth = std::max(contentMinMaxWidth, minWidth);
+                        if (!layout.usingAnchors || layout.anchorPointTop == layout.anchorPointBottom){
+                            contentMinMaxWidth = std::max(contentMinMaxWidth, minWidth);
+                        }
                     }else{
                         layout.width = std::max(layout.width, container.maxWidth + paddingWidth);
                     }
