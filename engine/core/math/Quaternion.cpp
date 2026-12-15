@@ -344,130 +344,54 @@ void Quaternion::fromAngleAxis (const float angle, const Vector3& rkAxis){
 }
 
 Vector3 Quaternion::getEulerAngles(const RotationOrder& order) const {
-    Matrix4 rotMatrix = getRotationMatrix();
-
-    float x, y, z;
-
+    // Each order composes R = Ri(a) * Rj(b) * Rk(c): a turns about the first axis
+    // of its name, b about the middle one and c about the last.
+    int i, j, k;
     switch (order) {
-        case RotationOrder::XYZ: {
-            y = asin(std::clamp(rotMatrix[2][0], -1.0f, 1.0f));
-            if (y < M_PI_2){
-                if (y > -M_PI_2){
-                    x = atan2(-rotMatrix[2][1], rotMatrix[2][2]);
-                    z = atan2(-rotMatrix[1][0], rotMatrix[0][0]);
-                }else{ // Gimbal lock
-                    float mY = atan2(rotMatrix[0][1], rotMatrix[1][1]);
-                    z = 0.0f; // any angle
-                    x = z - mY;
-                }
+        case RotationOrder::XYZ: i = 0; j = 1; k = 2; break;
+        case RotationOrder::XZY: i = 0; j = 2; k = 1; break;
+        case RotationOrder::YXZ: i = 1; j = 0; k = 2; break;
+        case RotationOrder::YZX: i = 1; j = 2; k = 0; break;
+        case RotationOrder::ZXY: i = 2; j = 0; k = 1; break;
+        case RotationOrder::ZYX: i = 2; j = 1; k = 0; break;
+        default: return Vector3(0.0f, 0.0f, 0.0f);
+    }
+    // XYZ, YZX and ZXY are cyclic, the other three flip the signs.
+    const float sign = ((j - i + 3) % 3 == 1) ? 1.0f : -1.0f;
 
-            }else{ // Gimbal lock
-                float pY = atan2(rotMatrix[0][1], rotMatrix[1][1]);
-                z = 0.0f; // any angle
-                x = pY - z;
-            }
-            break;
-        }
-        case RotationOrder::XZY: {
-            z = asin(std::clamp(-rotMatrix[1][0], -1.0f, 1.0f));
-            if (z < M_PI_2){
-                if (z > -M_PI_2){
-                    x = atan2(rotMatrix[1][2], rotMatrix[1][1]);
-                    y = atan2(rotMatrix[2][0], rotMatrix[0][0]);
-                }else{ // Gimbal lock
-                    float mY = atan2(-rotMatrix[0][2], rotMatrix[2][2]);
-                    y = 0.0f; // any angle
-                    x = y - mY;
-                }
-            }else{ // Gimbal lock
-                float pY = atan2(-rotMatrix[0][2], rotMatrix[2][2]);
-                y = 0.0f; // any angle
-                x = pY - y;
-            }
-            break;
-        }
-        case RotationOrder::YXZ: {
-            x = asin(std::clamp(-rotMatrix[2][1], -1.0f, 1.0f));
-            if (x < M_PI_2){
-                if (x > -M_PI_2){
-                    y = atan2(rotMatrix[2][0], rotMatrix[2][2]);
-                    z = atan2(rotMatrix[0][1], rotMatrix[1][1]);
-                }else{ // Gimbal lock
-                    float mY = atan2(-rotMatrix[1][0], rotMatrix[0][0]);
-                    z = 0.0f; // any angle
-                    y = z - mY;
-                }
-            }else{ // Gimbal lock
-                float pY = atan2(-rotMatrix[1][0], rotMatrix[0][0]);
-                z = 0.0f; // any angle
-                y = pY - z;
-            }
-            break;
-        }
-        case RotationOrder::YZX: {
-            z = asin(std::clamp(rotMatrix[0][1], -1.0f, 1.0f));
-            if (z < M_PI_2){
-                if (z > -M_PI_2){
-                    y = atan2(-rotMatrix[0][2], rotMatrix[0][0]);
-                    x = atan2(-rotMatrix[2][1], rotMatrix[1][1]);
-                }else{ // Gimbal lock
-                    float mY = atan2(rotMatrix[1][2], rotMatrix[2][2]);
-                    x = 0.0f; // any angle
-                    y = x - mY;
-                }
-            }else{ // Gimbal lock
-                float pY = atan2(rotMatrix[1][2], rotMatrix[2][2]);
-                x = 0.0f; // any angle
-                y = pY - x;
-            }
-            break;
-        }
-        case RotationOrder::ZXY: {
-            x = asin(std::clamp(rotMatrix[1][2], -1.0f, 1.0f));
-            if (x < M_PI_2){
-                if (x > -M_PI_2){
-                    z = atan2(-rotMatrix[1][0], rotMatrix[1][1]);
-                    y = atan2(-rotMatrix[0][2], rotMatrix[2][2]);
-                }else{ // Gimbal lock
-                    float mY = atan2(rotMatrix[2][0], rotMatrix[0][0]);
-                    y = 0.0f; // any angle
-                    z = y - mY;
-                }
-            }else{ // Gimbal lock
-                float pY = atan2(rotMatrix[2][0], rotMatrix[0][0]);
-                y = 0.0f; // any angle
-                z = pY - y;
-            }
-            break;
-        }
-        case RotationOrder::ZYX: {
-            y = asin(std::clamp(-rotMatrix[0][2], -1.0f, 1.0f));
-            if (y < M_PI_2){
-                if (y > -M_PI_2){
-                    z = atan2(rotMatrix[0][1], rotMatrix[0][0]);
-                    x = atan2(rotMatrix[1][2], rotMatrix[2][2]);
-                }else{ // Gimbal lock
-                    float mY = atan2(-rotMatrix[1][0], rotMatrix[2][0]);
-                    x = 0.0f; // any angle
-                    z = x - mY;
-                }
-            }else{ // Gimbal lock
-                float pY = atan2(-rotMatrix[1][0], rotMatrix[2][0]);
-                x = 0.0f; // any angle
-                z = pY - x;
-            }
-            break;
-        }
-        default:
-            // Handle unsupported rotation orders or throw an exception
-            x = y = z = 0.0f;
-            break;
+    Matrix4 rotMatrix = getRotationMatrix();
+    // rotMatrix is stored [col][row]
+    auto m = [&rotMatrix](int row, int col) { return rotMatrix[col][row]; };
+
+    // Row i holds cos(b)cos(c), -sign*cos(b)sin(c) and sign*sin(b). Reading b with
+    // atan2 keeps its precision near +-90 degrees, where asin loses it.
+    float cosB = std::sqrt(m(i, i) * m(i, i) + m(i, j) * m(i, j));
+    float b = std::atan2(sign * m(i, k), cosB);
+
+    // Near the lock a and c come from values scaled by cos(b), so float rounding
+    // grows as cos(b) shrinks, while setting c to 0 below costs about cos(b).
+    // Both stay under 0.001 in the matrix at this threshold, about 0.03 degrees.
+    float a, c;
+    if (cosB > 5e-4f) {
+        a = std::atan2(-sign * m(j, k), m(k, k));
+        c = std::atan2(-sign * m(i, j), m(i, i));
+    } else {
+        // Gimbal lock: a and c turn about the same axis and only their sum or
+        // difference is known, so c is 0. Column j is then Ri(a) applied to axis j,
+        // whatever b is.
+        a = std::atan2(sign * m(k, j), m(j, j));
+        c = 0.0f;
     }
 
+    float angles[3];
+    angles[i] = a;
+    angles[j] = b;
+    angles[k] = c;
+
     return Vector3(
-        Angle::radToDefault(x),
-        Angle::radToDefault(y),
-        Angle::radToDefault(z)
+        Angle::radToDefault(angles[0]),
+        Angle::radToDefault(angles[1]),
+        Angle::radToDefault(angles[2])
     );
 }
 
