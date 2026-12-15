@@ -11,13 +11,14 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
 #include "DebugAdapter.h"
 
+#include "EditorHost.h"
 #include "Out.h"
 #include "Project.h"
 #include "util/FileUtils.h"
@@ -72,14 +73,22 @@ namespace {
 bool editor::DebugAdapter::takeMessage(std::string& buffer, json& message) {
     while (true) {
         const size_t end = buffer.find("\r\n\r\n");
-        if (end == std::string::npos) return false;
+        if (end == std::string::npos) {
+            if (buffer.size() > 65536) buffer.clear();
+            return false;
+        }
         size_t length = std::string::npos;
         std::istringstream headers(buffer.substr(0, end));
         std::string header;
         while (std::getline(headers, header)) {
             std::string lower = header;
             for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (lower.rfind("content-length:", 0) == 0) length = std::strtoul(header.c_str() + 15, nullptr, 10);
+            if (lower.rfind("content-length:", 0) != 0) continue;
+            const char* digits = header.c_str() + 15;
+            while (*digits == ' ') digits++;
+            char* after = nullptr;
+            const unsigned long value = std::strtoul(digits, &after, 10);
+            if (after != digits && (*after == '\0' || *after == '\r' || *after == ' ')) length = value;
         }
         if (length == std::string::npos || length > MAX_MESSAGE) {
             buffer.erase(0, end + 4);
@@ -111,8 +120,10 @@ editor::DebugAdapter::~DebugAdapter() {
 }
 
 void editor::DebugAdapter::respond(const json& request, const json& body, const std::string& error) {
-    json response = {{"seq", ++sequence}, {"type", "response"}, {"request_seq", request.value("seq", 0)},
-                     {"command", request.value("command", "")}, {"success", error.empty()}};
+    const json seq = request.contains("seq") && request["seq"].is_number_integer() ? request["seq"] : json(0);
+    const json command = request.contains("command") && request["command"].is_string() ? request["command"] : json("");
+    json response = {{"seq", ++sequence}, {"type", "response"}, {"request_seq", seq},
+                     {"command", command}, {"success", error.empty()}};
     if (!error.empty()) response["message"] = error;
     if (!body.is_null()) response["body"] = body;
     write(pack(response));
@@ -125,8 +136,16 @@ void editor::DebugAdapter::event(const std::string& name, const json& body) {
 }
 
 void editor::DebugAdapter::receive(const json& message) {
-    if (done || !message.is_object() || message.value("type", "") != "request") return;
-    const std::string command = message.value("command", "");
+    if (done || !message.is_object() || !message.contains("type") || message["type"] != "request") return;
+    try {
+        handle(message);
+    } catch (const std::exception& e) {
+        respond(message, nullptr, std::string("Doriax could not read this request: ") + e.what());
+    }
+}
+
+void editor::DebugAdapter::handle(const json& message) {
+    const std::string command = message.contains("command") && message["command"].is_string() ? message["command"].get<std::string>() : "";
     const json arguments = message.contains("arguments") && message["arguments"].is_object() ? message["arguments"] : json::object();
     ScriptDebugger& debugger = project->getDebugger();
 
@@ -147,18 +166,18 @@ void editor::DebugAdapter::receive(const json& message) {
                 return;
             }
             const std::string scene = arguments.value("scene", "");
+            sceneId = project->getSelectedSceneId();
             if (!scene.empty()) {
-                const SceneProject* found = nullptr;
+                sceneId = 0;
                 for (const SceneProject& sceneProject : project->getScenes()) {
-                    if (sceneProject.name == scene || FileUtils::pathToGenericUtf8(sceneProject.filepath) == scene) found = &sceneProject;
+                    if (sceneProject.name == scene || FileUtils::pathToGenericUtf8(sceneProject.filepath) == scene) sceneId = sceneProject.id;
                 }
-                if (!found) {
+                if (!sceneId) {
                     respond(message, nullptr, "The project has no scene \"" + scene + "\"");
                     return;
                 }
-                project->setSelectedSceneId(found->id);
             }
-            if (!project->getScene(project->getSelectedSceneId())) {
+            if (!project->getScene(sceneId)) {
                 respond(message, nullptr, "The project has no scene to run");
                 return;
             }
@@ -224,12 +243,11 @@ void editor::DebugAdapter::startRun() {
     pendingStart = false;
     runStarted = true;
     runSeen = false;
-    released = false;
     runStartTime = std::chrono::steady_clock::now();
     if (noDebug) {
-        project->start(project->getSelectedSceneId());
+        project->start(sceneId);
     } else {
-        project->startDebug();
+        project->startDebug(sceneId);
     }
 }
 
@@ -274,7 +292,6 @@ void editor::DebugAdapter::setBreakpoints(const json& request) {
     const std::set<int> wanted(lines.begin(), lines.end());
     ScriptDebugger& debugger = project->getDebugger();
 
-    // a Lua chunk, a C++ file, or a file of another language
     const fs::path file = FileUtils::pathFromUtf8(path);
     int kind = 2;
     std::string key;
@@ -324,7 +341,6 @@ void editor::DebugAdapter::setBreakpoints(const json& request) {
     respond(request, {{"breakpoints", answers}});
 }
 
-// once a run has its maps, as a build may have made them
 void editor::DebugAdapter::verifyBreakpoints() {
     ScriptDebugger& debugger = project->getDebugger();
     for (auto& [id, breakpoint] : breakpoints) {
@@ -387,8 +403,7 @@ bool editor::DebugAdapter::answerVariables(const json& request) {
     }
     const std::vector<DebugVariable>* list = nullptr;
     if (reference >= SCOPE_BASE) {
-        debugger.selectFrame(reference - SCOPE_BASE);
-        list = debugger.getVariables();
+        list = debugger.getVariables(reference - SCOPE_BASE);
     } else if (reference > 0) {
         list = debugger.getFields(reference);
     }
@@ -408,10 +423,12 @@ bool editor::DebugAdapter::answerEvaluate(const json& request) {
     std::string expression = arguments.value("expression", "");
     expression.erase(0, expression.find_first_not_of(" \t"));
     expression.erase(expression.find_last_not_of(" \t") + 1);
-    std::vector<std::string> names;
-    std::stringstream parts(expression);
-    for (std::string name; std::getline(parts, name, '.');) names.push_back(name);
-    if (names.empty() || !std::all_of(names.begin(), names.end(), isName)) {
+    std::vector<std::string> names(1);
+    for (char c : expression) {
+        if (c == '.') names.emplace_back();
+        else names.back().push_back(c);
+    }
+    if (!std::all_of(names.begin(), names.end(), isName)) {
         respond(request, nullptr, "Only names of variables and their fields, as player.health");
         return true;
     }
@@ -420,8 +437,7 @@ bool editor::DebugAdapter::answerEvaluate(const json& request) {
         return true;
     }
     const int frame = arguments.value("frameId", debugger.getSelectedFrame() + 1) - 1;
-    debugger.selectFrame(frame);
-    const std::vector<DebugVariable>* list = debugger.getVariables();
+    const std::vector<DebugVariable>* list = debugger.getVariables(frame);
     for (size_t i = 0; list; i++) {
         const DebugVariable* found = findVariable(*list, names[i]);
         if (!found) {
@@ -453,12 +469,16 @@ void editor::DebugAdapter::update() {
         }
     }
 
-    // the scene answers on later frames, or not at all once it goes on
     const auto now = std::chrono::steady_clock::now();
     for (size_t i = 0; i < waiting.size();) {
         const json request = waiting[i].first;
         const bool late = now - waiting[i].second > std::chrono::seconds(5);
-        const bool answered = request.value("command", "") == "variables" ? answerVariables(request) : answerEvaluate(request);
+        bool answered = true;
+        try {
+            answered = request["command"] == "variables" ? answerVariables(request) : answerEvaluate(request);
+        } catch (const std::exception& e) {
+            respond(request, nullptr, std::string("Doriax could not read this request: ") + e.what());
+        }
         if (!answered && late) respond(request, nullptr, "The scene did not answer");
         if (answered || late) waiting.erase(waiting.begin() + i);
         else i++;
@@ -471,8 +491,8 @@ void editor::DebugAdapter::update() {
         runSeen = true;
         runStarted = true;
     }
-    if (!released && debugger.getState() == ScriptDebugger::State::RUNNING) {
-        released = true;
+    if (debugger.getReleaseCount() != shownRelease) {
+        shownRelease = debugger.getReleaseCount();
         verifyBreakpoints();
     }
 
@@ -529,7 +549,6 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
     sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(static_cast<uint16_t>(port));
-    // this computer only
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 || ::listen(listener, 1) != 0) {
         closeSocket(listener);
@@ -549,7 +568,6 @@ void editor::DebugAdapterServer::shutdown() {
         thread.join();
     }
     running = false;
-    // a run it launched stops with it
     if (adapter) adapter->close();
     adapter.reset();
     closeClient();
@@ -561,39 +579,34 @@ void editor::DebugAdapterServer::shutdown() {
 void editor::DebugAdapterServer::listen(std::intptr_t socket) {
     const SocketHandle listener = handle(socket);
     std::string buffer;
+    // a port check that sent nothing gives way
+    bool talked = false;
     while (!stopping) {
         std::intptr_t current = NO_SOCKET;
         {
             std::lock_guard<std::mutex> lock(mutex);
             current = client;
         }
+        bool listenerReady = false;
+        bool clientReady = false;
+        bool pushed = false;
+#ifdef _WIN32
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(listener, &readable);
         if (current != NO_SOCKET) FD_SET(handle(current), &readable);
         timeval timeout = {0, 100000};
-        const int highest = static_cast<int>(std::max<std::intptr_t>(socket, current)) + 1;
-        if (select(highest, &readable, nullptr, nullptr, &timeout) <= 0) continue;
-
-        if (FD_ISSET(listener, &readable)) {
-            const SocketHandle accepted = accept(listener, nullptr, nullptr);
-            if (static_cast<std::intptr_t>(accepted) != NO_SOCKET) {
-#ifdef SO_NOSIGPIPE
-                int noSignal = 1;
-                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, sizeof(noSignal));
+        if (select(0, &readable, nullptr, nullptr, &timeout) <= 0) continue;
+        listenerReady = FD_ISSET(listener, &readable);
+        clientReady = current != NO_SOCKET && FD_ISSET(handle(current), &readable);
+#else
+        pollfd sockets[2] = {{listener, POLLIN, 0}, {current != NO_SOCKET ? handle(current) : -1, POLLIN, 0}};
+        if (poll(sockets, 2, 100) <= 0) continue;
+        listenerReady = (sockets[0].revents & POLLIN) != 0;
+        clientReady = current != NO_SOCKET && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
 #endif
-                std::lock_guard<std::mutex> lock(mutex);
-                // one IDE at a time
-                if (client != NO_SOCKET) {
-                    closeSocket(accepted);
-                } else {
-                    client = static_cast<std::intptr_t>(accepted);
-                    buffer.clear();
-                    inbox.push_back({{"connect", true}});
-                }
-            }
-        }
-        if (current != NO_SOCKET && FD_ISSET(handle(current), &readable)) {
+
+        if (clientReady) {
             char data[16384];
             const int received = static_cast<int>(recv(handle(current), data, sizeof(data), 0));
             if (received <= 0) {
@@ -602,16 +615,46 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
                     closeSocket(handle(current));
                     client = NO_SOCKET;
                     inbox.push_back({{"gone", true}});
+                    pushed = true;
                 }
-                continue;
-            }
-            buffer.append(data, static_cast<size_t>(received));
-            json message;
-            while (DebugAdapter::takeMessage(buffer, message)) {
-                std::lock_guard<std::mutex> lock(mutex);
-                inbox.push_back({{"message", message}});
+                current = NO_SOCKET;
+            } else {
+                talked = true;
+                buffer.append(data, static_cast<size_t>(received));
+                json message;
+                while (DebugAdapter::takeMessage(buffer, message)) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    inbox.push_back({{"message", message}});
+                    pushed = true;
+                }
             }
         }
+        if (listenerReady) {
+            const SocketHandle accepted = accept(listener, nullptr, nullptr);
+            if (static_cast<std::intptr_t>(accepted) != NO_SOCKET) {
+#ifdef SO_NOSIGPIPE
+                int noSignal = 1;
+                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, sizeof(noSignal));
+#endif
+                std::lock_guard<std::mutex> lock(mutex);
+                // one IDE at a time
+                if (client != NO_SOCKET && talked) {
+                    closeSocket(accepted);
+                } else {
+                    if (client != NO_SOCKET) {
+                        closeSocket(handle(client));
+                        inbox.push_back({{"gone", true}});
+                    }
+                    client = static_cast<std::intptr_t>(accepted);
+                    buffer.clear();
+                    talked = false;
+                    inbox.push_back({{"connect", true}});
+                    pushed = true;
+                }
+            }
+        }
+
+        if (pushed) getEditorHost().enqueueMainThreadTask([]() {});
     }
     closeSocket(listener);
 }
@@ -639,12 +682,19 @@ void editor::DebugAdapterServer::closeClient() {
     client = NO_SOCKET;
 }
 
+void editor::DebugAdapterServer::endSession() {
+    if (adapter) adapter->close();
+    adapter.reset();
+    closeClient();
+}
+
 void editor::DebugAdapterServer::update() {
     std::deque<json> events;
     {
         std::lock_guard<std::mutex> lock(mutex);
         events.swap(inbox);
     }
+    if (!events.empty()) getEditorHost().requestFrame();
     for (const json& item : events) {
         if (item.contains("connect")) {
             // the old one first, as only one hears the Output

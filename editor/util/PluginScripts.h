@@ -24,11 +24,8 @@ namespace doriax::editor {
         // from any thread
         static void set(std::vector<Type> types);
         static std::vector<Type> getAll();
-        // by a path or an extension
         static bool find(const std::string& path, Type* type = nullptr);
-        // "ts,tsx", for file dialogs
         static std::string getExtensionList();
-        // its path in the Lua folder, under output, as .lua
         static std::filesystem::path getOutput(const std::filesystem::path& output, const std::filesystem::path& luaRelative);
     };
 

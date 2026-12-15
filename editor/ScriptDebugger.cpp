@@ -226,7 +226,7 @@ const std::set<int>& editor::ScriptDebugger::getSourceBreakpoints(const std::str
     return it != sourceBreakpoints.end() ? it->second : none;
 }
 
-void editor::ScriptDebugger::remapSources() {
+std::map<std::string, std::set<int>> editor::ScriptDebugger::mapSources() {
     std::map<std::string, std::set<int>> mapped;
     for (const auto& [file, lines] : sourceBreakpoints) {
         if (!sourceMaps) break;
@@ -234,6 +234,30 @@ void editor::ScriptDebugger::remapSources() {
             mapped[chunk].insert(chunkLines.begin(), chunkLines.end());
         }
     }
+    return mapped;
+}
+
+void editor::ScriptDebugger::renameSourceBreakpoints(const std::string& from, const std::string& to) {
+    if (from.empty() || from == to) {
+        return;
+    }
+    std::vector<std::string> files;
+    for (const auto& [file, lines] : sourceBreakpoints) {
+        if (file == from || file.rfind(from + "/", 0) == 0) files.push_back(file);
+    }
+    for (const std::string& file : files) {
+        const std::set<int> lines = getSourceBreakpoints(file);
+        setSourceBreakpoints(file, {});
+        setSourceBreakpoints(to + file.substr(from.size()), lines);
+    }
+}
+
+unsigned int editor::ScriptDebugger::getReleaseCount() const {
+    return releaseCount;
+}
+
+void editor::ScriptDebugger::remapSources() {
+    std::map<std::string, std::set<int>> mapped = mapSources();
     if (mapped == mappedBreakpoints) {
         return;
     }
@@ -328,13 +352,20 @@ void editor::ScriptDebugger::selectFrame(int index) {
 }
 
 const std::vector<editor::DebugVariable>* editor::ScriptDebugger::getVariables() {
-    if (nativeStop) {
-        return native.getVariables(selectedFrame);
-    }
-    if (state != State::STOPPED || frames.empty()) {
+    return getVariables(selectedFrame);
+}
+
+const std::vector<editor::DebugVariable>* editor::ScriptDebugger::getVariables(int frame) {
+    if (frame < 0 || frame >= static_cast<int>(getFrames().size())) {
         return nullptr;
     }
-    const int level = frames[selectedFrame].level;
+    if (nativeStop) {
+        return native.getVariables(frame);
+    }
+    if (state != State::STOPPED) {
+        return nullptr;
+    }
+    const int level = frames[frame].level;
     if (requestedFrames.insert(level).second) {
         send("frame", ",\"level\":" + std::to_string(level));
     }
@@ -430,7 +461,8 @@ void editor::ScriptDebugger::release() {
     released = true;
     // the build may have made other maps
     if (sourceMaps) sourceMaps->forget();
-    remapSources();
+    mappedBreakpoints = mapSources();
+    releaseCount++;
     std::set<std::string> files;
     for (const auto& [file, lines] : breakpoints) files.insert(file);
     for (const auto& [file, lines] : mappedBreakpoints) files.insert(file);

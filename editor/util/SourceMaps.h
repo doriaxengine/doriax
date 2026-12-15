@@ -15,12 +15,10 @@ namespace doriax::editor {
     // TypeScriptToLua writes them beside each script. Lines start at 1
     class SourceMaps {
     public:
-        // a whole path as sources are compared
         static std::string sourceKey(const std::filesystem::path& file);
 
         // folders Lua chunk names start at, the first one taken first
         void setRoots(const std::vector<std::filesystem::path>& roots);
-        // the files are read again on the next question
         void forget();
 
         // source is a whole path; false for a chunk with no map
@@ -33,9 +31,7 @@ namespace doriax::editor {
     private:
         struct Map {
             std::vector<std::string> sources;
-            // by Lua line from 0: the source and its line, -1 for none
             std::vector<std::pair<int, int>> lines;
-            // by source: its lines and the first Lua line of each
             std::vector<std::map<int, int>> generated;
         };
 
@@ -44,7 +40,6 @@ namespace doriax::editor {
         void scan();
 
         std::vector<std::filesystem::path> roots;
-        // by chunk, empty for a chunk with none
         std::map<std::string, Map> maps;
         std::set<std::string> unmapped;
         std::map<std::string, std::set<std::string>> sourceChunks;

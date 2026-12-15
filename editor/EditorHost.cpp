@@ -84,6 +84,10 @@ std::vector<std::string> EditorHost::getPluginPlayRuns() const {
 void EditorHost::cancelPluginPlayRuns() {
 }
 
+std::string EditorHost::takePluginPlayStop() {
+    return "";
+}
+
 void EditorHost::requestFrame() {
 }
 

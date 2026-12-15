@@ -36,6 +36,9 @@ std::vector<editor::PluginScripts::Type> editor::PluginScripts::getAll() {
 bool editor::PluginScripts::find(const std::string& path, Type* type) {
     const std::string extension = extensionOf(path);
     if (extension.empty()) return false;
+    // types.d.ts names no script
+    const std::string name = std::filesystem::path(path).filename().string();
+    if (name != extension && name.find('.') != name.size() - extension.size()) return false;
     std::lock_guard<std::mutex> lock(typesMutex);
     for (const Type& known : registered) {
         if (known.extension != extension) continue;

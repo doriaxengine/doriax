@@ -438,7 +438,6 @@ void ScriptCreateDialog::show() {
         if (ImGui::RadioButton("C++ Script Class", (int*)&m_creationKind, (int)CreationKind::CPP_SCRIPT_CLASS)) {}
         if (ImGui::RadioButton("Lua Script", (int*)&m_creationKind, (int)CreationKind::LUA)) {}
         if (ImGui::RadioButton("Logic Graph", (int*)&m_creationKind, (int)CreationKind::LOGIC)) {}
-        // languages of plugins
         bool pluginShown = false;
         for (const PluginScripts::Type& type : PluginScripts::getAll()) {
             const bool selected = m_creationKind == CreationKind::PLUGIN && m_pluginExtension == type.extension;

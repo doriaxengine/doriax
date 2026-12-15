@@ -33,7 +33,7 @@ Open the project folder and press F5, or add a configuration to `.vscode/launch.
 | --- | --- |
 | `scene` | The scene to run, by name or path. The scene selected in the editor when left out |
 | `port` | The port of the editor's External Debugger, 3675 by default |
-| `editorPath` | The `doriax-editor` program, for when no editor answers. `doriax-editor` on the PATH by default |
+| `editorPath` | The `doriax-editor` program, for when no editor answers: `doriax-editor-cmd.exe` on Windows. `doriax-editor` on the PATH by default |
 | `project` | The project folder for `doriax-editor debug`, the workspace folder by default |
 | `trust` | Runs the project's plugins in `doriax-editor debug`, so their `beforePlay` builds run |
 | `noDebug` | Plays the scene in the editor, with no debugger |

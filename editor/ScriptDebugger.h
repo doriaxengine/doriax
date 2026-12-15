@@ -53,8 +53,9 @@ namespace doriax::editor {
         const std::set<int>& getSourceBreakpoints(const std::string& file) const;
         // the line each stops at, the next one with Lua; none for no Lua yet
         std::map<int, int> findSourceLines(const std::string& file, const std::set<int>& lines);
-        // after the maps changed, as by a build
+        void renameSourceBreakpoints(const std::string& from, const std::string& to);
         void remapSources();
+        unsigned int getReleaseCount() const;
 
         void resume();
         void stepOver();
@@ -80,11 +81,13 @@ namespace doriax::editor {
         void selectFrame(int index);
         // nullptr until the process answers
         const std::vector<DebugVariable>* getVariables();
+        const std::vector<DebugVariable>* getVariables(int frame);
         const std::vector<DebugVariable>* getFields(int ref);
 
     private:
         void send(const std::string& command, const std::string& extra = "");
         void sendBreakpoints(const std::string& file);
+        std::map<std::string, std::set<int>> mapSources();
         void release();
         void awaitPause(unsigned int started);
         void showStop();
@@ -101,7 +104,6 @@ namespace doriax::editor {
         std::map<std::string, std::set<int>> breakpoints;
         std::map<std::string, std::set<int>> nativeBreakpoints;
         std::map<std::string, std::set<int>> sourceBreakpoints;
-        // the Lua lines of those, by chunk
         std::map<std::string, std::set<int>> mappedBreakpoints;
         SourceMaps* sourceMaps = nullptr;
 
@@ -113,6 +115,7 @@ namespace doriax::editor {
         bool luaStop = false;
         // from when the scripts of the process run
         bool released = false;
+        unsigned int releaseCount = 0;
         // the project folder as the frames of C++ files start
         std::string sourceRoot;
         // the session a pause waits in, 0 for none

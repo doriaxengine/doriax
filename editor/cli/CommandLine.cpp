@@ -145,6 +145,9 @@ struct DebugEditorHost : public ExportEditorHost {
     void cancelPluginPlayRuns() override {
         if (extensions) extensions->cancelPlayRuns();
     }
+    std::string takePluginPlayStop() override {
+        return extensions ? extensions->takePlayStop() : std::string();
+    }
 };
 
 struct EditorHostOverrideGuard {
@@ -778,13 +781,18 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
         return 2;
     }
 
-    // the streams carry the protocol: copies of them for it, and the rest
-    // of the output goes to the error stream, programs read nothing
+    // the protocol keeps copies of the streams; all else goes to stderr
 #if defined(_WIN32)
     const int protocolIn = _dup(0);
     const int protocolOut = _dup(1);
+    if (protocolIn < 0 || protocolOut < 0) {
+        std::cerr << commandName << " debug: the standard streams can't be read\n";
+        return 1;
+    }
     _setmode(protocolIn, _O_BINARY);
     _setmode(protocolOut, _O_BINARY);
+    SetHandleInformation(reinterpret_cast<HANDLE>(_get_osfhandle(protocolIn)), HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(reinterpret_cast<HANDLE>(_get_osfhandle(protocolOut)), HANDLE_FLAG_INHERIT, 0);
     const int nothing = _open("NUL", _O_RDONLY);
     if (nothing >= 0) {
         _dup2(nothing, 0);
@@ -792,8 +800,12 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
     }
     _dup2(2, 1);
 #else
-    const int protocolIn = dup(STDIN_FILENO);
-    const int protocolOut = dup(STDOUT_FILENO);
+    const int protocolIn = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 0);
+    const int protocolOut = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 0);
+    if (protocolIn < 0 || protocolOut < 0) {
+        std::cerr << commandName << " debug: the standard streams can't be read\n";
+        return 1;
+    }
     const int nothing = open("/dev/null", O_RDONLY);
     if (nothing >= 0) {
         dup2(nothing, STDIN_FILENO);
@@ -801,10 +813,6 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
     }
     dup2(STDERR_FILENO, STDOUT_FILENO);
 #endif
-    if (protocolIn < 0 || protocolOut < 0) {
-        std::cerr << commandName << " debug: the standard streams can't be read\n";
-        return 1;
-    }
 
     DebugEditorHost host;
     EditorHostOverrideGuard hostOverride(&host);
@@ -839,7 +847,6 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
         std::atomic<bool> closed{false};
     };
     auto inbox = std::make_shared<Inbox>();
-    // left behind when the IDE keeps its end open, ending with the process
     std::thread([inbox, protocolIn]() {
         std::string buffer;
         char data[16384];

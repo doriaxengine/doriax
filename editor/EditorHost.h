@@ -48,6 +48,7 @@ namespace doriax::editor {
         // programs beforePlay started, which Play waits for
         virtual std::vector<std::string> getPluginPlayRuns() const;
         virtual void cancelPluginPlayRuns();
+        virtual std::string takePluginPlayStop();
         // One more frame for an idle editor
         virtual void requestFrame();
         virtual void requestScenePlayFocus(uint32_t sceneId);

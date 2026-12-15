@@ -31,7 +31,6 @@ namespace doriax::editor {
         static bool takeMessage(std::string& buffer, nlohmann::json& message);
         static std::string pack(const nlohmann::json& message);
 
-        // canPlay: noDebug plays in the editor
         DebugAdapter(Project* project, std::function<void(const std::string&)> write, bool canPlay = true);
         ~DebugAdapter();
 
@@ -39,11 +38,8 @@ namespace doriax::editor {
         DebugAdapter& operator=(const DebugAdapter&) = delete;
 
         void receive(const nlohmann::json& message);
-        // answers that wait for the scene, and events, each frame
         void update();
-        // the IDE is gone: stops what it launched
         void close();
-        // after a disconnect, once its answer is written
         bool isDone() const;
         bool isInitialized() const;
 
@@ -62,6 +58,7 @@ namespace doriax::editor {
             std::string text;
         };
 
+        void handle(const nlohmann::json& message);
         void respond(const nlohmann::json& request, const nlohmann::json& body = nullptr, const std::string& error = "");
         void event(const std::string& name, const nlohmann::json& body = nullptr);
         void startRun();
@@ -69,7 +66,6 @@ namespace doriax::editor {
         void endSession();
         void setBreakpoints(const nlohmann::json& request);
         nlohmann::json stackTrace(const nlohmann::json& arguments);
-        // false while the scene has not answered yet
         bool answerVariables(const nlohmann::json& request);
         bool answerEvaluate(const nlohmann::json& request);
         void verifyBreakpoints();
@@ -83,21 +79,19 @@ namespace doriax::editor {
         bool configured = false;
         bool pendingStart = false;
         bool noDebug = false;
+        uint32_t sceneId = 0;
         bool canPlay = true;
         bool done = false;
-        // the run of this session, from the start on
         bool runStarted = false;
         bool runSeen = false;
         std::chrono::steady_clock::time_point runStartTime;
         bool stopped = false;
         unsigned int shownStop = 0;
-        bool released = false;
+        unsigned int shownRelease = 0;
 
         int nextBreakpoint = 0;
         std::map<int, Breakpoint> breakpoints;
-        // files whose breakpoints it set: 0 Lua, 1 C++, 2 mapped
         std::set<std::pair<int, std::string>> files;
-        // variables and evaluate requests, with when they came
         std::vector<std::pair<nlohmann::json, std::chrono::steady_clock::time_point>> waiting;
 
         std::mutex outputMutex;
@@ -115,6 +109,7 @@ namespace doriax::editor {
 
         void apply(bool enabled, int port);
         void shutdown();
+        void endSession();
         void update();
         bool isRunning() const;
         bool isConnected() const;
@@ -134,7 +129,6 @@ namespace doriax::editor {
 
         mutable std::mutex mutex;
         std::intptr_t client = -1;
-        // connects, messages and disconnects, in order
         std::deque<nlohmann::json> inbox;
         std::unique_ptr<DebugAdapter> adapter;
     };

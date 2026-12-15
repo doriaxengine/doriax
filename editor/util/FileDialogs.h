@@ -84,7 +84,6 @@ namespace doriax::editor{
                 }
                 if (filterFlags & FILE_DIALOG_SCRIPT) {
                     scriptExtensions = Util::getScriptExtensions();
-                    // and the languages of plugins
                     const std::string pluginExtensions = PluginScripts::getExtensionList();
                     if (!pluginExtensions.empty()) scriptExtensions += "," + pluginExtensions;
                     filterItems.push_back({ "Script files", scriptExtensions.c_str() });

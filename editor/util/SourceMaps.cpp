@@ -8,6 +8,8 @@
 #include "json.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 
@@ -71,6 +73,36 @@ namespace {
         return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
     }
 
+    fs::path pathFromUrl(std::string url) {
+        if (url.rfind("file://", 0) == 0) {
+            url.erase(0, 7);
+            if (url.size() > 2 && url[0] == '/' && url[2] == ':') url.erase(0, 1);
+        }
+        std::string decoded;
+        for (size_t i = 0; i < url.size(); i++) {
+            const int high = i + 2 < url.size() && url[i] == '%' ? std::isxdigit(static_cast<unsigned char>(url[i + 1])) : 0;
+            if (high && std::isxdigit(static_cast<unsigned char>(url[i + 2]))) {
+                decoded.push_back(static_cast<char>(std::stoi(url.substr(i + 1, 2), nullptr, 16)));
+                i += 2;
+            } else {
+                decoded.push_back(url[i]);
+            }
+        }
+        return editor::FileUtils::pathFromUtf8(decoded);
+    }
+
+    std::string mapUrl(const std::string& lua) {
+        size_t end = lua.find_last_not_of(" \t\r\n");
+        if (end == std::string::npos) return "";
+        const size_t start = lua.rfind('\n', end);
+        std::string line = lua.substr(start == std::string::npos ? 0 : start + 1, end + 1 - (start == std::string::npos ? 0 : start + 1));
+        line.erase(0, line.find_first_not_of(" \t"));
+        for (const char* mark : {"--# sourceMappingURL=", "--@ sourceMappingURL="}) {
+            if (line.rfind(mark, 0) == 0) return line.substr(std::strlen(mark));
+        }
+        return "";
+    }
+
 }
 
 std::string editor::SourceMaps::sourceKey(const fs::path& file) {
@@ -99,13 +131,11 @@ bool editor::SourceMaps::load(const fs::path& file, const std::string& text, Map
         return false;
     }
     // sources start at the map's folder, then at its sourceRoot
-    std::string root = json.value("sourceRoot", "");
-    if (root.rfind("file://", 0) == 0) root.erase(0, 7);
-    const fs::path base = file.parent_path() / FileUtils::pathFromUtf8(root);
-    for (const nlohmann::json& source : json.value("sources", nlohmann::json::array())) {
-        std::string name = source.is_string() ? source.get<std::string>() : "";
-        if (name.rfind("file://", 0) == 0) name.erase(0, 7);
-        const fs::path path = FileUtils::pathFromUtf8(name);
+    const nlohmann::json root = json.contains("sourceRoot") ? json["sourceRoot"] : nlohmann::json();
+    const fs::path base = file.parent_path() / pathFromUrl(root.is_string() ? root.get<std::string>() : "");
+    const nlohmann::json sources = json.contains("sources") ? json["sources"] : nlohmann::json();
+    for (const nlohmann::json& source : sources.is_array() ? sources : nlohmann::json::array()) {
+        const fs::path path = pathFromUrl(source.is_string() ? source.get<std::string>() : "");
         map.sources.push_back(sourceKey(path.is_absolute() ? path : base / path));
     }
     map.generated.resize(map.sources.size());
@@ -176,17 +206,15 @@ const editor::SourceMaps::Map* editor::SourceMaps::find(const std::string& chunk
             // or the script names it at its end
             std::string lua;
             if (!readFile(script, lua)) return nullptr;
-            const size_t mark = lua.rfind("sourceMappingURL=");
-            if (mark == std::string::npos) return nullptr;
-            std::string url = lua.substr(mark + 17);
-            url = url.substr(0, url.find_first_of("\r\n"));
-            while (!url.empty() && (url.back() == ' ' || url.back() == '\t')) url.pop_back();
+            const std::string url = mapUrl(lua);
             const size_t data = url.find(";base64,");
+            if (url.empty()) return nullptr;
             if (url.rfind("data:", 0) == 0 && data != std::string::npos) {
                 text = decodeBase64(url.substr(data + 8));
                 file = script;
             } else {
-                file = script.parent_path() / FileUtils::pathFromUtf8(url);
+                const fs::path path = pathFromUrl(url);
+                file = path.is_absolute() ? path : script.parent_path() / path;
             }
         }
         if (text.empty() && !readFile(file, text)) return nullptr;
@@ -206,13 +234,11 @@ void editor::SourceMaps::scan() {
              !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
             const std::string name = FileUtils::pathToUtf8(it->path().filename());
             if (it->is_directory(ec)) {
-                // hidden folders, and the packages of a language
                 if (name.empty() || name[0] == '.' || name == "node_modules") it.disable_recursion_pending();
                 continue;
             }
-            if (!endsWith(name, ".lua.map")) continue;
-            std::string chunk = FileUtils::pathToGenericUtf8(it->path().lexically_relative(roots[r]));
-            chunk.resize(chunk.size() - 4);
+            if (!endsWith(name, ".lua")) continue;
+            const std::string chunk = FileUtils::pathToGenericUtf8(it->path().lexically_relative(roots[r]));
             const Map* map = find(chunk);
             if (!map) continue;
             for (const std::string& source : map->sources) sourceChunks[source].insert(chunk);

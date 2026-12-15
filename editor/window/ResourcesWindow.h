@@ -161,7 +161,6 @@ namespace doriax::editor {
             SHADER_FUNCTION,
             LOGIC_GRAPH,
             SPRITE_SHEET,
-            // of a plugin's script type, by newItemExtension
             PLUGIN_SCRIPT
         };
         bool isCreatingNewItem;

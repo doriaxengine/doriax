@@ -341,6 +341,7 @@ namespace doriax::editor{
         std::vector<std::string> getExportExclusions() const override;
         std::vector<std::string> getPluginPlayRuns() const override;
         void cancelPluginPlayRuns() override;
+        std::string takePluginPlayStop() override;
         std::string importPluginAssets() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
         void applySceneViewSize(uint32_t sceneId, bool playView) override;

@@ -1928,7 +1928,7 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     if (ImGui::MenuItem(ICON_FA_DIAGRAM_PROJECT " Logic Graph", nullptr, false, inLuaDir)) startNewItem(NewItemType::LOGIC_GRAPH, directory);
     ImGui::SetItemTooltip(inLuaDir ? "A script made of nodes" : "Logic graphs must be inside the Lua directory");
     for (const PluginScripts::Type& type : PluginScripts::getAll()) {
-        const std::string label = ICON_FA_FILE_CODE " " + type.name + " Script##" + type.extension;
+        const std::string label = ICON_FA_FILE_CODE " " + type.name + " Script (" + type.extension + ")##" + type.extension;
         if (ImGui::MenuItem(label.c_str(), nullptr, false, inLuaDir)) {
             newItemExtension = type.extension;
             startNewItem(NewItemType::PLUGIN_SCRIPT, directory);
@@ -1970,7 +1970,6 @@ void editor::ResourcesWindow::handleNewItem(){
     const char* popupName = "Create New Directory";
     PluginScripts::Type pluginType;
     if (newItemType == NewItemType::PLUGIN_SCRIPT && !PluginScripts::find(newItemExtension, &pluginType)) {
-        // its plugin stopped
         isCreatingNewItem = false;
         return;
     }
@@ -2051,7 +2050,8 @@ void editor::ResourcesWindow::handleNewItem(){
                     if (!SpriteSheet::isSheetFile(itemName)) itemName += ".sheet";
                     content = YAML::Dump(Stream::encodeSpriteSheet(newItemSheet)) + "\n";
                 } else if (newItemType == NewItemType::PLUGIN_SCRIPT) {
-                    if (!PluginScripts::find(itemName)) itemName += pluginType.extension;
+                    PluginScripts::Type typed;
+                    if (!PluginScripts::find(itemName, &typed) || typed.extension != pluginType.extension) itemName += pluginType.extension;
                     const std::string name = Factory::toIdentifier(fs::path(itemName).stem().string());
                     content = pluginType.templateText;
                     for (size_t at = content.find("$NAME"); at != std::string::npos; at = content.find("$NAME", at + name.size())) {

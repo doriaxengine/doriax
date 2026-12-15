@@ -24,7 +24,6 @@ editor::DebuggerWindow::DebuggerWindow(Project* project, CodeEditor* codeEditor)
 
 // Opens the line of a frame in the code editor
 void editor::DebuggerWindow::showLocation(const DebugFrame& frame) {
-    // the file a source map gives, as a TypeScript one
     const bool mapped = !frame.mappedSource.empty();
     const fs::path source = FileUtils::pathFromUtf8(mapped ? frame.mappedSource : frame.source);
     const fs::path file = (mapped || project->getDebugger().isNativeStop()) ? source : project->resolveLuaChunk(frame.source);

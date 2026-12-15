@@ -2630,7 +2630,8 @@ bool editor::Exporter::copyAssets() try {
         if (Util::isGraphFile(entry.path().string())) continue;
 
         // Skip Lua sources already shipped in the lua tree
-        if (isLuaSourceFile(entry.path()) && luaCopiedSources.count(entry.path().lexically_normal())) continue;
+        if ((isLuaSourceFile(entry.path()) || PluginScripts::find(entry.path().string())) &&
+                luaCopiedSources.count(entry.path().lexically_normal())) continue;
 
         // A different file at a path the lua tree already has: Android merges both trees
         // into one assets root and fails on the duplicate, so only one of them can ship.
@@ -2778,9 +2779,9 @@ bool editor::Exporter::copyLua() try {
 
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
+        if (entry.is_directory() && isLeftOutByPlugins(entry.path())) { it.disable_recursion_pending(); continue; }
 
-        // a plugin's script ships as the Lua it made, the script itself
-        // as plugins say; with the same name as another, one is lost
+        // a plugin's script ships as the Lua it made
         PluginScripts::Type scriptType;
         if (entry.is_regular_file() && PluginScripts::find(entry.path().string(), &scriptType)) {
             const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(), relPath);
@@ -2800,6 +2801,7 @@ bool editor::Exporter::copyLua() try {
             fs::create_directories(destPath.parent_path());
             fs::copy_file(script, destPath, fs::copy_options::overwrite_existing);
             luaExportedPaths.insert(fs::relative(destPath, luaDst).lexically_normal());
+            luaCopiedSources.insert(entry.path().lexically_normal());
             continue;
         }
 
@@ -2862,7 +2864,6 @@ bool editor::Exporter::copyLua() try {
             const fs::path relPath = pathBelow(it->path(), made);
             if (relPath.empty() || !it->is_regular_file() || relPath.extension() != ".lua") continue;
             const fs::path destPath = luaDst / relPath;
-            // the project's own file of that name comes first
             if (luaExportedPaths.count(relPath.lexically_normal()) || fs::exists(destPath)) continue;
             fs::create_directories(destPath.parent_path());
             fs::copy_file(it->path(), destPath, fs::copy_options::overwrite_existing);

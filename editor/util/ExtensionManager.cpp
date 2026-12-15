@@ -748,6 +748,16 @@ void editor::ExtensionManager::cancelPlayRuns() {
     for (auto& extension : extensions) extension->cancelPlayRuns();
 }
 
+void editor::ExtensionManager::playRunStopped(const std::string& reason) {
+    if (playStop.empty()) playStop = reason;
+}
+
+std::string editor::ExtensionManager::takePlayStop() {
+    std::string reason;
+    reason.swap(playStop);
+    return reason;
+}
+
 bool editor::ExtensionManager::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {
     ExtensionGizmo::begin(view);
     for (size_t e = 0; e < extensions.size() && ExtensionGizmo::hasView(); e++) {
@@ -941,7 +951,6 @@ std::string editor::ExtensionManager::findScriptType(const std::string& extensio
         }
         return "";
     };
-    // a starting part is not in the list yet
     std::string found = owner(asking);
     for (const auto& extension : extensions) {
         if (found.empty() && extension.get() != &asking) found = owner(*extension);

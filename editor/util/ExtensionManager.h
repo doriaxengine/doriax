@@ -36,7 +36,6 @@ namespace doriax::editor {
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
         bool closeHeadless();
-        // a frame of the command line: events and programs
         void updateHeadless();
         void reload();
         std::vector<std::string> takeTrustRequest();
@@ -48,16 +47,15 @@ namespace doriax::editor {
         void closeProject();
         std::string importForExport();
 
-        // keys shows the shortcuts, which a played scene may own
         PlatformMenuItem buildMenu(uint32_t commandId, bool keys) const;
         void runCommand(const std::string& payload);
         void runShortcuts();
         std::vector<std::string> getShortcutLines() const;
-        // where it runs, as "item of plugin X"; empty if free
         std::string findShortcut(const EditorExtension::Shortcut& shortcut, const EditorExtension& asking) const;
-        // programs beforePlay started, as "Plugin: command"
         std::vector<std::string> getPlayRuns() const;
         void cancelPlayRuns();
+        void playRunStopped(const std::string& reason);
+        std::string takePlayStop();
         void drawWindows();
         bool drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info);
         void drawContextItems(const std::string& menu, const EditorExtension::Context& context);
@@ -74,7 +72,6 @@ namespace doriax::editor {
         std::string findScriptSource(const std::filesystem::path& script) const;
         // languages, script sources or script types changed
         void codeChanged();
-        // the type an extension is of, as "the TypeScript scripts of plugin X"
         std::string findScriptType(const std::string& extension, const EditorExtension& asking) const;
         uint64_t getCodeGeneration() const;
         // patterns of what exports leave out
@@ -154,6 +151,7 @@ namespace doriax::editor {
         bool headless = false;
         bool runsWaited = false;
         bool preparingPlay = false;
+        std::string playStop;
 
         std::mutex eventsMutex;
         std::vector<Event> events;
@@ -164,7 +162,6 @@ namespace doriax::editor {
         double nextFilesScan = 0;
 
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
-        // the editor's list of script types, from the extensions
         void shareScriptTypes();
         void unload();
         std::string dispatch(const Event& event);

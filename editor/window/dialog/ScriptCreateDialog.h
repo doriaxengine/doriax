@@ -23,7 +23,6 @@ private:
         CPP_SCRIPT_CLASS,
         LUA,
         LOGIC,
-        // a plugin's script type, by m_pluginExtension
         PLUGIN,
     };
 

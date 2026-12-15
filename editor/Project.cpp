@@ -406,7 +406,6 @@ editor::Project::Project(){
 
     // a logic graph or a plugin's script runs the Lua written from it
     LuaBinding::setScriptPathResolver([this](const std::string& path) {
-        // one of a plugin that does not run, as untrusted, has no Lua
         if (!path.empty() && !Util::isLuaFile(path) && !Util::isLogicGraphFile(path) && !PluginScripts::find(path))
             Out::error("%s has no Lua: no plugin makes it, so its plugin may be off or untrusted", path.c_str());
         if (!Util::isLogicGraphFile(path) && !PluginScripts::find(path))
@@ -2432,6 +2431,7 @@ void editor::Project::remapScriptFilePath(const std::filesystem::path& oldPath, 
     // breakpoints go with the files, open in an editor or not
     debugger.renameBreakpoints(FileUtils::pathToGenericUtf8(normalizeToLuaRelative(oldPath)), FileUtils::pathToGenericUtf8(normalizeToLuaRelative(newPath)));
     debugger.renameBreakpoints(NativeDebugger::sourceName(getProjectPath() / oldPath), NativeDebugger::sourceName(getProjectPath() / newPath), true);
+    debugger.renameSourceBreakpoints(SourceMaps::sourceKey(getProjectPath() / oldPath), SourceMaps::sourceKey(getProjectPath() / newPath));
 
     for (auto& sceneProject : scenes) {
         if (!sceneProject.scene) {
@@ -9324,7 +9324,6 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
             copyEngineApiToProject();
         }
         updateDebuggerAccess();
-        // where plugins write the Lua of their scripts
         LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
 
         editor::getEditorHost().updateResourcesPath();
@@ -9725,7 +9724,8 @@ void editor::Project::writeSceneSources(bool onlyMissing) {
 
 void editor::Project::configureGenerator() {
     // the standalone build starts the selected scene
-    const uint32_t startId = getScene(selectedScene) ? selectedScene : startSceneId;
+    const uint32_t chosen = debugScene ? debugScene : selectedScene;
+    const uint32_t startId = getScene(chosen) ? chosen : startSceneId;
 
     std::vector<editor::SceneBuildInfo> scenesToConfig;
     for (SceneProject& sceneConf : scenes) {
@@ -10459,10 +10459,10 @@ std::filesystem::path editor::Project::getScriptOutputPath() const{
 
 // the Lua of a moved or deleted script, or folder
 void editor::Project::removeScriptOutput(const fs::path& path) const{
-    const fs::path relative = normalizeToLuaRelative(getProjectPath() / path);
-    if (!Util::isSafeRelativePath(relative)) return;
+    const fs::path relative = normalizeToLuaRelative(getProjectPath() / path).lexically_normal();
+    if (!Util::isSafeRelativePath(relative) || relative.empty() || relative == ".") return;
     std::error_code ec;
-    if (path.extension().empty()) {
+    if (fs::is_directory(getScriptOutputPath() / relative, ec)) {
         fs::remove_all(getScriptOutputPath() / relative, ec);
     } else if (PluginScripts::find(FileUtils::pathToGenericUtf8(path))) {
         const fs::path script = PluginScripts::getOutput(getScriptOutputPath(), relative);
@@ -14309,6 +14309,7 @@ void editor::Project::preparePlay(uint32_t sceneId, bool debug) {
     pluginWait.active = true;
     pluginWait.debug = debug;
     pluginWait.sceneId = sceneId;
+    editor::getEditorHost().takePluginPlayStop();
     const std::string stopped = editor::getEditorHost().runPluginEvent("beforePlay", {path, debug ? "debug" : "play"});
     if (pluginWait.stop.empty()) pluginWait.stop = stopped;
     if (!debug && sceneProject && sceneProject->playState == ScenePlayState::STOPPED) {
@@ -14323,13 +14324,14 @@ bool editor::Project::isWaitingForPlugins() const {
 
 void editor::Project::updatePluginWait() {
     if (!pluginWait.active) return;
+    if (pluginWait.stop.empty()) pluginWait.stop = editor::getEditorHost().takePluginPlayStop();
     if (pluginWait.stop.empty() && !editor::getEditorHost().getPluginPlayRuns().empty()) return;
     const PluginWait wait = pluginWait;
     endPluginWait();
     if (!wait.stop.empty()) {
         Out::error("Cannot start: %s", wait.stop.c_str());
     } else if (wait.debug) {
-        startDebugRun();
+        startDebugRun(wait.sceneId);
     } else {
         startPlay(wait.sceneId);
     }
@@ -14699,7 +14701,7 @@ void editor::Project::stop(uint32_t sceneId) {
     finalizeStopThread.detach();
 }
 
-void editor::Project::startDebug() {
+void editor::Project::startDebug(uint32_t sceneId) {
     if (debugger.isActive() || isAnyScenePlaying() || pluginWait.active) {
         return;
     }
@@ -14707,13 +14709,13 @@ void editor::Project::startDebug() {
         Out::getOutputWindow()->clear();
     }
     editor::getEditorHost().saveAllCodeEditors();
-    preparePlay(getSelectedSceneId(), true);
+    preparePlay(sceneId ? sceneId : getSelectedSceneId(), true);
 }
 
-void editor::Project::startDebugRun() {
+void editor::Project::startDebugRun(uint32_t sceneId) {
     // a scene type change or a save lands first
     if (isSceneTypeChanging() || isAnySceneSaving()) {
-        editor::getEditorHost().enqueueMainThreadTask([this]() { startDebugRun(); });
+        editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startDebugRun(sceneId); });
         return;
     }
     if (debugger.isActive() || isAnyScenePlaying()) {
@@ -14746,7 +14748,10 @@ void editor::Project::startDebugRun() {
         }
     }
     // and the closed ones as their files are now
-    if (!writeGeneratedSources(true)) {
+    debugScene = sceneId;
+    const bool written = writeGeneratedSources(true);
+    debugScene = 0;
+    if (!written) {
         return;
     }
 
@@ -14813,7 +14818,7 @@ editor::ScriptDebugger& editor::Project::getDebugger() {
 }
 
 editor::ScenePlayState editor::Project::getControlState(const SceneProject* sceneProject) const {
-    if (pluginWait.active && pluginWait.debug) return ScenePlayState::LOADING;
+    if (pluginWait.active) return ScenePlayState::LOADING;
     switch (debugger.getState()) {
         case ScriptDebugger::State::BUILDING: return ScenePlayState::LOADING;
         case ScriptDebugger::State::RUNNING: return ScenePlayState::PLAYING;

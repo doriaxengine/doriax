@@ -165,7 +165,6 @@ std::string editor::EditorExtension::readShortcut(const std::string& text, Short
         const bool functionKey = lower.size() > 1 && lower.size() <= 3 && lower[0] == 'f'
             && lower.find_first_not_of("0123456789", 1) == std::string::npos;
         const int number = functionKey ? std::atoi(lower.c_str() + 1) : 0;
-        // the key comes last
         if (!shortcut.key.empty()) return format;
         if (lower == "ctrl" || lower == "cmd") shortcut.ctrl = true;
         else if (lower == "alt" || lower == "option") shortcut.alt = true;
@@ -195,7 +194,6 @@ std::string editor::EditorExtension::addMenuItem(const std::string& path, std::f
     if (!shortcut.empty()) {
         const std::string error = readShortcut(shortcut, item.shortcut);
         if (!error.empty()) return "Editor.addMenuItem(\"" + path + "\"): " + error;
-        // the first one keeps it, and this item comes without
         const std::string owner = manager.findShortcut(item.shortcut, *this);
         if (!owner.empty()) {
             log(LogLevel::Warning, item.shortcut.getText() + " runs " + owner + ", so \"" + path + "\" has no shortcut");
@@ -354,6 +352,11 @@ std::string editor::EditorExtension::addScriptType(ScriptType type) {
         const std::string owner = manager.findScriptType(extension, *this);
         if (!owner.empty()) return function + ": " + extension + " files are " + owner + " already";
     }
+    std::vector<std::string> unique;
+    for (const std::string& extension : type.extensions) {
+        if (std::find(unique.begin(), unique.end(), extension) == unique.end()) unique.push_back(extension);
+    }
+    type.extensions = std::move(unique);
     scriptTypes.push_back(std::move(type));
     manager.codeChanged();
     return "";
@@ -594,6 +597,7 @@ bool editor::EditorExtension::stopPlay(const std::string& reason) {
 bool editor::EditorExtension::cancel(int id) {
     for (auto& run : runs) {
         if (run->id != id || run->cancelled) continue;
+        if (run->forPlay) manager.playRunStopped("Plugin " + plugin + ": it cancelled " + run->command + ", which Play waited for");
         // updateRuns() takes it away, without its function
         run->cancelled = true;
         run->runner.cancel();
@@ -628,6 +632,7 @@ std::string editor::EditorExtension::getFilesState(const std::vector<fs::path>& 
 
 void editor::EditorExtension::stopRuns() {
     for (auto& run : runs) {
+        if (run->forPlay && !run->cancelled) manager.playRunStopped("Plugin " + plugin + ": it stopped while Play waited for " + run->command);
         run->runner.cancel();
     }
     for (auto& run : runs) {

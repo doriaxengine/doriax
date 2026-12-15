@@ -182,7 +182,6 @@ namespace doriax::editor {
         std::string excludeFromExport(const std::vector<std::string>& patterns);
         std::string setScriptSource(const std::string& script, const std::string& source);
         std::string addScriptType(ScriptType type);
-        // empty with no project
         std::string getScriptOutputPath() const;
         ai::Json getSetting(const std::string& name, bool user) const;
         std::string setSetting(const std::string& name, const ai::Json& value, bool user);

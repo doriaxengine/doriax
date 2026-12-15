@@ -436,6 +436,7 @@ namespace doriax::editor{
             std::string stop; // a plugin's reason not to start
         };
         PluginWait pluginWait;
+        uint32_t debugScene = 0;
 
         // Scenes project.yaml lists that could not be loaded, the position they held
         // in that list and the view state kept for them. They never become a
@@ -661,8 +662,7 @@ namespace doriax::editor{
         // beforePlay, then the start once its programs end
         void preparePlay(uint32_t sceneId, bool debug);
         void startPlay(uint32_t sceneId);
-        void startDebugRun();
-        // and stops its programs that still run
+        void startDebugRun(uint32_t sceneId);
         void endPluginWait();
         void failPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const std::string& message,
                      const std::string& alertTitle = "", const std::string& alertMessage = "");
@@ -1284,16 +1284,15 @@ namespace doriax::editor{
 
         // Runs the selected scene in a window of its own, with the debugger.
         // pause(), resume() and stop() act on it while it runs.
-        void startDebug();
+        // the selected scene when sceneId is 0
+        void startDebug(uint32_t sceneId = 0);
         void stopDebug();
         bool isDebugging() const;
         ScriptDebugger& getDebugger();
-        // of the Lua folder and the plugins' scripts
         SourceMaps& getSourceMaps();
         // Play or Debug waits for programs of plugins, checked each frame
         bool isWaitingForPlugins() const;
         void updatePluginWait();
-        // false when nothing plays or waits to
         bool stopFromPlugin(const std::string& reason);
         // What the Play controls show: the state of the scene, or of the debug run
         ScenePlayState getControlState(const SceneProject* sceneProject) const;

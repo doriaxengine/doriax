@@ -3024,6 +3024,7 @@ void editor::App::clearSceneWindowState(uint32_t sceneId) {
 }
 
 void editor::App::prepareForProjectSwitch() {
+    debugAdapterServer->endSession();
     extensions.closeProject();
     // Queued saves are for the old project; each cancel opens the next dialog
     while (sceneSaveDialog.isOpen() || projectSaveDialog.isOpen()) {
@@ -3207,6 +3208,10 @@ std::vector<std::string> editor::App::getPluginPlayRuns() const {
 
 void editor::App::cancelPluginPlayRuns() {
     extensions.cancelPlayRuns();
+}
+
+std::string editor::App::takePluginPlayStop() {
+    return extensions.takePlayStop();
 }
 
 std::string editor::App::importPluginAssets() {
@@ -3695,11 +3700,14 @@ void editor::App::exit() {
             [this]() {
                 // No agent edit may land after the save; a failed save brings the server back
                 mcpServer->shutdown();
+                debugAdapterServer->shutdown();
                 saveAllFunc([this](bool success) {
                     if (success) {
                         closeWindow();
                     } else {
                         mcpServer->applySettings(AppSettings::getMcpSettings());
+                        const DebugAdapterSettings adapter = AppSettings::getDebugAdapterSettings();
+                        debugAdapterServer->apply(adapter.enabled, adapter.port);
                     }
                 });
             },
@@ -3720,6 +3728,7 @@ void editor::App::exit() {
 void editor::App::closeWindow(){
     // Agents must not change the project while it closes
     mcpServer->shutdown();
+    debugAdapterServer->shutdown();
 
     // A moved camera, a different selected scene and a changed terrain brush live
     // only in the model until this runs, and nothing else asks for it. Also flushes

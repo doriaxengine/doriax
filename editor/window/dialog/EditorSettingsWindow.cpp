@@ -1128,9 +1128,11 @@ bool EditorSettingsWindow::applySettings() {
     AppSettings::setScriptEditorCommand(m_scriptEditorCommand.data());
     applyAiSettings();
     AppSettings::setMcpSettings(m_mcpSettings);
-    Backend::getApp().getMcpServer()->applySettings(m_mcpSettings);
     AppSettings::setDebugAdapterSettings(m_debugAdapter);
-    Backend::getApp().getDebugAdapterServer()->apply(m_debugAdapter.enabled, m_debugAdapter.port);
+    if (!Backend::getApp().isInstanceMode()) {
+        Backend::getApp().getMcpServer()->applySettings(m_mcpSettings);
+        Backend::getApp().getDebugAdapterServer()->apply(m_debugAdapter.enabled, m_debugAdapter.port);
+    }
     return AppSettings::saveSettings();
 }
 
