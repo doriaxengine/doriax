@@ -479,7 +479,7 @@ namespace doriax::editor{
         AABB getEntityLocalAABB(Scene* scene, Entity entity) const;
         // render: the scene's view, whose hidden gizmos are skipped
         Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render = nullptr) const;
-        bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end);
+        bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end, bool inlineChild = false);
         uint32_t selectedScene;
         uint32_t selectedSceneForProperties;
 

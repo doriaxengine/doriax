@@ -1709,9 +1709,11 @@ bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
     if (scene->findComponent<Bone2DComponent>(entity)){
         return !drawnBones.count(entity);
     }
-    if (scene->findComponent<UILayoutComponent>(entity) && !scene->findComponent<UIComponent>(entity)){
+    if (isGuideOnly(scene, entity)){
         const Transform* transform = scene->findComponent<Transform>(entity);
-        return displaySettings.hideContainerGuides || !transform || !transform->visibleInHierarchy;
+        // drawn as a container, or as a box of one
+        const bool drawn = scene->findComponent<UIContainerComponent>(entity) || scene->getComponent<UILayoutComponent>(entity).containerBoxIndex >= 0;
+        return displaySettings.hideContainerGuides || !drawn || !transform || !transform->visibleInHierarchy;
     }
 
     return false;

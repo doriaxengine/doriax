@@ -9841,6 +9841,8 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
         if (render && render->isGizmoHidden(entity)) continue;
+        // a scene drawn inside another shows no guides
+        if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
 
         if (signature.test(scene->getComponentId<TerrainComponent>())) {
             TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
@@ -9878,7 +9880,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     return selEntity;
 }
 
-bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end){
+bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end, bool inlineChild){
     Vector2 minRect = Vector2(std::min(start.x, end.x), std::min(start.y, end.y));
     Vector2 maxRect = Vector2(std::max(start.x, end.x), std::max(start.y, end.y));
 
@@ -9890,6 +9892,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
         if (render && render->isGizmoHidden(entity)) continue;
+        if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
         AABB aabb = getEntityLocalAABB(scene, entity);
 
@@ -10031,7 +10034,7 @@ bool editor::Project::selectObjectsByRect(uint32_t sceneId, Vector2 start, Vecto
             childViewProjection = childScene->scene->getComponent<CameraComponent>(childCamEntity).viewProjectionMatrix;
         }
 
-        if (selectEntitiesInRect(childId, childScene->entities, childScene->scene, childViewProjection, start, end)) {
+        if (selectEntitiesInRect(childId, childScene->entities, childScene->scene, childViewProjection, start, end, true)) {
             setSelectedSceneForProperties(childId);
         }
     }
