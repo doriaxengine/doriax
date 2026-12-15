@@ -89,6 +89,24 @@ typedef struct DoriaxEditorAssetType {
     int shipSource; /* exports take the file too, not only what its import made */
 } DoriaxEditorAssetType;
 
+/* How the code editor colors files it does not know. Every field but
+ * name and extensions can be NULL or 0 */
+typedef struct DoriaxEditorLanguage {
+    const char* name;
+    const char* const* extensions; /* as ".ts" */
+    int extensionCount;
+    const char* const* keywords;
+    int keywordCount;
+    const char* const* types;
+    int typeCount;
+    const char* lineComment; /* as "//" */
+    const char* blockCommentStart; /* with its end, or neither */
+    const char* blockCommentEnd;
+    const char* quotes; /* marks of one-line strings; NULL for both quotes */
+    const char* const* longStrings; /* marks of strings across lines, as "`" */
+    int longStringCount;
+} DoriaxEditorLanguage;
+
 enum {
     DORIAX_EDITOR_LOG_INFO = 0,
     DORIAX_EDITOR_LOG_WARNING = 1,
@@ -198,6 +216,15 @@ typedef struct DoriaxEditorApi {
 
     /* 1 in a command line export, which has no windows */
     int (*isHeadless)(void* host);
+
+    /* A text field with a button that picks a file, or a folder with
+     * folder != 0. Only while a window draws; 1 when it changed */
+    int (*uiInputPath)(void* host, const char* label, char* path, int size, int folder);
+    /* Returns NULL, or why not */
+    const char* (*addLanguage)(void* host, const DoriaxEditorLanguage* language);
+    /* What exports leave out: a name, as "*.ts", or a path in the project,
+     * as "tools/data". Returns NULL, or why not */
+    const char* (*excludeFromExport)(void* host, const char* pattern);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

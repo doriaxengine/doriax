@@ -98,6 +98,9 @@ struct ExportEditorHost : public EditorHost {
     std::string importPluginAssets() override {
         return extensions ? extensions->importForExport() : std::string();
     }
+    std::vector<std::string> getExportExclusions() const override {
+        return extensions ? extensions->getExportExclusions() : std::vector<std::string>();
+    }
 };
 
 struct EditorHostOverrideGuard {

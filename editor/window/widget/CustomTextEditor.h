@@ -27,7 +27,8 @@ namespace doriax::editor {
         None,
         Cpp,
         Lua,
-        CMake
+        CMake,
+        Custom // from an editor extension
     };
 
     // Token types for syntax highlighting
@@ -123,6 +124,9 @@ namespace doriax::editor {
         std::string multiLineCommentStart;
         std::string multiLineCommentEnd;
         std::string preprocessorPrefix;
+        std::string name;
+        std::string quotes = "\"'"; // of strings on one line
+        std::vector<std::string> longStrings; // across lines
     };
 
     class CustomTextEditor {
@@ -137,6 +141,7 @@ namespace doriax::editor {
 
         // Language and styling
         void SetLanguage(SyntaxLanguage lang);
+        void SetCustomLanguage(const LanguageDefinition& definition);
         SyntaxLanguage GetLanguage() const { return language; }
         const char* GetLanguageName() const;
 

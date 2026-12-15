@@ -336,6 +336,7 @@ namespace doriax::editor{
         void reloadPlugins() override;
         void postPluginEvent(const std::string& event, const std::vector<std::string>& args) override;
         std::string runPluginEvent(const std::string& event, const std::vector<std::string>& args) override;
+        std::vector<std::string> getExportExclusions() const override;
         std::string importPluginAssets() override;
         void requestScenePlayFocus(uint32_t sceneId) override;
         void applySceneViewSize(uint32_t sceneId, bool playView) override;
@@ -358,7 +359,7 @@ namespace doriax::editor{
         void requestRedraw();
         bool consumeRedrawRequest();
         // One frame, without waking the loop: for animation that runs while idle.
-        void requestFrame();
+        void requestFrame() override;
         bool consumeFrameRequest();
         // The AI worker gets its own copy: capturing this static App would dangle.
         void setWakeCallback(std::function<void()> cb);

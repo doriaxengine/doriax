@@ -273,6 +273,10 @@ void CustomTextEditor::initializePalette() {
 }
 
 void CustomTextEditor::initializeLanguage() {
+    if (language == SyntaxLanguage::Custom) {
+        tokenizeAll();
+        return;
+    }
     languageDef = LanguageDefinition();
 
     switch (language) {
@@ -378,6 +382,7 @@ void CustomTextEditor::initializeLanguage() {
                 "WIN32", "UNIX", "APPLE", "MSVC", "MINGW", "LINUX"
             };
             languageDef.singleLineComment = "#";
+            languageDef.quotes = "\"";
             break;
 
         default:
@@ -521,11 +526,19 @@ void CustomTextEditor::SetLanguage(SyntaxLanguage lang) {
     }
 }
 
+void CustomTextEditor::SetCustomLanguage(const LanguageDefinition& definition) {
+    language = SyntaxLanguage::Custom;
+    languageDef = definition;
+    initializeLanguage();
+    initializeSuggestions();
+}
+
 const char* CustomTextEditor::GetLanguageName() const {
     switch (language) {
         case SyntaxLanguage::Cpp: return "C++";
         case SyntaxLanguage::Lua: return "Lua";
         case SyntaxLanguage::CMake: return "CMake";
+        case SyntaxLanguage::Custom: return languageDef.name.c_str();
         default: return "Plain Text";
     }
 }
@@ -774,8 +787,14 @@ int CustomTextEditor::multiLineTokenAt(const std::string& line, int i, OpenToken
         return static_cast<int>(commentStart.size());
     }
 
-    // Quoted strings; CMake only quotes with "
-    if (line[i] == '"' || (line[i] == '\'' && language != SyntaxLanguage::CMake)) {
+    for (const std::string& mark : languageDef.longStrings) {
+        if (line.compare(i, mark.size(), mark) == 0) {
+            token = {TokenType::String, mark};
+            return static_cast<int>(mark.size());
+        }
+    }
+
+    if (languageDef.quotes.find(line[i]) != std::string::npos) {
         token = {TokenType::String, std::string(1, line[i])};
         return 1;
     }
@@ -813,7 +832,8 @@ int CustomTextEditor::multiLineTokenAt(const std::string& line, int i, OpenToken
 
 int CustomTextEditor::scanOpenToken(const std::string& line, int i, OpenToken& open) const {
     int len = static_cast<int>(line.size());
-    if (open.end != "\"" && open.end != "'") {
+    const bool longString = std::find(languageDef.longStrings.begin(), languageDef.longStrings.end(), open.end) != languageDef.longStrings.end();
+    if (open.type != TokenType::String || longString || open.end.size() != 1 || languageDef.quotes.find(open.end[0]) == std::string::npos) {
         size_t endPos = line.find(open.end, i);
         if (endPos == std::string::npos) return len;
         i = static_cast<int>(endPos + open.end.size());

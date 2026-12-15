@@ -461,6 +461,32 @@ editor::SyntaxLanguage languageForPath(const fs::path& path) {
     return editor::SyntaxLanguage::None;
 }
 
+// a plugin's language, for a file the editor does not highlight
+const editor::EditorExtension::Language* pluginLanguage(const fs::path& path) {
+    if (languageForPath(path) != editor::SyntaxLanguage::None) return nullptr;
+    return editor::Backend::getApp().getExtensions().findLanguage(editor::FileUtils::pathToUtf8(path));
+}
+
+void applyLanguage(editor::EditorInstance& instance) {
+    const editor::EditorExtension::Language* plugin = pluginLanguage(instance.filepath);
+    if (!plugin) {
+        instance.languageType = languageForPath(instance.filepath);
+        instance.editor->SetLanguage(instance.languageType);
+        return;
+    }
+    editor::LanguageDefinition definition;
+    definition.name = plugin->name;
+    definition.keywords.insert(plugin->keywords.begin(), plugin->keywords.end());
+    definition.types.insert(plugin->types.begin(), plugin->types.end());
+    definition.singleLineComment = plugin->lineComment;
+    definition.multiLineCommentStart = plugin->blockCommentStart;
+    definition.multiLineCommentEnd = plugin->blockCommentEnd;
+    definition.quotes = plugin->quotes;
+    definition.longStrings = plugin->longStrings;
+    instance.languageType = editor::SyntaxLanguage::Custom;
+    instance.editor->SetCustomLanguage(definition);
+}
+
 // Shaders share the C++ highlighter, with no breakpoints
 bool hasBreakpoints(const fs::path& path) {
     return languageForPath(path) == editor::SyntaxLanguage::Lua || editor::NativeDebugger::isSource(path);
@@ -1551,8 +1577,7 @@ void editor::CodeEditor::openFile(const std::string& filepath, bool dockToCentra
     instance.filepath = key;
     instance.editor = std::make_unique<CustomTextEditor>();
 
-    instance.languageType = languageForPath(instance.filepath);
-    instance.editor->SetLanguage(instance.languageType);
+    applyLanguage(instance);
 
     instance.editor->SetTabSize(4);
     instance.editor->SetAutoIndent(true);
@@ -1712,14 +1737,13 @@ bool editor::CodeEditor::handleFileRename(const fs::path& oldPath, const fs::pat
 
     // A new extension needs its own highlighter, and SetLanguage drops the project
     // symbols the suggestions engine had for this buffer
-    SyntaxLanguage language = languageForPath(newKey);
+    SyntaxLanguage language = pluginLanguage(newKey) ? SyntaxLanguage::Custom : languageForPath(newKey);
     if (language != renamed.languageType || !hasBreakpoints(newKey)) {
         renamed.editor->SetBreakpointsEnabled(false);
         renamed.editor->SetBreakpoints({});
     }
-    if (language != renamed.languageType) {
-        renamed.languageType = language;
-        renamed.editor->SetLanguage(language);
+    if (language != renamed.languageType || language == SyntaxLanguage::Custom) {
+        applyLanguage(renamed);
         updateAllProjectSymbols();
     }
 
@@ -1740,6 +1764,15 @@ bool editor::CodeEditor::handleFileRename(const fs::path& oldPath, const fs::pat
 
 void editor::CodeEditor::show() {
     applyParsedProjectSymbols();
+
+    // plugins' languages came, went or changed
+    const uint64_t languages = Backend::getApp().getExtensions().getLanguageGeneration();
+    if (languages != languageGeneration) {
+        languageGeneration = languages;
+        for (auto& [key, instance] : editors) {
+            if (instance.languageType == SyntaxLanguage::None || instance.languageType == SyntaxLanguage::Custom) applyLanguage(instance);
+        }
+    }
 
     double currentTime = ImGui::GetTime();
 

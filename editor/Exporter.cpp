@@ -136,6 +136,28 @@ namespace {
         return (relative.empty() || *relative.begin() == "..") ? fs::path() : relative;
     }
 
+    // '*' and '?' within a name
+    bool globMatch(const char* pattern, const char* text) {
+        if (*pattern == '\0') return *text == '\0';
+        if (*pattern == '*') return globMatch(pattern + 1, text) || (*text && *text != '/' && globMatch(pattern, text + 1));
+        if (*text == '\0') return false;
+        const bool same = (*pattern == '?') ? *text != '/' : *pattern == *text;
+        return same && globMatch(pattern + 1, text + 1);
+    }
+
+    // names match at any depth, paths from the project folder
+    bool matchesExclusion(const std::string& pattern, const std::string& relative) {
+        const bool name = pattern.find('/') == std::string::npos;
+        size_t start = 0;
+        while (true) {
+            const size_t end = relative.find('/', start);
+            const std::string part = name ? relative.substr(start, end - start) : relative.substr(0, end);
+            if (globMatch(pattern.c_str(), part.c_str())) return true;
+            if (end == std::string::npos) return false;
+            start = end + 1;
+        }
+    }
+
     bool sameFileContents(const fs::path& a, const fs::path& b) {
         std::error_code ec;
         if (!fs::is_regular_file(fs::symlink_status(b, ec)) || fs::file_size(a, ec) != fs::file_size(b, ec)) return false;
@@ -1039,6 +1061,7 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
     }
 
     const std::string stopped = preparePlugins(proj, cfg);
+    pluginExclusions = getEditorHost().getExportExclusions();
 
     this->project = proj;
     this->config = cfg;
@@ -1064,6 +1087,7 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
     }
 
     const std::string stopped = preparePlugins(proj, cfg);
+    pluginExclusions = getEditorHost().getExportExclusions();
 
     this->project = proj;
     this->config = cfg;
@@ -2340,6 +2364,16 @@ bool editor::Exporter::copyGenerated() try {
     return false;
 }
 
+bool editor::Exporter::isLeftOutByPlugins(const fs::path& path) const {
+    if (pluginExclusions.empty()) return false;
+    const fs::path relative = pathBelow(path, project->getProjectPath());
+    if (relative.empty()) return false;
+    const std::string text = FileUtils::pathToGenericUtf8(relative);
+    return std::any_of(pluginExclusions.begin(), pluginExclusions.end(), [&text](const std::string& pattern) {
+        return matchesExclusion(pattern, text);
+    });
+}
+
 void editor::Exporter::collectLeftOutSources() {
     leftOutSources.clear();
     if (!takesProjectAssets(project, getAssetsSourceDir())) return;
@@ -2454,6 +2488,11 @@ bool editor::Exporter::copyAssets() try {
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (NativePlugins::isDescriptor(entry.path())) continue;
+        // what editor extensions keep out, as their sources
+        if (isLeftOutByPlugins(entry.path())) {
+            if (entry.is_directory()) it.disable_recursion_pending();
+            continue;
+        }
 
         // Skip project support files that should not ship as assets
         if (shouldSkipExportSupportFile(relPath)) continue;
@@ -2705,6 +2744,11 @@ bool editor::Exporter::copyLua() try {
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (NativePlugins::isDescriptor(entry.path())) continue;
+        // what editor extensions keep out, as their sources
+        if (isLeftOutByPlugins(entry.path())) {
+            if (entry.is_directory()) it.disable_recursion_pending();
+            continue;
+        }
 
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;

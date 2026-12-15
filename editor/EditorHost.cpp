@@ -73,6 +73,13 @@ std::string EditorHost::importPluginAssets() {
     return "";
 }
 
+std::vector<std::string> EditorHost::getExportExclusions() const {
+    return {};
+}
+
+void EditorHost::requestFrame() {
+}
+
 void EditorHost::requestScenePlayFocus(uint32_t) {
 }
 

@@ -801,6 +801,16 @@ namespace doriax_editor {
             return detail::api()->uiSliderFloat(detail::api()->host, label.c_str(), &value, minValue, maxValue) != 0;
         }
 
+        // A text field with a button that picks a file, or a folder
+        inline bool inputPath(const std::string& label, std::string& path, bool folder = false) {
+            std::vector<char> buffer(std::max<size_t>(path.size() + 1024, 4096));
+            std::memcpy(buffer.data(), path.data(), path.size());
+            buffer[path.size()] = '\0';
+            const bool changed = detail::api()->uiInputPath(detail::api()->host, label.c_str(), buffer.data(), static_cast<int>(buffer.size()), folder ? 1 : 0) != 0;
+            if (changed) path = buffer.data();
+            return changed;
+        }
+
         // index is the place in the list, from 0
         inline bool combo(const std::string& label, int& index, const std::vector<std::string>& items) {
             std::vector<const char*> list;
@@ -997,6 +1007,52 @@ namespace doriax_editor {
             info.shipSource = type.shipSource ? 1 : 0;
             detail::check(detail::api()->addAssetType(detail::api()->host, &info));
             detail::state().functions.push_back(functions);
+        }
+
+        // How the code editor colors files it does not know
+        struct Language {
+            std::string name;
+            std::vector<std::string> extensions; // as ".ts"
+            std::vector<std::string> keywords;
+            std::vector<std::string> types;
+            std::string lineComment; // as "//"
+            std::string blockCommentStart; // with its end, or neither
+            std::string blockCommentEnd;
+            std::string quotes = "\"'"; // marks of one-line strings
+            std::vector<std::string> longStrings; // marks of strings across lines, as "`"
+        };
+
+        inline void addLanguage(const Language& language) {
+            auto list = [](const std::vector<std::string>& texts) {
+                std::vector<const char*> pointers;
+                for (const std::string& text : texts) pointers.push_back(text.c_str());
+                return pointers;
+            };
+            const std::vector<const char*> extensions = list(language.extensions);
+            const std::vector<const char*> keywords = list(language.keywords);
+            const std::vector<const char*> types = list(language.types);
+            const std::vector<const char*> longStrings = list(language.longStrings);
+            DoriaxEditorLanguage info = {};
+            info.name = language.name.c_str();
+            info.extensions = extensions.data();
+            info.extensionCount = static_cast<int>(extensions.size());
+            info.keywords = keywords.data();
+            info.keywordCount = static_cast<int>(keywords.size());
+            info.types = types.data();
+            info.typeCount = static_cast<int>(types.size());
+            info.lineComment = language.lineComment.c_str();
+            info.blockCommentStart = language.blockCommentStart.c_str();
+            info.blockCommentEnd = language.blockCommentEnd.c_str();
+            info.quotes = language.quotes.c_str();
+            info.longStrings = longStrings.data();
+            info.longStringCount = static_cast<int>(longStrings.size());
+            detail::check(detail::api()->addLanguage(detail::api()->host, &info));
+        }
+
+        // What exports leave out: a name, as "*.ts", or a path in the
+        // project, as "tools/data"
+        inline void excludeFromExport(const std::string& pattern) {
+            detail::check(detail::api()->excludeFromExport(detail::api()->host, pattern.c_str()));
         }
 
         // The image the Resources window shows for a file of the plugin's

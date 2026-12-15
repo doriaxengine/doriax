@@ -366,6 +366,92 @@ namespace {
         return raise(L, failed);
     }
 
+    // a field that is a text or a list of texts, pushed from the top
+    int pushTexts(lua_State* L, int table, const char* field, const char* function) {
+        const int type = lua_getfield(L, table, field);
+        if (type == LUA_TNIL) {
+            lua_pop(L, 1);
+            return 0;
+        }
+        if (type == LUA_TSTRING) return 1;
+        if (type != LUA_TTABLE) return luaL_error(L, "%s: %s is a text or a list of texts", function, field);
+        const int list = lua_gettop(L);
+        const int count = static_cast<int>(lua_rawlen(L, list));
+        luaL_checkstack(L, count + 4, "too many texts");
+        for (int i = 1; i <= count; i++) {
+            if (lua_rawgeti(L, list, i) != LUA_TSTRING) return luaL_error(L, "%s: %s is a list of texts", function, field);
+        }
+        lua_remove(L, list);
+        return count;
+    }
+
+    std::vector<std::string> takeTexts(lua_State* L, int first, int count) {
+        std::vector<std::string> texts;
+        for (int i = 0; i < count; i++) texts.push_back(lua_tostring(L, first + i));
+        return texts;
+    }
+
+    int luaAddLanguage(lua_State* L) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        lua_settop(L, 1);
+        const char* function = "Editor.addLanguage";
+        // 2 name, 3 lineComment, 4 quotes, then the lists
+        for (const char* field : {"name", "lineComment", "quotes"}) {
+            const int type = lua_getfield(L, 1, field);
+            if (type != LUA_TNIL && type != LUA_TSTRING) return luaL_error(L, "%s: %s is a text", function, field);
+        }
+        if (!lua_isstring(L, 2)) return luaL_error(L, "%s: name is a text", function);
+        const int extensions = lua_gettop(L) + 1;
+        const int extensionCount = pushTexts(L, 1, "extensions", function);
+        const int keywords = lua_gettop(L) + 1;
+        const int keywordCount = pushTexts(L, 1, "keywords", function);
+        const int types = lua_gettop(L) + 1;
+        const int typeCount = pushTexts(L, 1, "types", function);
+        const int block = lua_gettop(L) + 1;
+        const int blockCount = pushTexts(L, 1, "blockComment", function);
+        if (blockCount != 0 && blockCount != 2) return luaL_error(L, "%s: blockComment is a start and an end, as {\"/*\", \"*/\"}", function);
+        const int longStrings = lua_gettop(L) + 1;
+        const int longStringCount = pushTexts(L, 1, "longStrings", function);
+        bool failed = false;
+        {
+            editor::EditorExtension::Language language;
+            language.name = lua_tostring(L, 2);
+            if (lua_isstring(L, 3)) language.lineComment = lua_tostring(L, 3);
+            if (lua_isstring(L, 4)) language.quotes = lua_tostring(L, 4);
+            language.extensions = takeTexts(L, extensions, extensionCount);
+            language.keywords = takeTexts(L, keywords, keywordCount);
+            language.types = takeTexts(L, types, typeCount);
+            if (blockCount == 2) {
+                language.blockCommentStart = lua_tostring(L, block);
+                language.blockCommentEnd = lua_tostring(L, block + 1);
+            }
+            language.longStrings = takeTexts(L, longStrings, longStringCount);
+            failed = pushError(L, getExtension(L)->addLanguage(std::move(language)));
+        }
+        return raise(L, failed);
+    }
+
+    int luaExcludeFromExport(lua_State* L) {
+        lua_settop(L, 1);
+        int count = 1;
+        if (lua_istable(L, 1)) {
+            count = static_cast<int>(lua_rawlen(L, 1));
+            luaL_checkstack(L, count + 2, "too many patterns");
+            for (int i = 1; i <= count; i++) {
+                if (lua_rawgeti(L, 1, i) != LUA_TSTRING) return luaL_error(L, "Editor.excludeFromExport: a list of texts, as {\"*.ts\", \"tsconfig.json\"}");
+            }
+        } else {
+            luaL_checktype(L, 1, LUA_TSTRING);
+            lua_pushvalue(L, 1);
+        }
+        bool failed = false;
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            for (int i = 0; i < count && !failed; i++) failed = pushError(L, extension->excludeFromExport(lua_tostring(L, 2 + i)));
+        }
+        return raise(L, failed);
+    }
+
     bool checkUserScope(lua_State* L, int index) {
         static const char* const scopes[] = {"project", "user", nullptr};
         return luaL_checkoption(L, index, "project", scopes) == 1;
@@ -761,6 +847,22 @@ namespace {
         return 2;
     }
 
+    int uiInputPath(lua_State* L) {
+        checkDrawing(L);
+        const char* label = luaL_checkstring(L, 1);
+        size_t length = 0;
+        const char* text = luaL_optlstring(L, 2, "", &length);
+        const bool folder = lua_toboolean(L, 3) != 0;
+        bool changed = false;
+        {
+            std::string value(text, length);
+            changed = editor::ExtensionUI::inputPath(label, value, folder);
+            lua_pushlstring(L, value.data(), value.size());
+        }
+        lua_pushboolean(L, changed);
+        return 2;
+    }
+
     int uiInputFloat(lua_State* L) {
         checkDrawing(L);
         float value = static_cast<float>(luaL_optnumber(L, 2, 0));
@@ -931,6 +1033,8 @@ namespace {
         {"addToolbarButton", luaAddToolbarButton},
         {"addAssetType", luaAddAssetType},
         {"setThumbnail", luaSetThumbnail},
+        {"addLanguage", luaAddLanguage},
+        {"excludeFromExport", luaExcludeFromExport},
         {"getSetting", luaGetSetting},
         {"setSetting", luaSetSetting},
         {"openWindow", luaOpenWindow},
@@ -967,6 +1071,7 @@ namespace {
         {"collapsingHeader", uiCollapsingHeader},
         {"checkbox", uiCheckbox},
         {"inputText", uiInputText},
+        {"inputPath", uiInputPath},
         {"inputFloat", uiInputFloat},
         {"inputInt", uiInputInt},
         {"sliderFloat", uiSliderFloat},

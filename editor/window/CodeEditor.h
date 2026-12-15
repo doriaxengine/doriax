@@ -54,6 +54,7 @@ namespace doriax::editor {
         // Script files referenced by entities but not open here, project-relative path -> last seen mtime
         std::unordered_map<std::string, fs::file_time_type> watchedScriptFiles;
         double lastScriptWatchTime;
+        uint64_t languageGeneration = 0; // of plugins' languages
         bool isFileChangePopupOpen;
         bool windowFocused;
         EditorInstance* lastFocused;

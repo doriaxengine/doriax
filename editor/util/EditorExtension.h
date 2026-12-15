@@ -87,6 +87,18 @@ namespace doriax::editor {
             std::function<void(const std::string& path, const AssetDrop& drop)> drop;
         };
 
+        struct Language {
+            std::string name;
+            std::vector<std::string> extensions; // lower case, with the dot
+            std::vector<std::string> keywords;
+            std::vector<std::string> types;
+            std::string lineComment;
+            std::string blockCommentStart;
+            std::string blockCommentEnd;
+            std::string quotes = "\"'";
+            std::vector<std::string> longStrings;
+        };
+
         struct Handler {
             std::string event;
             std::function<std::string(const std::vector<std::string>&)> run;
@@ -142,6 +154,8 @@ namespace doriax::editor {
         std::string addToolbarButton(const std::string& label, const std::string& tooltip, std::function<void(const Context&)> run);
         std::string addAssetType(AssetType type);
         std::string setThumbnail(const std::string& path, const std::string& image);
+        std::string addLanguage(Language language);
+        std::string excludeFromExport(const std::string& pattern);
         ai::Json getSetting(const std::string& name, bool user) const;
         std::string setSetting(const std::string& name, const ai::Json& value, bool user);
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
@@ -159,6 +173,8 @@ namespace doriax::editor {
         std::vector<Inspector> inspectors;
         std::vector<ToolbarButton> toolbarButtons;
         std::vector<AssetType> assetTypes;
+        std::vector<Language> languages;
+        std::vector<std::string> exportExclusions;
         std::string sourcesState;
         std::string lastError;
 
@@ -184,6 +200,7 @@ namespace doriax::editor {
 
         void stopRuns();
         void clearAssetTypes();
+        void clearLanguages();
     };
 
 }

@@ -3,12 +3,15 @@
 
 #include "ExtensionManager.h"
 
+#include "EditorHost.h"
+
 #include "LuaExtension.h"
 #include "NativeExtension.h"
 #include "Project.h"
 #include "AppSettings.h"
 #include "Out.h"
 #include "Theme.h"
+#include "util/ExtensionUI.h"
 #include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
@@ -396,6 +399,8 @@ void editor::ExtensionManager::update(Project* project, ResourcesWindow* resourc
         if (extension->getSourcesState() == extension->sourcesState) continue;
         extension->stop();
         extension->start();
+        // what it shows changed while the editor may be idle
+        getEditorHost().requestFrame();
         const std::string text = extension->getReloadText();
         if (!text.empty()) Out::info("[" + extension->getPlugin() + "] " + text);
     }
@@ -811,6 +816,37 @@ void editor::ExtensionManager::assetTypesChanged() {
     assetGeneration++;
 }
 
+const editor::EditorExtension::Language* editor::ExtensionManager::findLanguage(const std::string& path, EditorExtension** owner) const {
+    std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(path).extension());
+    if (extension.empty()) return nullptr;
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const auto& part : extensions) {
+        for (const EditorExtension::Language& language : part->languages) {
+            if (std::find(language.extensions.begin(), language.extensions.end(), extension) == language.extensions.end()) continue;
+            if (owner) *owner = part.get();
+            return &language;
+        }
+    }
+    return nullptr;
+}
+
+void editor::ExtensionManager::languagesChanged() {
+    languageGeneration++;
+    getEditorHost().requestFrame();
+}
+
+uint64_t editor::ExtensionManager::getLanguageGeneration() const {
+    return languageGeneration;
+}
+
+std::vector<std::string> editor::ExtensionManager::getExportExclusions() const {
+    std::vector<std::string> patterns;
+    for (const auto& part : extensions) {
+        patterns.insert(patterns.end(), part->exportExclusions.begin(), part->exportExclusions.end());
+    }
+    return patterns;
+}
+
 void editor::ExtensionManager::retryImports(const std::string& plugin) {
     for (auto it = failedImports.begin(); it != failedImports.end();) {
         if (it->second.stamp.plugin == plugin) it = failedImports.erase(it);
@@ -1180,7 +1216,9 @@ void editor::ExtensionManager::drawInspectors(const EditorExtension::Context& co
                 if (inspector.error.empty() && inspector.draw) {
                     extension->lastError.clear();
                     drawing = true;
+                    ExtensionUI::begin();
                     inspector.draw(context);
+                    ExtensionUI::end();
                     drawing = false;
                     extension->inspectors[i].error = extension->lastError;
                 } else if (!inspector.error.empty()) {
@@ -1216,7 +1254,9 @@ void editor::ExtensionManager::drawWindows() {
                 if (window.error.empty() && window.draw) {
                     extension->lastError.clear();
                     drawing = true;
+                    ExtensionUI::begin();
                     window.draw();
+                    ExtensionUI::end();
                     drawing = false;
                     extension->windows[w].error = extension->lastError;
                 } else if (!window.error.empty()) {

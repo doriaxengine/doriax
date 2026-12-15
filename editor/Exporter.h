@@ -112,6 +112,9 @@ namespace doriax::editor {
         std::vector<NativePluginInfo> plugins;
         std::set<std::filesystem::path> leftOutSources;
         void collectLeftOutSources();
+        // patterns of editor extensions, relative to the project
+        std::vector<std::string> pluginExclusions;
+        bool isLeftOutByPlugins(const std::filesystem::path& path) const;
 
         // Scales values passed to setProgress so the generation steps (written
         // for the [0,1] SourceCode range) map into [0, 0.5] for Desktop/Web,

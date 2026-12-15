@@ -66,6 +66,8 @@ void editor::EditorExtension::start() {
     inspectors.clear();
     toolbarButtons.clear();
     clearAssetTypes();
+    clearLanguages();
+    exportExclusions.clear();
     manager.retryImports(plugin);
 
     startError.clear();
@@ -113,6 +115,8 @@ void editor::EditorExtension::stop() {
     inspectors.clear();
     toolbarButtons.clear();
     clearAssetTypes();
+    clearLanguages();
+    exportExclusions.clear();
     for (Window& window : windows) {
         window.draw = nullptr;
     }
@@ -258,6 +262,66 @@ std::string editor::EditorExtension::addAssetType(AssetType type) {
     }
     assetTypes.push_back(std::move(type));
     manager.assetTypesChanged();
+    return "";
+}
+
+void editor::EditorExtension::clearLanguages() {
+    if (languages.empty()) return;
+    languages.clear();
+    manager.languagesChanged();
+}
+
+std::string editor::EditorExtension::addLanguage(Language language) {
+    if (language.name.empty()) return "Editor.addLanguage: the name is empty";
+    const std::string function = "Editor.addLanguage(\"" + language.name + "\")";
+    if (language.extensions.empty()) return function + " needs an extension";
+    for (std::string& extension : language.extensions) {
+        if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\.", 1) != std::string::npos) {
+            return function + ": an extension starts with a dot, as \".txt\"";
+        }
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        // what the editor highlights itself stays its own
+        if (Util::isLuaFile(extension) || Util::isSourceFile(extension) || Util::isHeaderFile(extension)
+                || Util::isShaderFile(extension) || extension == ".c" || extension == ".cmake") {
+            return function + ": the editor highlights " + extension + " files itself";
+        }
+        for (const Language& other : languages) {
+            if (std::find(other.extensions.begin(), other.extensions.end(), extension) != other.extensions.end()) {
+                return function + ": the plugin has a language for " + extension + " already";
+            }
+        }
+        EditorExtension* owner = nullptr;
+        if (manager.findLanguage("file" + extension, &owner) && owner->getPlugin() != plugin) {
+            log(LogLevel::Warning, "Plugin " + owner->getPlugin() + " highlights " + extension + " files already, and keeps them");
+        }
+    }
+    if (language.blockCommentStart.empty() != language.blockCommentEnd.empty()) {
+        return function + ": a block comment has a start and an end";
+    }
+    for (const char mark : language.quotes) {
+        if (std::isalnum(static_cast<unsigned char>(mark)) || std::isspace(static_cast<unsigned char>(mark)) || static_cast<unsigned char>(mark) >= 0x80) {
+            return function + ": quotes are marks, as '\"'";
+        }
+    }
+    for (const std::string& mark : language.longStrings) {
+        if (mark.empty() || mark.find_first_of(" \t") != std::string::npos) return function + ": a long string mark is a text with no spaces";
+    }
+    languages.push_back(std::move(language));
+    manager.languagesChanged();
+    return "";
+}
+
+std::string editor::EditorExtension::excludeFromExport(const std::string& pattern) {
+    std::string clean = pattern;
+    std::replace(clean.begin(), clean.end(), '\\', '/');
+    while (clean.size() > 1 && clean.back() == '/') clean.pop_back();
+    if (clean.rfind("./", 0) == 0) clean.erase(0, 2);
+    const fs::path path = fs::u8path(clean);
+    const bool up = std::any_of(path.begin(), path.end(), [](const fs::path& part) { return part == ".."; });
+    if (clean.empty() || clean == "/" || clean == "." || up || path.has_root_name() || clean[0] == '/') {
+        return "Editor.excludeFromExport(\"" + pattern + "\"): a pattern is a name, as \"*.ts\", or a path in the project, as \"tools/data\"";
+    }
+    if (std::find(exportExclusions.begin(), exportExclusions.end(), clean) == exportExclusions.end()) exportExclusions.push_back(clean);
     return "";
 }
 

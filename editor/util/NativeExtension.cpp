@@ -297,6 +297,14 @@ namespace {
         return changed;
     }
 
+    int apiUiInputPath(void* host, const char* label, char* path, int size, int folder) {
+        if (!drawing(host) || !path || size <= 0) return 0;
+        std::string value(path);
+        const bool changed = editor::ExtensionUI::inputPath(orEmpty(label), value, folder != 0);
+        std::snprintf(path, static_cast<size_t>(size), "%s", value.c_str());
+        return changed;
+    }
+
     int apiUiInputFloat(void* host, const char* label, float* value) {
         return drawing(host) && value && editor::ExtensionUI::inputFloat(orEmpty(label), *value);
     }
@@ -425,6 +433,33 @@ namespace {
         return extension->answer(extension->setThumbnail(orEmpty(path), orEmpty(image)));
     }
 
+    std::vector<std::string> texts(const char* const* list, int count) {
+        std::vector<std::string> result;
+        for (int i = 0; list && i < count; i++) result.push_back(orEmpty(list[i]));
+        return result;
+    }
+
+    const char* apiAddLanguage(void* host, const DoriaxEditorLanguage* info) {
+        editor::NativeExtension* extension = self(host);
+        if (!info) return extension->answer("Editor.addLanguage needs a language");
+        editor::EditorExtension::Language language;
+        language.name = orEmpty(info->name);
+        language.extensions = texts(info->extensions, info->extensionCount);
+        language.keywords = texts(info->keywords, info->keywordCount);
+        language.types = texts(info->types, info->typeCount);
+        language.lineComment = orEmpty(info->lineComment);
+        language.blockCommentStart = orEmpty(info->blockCommentStart);
+        language.blockCommentEnd = orEmpty(info->blockCommentEnd);
+        if (info->quotes) language.quotes = info->quotes;
+        language.longStrings = texts(info->longStrings, info->longStringCount);
+        return extension->answer(extension->addLanguage(std::move(language)));
+    }
+
+    const char* apiExcludeFromExport(void* host, const char* pattern) {
+        editor::NativeExtension* extension = self(host);
+        return extension->answer(extension->excludeFromExport(orEmpty(pattern)));
+    }
+
     const char* apiGetSetting(void* host, const char* name, int user) {
         editor::NativeExtension* extension = self(host);
         const Json value = extension->getSetting(orEmpty(name), user != 0);
@@ -503,6 +538,9 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.setThumbnail = apiSetThumbnail;
     api.getSetting = apiGetSetting;
     api.setSetting = apiSetSetting;
+    api.uiInputPath = apiUiInputPath;
+    api.addLanguage = apiAddLanguage;
+    api.excludeFromExport = apiExcludeFromExport;
 }
 
 editor::NativeExtension::~NativeExtension() {
