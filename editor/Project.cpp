@@ -3140,12 +3140,21 @@ bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
     }
 
     const fs::path filepath = sceneProject->filepath;
+    const std::string oldName = sceneProject->name;
     const uint32_t wasSelected = selectedScene;
 
     // a stroke or preview may hold the old scene
     editor::getEditorHost().stopTransientPreviews();
     // Its undo steps name entities that are gone
     CommandHandle::remove(sceneId);
+    if (inlineView) {
+        // and so do edits made through a parent's inline view
+        for (SceneProject& parent : scenes) {
+            if (findChildScene(parent.childScenes, sceneId) != parent.childScenes.end()) {
+                CommandHandle::remove(parent.id);
+            }
+        }
+    }
     if (sceneProject->opened) {
         closeScene(sceneId, true);
     } else if (sceneProject->scene) {
@@ -3204,10 +3213,8 @@ bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
         return false;
     }
 
-    if (reloaded->scene) {
-        writeSceneSource(reloaded);
-    }
-    // its scripts and child scenes may differ
+    // its generated source is made again, as a missing one
+    generator.clearSceneSource(sceneId, oldName, getProjectInternalPath());
     generatedSourcesDirty.store(true);
     Out::info("Scene reloaded, its file changed on disk: %s", FileUtils::pathToGenericUtf8(filepath).c_str());
     return true;
@@ -6991,6 +6998,8 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
     // parsed before anything is appended, so only this call's own entry may be popped.
     SceneProject* targetScene = nullptr;
     bool appendedScene = false;
+    uint32_t previousId = NULL_PROJECT_SCENE;
+    bool idClaimed = false;
     try {
         fs::path fullPath = filepath;
         if (fullPath.is_relative()) {
@@ -7039,7 +7048,11 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
             }
         }
 
+        previousId = targetScene->id;
         Stream::decodeSceneProject(targetScene, sceneNode, loadSceneData);
+        // before anything is filed under it
+        claimSceneId(targetScene, previousId);
+        idClaimed = true;
 
         // Before the renderer exists, so the camera restore below picks it up
         applyRetainedSceneState(*targetScene);
@@ -7136,19 +7149,6 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
             addTab(TabType::SCENE, targetScene->filepath.string());
         }
 
-        // Random ids make this unlikely, but a project merged under the old counter
-        // can still arrive with two scenes claiming one id
-        SceneProject* existing = getScene(targetScene->id);
-        if (targetScene->id == NULL_PROJECT_SCENE || (existing && existing != targetScene)) {
-            uint32_t oldId = targetScene->id;
-            targetScene->id = allocateSceneId();
-            if (oldId != NULL_PROJECT_SCENE) {
-                Out::warning("Scene with ID '%u' already exists, using ID %u. References to the old id may need to be set again.", oldId, targetScene->id);
-            } else {
-                Out::warning("Scene has no ID, assigning ID %u", targetScene->id);
-            }
-        }
-
         if (opened && !isNewScene) {
             removeMissingChildSceneReferences(*targetScene);
         }
@@ -7166,10 +7166,13 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         return true;
 
     } catch (const YAML::Exception& e) {
+        // a decode that threw may hold another scene's id
+        if (targetScene && !idClaimed) targetScene->id = previousId;
         discardHalfLoadedScene(targetScene, appendedScene);
         Out::error("Failed to open scene: %s", e.what());
         editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
     } catch (const std::exception& e) {
+        if (targetScene && !idClaimed) targetScene->id = previousId;
         discardHalfLoadedScene(targetScene, appendedScene);
         Out::error("Failed to open scene: %s", e.what());
         editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
@@ -7517,6 +7520,7 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
         return false;
     }
 
+    bool idClaimed = false;
     try {
         fs::path fullPath = childScene->filepath;
         if (fullPath.is_relative()) {
@@ -7530,6 +7534,8 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
         YAML::Node sceneNode = TextEncoding::loadYamlFile(fullPath);
 
         Stream::decodeSceneProject(childScene, sceneNode, true);
+        claimSceneId(childScene, childSceneId);
+        idClaimed = true;
         childScene->bundleHashes.clear();
         loadSceneProjectData(childScene, sceneNode);
         childScene->shaderKeysStale = hasStaleShaderKeys(childScene, sceneNode);
@@ -7550,17 +7556,22 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
         removeMissingChildSceneReferences(*childScene);
 
         markParentScenesNeedUpdate(childSceneId);
+        if (childScene->id != childSceneId) {
+            markParentScenesNeedUpdate(childScene->id);
+        }
 
         Out::info("Loaded child scene '%s' inline", childScene->name.c_str());
         return true;
 
-    } catch (const YAML::Exception& e) {
-        Out::error("Failed to load child scene inline: %s", e.what());
-        return false;
     } catch (const std::exception& e) {
         Out::error("Failed to load child scene inline: %s", e.what());
-        return false;
     }
+    // as loadScene() does, nothing half built stays
+    if (!idClaimed) {
+        childScene->id = childSceneId;
+    }
+    discardHalfLoadedScene(childScene, false);
+    return false;
 }
 
 void editor::Project::unloadChildSceneInline(uint32_t childSceneId) {
@@ -7577,10 +7588,13 @@ void editor::Project::unloadChildSceneInline(uint32_t childSceneId) {
         return;
     }
 
+    // as closeScene() does
+    editor::getEditorHost().flushSceneMaterialWrites(childSceneId);
     deleteSceneProject(childScene);
     cleanupEntityBundlesForScene(childSceneId);
     childScene->expandedInline = false;
     markParentScenesNeedUpdate(childSceneId);
+    editor::getEditorHost().clearSceneWindowState(childSceneId);
 
     Out::info("Unloaded child scene '%s' from inline", childScene->name.c_str());
 }
@@ -7978,6 +7992,7 @@ void editor::Project::resetConfigs() {
     materialFileLinks.clear();
     tabs.clear();
     lastMaterialRefreshTime = std::chrono::steady_clock::time_point{};
+    lastSceneFileCheckTime = std::chrono::steady_clock::time_point{};
     textureFileTimes.clear();
     textureChecks.clear();
     nextTextureRound = std::chrono::steady_clock::time_point{};
@@ -10099,6 +10114,26 @@ uint32_t editor::Project::allocateSceneId() const{
 
     Out::error("Could not allocate a free scene id");
     return NULL_PROJECT_SCENE;
+}
+
+// Random ids make a clash unlikely, but a merged project can bring one.
+// A missing or taken id falls back to the one it had, or a new one.
+void editor::Project::claimSceneId(SceneProject* sceneProject, uint32_t previousId) {
+    auto taken = [&](uint32_t id) {
+        return id == NULL_PROJECT_SCENE || std::any_of(scenes.begin(), scenes.end(), [&](const SceneProject& other) {
+            return &other != sceneProject && other.id == id;
+        });
+    };
+    const uint32_t fileId = sceneProject->id;
+    if (!taken(fileId)) {
+        return;
+    }
+    sceneProject->id = taken(previousId) ? allocateSceneId() : previousId;
+    if (fileId != NULL_PROJECT_SCENE) {
+        Out::warning("Scene with ID '%u' already exists, using ID %u. References to the old id may need to be set again.", fileId, sceneProject->id);
+    } else {
+        Out::warning("Scene has no ID, assigning ID %u", sceneProject->id);
+    }
 }
 
 void editor::Project::setSelectedSceneId(uint32_t selectedScene){

@@ -1099,6 +1099,7 @@ namespace doriax::editor{
         // childScenes, so they are drawn at random rather than from a counter two
         // branches would advance to the same value
         uint32_t allocateSceneId() const;
+        void claimSceneId(SceneProject* sceneProject, uint32_t previousId);
 
         void setSelectedSceneId(uint32_t selectedScene);
         uint32_t getSelectedSceneId() const;
