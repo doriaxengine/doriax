@@ -9866,7 +9866,8 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
             RayReturn rreturn = ray.intersects(aabb);
             if (rreturn.hit){
                 size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
-                if (rreturn.distance < distance || (nIndex >= index && sceneType != SceneType::SCENE_3D)){
+                // on the same plane, as a child in front of its parent
+                if (rreturn.distance < distance || (nIndex >= index && (sceneType != SceneType::SCENE_3D || rreturn.distance == distance))){
                     distance = rreturn.distance;
                     index = nIndex;
                     selEntity = entity;
@@ -9949,7 +9950,7 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
 
         distance = FLT_MAX;
         index = 0;
-        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, scenedata->sceneType, distance, index, childScene->sceneRender);
+        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, distance, index, childScene->sceneRender);
 
         if (selEntity != NULL_ENTITY) {
             if (outSceneId) *outSceneId = childId;
