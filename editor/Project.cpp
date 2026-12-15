@@ -3128,15 +3128,15 @@ bool editor::Project::askSceneReload() {
     return false;
 }
 
-bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
+void editor::Project::reloadSceneFromFile(uint32_t sceneId) {
     SceneProject* sceneProject = getScene(sceneId);
-    if (!sceneProject || sceneProject->filepath.empty() || isAnyScenePlaying() || isAnySceneLoading() || isSceneTypeChanging()) {
-        return false;
+    if (!sceneProject) {
+        return;
     }
     const bool tab = sceneProject->opened || sceneProject->reopenTab;
     const bool inlineView = sceneProject->expandedInline || sceneProject->reopenInline;
     if (!tab && !inlineView) {
-        return false;
+        return;
     }
 
     const fs::path filepath = sceneProject->filepath;
@@ -3170,14 +3170,10 @@ bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
         }
     }
     if (!reloaded) {
-        return false;
+        return;
     }
     if (loaded && inlineView) {
         loaded = loadChildSceneInline(reloaded->id);
-    }
-    // a decode that failed may have taken the file's id
-    if (!loaded) {
-        reloaded->id = sceneId;
     }
     const uint32_t loadedId = reloaded->id;
     reloaded->reopenTab = tab && !reloaded->opened;
@@ -3210,14 +3206,14 @@ bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
         }
     }
     if (!loaded) {
-        return false;
+        return;
     }
 
     // its generated source is made again, as a missing one
     generator.clearSceneSource(sceneId, oldName, getProjectInternalPath());
+    generator.clearSceneSource(loadedId, reloaded->name, getProjectInternalPath());
     generatedSourcesDirty.store(true);
     Out::info("Scene reloaded, its file changed on disk: %s", FileUtils::pathToGenericUtf8(filepath).c_str());
-    return true;
 }
 
 void editor::Project::refreshLinkedMaterials(bool force) {
@@ -7000,6 +6996,13 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
     bool appendedScene = false;
     uint32_t previousId = NULL_PROJECT_SCENE;
     bool idClaimed = false;
+    auto discard = [&]() {
+        // a decode that threw may hold another scene's id
+        if (targetScene && !idClaimed) targetScene->id = previousId;
+        discardHalfLoadedScene(targetScene, appendedScene);
+        // a failed open leaves a listed scene its id
+        if (targetScene && !appendedScene) targetScene->id = previousId;
+    };
     try {
         fs::path fullPath = filepath;
         if (fullPath.is_relative()) {
@@ -7065,7 +7068,7 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
             if (!targetScene->sceneRender) {
                 Out::error("Scene file has no usable scene data: %s", fullPath.string().c_str());
                 editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
-                discardHalfLoadedScene(targetScene, appendedScene);
+                discard();
                 return false;
             }
 
@@ -7166,14 +7169,11 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         return true;
 
     } catch (const YAML::Exception& e) {
-        // a decode that threw may hold another scene's id
-        if (targetScene && !idClaimed) targetScene->id = previousId;
-        discardHalfLoadedScene(targetScene, appendedScene);
+        discard();
         Out::error("Failed to open scene: %s", e.what());
         editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
     } catch (const std::exception& e) {
-        if (targetScene && !idClaimed) targetScene->id = previousId;
-        discardHalfLoadedScene(targetScene, appendedScene);
+        discard();
         Out::error("Failed to open scene: %s", e.what());
         editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
     }
@@ -7566,11 +7566,12 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
     } catch (const std::exception& e) {
         Out::error("Failed to load child scene inline: %s", e.what());
     }
-    // as loadScene() does, nothing half built stays
+    // as loadScene() does: nothing half built stays, the id is kept
     if (!idClaimed) {
         childScene->id = childSceneId;
     }
     discardHalfLoadedScene(childScene, false);
+    childScene->id = childSceneId;
     return false;
 }
 

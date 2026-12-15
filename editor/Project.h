@@ -502,6 +502,7 @@ namespace doriax::editor{
         static constexpr double sceneFileCheckIntervalSec = 1.0;
         void noteSceneFile(SceneProject* sceneProject);
         void checkSceneFiles();
+        void reloadSceneFromFile(uint32_t sceneId);
         bool askSceneReload();
 
         std::map<std::filesystem::path, EntityBundle> entityBundles;
@@ -902,7 +903,6 @@ namespace doriax::editor{
         void refreshLinkedMaterials(bool force = false);
         // Reloads scenes changed on disk, asking first over unsaved edits
         bool refreshChangedSceneFiles();
-        bool reloadSceneFromFile(uint32_t sceneId);
         // Reimports changed FBX files of the scenes' models and reloads them
         void refreshFbxImports();
         // Imports an FBX into its .glb when that is missing or stale, or always when forced. Any thread.
