@@ -2877,6 +2877,7 @@ void UISystem::update(double dt){
                         int numRows = (container.numBoxes + itemsPerRow - 1) / itemsPerRow;
                         unsigned int minHeight = numRows * effCellH + (numRows - 1) * container.lineSpacing + paddingHeight;
                         layout.height = (layout.height > minHeight)? layout.height : minHeight;
+                        contentMinMaxHeight = std::max(contentMinMaxHeight, minHeight);
                     }else{
                         layout.height = std::max(layout.height, container.maxHeight + paddingHeight);
                     }
@@ -2890,6 +2891,7 @@ void UISystem::update(double dt){
                         int numCols = (container.numBoxes + itemsPerCol - 1) / itemsPerCol;
                         unsigned int minWidth = numCols * effCellW + (numCols - 1) * container.lineSpacing + paddingWidth;
                         layout.width = (layout.width > minWidth)? layout.width : minWidth;
+                        contentMinMaxWidth = std::max(contentMinMaxWidth, minWidth);
                     }else{
                         layout.width = std::max(layout.width, container.maxWidth + paddingWidth);
                     }
@@ -3087,18 +3089,18 @@ void UISystem::update(double dt){
                     available -= spacing * (numBoxes - 1);
                     int frozenTotal = 0;
                     bool changed = true;
-                    while (changed && available > 0){
+                    while (changed && (available > 0 || container.fitChildren)){
                         changed = false;
                         // it only gets smaller, so one pass takes all that exceed it
                         double unit = (stretch > 0) ? (available - frozenTotal) / stretch : 0;
                         for (int b = 0; b < numBoxes; b++){
                             if (boxStretches[b] >= 0){
-                                // fitted, only a container keeps its least size
                                 const UIContainerComponent* nested = scene->findComponent<UIContainerComponent>(container.boxes[b].layout);
                                 int nat = -1;
                                 if (container.fitChildren){
+                                    // a container keeps the room of its children
                                     if (nested) nat = horiz ? nested->contentMinWidth : nested->contentMinHeight;
-                                }else if (!nested){
+                                }else if (!nested || boxStretches[b] == 0){
                                     nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
                                 }
                                 if (nat >= 0 && nat > (int)(unit * boxStretches[b])){

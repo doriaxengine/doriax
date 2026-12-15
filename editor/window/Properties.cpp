@@ -7694,7 +7694,7 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
             for (Entity& entity : entities){
                 Entity child = sceneProject->scene->getComponent<UIContainerComponent>(entity).boxes[b].layout;
                 const UILayoutComponent* childLayout = sceneProject->scene->findComponent<UILayoutComponent>(child);
-                if (childLayout && childLayout->containerBoxIndex == (int)b){
+                if (childLayout && childLayout->containerBoxIndex == (int)b && ProjectUtils::findLayoutParent(sceneProject->scene, child) == entity){
                     children.push_back(child);
                 }
             }
