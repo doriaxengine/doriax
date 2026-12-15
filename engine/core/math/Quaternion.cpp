@@ -368,13 +368,17 @@ Vector3 Quaternion::getEulerAngles(const RotationOrder& order) const {
     float cosB = std::sqrt(m(i, i) * m(i, i) + m(i, j) * m(i, j));
     float b = std::atan2(sign * m(i, k), cosB);
 
-    // Near the lock a and c come from values scaled by cos(b), so float rounding
-    // grows as cos(b) shrinks, while setting c to 0 below costs about cos(b).
-    // Both stay under 0.001 in the matrix at this threshold, about 0.03 degrees.
+    // Only discard c when cos(b) is within float rounding error of zero.
     float a, c;
-    if (cosB > 5e-4f) {
-        a = std::atan2(-sign * m(j, k), m(k, k));
+    if (cosB > 1e-6f) {
         c = std::atan2(-sign * m(i, j), m(i, i));
+        // Undo c before reading a so their errors cancel near gimbal lock.
+        // Column j of R * Rk(-c) is Ri(a) applied to axis j. Keep the common
+        // factor cos(b) in both entries since it cancels in atan2.
+        auto colJ = [&](int row) {
+            return m(i, i) * m(row, j) - m(i, j) * m(row, i);
+        };
+        a = std::atan2(sign * colJ(k), colJ(j));
     } else {
         // Gimbal lock: a and c turn about the same axis and only their sum or
         // difference is known, so c is 0. Column j is then Ri(a) applied to axis j,
