@@ -108,6 +108,13 @@ namespace doriax::editor {
             std::vector<std::string> longStrings;
         };
 
+        // files attached as scripts, whose Lua the plugin makes
+        struct ScriptType {
+            std::string name;
+            std::vector<std::string> extensions; // lower case, with the dot
+            std::string templateText;
+        };
+
         struct ScriptSource {
             std::string script; // relative to the project, '*' for any part
             std::string source;
@@ -174,6 +181,9 @@ namespace doriax::editor {
         std::string addLanguage(Language language);
         std::string excludeFromExport(const std::vector<std::string>& patterns);
         std::string setScriptSource(const std::string& script, const std::string& source);
+        std::string addScriptType(ScriptType type);
+        // empty with no project
+        std::string getScriptOutputPath() const;
         ai::Json getSetting(const std::string& name, bool user) const;
         std::string setSetting(const std::string& name, const ai::Json& value, bool user);
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
@@ -195,6 +205,7 @@ namespace doriax::editor {
         std::vector<Language> languages;
         std::vector<std::string> exportExclusions;
         std::vector<ScriptSource> scriptSources;
+        std::vector<ScriptType> scriptTypes;
         std::string sourcesState;
         std::string lastError;
 

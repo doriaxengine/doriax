@@ -576,6 +576,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/EditorHost.cpp
     ${EDITOR_DIR}/Generator.cpp
     ${EDITOR_DIR}/ScriptDebugger.cpp
+    ${EDITOR_DIR}/DebugAdapter.cpp
     ${EDITOR_DIR}/NativeDebugger.cpp
     ${EDITOR_DIR}/Stream.cpp
     ${EDITOR_DIR}/Workspace.cpp
@@ -619,6 +620,8 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/LuaExtension.cpp
     ${EDITOR_DIR}/util/NativeExtension.cpp
     ${EDITOR_DIR}/util/PluginImports.cpp
+    ${EDITOR_DIR}/util/PluginScripts.cpp
+    ${EDITOR_DIR}/util/SourceMaps.cpp
     ${EDITOR_DIR}/util/GlbBuilder.cpp
     ${EDITOR_DIR}/util/TerrainMapFileWriter.cpp
     ${EDITOR_DIR}/util/TerrainMapUtils.cpp

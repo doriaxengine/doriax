@@ -9,6 +9,7 @@
 #include "Theme.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
 #include "util/ScriptParser.h"
 #include "util/UIUtils.h"
@@ -226,6 +227,17 @@ void ScriptCreateDialog::writeFiles(const fs::path& headerPath,
         if (f) f << ProjectUtils::getLogicGraphTemplate();
     }
 
+    PluginScripts::Type pluginType;
+    if (kind == CreationKind::PLUGIN && PluginScripts::find(m_pluginExtension, &pluginType)) {
+        std::string text = pluginType.templateText;
+        for (size_t at = text.find("$NAME"); at != std::string::npos; at = text.find("$NAME", at + classOrModuleName.size())) {
+            text.replace(at, 5, classOrModuleName);
+        }
+        fs::create_directories(sourcePath.parent_path());
+        std::ofstream f(sourcePath, std::ios::binary | std::ios::trunc);
+        if (f) f << text;
+    }
+
     // Lua generation
     if (isLua) {
         fs::create_directories(sourcePath.parent_path());
@@ -278,8 +290,8 @@ void ScriptCreateDialog::writeFiles(const fs::path& headerPath,
 void ScriptCreateDialog::finalizeCreation(const fs::path& headerPath,
                                           const fs::path& sourcePath,
                                           const std::string& name) {
-    // a logic graph is attached as the Lua script written from it
-    const bool isLua = m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC;
+    // logic graphs and plugins' scripts are attached as Lua
+    const bool isLua = m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC || m_creationKind == CreationKind::PLUGIN;
     const ScriptType type = isLua ? ScriptType::LUA : ScriptType::CPP;
 
     writeFiles(headerPath, sourcePath, name, m_creationKind);
@@ -338,13 +350,13 @@ void ScriptCreateDialog::selectExistingFile(bool selectHeader) {
     if (selected.empty()) return;
 
     const fs::path selectedPath = fs::path(selected).lexically_normal();
-    if (Util::isLuaFile(selectedPath.string()) || Util::isLogicGraphFile(selectedPath.string())) {
+    if (Util::isLuaFile(selectedPath.string()) || Util::isLogicGraphFile(selectedPath.string()) || PluginScripts::find(selectedPath.string())) {
         if (selectHeader) {
             m_attachError = "Select a C++ header (.h, .hh, .hpp, or .hxx).";
             return;
         }
         if (!Util::isInsidePath(selectedPath, m_luaPath)) {
-            m_attachError = "Lua scripts and logic graphs must be inside the configured Lua directory.";
+            m_attachError = "Lua scripts, logic graphs and plugins' scripts must be inside the configured Lua directory.";
             return;
         }
         m_existingScriptType = ScriptType::LUA;
@@ -371,7 +383,7 @@ void ScriptCreateDialog::selectExistingFile(bool selectHeader) {
         m_existingSourcePath = selectedPath;
         m_existingHeaderPath = findCompanion(selectedPath, {".h", ".hpp", ".hh", ".hxx"});
     } else {
-        m_attachError = "Select a Lua script, a logic graph or a C++ script file.";
+        m_attachError = "Select a Lua script, a logic graph, a plugin's script or a C++ script file.";
         return;
     }
 
@@ -426,11 +438,24 @@ void ScriptCreateDialog::show() {
         if (ImGui::RadioButton("C++ Script Class", (int*)&m_creationKind, (int)CreationKind::CPP_SCRIPT_CLASS)) {}
         if (ImGui::RadioButton("Lua Script", (int*)&m_creationKind, (int)CreationKind::LUA)) {}
         if (ImGui::RadioButton("Logic Graph", (int*)&m_creationKind, (int)CreationKind::LOGIC)) {}
+        // languages of plugins
+        bool pluginShown = false;
+        for (const PluginScripts::Type& type : PluginScripts::getAll()) {
+            const bool selected = m_creationKind == CreationKind::PLUGIN && m_pluginExtension == type.extension;
+            const std::string label = type.name + " Script (" + type.extension + ")##" + type.extension;
+            if (ImGui::RadioButton(label.c_str(), selected)) {
+                m_creationKind = CreationKind::PLUGIN;
+                m_pluginExtension = type.extension;
+            }
+            pluginShown = pluginShown || m_pluginExtension == type.extension;
+        }
+        // its plugin stopped
+        if (m_creationKind == CreationKind::PLUGIN && !pluginShown) m_creationKind = CreationKind::LUA;
     }
 
     bool isLua = m_attachExisting
         ? m_existingScriptType == ScriptType::LUA
-        : (m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC);
+        : (m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC || m_creationKind == CreationKind::PLUGIN);
     bool isCpp = !isLua;
 
     ImGui::Spacing();
@@ -491,9 +516,13 @@ void ScriptCreateDialog::show() {
         }
 
         if (!m_existingSourcePath.empty() || !m_existingHeaderPath.empty()) {
-            const char* detectedType = m_existingScriptType != ScriptType::LUA ? "C++ Script"
+            PluginScripts::Type pluginType;
+            std::string detectedType = m_existingScriptType != ScriptType::LUA ? "C++ Script"
                 : (Util::isLogicGraphFile(m_existingSourcePath.string()) ? "Logic Graph" : "Lua Script");
-            ImGui::TextDisabled("Detected type: %s", detectedType);
+            if (m_existingScriptType == ScriptType::LUA && PluginScripts::find(m_existingSourcePath.string(), &pluginType)) {
+                detectedType = pluginType.name + " Script, of plugin " + pluginType.plugin;
+            }
+            ImGui::TextDisabled("Detected type: %s", detectedType.c_str());
         }
     } else {
         // Browsing is limited to the root the new script is stored relative to: a folder
@@ -574,6 +603,8 @@ void ScriptCreateDialog::show() {
         sourcePath = makeLuaPath(name);
         if (!m_attachExisting && m_creationKind == CreationKind::LOGIC)
             sourcePath.replace_extension(".logic");
+        if (!m_attachExisting && m_creationKind == CreationKind::PLUGIN)
+            sourcePath.replace_extension(m_pluginExtension);
     }
 
     std::error_code existsEc;
@@ -587,7 +618,8 @@ void ScriptCreateDialog::show() {
     if (m_attachExisting) {
         std::error_code sourceEc;
         const bool validSource = fs::is_regular_file(m_existingSourcePath, sourceEc) &&
-            (isLua ? (Util::isLuaFile(m_existingSourcePath.string()) || Util::isLogicGraphFile(m_existingSourcePath.string()))
+            (isLua ? (Util::isLuaFile(m_existingSourcePath.string()) || Util::isLogicGraphFile(m_existingSourcePath.string()) ||
+                      PluginScripts::find(m_existingSourcePath.string()))
                    : Util::isSourceFile(m_existingSourcePath.string())) &&
             Util::isInsidePath(m_existingSourcePath, rootPath);
         std::error_code headerEc;
@@ -686,7 +718,7 @@ void ScriptCreateDialog::show() {
 
         if (allCreateFilesExist) {
             if (ImGui::Button("Attach Existing", ImVec2(alertButtonWidth, 0))) {
-                const ScriptType type = (m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC)
+                const ScriptType type = (m_creationKind == CreationKind::LUA || m_creationKind == CreationKind::LOGIC || m_creationKind == CreationKind::PLUGIN)
                     ? ScriptType::LUA
                     : ScriptType::CPP;
                 const std::string attachName = type == ScriptType::CPP

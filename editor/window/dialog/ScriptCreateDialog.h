@@ -23,6 +23,8 @@ private:
         CPP_SCRIPT_CLASS,
         LUA,
         LOGIC,
+        // a plugin's script type, by m_pluginExtension
+        PLUGIN,
     };
 
     bool m_isOpen = false;
@@ -31,6 +33,7 @@ private:
     std::string m_selectedPath;
     char m_baseNameBuffer[128] = "";
     CreationKind m_creationKind = CreationKind::CPP_SUBCLASS;
+    std::string m_pluginExtension;
     ScriptType m_existingScriptType = ScriptType::CPP;
     bool m_attachExisting = false;
     fs::path m_existingHeaderPath;

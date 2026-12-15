@@ -11,6 +11,12 @@
 
 namespace doriax::editor {
 
+// IDEs that debug the project through the Debug Adapter Protocol
+struct DebugAdapterSettings {
+    bool enabled = false;
+    int port = 3675;
+};
+
 struct PanelVisibilitySettings {
     bool structure = true;
     bool properties = true;
@@ -124,6 +130,7 @@ private:
     // AI assistant settings (API keys are intentionally not stored here)
     static ai::Settings aiSettings;
     static ai::McpSettings mcpSettings;
+    static DebugAdapterSettings debugAdapterSettings;
 
     // Private methods
     static void ensureConfigDirectory();
@@ -242,6 +249,8 @@ public:
     static void setAiSettings(const ai::Settings& settings);
     static ai::McpSettings getMcpSettings();
     static void setMcpSettings(const ai::McpSettings& settings);
+    static DebugAdapterSettings getDebugAdapterSettings();
+    static void setDebugAdapterSettings(const DebugAdapterSettings& settings);
 
     // Load and save settings
     static bool loadSettings();

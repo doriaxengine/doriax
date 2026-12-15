@@ -7,6 +7,7 @@
 #include "AppSettings.h"
 #include "util/ExternalEditor.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
 #include "util/ScriptParser.h"
 #include "util/Util.h"
@@ -504,8 +505,10 @@ void applyScriptSource(editor::EditorInstance& instance) {
 }
 
 // Shaders share the C++ highlighter, with no breakpoints
+// a plugin's language may be made into Lua with a source map
 bool hasBreakpoints(const fs::path& path) {
-    return languageForPath(path) == editor::SyntaxLanguage::Lua || editor::NativeDebugger::isSource(path);
+    return languageForPath(path) == editor::SyntaxLanguage::Lua || editor::NativeDebugger::isSource(path) || pluginLanguage(path) ||
+        editor::PluginScripts::find(editor::FileUtils::pathToUtf8(path));
 }
 
 // Reads every project script that is not already open in the editor
@@ -1630,29 +1633,60 @@ void editor::CodeEditor::openFile(const std::string& filepath, bool dockToCentra
 // The breakpoints of an open file are those of its editor, which edits move
 void editor::CodeEditor::updateDebugger(EditorInstance& instance) {
     ScriptDebugger& debugger = project->getDebugger();
-    const bool native = instance.languageType != SyntaxLanguage::Lua;
-    std::set<int> lines;
+    const fs::path file = resolveFilepath(instance.filepath);
+    const bool native = NativeDebugger::isSource(file);
+    // another language, run as the Lua a source map ties to it
+    const bool mapped = !native && instance.languageType != SyntaxLanguage::Lua;
     if (instance.debugSource.empty()) {
         // the name the engine gives the chunk, or the path in the debug info
-        const fs::path file = resolveFilepath(instance.filepath);
-        instance.debugSource = native ? NativeDebugger::sourceName(file) : FileUtils::pathToGenericUtf8(project->normalizeToLuaRelative(file));
-        for (int line : debugger.getBreakpoints(instance.debugSource, native)) {
-            lines.insert(line - 1);
-        }
+        if (mapped) instance.debugSource = SourceMaps::sourceKey(file);
+        else instance.debugSource = native ? NativeDebugger::sourceName(file) : FileUtils::pathToGenericUtf8(project->normalizeToLuaRelative(file));
         instance.editor->SetBreakpointsEnabled(true);
-        instance.editor->SetBreakpoints(lines);
-        lines.clear();
+        instance.debugLines = {-1};
     }
+    // set elsewhere, as by an IDE, they come in; else the editor's go out
+    const std::set<int>& known = mapped ? debugger.getSourceBreakpoints(instance.debugSource) : debugger.getBreakpoints(instance.debugSource, native);
+    std::set<int> lines;
+    if (known != instance.debugLines) {
+        for (int line : known) lines.insert(line - 1);
+        instance.editor->SetBreakpoints(lines);
+        instance.debugLines = known;
+    }
+    lines.clear();
     for (int line : instance.editor->GetBreakpoints()) {
         lines.insert(line + 1);
     }
-    debugger.setBreakpoints(instance.debugSource, lines, native);
+    if (lines != instance.debugLines) {
+        instance.debugLines = lines;
+        if (mapped) {
+            project->getSourceMaps();
+            debugger.setSourceBreakpoints(instance.debugSource, lines);
+        } else {
+            debugger.setBreakpoints(instance.debugSource, lines, native);
+        }
+    }
     // a scene that plays in the editor does not stop at them, nor C++ with no debugger
     instance.editor->SetBreakpointsMuted(project->isPlaySessionActive() || (native && debugger.isNativeOff()));
 
     const std::vector<DebugFrame>& frames = debugger.getFrames();
-    const bool stoppedHere = !frames.empty() && debugger.isNativeStop() == native && frames[debugger.getSelectedFrame()].source == instance.debugSource;
-    instance.editor->SetExecutionLine(stoppedHere ? frames[debugger.getSelectedFrame()].line - 1 : -1);
+    int executionLine = -1;
+    if (!frames.empty() && debugger.isNativeStop() == native) {
+        const DebugFrame& frame = frames[debugger.getSelectedFrame()];
+        if (mapped && frame.mappedSource == instance.debugSource) executionLine = frame.mappedLine - 1;
+        else if (!mapped && frame.source == instance.debugSource) executionLine = frame.line - 1;
+    }
+    instance.editor->SetExecutionLine(executionLine);
+}
+
+// the stop a source map puts in a file with no breakpoints
+void editor::CodeEditor::showMappedStop(EditorInstance& instance) {
+    const ScriptDebugger& debugger = project->getDebugger();
+    const std::vector<DebugFrame>& frames = debugger.getFrames();
+    const DebugFrame* frame = frames.empty() || debugger.isNativeStop() ? nullptr : &frames[debugger.getSelectedFrame()];
+    const bool here = frame && !frame->mappedSource.empty()
+        && FileUtils::pathFromUtf8(frame->mappedSource).filename() == instance.filepath.filename()
+        && frame->mappedSource == SourceMaps::sourceKey(resolveFilepath(instance.filepath));
+    instance.editor->SetExecutionLine(here ? frame->mappedLine - 1 : -1);
 }
 
 void editor::CodeEditor::openScript(const std::string& filepath, int line, int column) {
@@ -1909,6 +1943,8 @@ void editor::CodeEditor::show() {
                     instance.editor->ToggleBreakpoint(line);
                 }
                 updateDebugger(instance);
+            } else {
+                showMappedStop(instance);
             }
 
             // Font size is em-based like VSCode, ImGui sizes by the line box

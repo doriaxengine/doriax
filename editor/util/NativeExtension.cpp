@@ -459,6 +459,22 @@ namespace {
         return extension->answer(extension->addLanguage(std::move(language)));
     }
 
+    const char* apiAddScriptType(void* host, const DoriaxEditorScriptType* info) {
+        editor::NativeExtension* extension = self(host);
+        if (!info) return extension->answer("Editor.addScriptType needs a type");
+        editor::EditorExtension::ScriptType type;
+        type.name = orEmpty(info->name);
+        type.extensions = texts(info->extensions, info->extensionCount);
+        type.templateText = orEmpty(info->templateText);
+        return extension->answer(extension->addScriptType(std::move(type)));
+    }
+
+    const char* apiScriptOutputPath(void* host) {
+        editor::NativeExtension* extension = self(host);
+        const char* path = extension->answer(extension->getScriptOutputPath());
+        return path ? path : "";
+    }
+
     const char* apiSetScriptSource(void* host, const char* script, const char* source) {
         editor::NativeExtension* extension = self(host);
         return extension->answer(extension->setScriptSource(orEmpty(script), orEmpty(source)));
@@ -557,6 +573,8 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.setScriptSource = apiSetScriptSource;
     api.addMenuItemShortcut = apiAddMenuItemShortcut;
     api.stopPlay = apiStopPlay;
+    api.addScriptType = apiAddScriptType;
+    api.scriptOutputPath = apiScriptOutputPath;
 }
 
 editor::NativeExtension::~NativeExtension() {

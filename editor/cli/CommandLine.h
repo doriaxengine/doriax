@@ -20,6 +20,8 @@ namespace doriax::editor {
         static int runBenchmarkHelp(int argc, char** argv, const char* executableName);
         // false, with the reason printed, when play can't start with these arguments
         static bool checkPlayArgs(int argc, char** argv);
+        // The Debug Adapter Protocol on the standard streams, for an IDE
+        static int runDebugCommand(int argc, char** argv, const char* executableName);
 
         // Prints the shader graph node types as JSON, for docs and tests.
         static int runShaderNodesCommand(int argc, char** argv, const char* executableName);

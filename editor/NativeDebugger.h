@@ -24,6 +24,9 @@ namespace doriax::editor {
         // path from the Lua folder, or the name of a C++ file
         std::string source;
         int line = 0;
+        // where a source map says the Lua line comes from, a whole path
+        std::string mappedSource;
+        int mappedLine = 0;
     };
 
     struct DebugVariable {

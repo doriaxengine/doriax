@@ -22,6 +22,8 @@ namespace {
 constexpr std::uintmax_t kMaxLogFileSize = 2 * 1024 * 1024;
 
 std::mutex logFileMutex;
+std::mutex listenerMutex;
+std::function<void(LogType, LogSource, const std::string&)> logListener;
 std::ofstream logFileStream;
 std::filesystem::path logFilePath;
 
@@ -112,6 +114,10 @@ void Out::logMessage(LogType type, LogSource source, const std::string& text) {
 
     // Before the hop to the main thread, so a worker's last message still reaches the file.
     writeToLogFile(type, source, message);
+    {
+        std::lock_guard<std::mutex> lock(listenerMutex);
+        if (logListener) logListener(type, source, message);
+    }
 
     if (OutputWindow* window = Out::getOutputWindow()) {
         EditorHost& host = getEditorHost();
@@ -130,6 +136,11 @@ void Out::logMessage(LogType type, LogSource source, const std::string& text) {
         (problem ? std::cerr : std::cout) << consolePrefix(type)
             << (source == LogSource::Project ? "[PROJECT] " : "") << message << std::endl;
     }
+}
+
+void Out::setListener(std::function<void(LogType, LogSource, const std::string&)> listener) {
+    std::lock_guard<std::mutex> lock(listenerMutex);
+    logListener = std::move(listener);
 }
 
 void Out::setOutputWindow(OutputWindow* outputWindow) {

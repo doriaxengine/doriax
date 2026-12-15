@@ -7,6 +7,7 @@
 #include "Out.h"
 #include "LuaDebugger.h"
 #include "util/FileUtils.h"
+#include "util/SourceMaps.h"
 
 #include "json.hpp"
 
@@ -128,6 +129,8 @@ void editor::ScriptDebugger::reset() {
     waitForEnd();
     breakpoints.clear();
     nativeBreakpoints.clear();
+    sourceBreakpoints.clear();
+    mappedBreakpoints.clear();
 }
 
 editor::ScriptDebugger::State editor::ScriptDebugger::getState() const {
@@ -139,7 +142,7 @@ bool editor::ScriptDebugger::isActive() const {
 }
 
 bool editor::ScriptDebugger::hasBreakpoints() const {
-    return !breakpoints.empty() || !nativeBreakpoints.empty();
+    return !breakpoints.empty() || !nativeBreakpoints.empty() || !sourceBreakpoints.empty();
 }
 
 bool editor::ScriptDebugger::hasNativeBreakpoints() const {
@@ -192,6 +195,59 @@ void editor::ScriptDebugger::renameBreakpoints(const std::string& from, const st
         const std::set<int> lines = getBreakpoints(file, native);
         setBreakpoints(file, {}, native);
         setBreakpoints(to + file.substr(from.size()), lines, native);
+    }
+}
+
+void editor::ScriptDebugger::setSourceMaps(SourceMaps* sourceMaps) {
+    this->sourceMaps = sourceMaps;
+}
+
+void editor::ScriptDebugger::setSourceBreakpoints(const std::string& file, const std::set<int>& lines) {
+    if (getSourceBreakpoints(file) == lines) {
+        return;
+    }
+    if (lines.empty()) {
+        sourceBreakpoints.erase(file);
+    } else {
+        sourceBreakpoints[file] = lines;
+    }
+    remapSources();
+}
+
+std::map<int, int> editor::ScriptDebugger::findSourceLines(const std::string& file, const std::set<int>& lines) {
+    std::map<int, int> moved;
+    if (sourceMaps && !lines.empty()) sourceMaps->toChunks(file, lines, &moved);
+    return moved;
+}
+
+const std::set<int>& editor::ScriptDebugger::getSourceBreakpoints(const std::string& file) const {
+    static const std::set<int> none;
+    const auto it = sourceBreakpoints.find(file);
+    return it != sourceBreakpoints.end() ? it->second : none;
+}
+
+void editor::ScriptDebugger::remapSources() {
+    std::map<std::string, std::set<int>> mapped;
+    for (const auto& [file, lines] : sourceBreakpoints) {
+        if (!sourceMaps) break;
+        for (const auto& [chunk, chunkLines] : sourceMaps->toChunks(file, lines)) {
+            mapped[chunk].insert(chunkLines.begin(), chunkLines.end());
+        }
+    }
+    if (mapped == mappedBreakpoints) {
+        return;
+    }
+    std::set<std::string> changed;
+    for (const auto& [chunk, lines] : mappedBreakpoints) {
+        const auto now = mapped.find(chunk);
+        if (now == mapped.end() || now->second != lines) changed.insert(chunk);
+    }
+    for (const auto& [chunk, lines] : mapped) {
+        if (!mappedBreakpoints.count(chunk)) changed.insert(chunk);
+    }
+    mappedBreakpoints = std::move(mapped);
+    for (const std::string& chunk : changed) {
+        sendBreakpoints(chunk);
     }
 }
 
@@ -307,8 +363,11 @@ void editor::ScriptDebugger::send(const std::string& command, const std::string&
 }
 
 void editor::ScriptDebugger::sendBreakpoints(const std::string& file) {
+    std::set<int> lines = getBreakpoints(file);
+    const auto mapped = mappedBreakpoints.find(file);
+    if (mapped != mappedBreakpoints.end()) lines.insert(mapped->second.begin(), mapped->second.end());
     // ASCII only, as the messages of the process
-    send("breakpoints", ",\"file\":" + json(file).dump(-1, ' ', true) + ",\"lines\":" + json(getBreakpoints(file)).dump());
+    send("breakpoints", ",\"file\":" + json(file).dump(-1, ' ', true) + ",\"lines\":" + json(lines).dump());
 }
 
 // On the thread that waits for the process
@@ -351,6 +410,7 @@ void editor::ScriptDebugger::onMessage(const std::string& text) {
             frame.name = entry.value("name", "");
             frame.source = entry.value("source", "");
             frame.line = entry.value("line", 0);
+            if (sourceMaps) sourceMaps->toSource(frame.source, frame.line, frame.mappedSource, frame.mappedLine);
             frames.push_back(frame);
         }
         luaStop = true;
@@ -368,7 +428,13 @@ void editor::ScriptDebugger::onMessage(const std::string& text) {
 // The process waits for the breakpoints before any script runs
 void editor::ScriptDebugger::release() {
     released = true;
-    for (const auto& [file, lines] : breakpoints) {
+    // the build may have made other maps
+    if (sourceMaps) sourceMaps->forget();
+    remapSources();
+    std::set<std::string> files;
+    for (const auto& [file, lines] : breakpoints) files.insert(file);
+    for (const auto& [file, lines] : mappedBreakpoints) files.insert(file);
+    for (const std::string& file : files) {
         sendBreakpoints(file);
     }
     send("continue");

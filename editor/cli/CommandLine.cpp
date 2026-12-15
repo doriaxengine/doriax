@@ -4,6 +4,7 @@
 #include "CommandLine.h"
 
 #include "AppSettings.h"
+#include "DebugAdapter.h"
 #include "Doriax.h"
 #include "EditorHost.h"
 #include "Exporter.h"
@@ -22,17 +23,30 @@
 #include "json.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+    #include <fcntl.h>
+    #include <io.h>
+#else
+    #include <fcntl.h>
+    #include <unistd.h>
+#endif
 
 #if defined(_WIN32)
     #define NOMINMAX
@@ -100,6 +114,36 @@ struct ExportEditorHost : public EditorHost {
     }
     std::vector<std::string> getExportExclusions() const override {
         return extensions ? extensions->getExportExclusions() : std::vector<std::string>();
+    }
+};
+
+// Threads hand their work to the loop of the debug command
+struct DebugEditorHost : public ExportEditorHost {
+    std::thread::id mainThread = std::this_thread::get_id();
+    std::mutex mutex;
+    std::vector<std::function<void()>> tasks;
+
+    void enqueueMainThreadTask(std::function<void()> task) override {
+        if (!task) return;
+        std::lock_guard<std::mutex> lock(mutex);
+        tasks.push_back(std::move(task));
+    }
+    void processMainThreadTasks() override {
+        std::vector<std::function<void()>> now;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            now.swap(tasks);
+        }
+        for (const auto& task : now) task();
+    }
+    bool isMainThread() const override {
+        return std::this_thread::get_id() == mainThread;
+    }
+    std::vector<std::string> getPluginPlayRuns() const override {
+        return extensions ? extensions->getPlayRuns() : std::vector<std::string>();
+    }
+    void cancelPluginPlayRuns() override {
+        if (extensions) extensions->cancelPlayRuns();
     }
 };
 
@@ -301,6 +345,7 @@ static void printMainUsage(const std::string& commandName) {
         << "  " << commandName << " shaders [options]        Generate shaders.\n"
         << "  " << commandName << " benchmark [options]      Measure scene FPS with vsync off.\n"
         << "  " << commandName << " play --project <path>    Play a scene in another editor, --scene picks it.\n"
+        << "  " << commandName << " debug --project <path>   Debug a project from an IDE, with the Debug Adapter Protocol.\n"
         << "  " << commandName << " shader-nodes             Print the shader graph node types as JSON.\n"
         << "  " << commandName << " logic-nodes              Print the logic graph node types as JSON.\n"
         << "  " << commandName << " logic <file> [options]   Write the Lua script of a logic graph.\n\n"
@@ -701,6 +746,154 @@ int CommandLine::runShadersCommand(int argc, char** argv, const char* executable
         return 1;
     }
 
+    return 0;
+}
+
+int CommandLine::runDebugCommand(int argc, char** argv, const char* executableName) {
+    const std::string commandName = getCommandName(executableName);
+    fs::path projectPath;
+    bool trust = false;
+    for (int i = 1; i < argc; i++) {
+        const std::string argument = argv[i];
+        if (argument == "-h" || argument == "--help") {
+            attachHostConsoleIfNeeded();
+            std::cout << "Usage:\n  " << commandName << " debug --project <project-dir|project.yaml> [--trust]\n\n"
+                      << "Speaks the Debug Adapter Protocol on the standard input and output, for an IDE that starts\n"
+                      << "it. A launch builds and runs the selected scene, or the one in its \"scene\" argument, as\n"
+                      << "Debug Scene does. --trust runs the editor parts of the project's plugins, as for a project\n"
+                      << "trusted on this computer, so a beforePlay build runs too. Messages go to the error output.\n";
+            return 0;
+        }
+        if ((argument == "-p" || argument == "--project") && i + 1 < argc) {
+            projectPath = argv[++i];
+        } else if (argument == "--trust") {
+            trust = true;
+        } else {
+            std::cerr << commandName << " debug: unknown or incomplete argument '" << argument << "'\n";
+            return 2;
+        }
+    }
+    if (projectPath.empty()) {
+        std::cerr << commandName << " debug: --project is required\n";
+        return 2;
+    }
+
+    // the streams carry the protocol: copies of them for it, and the rest
+    // of the output goes to the error stream, programs read nothing
+#if defined(_WIN32)
+    const int protocolIn = _dup(0);
+    const int protocolOut = _dup(1);
+    _setmode(protocolIn, _O_BINARY);
+    _setmode(protocolOut, _O_BINARY);
+    const int nothing = _open("NUL", _O_RDONLY);
+    if (nothing >= 0) {
+        _dup2(nothing, 0);
+        _close(nothing);
+    }
+    _dup2(2, 1);
+#else
+    const int protocolIn = dup(STDIN_FILENO);
+    const int protocolOut = dup(STDOUT_FILENO);
+    const int nothing = open("/dev/null", O_RDONLY);
+    if (nothing >= 0) {
+        dup2(nothing, STDIN_FILENO);
+        close(nothing);
+    }
+    dup2(STDERR_FILENO, STDOUT_FILENO);
+#endif
+    if (protocolIn < 0 || protocolOut < 0) {
+        std::cerr << commandName << " debug: the standard streams can't be read\n";
+        return 1;
+    }
+
+    DebugEditorHost host;
+    EditorHostOverrideGuard hostOverride(&host);
+    Out::setOutputWindow(nullptr);
+    AppSettings::initialize();
+
+    Project project;
+    auto platform = std::make_unique<Platform>(&project);
+    EngineRuntimeGuard engineRuntime;
+    Engine::systemInit(argc, argv, platform.get());
+    engineRuntime.initialized = true;
+    Engine::pauseGameEvents(true);
+    Engine::setAsyncLoading(true);
+    ShaderPool::setShaderBuilder([projectPtr = &project](ShaderKey shaderKey) -> ShaderBuildResult {
+        static ShaderBuilder builder;
+        return builder.buildShader(shaderKey, projectPtr);
+    });
+    if (!project.loadProject(normalizeProjectPath(projectPath), false)) {
+        return 1;
+    }
+
+    ExtensionManager extensions;
+    host.extensions = &extensions;
+    extensions.loadHeadless(&project, trust);
+    if (!extensions.getUntrustedPlugins().empty()) {
+        Out::warning("The editor parts of plugins do not run, as this project is not trusted on this computer. Pass --trust to run them.");
+    }
+
+    struct Inbox {
+        std::mutex mutex;
+        std::vector<nlohmann::json> messages;
+        std::atomic<bool> closed{false};
+    };
+    auto inbox = std::make_shared<Inbox>();
+    // left behind when the IDE keeps its end open, ending with the process
+    std::thread([inbox, protocolIn]() {
+        std::string buffer;
+        char data[16384];
+        while (true) {
+#if defined(_WIN32)
+            const int received = _read(protocolIn, data, sizeof(data));
+#else
+            const int received = static_cast<int>(read(protocolIn, data, sizeof(data)));
+#endif
+            if (received <= 0) break;
+            buffer.append(data, static_cast<size_t>(received));
+            nlohmann::json message;
+            while (DebugAdapter::takeMessage(buffer, message)) {
+                std::lock_guard<std::mutex> lock(inbox->mutex);
+                inbox->messages.push_back(message);
+            }
+        }
+        inbox->closed = true;
+    }).detach();
+
+    DebugAdapter adapter(&project, [protocolOut](const std::string& text) {
+        size_t sent = 0;
+        while (sent < text.size()) {
+#if defined(_WIN32)
+            const int written = _write(protocolOut, text.data() + sent, static_cast<unsigned int>(text.size() - sent));
+#else
+            const int written = static_cast<int>(write(protocolOut, text.data() + sent, text.size() - sent));
+#endif
+            if (written <= 0) return;
+            sent += static_cast<size_t>(written);
+        }
+    }, false);
+    while (!adapter.isDone()) {
+        std::vector<nlohmann::json> messages;
+        {
+            std::lock_guard<std::mutex> lock(inbox->mutex);
+            messages.swap(inbox->messages);
+        }
+        for (const nlohmann::json& message : messages) adapter.receive(message);
+        if (messages.empty() && inbox->closed) {
+            adapter.close();
+            break;
+        }
+        host.processMainThreadTasks();
+        extensions.updateHeadless();
+        project.updatePluginWait();
+        adapter.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    project.stopDebug();
+    project.getDebugger().waitForEnd();
+    host.processMainThreadTasks();
+    extensions.closeHeadless();
+    host.extensions = nullptr;
     return 0;
 }
 

@@ -52,6 +52,7 @@ struct ImGuiDockNode;
 namespace doriax::editor{
 
     namespace ai { class McpServer; }
+    class DebugAdapterServer;
 
     enum class AlertType {
         Info,
@@ -171,6 +172,7 @@ namespace doriax::editor{
         SpriteSheetWindow* spriteSheetWindow;
         AiChatWindow* aiChatWindow;
         ai::McpServer* mcpServer;
+        DebugAdapterServer* debugAdapterServer = nullptr;
 
         LoadingWindow* loadingWindow;
 
@@ -403,6 +405,7 @@ namespace doriax::editor{
         ExtensionManager& getExtensions();
         AiChatWindow* getAiChatWindow() const;
         ai::McpServer* getMcpServer() const;
+        DebugAdapterServer* getDebugAdapterServer() const;
         void openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat = false);
 
         // Window settings methods. Sizes are physical pixels, converted between

@@ -1039,6 +1039,27 @@ namespace doriax_editor {
             std::vector<std::string> longStrings; // marks of strings across lines, as "`"
         };
 
+        // Files attached to entities as scripts, as ".ts". The plugin writes
+        // their Lua to scriptOutputPath(), as their paths in the Lua folder
+        struct ScriptType {
+            std::string name;
+            std::vector<std::string> extensions; // as ".ts"
+            std::string templateText; // a new script; $NAME is its name
+        };
+
+        inline void addScriptType(const ScriptType& type) {
+            std::vector<const char*> extensions;
+            for (const std::string& extension : type.extensions) extensions.push_back(extension.c_str());
+            DoriaxEditorScriptType info = {};
+            info.name = type.name.c_str();
+            info.extensions = extensions.data();
+            info.extensionCount = static_cast<int>(extensions.size());
+            info.templateText = type.templateText.c_str();
+            detail::check(detail::api()->addScriptType(detail::api()->host, &info));
+        }
+
+        inline std::string scriptOutputPath() { return detail::api()->scriptOutputPath(detail::api()->host); }
+
         inline void addLanguage(const Language& language) {
             auto list = [](const std::vector<std::string>& texts) {
                 std::vector<const char*> pointers;

@@ -6,6 +6,7 @@
 #include "util/BidiText.h"
 #include "util/UIUtils.h"
 #include "util/ExternalEditor.h"
+#include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
 
 #include "ImageViewerWindow.h"
@@ -1926,6 +1927,15 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     if (!inLuaDir) ImGui::SetItemTooltip("Lua scripts must be inside the Lua directory");
     if (ImGui::MenuItem(ICON_FA_DIAGRAM_PROJECT " Logic Graph", nullptr, false, inLuaDir)) startNewItem(NewItemType::LOGIC_GRAPH, directory);
     ImGui::SetItemTooltip(inLuaDir ? "A script made of nodes" : "Logic graphs must be inside the Lua directory");
+    for (const PluginScripts::Type& type : PluginScripts::getAll()) {
+        const std::string label = ICON_FA_FILE_CODE " " + type.name + " Script##" + type.extension;
+        if (ImGui::MenuItem(label.c_str(), nullptr, false, inLuaDir)) {
+            newItemExtension = type.extension;
+            startNewItem(NewItemType::PLUGIN_SCRIPT, directory);
+        }
+        ImGui::SetItemTooltip(inLuaDir ? "A %s script, which plugin %s makes into Lua" : "Scripts must be inside the Lua directory",
+                              type.name.c_str(), type.plugin.c_str());
+    }
 
     if (ImGui::MenuItem(ICON_FA_FILE_CODE " C++ Source")) startNewItem(NewItemType::CPP_SOURCE, directory);
     if (ImGui::MenuItem(ICON_FA_FILE_CODE " C++ Header")) startNewItem(NewItemType::CPP_HEADER, directory);
@@ -1958,6 +1968,12 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
 void editor::ResourcesWindow::handleNewItem(){
     bool isFolder = (newItemType == NewItemType::FOLDER);
     const char* popupName = "Create New Directory";
+    PluginScripts::Type pluginType;
+    if (newItemType == NewItemType::PLUGIN_SCRIPT && !PluginScripts::find(newItemExtension, &pluginType)) {
+        // its plugin stopped
+        isCreatingNewItem = false;
+        return;
+    }
     if (newItemType == NewItemType::LUA_SCRIPT) popupName = "Create New Lua Script";
     else if (newItemType == NewItemType::CPP_SOURCE) popupName = "Create New C++ Source";
     else if (newItemType == NewItemType::CPP_HEADER) popupName = "Create New C++ Header";
@@ -1966,6 +1982,7 @@ void editor::ResourcesWindow::handleNewItem(){
     else if (newItemType == NewItemType::SHADER_FUNCTION) popupName = "Create New Shader Function";
     else if (newItemType == NewItemType::LOGIC_GRAPH) popupName = "Create New Logic Graph";
     else if (newItemType == NewItemType::SPRITE_SHEET) popupName = "Create New Sprite Sheet";
+    else if (newItemType == NewItemType::PLUGIN_SCRIPT) popupName = "Create New Script";
 
     // Handle new item creation popup
     if (isCreatingNewItem) {
@@ -2033,6 +2050,13 @@ void editor::ResourcesWindow::handleNewItem(){
                 } else if (newItemType == NewItemType::SPRITE_SHEET) {
                     if (!SpriteSheet::isSheetFile(itemName)) itemName += ".sheet";
                     content = YAML::Dump(Stream::encodeSpriteSheet(newItemSheet)) + "\n";
+                } else if (newItemType == NewItemType::PLUGIN_SCRIPT) {
+                    if (!PluginScripts::find(itemName)) itemName += pluginType.extension;
+                    const std::string name = Factory::toIdentifier(fs::path(itemName).stem().string());
+                    content = pluginType.templateText;
+                    for (size_t at = content.find("$NAME"); at != std::string::npos; at = content.find("$NAME", at + name.size())) {
+                        content.replace(at, 5, name);
+                    }
                 }
 
                 try {
@@ -2041,7 +2065,7 @@ void editor::ResourcesWindow::handleNewItem(){
                     // Check if the name is already taken
                     // a logic graph's name is its script's, which Lua must take
                     const std::string stem = newItemPath.stem().string();
-                    const bool scriptName = newItemType != NewItemType::LOGIC_GRAPH ||
+                    const bool scriptName = (newItemType != NewItemType::LOGIC_GRAPH && newItemType != NewItemType::PLUGIN_SCRIPT) ||
                         (!std::isdigit((unsigned char)stem[0]) && !LogicNodes::isLuaKeyword(stem) &&
                          std::all_of(stem.begin(), stem.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }));
                     if (!FileUtils::isNarrowPath(newItemPath) || !scriptName) {

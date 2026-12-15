@@ -36,6 +36,8 @@ namespace doriax::editor {
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
         bool closeHeadless();
+        // a frame of the command line: events and programs
+        void updateHeadless();
         void reload();
         std::vector<std::string> takeTrustRequest();
 
@@ -70,8 +72,10 @@ namespace doriax::editor {
         const EditorExtension::Language* findLanguage(const std::string& path, EditorExtension** owner = nullptr) const;
         // the file a plugin makes a script from, relative to the project
         std::string findScriptSource(const std::filesystem::path& script) const;
-        // languages or script sources changed
+        // languages, script sources or script types changed
         void codeChanged();
+        // the type an extension is of, as "the TypeScript scripts of plugin X"
+        std::string findScriptType(const std::string& extension, const EditorExtension& asking) const;
         uint64_t getCodeGeneration() const;
         // patterns of what exports leave out
         std::vector<std::string> getExportExclusions() const;
@@ -160,6 +164,8 @@ namespace doriax::editor {
         double nextFilesScan = 0;
 
         void load(const std::map<std::string, std::set<std::string>>& openWindows);
+        // the editor's list of script types, from the extensions
+        void shareScriptTypes();
         void unload();
         std::string dispatch(const Event& event);
         void dispatchPending();

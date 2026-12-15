@@ -29,6 +29,7 @@ namespace doriax {
         static unsigned int luaStateGeneration;
         static std::function<std::string(const std::string&)> scriptPathResolver;
         static std::vector<std::pair<std::string, std::string>> moduleRoots;
+        static std::vector<std::string> luaRoots;
         
         static void createLuaState();
         static int setLuaPath(const char* path);
@@ -71,6 +72,8 @@ namespace doriax {
 
         static void addModuleRoot(const std::string& prefix, const std::string& dir);
         static void clearModuleRoots();
+        // read after the Lua folder, as it is: Lua a tool made
+        static void setLuaRoots(const std::vector<std::string>& dirs);
 
         LuaBinding();
         virtual ~LuaBinding();

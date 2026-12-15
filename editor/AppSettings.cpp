@@ -204,6 +204,7 @@ float AppSettings::uiScale = 1.0f;
 PanelVisibilitySettings AppSettings::panelVisibility;
 ai::Settings AppSettings::aiSettings;
 ai::McpSettings AppSettings::mcpSettings;
+DebugAdapterSettings AppSettings::debugAdapterSettings;
 
 bool AppSettings::initialize() {
     // Settings live in the working directory, where a run from a build tree
@@ -460,6 +461,11 @@ bool AppSettings::loadSettings() {
             if (mcpNode["port"]) mcpSettings.port = std::clamp(mcpNode["port"].as<int>(), 1024, 65535);
             if (mcpNode["allow_changes"]) mcpSettings.allowChanges = mcpNode["allow_changes"].as<bool>();
         }
+        if (settingsData["debug_adapter"]) {
+            auto adapterNode = settingsData["debug_adapter"];
+            if (adapterNode["enabled"]) debugAdapterSettings.enabled = adapterNode["enabled"].as<bool>();
+            if (adapterNode["port"]) debugAdapterSettings.port = std::clamp(adapterNode["port"].as<int>(), 1024, 65535);
+        }
 
         return true;
     } catch (const std::exception& e) {
@@ -596,6 +602,11 @@ bool AppSettings::saveSettings() {
         mcpNode["port"] = mcpSettings.port;
         mcpNode["allow_changes"] = mcpSettings.allowChanges;
         settingsData["mcp_server"] = mcpNode;
+
+        YAML::Node adapterNode;
+        adapterNode["enabled"] = debugAdapterSettings.enabled;
+        adapterNode["port"] = debugAdapterSettings.port;
+        settingsData["debug_adapter"] = adapterNode;
 
         // Save to file
         std::ofstream fout(configFilePath.string());
@@ -895,6 +906,14 @@ ai::McpSettings AppSettings::getMcpSettings() {
 
 void AppSettings::setMcpSettings(const ai::McpSettings& settings) {
     mcpSettings = settings;
+}
+
+DebugAdapterSettings AppSettings::getDebugAdapterSettings() {
+    return debugAdapterSettings;
+}
+
+void AppSettings::setDebugAdapterSettings(const DebugAdapterSettings& settings) {
+    debugAdapterSettings = settings;
 }
 
 } // namespace doriax::editor

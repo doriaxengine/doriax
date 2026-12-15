@@ -17,6 +17,8 @@
 
 namespace doriax::editor {
 
+    class SourceMaps;
+
     // Runs a scene as a process of its own and debugs its scripts, lines start at 1
     class ScriptDebugger {
     public:
@@ -45,6 +47,14 @@ namespace doriax::editor {
         const std::set<int>& getBreakpoints(const std::string& file, bool native = false) const;
         // of a renamed file, or of the files in a renamed folder
         void renameBreakpoints(const std::string& from, const std::string& to, bool native = false);
+        // Of files a source map makes Lua from, by whole path
+        void setSourceMaps(SourceMaps* sourceMaps);
+        void setSourceBreakpoints(const std::string& file, const std::set<int>& lines);
+        const std::set<int>& getSourceBreakpoints(const std::string& file) const;
+        // the line each stops at, the next one with Lua; none for no Lua yet
+        std::map<int, int> findSourceLines(const std::string& file, const std::set<int>& lines);
+        // after the maps changed, as by a build
+        void remapSources();
 
         void resume();
         void stepOver();
@@ -90,6 +100,10 @@ namespace doriax::editor {
 
         std::map<std::string, std::set<int>> breakpoints;
         std::map<std::string, std::set<int>> nativeBreakpoints;
+        std::map<std::string, std::set<int>> sourceBreakpoints;
+        // the Lua lines of those, by chunk
+        std::map<std::string, std::set<int>> mappedBreakpoints;
+        SourceMaps* sourceMaps = nullptr;
 
         // gdb or lldb on the same process, for the C++ scripts
         NativeDebugger native;

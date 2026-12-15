@@ -24,11 +24,13 @@ editor::DebuggerWindow::DebuggerWindow(Project* project, CodeEditor* codeEditor)
 
 // Opens the line of a frame in the code editor
 void editor::DebuggerWindow::showLocation(const DebugFrame& frame) {
-    const fs::path source = FileUtils::pathFromUtf8(frame.source);
-    const fs::path file = project->getDebugger().isNativeStop() ? source : project->resolveLuaPath(source);
+    // the file a source map gives, as a TypeScript one
+    const bool mapped = !frame.mappedSource.empty();
+    const fs::path source = FileUtils::pathFromUtf8(mapped ? frame.mappedSource : frame.source);
+    const fs::path file = (mapped || project->getDebugger().isNativeStop()) ? source : project->resolveLuaChunk(frame.source);
     std::error_code ec;
     if (fs::is_regular_file(file, ec)) {
-        codeEditor->openFileAt(FileUtils::pathToUtf8(file), frame.line);
+        codeEditor->openFileAt(FileUtils::pathToUtf8(file), mapped ? frame.mappedLine : frame.line);
     }
 }
 
@@ -144,8 +146,10 @@ void editor::DebuggerWindow::show() {
                 for (int i = 0; i < static_cast<int>(frames.size()); i++) {
                     const DebugFrame& frame = frames[i];
                     // a C++ file has its whole path
-                    const std::string source = debugger.isNativeStop() ? FileUtils::pathToUtf8(FileUtils::pathFromUtf8(frame.source).filename()) : frame.source;
-                    const std::string label = frame.name + "  " + source + (frame.line > 0 ? ":" + std::to_string(frame.line) : "") + "##" + std::to_string(i);
+                    const bool mapped = !frame.mappedSource.empty();
+                    const std::string source = debugger.isNativeStop() || mapped ? FileUtils::pathToUtf8(FileUtils::pathFromUtf8(mapped ? frame.mappedSource : frame.source).filename()) : frame.source;
+                    const int line = mapped ? frame.mappedLine : frame.line;
+                    const std::string label = frame.name + "  " + source + (line > 0 ? ":" + std::to_string(line) : "") + "##" + std::to_string(i);
                     if (ImGui::Selectable(label.c_str(), i == debugger.getSelectedFrame())) {
                         debugger.selectFrame(i);
                         // a click shows any file, and goes back to the line of the shown frame

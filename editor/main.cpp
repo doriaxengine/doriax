@@ -34,6 +34,9 @@ static int run(int argc, char* argv[]) {
     if (argc >= 2 && std::strcmp(argv[1], "logic-nodes") == 0) {
         return editor::CommandLine::runLogicNodesCommand(argc - 1, argv + 1, argv[0]);
     }
+    if (argc >= 2 && std::strcmp(argv[1], "debug") == 0) {
+        return editor::CommandLine::runDebugCommand(argc - 1, argv + 1, argv[0]);
+    }
     if (argc >= 2 && std::strcmp(argv[1], "logic") == 0) {
         return editor::CommandLine::runLogicCommand(argc - 1, argv + 1, argv[0]);
     }

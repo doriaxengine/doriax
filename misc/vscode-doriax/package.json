@@ -1,0 +1,114 @@
+{
+    "name": "doriax-debug",
+    "displayName": "Doriax Debugger",
+    "description": "Debugs the scripts of a Doriax project: Lua, and languages made into Lua with source maps, as TypeScript",
+    "version": "0.1.0",
+    "publisher": "doriax",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/doriaxengine/doriax"
+    },
+    "engines": {
+        "vscode": "^1.75.0"
+    },
+    "categories": [
+        "Debuggers"
+    ],
+    "main": "./extension.js",
+    "activationEvents": [
+        "onDebugResolve:doriax",
+        "onDebugInitialConfigurations"
+    ],
+    "contributes": {
+        "breakpoints": [
+            { "language": "lua" },
+            { "language": "typescript" },
+            { "language": "typescriptreact" },
+            { "language": "teal" },
+            { "language": "moonscript" },
+            { "language": "yuescript" },
+            { "language": "fennel" },
+            { "language": "haxe" }
+        ],
+        "debuggers": [
+            {
+                "type": "doriax",
+                "label": "Doriax",
+                "languages": [
+                    "lua"
+                ],
+                "configurationAttributes": {
+                    "launch": {
+                        "properties": {
+                            "scene": {
+                                "type": "string",
+                                "description": "The scene to run, by name or by path in the project. The scene selected in the editor when left out."
+                            },
+                            "port": {
+                                "type": "number",
+                                "default": 3675,
+                                "description": "The port of the Doriax editor's External Debugger, in its Editor Settings."
+                            },
+                            "editorPath": {
+                                "type": "string",
+                                "description": "The doriax-editor program, run as \"doriax-editor debug\" when no editor answers on the port."
+                            },
+                            "project": {
+                                "type": "string",
+                                "default": "${workspaceFolder}",
+                                "description": "The project folder, for doriax-editor debug."
+                            },
+                            "trust": {
+                                "type": "boolean",
+                                "default": false,
+                                "description": "Runs the project's plugins in doriax-editor debug, as for a project trusted on this computer."
+                            },
+                            "noDebug": {
+                                "type": "boolean",
+                                "default": false,
+                                "description": "Plays the scene in the editor, with no debugger."
+                            }
+                        }
+                    },
+                    "attach": {
+                        "properties": {
+                            "port": {
+                                "type": "number",
+                                "default": 3675,
+                                "description": "The port of the Doriax editor's External Debugger. The session follows the next scene the editor runs with Debug."
+                            }
+                        }
+                    }
+                },
+                "initialConfigurations": [
+                    {
+                        "type": "doriax",
+                        "request": "launch",
+                        "name": "Debug Scene (Doriax)"
+                    }
+                ],
+                "configurationSnippets": [
+                    {
+                        "label": "Doriax: Debug Scene",
+                        "description": "Runs a scene with the debugger, in the open editor or in doriax-editor debug",
+                        "body": {
+                            "type": "doriax",
+                            "request": "launch",
+                            "name": "Debug Scene (Doriax)"
+                        }
+                    },
+                    {
+                        "label": "Doriax: Attach",
+                        "description": "Follows the scene the editor runs with Debug",
+                        "body": {
+                            "type": "doriax",
+                            "request": "attach",
+                            "name": "Attach to Doriax"
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}

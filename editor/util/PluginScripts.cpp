@@ -1,0 +1,57 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+#include "PluginScripts.h"
+
+#include <algorithm>
+#include <cctype>
+#include <mutex>
+
+using namespace doriax;
+
+namespace {
+
+    std::mutex typesMutex;
+    std::vector<editor::PluginScripts::Type> registered;
+
+    std::string extensionOf(const std::string& path) {
+        std::string extension = std::filesystem::path(path).extension().string();
+        if (extension.empty() && !path.empty() && path[0] == '.') extension = path;
+        for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return extension;
+    }
+
+}
+
+void editor::PluginScripts::set(std::vector<Type> types) {
+    std::lock_guard<std::mutex> lock(typesMutex);
+    registered = std::move(types);
+}
+
+std::vector<editor::PluginScripts::Type> editor::PluginScripts::getAll() {
+    std::lock_guard<std::mutex> lock(typesMutex);
+    return registered;
+}
+
+bool editor::PluginScripts::find(const std::string& path, Type* type) {
+    const std::string extension = extensionOf(path);
+    if (extension.empty()) return false;
+    std::lock_guard<std::mutex> lock(typesMutex);
+    for (const Type& known : registered) {
+        if (known.extension != extension) continue;
+        if (type) *type = known;
+        return true;
+    }
+    return false;
+}
+
+std::string editor::PluginScripts::getExtensionList() {
+    std::lock_guard<std::mutex> lock(typesMutex);
+    std::string list;
+    for (const Type& type : registered) list += (list.empty() ? "" : ",") + type.extension.substr(1);
+    return list;
+}
+
+std::filesystem::path editor::PluginScripts::getOutput(const std::filesystem::path& output, const std::filesystem::path& luaRelative) {
+    return (output / luaRelative).replace_extension(".lua");
+}

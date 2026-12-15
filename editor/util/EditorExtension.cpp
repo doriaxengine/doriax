@@ -326,10 +326,37 @@ std::string editor::EditorExtension::addAssetType(AssetType type) {
 }
 
 void editor::EditorExtension::clearCode() {
-    if (languages.empty() && scriptSources.empty()) return;
+    if (languages.empty() && scriptSources.empty() && scriptTypes.empty()) return;
     languages.clear();
     scriptSources.clear();
+    scriptTypes.clear();
     manager.codeChanged();
+}
+
+std::string editor::EditorExtension::getScriptOutputPath() const {
+    const Project* project = manager.getProject();
+    return project ? FileUtils::pathToGenericUtf8(project->getScriptOutputPath()) : std::string();
+}
+
+std::string editor::EditorExtension::addScriptType(ScriptType type) {
+    if (type.name.empty()) return "Editor.addScriptType: the name is empty";
+    const std::string function = "Editor.addScriptType(\"" + type.name + "\")";
+    if (type.extensions.empty()) return function + " needs an extension";
+    for (std::string& extension : type.extensions) {
+        if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\.", 1) != std::string::npos) {
+            return function + ": an extension starts with a dot, as \".ts\"";
+        }
+        for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (Util::isScriptFile(extension) || Util::isSourceFile(extension) || Util::isGraphFile(extension) || Util::isSceneFile(extension) ||
+                Util::isMaterialFile(extension) || Util::isBundleFile(extension)) {
+            return function + ": the editor has " + extension + " files itself";
+        }
+        const std::string owner = manager.findScriptType(extension, *this);
+        if (!owner.empty()) return function + ": " + extension + " files are " + owner + " already";
+    }
+    scriptTypes.push_back(std::move(type));
+    manager.codeChanged();
+    return "";
 }
 
 std::string editor::EditorExtension::addLanguage(Language language) {

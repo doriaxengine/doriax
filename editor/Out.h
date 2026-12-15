@@ -5,6 +5,7 @@
 
 #include "window/OutputWindow.h"
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <string>
 #include <memory>
@@ -48,6 +49,8 @@ namespace doriax::editor {
         // Mirrors every message to a file, from any thread. The Output window dies with
         // the process, this is what is left after a crash.
         static void setLogFile(const std::filesystem::path& path);
+        // Gets every message too, from any thread; nullptr removes it
+        static void setListener(std::function<void(LogType, LogSource, const std::string&)> listener);
 
         // Recent output-window log as prefixed text (oldest-first). onlyProblems keeps
         // Error/Warning/Build entries. Empty if no output window is attached. Call on

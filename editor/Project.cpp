@@ -7,6 +7,7 @@
 
 #include "EditorHost.h"
 #include "util/PluginImports.h"
+#include "util/PluginScripts.h"
 #include "util/FileUtils.h"
 #include "util/FbxImporter.h"
 #include "util/TextEncoding.h"
@@ -401,10 +402,14 @@ void editor::Project::overrideExternalRefComponents(EntityRegistry* scene, Entit
 
 editor::Project::Project(){
     resetConfigs();
+    debugger.setSourceMaps(&sourceMaps);
 
-    // a logic graph on an entity runs the script written from it
+    // a logic graph or a plugin's script runs the Lua written from it
     LuaBinding::setScriptPathResolver([this](const std::string& path) {
-        if (!Util::isLogicGraphFile(path))
+        // one of a plugin that does not run, as untrusted, has no Lua
+        if (!path.empty() && !Util::isLuaFile(path) && !Util::isLogicGraphFile(path) && !PluginScripts::find(path))
+            Out::error("%s has no Lua: no plugin makes it, so its plugin may be off or untrusted", path.c_str());
+        if (!Util::isLogicGraphFile(path) && !PluginScripts::find(path))
             return std::string();
         return FileUtils::pathToGenericUtf8(resolveLuaSource(FileUtils::pathFromUtf8(path)));
     });
@@ -518,8 +523,8 @@ bool editor::Project::remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::
     if (!scriptEntry.path.empty()) {
         std::string updatedPath;
         if (remapRelativeString(oldRelative, newRelative, scriptEntry.path, updatedPath)) {
-            // a logic graph's file names its script
-            if (Util::isLogicGraphFile(updatedPath) && scriptEntry.className == fs::path(scriptEntry.path).stem().string()) {
+            // a logic graph's or a plugin script's file names its script
+            if ((Util::isLogicGraphFile(updatedPath) || PluginScripts::find(updatedPath)) && scriptEntry.className == fs::path(scriptEntry.path).stem().string()) {
                 scriptEntry.className = fs::path(updatedPath).stem().string();
             }
             scriptEntry.path = updatedPath;
@@ -1793,7 +1798,7 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     if (isDir || Util::isBundleFile(extension)) remapEntityBundleFilePath(from, to);
     if (isDir || Util::isMaterialFile(extension)) remapMaterialFilePath(from, to);
     if (isDir || Util::isSceneFile(extension)) remapSceneFilePath(from, to);
-    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension)) remapScriptFilePath(from, to);
+    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension) || PluginScripts::find(extension)) remapScriptFilePath(from, to);
     if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from) || SpriteSheet::isSheetFile(to) ||
             isPluginImportSource(from) || isPluginImportSource(to)) {
         remapAssetFilePath(from, to);
@@ -2422,6 +2427,7 @@ void editor::Project::remapScriptFilePath(const std::filesystem::path& oldPath, 
     if (Util::isLogicGraphFile(oldPath.string()) || oldPath.extension().empty()) {
         ProjectUtils::removeLogicScript(this, oldPath);
     }
+    removeScriptOutput(oldPath);
 
     // breakpoints go with the files, open in an editor or not
     debugger.renameBreakpoints(FileUtils::pathToGenericUtf8(normalizeToLuaRelative(oldPath)), FileUtils::pathToGenericUtf8(normalizeToLuaRelative(newPath)));
@@ -2646,6 +2652,7 @@ void editor::Project::cleanupScriptFilePath(const std::filesystem::path& deleted
     if (Util::isLogicGraphFile(deletedPath.string()) || deletedPath.extension().empty()) {
         ProjectUtils::removeLogicScript(this, deletedPath);
     }
+    removeScriptOutput(deletedPath);
 
     for (auto& sceneProject : scenes) {
         if (!sceneProject.scene) {
@@ -5043,8 +5050,13 @@ std::filesystem::path editor::Project::resolveLuaPath(const std::filesystem::pat
 }
 
 std::filesystem::path editor::Project::resolveLuaSource(const std::filesystem::path& luaRelative) const{
-    if (Util::isLogicGraphFile(FileUtils::pathToGenericUtf8(luaRelative)))
+    const std::string path = FileUtils::pathToGenericUtf8(luaRelative);
+    if (Util::isLogicGraphFile(path))
         return ProjectUtils::buildLogicScript(this, resolveLuaPath(luaRelative));
+    if (PluginScripts::find(path)) {
+        const fs::path relative = normalizeToLuaRelative(resolveLuaPath(luaRelative));
+        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(), relative) : fs::path();
+    }
     return resolveLuaPath(luaRelative);
 }
 
@@ -9312,6 +9324,8 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
             copyEngineApiToProject();
         }
         updateDebuggerAccess();
+        // where plugins write the Lua of their scripts
+        LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
 
         editor::getEditorHost().updateResourcesPath();
 
@@ -10437,6 +10451,33 @@ bool editor::Project::isTempUnsavedProject() const{
 
 std::filesystem::path editor::Project::getProjectPath() const{
     return projectPath;
+}
+
+std::filesystem::path editor::Project::getScriptOutputPath() const{
+    return getProjectInternalPath() / "scripts";
+}
+
+// the Lua of a moved or deleted script, or folder
+void editor::Project::removeScriptOutput(const fs::path& path) const{
+    const fs::path relative = normalizeToLuaRelative(getProjectPath() / path);
+    if (!Util::isSafeRelativePath(relative)) return;
+    std::error_code ec;
+    if (path.extension().empty()) {
+        fs::remove_all(getScriptOutputPath() / relative, ec);
+    } else if (PluginScripts::find(FileUtils::pathToGenericUtf8(path))) {
+        const fs::path script = PluginScripts::getOutput(getScriptOutputPath(), relative);
+        fs::remove(script, ec);
+        fs::remove(fs::path(script).concat(".map"), ec);
+    }
+}
+
+std::filesystem::path editor::Project::resolveLuaChunk(const std::string& chunk) const{
+    const fs::path relative = FileUtils::pathFromUtf8(chunk);
+    const fs::path inLua = resolveLuaPath(relative);
+    std::error_code ec;
+    if (fs::is_regular_file(inLua, ec)) return inLua;
+    const fs::path made = resolveAgainstRoot(getScriptOutputPath(), relative);
+    return fs::is_regular_file(made, ec) ? made : inLua;
 }
 
 std::filesystem::path editor::Project::getProjectInternalPath() const{
@@ -14730,6 +14771,7 @@ void editor::Project::startDebugRun() {
                                                                                            : "no gdb or lldb-dap was found for the compiler");
     }
 
+    getSourceMaps();
     debugger.start(command, getProjectPath(), [this, buildPath, kit, build]() {
         // scripts can load any FBX by path
         importFbxModels();
@@ -14759,6 +14801,11 @@ void editor::Project::stopDebug() {
 
 bool editor::Project::isDebugging() const {
     return debugger.isActive();
+}
+
+editor::SourceMaps& editor::Project::getSourceMaps() {
+    sourceMaps.setRoots({getLuaPath(), getScriptOutputPath()});
+    return sourceMaps;
 }
 
 editor::ScriptDebugger& editor::Project::getDebugger() {

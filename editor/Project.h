@@ -12,6 +12,7 @@
 #include "Conector.h"
 #include "Generator.h"
 #include "ScriptDebugger.h"
+#include "util/SourceMaps.h"
 #include "Configs.h"
 #include "util/EntityBundle.h"
 #include "util/ScriptParser.h"
@@ -351,6 +352,7 @@ namespace doriax::editor{
         Conector conector;
         Generator generator;
         ScriptDebugger debugger;
+        SourceMaps sourceMaps;
 
         std::string name;
 
@@ -1135,6 +1137,11 @@ namespace doriax::editor{
         bool isTempUnsavedProject() const;
         std::filesystem::path getProjectPath() const;
         std::filesystem::path getProjectInternalPath() const;
+        // the Lua of plugins' script types, as in the Lua folder
+        std::filesystem::path getScriptOutputPath() const;
+        // a chunk's file, in the Lua folder or the plugins' scripts
+        std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
+        void removeScriptOutput(const std::filesystem::path& path) const;
         // Where imported models are kept, out of the assets and version control
         std::filesystem::path getImportPath() const;
 
@@ -1281,6 +1288,8 @@ namespace doriax::editor{
         void stopDebug();
         bool isDebugging() const;
         ScriptDebugger& getDebugger();
+        // of the Lua folder and the plugins' scripts
+        SourceMaps& getSourceMaps();
         // Play or Debug waits for programs of plugins, checked each frame
         bool isWaitingForPlugins() const;
         void updatePluginWait();

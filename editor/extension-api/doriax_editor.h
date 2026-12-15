@@ -107,6 +107,16 @@ typedef struct DoriaxEditorLanguage {
     int longStringCount;
 } DoriaxEditorLanguage;
 
+/* Files attached to entities as scripts, whose Lua the plugin writes to
+ * scriptOutputPath(). templateText, of a new one, can be NULL; $NAME in it
+ * is the script's name */
+typedef struct DoriaxEditorScriptType {
+    const char* name;
+    const char* const* extensions; /* as ".ts" */
+    int extensionCount;
+    const char* templateText;
+} DoriaxEditorScriptType;
+
 enum {
     DORIAX_EDITOR_LOG_INFO = 0,
     DORIAX_EDITOR_LOG_WARNING = 1,
@@ -234,6 +244,10 @@ typedef struct DoriaxEditorApi {
     /* Stops the scene that plays, or keeps Play from starting while it
      * waits for the programs beforePlay started. 0 when none plays */
     int (*stopPlay)(void* host, const char* reason);
+    /* Returns NULL, or why not */
+    const char* (*addScriptType)(void* host, const DoriaxEditorScriptType* type);
+    /* Where the Lua of script types goes, as their paths in the Lua folder */
+    const char* (*scriptOutputPath)(void* host);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

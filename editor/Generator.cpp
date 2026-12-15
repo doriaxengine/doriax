@@ -510,6 +510,8 @@ std::string editor::Generator::getPlatformCMakeConfig(bool vsyncEnabled, const W
     content += "    add_definitions(\"-DDORIAX_LUA_PATH=\\\"" + toProjectRootCMakePath(projectPath, luaPath) + "\\\"\")\n";
     // where main.cpp finds the Lua written from logic graphs
     content += "    add_definitions(\"-DDORIAX_LOGIC_PATH=\\\"${INTERNAL_DIR}/generated/logic\\\"\")\n";
+    // and the Lua plugins make from their script types
+    content += "    add_definitions(\"-DDORIAX_SCRIPT_OUTPUT_PATH=\\\"${INTERNAL_DIR}/scripts\\\"\")\n";
     // where the engine finds what the editor makes from assets
     content += "    add_definitions(\"-DDORIAX_IMPORT_PATH=\\\"${INTERNAL_DIR}/imported\\\"\")\n";
     content += "\n";
@@ -1404,6 +1406,15 @@ static void writeVsCodeFiles(const fs::path& projectPath, const std::string& int
     run["cwd"] = "${workspaceFolder}";
     run["preLaunchTask"] = buildTask;
     configurations.push_back(run);
+    // the scripts, with the Doriax Debugger extension
+    OrderedJson scripts;
+    scripts["name"] = "Debug Scene (Doriax)";
+    scripts["type"] = "doriax";
+    scripts["request"] = "launch";
+    if (!editor::FileUtils::isEngineDirEphemeral()) {
+        scripts["editorPath"] = editorPath;
+    }
+    configurations.push_back(scripts);
     writeVsCodeFile(vscodePath / "launch.json", {{"version", "0.2.0"}, {"configurations", configurations}});
 }
 
@@ -2535,6 +2546,12 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         mainContent += "#endif\n";
         mainContent += "    // DORIAX_LOGIC_SCRIPTS_END\n\n";
     }
+    // exports put it in the Lua directory
+    mainContent += "    // DORIAX_SCRIPT_OUTPUT_BEGIN\n";
+    mainContent += "#ifdef DORIAX_SCRIPT_OUTPUT_PATH\n";
+    mainContent += "    LuaBinding::setLuaRoots({DORIAX_SCRIPT_OUTPUT_PATH});\n";
+    mainContent += "#endif\n";
+    mainContent += "    // DORIAX_SCRIPT_OUTPUT_END\n\n";
 
     // Register all stacks with SceneManager
     for (const auto& sceneData : scenes) {

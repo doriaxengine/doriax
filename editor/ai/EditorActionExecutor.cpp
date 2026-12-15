@@ -23,6 +23,7 @@
 #include "logic/LogicGraphJson.h"
 #include "window/GraphEditorWindow.h"
 #include "util/CxxStandards.h"
+#include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
 #include "util/FileUtils.h"
 #include "util/TextEncoding.h"
@@ -5054,7 +5055,11 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     if (graph && ProjectUtils::getLogicScriptPath(project, project->getProjectPath() / sourceRel).empty()) {
         return failResult("A logic graph goes inside the project's Lua directory.");
     }
-    if (type == ScriptType::LUA && !graph && !Util::isLuaFile(sourceRel.string())) return failResult("path must be a .lua file or a .logic graph.");
+    const bool pluginScript = PluginScripts::find(sourceRel.string());
+    if (pluginScript && type != ScriptType::LUA) return failResult("A plugin's script is attached with type lua.");
+    if (type == ScriptType::LUA && !graph && !pluginScript && !Util::isLuaFile(sourceRel.string())) {
+        return failResult("path must be a .lua file, a .logic graph or a script of a plugin's script type.");
+    }
 
     ScriptEntry entry;
     entry.type = type;

@@ -9,6 +9,7 @@
 #include "Project.h"
 #include "Theme.h"
 #include "ai/McpServer.h"
+#include "DebugAdapter.h"
 #include "ai/SecretStore.h"
 #include "external/IconsFontAwesome6.h"
 #include "util/ExternalEditor.h"
@@ -223,6 +224,7 @@ void EditorSettingsWindow::open(Project* project, std::optional<Tab> tab, bool e
     syncAiBuffers();
 
     m_mcpSettings = AppSettings::getMcpSettings();
+    m_debugAdapter = AppSettings::getDebugAdapterSettings();
     m_mcpToken = ai::McpServer::storedToken();
 }
 
@@ -611,6 +613,26 @@ void EditorSettingsWindow::drawCMakeSettings() {
         if (ImGui::Combo("##EditorDebugInfo", &debugInfo, debugInfoNames, IM_ARRAYSIZE(debugInfoNames))) {
             m_debugInfo = static_cast<ScriptDebugInfo>(debugInfo);
         }
+
+        const DebugAdapterSettings adapterDefaults;
+        beginSettingsRow("External Debugger", "Lets an IDE, such as VS Code, debug the scripts as Debug does, with the Debug "
+                         "Adapter Protocol. It listens on this computer only (127.0.0.1).");
+        ImGui::Checkbox("##DebugAdapterEnabled", &m_debugAdapter.enabled);
+        const DebugAdapterServer* adapter = Backend::getApp().getDebugAdapterServer();
+        ImGui::SameLine();
+        if (adapter->isConnected()) {
+            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), ICON_FA_CIRCLE_CHECK " An IDE is connected");
+        } else if (adapter->isRunning()) {
+            ImGui::TextDisabled("Listening");
+        } else if (!adapter->getError().empty()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " %s", adapter->getError().c_str());
+        }
+        if (beginSettingsRow("Debugger Port", nullptr, m_debugAdapter.port != adapterDefaults.port)) {
+            m_debugAdapter.port = adapterDefaults.port;
+        }
+        ImGui::SetNextItemWidth(-1);
+        UIUtils::inputInt("##DebugAdapterPort", &m_debugAdapter.port, 0, 0);
+        m_debugAdapter.port = std::clamp(m_debugAdapter.port, 1024, 65535);
 
     });
 }
@@ -1107,6 +1129,8 @@ bool EditorSettingsWindow::applySettings() {
     applyAiSettings();
     AppSettings::setMcpSettings(m_mcpSettings);
     Backend::getApp().getMcpServer()->applySettings(m_mcpSettings);
+    AppSettings::setDebugAdapterSettings(m_debugAdapter);
+    Backend::getApp().getDebugAdapterServer()->apply(m_debugAdapter.enabled, m_debugAdapter.port);
     return AppSettings::saveSettings();
 }
 

@@ -15,6 +15,7 @@
 #include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
+#include "util/PluginScripts.h"
 #include "util/UIUtils.h"
 #include "util/Util.h"
 
@@ -449,6 +450,14 @@ void editor::ExtensionManager::loadHeadless(Project* project, bool trust) {
     runsWaited = true;
 }
 
+void editor::ExtensionManager::updateHeadless() {
+    dispatchPending();
+    for (auto& extension : extensions) {
+        extension->updateRuns();
+        extension->update();
+    }
+}
+
 bool editor::ExtensionManager::closeHeadless() {
 #ifndef _WIN32
     // Ctrl+C stops the wait; the programs end with the plugins
@@ -552,6 +561,8 @@ void editor::ExtensionManager::load(const std::map<std::string, std::set<std::st
             extensions.push_back(std::move(extension));
         }
     }
+    // the parts added theirs before they were in the list
+    shareScriptTypes();
 }
 
 void editor::ExtensionManager::unload() {
@@ -559,7 +570,11 @@ void editor::ExtensionManager::unload() {
     ExtensionGizmo::cancel();
     stopFiles();
     picked.clear();
-    extensions.clear();
+    // out of the list first: a part that stops looks at the others
+    std::vector<std::unique_ptr<EditorExtension>> stopping;
+    stopping.swap(extensions);
+    stopping.clear();
+    shareScriptTypes();
     untrustedPlugins.clear();
     LuaBinding::clearModuleRoots();
 }
@@ -903,7 +918,35 @@ const editor::EditorExtension::Language* editor::ExtensionManager::findLanguage(
 
 void editor::ExtensionManager::codeChanged() {
     codeGeneration++;
+    shareScriptTypes();
     getEditorHost().requestFrame();
+}
+
+void editor::ExtensionManager::shareScriptTypes() {
+    std::vector<PluginScripts::Type> types;
+    for (const auto& extension : extensions) {
+        for (const EditorExtension::ScriptType& type : extension->scriptTypes) {
+            for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText});
+        }
+    }
+    PluginScripts::set(std::move(types));
+}
+
+std::string editor::ExtensionManager::findScriptType(const std::string& extension, const EditorExtension& asking) const {
+    const auto owner = [&extension](const EditorExtension& part) -> std::string {
+        for (const EditorExtension::ScriptType& type : part.scriptTypes) {
+            if (std::find(type.extensions.begin(), type.extensions.end(), extension) != type.extensions.end()) {
+                return "the " + type.name + " scripts of plugin " + part.getPlugin();
+            }
+        }
+        return "";
+    };
+    // a starting part is not in the list yet
+    std::string found = owner(asking);
+    for (const auto& extension : extensions) {
+        if (found.empty() && extension.get() != &asking) found = owner(*extension);
+    }
+    return found;
 }
 
 uint64_t editor::ExtensionManager::getCodeGeneration() const {

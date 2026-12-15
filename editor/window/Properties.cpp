@@ -10,6 +10,7 @@
 #include "util/FileUtils.h"
 #include "util/UIUtils.h"
 #include "util/FileDialogs.h"
+#include "util/PluginScripts.h"
 #include "util/TextEncoding.h"
 #include "util/EntityPayload.h"
 #include "util/CameraTextureLink.h"
@@ -9958,7 +9959,10 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
             typeLabel = " [C++]";
         } else if (script.type == ScriptType::LUA) {
             typeLabel = Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]";
-            if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
+            PluginScripts::Type pluginType;
+            if (PluginScripts::find(script.path, &pluginType)) {
+                typeLabel = " [" + pluginType.name + "]";
+            } else if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
                 const ExtensionManager& extensions = Backend::getApp().getExtensions();
                 madeFrom = extensions.findScriptSource(project->resolveLuaPath(script.path));
                 if (!madeFrom.empty()) {
@@ -10247,11 +10251,11 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     if (!selected.empty()) {
                         std::filesystem::path p(selected);
                         const bool validType = script.type == ScriptType::LUA
-                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()))
+                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()) || PluginScripts::find(p.string()))
                             : Util::isSourceFile(p.string());
                         if (!validType) {
                             Backend::getApp().registerAlert("Error", script.type == ScriptType::LUA
-                                ? "Select a Lua script file or a logic graph."
+                                ? "Select a Lua script file, a logic graph or a plugin's script."
                                 : "Select a C++ source file.");
                         } else {
                             // Lua sources are stored relative to the Lua root ("lua://")
@@ -10291,8 +10295,8 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     std::string newSource = srcPath.generic_string();
                     std::string newHeader = hdrPath.generic_string();
 
-                    // a logic graph's file names its script
-                    if (Util::isLogicGraphFile(newSource)) {
+                    // a logic graph's or a plugin script's file names its script
+                    if (Util::isLogicGraphFile(newSource) || PluginScripts::find(newSource)) {
                         newName = srcPath.stem().string();
                     }
 

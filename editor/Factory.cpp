@@ -21,6 +21,7 @@
 #include <filesystem>
 
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
 #include "util/Util.h"
 
@@ -1742,9 +1743,9 @@ std::string editor::Factory::createScriptComponent(int indentSpaces, EntityRegis
         std::string idx = std::to_string(i);
         code << ind << "script.scripts.push_back(ScriptEntry());\n";
         code << ind << "script.scripts[" << idx << "].type = " << formatScriptType(script.scripts[i].type) << ";\n";
-        // a logic graph ships as its script
+        // a logic graph or a plugin's script ships as its Lua
         std::string scriptPath = script.scripts[i].path;
-        if (Util::isLogicGraphFile(scriptPath))
+        if (Util::isLogicGraphFile(scriptPath) || PluginScripts::find(scriptPath))
             scriptPath = scriptPath.substr(0, scriptPath.rfind('.')) + ".lua";
         code << ind << "script.scripts[" << idx << "].path = " << formatString(scriptPath) << ";\n";
         code << ind << "script.scripts[" << idx << "].headerPath = " << formatString(script.scripts[i].headerPath) << ";\n";

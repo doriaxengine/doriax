@@ -88,6 +88,7 @@ namespace doriax::editor {
         bool m_focusEndpointLabel = false;
 
         ai::McpSettings m_mcpSettings;
+        DebugAdapterSettings m_debugAdapter;
         std::string m_mcpToken;
 
         LocalBuildSettings projectBuildSettings() const;

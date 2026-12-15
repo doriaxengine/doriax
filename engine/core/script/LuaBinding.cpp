@@ -101,6 +101,7 @@ using namespace doriax;
 lua_State *LuaBinding::luastate = NULL;
 std::function<std::string(const std::string&)> LuaBinding::scriptPathResolver;
 std::vector<std::pair<std::string, std::string>> LuaBinding::moduleRoots;
+std::vector<std::string> LuaBinding::luaRoots;
 // the editor sets them while Play's startup thread loads scripts
 static std::mutex moduleRootsMutex;
 unsigned int LuaBinding::luaStateGeneration = 0;
@@ -397,6 +398,11 @@ void LuaBinding::clearModuleRoots() {
     moduleRoots.clear();
 }
 
+void LuaBinding::setLuaRoots(const std::vector<std::string>& dirs) {
+    std::lock_guard<std::mutex> lock(moduleRootsMutex);
+    luaRoots = dirs;
+}
+
 int LuaBinding::setLuaPath(const char* path) {
 
     lua_State *L = luastate;
@@ -451,9 +457,20 @@ int LuaBinding::moduleLoader(lua_State *L) {
 
     const std::string module = filename;
     std::vector<std::pair<std::string, std::string>> roots;
+    std::vector<std::string> folders;
     {
         std::lock_guard<std::mutex> lock(moduleRootsMutex);
         roots = moduleRoots;
+        folders = luaRoots;
+    }
+    // named as if it were in the Lua folder
+    for (const std::string& dir : folders) {
+        filedata.open((dir + separator + module + ".lua").c_str());
+        if (filedata.getMemPtr() != NULL) {
+            const std::string chunk = "lua://" + module + ".lua";
+            luaL_loadbuffer(L, (const char *) filedata.getMemPtr(), filedata.length(), chunk.c_str());
+            return 1;
+        }
     }
     for (const auto& [prefix, dir] : roots) {
         if (module.size() <= prefix.size() || module.compare(0, prefix.size(), prefix) != 0
@@ -797,7 +814,14 @@ void LuaBinding::initializeLuaScripts(Scene* scene) {
             luaFile = std::string("lua://") + path;
         }
         Data filedata;
-        if (filedata.open(luaFile.c_str()) != FileErrors::FILEDATA_OK) {
+        bool found = filedata.open(luaFile.c_str()) == FileErrors::FILEDATA_OK;
+        if (!found) {
+            std::lock_guard<std::mutex> lock(moduleRootsMutex);
+            for (const std::string& dir : luaRoots) {
+                if ((found = filedata.open((dir + "/" + path).c_str()) == FileErrors::FILEDATA_OK)) break;
+            }
+        }
+        if (!found) {
             Log::error("Lua script file not found: %s", path.c_str());
             continue;
         }

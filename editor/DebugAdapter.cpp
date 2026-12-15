@@ -1,0 +1,683 @@
+// (c) Eduardo Doria and contributors
+// SPDX-License-Identifier: MIT
+
+// Before other headers: on Windows winsock2.h comes ahead of windows.h
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include "DebugAdapter.h"
+
+#include "Out.h"
+#include "Project.h"
+#include "util/FileUtils.h"
+#include "util/SourceMaps.h"
+#include "util/Util.h"
+
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+
+using namespace doriax;
+using json = nlohmann::json;
+
+namespace {
+
+#ifdef _WIN32
+    using SocketHandle = SOCKET;
+    void closeSocket(SocketHandle socket) { closesocket(socket); }
+#else
+    using SocketHandle = int;
+    void closeSocket(SocketHandle socket) { ::close(socket); }
+#endif
+
+    constexpr std::intptr_t NO_SOCKET = -1;
+    // references of the frames' locals, apart from values'
+    constexpr int SCOPE_BASE = 1 << 24;
+    constexpr size_t MAX_MESSAGE = 64u << 20;
+
+    SocketHandle handle(std::intptr_t socket) {
+        return static_cast<SocketHandle>(socket);
+    }
+
+    json sourceOf(const std::string& path) {
+        return {{"name", editor::FileUtils::pathToUtf8(editor::FileUtils::pathFromUtf8(path).filename())}, {"path", path}};
+    }
+
+    bool isName(const std::string& text) {
+        if (text.empty() || std::isdigit(static_cast<unsigned char>(text[0]))) return false;
+        return std::all_of(text.begin(), text.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+    }
+
+    const editor::DebugVariable* findVariable(const std::vector<editor::DebugVariable>& list, const std::string& name) {
+        // the last one of a name is the one in scope
+        for (auto it = list.rbegin(); it != list.rend(); ++it) {
+            if (it->name == name) return &*it;
+        }
+        return nullptr;
+    }
+
+}
+
+bool editor::DebugAdapter::takeMessage(std::string& buffer, json& message) {
+    while (true) {
+        const size_t end = buffer.find("\r\n\r\n");
+        if (end == std::string::npos) return false;
+        size_t length = std::string::npos;
+        std::istringstream headers(buffer.substr(0, end));
+        std::string header;
+        while (std::getline(headers, header)) {
+            std::string lower = header;
+            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (lower.rfind("content-length:", 0) == 0) length = std::strtoul(header.c_str() + 15, nullptr, 10);
+        }
+        if (length == std::string::npos || length > MAX_MESSAGE) {
+            buffer.erase(0, end + 4);
+            continue;
+        }
+        if (buffer.size() < end + 4 + length) return false;
+        message = json::parse(buffer.substr(end + 4, length), nullptr, false);
+        buffer.erase(0, end + 4 + length);
+        if (!message.is_discarded()) return true;
+    }
+}
+
+std::string editor::DebugAdapter::pack(const json& message) {
+    const std::string body = message.dump(-1, ' ', false, json::error_handler_t::replace);
+    return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+editor::DebugAdapter::DebugAdapter(Project* project, std::function<void(const std::string&)> write, bool canPlay)
+    : project(project), write(std::move(write)), canPlay(canPlay) {
+    Out::setListener([this](LogType type, LogSource source, const std::string& text) {
+        std::lock_guard<std::mutex> lock(outputMutex);
+        const char* category = source == LogSource::Project ? "stdout" : (type == LogType::Error ? "stderr" : "console");
+        output.push_back({category, text});
+    });
+}
+
+editor::DebugAdapter::~DebugAdapter() {
+    Out::setListener(nullptr);
+}
+
+void editor::DebugAdapter::respond(const json& request, const json& body, const std::string& error) {
+    json response = {{"seq", ++sequence}, {"type", "response"}, {"request_seq", request.value("seq", 0)},
+                     {"command", request.value("command", "")}, {"success", error.empty()}};
+    if (!error.empty()) response["message"] = error;
+    if (!body.is_null()) response["body"] = body;
+    write(pack(response));
+}
+
+void editor::DebugAdapter::event(const std::string& name, const json& body) {
+    json message = {{"seq", ++sequence}, {"type", "event"}, {"event", name}};
+    if (!body.is_null()) message["body"] = body;
+    write(pack(message));
+}
+
+void editor::DebugAdapter::receive(const json& message) {
+    if (done || !message.is_object() || message.value("type", "") != "request") return;
+    const std::string command = message.value("command", "");
+    const json arguments = message.contains("arguments") && message["arguments"].is_object() ? message["arguments"] : json::object();
+    ScriptDebugger& debugger = project->getDebugger();
+
+    if (command == "initialize") {
+        if (!initialized) Out::info("%s connected to debug the project", arguments.value("clientName", std::string("An IDE")).c_str());
+        initialized = true;
+        respond(message, {{"supportsConfigurationDoneRequest", true}, {"supportsTerminateRequest", true},
+                          {"supportTerminateDebuggee", true}, {"supportsEvaluateForHovers", true}});
+        event("initialized");
+    } else if (command == "launch" || command == "attach") {
+        if (mode != Mode::NONE) {
+            respond(message, nullptr, "This session already started");
+            return;
+        }
+        if (command == "launch") {
+            if (project->isDebugging() || project->isAnyScenePlaying() || project->isWaitingForPlugins()) {
+                respond(message, nullptr, "The project already runs a scene: stop it, or attach to it");
+                return;
+            }
+            const std::string scene = arguments.value("scene", "");
+            if (!scene.empty()) {
+                const SceneProject* found = nullptr;
+                for (const SceneProject& sceneProject : project->getScenes()) {
+                    if (sceneProject.name == scene || FileUtils::pathToGenericUtf8(sceneProject.filepath) == scene) found = &sceneProject;
+                }
+                if (!found) {
+                    respond(message, nullptr, "The project has no scene \"" + scene + "\"");
+                    return;
+                }
+                project->setSelectedSceneId(found->id);
+            }
+            if (!project->getScene(project->getSelectedSceneId())) {
+                respond(message, nullptr, "The project has no scene to run");
+                return;
+            }
+            noDebug = arguments.value("noDebug", false);
+            if (noDebug && !canPlay) {
+                respond(message, nullptr, "Without an editor, a scene runs only with the debugger");
+                return;
+            }
+            pendingStart = true;
+        }
+        mode = command == "launch" ? Mode::LAUNCH : Mode::ATTACH;
+        respond(message);
+        if (pendingStart && configured) startRun();
+    } else if (command == "configurationDone") {
+        configured = true;
+        respond(message);
+        if (pendingStart) startRun();
+    } else if (command == "setBreakpoints") {
+        setBreakpoints(message);
+    } else if (command == "setExceptionBreakpoints") {
+        // a Lua error always stops
+        respond(message, {{"breakpoints", json::array()}});
+    } else if (command == "threads") {
+        respond(message, {{"threads", json::array({{{"id", 1}, {"name", "Scene"}}})}});
+    } else if (command == "stackTrace") {
+        respond(message, stackTrace(arguments));
+    } else if (command == "scopes") {
+        const int frame = arguments.value("frameId", 0) - 1;
+        json scopes = json::array();
+        if (frame >= 0 && frame < static_cast<int>(debugger.getFrames().size())) {
+            scopes.push_back({{"name", "Locals"}, {"presentationHint", "locals"}, {"variablesReference", SCOPE_BASE + frame}, {"expensive", false}});
+        }
+        respond(message, {{"scopes", scopes}});
+    } else if (command == "variables") {
+        if (!answerVariables(message)) waiting.push_back({message, std::chrono::steady_clock::now()});
+    } else if (command == "evaluate") {
+        if (!answerEvaluate(message)) waiting.push_back({message, std::chrono::steady_clock::now()});
+    } else if (command == "continue") {
+        debugger.resume();
+        respond(message, {{"allThreadsContinued", true}});
+    } else if (command == "next" || command == "stepIn" || command == "stepOut") {
+        if (command == "next") debugger.stepOver();
+        else if (command == "stepIn") debugger.stepInto();
+        else debugger.stepOut();
+        respond(message);
+    } else if (command == "pause") {
+        debugger.pause();
+        respond(message);
+    } else if (command == "terminate") {
+        stopRun();
+        respond(message);
+    } else if (command == "disconnect") {
+        if (arguments.value("terminateDebuggee", mode == Mode::LAUNCH)) stopRun();
+        clearBreakpoints();
+        respond(message);
+        done = true;
+    } else {
+        respond(message, nullptr, "Doriax does not answer \"" + command + "\"");
+    }
+}
+
+void editor::DebugAdapter::startRun() {
+    pendingStart = false;
+    runStarted = true;
+    runSeen = false;
+    released = false;
+    runStartTime = std::chrono::steady_clock::now();
+    if (noDebug) {
+        project->start(project->getSelectedSceneId());
+    } else {
+        project->startDebug();
+    }
+}
+
+void editor::DebugAdapter::stopRun() {
+    if (project->isWaitingForPlugins() || project->isDebugging()) {
+        project->stopDebug();
+    } else if (noDebug && runSeen) {
+        project->stopActivePlay();
+    }
+}
+
+void editor::DebugAdapter::endSession() {
+    event("exited", {{"exitCode", 0}});
+    event("terminated");
+    mode = Mode::NONE;
+    runStarted = false;
+    runSeen = false;
+    stopped = false;
+}
+
+void editor::DebugAdapter::close() {
+    if (mode == Mode::LAUNCH) stopRun();
+    clearBreakpoints();
+    done = true;
+}
+
+bool editor::DebugAdapter::isDone() const {
+    return done;
+}
+
+bool editor::DebugAdapter::isInitialized() const {
+    return initialized;
+}
+
+void editor::DebugAdapter::setBreakpoints(const json& request) {
+    const json arguments = request.value("arguments", json::object());
+    const std::string path = arguments.value("source", json::object()).value("path", "");
+    std::vector<int> lines;
+    for (const json& entry : arguments.value("breakpoints", json::array())) {
+        if (entry.is_object() && entry.value("line", 0) > 0) lines.push_back(entry.value("line", 0));
+    }
+    const std::set<int> wanted(lines.begin(), lines.end());
+    ScriptDebugger& debugger = project->getDebugger();
+
+    // a Lua chunk, a C++ file, or a file of another language
+    const fs::path file = FileUtils::pathFromUtf8(path);
+    int kind = 2;
+    std::string key;
+    std::string problem;
+    if (NativeDebugger::isSource(file)) {
+        kind = 1;
+        key = NativeDebugger::sourceName(file);
+    } else if (Util::isLuaFile(path)) {
+        kind = 0;
+        const fs::path made = project->getScriptOutputPath();
+        const fs::path relative = FileUtils::isWithin(file, made) ? file.lexically_relative(made) : project->normalizeToLuaRelative(file);
+        key = FileUtils::pathToGenericUtf8(relative);
+        if (relative.empty() || relative.is_absolute() || key.rfind("..", 0) == 0) problem = "This script is outside the project's Lua folder";
+    } else {
+        key = SourceMaps::sourceKey(file);
+    }
+
+    for (auto it = breakpoints.begin(); it != breakpoints.end();) {
+        it = it->second.file == key ? breakpoints.erase(it) : std::next(it);
+    }
+    std::map<int, int> moved;
+    if (problem.empty()) {
+        files.insert({kind, key});
+        if (kind == 2) {
+            project->getSourceMaps();
+            debugger.setSourceBreakpoints(key, wanted);
+            moved = debugger.findSourceLines(key, wanted);
+        } else {
+            debugger.setBreakpoints(key, wanted, kind == 1);
+        }
+    }
+
+    json answers = json::array();
+    for (int line : lines) {
+        Breakpoint breakpoint;
+        breakpoint.file = key;
+        breakpoint.line = line;
+        breakpoint.verified = problem.empty() && (kind != 2 || moved.count(line));
+        breakpoint.actual = kind == 2 && moved.count(line) ? moved[line] : line;
+        const int id = ++nextBreakpoint;
+        if (kind == 2) breakpoints[id] = breakpoint;
+        json answer = {{"id", id}, {"verified", breakpoint.verified}, {"line", breakpoint.actual}};
+        if (!problem.empty()) answer["message"] = problem;
+        else if (!breakpoint.verified) answer["message"] = "No Lua is made from this line yet: it is checked again when the scene runs";
+        answers.push_back(answer);
+    }
+    respond(request, {{"breakpoints", answers}});
+}
+
+// once a run has its maps, as a build may have made them
+void editor::DebugAdapter::verifyBreakpoints() {
+    ScriptDebugger& debugger = project->getDebugger();
+    for (auto& [id, breakpoint] : breakpoints) {
+        const std::map<int, int> moved = debugger.findSourceLines(breakpoint.file, {breakpoint.line});
+        const bool verified = moved.count(breakpoint.line) > 0;
+        const int actual = verified ? moved.at(breakpoint.line) : breakpoint.line;
+        if (verified == breakpoint.verified && actual == breakpoint.actual) continue;
+        breakpoint.verified = verified;
+        breakpoint.actual = actual;
+        event("breakpoint", {{"reason", "changed"}, {"breakpoint", {{"id", id}, {"verified", verified}, {"line", actual}}}});
+    }
+}
+
+void editor::DebugAdapter::clearBreakpoints() {
+    ScriptDebugger& debugger = project->getDebugger();
+    for (const auto& [kind, key] : files) {
+        if (kind == 2) debugger.setSourceBreakpoints(key, {});
+        else debugger.setBreakpoints(key, {}, kind == 1);
+    }
+    files.clear();
+    breakpoints.clear();
+}
+
+json editor::DebugAdapter::stackTrace(const json& arguments) {
+    ScriptDebugger& debugger = project->getDebugger();
+    json frames = json::array();
+    const std::vector<DebugFrame>& stack = debugger.getFrames();
+    if (debugger.getState() != ScriptDebugger::State::STOPPED) {
+        return {{"stackFrames", frames}, {"totalFrames", 0}};
+    }
+    const int first = std::max(0, arguments.value("startFrame", 0));
+    const int levels = arguments.value("levels", 0);
+    const int last = levels > 0 ? std::min(static_cast<int>(stack.size()), first + levels) : static_cast<int>(stack.size());
+    for (int i = first; i < last; i++) {
+        const DebugFrame& frame = stack[i];
+        json entry = {{"id", i + 1}, {"name", frame.name}, {"line", frame.line}, {"column", 1}};
+        std::error_code ec;
+        if (!frame.mappedSource.empty()) {
+            entry["source"] = sourceOf(frame.mappedSource);
+            entry["line"] = frame.mappedLine;
+        } else if (debugger.isNativeStop()) {
+            entry["source"] = sourceOf(frame.source);
+            if (!debugger.isProjectFrame(frame)) entry["presentationHint"] = "subtle";
+        } else {
+            const fs::path file = project->resolveLuaChunk(frame.source);
+            if (fs::is_regular_file(file, ec)) entry["source"] = sourceOf(FileUtils::pathToUtf8(file));
+            else entry["source"] = {{"name", frame.source}};
+        }
+        frames.push_back(entry);
+    }
+    return {{"stackFrames", frames}, {"totalFrames", stack.size()}};
+}
+
+bool editor::DebugAdapter::answerVariables(const json& request) {
+    ScriptDebugger& debugger = project->getDebugger();
+    const int reference = request.value("arguments", json::object()).value("variablesReference", 0);
+    if (debugger.getState() != ScriptDebugger::State::STOPPED) {
+        respond(request, {{"variables", json::array()}});
+        return true;
+    }
+    const std::vector<DebugVariable>* list = nullptr;
+    if (reference >= SCOPE_BASE) {
+        debugger.selectFrame(reference - SCOPE_BASE);
+        list = debugger.getVariables();
+    } else if (reference > 0) {
+        list = debugger.getFields(reference);
+    }
+    if (!list) return false;
+    json variables = json::array();
+    for (const DebugVariable& variable : *list) {
+        variables.push_back({{"name", variable.name}, {"value", variable.value}, {"type", variable.type}, {"variablesReference", variable.ref}});
+    }
+    respond(request, {{"variables", variables}});
+    return true;
+}
+
+// a variable of the frame, or a field of one, as "player.health"
+bool editor::DebugAdapter::answerEvaluate(const json& request) {
+    ScriptDebugger& debugger = project->getDebugger();
+    const json arguments = request.value("arguments", json::object());
+    std::string expression = arguments.value("expression", "");
+    expression.erase(0, expression.find_first_not_of(" \t"));
+    expression.erase(expression.find_last_not_of(" \t") + 1);
+    std::vector<std::string> names;
+    std::stringstream parts(expression);
+    for (std::string name; std::getline(parts, name, '.');) names.push_back(name);
+    if (names.empty() || !std::all_of(names.begin(), names.end(), isName)) {
+        respond(request, nullptr, "Only names of variables and their fields, as player.health");
+        return true;
+    }
+    if (debugger.getState() != ScriptDebugger::State::STOPPED) {
+        respond(request, nullptr, "The scene is not stopped");
+        return true;
+    }
+    const int frame = arguments.value("frameId", debugger.getSelectedFrame() + 1) - 1;
+    debugger.selectFrame(frame);
+    const std::vector<DebugVariable>* list = debugger.getVariables();
+    for (size_t i = 0; list; i++) {
+        const DebugVariable* found = findVariable(*list, names[i]);
+        if (!found) {
+            respond(request, nullptr, "No " + names[i] + " here");
+            return true;
+        }
+        if (i + 1 == names.size()) {
+            respond(request, {{"result", found->value}, {"type", found->type}, {"variablesReference", found->ref}});
+            return true;
+        }
+        if (found->ref == 0) {
+            respond(request, nullptr, names[i] + " has no fields");
+            return true;
+        }
+        list = debugger.getFields(found->ref);
+    }
+    return false;
+}
+
+void editor::DebugAdapter::update() {
+    std::vector<Output> lines;
+    {
+        std::lock_guard<std::mutex> lock(outputMutex);
+        lines.swap(output);
+    }
+    if (mode != Mode::NONE) {
+        for (const Output& line : lines) {
+            event("output", {{"category", line.category}, {"output", line.text + "\n"}});
+        }
+    }
+
+    // the scene answers on later frames, or not at all once it goes on
+    const auto now = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < waiting.size();) {
+        const json request = waiting[i].first;
+        const bool late = now - waiting[i].second > std::chrono::seconds(5);
+        const bool answered = request.value("command", "") == "variables" ? answerVariables(request) : answerEvaluate(request);
+        if (!answered && late) respond(request, nullptr, "The scene did not answer");
+        if (answered || late) waiting.erase(waiting.begin() + i);
+        else i++;
+    }
+
+    if (mode == Mode::NONE || pendingStart) return;
+    ScriptDebugger& debugger = project->getDebugger();
+    const bool active = project->isWaitingForPlugins() || debugger.isActive() || (noDebug && project->isAnyScenePlaying());
+    if (active && !runSeen) {
+        runSeen = true;
+        runStarted = true;
+    }
+    if (!released && debugger.getState() == ScriptDebugger::State::RUNNING) {
+        released = true;
+        verifyBreakpoints();
+    }
+
+    const bool isStopped = debugger.getState() == ScriptDebugger::State::STOPPED;
+    if (isStopped && debugger.getStopCount() != shownStop) {
+        shownStop = debugger.getStopCount();
+        stopped = true;
+        const std::string reason = debugger.getStopReason();
+        const std::string kind = reason == "error" ? "exception" : (reason == "breakpoint" || reason == "step" || reason == "pause") ? reason : "pause";
+        json body = {{"reason", kind}, {"threadId", 1}, {"allThreadsStopped", true}};
+        if (!debugger.getStopMessage().empty()) body["text"] = debugger.getStopMessage();
+        if (kind == "exception") body["description"] = "Error";
+        event("stopped", body);
+    } else if (!isStopped && stopped) {
+        stopped = false;
+        event("continued", {{"threadId", 1}, {"allThreadsContinued", true}});
+    }
+
+    // the run ended, or a refused start never began it
+    const bool ended = runSeen && !active;
+    const bool refused = mode == Mode::LAUNCH && runStarted && !runSeen && now - runStartTime > std::chrono::seconds(2);
+    if (ended || refused) {
+        endSession();
+    }
+}
+
+editor::DebugAdapterServer::DebugAdapterServer(Project* project) : project(project) {
+#ifdef _WIN32
+    WSADATA data;
+    WSAStartup(MAKEWORD(2, 2), &data);
+#endif
+}
+
+editor::DebugAdapterServer::~DebugAdapterServer() {
+    shutdown();
+#ifdef _WIN32
+    WSACleanup();
+#endif
+}
+
+void editor::DebugAdapterServer::apply(bool enabled, int port) {
+    if (enabled && running && port == this->port) return;
+    shutdown();
+    error.clear();
+    if (!enabled) return;
+
+    const SocketHandle listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (static_cast<std::intptr_t>(listener) == NO_SOCKET) {
+        error = "Could not open a socket";
+        return;
+    }
+    int reuse = 1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+    sockaddr_in address = {};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(static_cast<uint16_t>(port));
+    // this computer only
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 || ::listen(listener, 1) != 0) {
+        closeSocket(listener);
+        error = "Could not listen on port " + std::to_string(port) + ". Another program may be using it.";
+        return;
+    }
+    this->port = port;
+    running = true;
+    stopping = false;
+    thread = std::thread([this, listener]() { listen(static_cast<std::intptr_t>(listener)); });
+    Out::info("Debug adapter listening on 127.0.0.1:%d", port);
+}
+
+void editor::DebugAdapterServer::shutdown() {
+    if (thread.joinable()) {
+        stopping = true;
+        thread.join();
+    }
+    running = false;
+    // a run it launched stops with it
+    if (adapter) adapter->close();
+    adapter.reset();
+    closeClient();
+    std::lock_guard<std::mutex> lock(mutex);
+    inbox.clear();
+}
+
+// On a thread of its own: connections and what they send
+void editor::DebugAdapterServer::listen(std::intptr_t socket) {
+    const SocketHandle listener = handle(socket);
+    std::string buffer;
+    while (!stopping) {
+        std::intptr_t current = NO_SOCKET;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            current = client;
+        }
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(listener, &readable);
+        if (current != NO_SOCKET) FD_SET(handle(current), &readable);
+        timeval timeout = {0, 100000};
+        const int highest = static_cast<int>(std::max<std::intptr_t>(socket, current)) + 1;
+        if (select(highest, &readable, nullptr, nullptr, &timeout) <= 0) continue;
+
+        if (FD_ISSET(listener, &readable)) {
+            const SocketHandle accepted = accept(listener, nullptr, nullptr);
+            if (static_cast<std::intptr_t>(accepted) != NO_SOCKET) {
+#ifdef SO_NOSIGPIPE
+                int noSignal = 1;
+                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, sizeof(noSignal));
+#endif
+                std::lock_guard<std::mutex> lock(mutex);
+                // one IDE at a time
+                if (client != NO_SOCKET) {
+                    closeSocket(accepted);
+                } else {
+                    client = static_cast<std::intptr_t>(accepted);
+                    buffer.clear();
+                    inbox.push_back({{"connect", true}});
+                }
+            }
+        }
+        if (current != NO_SOCKET && FD_ISSET(handle(current), &readable)) {
+            char data[16384];
+            const int received = static_cast<int>(recv(handle(current), data, sizeof(data), 0));
+            if (received <= 0) {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (client == current) {
+                    closeSocket(handle(current));
+                    client = NO_SOCKET;
+                    inbox.push_back({{"gone", true}});
+                }
+                continue;
+            }
+            buffer.append(data, static_cast<size_t>(received));
+            json message;
+            while (DebugAdapter::takeMessage(buffer, message)) {
+                std::lock_guard<std::mutex> lock(mutex);
+                inbox.push_back({{"message", message}});
+            }
+        }
+    }
+    closeSocket(listener);
+}
+
+void editor::DebugAdapterServer::writeClient(const std::string& text) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (client == NO_SOCKET) return;
+#ifdef MSG_NOSIGNAL
+    const int flags = MSG_NOSIGNAL;
+#else
+    const int flags = 0;
+#endif
+    size_t sent = 0;
+    while (sent < text.size()) {
+        const int written = static_cast<int>(send(handle(client), text.data() + sent, static_cast<int>(text.size() - sent), flags));
+        if (written <= 0) return;
+        sent += static_cast<size_t>(written);
+    }
+}
+
+void editor::DebugAdapterServer::closeClient() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (client == NO_SOCKET) return;
+    closeSocket(handle(client));
+    client = NO_SOCKET;
+}
+
+void editor::DebugAdapterServer::update() {
+    std::deque<json> events;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        events.swap(inbox);
+    }
+    for (const json& item : events) {
+        if (item.contains("connect")) {
+            // the old one first, as only one hears the Output
+            adapter.reset();
+            adapter = std::make_unique<DebugAdapter>(project, [this](const std::string& text) { writeClient(text); });
+        } else if (item.contains("gone")) {
+            if (adapter) {
+                // a check for the port says nothing
+                if (adapter->isInitialized()) Out::info("The IDE that debugged the project disconnected");
+                adapter->close();
+                adapter.reset();
+            }
+        } else if (adapter) {
+            adapter->receive(item["message"]);
+        }
+    }
+    if (adapter) {
+        adapter->update();
+        if (adapter->isDone()) {
+            adapter.reset();
+            closeClient();
+        }
+    }
+}
+
+bool editor::DebugAdapterServer::isRunning() const {
+    return running;
+}
+
+bool editor::DebugAdapterServer::isConnected() const {
+    return adapter != nullptr;
+}
+
+std::string editor::DebugAdapterServer::getError() const {
+    return error;
+}

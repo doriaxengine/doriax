@@ -30,6 +30,7 @@
 #include "util/ExternalEditor.h"
 #include "Theme.h"
 #include "ai/McpServer.h"
+#include "DebugAdapter.h"
 #include "resources/fonts/fa-solid-900_ttf.h"
 #include "resources/fonts/jetbrains-mono-regular_ttf.h"
 //#include "recources/fonts/roboto-v20-latin-regular_ttf.h"
@@ -123,6 +124,7 @@ editor::App::App(){
     tilemapEditWindow = new TilemapEditWindow(&project);
     aiChatWindow = new AiChatWindow(&project, resourcesWindow);
     mcpServer = new ai::McpServer(&project, resourcesWindow);
+    debugAdapterServer = new DebugAdapterServer(&project);
     // Subgraph nodes show the pins of the project's function graphs
     ShaderNodes::setFunctionPins([this](const std::string& path, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
         return ShaderBuilder::getFunctionPins(&project, path, inputs, outputs);
@@ -1803,8 +1805,11 @@ void editor::App::setup() {
     Theme::applyDpiScale(dpiScale);
 
     // the port belongs to the editor that has the project
-    if (!instanceEnabled)
+    if (!instanceEnabled) {
         mcpServer->applySettings(AppSettings::getMcpSettings());
+        const DebugAdapterSettings adapter = AppSettings::getDebugAdapterSettings();
+        debugAdapterServer->apply(adapter.enabled, adapter.port);
+    }
 }
 
 bool editor::App::canEditSelection(bool duplicate) {
@@ -2132,6 +2137,7 @@ void editor::App::show(){
     if (!projectLoading && !pendingProjectChange) {
         extensions.update(&project, resourcesWindow);
         project.updatePluginWait();
+        debugAdapterServer->update();
         extensions.drawWindows();
 
         // editor parts run once the user trusts the project; asked with no
@@ -2971,6 +2977,7 @@ void editor::App::shutdownBackgroundWork() {
     // Before glfwTerminate/SDL_Quit, or a late reply posts to a dead window system.
     if (aiChatWindow) aiChatWindow->shutdown();
     if (mcpServer) mcpServer->shutdown();
+    if (debugAdapterServer) debugAdapterServer->shutdown();
     gitMonitor.shutdown();
     std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
     wakeCallback = nullptr;
@@ -3421,6 +3428,10 @@ editor::AiChatWindow* editor::App::getAiChatWindow() const{
 
 editor::ai::McpServer* editor::App::getMcpServer() const{
     return mcpServer;
+}
+
+editor::DebugAdapterServer* editor::App::getDebugAdapterServer() const{
+    return debugAdapterServer;
 }
 
 void editor::App::openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat){

@@ -35,6 +35,7 @@ namespace doriax::editor {
         uint64_t diffBaseVersion; // of the GitFileBase the change marks come from, 0 for none
         bool crlf; // the file uses CRLF line endings, kept on save
         std::string debugSource; // name the debugger knows the file by, set when first drawn
+        std::set<int> debugLines; // its breakpoints the debugger has, from 1
         std::string madeFrom; // the file a plugin makes it from
 
         EditorInstance() : isOpen(true), languageType(SyntaxLanguage::None), isModified(false), lastCheckTime(0.0), savedUndoIndex(0), propertyInsertUndoIndex(-1), pendingWindowFocus(false), diffBaseVersion(0), crlf(false) {}
@@ -89,6 +90,7 @@ namespace doriax::editor {
         fs::path resolveFilepath(const fs::path& relPath) const;
         std::string toRelativePath(const std::string& filepath) const;
         void updateDebugger(EditorInstance& instance);
+        void showMappedStop(EditorInstance& instance);
         void insertLuaEntityProperty(EditorInstance& instance, Entity entity, uint32_t entitySceneId);
         void insertCppEntityProperty(EditorInstance& instance, Entity entity, uint32_t entitySceneId);
 
