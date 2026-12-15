@@ -3025,11 +3025,12 @@ void editor::TerrainEditWindow::show(){
     SceneProject* sceneProject = getTargetSceneProject();
     if (!hasValidTarget(sceneProject)){
         // a save only pauses the brush
-        if (!sceneProject || sceneProject->playState != ScenePlayState::SAVING){
+        const bool saving = sceneProject && sceneProject->playState == ScenePlayState::SAVING;
+        if (!saving){
             brushActive = false;
         }
         endStroke();
-        ImGui::TextWrapped("%s", project->isAnyScenePlaying() ? "Stop the scene to edit terrain." : "Select a terrain in the scene to sculpt, paint, or edit foliage.");
+        ImGui::TextWrapped("%s", saving ? "Saving the scene..." : project->isAnyScenePlaying() ? "Stop the scene to edit terrain." : "Select a terrain in the scene to sculpt, paint, or edit foliage.");
         ImGui::End();
         if (!windowOpen){
             setOpen(false);
