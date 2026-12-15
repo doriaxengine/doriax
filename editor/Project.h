@@ -370,6 +370,7 @@ namespace doriax::editor{
         std::filesystem::path windowIcon;  // project-relative image path; empty = no icon
         std::filesystem::path assetsDir;
         std::filesystem::path luaDir;
+        std::filesystem::path terrainMapsDir;  // inside the assets dir
         // given to one export from the command line, never saved
         std::filesystem::path luaDirOverride;
         std::vector<std::filesystem::path> scriptDirs;  // extra C++ include and source roots
@@ -706,6 +707,7 @@ namespace doriax::editor{
         static constexpr const char* defaultWindowTitle = "";
         static constexpr const char* defaultAssetsDir = ".";
         static constexpr const char* defaultLuaDir = ".";
+        static constexpr const char* defaultTerrainMapsDir = "terrain_maps";
         static constexpr bool defaultPackNativeResources = false;
         static constexpr bool defaultVersionControlMetadata = true;
         static constexpr bool defaultPhysics2DEnabled = true;
@@ -774,6 +776,10 @@ namespace doriax::editor{
         void setLuaDirOverride(const std::filesystem::path& luaDir);
         std::filesystem::path getLuaDir() const;
 
+        // where the Terrain Editor writes its maps
+        void setTerrainMapsDir(const std::filesystem::path& terrainMapsDir);
+        std::filesystem::path getTerrainMapsDir() const;
+
         // Roots added to the C++ build: each is an include directory, and the
         // sources under it compile without a script component referencing them.
         void setScriptDirs(std::vector<std::filesystem::path> scriptDirs);
@@ -821,6 +827,9 @@ namespace doriax::editor{
         // layout, then every stored reference is rewritten and saved. False with error on failure.
         bool changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error = nullptr);
         std::string checkRootDir(const std::filesystem::path& dir, const std::string& name) const;
+        // Moves the old folder's files, rewriting their references
+        bool changeTerrainMapsDir(const std::filesystem::path& newDir, std::string* error = nullptr);
+        std::string checkTerrainMapsDir(const std::filesystem::path& dir) const;
 
         void setPackNativeResources(bool enabled);
         bool shouldPackNativeResources() const;
@@ -1127,7 +1136,7 @@ namespace doriax::editor{
         void setUnresolvedSceneStates(std::map<std::string, YAML::Node> states);
         const std::map<std::string, YAML::Node>& getUnresolvedSceneStates() const;
 
-        fs::path getTerrainMapsDir() const;
+        fs::path getTerrainMapsPath() const;
         fs::path getThumbsDir() const;
         fs::path getThumbnailPath(const fs::path& originalPath) const;
 

@@ -15,6 +15,7 @@
 #include "window/ResourcesWindow.h"
 #include "window/GraphEditorWindow.h"
 #include "window/TerrainEditWindow.h"
+#include "util/TerrainMapFileWriter.h"
 #include "graph/Graph.h"
 
 #include <cctype>
@@ -1794,6 +1795,17 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     if (isDir || Util::isShaderFile(extension)) remapShaderFilePath(from, to);
     // open tabs follow the move
     remapWindowFilePath(from, to);
+
+    // the maps folder setting follows its folder
+    const fs::path maps = getTerrainMapsPath();
+    if (isDir && FileUtils::isWithin(maps, from)){
+        const fs::path inside = maps.lexically_relative(from);
+        const fs::path moved = normalizeToAssetsRelative(inside == "." ? to : to / inside);
+        if (checkTerrainMapsDir(moved).empty()){
+            terrainMapsDir = moved;
+            saveProjectFile();
+        }
+    }
 }
 
 bool editor::Project::canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const {
@@ -4817,6 +4829,14 @@ void editor::Project::setLuaDir(const std::filesystem::path& luaDir){
     this->luaDir = luaDir;
 }
 
+void editor::Project::setTerrainMapsDir(const std::filesystem::path& terrainMapsDir){
+    this->terrainMapsDir = terrainMapsDir;
+}
+
+std::filesystem::path editor::Project::getTerrainMapsDir() const{
+    return terrainMapsDir;
+}
+
 std::filesystem::path editor::Project::getLuaDir() const{
     return luaDir;
 }
@@ -5245,6 +5265,124 @@ std::string editor::Project::checkRootDir(const std::filesystem::path& dir, cons
     return checkRootDirOf(projectPath, dir, name);
 }
 
+std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& dir) const{
+    const std::string shown = "The terrain maps directory \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
+    const fs::path normal = dir.lexically_normal();
+    if (dir.is_absolute() || normal.empty() || normal == "." || *normal.begin() == ".."){
+        return shown + " is not a folder inside the assets directory";
+    }
+    for (const fs::path& part : normal){
+        const std::string folder = FileUtils::pathToUtf8(part);
+        if (!folder.empty() && folder[0] == '.'){
+            return shown + " is a hidden folder, which the editor and exports leave out";
+        }
+    }
+    return "";
+}
+
+bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, std::string* error){
+    auto fail = [&](const std::string& reason) {
+        Out::error("%s", reason.c_str());
+        if (error){
+            *error = reason;
+        }
+        return false;
+    };
+
+    const std::string invalid = checkTerrainMapsDir(newDir);
+    if (!invalid.empty()){
+        return fail("Terrain maps directory not changed: " + invalid + ".");
+    }
+    fs::path dir = newDir.lexically_normal();
+    if (!dir.has_filename()){
+        dir = dir.parent_path();
+    }
+
+    const fs::path oldPath = getTerrainMapsPath().lexically_normal();
+    const fs::path newPath = (getAssetsPath() / dir).lexically_normal();
+    if (projectPath.empty() || oldPath == newPath){
+        terrainMapsDir = dir;
+        return true;
+    }
+
+    // pending strokes would land in the old folder
+    if (!TerrainMapFileWriter::get().flushAll()){
+        return fail("Terrain maps directory not changed: a terrain map could not be written.");
+    }
+
+    std::error_code ec;
+    if (!fs::is_directory(oldPath, ec)){
+        terrainMapsDir = dir;
+        return true;
+    }
+
+    fs::directory_iterator files(oldPath, ec);
+    if (ec){
+        return fail("Terrain maps directory not changed: " + ec.message() + ".");
+    }
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    for (const fs::directory_entry& entry : files){
+        // the new folder may be inside the old one
+        if (FileUtils::isWithin(newPath, entry.path())){
+            continue;
+        }
+        const fs::path target = newPath / entry.path().filename();
+        std::error_code existsEc;
+        if (fs::exists(target, existsEc)){
+            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(target) + " already exists.");
+        }
+        moves.push_back({entry.path(), target});
+    }
+
+    if (!moves.empty()){
+        fs::create_directories(newPath, ec);
+        if (!fs::is_directory(newPath, ec)){
+            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(newPath) + " could not be created.");
+        }
+
+        // cleared to find the scenes the moves change
+        std::set<uint32_t> modified;
+        for (SceneProject& sceneProject : scenes){
+            if (sceneProject.isModified){
+                modified.insert(sceneProject.id);
+                sceneProject.isModified = false;
+            }
+        }
+
+        ClosedSceneRename closedScenes(this, moves);
+        fs::path failed;
+        for (const auto& [from, to] : moves){
+            fs::rename(from, to, ec);
+            if (ec){
+                failed = from;
+                break;
+            }
+            closedScenes.moved(from, to);
+            remapFilePaths(from, to, fs::is_directory(to, ec));
+        }
+        if (failed.empty()){
+            terrainMapsDir = dir;
+        }
+
+        // open scenes keep the new paths on disk too
+        for (SceneProject& sceneProject : scenes){
+            if (sceneProject.isModified && !sceneProject.filepath.empty()){
+                saveSceneToPath(sceneProject.id, sceneProject.filepath);
+            }else if (modified.count(sceneProject.id)){
+                sceneProject.isModified = true;
+            }
+        }
+        if (!failed.empty()){
+            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(failed) + " could not be moved.");
+        }
+    }
+
+    terrainMapsDir = dir;
+    // only an empty folder is removed
+    fs::remove(oldPath, ec);
+    return true;
+}
+
 bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error){
     const fs::path oldAssetsRoot = getAssetsPath();
     const fs::path oldLuaRoot = getLuaPath();
@@ -5669,7 +5807,8 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     }
 
     // Generated maps follow the assets root, moved before references resolve against it
-    const fs::path oldTerrainMaps = oldAssetsRoot / "terrain_maps";
+    const fs::path oldTerrainMaps = oldAssetsRoot / terrainMapsDir;
+    const fs::path newTerrainMaps = newAssetsRoot / terrainMapsDir;
     const bool moveTerrainMaps = assetsChanged && fs::is_directory(oldTerrainMaps, ec) &&
         !isInsideRoot(oldTerrainMaps, newAssetsRoot) && !isInsideRoot(newAssetsRoot, oldTerrainMaps);
 
@@ -5678,8 +5817,8 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         blocker = findBlocker(luaSources, oldLuaRoot, newLuaRoot);
     }
     if (blocker.empty() && moveTerrainMaps){
-        const fs::path escape = findEscape(oldTerrainMaps, newAssetsRoot / "terrain_maps", newAssetsRoot);
-        const fs::path clash = findContentClash(oldTerrainMaps, newAssetsRoot / "terrain_maps");
+        const fs::path escape = findEscape(oldTerrainMaps, newTerrainMaps, newAssetsRoot);
+        const fs::path clash = findContentClash(oldTerrainMaps, newTerrainMaps);
         if (!escape.empty()){
             blocker = escape.string() + " would leave " + newAssetsRoot.string() + " through a link";
         }else if (!clash.empty()){
@@ -5702,7 +5841,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     }
 
     if (moveTerrainMaps){
-        moveEntry(oldTerrainMaps, newAssetsRoot / "terrain_maps");
+        moveEntry(oldTerrainMaps, newTerrainMaps);
     }
 
     for (const fs::path& source : assetSources){
@@ -7965,6 +8104,7 @@ void editor::Project::resetConfigs() {
     windowIcon.clear();
     assetsDir = defaultAssetsDir;
     luaDir = defaultLuaDir;
+    terrainMapsDir = defaultTerrainMapsDir;
     scriptDirs.clear();
     cxxStandard = defaultCxxStandard;
     logicLanguage = defaultLogicLanguage;
@@ -10323,10 +10463,10 @@ const std::map<std::string, YAML::Node>& editor::Project::getUnresolvedSceneStat
     return unresolvedSceneStates;
 }
 
-fs::path editor::Project::getTerrainMapsDir() const{
+fs::path editor::Project::getTerrainMapsPath() const{
     // Painted maps are referenced like any other texture, so they live under the
     // assets root and ship with it.
-    return getAssetsPath() / "terrain_maps";
+    return getAssetsPath() / terrainMapsDir;
 }
 
 fs::path editor::Project::getThumbsDir() const{

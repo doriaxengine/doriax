@@ -117,7 +117,7 @@ std::string editor::TerrainEditWindow::makeEditableTextureId(uint32_t sceneId, E
 }
 
 std::string editor::TerrainEditWindow::makeEditableTexturePath(Project* project, uint32_t sceneId, Entity entity, const TerrainMapRef& ref){
-    fs::path baseDir = project ? project->getTerrainMapsDir() : fs::path("terrain_maps");
+    fs::path baseDir = project ? project->getTerrainMapsPath() : fs::path(Project::defaultTerrainMapsDir);
 
     const std::string suffix = makeMapSuffix(ref);
     for (int attempt = 0; attempt < 10000; attempt++){
@@ -144,15 +144,13 @@ std::string editor::TerrainEditWindow::makeEditableTexturePath(Project* project,
     return fallbackPath.generic_string();
 }
 
+// a map the editor made, in any folder
 static bool isEditableTexturePath(const std::string& path){
     if (path.empty()){
         return false;
     }
 
-    fs::path texturePath(path);
-    const std::string parentName = texturePath.parent_path().filename().string();
-    const std::string filename = texturePath.filename().string();
-    return parentName == "terrain_maps" && filename.rfind("terrain_edit_", 0) == 0;
+    return fs::path(path).filename().string().rfind("terrain_edit_", 0) == 0;
 }
 
 bool editor::TerrainEditWindow::isOwnedEditableTexturePath(const std::string& path, uint32_t sceneId, Entity entity, const TerrainMapRef& ref){
@@ -558,7 +556,7 @@ bool editor::TerrainEditWindow::cleanUnusedTerrainMaps(Project* project){
         }
     }
 
-    fs::path absoluteBaseDir = project->getTerrainMapsDir();
+    fs::path absoluteBaseDir = project->getTerrainMapsPath();
 
     std::error_code ec;
     if (!fs::exists(absoluteBaseDir, ec) || !fs::is_directory(absoluteBaseDir, ec)){

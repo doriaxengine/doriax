@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cctype>
 #include <cstring>
+#include <functional>
 #include <limits>
 
 namespace doriax::editor {
@@ -521,7 +522,9 @@ static void drawDirectorySetting(
     const char* pathId,
     const char* buttonId,
     fs::path& directory,
-    const fs::path& defaultDirectory
+    const fs::path& defaultDirectory,
+    const fs::path& base,
+    const std::function<std::string(const fs::path&)>& check
 ) {
     // An empty directory already means the default root
     if (beginSettingsRow(label, !directory.empty() && directory != defaultDirectory)) {
@@ -549,19 +552,15 @@ static void drawDirectorySetting(
 
     if (!browse) return;
 
-    std::string selectedPath = FileDialogs::openFileDialog(project->getProjectPath().string(), FILE_DIALOG_ALL, true);
+    fs::path root = (project->getProjectPath() / base).lexically_normal();
+    if (!root.has_filename()) root = root.parent_path();
+    std::string selectedPath = FileDialogs::openFileDialog(root.string(), FILE_DIALOG_ALL, true);
     if (selectedPath.empty()) return;
 
     std::error_code ec;
-    fs::path relativePath = fs::relative(fs::path(selectedPath), project->getProjectPath(), ec);
+    fs::path relativePath = fs::relative(fs::path(selectedPath), root, ec);
     if (ec || relativePath.empty()) relativePath = fs::path(selectedPath);
-    // only a folder of the project, which keeps its files inside
-    // "assets directory", "Lua directory"
-    std::string name = label;
-    const size_t space = name.find(' ');
-    if (space != std::string::npos && space + 1 < name.size()) name[space + 1] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[space + 1])));
-    if (name.compare(0, 6, "Assets") == 0) name[0] = 'a';
-    const std::string outside = project->checkRootDir(relativePath, name);
+    const std::string outside = check(relativePath);
     if (!outside.empty()) {
         getEditorHost().registerAlert(label, outside + ".");
         return;
@@ -877,6 +876,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_windowIcon = project->getWindowIcon();
     m_assetsDir = project->getAssetsDir();
     m_luaDir = project->getLuaDir();
+    m_terrainMapsDir = project->getTerrainMapsDir();
     m_scriptDirs = project->getScriptDirs();
     m_cxxStandardIndex = findCxxStandardIndex(project->getCxxStandard());
     m_logicLanguageIndex = project->getLogicLanguage() == LogicLanguage::CPP ? 1 : 0;
@@ -1452,11 +1452,22 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
 
         drawDirectorySetting(
             m_project, "Assets Directory", nullptr, "##AssetsPath", "Browse##assets",
-            m_assetsDir, fs::path(Project::defaultAssetsDir)
+            m_assetsDir, fs::path(Project::defaultAssetsDir), fs::path(),
+            [this](const fs::path& dir) { return m_project->checkRootDir(dir, "assets directory"); }
         );
         drawDirectorySetting(
             m_project, "Lua Directory", nullptr, "##LuaPath", "Browse##lua",
-            m_luaDir, fs::path(Project::defaultLuaDir)
+            m_luaDir, fs::path(Project::defaultLuaDir), fs::path(),
+            [this](const fs::path& dir) { return m_project->checkRootDir(dir, "Lua directory"); }
+        );
+        drawDirectorySetting(
+            m_project, "Terrain Maps Directory",
+            "Where the Terrain Editor writes the maps it paints, inside the assets directory. "
+            "Changing it moves the folder's files. Maps moved elsewhere can still be painted, "
+            "but unused ones are only removed from this folder.",
+            "##TerrainMapsPath", "Browse##terrainMaps",
+            m_terrainMapsDir, fs::path(Project::defaultTerrainMapsDir), m_assetsDir,
+            [this](const fs::path& dir) { return m_project->checkTerrainMapsDir(dir); }
         );
         drawScriptDirsSetting(m_project, m_scriptDirs);
     });
@@ -2290,6 +2301,8 @@ bool ProjectSettingsWindow::applySettings() {
     // Moves the referenced files in and rewrites every reference to the new roots
     std::string rootsError;
     if (!m_project->changeAssetRoots(m_assetsDir, m_luaDir, &rootsError)){
+        Backend::getApp().registerAlert("Error", rootsError);
+    }else if (!m_project->changeTerrainMapsDir(m_terrainMapsDir, &rootsError)){
         Backend::getApp().registerAlert("Error", rootsError);
     }
     m_project->setScriptDirs(m_scriptDirs);

@@ -75,7 +75,7 @@ std::vector<unsigned char> makeHeightPixels(const TerrainHeightmapRequest& reque
 }
 
 std::string makeTerrainHeightmapPath(Project* project, uint32_t sceneId, Entity entity, uint32_t seed) {
-    fs::path baseDir = project->getTerrainMapsDir();
+    fs::path baseDir = project->getTerrainMapsPath();
     std::error_code ec;
     fs::create_directories(baseDir, ec);
 
@@ -200,7 +200,7 @@ TerrainBlendmapResult AiTerrainCapability::createBlendmap(Project* project,
         pixels[i + 3] = 255;
     }
 
-    fs::path outputDir = project->getTerrainMapsDir();
+    fs::path outputDir = project->getTerrainMapsPath();
     std::error_code ec;
     fs::create_directories(outputDir, ec);
     if (ec) {

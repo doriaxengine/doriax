@@ -51,6 +51,7 @@ namespace doriax::editor {
         LoadingSettings m_loadingSettings;
         fs::path m_assetsDir;
         fs::path m_luaDir;
+        fs::path m_terrainMapsDir;
         std::vector<fs::path> m_scriptDirs;
         int m_cxxStandardIndex = 0;
         int m_logicLanguageIndex = 0;

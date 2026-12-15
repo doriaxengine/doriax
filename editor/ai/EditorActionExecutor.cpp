@@ -2776,6 +2776,7 @@ ActionResult EditorActionExecutor::getProjectSummary() {
     data["start_scene_id"] = project->getStartSceneId();
     data["assets_dir"] = FileUtils::pathToGenericUtf8(project->getAssetsDir());
     data["lua_dir"] = FileUtils::pathToGenericUtf8(project->getLuaDir());
+    data["terrain_maps_dir"] = FileUtils::pathToGenericUtf8(project->getTerrainMapsDir());
     data["script_dirs"] = Json::array();
     for (const fs::path& scriptDir : project->getScriptDirs()) {
         data["script_dirs"].push_back(FileUtils::pathToGenericUtf8(scriptDir));
@@ -5450,6 +5451,11 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
     if (!project->changeAssetRoots(assetsDir, luaDir, &error)) {
         return failResult(error + ".");
     }
+    const auto terrainMapsDir = arguments.find("terrain_maps_dir");
+    if (terrainMapsDir != arguments.end() && terrainMapsDir->is_string() &&
+            !project->changeTerrainMapsDir(FileUtils::pathFromUtf8(terrainMapsDir->get<std::string>()), &error)) {
+        return failResult(error);
+    }
     if (!project->saveProjectFile()) {
         return failResult("Failed to save the project with the new directories.");
     }
@@ -5457,7 +5463,8 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
     return okResult("Set the project directories. Referenced files moved and their references were rewritten; "
                     "read_output_log lists each move. Files nothing references stayed where they were.",
                     Json{{"assets_dir", FileUtils::pathToGenericUtf8(project->getAssetsDir())},
-                         {"lua_dir", FileUtils::pathToGenericUtf8(project->getLuaDir())}});
+                         {"lua_dir", FileUtils::pathToGenericUtf8(project->getLuaDir())},
+                         {"terrain_maps_dir", FileUtils::pathToGenericUtf8(project->getTerrainMapsDir())}});
 }
 
 ActionResult EditorActionExecutor::checkCppBuildTools() {

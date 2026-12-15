@@ -948,10 +948,11 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "set_project_asset_dirs",
-            "Change the project's assets and Lua directories (Project Settings > Directories); a field left out keeps its value. Asset paths in scenes are relative to the assets directory and require() names to the Lua directory, and an export ships what is inside them. The editor moves every file the project references into the new directory, keeping its layout, and rewrites the references in all scenes, bundles and materials, saving them. Files nothing references, such as ones scripts load by path or Lua modules loaded with require, stay where they are. Read the current values from get_project_summary (assets_dir, lua_dir).",
+            "Change the project's assets, Lua and terrain maps directories (Project Settings > Directories); a field left out keeps its value. Asset paths in scenes are relative to the assets directory and require() names to the Lua directory, and an export ships what is inside them. The editor moves every file the project references into the new directory, keeping its layout, and rewrites the references in all scenes, bundles and materials, saving them. Files nothing references, such as ones scripts load by path or Lua modules loaded with require, stay where they are. Read the current values from get_project_summary (assets_dir, lua_dir, terrain_maps_dir).",
             objectSchema({
                 {"assets_dir", stringSchema("Project-relative assets directory, e.g. assets, or . for the project root. Created when missing")},
-                {"lua_dir", stringSchema("Project-relative Lua directory, e.g. scripts, or . for the project root. Created when missing")}
+                {"lua_dir", stringSchema("Project-relative Lua directory, e.g. scripts, or . for the project root. Created when missing")},
+                {"terrain_maps_dir", stringSchema("Folder inside the assets directory where the Terrain Editor writes its maps, e.g. terrain/maps (default terrain_maps). Everything in the old folder moves there, with its references")}
             }),
             false
         },
@@ -2053,11 +2054,12 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         return ok();
     }
     if (name == "set_project_asset_dirs") {
-        if (isWrongTypedString(arguments, "assets_dir") || isWrongTypedString(arguments, "lua_dir")) {
-            return fail("assets_dir and lua_dir must be strings.");
+        if (isWrongTypedString(arguments, "assets_dir") || isWrongTypedString(arguments, "lua_dir") ||
+                isWrongTypedString(arguments, "terrain_maps_dir")) {
+            return fail("assets_dir, lua_dir and terrain_maps_dir must be strings.");
         }
-        return hasString(arguments, "assets_dir") || hasString(arguments, "lua_dir")
-            ? ok() : fail("set_project_asset_dirs requires assets_dir or lua_dir.");
+        return hasString(arguments, "assets_dir") || hasString(arguments, "lua_dir") || hasString(arguments, "terrain_maps_dir")
+            ? ok() : fail("set_project_asset_dirs requires assets_dir, lua_dir or terrain_maps_dir.");
     }
     if (name == "set_project_logic_language") {
         const std::string language = arguments.value("language", "");

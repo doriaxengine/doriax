@@ -2094,6 +2094,9 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (!project->getLuaDir().empty()) {
         root["luaDir"] = project->getLuaDir().generic_string();
     }
+    if (project->getTerrainMapsDir() != Project::defaultTerrainMapsDir) {
+        root["terrainMapsDir"] = project->getTerrainMapsDir().generic_string();
+    }
     if (!project->getScriptDirs().empty()) {
         YAML::Node scriptDirsNode;
         for (const fs::path& scriptDir : project->getScriptDirs()) {
@@ -2458,6 +2461,16 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["luaDir"]) {
         project->setLuaDir(node["luaDir"].as<std::string>());
+    }
+
+    if (node["terrainMapsDir"]) {
+        const fs::path terrainMapsDir = node["terrainMapsDir"].as<std::string>();
+        const std::string invalid = project->checkTerrainMapsDir(terrainMapsDir);
+        if (invalid.empty()) {
+            project->setTerrainMapsDir(terrainMapsDir);
+        } else {
+            Out::warning("%s, using \"%s\".", invalid.c_str(), Project::defaultTerrainMapsDir);
+        }
     }
 
     if (node["scriptDirs"]) {
