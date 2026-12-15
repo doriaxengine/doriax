@@ -5467,9 +5467,10 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
         return failResult(error + ".");
     }
     if (isString("terrain_maps_dir") && !project->changeTerrainMapsDir(terrainMapsDir, &error)) {
-        project->saveProjectFile();
-        const bool rootsChanged = project->getAssetsDir() != oldAssetsDir || project->getLuaDir() != oldLuaDir;
-        return failResult(error + (rootsChanged ? " The assets and Lua directories did change." : ""));
+        if (project->getAssetsDir() != oldAssetsDir) error += " The assets directory did change.";
+        if (project->getLuaDir() != oldLuaDir) error += " The Lua directory did change.";
+        if (!project->saveProjectFile()) error += " project.yaml could not be saved.";
+        return failResult(error);
     }
     if (!project->saveProjectFile()) {
         return failResult("Failed to save the project with the new directories.");

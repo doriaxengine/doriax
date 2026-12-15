@@ -5423,12 +5423,20 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
             }
         }
     }
-    // only an empty folder is removed
-    fs::remove(oldPath, ec);
+    // only an empty folder is removed, never a link
+    if (!fs::is_symlink(oldPath, ec)){
+        fs::remove(oldPath, ec);
+    }
 
     if (!failed.empty()){
-        return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(failed) + " could not be moved (" + failure +
-                    "). The maps before it moved, and their references follow them.");
+        std::string reason = "Terrain maps directory not changed: " + FileUtils::pathToUtf8(failed) + " could not be moved (" + failure + ").";
+        if (failed != moves.front().first){
+            reason += " The maps before it moved, and their references follow them.";
+        }
+        if (!unsaved.empty()){
+            reason += " These scenes could not be saved and still hold the old paths on disk: " + unsaved + ".";
+        }
+        return fail(reason);
     }
     if (!unsaved.empty()){
         return fail("Terrain maps moved, but these scenes could not be saved and still hold the old paths on disk: " + unsaved +
