@@ -827,9 +827,9 @@ namespace doriax::editor{
         // layout, then every stored reference is rewritten and saved. False with error on failure.
         bool changeAssetRoots(const std::filesystem::path& newAssetsDir, const std::filesystem::path& newLuaDir, std::string* error = nullptr);
         std::string checkRootDir(const std::filesystem::path& dir, const std::string& name) const;
-        // Moves the old folder's files, rewriting their references
+        // Moves the editor's maps, rewriting their references
         bool changeTerrainMapsDir(const std::filesystem::path& newDir, std::string* error = nullptr);
-        std::string checkTerrainMapsDir(const std::filesystem::path& dir) const;
+        std::string checkTerrainMapsDir(const std::filesystem::path& dir, const std::filesystem::path& assetsDir) const;
 
         void setPackNativeResources(bool enabled);
         bool shouldPackNativeResources() const;

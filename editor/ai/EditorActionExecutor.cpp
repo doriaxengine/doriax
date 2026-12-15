@@ -5405,8 +5405,12 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
     if (project->isAnyScenePlaying()) {
         return failResult(busyError(project, "changing the asset directories"));
     }
+    const auto isString = [&](const char* key) {
+        const auto it = arguments.find(key);
+        return it != arguments.end() && it->is_string();
+    };
     // The change saves every open buffer
-    if ((arguments.contains("assets_dir") || arguments.contains("lua_dir")) && hasUnsavedScriptEdits()) {
+    if ((isString("assets_dir") || isString("lua_dir")) && hasUnsavedScriptEdits()) {
         return failResult(kUnsavedScriptEdits);
     }
 
@@ -5447,21 +5451,33 @@ ActionResult EditorActionExecutor::setProjectAssetDirs(const Json& arguments) {
     if (!readDir("assets_dir", assetsDir, error) || !readDir("lua_dir", luaDir, error)) {
         return failResult(error);
     }
+    // checked against the new assets directory before anything moves
+    const fs::path terrainMapsDir = isString("terrain_maps_dir")
+        ? FileUtils::pathFromUtf8(arguments["terrain_maps_dir"].get<std::string>()) : fs::path();
+    if (isString("terrain_maps_dir")) {
+        const std::string invalid = project->checkTerrainMapsDir(terrainMapsDir, assetsDir);
+        if (!invalid.empty()) {
+            return failResult(invalid + ".");
+        }
+    }
 
+    const fs::path oldAssetsDir = project->getAssetsDir();
+    const fs::path oldLuaDir = project->getLuaDir();
     if (!project->changeAssetRoots(assetsDir, luaDir, &error)) {
         return failResult(error + ".");
     }
-    const auto terrainMapsDir = arguments.find("terrain_maps_dir");
-    if (terrainMapsDir != arguments.end() && terrainMapsDir->is_string() &&
-            !project->changeTerrainMapsDir(FileUtils::pathFromUtf8(terrainMapsDir->get<std::string>()), &error)) {
-        return failResult(error);
+    if (isString("terrain_maps_dir") && !project->changeTerrainMapsDir(terrainMapsDir, &error)) {
+        project->saveProjectFile();
+        const bool rootsChanged = project->getAssetsDir() != oldAssetsDir || project->getLuaDir() != oldLuaDir;
+        return failResult(error + (rootsChanged ? " The assets and Lua directories did change." : ""));
     }
     if (!project->saveProjectFile()) {
         return failResult("Failed to save the project with the new directories.");
     }
 
-    return okResult("Set the project directories. Referenced files moved and their references were rewritten; "
-                    "read_output_log lists each move. Files nothing references stayed where they were.",
+    return okResult("Set the project directories. Referenced files moved with the assets and Lua directories, and the editor's "
+                    "terrain maps with the terrain maps directory; their references were rewritten and read_output_log lists "
+                    "the moves of referenced files. Other files stayed where they were.",
                     Json{{"assets_dir", FileUtils::pathToGenericUtf8(project->getAssetsDir())},
                          {"lua_dir", FileUtils::pathToGenericUtf8(project->getLuaDir())},
                          {"terrain_maps_dir", FileUtils::pathToGenericUtf8(project->getTerrainMapsDir())}});

@@ -93,6 +93,12 @@ std::vector<Entity> editor::Project::getTopLevelEntities(const EntityRegistry* r
     return topLevelEntities;
 }
 
+// lexically normal, without a trailing separator
+static std::filesystem::path normalizeDir(const std::filesystem::path& dir) {
+    const std::filesystem::path normal = dir.lexically_normal();
+    return normal.has_filename() ? normal : normal.parent_path();
+}
+
 // Translate a local entity through the supplied map. Bundle-boundary remaps clear values
 // outside the map; recovery remaps leave those unrelated values untouched.
 static bool remapLocalEntity(Entity& value, const std::unordered_map<Entity, Entity>& entityMap, bool clearUnmapped) {
@@ -1797,12 +1803,13 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     remapWindowFilePath(from, to);
 
     // the maps folder setting follows its folder
-    const fs::path maps = getTerrainMapsPath();
-    if (isDir && FileUtils::isWithin(maps, from)){
-        const fs::path inside = maps.lexically_relative(from);
+    const fs::path maps = normalizeDir(getTerrainMapsPath());
+    const fs::path source = normalizeDir(from);
+    if (isDir && FileUtils::isWithin(maps, source)){
+        const fs::path inside = maps.lexically_relative(source);
         const fs::path moved = normalizeToAssetsRelative(inside == "." ? to : to / inside);
-        if (checkTerrainMapsDir(moved).empty()){
-            terrainMapsDir = moved;
+        if (checkTerrainMapsDir(moved, assetsDir).empty()){
+            setTerrainMapsDir(moved);
             saveProjectFile();
         }
     }
@@ -4833,7 +4840,7 @@ void editor::Project::setLuaDir(const std::filesystem::path& luaDir){
 }
 
 void editor::Project::setTerrainMapsDir(const std::filesystem::path& terrainMapsDir){
-    this->terrainMapsDir = terrainMapsDir;
+    this->terrainMapsDir = normalizeDir(terrainMapsDir);
 }
 
 std::filesystem::path editor::Project::getTerrainMapsDir() const{
@@ -5281,10 +5288,11 @@ static std::vector<std::filesystem::path> findTerrainMapFiles(const std::filesys
     return maps;
 }
 
-std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& dir) const{
+std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& dir, const std::filesystem::path& assetsDir) const{
     const std::string shown = "The terrain maps directory \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
-    const fs::path normal = dir.lexically_normal();
-    if (dir.has_root_path() || normal.empty() || normal == "." || *normal.begin() == ".."){
+    const fs::path normal = normalizeDir(dir);
+    // ".." after a link goes up from where the link leads
+    if (dir.has_root_path() || normal.empty() || normal == "." || std::find(dir.begin(), dir.end(), fs::path("..")) != dir.end()){
         return shown + " is not a folder inside the assets directory";
     }
     for (const fs::path& part : normal){
@@ -5292,6 +5300,31 @@ std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& di
         if (!folder.empty() && folder[0] == '.'){
             return shown + " is a hidden folder, which the editor and exports leave out";
         }
+    }
+    if (projectPath.empty()){
+        return "";
+    }
+
+    const fs::path root = resolveRootDir(projectPath, assetsDir);
+    std::error_code rootEc;
+    std::error_code dirEc;
+    const fs::path realRoot = fs::weakly_canonical(root, rootEc);
+    const fs::path real = fs::weakly_canonical(root / normal, dirEc);
+    if (rootEc || dirEc){
+        return shown + " could not be checked: " + (rootEc ? rootEc : dirEc).message();
+    }
+    const fs::path inside = real.lexically_relative(realRoot);
+    if (inside.empty() || inside == "." || *inside.begin() == ".."){
+        return shown + " leads outside the assets directory through a link";
+    }
+    for (const fs::path& part : inside){
+        const std::string folder = FileUtils::pathToUtf8(part);
+        if (!folder.empty() && folder[0] == '.'){
+            return shown + " leads to a hidden folder, which the editor and exports leave out";
+        }
+    }
+    if (!canHoldDirectory(root / normal)){
+        return shown + " is a file or lies under one";
     }
     return "";
 }
@@ -5305,23 +5338,19 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         return false;
     };
 
-    const std::string invalid = checkTerrainMapsDir(newDir);
+    const std::string invalid = checkTerrainMapsDir(newDir, assetsDir);
     if (!invalid.empty()){
         return fail("Terrain maps directory not changed: " + invalid + ".");
     }
-    fs::path dir = newDir.lexically_normal();
-    if (!dir.has_filename()){
-        dir = dir.parent_path();
-    }
-
-    const fs::path oldPath = getTerrainMapsPath().lexically_normal();
-    const fs::path newPath = (getAssetsPath() / dir).lexically_normal();
+    const fs::path dir = normalizeDir(newDir);
+    const fs::path oldPath = normalizeDir(getTerrainMapsPath());
+    const fs::path newPath = normalizeDir(getAssetsPath() / dir);
     if (projectPath.empty() || oldPath == newPath){
         terrainMapsDir = dir;
         return true;
     }
     if (isAnyScenePlaying()){
-        return fail("Terrain maps directory not changed: stop the running scene first.");
+        return fail("Terrain maps directory not changed: a scene is playing, loading or saving.");
     }
 
     // pending strokes would land in the old folder
@@ -5330,55 +5359,53 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
     }
 
     std::error_code ec;
-    if (!fs::is_directory(oldPath, ec)){
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    if (fs::is_directory(oldPath, ec)){
+        for (const fs::path& map : findTerrainMapFiles(oldPath, ec)){
+            const fs::path target = newPath / map.filename();
+            std::error_code targetEc;
+            if (fs::exists(fs::symlink_status(target, targetEc))){
+                return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(target) + " already exists.");
+            }
+            moves.push_back({map, target});
+        }
+        if (ec){
+            return fail("Terrain maps directory not changed: " + ec.message() + ".");
+        }
+    }
+    if (moves.empty()){
         terrainMapsDir = dir;
         return true;
     }
 
-    fs::directory_iterator files(oldPath, ec);
-    if (ec){
-        return fail("Terrain maps directory not changed: " + ec.message() + ".");
-    }
-    std::vector<std::pair<fs::path, fs::path>> moves;
-    for (const fs::directory_entry& entry : files){
-        // only the maps the editor and its AI tools made
-        const std::string name = FileUtils::pathToUtf8(entry.path().filename());
-        std::error_code fileEc;
-        if (!entry.is_regular_file(fileEc) || (name.rfind("terrain_edit_", 0) != 0 && name.rfind("terrain_ai_", 0) != 0)){
-            continue;
-        }
-        const fs::path target = newPath / entry.path().filename();
-        if (fs::exists(target, fileEc)){
-            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(target) + " already exists.");
-        }
-        moves.push_back({entry.path(), target});
+    fs::create_directories(newPath, ec);
+    if (!fs::is_directory(newPath, ec)){
+        return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(newPath) + " could not be created.");
     }
 
-    if (!moves.empty()){
-        fs::create_directories(newPath, ec);
-        if (!fs::is_directory(newPath, ec)){
-            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(newPath) + " could not be created.");
+    // cleared to find the scenes the moves change
+    std::set<uint32_t> modified;
+    for (SceneProject& sceneProject : scenes){
+        if (sceneProject.isModified){
+            modified.insert(sceneProject.id);
+            sceneProject.isModified = false;
         }
+    }
 
-        // cleared to find the scenes the moves change
-        std::set<uint32_t> modified;
-        for (SceneProject& sceneProject : scenes){
-            if (sceneProject.isModified){
-                modified.insert(sceneProject.id);
-                sceneProject.isModified = false;
-            }
-        }
-
+    fs::path failed;
+    std::string failure;
+    std::string unsaved;
+    {
         ClosedSceneRename closedScenes(this, moves);
-        fs::path failed;
         for (const auto& [from, to] : moves){
             fs::rename(from, to, ec);
             if (ec){
                 failed = from;
+                failure = ec.message();
                 break;
             }
             closedScenes.moved(from, to);
-            remapFilePaths(from, to, fs::is_directory(to, ec));
+            remapFilePaths(from, to, false);
         }
         if (failed.empty()){
             terrainMapsDir = dir;
@@ -5387,19 +5414,25 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         // open scenes keep the new paths on disk too
         for (SceneProject& sceneProject : scenes){
             if (sceneProject.isModified && !sceneProject.temporary && !sceneProject.filepath.empty()){
-                saveSceneToPath(sceneProject.id, sceneProject.filepath);
+                if (!saveSceneToPath(sceneProject.id, sceneProject.filepath)){
+                    unsaved += (unsaved.empty() ? "" : ", ") + FileUtils::pathToGenericUtf8(sceneProject.filepath);
+                }
             }else if (modified.count(sceneProject.id)){
                 sceneProject.isModified = true;
             }
         }
-        if (!failed.empty()){
-            return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(failed) + " could not be moved.");
-        }
     }
-
-    terrainMapsDir = dir;
     // only an empty folder is removed
     fs::remove(oldPath, ec);
+
+    if (!failed.empty()){
+        return fail("Terrain maps directory not changed: " + FileUtils::pathToUtf8(failed) + " could not be moved (" + failure +
+                    "). The maps before it moved, and their references follow them.");
+    }
+    if (!unsaved.empty()){
+        return fail("Terrain maps moved, but these scenes could not be saved and still hold the old paths on disk: " + unsaved +
+                    ". They keep the new paths in the editor and can be saved again.");
+    }
     return true;
 }
 

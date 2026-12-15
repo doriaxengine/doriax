@@ -1467,7 +1467,7 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
             "but unused ones are only removed from this folder.",
             "##TerrainMapsPath", "Browse##terrainMaps",
             m_terrainMapsDir, fs::path(Project::defaultTerrainMapsDir), m_assetsDir,
-            [this](const fs::path& dir) { return m_project->checkTerrainMapsDir(dir); }
+            [this](const fs::path& dir) { return m_project->checkTerrainMapsDir(dir, m_assetsDir); }
         );
         drawScriptDirsSetting(m_project, m_scriptDirs);
     });

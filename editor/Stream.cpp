@@ -2465,7 +2465,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["terrainMapsDir"]) {
         const fs::path terrainMapsDir = node["terrainMapsDir"].as<std::string>();
-        const std::string invalid = project->checkTerrainMapsDir(terrainMapsDir);
+        const std::string invalid = project->checkTerrainMapsDir(terrainMapsDir, project->getAssetsDir());
         if (invalid.empty()) {
             project->setTerrainMapsDir(terrainMapsDir);
         } else {
