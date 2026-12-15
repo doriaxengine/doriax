@@ -2938,7 +2938,6 @@ void editor::SceneWindow::show() {
 
             ImGui::SameLine(0, Theme::dpi(10.0f));
             ImGui::Dummy(ImVec2(1.0f, Theme::dpi(20.0f)));
-            ImGui::SameLine(0, Theme::dpi(10.0f));
 
             CursorSelected cursorSelected = sceneProject.sceneRender->getCursorSelected();
 
@@ -2949,7 +2948,7 @@ void editor::SceneWindow::show() {
             ImGui::BeginDisabled(isCameraPreview);
 
             ImGui::BeginDisabled(cursorSelected == CursorSelected::POINTER);
-            UIUtils::toolbarSameLine(ICON_FA_ARROW_POINTER);
+            UIUtils::toolbarSameLine(ICON_FA_ARROW_POINTER, Theme::dpi(10.0f));
             if (ImGui::Button(ICON_FA_ARROW_POINTER)) {
                 sceneProject.sceneRender->enableCursorPointer();
             }
@@ -2971,11 +2970,11 @@ void editor::SceneWindow::show() {
             bool multipleEntitiesSelected = sceneProject.sceneRender->isMultipleEntitesSelected();
 
             if (sceneProject.sceneType != SceneType::SCENE_UI){
-                ImGui::SameLine(0, Theme::dpi(10.0f));
-
-                if (sceneProject.sceneType != SceneType::SCENE_3D){
+                // the group's first button keeps a gap from the separator
+                const bool flat = sceneProject.sceneType != SceneType::SCENE_3D;
+                if (flat){
                     ImGui::BeginDisabled(gizmoSelected == GizmoSelected::OBJECT2D);
-                    UIUtils::toolbarSameLine(ICON_FA_EXPAND);
+                    UIUtils::toolbarSameLine(ICON_FA_EXPAND, Theme::dpi(10.0f));
                     if (ImGui::Button(ICON_FA_EXPAND)) {
                         sceneProject.sceneRender->getToolsLayer()->enableObject2DGizmo();
                     }
@@ -2984,7 +2983,7 @@ void editor::SceneWindow::show() {
                 }
 
                 ImGui::BeginDisabled(gizmoSelected == GizmoSelected::TRANSLATE);
-                UIUtils::toolbarSameLine(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT);
+                UIUtils::toolbarSameLine(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, flat ? -1.0f : Theme::dpi(10.0f));
                 if (ImGui::Button(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT)) {
                     sceneProject.sceneRender->getToolsLayer()->enableTranslateGizmo();
                 }
@@ -3009,12 +3008,11 @@ void editor::SceneWindow::show() {
 
                 ImGui::SameLine(0, Theme::dpi(10.0f));
                 ImGui::Dummy(ImVec2(1.0f, Theme::dpi(20.0f)));
-                ImGui::SameLine(0, Theme::dpi(10.0f));
 
                 bool useGlobalTransform = sceneProject.sceneRender->isUseGlobalTransform();
 
                 ImGui::BeginDisabled(useGlobalTransform || gizmoSelected == GizmoSelected::OBJECT2D || multipleEntitiesSelected);
-                UIUtils::toolbarSameLine(ICON_FA_GLOBE);
+                UIUtils::toolbarSameLine(ICON_FA_GLOBE, Theme::dpi(10.0f));
                 if (ImGui::Button(ICON_FA_GLOBE)) {
                     sceneProject.sceneRender->setUseGlobalTransform(true);
                 }
@@ -3232,17 +3230,18 @@ void editor::SceneWindow::show() {
             if (isCameraPreview) {
                 ImGui::SameLine(0, Theme::dpi(10.0f));
                 ImGui::Dummy(ImVec2(1.0f, Theme::dpi(20.0f)));
-                ImGui::SameLine(0, Theme::dpi(10.0f));
 
                 std::string cameraName = sceneProject.scene->getEntityName(previewCameraEntity);
                 if (cameraName.empty()) {
                     cameraName = "Camera";
                 }
 
-                ImGui::Text("%s %s", ICON_FA_VIDEO, cameraName.c_str());
+                const std::string cameraLabel = std::string(ICON_FA_VIDEO) + " " + cameraName;
+                UIUtils::toolbarSameLine(cameraLabel.c_str(), Theme::dpi(10.0f));
+                ImGui::TextUnformatted(cameraLabel.c_str());
                 ImGui::SetItemTooltip("Viewing through this camera");
-                ImGui::SameLine();
                 std::string stopPreviewButtonId = std::string(ICON_FA_XMARK) + "##StopCameraPreview" + std::to_string(sceneProject.id);
+                UIUtils::toolbarSameLine(stopPreviewButtonId.c_str());
                 if (ImGui::Button(stopPreviewButtonId.c_str())) {
                     stopViewingCamera(sceneProject.id);
                     isCameraPreview = false;
