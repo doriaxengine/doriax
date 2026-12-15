@@ -9666,8 +9666,9 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
         aabb = scene->getComponent<WaterComponent>(entity).worldAABB;
     }else if (signature.test(scene->getComponentId<WaterExclusionComponent>())){
         aabb = scene->getComponent<WaterExclusionComponent>(entity).worldAABB;
-    }else if (signature.test(scene->getComponentId<UIComponent>())){
-        aabb = scene->getComponent<UIComponent>(entity).worldAABB;
+    }else if (signature.test(scene->getComponentId<UIComponent>()) || signature.test(scene->getComponentId<UILayoutComponent>())){
+        // a container or a spacer has only its layout
+        if (UIComponent* ui = scene->findComponent<UIComponent>(entity)) aabb = ui->worldAABB;
         if (!signature.test(scene->getComponentId<PolygonComponent>()) && signature.test(scene->getComponentId<UILayoutComponent>())){
             UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
             if (layout.width > 0 && layout.height > 0){
@@ -9778,8 +9779,8 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
         aabb = scene->getComponent<WaterComponent>(entity).aabb;
     }else if (signature.test(scene->getComponentId<WaterExclusionComponent>())){
         aabb = scene->getComponent<WaterExclusionComponent>(entity).aabb;
-    }else if (signature.test(scene->getComponentId<UIComponent>())){
-        aabb = scene->getComponent<UIComponent>(entity).aabb;
+    }else if (signature.test(scene->getComponentId<UIComponent>()) || signature.test(scene->getComponentId<UILayoutComponent>())){
+        if (UIComponent* ui = scene->findComponent<UIComponent>(entity)) aabb = ui->aabb;
         if (!signature.test(scene->getComponentId<PolygonComponent>()) && signature.test(scene->getComponentId<UILayoutComponent>())){
             UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
             if (layout.width > 0 && layout.height > 0){
