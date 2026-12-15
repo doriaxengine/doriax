@@ -3018,24 +3018,53 @@ void editor::Project::noteSceneFile(SceneProject* sceneProject) {
     sceneProject->fileTime = fs::last_write_time(fullPath, ec);
     sceneProject->pendingFileTime = sceneProject->fileTime;
     sceneProject->fileHash = hashFile(fullPath);
+    // a save leaves nothing to ask about
+    sceneProject->reload = SceneReload::NONE;
 }
 
-void editor::Project::refreshChangedSceneFiles() {
-    auto now = std::chrono::steady_clock::now();
-    if (std::chrono::duration<double>(now - lastSceneFileCheckTime).count() < sceneFileCheckIntervalSec) {
-        return;
+// A file mid-write or broken is no scene to load yet
+static bool readsAsScene(const fs::path& path) {
+    try {
+        const YAML::Node node = editor::TextEncoding::loadYamlFile(path);
+        return node.IsMap() && node["scene"].IsMap();
+    } catch (const std::exception&) {
+        return false;
     }
-    lastSceneFileCheckTime = now;
+}
 
+bool editor::Project::refreshChangedSceneFiles() {
     // Play restores its scenes on stop, a reload would fight it
-    if (projectPath.empty() || isAnyScenePlaying()) {
-        return;
+    if (projectPath.empty() || isAnyScenePlaying() || isAnySceneLoading() || isSceneTypeChanging()) {
+        return false;
     }
 
-    std::vector<uint32_t> changed;
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration<double>(now - lastSceneFileCheckTime).count() >= sceneFileCheckIntervalSec) {
+        lastSceneFileCheckTime = now;
+        checkSceneFiles();
+    }
+
+    std::vector<uint32_t> reloads;
     for (SceneProject& sceneProject : scenes) {
-        const bool failed = scenesFailedReload.count(sceneProject.id) > 0;
-        if (sceneProject.filepath.empty() || sceneProject.fileHash.empty() || !(failed || (sceneProject.opened && sceneProject.scene))) {
+        if (sceneProject.reload == SceneReload::NOW) {
+            sceneProject.reload = SceneReload::NONE;
+            reloads.push_back(sceneProject.id);
+        }
+    }
+    for (uint32_t sceneId : reloads) {
+        reloadSceneFromFile(sceneId);
+    }
+
+    // One question at a time, never over another dialog
+    const bool asked = !editor::getEditorHost().hasOpenDialog() && askSceneReload();
+    return asked || !reloads.empty();
+}
+
+void editor::Project::checkSceneFiles() {
+    for (SceneProject& sceneProject : scenes) {
+        const bool loaded = sceneProject.scene && (sceneProject.opened || sceneProject.expandedInline);
+        const bool reopen = sceneProject.reopenTab || sceneProject.reopenInline;
+        if (sceneProject.filepath.empty() || sceneProject.fileHash.empty() || !(loaded || reopen)) {
             continue;
         }
         const fs::path fullPath = getProjectPath() / sceneProject.filepath;
@@ -3053,70 +3082,135 @@ void editor::Project::refreshChangedSceneFiles() {
         if (hash.empty()) {
             continue;
         }
-        if (hash == sceneProject.fileHash) {
-            sceneProject.fileTime = time;
-            continue;
-        }
-        // A file that does not parse yet is still being written
-        try {
-            TextEncoding::loadYamlFile(fullPath);
-        } catch (const std::exception&) {
-            continue;
-        }
         sceneProject.fileTime = time;
+        if (hash == sceneProject.fileHash) {
+            continue;
+        }
+        if (!readsAsScene(fullPath)) {
+            Out::warning("Scene file changed on disk but does not read as a scene: %s", FileUtils::pathToGenericUtf8(sceneProject.filepath).c_str());
+            continue;
+        }
         sceneProject.fileHash = hash;
-        changed.push_back(sceneProject.id);
+        const bool unsaved = loaded && hasLocalUnsavedChanges(sceneProject.id);
+        sceneProject.reload = unsaved ? SceneReload::ASK : SceneReload::NOW;
     }
+}
 
-    for (uint32_t sceneId : changed) {
-        SceneProject* sceneProject = getScene(sceneId);
-        if (!sceneProject) {
+bool editor::Project::askSceneReload() {
+    for (SceneProject& sceneProject : scenes) {
+        if (sceneProject.reload != SceneReload::ASK) {
             continue;
         }
-        if (!sceneProject->isModified || scenesFailedReload.count(sceneId)) {
-            reloadSceneFromFile(sceneId);
+        sceneProject.reload = SceneReload::NONE;
+        // closed since, it reads the new file when opened
+        if (!sceneProject.scene || !(sceneProject.opened || sceneProject.expandedInline)) {
             continue;
         }
+        if (!hasLocalUnsavedChanges(sceneProject.id)) {
+            sceneProject.reload = SceneReload::NOW;
+            continue;
+        }
+        const fs::path askedProject = projectPath;
+        const fs::path filepath = sceneProject.filepath;
         editor::getEditorHost().registerConfirmAlert(
             "Scene changed on disk",
-            "'" + sceneProject->name + "' was changed outside the editor and has unsaved changes here.\nReload it from disk and lose them?",
-            [this, sceneId]() {
-                reloadSceneFromFile(sceneId);
+            "'" + sceneProject.name + "' was changed outside the editor and has unsaved changes here.\nReload it from disk and lose them?",
+            [this, askedProject, filepath]() {
+                // another project may be open by now
+                SceneProject* scene = (projectPath == askedProject) ? getScene(findSceneByPath(filepath)) : nullptr;
+                if (scene) {
+                    scene->reload = SceneReload::NOW;
+                }
             }
         );
+        return true;
     }
+    return false;
 }
 
 bool editor::Project::reloadSceneFromFile(uint32_t sceneId) {
     SceneProject* sceneProject = getScene(sceneId);
-    const bool retry = scenesFailedReload.count(sceneId) > 0;
-    if (!sceneProject || (!sceneProject->opened && !retry) || sceneProject->filepath.empty() || isAnyScenePlaying()) {
+    if (!sceneProject || sceneProject->filepath.empty() || isAnyScenePlaying() || isAnySceneLoading() || isSceneTypeChanging()) {
+        return false;
+    }
+    const bool tab = sceneProject->opened || sceneProject->reopenTab;
+    const bool inlineView = sceneProject->expandedInline || sceneProject->reopenInline;
+    if (!tab && !inlineView) {
         return false;
     }
 
     const fs::path filepath = sceneProject->filepath;
     const uint32_t wasSelected = selectedScene;
 
+    // a stroke or preview may hold the old scene
+    editor::getEditorHost().stopTransientPreviews();
+    // Its undo steps name entities that are gone
+    CommandHandle::remove(sceneId);
     if (sceneProject->opened) {
         closeScene(sceneId, true);
-        // Its undo steps name entities that are gone
-        CommandHandle::remove(sceneId);
-    }
-    const bool loaded = loadScene(filepath, true, false, true);
-    // Left closed on failure, it opens again once the file is fixed
-    if (loaded) {
-        scenesFailedReload.erase(sceneId);
-    } else {
-        scenesFailedReload.insert(sceneId);
+    } else if (sceneProject->scene) {
+        unloadChildSceneInline(sceneId);
     }
 
-    if (wasSelected != NULL_PROJECT_SCENE && wasSelected != sceneId && getScene(wasSelected)) {
+    bool loaded = !tab || loadScene(filepath, true, false, true);
+    // by path, the file may hold another id
+    SceneProject* reloaded = nullptr;
+    for (SceneProject& scene : scenes) {
+        if (scene.filepath == filepath) {
+            reloaded = &scene;
+        }
+    }
+    if (!reloaded) {
+        return false;
+    }
+    if (loaded && inlineView) {
+        loaded = loadChildSceneInline(reloaded->id);
+    }
+    // a decode that failed may have taken the file's id
+    if (!loaded) {
+        reloaded->id = sceneId;
+    }
+    const uint32_t loadedId = reloaded->id;
+    reloaded->reopenTab = tab && !reloaded->opened;
+    reloaded->reopenInline = inlineView && !reloaded->expandedInline;
+
+    if (wasSelected != sceneId && getScene(wasSelected)) {
         setSelectedSceneId(wasSelected);
+    } else if (wasSelected == sceneId && !reloaded->opened) {
+        // A closed scene cannot stay selected
+        uint32_t next = NULL_PROJECT_SCENE;
+        for (const SceneProject& other : scenes) {
+            if (other.opened && other.scene) {
+                next = other.id;
+                break;
+            }
+        }
+        setSelectedSceneId(next);
+        // with its window in front
+        editor::getEditorHost().requestScenePlayFocus(next);
     }
-    if (loaded) {
-        Out::info("Scene reloaded, its file changed on disk: %s", FileUtils::pathToGenericUtf8(filepath).c_str());
+
+    if (loadedId != sceneId) {
+        Out::warning("Scene '%s' has a new id in its file, references to the old id may need to be set again.", reloaded->name.c_str());
+        unlinkAllMaterialFiles(sceneId);
+        if (startSceneId == sceneId) {
+            startSceneId = loadedId;
+        }
+        if (loadingSettings.sceneId == sceneId) {
+            loadingSettings.sceneId = loadedId;
+        }
     }
-    return loaded;
+    if (!loaded) {
+        return false;
+    }
+
+    if (reloaded->scene) {
+        writeSceneSource(reloaded);
+    }
+    // its scripts and child scenes may differ
+    generatedSourcesDirty.store(true);
+    Out::info("Scene reloaded, its file changed on disk: %s", FileUtils::pathToGenericUtf8(filepath).c_str());
+    return true;
 }
 
 void editor::Project::refreshLinkedMaterials(bool force) {
@@ -6904,6 +6998,10 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         }
 
         editor::getEditorHost().reportLoadingProgress("Loading scenes...");
+        // Before reading, so a write during the load still counts
+        std::error_code timeError;
+        const fs::file_time_type fileTime = opened ? fs::last_write_time(fullPath, timeError) : fs::file_time_type{};
+        const std::string fileHash = opened ? hashFile(fullPath) : std::string();
         YAML::Node sceneNode = TextEncoding::loadYamlFile(fullPath);
 
         if (isNewScene) {
@@ -7026,7 +7124,12 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
         targetScene->opened = opened;
         scenesRevision++;
         if (opened) {
-            noteSceneFile(targetScene);
+            targetScene->fileTime = fileTime;
+            targetScene->pendingFileTime = fileTime;
+            targetScene->fileHash = fileHash;
+            targetScene->reload = SceneReload::NONE;
+            targetScene->reopenTab = false;
+            targetScene->reopenInline = false;
         }
 
         if (opened) {
@@ -7420,6 +7523,10 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
             fullPath = getProjectPath() / fullPath;
         }
 
+        // Before reading, so a write during the load still counts
+        std::error_code timeError;
+        const fs::file_time_type fileTime = fs::last_write_time(fullPath, timeError);
+        const std::string fileHash = hashFile(fullPath);
         YAML::Node sceneNode = TextEncoding::loadYamlFile(fullPath);
 
         Stream::decodeSceneProject(childScene, sceneNode, true);
@@ -7434,6 +7541,11 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
         childScene->expandedInline = true;
         childScene->needUpdateRender = true;
         childScene->isModified = false;
+        childScene->fileTime = fileTime;
+        childScene->pendingFileTime = fileTime;
+        childScene->fileHash = fileHash;
+        childScene->reload = SceneReload::NONE;
+        childScene->reopenInline = false;
 
         removeMissingChildSceneReferences(*childScene);
 
@@ -9010,7 +9122,13 @@ bool editor::Project::saveLoadedSceneOnStop(SceneProject* loadedSceneProject, Sc
         editorScene->isModified = modified;
     } else {
         // the runtime clone holds the played state, so only the shader keys are written
+        const fs::path fullPath = getProjectPath() / editorScene->filepath;
+        // a file changed on disk during Play is still reloaded
+        const bool known = hashFile(fullPath) == editorScene->fileHash;
         success = saveSceneShaderKeys(editorScene);
+        if (success && known) {
+            noteSceneFile(editorScene);
+        }
     }
 
     if (success) {
@@ -13860,6 +13978,10 @@ void editor::Project::start(uint32_t sceneId) {
     SceneProject* sceneProject = getScene(sceneId);
     if (!sceneProject) {
         Out::error("Failed to find scene %u to start", sceneId);
+        return;
+    }
+    if (!sceneProject->scene) {
+        Out::error("Scene '%s' is not open, it cannot start", sceneProject->name.c_str());
         return;
     }
 

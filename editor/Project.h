@@ -54,6 +54,12 @@ namespace doriax::editor{
         CANCELLING
     };
 
+    enum class SceneReload {
+        NONE,
+        ASK,
+        NOW
+    };
+
     enum class InsertionType{
         BEFORE,
         AFTER,
@@ -115,6 +121,10 @@ namespace doriax::editor{
         fs::file_time_type fileTime{};
         fs::file_time_type pendingFileTime{};
         std::string fileHash;
+        SceneReload reload = SceneReload::NONE;
+        // Closed by a failed reload, opened again once fixed
+        bool reopenTab = false;
+        bool reopenInline = false;
         // True while the id has never reached disk, so a scene replacing this one
         // can take it over instead of drawing a new one
         bool transientId = false;
@@ -491,8 +501,8 @@ namespace doriax::editor{
         std::chrono::steady_clock::time_point lastSceneFileCheckTime;
         static constexpr double sceneFileCheckIntervalSec = 1.0;
         void noteSceneFile(SceneProject* sceneProject);
-        // Closed by a failed reload, opened again once the file is fixed
-        std::set<uint32_t> scenesFailedReload;
+        void checkSceneFiles();
+        bool askSceneReload();
 
         std::map<std::filesystem::path, EntityBundle> entityBundles;
         std::vector<std::filesystem::path> standaloneBundles;  // built without a scene instance
@@ -891,7 +901,7 @@ namespace doriax::editor{
 
         void refreshLinkedMaterials(bool force = false);
         // Reloads scenes changed on disk, asking first over unsaved edits
-        void refreshChangedSceneFiles();
+        bool refreshChangedSceneFiles();
         bool reloadSceneFromFile(uint32_t sceneId);
         // Reimports changed FBX files of the scenes' models and reloads them
         void refreshFbxImports();
