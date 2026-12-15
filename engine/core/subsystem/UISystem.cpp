@@ -2268,7 +2268,7 @@ bool UISystem::isStretched(Entity entity, const UILayoutComponent& layout, bool 
         applyAnchorPreset(anchors, getAnchorPreset(entity, layout, *transform));
     }
 
-    return horizontal ? anchors.anchorPointLeft != anchors.anchorPointRight : anchors.anchorPointTop != anchors.anchorPointBottom;
+    return horizontal ? anchors.anchorPointLeft < anchors.anchorPointRight : anchors.anchorPointTop < anchors.anchorPointBottom;
 }
 
 void UISystem::applyAnchorPreset(UILayoutComponent& layout, AnchorPreset preset){
