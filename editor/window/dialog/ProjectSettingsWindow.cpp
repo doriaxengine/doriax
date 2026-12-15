@@ -1193,7 +1193,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
 
             if (splash.enabled) {
                 drawProjectFilePathSetting(m_project, "Logo", "Clear to use the Doriax logo. Images are embedded at up to 1024 pixels on the longest side.",
-                    "##SplashLogo", "Browse##splash", "Clear##splash", splash.logo, FILE_DIALOG_IMAGE, "Doriax");
+                    "##SplashLogo", "Browse##splash", "Clear##splash", splash.logo, FILE_DIALOG_IMAGE, "< Default >");
                 if (beginSettingsRow("Background", splash.background != defaults.background)) splash.background = defaults.background;
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::ColorEdit3("##SplashBackground", &splash.background.x);
