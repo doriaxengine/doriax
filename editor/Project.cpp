@@ -5268,6 +5268,19 @@ std::string editor::Project::checkRootDir(const std::filesystem::path& dir, cons
     return checkRootDirOf(projectPath, dir, name);
 }
 
+// the maps the Terrain Editor and the AI tools made in a folder
+static std::vector<std::filesystem::path> findTerrainMapFiles(const std::filesystem::path& folder, std::error_code& ec){
+    std::vector<std::filesystem::path> maps;
+    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)){
+        const std::string name = editor::FileUtils::pathToUtf8(it->path().filename());
+        std::error_code fileEc;
+        if (it->is_regular_file(fileEc) && (name.rfind("terrain_edit_", 0) == 0 || name.rfind("terrain_ai_", 0) == 0)){
+            maps.push_back(it->path());
+        }
+    }
+    return maps;
+}
+
 std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& dir) const{
     const std::string shown = "The terrain maps directory \"" + FileUtils::pathToGenericUtf8(dir) + "\"";
     const fs::path normal = dir.lexically_normal();
@@ -5819,16 +5832,22 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     // Generated maps follow the assets root, moved before references resolve against it
     const fs::path oldTerrainMaps = oldAssetsRoot / terrainMapsDir;
     const fs::path newTerrainMaps = newAssetsRoot / terrainMapsDir;
-    const bool moveTerrainMaps = assetsChanged && fs::is_directory(oldTerrainMaps, ec) &&
-        !isInsideRoot(oldTerrainMaps, newAssetsRoot) && !isInsideRoot(newAssetsRoot, oldTerrainMaps);
+    std::vector<fs::path> terrainMaps;
+    if (assetsChanged && fs::is_directory(oldTerrainMaps, ec) &&
+            !isInsideRoot(oldTerrainMaps, newAssetsRoot) && !isInsideRoot(newAssetsRoot, oldTerrainMaps)){
+        terrainMaps = findTerrainMapFiles(oldTerrainMaps, ec);
+    }
 
     std::string blocker = findBlocker(assetSources, oldAssetsRoot, newAssetsRoot);
     if (blocker.empty()){
         blocker = findBlocker(luaSources, oldLuaRoot, newLuaRoot);
     }
-    if (blocker.empty() && moveTerrainMaps){
-        const fs::path escape = findEscape(oldTerrainMaps, newTerrainMaps, newAssetsRoot);
-        const fs::path clash = findContentClash(oldTerrainMaps, newTerrainMaps);
+    for (const fs::path& map : terrainMaps){
+        if (!blocker.empty()){
+            break;
+        }
+        const fs::path escape = findEscape(map, newTerrainMaps / map.filename(), newAssetsRoot);
+        const fs::path clash = findContentClash(map, newTerrainMaps / map.filename());
         if (!escape.empty()){
             blocker = escape.string() + " would leave " + newAssetsRoot.string() + " through a link";
         }else if (!clash.empty()){
@@ -5850,8 +5869,8 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         return fail("Asset directories not changed: " + blocker);
     }
 
-    if (moveTerrainMaps){
-        moveEntry(oldTerrainMaps, newTerrainMaps);
+    for (const fs::path& map : terrainMaps){
+        moveEntry(map, newTerrainMaps / map.filename());
     }
 
     for (const fs::path& source : assetSources){
