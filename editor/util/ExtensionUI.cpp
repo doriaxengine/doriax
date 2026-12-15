@@ -83,8 +83,9 @@ namespace {
         }
         std::string shown = label;
         while (!shown.empty() && ImGui::CalcTextSize((shown + "...").c_str()).x > width) {
-            shown.pop_back();
+            // a whole character: its continuation bytes, then its first
             while (!shown.empty() && (static_cast<unsigned char>(shown.back()) & 0xC0) == 0x80) shown.pop_back();
+            if (!shown.empty()) shown.pop_back();
         }
         ImGui::TextUnformatted((shown + "...").c_str());
         ImGui::SetItemTooltip("%s", label.c_str());
@@ -103,12 +104,11 @@ namespace {
         const float textWidth = ImGui::CalcTextSize(name.c_str()).x + ImGui::GetStyle().ItemInnerSpacing.x;
         const float width = std::min(labelColumnWidth(textWidth), ImGui::GetContentRegionAvail().x * 0.45f);
         if (!rowsOpen && !rowsFailed) {
-            // ImGui keeps a column's first width
-            const std::string id = "##fields" + std::to_string(tableCount++) + "_" + std::to_string(static_cast<int>(width));
+            const std::string id = "##fields" + std::to_string(tableCount++);
             rowsOpen = ImGui::BeginTable(id.c_str(), 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings);
             rowsFailed = !rowsOpen;
             if (rowsOpen) {
-                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, width);
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, std::max(1.0f, width));
                 ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
             }
         }
@@ -146,7 +146,7 @@ void editor::ExtensionUI::text(const std::string& text) {
 
 void editor::ExtensionUI::textWrapped(const char* text) {
     leaveRows();
-    afterSameLine = false;
+    fitLine(std::min(ImGui::CalcTextSize(text).x, ImGui::GetFontSize() * 8.0f));
     ImGui::TextWrapped("%s", text);
 }
 
@@ -213,11 +213,15 @@ bool editor::ExtensionUI::inputText(const char* label, std::string& text) {
 
 bool editor::ExtensionUI::inputPath(const char* label, std::string& path, bool folder) {
     const std::string id = beginField(label);
-    const float browse = buttonWidth("Browse") + ImGui::GetStyle().ItemSpacing.x;
-    ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - browse));
+    const float browseWidth = buttonWidth("Browse") + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - browseWidth));
     bool changed = textField(id, path);
     ImGui::SameLine();
-    if (ImGui::Button((std::string("Browse") + id).c_str())) {
+    // a "###" label would give the field's id to the button too
+    ImGui::PushID(id.c_str());
+    const bool browse = ImGui::Button("Browse");
+    ImGui::PopID();
+    if (browse) {
         std::error_code ec;
         fs::path start = FileUtils::pathFromUtf8(path);
         if (!fs::is_directory(start, ec)) start = start.parent_path();

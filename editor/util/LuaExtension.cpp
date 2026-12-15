@@ -433,7 +433,7 @@ namespace {
 
     int luaSetScriptSource(lua_State* L) {
         const char* script = luaL_checkstring(L, 1);
-        const char* source = luaL_checkstring(L, 2);
+        const char* source = luaL_optstring(L, 2, "");
         bool failed = false;
         {
             failed = pushError(L, getExtension(L)->setScriptSource(script, source));
@@ -456,8 +456,7 @@ namespace {
         }
         bool failed = false;
         {
-            editor::LuaExtension* extension = getExtension(L);
-            for (int i = 0; i < count && !failed; i++) failed = pushError(L, extension->excludeFromExport(lua_tostring(L, 2 + i)));
+            failed = pushError(L, getExtension(L)->excludeFromExport(takeTexts(L, 2, count)));
         }
         return raise(L, failed);
     }

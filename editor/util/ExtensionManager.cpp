@@ -860,16 +860,35 @@ namespace {
 
 std::string editor::ExtensionManager::findScriptSource(const fs::path& script) const {
     if (!project || script.empty()) return "";
-    const fs::path relative = script.is_absolute() ? script.lexically_relative(project->getProjectPath()) : script;
-    const std::string path = FileUtils::pathToGenericUtf8(relative.lexically_normal());
+    const fs::path root = project->getProjectPath().lexically_normal();
+    fs::path relative = script.is_absolute() ? script.lexically_normal().lexically_relative(root) : script.lexically_normal();
+    // a path through a link or a ".." the project path has
+    if (script.is_absolute() && (relative.empty() || *relative.begin() == "..")) {
+        std::error_code ec;
+        relative = fs::weakly_canonical(script, ec).lexically_relative(fs::weakly_canonical(root, ec));
+    }
+    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") return "";
+    const std::string path = FileUtils::pathToGenericUtf8(relative);
+    // the exact one first, then the longest pattern
+    std::string found;
+    size_t best = 0;
     for (const auto& part : extensions) {
         for (const EditorExtension::ScriptSource& entry : part->scriptSources) {
+            const bool exact = entry.script.find('*') == std::string::npos;
+            const size_t rank = exact ? std::string::npos : entry.script.size();
+            if (!found.empty() && rank <= best) continue;
             const std::string source = mapScriptSource(entry, path);
+            if (source.empty()) continue;
+            const fs::path sourcePath = FileUtils::pathFromUtf8(source).lexically_normal();
+            const bool inside = !sourcePath.empty() && !sourcePath.is_absolute()
+                && std::none_of(sourcePath.begin(), sourcePath.end(), [](const fs::path& piece) { return piece == ".."; });
             std::error_code ec;
-            if (!source.empty() && fs::is_regular_file(project->getProjectPath() / FileUtils::pathFromUtf8(source), ec)) return source;
+            if (!inside || !fs::is_regular_file(root / sourcePath, ec)) continue;
+            found = FileUtils::pathToGenericUtf8(sourcePath);
+            best = rank;
         }
     }
-    return "";
+    return found;
 }
 
 std::vector<std::string> editor::ExtensionManager::getExportExclusions() const {

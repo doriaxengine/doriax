@@ -136,23 +136,50 @@ namespace {
         return (relative.empty() || *relative.begin() == "..") ? fs::path() : relative;
     }
 
-    // '*' and '?' within a name
-    bool globMatch(const char* pattern, const char* text) {
-        if (*pattern == '\0') return *text == '\0';
-        if (*pattern == '*') return globMatch(pattern + 1, text) || (*text && *text != '/' && globMatch(pattern, text + 1));
-        if (*text == '\0') return false;
-        const bool same = (*pattern == '?') ? *text != '/' : *pattern == *text;
-        return same && globMatch(pattern + 1, text + 1);
+    // '*' and '?' within a name, with no backtracking blowup
+    bool globName(const std::string& pattern, const std::string& text) {
+        size_t p = 0, t = 0, star = std::string::npos, mark = 0;
+        while (t < text.size()) {
+            if (p < pattern.size() && pattern[p] != '*' && (pattern[p] == '?' || pattern[p] == text[t])) {
+                p++;
+                t++;
+            } else if (p < pattern.size() && pattern[p] == '*') {
+                star = p++;
+                mark = t;
+            } else if (star != std::string::npos) {
+                p = star + 1;
+                t = ++mark;
+            } else {
+                return false;
+            }
+        }
+        while (p < pattern.size() && pattern[p] == '*') p++;
+        return p == pattern.size();
     }
 
-    // names match at any depth, paths from the project folder
+    // each part between '/' on its own, so '*' never takes a '/'
+    bool globMatch(const std::string& pattern, const std::string& text) {
+        size_t p = 0, t = 0;
+        while (true) {
+            const size_t pEnd = pattern.find('/', p);
+            const size_t tEnd = text.find('/', t);
+            if (!globName(pattern.substr(p, pEnd - p), text.substr(t, tEnd - t))) return false;
+            if (pEnd == std::string::npos || tEnd == std::string::npos) return pEnd == tEnd;
+            p = pEnd + 1;
+            t = tEnd + 1;
+        }
+    }
+
+    // names match at any depth, paths and "/name" from the project
     bool matchesExclusion(const std::string& pattern, const std::string& relative) {
-        const bool name = pattern.find('/') == std::string::npos;
+        const bool anchored = !pattern.empty() && pattern[0] == '/';
+        const std::string clean = anchored ? pattern.substr(1) : pattern;
+        const bool name = !anchored && clean.find('/') == std::string::npos;
         size_t start = 0;
         while (true) {
             const size_t end = relative.find('/', start);
             const std::string part = name ? relative.substr(start, end - start) : relative.substr(0, end);
-            if (globMatch(pattern.c_str(), part.c_str())) return true;
+            if (globMatch(clean, part)) return true;
             if (end == std::string::npos) return false;
             start = end + 1;
         }
@@ -1062,6 +1089,10 @@ void editor::Exporter::startExport(Project* proj, const ExportConfig& cfg) {
 
     const std::string stopped = preparePlugins(proj, cfg);
     pluginExclusions = getEditorHost().getExportExclusions();
+    // as the copies walk it, through links and ".."
+    std::error_code rootEc;
+    pluginRoot = fs::weakly_canonical(proj->getProjectPath(), rootEc);
+    if (rootEc) pluginRoot = proj->getProjectPath();
 
     this->project = proj;
     this->config = cfg;
@@ -1088,6 +1119,10 @@ bool editor::Exporter::exportProject(Project* proj, const ExportConfig& cfg) {
 
     const std::string stopped = preparePlugins(proj, cfg);
     pluginExclusions = getEditorHost().getExportExclusions();
+    // as the copies walk it, through links and ".."
+    std::error_code rootEc;
+    pluginRoot = fs::weakly_canonical(proj->getProjectPath(), rootEc);
+    if (rootEc) pluginRoot = proj->getProjectPath();
 
     this->project = proj;
     this->config = cfg;
@@ -2366,7 +2401,7 @@ bool editor::Exporter::copyGenerated() try {
 
 bool editor::Exporter::isLeftOutByPlugins(const fs::path& path) const {
     if (pluginExclusions.empty()) return false;
-    const fs::path relative = pathBelow(path, project->getProjectPath());
+    const fs::path relative = pathBelow(path, pluginRoot);
     if (relative.empty()) return false;
     const std::string text = FileUtils::pathToGenericUtf8(relative);
     return std::any_of(pluginExclusions.begin(), pluginExclusions.end(), [&text](const std::string& pattern) {
@@ -2484,15 +2519,15 @@ bool editor::Exporter::copyAssets() try {
             return false;
         }
 
-        warnLinkedFolder(entry);
-        // Plugin platform code is built into the app by its own export step
-        if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
-        if (NativePlugins::isDescriptor(entry.path())) continue;
         // what editor extensions keep out, as their sources
         if (isLeftOutByPlugins(entry.path())) {
             if (entry.is_directory()) it.disable_recursion_pending();
             continue;
         }
+        warnLinkedFolder(entry);
+        // Plugin platform code is built into the app by its own export step
+        if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
+        if (NativePlugins::isDescriptor(entry.path())) continue;
 
         // Skip project support files that should not ship as assets
         if (shouldSkipExportSupportFile(relPath)) continue;
@@ -2740,15 +2775,15 @@ bool editor::Exporter::copyLua() try {
         std::string firstComponent = relPath.begin()->string();
         if (!firstComponent.empty() && (firstComponent[0] == '.' || firstComponent == "build")) { it.disable_recursion_pending(); continue; }
 
-        warnLinkedFolder(entry);
-        // Plugin platform code is built into the app by its own export step
-        if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
-        if (NativePlugins::isDescriptor(entry.path())) continue;
         // what editor extensions keep out, as their sources
         if (isLeftOutByPlugins(entry.path())) {
             if (entry.is_directory()) it.disable_recursion_pending();
             continue;
         }
+        warnLinkedFolder(entry);
+        // Plugin platform code is built into the app by its own export step
+        if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
+        if (NativePlugins::isDescriptor(entry.path())) continue;
 
         // Skip project support files that should not ship in the Lua directory
         if (shouldSkipExportSupportFile(relPath)) continue;

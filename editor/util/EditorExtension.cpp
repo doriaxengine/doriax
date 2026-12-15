@@ -305,7 +305,8 @@ std::string editor::EditorExtension::addLanguage(Language language) {
         }
     }
     for (const std::string& mark : language.longStrings) {
-        if (mark.empty() || mark.find_first_of(" \t") != std::string::npos) return function + ": a long string mark is a text with no spaces";
+        const bool space = std::any_of(mark.begin(), mark.end(), [](unsigned char c) { return std::isspace(c); });
+        if (mark.empty() || space) return function + ": a long string mark is a text with no spaces";
     }
     languages.push_back(std::move(language));
     manager.codeChanged();
@@ -317,8 +318,9 @@ namespace {
     // a path in the project, with "/"; false when it leaves it
     bool cleanProjectPath(std::string& path) {
         std::replace(path.begin(), path.end(), '\\', '/');
+        if (path.empty() || path[0] == '/') return false;
+        path = editor::FileUtils::pathToGenericUtf8(fs::u8path(path).lexically_normal());
         while (path.size() > 1 && path.back() == '/') path.pop_back();
-        if (path.rfind("./", 0) == 0) path.erase(0, 2);
         const fs::path parts = fs::u8path(path);
         const bool up = std::any_of(parts.begin(), parts.end(), [](const fs::path& part) { return part == ".."; });
         return !path.empty() && path != "." && path[0] != '/' && !up && !parts.has_root_name();
@@ -326,19 +328,40 @@ namespace {
 
 }
 
-std::string editor::EditorExtension::excludeFromExport(const std::string& pattern) {
-    std::string clean = pattern;
-    if (!cleanProjectPath(clean)) {
-        return "Editor.excludeFromExport(\"" + pattern + "\"): a pattern is a name, as \"*.ts\", or a path in the project, as \"tools/data\"";
+std::string editor::EditorExtension::excludeFromExport(const std::vector<std::string>& patterns) {
+    // all or none
+    std::vector<std::string> cleaned;
+    for (const std::string& pattern : patterns) {
+        std::string clean = pattern;
+        std::replace(clean.begin(), clean.end(), '\\', '/');
+        const bool root = clean.rfind("./", 0) == 0;
+        if (!cleanProjectPath(clean)) {
+            return "Editor.excludeFromExport(\"" + pattern + "\"): a pattern is a name, as \"*.ts\", or a path in the project, as \"tools/data\"";
+        }
+        // "./name" is at the project folder only
+        if (root && clean.find('/') == std::string::npos) clean = "/" + clean;
+        cleaned.push_back(clean);
     }
-    if (std::find(exportExclusions.begin(), exportExclusions.end(), clean) == exportExclusions.end()) exportExclusions.push_back(clean);
+    for (const std::string& clean : cleaned) {
+        if (std::find(exportExclusions.begin(), exportExclusions.end(), clean) == exportExclusions.end()) exportExclusions.push_back(clean);
+    }
     return "";
 }
 
 std::string editor::EditorExtension::setScriptSource(const std::string& script, const std::string& source) {
     const std::string function = "Editor.setScriptSource(\"" + script + "\", \"" + source + "\")";
     ScriptSource entry{script, source};
-    if (!cleanProjectPath(entry.script) || !cleanProjectPath(entry.source)) return function + ": both are paths in the project";
+    if (!cleanProjectPath(entry.script)) return function + ": the script is a path in the project";
+    if (!Util::isLuaFile(entry.script)) return function + ": the script is a Lua file, as \"scripts/*.lua\"";
+    // no source: the script is its own again
+    if (source.empty()) {
+        const auto found = std::find_if(scriptSources.begin(), scriptSources.end(), [&entry](const ScriptSource& other) { return other.script == entry.script; });
+        if (found == scriptSources.end()) return "";
+        scriptSources.erase(found);
+        manager.codeChanged();
+        return "";
+    }
+    if (!cleanProjectPath(entry.source)) return function + ": the source is a path in the project";
     const auto stars = [](const std::string& text) { return std::count(text.begin(), text.end(), '*'); };
     if (stars(entry.script) > 1 || stars(entry.script) != stars(entry.source)) {
         return function + ": both have one '*' for the same part, as \"scripts/*.lua\" and \"ts/*.ts\", or none";

@@ -633,7 +633,7 @@ int CommandLine::runExportCommand(int argc, char** argv, const char* executableN
         std::string names;
         for (const std::string& name : extensions.getUntrustedPlugins()) names += (names.empty() ? "" : ", ") + name;
         Out::warning("The editor parts of plugins %s do not run, as this project is not trusted on this computer, so their imports "
-                     "and export checks are left out. Pass --trust to run them.", names.c_str());
+                     "and export checks are left out, and what they keep out of exports ships. Pass --trust to run them.", names.c_str());
     }
 
     Exporter exporter;

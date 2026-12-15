@@ -494,7 +494,8 @@ bool isOutside(const fs::path& path) {
 // a script a plugin makes is read only, as its source is what to change
 void applyScriptSource(editor::EditorInstance& instance) {
     if (isOutside(instance.filepath) || instance.isModified) return;
-    instance.madeFrom = editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath);
+    const bool lua = editor::Util::isLuaFile(instance.filepath.string());
+    instance.madeFrom = lua ? editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath) : "";
     instance.editor->SetReadOnly(!instance.madeFrom.empty());
 }
 
@@ -604,7 +605,7 @@ void editor::CodeEditor::updateAllProjectSymbols() {
     for (const auto& [key, instance] : editors) {
         openFiles.insert(key);
         // a file from outside adds nothing to the suggestions
-        if (!instance.editor || instance.editor->IsReadOnly()) continue;
+        if (!instance.editor || isOutside(instance.filepath)) continue;
 
         if (instance.languageType == SyntaxLanguage::Lua) {
             luaContents.push_back(instance.editor->GetText());
@@ -1795,13 +1796,15 @@ void editor::CodeEditor::show() {
     if (currentTime - lastScriptWatchTime >= 1.0) {
         checkExternalScriptChanges();
         lastScriptWatchTime = currentTime;
+        // sources come and go, and saved files may lock
+        for (auto& [key, instance] : editors) applyScriptSource(instance);
     }
 
     std::vector<std::string> openFiles;
     openFiles.reserve(editors.size());
     for (const auto& [key, instance] : editors) {
         // not the files from outside, of no interest to the project's git
-        if (!instance.editor->IsReadOnly()) {
+        if (!isOutside(instance.filepath)) {
             openFiles.push_back(key);
         }
     }
@@ -1885,11 +1888,14 @@ void editor::CodeEditor::show() {
             if (!instance.madeFrom.empty()) {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextDisabled(ICON_FA_LOCK " A plugin makes this file from %s", instance.madeFrom.c_str());
-                ImGui::SameLine();
+                UIUtils::toolbarSameLine("Open Source");
                 if (ImGui::Button("Open Source")) {
-                    const std::string source = (project->getProjectPath() / FileUtils::pathFromUtf8(instance.madeFrom)).string();
+                    const fs::path root = project->getProjectPath();
+                    const std::string source = (root / FileUtils::pathFromUtf8(instance.madeFrom)).string();
                     // the list of open files changes: after this frame
-                    Backend::getApp().enqueueMainThreadTask([this, source]() { openFile(source, true); });
+                    Backend::getApp().enqueueMainThreadTask([this, root, source]() {
+                        if (project && project->getProjectPath() == root) openScript(source);
+                    });
                 }
             }
 

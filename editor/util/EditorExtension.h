@@ -160,7 +160,7 @@ namespace doriax::editor {
         std::string addAssetType(AssetType type);
         std::string setThumbnail(const std::string& path, const std::string& image);
         std::string addLanguage(Language language);
-        std::string excludeFromExport(const std::string& pattern);
+        std::string excludeFromExport(const std::vector<std::string>& patterns);
         std::string setScriptSource(const std::string& script, const std::string& source);
         ai::Json getSetting(const std::string& name, bool user) const;
         std::string setSetting(const std::string& name, const ai::Json& value, bool user);

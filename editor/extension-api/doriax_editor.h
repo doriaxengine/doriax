@@ -222,12 +222,12 @@ typedef struct DoriaxEditorApi {
     int (*uiInputPath)(void* host, const char* label, char* path, int size, int folder);
     /* Returns NULL, or why not */
     const char* (*addLanguage)(void* host, const DoriaxEditorLanguage* language);
-    /* What exports leave out: a name, as "*.ts", or a path in the project,
-     * as "tools/data". Returns NULL, or why not */
-    const char* (*excludeFromExport)(void* host, const char* pattern);
-    /* A script the plugin makes from another file, as "scripts/Box.lua"
-     * from "ts/Box.ts"; '*' stands for the same part of both. Returns
-     * NULL, or why not */
+    /* What exports leave out: names, as "*.ts", or paths in the project,
+     * as "tools/data". All or none: returns NULL, or why not */
+    const char* (*excludeFromExport)(void* host, const char* const* patterns, int count);
+    /* A Lua script the plugin makes from another file, as "scripts/Box.lua"
+     * from "ts/Box.ts"; '*' stands for the same part of both. A NULL
+     * source removes it. Returns NULL, or why not */
     const char* (*setScriptSource)(void* host, const char* script, const char* source);
 } DoriaxEditorApi;
 

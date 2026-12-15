@@ -3172,7 +3172,7 @@ std::string editor::App::runPluginEvent(const std::string& event, const std::vec
 }
 
 std::vector<std::string> editor::App::getExportExclusions() const {
-    return extensions.getExportExclusions();
+    return isMainThread() ? extensions.getExportExclusions() : std::vector<std::string>();
 }
 
 std::string editor::App::importPluginAssets() {

@@ -529,6 +529,10 @@ void CustomTextEditor::SetLanguage(SyntaxLanguage lang) {
 void CustomTextEditor::SetCustomLanguage(const LanguageDefinition& definition) {
     language = SyntaxLanguage::Custom;
     languageDef = definition;
+    // the longest mark first, so """ wins over "
+    auto& marks = languageDef.longStrings;
+    marks.erase(std::remove(marks.begin(), marks.end(), std::string()), marks.end());
+    std::stable_sort(marks.begin(), marks.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
     initializeLanguage();
     initializeSuggestions();
 }
@@ -832,8 +836,24 @@ int CustomTextEditor::multiLineTokenAt(const std::string& line, int i, OpenToken
 
 int CustomTextEditor::scanOpenToken(const std::string& line, int i, OpenToken& open) const {
     int len = static_cast<int>(line.size());
-    const bool longString = std::find(languageDef.longStrings.begin(), languageDef.longStrings.end(), open.end) != languageDef.longStrings.end();
-    if (open.type != TokenType::String || longString || open.end.size() != 1 || languageDef.quotes.find(open.end[0]) == std::string::npos) {
+    const bool longString = open.type == TokenType::String
+        && std::find(languageDef.longStrings.begin(), languageDef.longStrings.end(), open.end) != languageDef.longStrings.end();
+    // a long string across lines, where a backslash escapes its mark
+    if (longString) {
+        while (i < len) {
+            if (line[i] == '\\') {
+                i += 2;
+            } else if (line.compare(i, open.end.size(), open.end) == 0) {
+                const int end = i + static_cast<int>(open.end.size());
+                open = OpenToken();
+                return end;
+            } else {
+                ++i;
+            }
+        }
+        return len;
+    }
+    if (open.type != TokenType::String || open.end.size() != 1 || languageDef.quotes.find(open.end[0]) == std::string::npos) {
         size_t endPos = line.find(open.end, i);
         if (endPos == std::string::npos) return len;
         i = static_cast<int>(endPos + open.end.size());

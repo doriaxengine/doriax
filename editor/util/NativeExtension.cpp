@@ -460,9 +460,9 @@ namespace {
         return extension->answer(extension->setScriptSource(orEmpty(script), orEmpty(source)));
     }
 
-    const char* apiExcludeFromExport(void* host, const char* pattern) {
+    const char* apiExcludeFromExport(void* host, const char* const* patterns, int count) {
         editor::NativeExtension* extension = self(host);
-        return extension->answer(extension->excludeFromExport(orEmpty(pattern)));
+        return extension->answer(extension->excludeFromExport(texts(patterns, count)));
     }
 
     const char* apiGetSetting(void* host, const char* name, int user) {

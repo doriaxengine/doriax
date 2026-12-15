@@ -9964,7 +9964,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 if (!madeFrom.empty()) {
                     const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
                     const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
-                    typeLabel = " [" + (language ? language->name : extension.substr(std::min<size_t>(1, extension.size()))) + "]";
+                    if (language || extension.size() > 1) typeLabel = " [" + (language ? language->name : extension.substr(1)) + "]";
                 }
             }
         }

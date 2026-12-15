@@ -114,6 +114,7 @@ namespace doriax::editor {
         void collectLeftOutSources();
         // patterns of editor extensions, relative to the project
         std::vector<std::string> pluginExclusions;
+        std::filesystem::path pluginRoot;
         bool isLeftOutByPlugins(const std::filesystem::path& path) const;
 
         // Scales values passed to setProgress so the generation steps (written

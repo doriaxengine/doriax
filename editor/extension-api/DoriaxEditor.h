@@ -1049,14 +1049,25 @@ namespace doriax_editor {
             detail::check(detail::api()->addLanguage(detail::api()->host, &info));
         }
 
-        // What exports leave out: a name, as "*.ts", or a path in the
-        // project, as "tools/data"
-        inline void excludeFromExport(const std::string& pattern) {
-            detail::check(detail::api()->excludeFromExport(detail::api()->host, pattern.c_str()));
+        // What exports leave out: names, as "*.ts", or paths in the
+        // project, as "tools/data"; all or none
+        inline void excludeFromExport(const std::vector<std::string>& patterns) {
+            std::vector<const char*> list;
+            for (const std::string& pattern : patterns) list.push_back(pattern.c_str());
+            detail::check(detail::api()->excludeFromExport(detail::api()->host, list.data(), static_cast<int>(list.size())));
         }
 
-        // A script the plugin makes from another file, as "scripts/Box.lua"
-        // from "ts/Box.ts"; '*' stands for the same part of both
+        inline void excludeFromExport(std::initializer_list<std::string> patterns) {
+            excludeFromExport(std::vector<std::string>(patterns));
+        }
+
+        inline void excludeFromExport(const std::string& pattern) {
+            excludeFromExport(std::vector<std::string>{pattern});
+        }
+
+        // A Lua script the plugin makes from another file, as "scripts/Box.lua"
+        // from "ts/Box.ts"; '*' stands for the same part of both. An empty
+        // source removes it
         inline void setScriptSource(const std::string& script, const std::string& source) {
             detail::check(detail::api()->setScriptSource(detail::api()->host, script.c_str(), source.c_str()));
         }
