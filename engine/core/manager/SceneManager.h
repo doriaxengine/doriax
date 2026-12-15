@@ -6,6 +6,7 @@
 
 #include "Export.h"
 #include "texture/Texture.h"
+#include "math/Vector3.h"
 #include <string>
 #include <functional>
 #include <vector>
@@ -43,6 +44,28 @@ namespace doriax {
 
     class DORIAX_API SceneManager {
     private:
+        friend class Engine;
+        friend class Input;
+
+#ifdef DORIAX_NO_SPLASH
+        static constexpr bool waitingForFirstScene() { return false; }
+        static constexpr bool hasSplashScreen() { return false; }
+        static constexpr bool isGameView() { return true; }
+        static constexpr bool splashHoldsUpdates() { return false; }
+#else
+        struct SplashScreen;
+        static std::unique_ptr<SplashScreen> splash;
+        static bool waitingForFirstScene();
+        static bool hasSplashScreen();
+        // False for the other scene views the editor draws during Play
+        static bool isGameView();
+        // Loaded, with the cover still opaque: the game waits to be seen
+        static bool splashHoldsUpdates();
+        static void drawSplashScreen();
+        static void releaseSplashView();
+        static void clearSplashScreen();
+#endif
+
         struct SceneEntry {
             uint32_t id;
             std::string name;
@@ -142,6 +165,19 @@ namespace doriax {
         // Runs the deferred transition. Called by Engine before the scenes update.
         static void applyPendingLoad();
 
+#ifndef DORIAX_NO_SPLASH
+        // Call before the first loadScene(). The logo fades in over a solid sRGB
+        // background. The whole overlay fades out after both loading and the
+        // minimum duration (including fade-in) finish. Times are in seconds.
+        // Once loaded, the game does not update until the fade-out starts.
+        // Needs Splash Screen enabled in the project settings: exports with it
+        // disabled leave this function out, and a script calling it won't build.
+        static void showSplashScreen(std::vector<unsigned char> logo, Vector3 background,
+                                     float duration, float fadeIn, float fadeOut);
+
+        // The editor identifies the Play tab independently of its current scene.
+        static void setGameView(bool gameView);
+#endif
         // Scene stack shown on top while loadScene() switches stacks, until the new stack
         // has loaded. An empty name or 0 disables it.
         static bool setLoadingScene(const std::string& name);

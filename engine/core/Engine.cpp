@@ -42,12 +42,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 
 using namespace doriax;
 
 static constexpr double UI_NAVIGATION_DELAY = 0.4;
 static constexpr double UI_NAVIGATION_RATE = 0.1;
 static constexpr int UI_KEYBOARD = -1; // submit source that isn't a gamepad
+
+#ifndef DORIAX_NO_SPLASH
+// Compare the first observed state to the final state once the game can listen.
+static std::map<int, bool> initialGamepads;
+static bool pauseSkipped = false; // its resume is skipped too
+#endif
 
 // thread_local cannot be a data member of a DLL-exported class (MSVC C2492).
 // Keep the TLS counter as file-local storage and expose it via a plain function.
@@ -181,8 +189,8 @@ void Engine::setScene(Scene* scene){
 
             //main scene is allways first scene
             scenes.insert(scenes.begin(), scene);
-            mainScene = scene;
         }
+        mainScene = scene;
     }
 
     // includeScene() runs scene->load(), which can re-enter the scene list, so it stays
@@ -196,6 +204,7 @@ void Engine::setScene(Scene* scene){
 
 Scene* Engine::getScene(){
     std::lock_guard<std::mutex> lock(sceneListMutex);
+    if (scenes.empty()) return nullptr;
     return Engine::scenes[0];
 }
 
@@ -374,6 +383,7 @@ Scene* Engine::getMainScene(){
 
 Scene* Engine::getLastScene(){
     std::lock_guard<std::mutex> lock(sceneListMutex);
+    if (scenes.empty()) return nullptr;
     return scenes.back();
 }
 
@@ -788,7 +798,7 @@ void Engine::beginCompositeFramebuffer(){
 // per commit, so stacked scenes draw offscreen and are presented once. The other
 // backends draw them straight to the swapchain (re-check when sokol_gfx is updated)
 #if defined(SOKOL_VULKAN)
-    if (framebuffer || scenes.size() <= 1)
+    if (framebuffer || scenes.size() + (SceneManager::hasSplashScreen() && SceneManager::isGameView()) <= 1)
         return;
 
     if (ensureCompositeFramebuffer())
@@ -1093,7 +1103,7 @@ void Engine::systemViewLoaded(){
     TextureDataPool::cancelShutdown();
 
     viewLoaded = true;
-    onViewLoaded.call();
+    if (SceneManager::isGameView() && !SceneManager::waitingForFirstScene()) onViewLoaded.call();
 
     if (framebuffer){
         framebuffer->create();
@@ -1189,7 +1199,7 @@ void Engine::systemViewChanged(){
 
     updateCameraSizes();
 
-    onViewChanged.call();
+    if (SceneManager::isGameView() && !SceneManager::waitingForFirstScene()) onViewChanged.call();
 }
 
 Vector2 Engine::getIntegerScaleSize(){
@@ -1260,17 +1270,71 @@ void Engine::runFrame(bool draw){
 
     frameRunning = true;
 
-    // ad, purchase and plugin events the platform sent since the last frame
-    AdMob::dispatchEvents();
-    InAppPurchase::dispatchEvents();
-    WebPortal::dispatchEvents();
-    NativePlugin::dispatchEvents();
+    // The editor may render several tabs in one frame. Only Play owns game
+    // events and the loading state. Other tabs still update their own scenes.
+    const bool gameView = SceneManager::isGameView();
+    const bool starting = SceneManager::waitingForFirstScene();
+#ifndef DORIAX_NO_SPLASH
+    auto drawSplash = [gameView] {
+        if (gameView && SceneManager::hasSplashScreen()){
+            // Cover even the bars of a letterboxed game, in screen pixels.
+            const Rect gameRect = viewRect;
+            const int gameWidth = canvasWidth, gameHeight = canvasHeight;
+            canvasWidth = System::instance().getScreenWidth();
+            canvasHeight = System::instance().getScreenHeight();
+            viewRect.setRect(0, 0, canvasWidth, canvasHeight);
+            SceneManager::drawSplashScreen();
+            viewRect = gameRect;
+            canvasWidth = gameWidth;
+            canvasHeight = gameHeight;
+        }
+    };
 
-    // what the peers sent since the last frame
-    Network::update();
+    // Until the factory runs there is no game scene for callbacks to access.
+    // Keep presenting the cover, then deliver the deferred view events once.
+    if (starting && gameView) {
+        SceneManager::applyPendingLoad();
+        if (SceneManager::waitingForFirstScene()) {
+            if (draw) {
+                beginFrameStats();
+                drawSplash();
+            }
+            SystemRender::commit();
+            frameRunning = false;
+            drawSemaphore.release();
+            return;
+        }
+        if (viewLoaded) {
+            onViewLoaded.call();
+            systemViewChanged();
+        }
+    }
+#endif
 
-    // a transition requested during the last frame; one requested by its factory waits again
-    SceneManager::applyPendingLoad();
+    if (gameView) {
+        // ad, purchase and plugin events the platform sent since the last frame
+        AdMob::dispatchEvents();
+        InAppPurchase::dispatchEvents();
+        WebPortal::dispatchEvents();
+        NativePlugin::dispatchEvents();
+
+        // what the peers sent since the last frame
+        Network::update();
+
+        // a transition requested during the last frame; one requested by its factory waits again
+        if (!starting) SceneManager::applyPendingLoad();
+
+#ifndef DORIAX_NO_SPLASH
+        if (!initialGamepads.empty()){
+            for (const auto& [gamepad, wasConnected] : std::exchange(initialGamepads, {})){
+                const bool connected = Input::isGamepadConnected(gamepad);
+                if (connected == wasConnected) continue;
+                if (connected) onGamepadConnect.call(gamepad);
+                else onGamepadDisconnect.call(gamepad);
+            }
+        }
+#endif
+    }
 
     // the main scene changed what its view fits to
     if (viewLoaded && getIntegerScaleSize() != integerScaleSize){
@@ -1282,7 +1346,9 @@ void Engine::runFrame(bool draw){
         beginCompositeFramebuffer();
 
     // avoid increment updateTimeCount after resume
-    if (!paused) {
+    if (!gameView && !paused) {
+        for (Scene* scene : scenes) scene->update(deltatime);
+    } else if (!paused && !SceneManager::splashHoldsUpdates()) {
         // a duplicated scene advances its systems more than once per frame
         static bool warnedDuplicatedScene = false;
         if (!warnedDuplicatedScene) {
@@ -1359,10 +1425,10 @@ void Engine::runFrame(bool draw){
     }
 
     // RPCs of this frame leave now, not with the next one
-    Network::flush();
+    if (gameView) Network::flush();
 
     if (draw){
-        Engine::onDraw.call();
+        if (gameView) Engine::onDraw.call();
 
         // again for a scene stack loaded during the update
         beginCompositeFramebuffer();
@@ -1372,6 +1438,9 @@ void Engine::runFrame(bool draw){
             scenes[i]->draw();
         }
 
+#ifndef DORIAX_NO_SPLASH
+        drawSplash();
+#endif
         endCompositeFramebuffer();
     }else{
         // draw() moves the waves; this frame has no draw
@@ -1421,7 +1490,10 @@ void Engine::systemViewDestroyed(){
     drawSemaphore.acquire();
     
     viewLoaded = false;
-    Engine::onViewDestroyed.call();
+    if (!SceneManager::waitingForFirstScene()) Engine::onViewDestroyed.call();
+#ifndef DORIAX_NO_SPLASH
+    SceneManager::releaseSplashView();
+#endif
 
     //TODO: must destroy all scenes (even if not a layer)
     for (int i = 0; i < scenes.size(); i++){
@@ -1448,6 +1520,11 @@ void Engine::systemViewDestroyed(){
 
 void Engine::systemShutdown(){
     Engine::onShutdown.call();
+#ifndef DORIAX_NO_SPLASH
+    SceneManager::clearSplashScreen();
+    initialGamepads.clear();
+    pauseSkipped = false;
+#endif
 
     // before the Lua state closes under their callbacks
     AdMob::clearSubscriptions();
@@ -1468,7 +1545,12 @@ void Engine::systemShutdown(){
 
 void Engine::systemPause(){
     // first, so audio the game pauses here stays paused after the resume
+#ifndef DORIAX_NO_SPLASH
+    pauseSkipped = SceneManager::waitingForFirstScene();
+    if (!pauseSkipped) Engine::onPause.call();
+#else
     Engine::onPause.call();
+#endif
     AudioSystem::systemPause();
     NativePlugin::pausePlugins();
     paused = true;
@@ -1477,7 +1559,12 @@ void Engine::systemPause(){
 void Engine::systemResume(){
     AudioSystem::systemResume();
     NativePlugin::resumePlugins();
+#ifndef DORIAX_NO_SPLASH
+    if (!pauseSkipped && !SceneManager::waitingForFirstScene()) Engine::onResume.call();
+    pauseSkipped = false;
+#else
     Engine::onResume.call();
+#endif
     paused = false;
 }
 
@@ -1504,6 +1591,14 @@ void Engine::systemTouchStart(int pointer, float x, float y){
     if (transformCoordPos(x, y)){
         //-----------------
         Input::addTouch(pointer, x, y);
+        if (SceneManager::hasSplashScreen()){
+            // polled state only, the game gets no events under the splash
+            if (callMouseInTouchEvent){
+                Input::addMousePressed(D_MOUSE_BUTTON_1);
+                Input::setMousePosition(x, y);
+            }
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1531,6 +1626,13 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
     if (transformCoordPos(x, y)){
         //-----------------
         Input::removeTouch(pointer);
+        if (SceneManager::hasSplashScreen()){
+            if (callMouseInTouchEvent){
+                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+                Input::setMousePosition(x, y);
+            }
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1561,6 +1663,10 @@ void Engine::systemTouchMove(int pointer, float x, float y){
     if (transformCoordPos(x, y)){
         //-----------------
         Input::setTouchPosition(pointer, x, y);
+        if (SceneManager::hasSplashScreen()){
+            if (callMouseInTouchEvent) Input::setMousePosition(x, y);
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1585,6 +1691,11 @@ void Engine::systemTouchMove(int pointer, float x, float y){
 
 void Engine::systemTouchCancel(){
     //-----------------
+    if (SceneManager::hasSplashScreen()){
+        if (callMouseInTouchEvent && !Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        Input::clearTouches();
+        return;
+    }
     std::vector<Touch> cancelled = Input::getTouches();
     Input::clearTouches();
     for (const Touch& touch : cancelled)
@@ -1594,6 +1705,12 @@ void Engine::systemTouchCancel(){
 
 void Engine::systemTouchCancel(int pointer){
     // Drop this finger only. Pointer-up would release the control and can click it.
+    if (SceneManager::hasSplashScreen()){
+        if (Input::rawTouchIndex(pointer) == size_t(-1)) return;
+        Input::removeTouch(pointer);
+        if (callMouseInTouchEvent && Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        return;
+    }
     size_t index = Input::findTouchIndex(pointer);
     if (index == -1)
         return;
@@ -1609,6 +1726,10 @@ void Engine::systemMouseDown(int button, float x, float y, int mods){
         Input::setMousePosition(x, y);
         if (mods != 0)
             Input::setModifiers(mods);
+        if (SceneManager::hasSplashScreen()){
+            if (callTouchInMouseEvent) Input::addTouch(0, x, y);
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1638,6 +1759,10 @@ void Engine::systemMouseUp(int button, float x, float y, int mods){
         Input::setMousePosition(x, y);
         if (mods != 0)
             Input::setModifiers(mods);
+        if (SceneManager::hasSplashScreen()){
+            if (callTouchInMouseEvent) Input::removeTouch(0);
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1667,6 +1792,10 @@ void Engine::systemMouseMove(float x, float y, int mods){
         Input::setMousePosition(x, y);
         if (mods != 0)
             Input::setModifiers(mods);
+        if (SceneManager::hasSplashScreen()){
+            if (callTouchInMouseEvent) Input::setTouchPosition(0, x, y);
+            return;
+        }
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
@@ -1692,6 +1821,7 @@ void Engine::systemMouseMove(float x, float y, int mods){
 }
 
 bool Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
+    if (SceneManager::hasSplashScreen()) return true;
     //-----------------
     Input::setMouseScroll(xoffset, yoffset);
     if (mods != 0)
@@ -1717,6 +1847,7 @@ bool Engine::systemMouseScroll(float xoffset, float yoffset, int mods){
 void Engine::systemMouseEnter(){
     //-----------------
     Input::addMouseEntered();
+    if (SceneManager::hasSplashScreen()) return;
     Engine::onMouseEnter.call();
     //-----------------
 }
@@ -1724,6 +1855,7 @@ void Engine::systemMouseEnter(){
 void Engine::systemMouseLeave(){
     //-----------------
     Input::releaseMouseEntered();
+    if (SceneManager::hasSplashScreen()) return;
     for (Scene* scene : getScenesSnapshot()){
         if (scene->canReceiveUIEvents())
             scene->getSystem<UISystem>()->eventOnPointerLeave();
@@ -1930,6 +2062,7 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
     Input::addKeyPressed(key);
     if (mods != 0)
         Input::setModifiers(mods);
+    if (SceneManager::hasSplashScreen()) return true;
 
     if (isSubmitKey(key)){
         uiEventReceived = pressSubmit(UI_KEYBOARD, key, repeat);
@@ -1966,6 +2099,7 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
     //-----------------
     Input::releaseKeyPressed(key);
     Input::setModifiers(mods); // Now it can be 0
+    if (SceneManager::hasSplashScreen()) return;
 
     if (isSubmitKey(key))
         uiEventReceived = releaseSubmit(UI_KEYBOARD, key, true);
@@ -1979,6 +2113,7 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
 }
 
 void Engine::systemCharInput(wchar_t codepoint){
+    if (SceneManager::hasSplashScreen()) return;
     onCharInput.call(codepoint);
 
     // to the field that types, of the scene on top
@@ -1995,18 +2130,28 @@ void Engine::systemCharInput(wchar_t codepoint){
 
 void Engine::systemGamepadConnect(int gamepad, const std::string& name){
     //-----------------
+#ifndef DORIAX_NO_SPLASH
+    if (SceneManager::waitingForFirstScene())
+        initialGamepads.try_emplace(gamepad, Input::isGamepadConnected(gamepad));
+#endif
     Input::addGamepad(gamepad, name);
+    if (SceneManager::waitingForFirstScene()) return;
     Engine::onGamepadConnect.call(gamepad);
     //-----------------
 }
 
 void Engine::systemGamepadDisconnect(int gamepad){
     //-----------------
+#ifndef DORIAX_NO_SPLASH
+    if (SceneManager::waitingForFirstScene())
+        initialGamepads.try_emplace(gamepad, Input::isGamepadConnected(gamepad));
+#endif
     Input::removeGamepad(gamepad);
     stickNavigation.erase(gamepad);
     for (int button = D_GAMEPAD_BUTTON_DPAD_UP; button <= D_GAMEPAD_BUTTON_DPAD_LEFT; button++)
         navigationSources.erase({gamepad, button});
     releaseSubmit(gamepad, D_GAMEPAD_BUTTON_A, false);
+    if (SceneManager::waitingForFirstScene()) return;
     Engine::onGamepadDisconnect.call(gamepad);
     //-----------------
 }
@@ -2014,6 +2159,7 @@ void Engine::systemGamepadDisconnect(int gamepad){
 void Engine::systemGamepadButtonDown(int gamepad, int button){
     //-----------------
     Input::addGamepadButtonPressed(gamepad, button);
+    if (SceneManager::hasSplashScreen()) return;
 
     if (button == D_GAMEPAD_BUTTON_A){
         uiEventReceived = pressSubmit(gamepad, button, false);
@@ -2034,6 +2180,7 @@ void Engine::systemGamepadButtonDown(int gamepad, int button){
 void Engine::systemGamepadButtonUp(int gamepad, int button){
     //-----------------
     Input::releaseGamepadButtonPressed(gamepad, button);
+    if (SceneManager::hasSplashScreen()) return;
 
     if (button == D_GAMEPAD_BUTTON_A)
         uiEventReceived = releaseSubmit(gamepad, button, true);
@@ -2049,6 +2196,7 @@ void Engine::systemGamepadButtonUp(int gamepad, int button){
 void Engine::systemGamepadAxisMove(int gamepad, int axis, float value){
     //-----------------
     Input::setGamepadAxisValue(gamepad, axis, value);
+    if (SceneManager::hasSplashScreen()) return;
 
     uiEventReceived = (axis == D_GAMEPAD_AXIS_LEFT_X || axis == D_GAMEPAD_AXIS_LEFT_Y) && updateStickNavigation(gamepad);
     if (!ignoreEventsHandledByUI || !uiEventReceived)

@@ -7,6 +7,7 @@
 #include "Platform.h"
 #include "Backend.h"
 #include "Engine.h"
+#include "manager/SceneManager.h"
 #include "render/SystemRender.h"
 #include "thread/ResourceProgress.h"
 
@@ -2601,6 +2602,8 @@ void editor::App::engineRender(){
             // would thrash lastActivatedScene. Stays dirty until SceneWindow gives it a size.
             if (width == 0 || height == 0) continue;
 
+            SceneManager::setGameView(sceneProject.playState == ScenePlayState::PLAYING ||
+                                      sceneProject.playState == ScenePlayState::PAUSED);
             SceneRender* sceneRender = sceneProject.sceneRender;
 
             bool sceneChanged = false;
@@ -2711,6 +2714,8 @@ void editor::App::engineRender(){
             }
         }
     }
+
+    SceneManager::setGameView(true);
 
     // A frame resuming after an idle gap measures the gap, not a frame time.
     if (renderedSceneThisFrame && renderedScenePrevFrame){

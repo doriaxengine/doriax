@@ -2315,6 +2315,16 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (loading.delay != defaults.delay) loadingNode["delay"] = loading.delay;
         if (loading.timeout != defaults.timeout) loadingNode["timeout"] = loading.timeout;
         if (loading.asyncLoading != defaults.asyncLoading) loadingNode["asyncLoading"] = loading.asyncLoading;
+        const SplashSettings& splash = loading.splash;
+        const SplashSettings& initial = defaults.splash;
+        YAML::Node screen;
+        if (splash.enabled) screen["enabled"] = true;
+        if (!splash.logo.empty()) screen["logo"] = splash.logo.generic_string();
+        if (splash.background != initial.background) encodeFiniteVector3(screen, "background", splash.background);
+        if (splash.duration != initial.duration) screen["duration"] = splash.duration;
+        if (splash.fadeIn != initial.fadeIn) screen["fadeIn"] = splash.fadeIn;
+        if (splash.fadeOut != initial.fadeOut) screen["fadeOut"] = splash.fadeOut;
+        if (screen.size()) loadingNode["splash"] = screen;
         if (loadingNode.size()) root["loading"] = loadingNode;
     }
 
@@ -2683,6 +2693,16 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         loading.delay = std::max(0.0f, decodeFinite(loadingNode["delay"], loading.delay));
         loading.timeout = std::max(0.0f, decodeFinite(loadingNode["timeout"], loading.timeout));
         if (loadingNode["asyncLoading"]) loading.asyncLoading = loadingNode["asyncLoading"].as<bool>();
+        if (const auto screen = loadingNode["splash"]; screen && screen.IsMap()) {
+            SplashSettings& splash = loading.splash;
+            splash.enabled = screen["enabled"].as<bool>(false);
+            splash.logo = screen["logo"].as<std::string>("");
+            Vector3 rgb = decodeFiniteVector3(screen["background"], splash.background);
+            splash.background = Vector3(std::clamp(rgb.x, 0.0f, 1.0f), std::clamp(rgb.y, 0.0f, 1.0f), std::clamp(rgb.z, 0.0f, 1.0f));
+            splash.duration = std::max(0.0f, decodeFinite(screen["duration"], splash.duration));
+            splash.fadeIn = std::max(0.0f, decodeFinite(screen["fadeIn"], splash.fadeIn));
+            splash.fadeOut = std::max(0.0f, decodeFinite(screen["fadeOut"], splash.fadeOut));
+        }
     }
 
     if (node["standaloneBundles"]) {

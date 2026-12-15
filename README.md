@@ -95,6 +95,10 @@ More in the [gallery](https://doriax.org/#gallery) on the website.
 
 ## Exporting your game
 
+To show a startup logo, enable **Project Settings → General → Splash Screen**. Choose an image or leave the logo field empty to use the Doriax logo. You can set the background color, minimum duration and both fades. The minimum includes fade-in. Fade-out starts once that time has elapsed and the first scene has finished loading. The splash also appears in Play. On the web it covers the initial download, which counts toward the minimum. Later scene changes use the separate **Loading Scene** setting.
+
+When you disable the splash, the exported project keeps the shared engine sources and compiles out the splash with `DORIAX_NO_SPLASH`. The export omits the splash settings and embedded logo. Web exports still use a custom favicon if you provide one. The default Doriax favicon is included only when the splash is enabled.
+
 **Source Code** export writes a standalone CMake project. Your scenes become generated C++ that calls the public engine API, your C++ scripts are compiled alongside them unchanged, and Lua scripts and assets are kept as runtime resources. The project also contains the platform backends, compiled shaders, and the engine source it needs, so you can open it, change anything (the engine included), and build it with the usual native toolchains, without the editor.
 
 If you just want something to run, **Desktop** export builds a native executable for your computer, and **Web** export builds HTML and WebAssembly with Emscripten. The [export guide](https://docs.doriax.org/editor/export/#from-editor-data-to-runtime-code) explains what gets generated.

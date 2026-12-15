@@ -635,7 +635,8 @@ static void drawProjectFilePathSetting(
     const char* browseId,
     const char* clearId,
     fs::path& imagePath,
-    int filter = FILE_DIALOG_IMAGE
+    int filter = FILE_DIALOG_IMAGE,
+    const char* emptyLabel = "<None>"
 ) {
     beginSettingsRow(label);
 
@@ -644,7 +645,7 @@ static void drawProjectFilePathSetting(
     float clearWidth = ImGui::CalcTextSize("Clear").x + style.FramePadding.x * 2.0f;
     float pathWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x - browseWidth - clearWidth - style.ItemSpacing.x * 2.0f);
 
-    fs::path displayPath = imagePath.empty() ? fs::path("<None>") : imagePath;
+    fs::path displayPath = imagePath.empty() ? fs::path(emptyLabel) : imagePath;
     Widgets::pathDisplay(pathId, displayPath, Vector2(pathWidth, ImGui::GetFrameHeight()));
 
     ImGui::SameLine();
@@ -1180,6 +1181,28 @@ void ProjectSettingsWindow::drawGeneralSettings() {
                 "repository, the footer also shows the branch and the code editor marks the lines "
                 "that differ from the staged file.");
 
+            ImGui::EndTable();
+        }
+
+        if (ImGui::CollapsingHeader("Splash Screen", ImGuiTreeNodeFlags_DefaultOpen) && beginSettingsTable("##SplashSettingsTable")) {
+            const SplashSettings defaults;
+            SplashSettings& splash = m_loadingSettings.splash;
+            if (beginSettingsRow("Enabled", splash.enabled != defaults.enabled)) splash.enabled = defaults.enabled;
+            ImGui::Checkbox("##SplashEnabled", &splash.enabled);
+            endSettingsRow("Show a logo at startup in Play and exported games. Later transitions use the Loading Scene.");
+
+            if (splash.enabled) {
+                drawProjectFilePathSetting(m_project, "Logo", "Clear to use the Doriax logo. Images are embedded at up to 1024 pixels on the longest side.",
+                    "##SplashLogo", "Browse##splash", "Clear##splash", splash.logo, FILE_DIALOG_IMAGE, "Doriax");
+                if (beginSettingsRow("Background", splash.background != defaults.background)) splash.background = defaults.background;
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::ColorEdit3("##SplashBackground", &splash.background.x);
+                endSettingsRow(nullptr);
+                drawSecondsSetting("Minimum Duration", "##SplashDuration", splash.duration, defaults.duration,
+                    "Includes fade-in. The splash stays until the first scene finishes loading, then fades out.");
+                drawSecondsSetting("Fade In", "##SplashFadeIn", splash.fadeIn, defaults.fadeIn, "Time for the logo to appear over the background.");
+                drawSecondsSetting("Fade Out", "##SplashFadeOut", splash.fadeOut, defaults.fadeOut, "Time to reveal the game.");
+            }
             ImGui::EndTable();
         }
 
@@ -1909,7 +1932,7 @@ void ProjectSettingsWindow::drawWebSettings() {
     drawOverrideSetting("App Name", "##WebAppName", m_webApplicationNameBuffer, inheritedApplicationName(),
         "Title used by the exported web page. Empty means the shared application name.");
 
-    drawProjectFilePathSetting(m_project, "Favicon", "Browser tab icon for web export. Empty uses the Doriax icon.", "##WebFaviconPath",
+    drawProjectFilePathSetting(m_project, "Favicon", "Browser tab icon for web export. If empty, the Doriax icon is included only when the splash screen is enabled.", "##WebFaviconPath",
         "Browse##webfavicon", "Clear##webfavicon", m_webFavicon);
     drawProjectFilePathSetting(m_project, "Custom HTML Shell", "Optional web HTML wrapper. The file must contain {{DORIAX_DEFAULT_HTML}} marker.", "##WebHtmlShellPath",
         "Browse##webhtmlshell", "Clear##webhtmlshell", m_webCustomHtmlShell, FILE_DIALOG_ALL);

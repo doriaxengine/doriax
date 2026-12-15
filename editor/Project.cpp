@@ -6695,6 +6695,12 @@ void editor::Project::buildStandaloneShaderCache() {
         collectSceneShaderKeys(&sceneProject, shaderKeys);
     }
 
+    if (loadingSettings.splash.enabled) {
+        for (bool textured : {false, true}) {
+            shaderKeys.insert(ShaderPool::getShaderKey(ShaderType::UI, RenderSystem::getUIShaderProperties(textured, false, false)));
+        }
+    }
+
     ShaderBuilder builder;
     builder.buildMissingShaders(shaderKeys, this);
 }
@@ -13389,6 +13395,11 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 }
                 SceneManager::setLoadingDelay(loadingSettings.delay);
                 SceneManager::setLoadingTimeout(loadingSettings.timeout);
+                const SplashSettings& splash = loadingSettings.splash;
+                if (splash.enabled) {
+                    SceneManager::showSplashScreen(splash.loadLogo(getProjectPath()), splash.background,
+                                                   splash.duration, splash.fadeIn, splash.fadeOut);
+                }
                 // so Engine::onSceneLoaded fires, as for the exported start scene
                 SceneManager::setCurrentScene(sceneId);
 

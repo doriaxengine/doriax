@@ -57,6 +57,16 @@ namespace doriax{
         // the first system updated after onPostUpdate
         size_t postUpdateSystem;
 
+#ifndef DORIAX_NO_SPLASH
+        friend class SceneManager;
+        struct Overlay {};
+        explicit Scene(Overlay);
+        bool overlay = false;
+#else
+        static constexpr bool overlay = false;
+#endif
+        void initDefaults();
+
         void init();
         Entity createDefaultCamera();
 

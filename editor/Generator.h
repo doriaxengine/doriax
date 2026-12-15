@@ -87,12 +87,24 @@ namespace doriax::editor {
         std::string title = "Doriax";
     };
 
+    struct SplashSettings {
+        bool enabled = false;
+        fs::path logo; // empty uses the Doriax logo
+        Vector3 background{16.0f / 255.0f}; // doriax-site --bg-primary (#101010)
+        float duration = 1.5f;
+        float fadeIn = 0.3f;
+        float fadeOut = 0.4f;
+
+        std::vector<unsigned char> loadLogo(const fs::path& projectPath) const;
+    };
+
     // SceneManager loading screen of generated builds and the editor's Play
     struct LoadingSettings {
         uint32_t sceneId = 0; // none
         float delay = 0.0f;
         float timeout = 5.0f;
         bool asyncLoading = false;
+        SplashSettings splash;
     };
 
     class Generator {

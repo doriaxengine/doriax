@@ -4,6 +4,7 @@
 #include "SceneManager.h"
 #include "Engine.h"
 #include "Scene.h"
+#include "object/ui/Image.h"
 #include "Log.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/AudioSystem.h"
@@ -14,6 +15,11 @@
 #include "thread/ResourceProgress.h"
 
 #include <algorithm>
+#include <cmath>
+#include <utility>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #if defined(DORIAX_LINUX) && defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -38,6 +44,158 @@ float SceneManager::loadingProgress = 0.0f;
 int SceneManager::loadingHolds = 0;
 
 std::vector<SceneManager::Preload> SceneManager::preloads;
+
+#ifndef DORIAX_NO_SPLASH
+// A factory can replace the entire game stack while the overlay is visible.
+// Web exports with an HTML cover don't need a second renderer.
+struct SceneManager::SplashScreen {
+    struct Visuals {
+        Scene scene{Scene::Overlay{}};
+        Image background{&scene};
+        Image logo{&scene};
+        float aspect = 1.0f;
+        int width = 0;
+        int height = 0;
+    };
+    // Keep the compressed image while the splash is live. A replacement
+    // graphics context needs fresh resources, but the same startup state.
+    std::vector<unsigned char> logo;
+    Vector3 background;
+    std::unique_ptr<Visuals> visuals;
+
+    bool createVisuals() {
+        TextureData data;
+        data.setDataOwned(true);
+        if (!data.loadTextureFromMemory(logo.data(), (unsigned int)logo.size())) return false;
+        visuals = std::make_unique<Visuals>();
+        visuals->background.setColor(background.x, background.y, background.z);
+        visuals->logo.setTexture("doriax://splash", data);
+        visuals->aspect = (float)data.getWidth() / data.getHeight();
+        return true;
+    }
+
+    float duration;
+    float fadeIn;
+    float fadeOut;
+    double start = -1;
+    double fading = -1;
+    bool covered = false;
+    bool started = false;
+    bool gameView = true;
+};
+
+std::unique_ptr<SceneManager::SplashScreen> SceneManager::splash;
+
+bool SceneManager::waitingForFirstScene() {
+    return splash && !splash->started;
+}
+
+void SceneManager::showSplashScreen(std::vector<unsigned char> logo, Vector3 background,
+                                    float duration, float fadeIn, float fadeOut) {
+#ifndef DORIAX_HEADLESS
+    if (logo.empty()) return;
+    splash = std::make_unique<SplashScreen>();
+    splash->duration = std::max(0.0f, duration);
+    splash->fadeIn = std::max(0.0f, fadeIn);
+    splash->fadeOut = std::max(0.0f, fadeOut);
+#ifdef __EMSCRIPTEN__
+    const double elapsed = EM_ASM_DOUBLE({
+        const cover = document.getElementById('doriax-splash');
+        return cover ? (performance.now() - Number(cover.dataset.start || 0)) / 1000 : -1;
+    });
+    if (elapsed >= 0) {
+        splash->start = Engine::getSystemTime() - elapsed;
+        return;
+    }
+#endif
+    splash->logo = std::move(logo);
+    splash->background = background;
+    if (!splash->createVisuals()) clearSplashScreen();
+#endif
+}
+
+bool SceneManager::hasSplashScreen() {
+    return splash != nullptr;
+}
+
+bool SceneManager::isGameView() {
+    return !splash || splash->gameView;
+}
+
+void SceneManager::setGameView(bool gameView) {
+    if (splash) splash->gameView = gameView;
+}
+
+bool SceneManager::splashHoldsUpdates() {
+    // a script that holds the load may need its updates to release it
+    return splash && loadingState == LoadingState::Loaded && loadingHolds == 0 && splash->fading < 0;
+}
+
+void SceneManager::releaseSplashView() {
+    if (splash) splash->visuals.reset();
+}
+
+void SceneManager::clearSplashScreen() {
+#ifdef __EMSCRIPTEN__
+    if (splash && splash->logo.empty()) {
+        EM_ASM({
+            const cover = document.getElementById('doriax-splash');
+            if (cover) cover.dismiss();
+        });
+    }
+#endif
+    splash.reset();
+}
+
+void SceneManager::drawSplashScreen() {
+    SplashScreen& screen = *splash;
+    const int w = Engine::getCanvasWidth();
+    const int h = Engine::getCanvasHeight();
+    if (w <= 0 || h <= 0) return;
+
+    const double now = Engine::getSystemTime();
+    const float opacity = screen.fading < 0 ? 1.0f :
+        std::max(0.0f, 1.0f - (float)(now - screen.fading) / screen.fadeOut);
+#ifdef __EMSCRIPTEN__
+    if (screen.logo.empty()) {
+        screen.covered = now - screen.start >= screen.fadeIn;
+        EM_ASM({ document.documentElement.style.setProperty('--doriax-splash-opacity', $0); }, opacity);
+        return;
+    }
+#endif
+    if (!screen.visuals && !screen.createVisuals()) {
+        clearSplashScreen();
+        return;
+    }
+    auto& view = *screen.visuals;
+    if (view.width == 0) {
+        view.scene.load();
+        if (screen.start < 0) screen.start = now;
+    }
+    if (view.width != w || view.height != h) {
+        view.width = w;
+        view.height = h;
+        view.scene.updateCameraSize();
+        view.background.setSize(w, h);
+        const float height = std::min(h * 0.32f, w * 0.60f / view.aspect);
+        const int logoW = std::max(1, (int)std::round(height * view.aspect));
+        const int logoH = std::max(1, (int)std::round(height));
+        view.logo.setSize(logoW, logoH);
+        view.logo.setPosition((w - logoW) * 0.5f, (h - logoH) * 0.5f);
+    }
+
+    const float intro = screen.fadeIn > 0 ? std::min(1.0f, (float)(now - screen.start) / screen.fadeIn) : 1.0f;
+    view.background.setAlpha(opacity);
+    view.logo.setAlpha(intro * opacity);
+    view.scene.update(0);
+    view.scene.draw();
+
+    if (!screen.covered && intro >= 1.0f &&
+            (view.scene.getSystem<RenderSystem>()->isAllLoaded() || now - screen.start >= loadingTimeout)) {
+        screen.covered = true;
+    }
+}
+#endif
 
 std::vector<uint32_t> SceneManager::buildSceneStackIds(uint32_t id, const std::vector<uint32_t>& sceneIds) {
     std::vector<uint32_t> result;
@@ -142,7 +300,7 @@ bool SceneManager::loadScene(uint32_t id) {
 
     // input callbacks run between frames, but still inside the scenes being replaced, and the
     // start scene waits for the first frame when a loading scene can cover it
-    const bool coverStart = loadingSceneId != 0 && canShowLoadingScene(id);
+    const bool coverStart = hasSplashScreen() || (loadingSceneId != 0 && canShowLoadingScene(id));
     if (Engine::isFrameRunning() || Engine::getMainScene() || coverStart) {
         if (pendingId && *pendingId != id) {
             Log::warn("SceneManager: scene %u replaces pending scene %u", id, *pendingId);
@@ -160,10 +318,21 @@ bool SceneManager::isLoadPending() {
 }
 
 void SceneManager::applyPendingLoad() {
+#ifndef DORIAX_NO_SPLASH
+    // Present the logo before a synchronous factory can block the first frame.
+    if (splash) {
+        // The game may set its scene directly. Requests from the first
+        // factory or onSceneLoaded wait for the normal loading scene.
+        if (!splash->started && splash->covered) {
+            splash->started = true;
+            if (pendingId) startLoading(*pendingId);
+        }
+        return;
+    }
+#endif
     if (!pendingId) return;
 
     uint32_t id = *pendingId;
-
     if (loadingState != LoadingState::Covering && canShowLoadingScene(id) && addChildScene(loadingSceneId)) {
         raiseLoadingScene();
         loadingSceneShown = true;
@@ -249,7 +418,16 @@ void SceneManager::getLoadCount(uint32_t id, size_t& loaded, size_t& total) {
     loaded = 0;
     total = 0;
 
-    for (Scene* scene : getRunningScenes(id)) {
+    auto scenes = getRunningScenes(id);
+    // A script can replace the main scene directly without changing currentId.
+    if (hasSplashScreen() && id == currentId && loadingState == LoadingState::Loading) {
+        Scene* main = Engine::getMainScene();
+        if (main && std::find(scenes.begin(), scenes.end(), main) == scenes.end()) {
+            scenes.push_back(main);
+        }
+    }
+
+    for (Scene* scene : scenes) {
         size_t sceneLoaded = 0;
         size_t sceneTotal = 0;
         scene->getSystem<RenderSystem>()->getLoadCount(sceneLoaded, sceneTotal);
@@ -330,6 +508,7 @@ void SceneManager::releaseLoading() {
 }
 
 bool SceneManager::isCoveredByLoading(Scene* scene) {
+    if (hasSplashScreen()) return true;
     if (!loadingSceneShown) return false;
 
     std::vector<Scene*> loadingScenes = getRunningScenes(loadingSceneId);
@@ -337,6 +516,10 @@ bool SceneManager::isCoveredByLoading(Scene* scene) {
 }
 
 void SceneManager::setCurrentScene(uint32_t id) {
+#ifndef DORIAX_NO_SPLASH
+    // Play already has its initial scene.
+    if (splash) splash->started = true;
+#endif
     pendingId.reset();
     currentId = id;
     loadingState = LoadingState::Loading;
@@ -537,9 +720,12 @@ void SceneManager::updatePreloads() {
 }
 
 void SceneManager::updateLoading() {
+    // An editor tab without the Play stack would appear to have zero resources.
+    if (!isGameView()) return;
     updatePreloads();
 
-    if (loadingState == LoadingState::None) return;
+    // a splash without a load still has to end
+    if (loadingState == LoadingState::None && !hasSplashScreen()) return;
 
     double now = Engine::getSystemTime();
 
@@ -574,7 +760,22 @@ void SceneManager::updateLoading() {
         Engine::onSceneLoaded.call();
     }
 
+#ifndef DORIAX_NO_SPLASH
+    if (loadingHolds > 0) {
+        if (splash) splash->fading = -1;
+        return;
+    }
+
+    if (splash) {
+        if (!splash->covered || now - splash->start < splash->duration) return;
+        if (splash->fading < 0) splash->fading = now;
+        if (now - splash->fading < splash->fadeOut) return;
+        clearSplashScreen();
+    }
+    if (pendingId || loadingState == LoadingState::None) return;
+#else
     if (loadingHolds > 0 || pendingId) return;
+#endif
 
     if (loadingSceneShown) {
         removeChildScene(loadingSceneId);
@@ -703,6 +904,9 @@ std::string SceneManager::getCurrentSceneName() {
 }
 
 void SceneManager::clearAll() {
+#ifndef DORIAX_NO_SPLASH
+    clearSplashScreen();
+#endif
     entries.clear();
     currentId = 0;
     pendingId.reset();

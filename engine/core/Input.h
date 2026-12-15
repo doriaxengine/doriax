@@ -226,6 +226,7 @@ namespace doriax {
         static void setMousePosition(float x, float y);
         static void setMouseScroll(float xoffset, float yoffset);
 
+        static size_t rawTouchIndex(int pointer);
         static void addTouch(int pointer, float x, float y);
         static void setTouchPosition(int pointer, float x, float y);
         static void removeTouch(int pointer);

@@ -18,6 +18,7 @@
 #include "util/MsBuildProgress.h"
 #include "util/ShaderHeaderBuilder.h"
 #include "pool/ShaderPool.h"
+#include "subsystem/RenderSystem.h"
 #include "resources/icons/doriax-favicon_png.h"
 
 #include "stb_image.h"
@@ -2197,6 +2198,10 @@ bool editor::Exporter::copyGenerated() try {
     cppExportedPaths.clear();
 
     fs::create_directories(generatedDst);
+    // A source export can overwrite a previous export with the splash enabled.
+    if (!fs::exists(generatedSrc / "splash_logo.h")) {
+        fs::remove(generatedDst / "splash_logo.h");
+    }
 
     // main.cpp is handled separately below. PlatformEditor.* is the GLFW host
     // the editor used to emit into every project; projects created before it
@@ -2364,6 +2369,8 @@ bool editor::Exporter::copyAssets() try {
     fs::create_directories(assetsDst);
 
     const bool projectAssets = takesProjectAssets(project, assetsSrc);
+    const bool omitSplashSettings = !project->getLoadingSettings().splash.enabled &&
+        assetsSrc == fs::weakly_canonical(project->getProjectPath());
     // a scene's or bundle's FBX ships as the project's conversion,
     // which its model parts and shaders come from: another
     // directory must have the same file
@@ -2595,6 +2602,25 @@ bool editor::Exporter::copyAssets() try {
 
         fs::path destPath = assetsDst / relPath;
         fs::create_directories(destPath.parent_path());
+        // When the project root doubles as the assets directory, keep disabled
+        // splash preferences in the editor only, including any former logo path.
+        if (omitSplashSettings && relPath == "project.yaml") {
+            std::ifstream input(entry.path(), std::ios::binary);
+            if (!input) {
+                setError("Failed to read project settings: " + entry.path().string());
+                return false;
+            }
+            YAML::Node settings = YAML::Load(input);
+            YAML::Node loading = settings["loading"];
+            if (loading.IsMap() && loading.remove("splash")) {
+                if (loading.size() == 0) settings.remove("loading");
+                if (!FileUtils::writeIfChanged(destPath, YAML::Dump(settings) + "\n")) {
+                    setError("Failed to export project settings: " + destPath.string());
+                    return false;
+                }
+                continue;
+            }
+        }
         fs::copy_file(entry.path(), destPath, fs::copy_options::overwrite_existing);
         if (Util::isModelFile(entry.path().string())) {
             shippedModels.emplace_back(destPath, FileUtils::pathToGenericUtf8(relPath));
@@ -2628,6 +2654,9 @@ bool editor::Exporter::copyAssets() try {
     }
 
     return true;
+} catch (const YAML::Exception& e) {
+    setError("Failed to export project settings: " + std::string(e.what()));
+    return false;
 } catch (const fs::filesystem_error& e) {
     setError("Failed to copy assets: " + std::string(e.what()));
     return false;
@@ -3259,6 +3288,10 @@ bool editor::Exporter::copyEngine() {
         }
     }
 
+    if (!project->getLoadingSettings().splash.enabled) {
+        // The engine and any code including its public headers must agree.
+        cmakeContent += "\ntarget_compile_definitions(doriax PUBLIC DORIAX_NO_SPLASH)\n";
+    }
     if (!writeExportSettingsScript(cmakeContent)) return false;
     FileUtils::writeIfChanged(cmakeDst, cmakeContent);
 
@@ -3286,8 +3319,8 @@ bool editor::Exporter::writeExportSettingsScript(std::string& cmakeContent) {
         return true;
     };
     if (config.mode != ExportMode::Desktop) {
-        if (web.favicon.empty()) {
-            // The Doriax icon, or browsers get a 404 for /favicon.ico
+        if (web.favicon.empty() && project->getLoadingSettings().splash.enabled) {
+            // Only supply Doriax branding when the splash is enabled.
             const std::string favicon(reinterpret_cast<const char*>(doriax_favicon_png), doriax_favicon_png_len);
             if (!FileUtils::writeIfChanged(settingsDir / "favicon.png", favicon)) {
                 setError("Cannot prepare export setting file: favicon.png");
@@ -3319,7 +3352,79 @@ bool editor::Exporter::writeExportSettingsScript(std::string& cmakeContent) {
         if (!head.empty() && head.back() != '\n') head += "\n";
         head += content;
     }
+    const SplashSettings& splash = project->getLoadingSettings().splash;
+    std::string splashSetup;
+    if (splash.enabled && config.mode != ExportMode::Desktop) {
+        const auto logo = splash.loadLogo(project->getProjectPath());
+        if (!logo.empty()) {
+            // Keep one cover from the start of the download through the fade.
+            // The canvas may occupy only part of the page.
+            auto channel = [](float n) { return std::to_string((int)(n * 255 + 0.5f)); };
+            const Vector3& rgb = splash.background;
+            head += R"html(
+<style id="doriax-splash">
+@keyframes doriax-intro { from { opacity: 0; } to { opacity: 1; } }
+body::before, body::after {
+    content: ""; position: fixed; inset: 0; z-index: 2147483646;
+    opacity: var(--doriax-splash-opacity, 1);
+}
+body::before {
+    background: rgb()html" + channel(rgb.x) + "," + channel(rgb.y) + "," + channel(rgb.z) + R"html();
+}
+body::after {
+    z-index: 2147483647; margin: auto; width: 60vw; height: 32vh; height: 32dvh;
+    background: center / contain no-repeat url(data:image/png;base64,)html" + Base64::encode(logo.data(), logo.size()) + R"html();
+    animation: doriax-intro )html" + std::to_string(splash.fadeIn) + R"html(s linear;
+}
+</style>
+<script>
+(() => {
+    const cover = document.getElementById('doriax-splash');
+    const app = new URL('{{DORIAX_APP_NAME}}', document.baseURI).href;
+    // An anonymous wasm:// frame can also belong to a plugin. Require the
+    // game's module URL or a frame from its generated loader.
+    const ours = text => [app + '.js', app + '.wasm'].some(file =>
+        text === file || text?.includes(file + ':'));
+    cover.dataset.start = performance.now();
+    cover.dismiss = () => {
+        window.removeEventListener('error', failed, true);
+        window.removeEventListener('unhandledrejection', failed);
+        document.documentElement.style.removeProperty('--doriax-splash-opacity');
+        cover.remove();
+    };
+    function failed(event) {
+        // Only the generated loader and its WASM/data fetches own this cover.
+        // A portal, analytics SDK or other script can fail independently.
+        if (event.type === 'unhandledrejection') {
+            if (!ours(event.reason?.stack)) return;
+        } else if (event.target instanceof HTMLScriptElement) {
+            if (event.target.src !== app + '.js') return;
+        } else if (!ours(event.filename) && !ours(event.error?.stack)) {
+            return;
+        }
+        cover.dismiss();
+        // The Emscripten status area can be hidden by the project's web settings.
+        const message = document.createElement('div');
+        message.setAttribute('role', 'alert');
+        message.style.cssText = 'position:fixed;inset:0 0 auto;z-index:2147483647;padding:1em;background:#101010;color:white';
+        message.textContent = 'Could not start the game. See the browser console for details.';
+        (document.body || document.documentElement).appendChild(message);
+    }
+    window.addEventListener('error', failed, true);
+    window.addEventListener('unhandledrejection', failed);
+})();
+</script>
+)html";
+            // APP_NAME can be overridden at build time, including with a dotted name.
+            splashSetup = R"cmake(if(WEB)
+    get_filename_component(built "${APP_FILE}" NAME_WLE)
+    string(REPLACE "{{DORIAX_APP_NAME}}" "${built}" head "${head}")
+endif()
+)cmake";
+        }
+    }
     value("head", head);
+    script += splashSetup;
     value("resize", web.resizeCanvasToWindow ? "ON" : "OFF");
     value("hide_ui", web.hideEmscriptenUI ? "ON" : "OFF");
     value("name", stripDesktopEntryControlChars(project->getApplicationName(linuxSettings.applicationName)));
@@ -5210,6 +5315,9 @@ bool editor::Exporter::writeXcodeBuildSettings(std::string& xcodeProject) {
         return false;
     }
     std::vector<std::string> definitions;
+    if (!project->getLoadingSettings().splash.enabled) {
+        definitions.push_back("DORIAX_NO_SPLASH");
+    }
     for (const auto& [macro, value] : getSceneMaxValues()) {
         definitions.push_back(pbxString(macro + "=" + std::to_string(value)));
     }
@@ -5461,6 +5569,16 @@ std::vector<ShaderKey> editor::Exporter::getPairedShaderKeys(ShaderKey key) {
 
 bool editor::Exporter::buildAndSaveShaders() {
     setProgress("Building shaders...", 0.6f);
+
+    // The splash is a runtime overlay and has no authored scene to supply its
+    // shader keys. Keep these even for a game with no other UI.
+    if (project && project->getLoadingSettings().splash.enabled) {
+        for (bool textured : {false, true}) {
+            ShaderKey key = ShaderPool::getShaderKey(ShaderType::UI, RenderSystem::getUIShaderProperties(textured, false, false));
+            config.selectedShaderKeys.insert(key);
+            config.shaderExclusions.erase(key);
+        }
+    }
 
     if (config.selectedShaderKeys.empty()) {
         setError("No shaders selected");

@@ -40,13 +40,11 @@ namespace doriax::editor{
 
     class Factory{
     private:
-        static bool writeHeaderIfChanged(const std::filesystem::path& path, const std::string& varName, const unsigned char* data, size_t len);
         static bool ensureDefaultSkyFiles(const fs::path& baseDir);
         static void writeSkyIncludes(std::ostringstream& out, bool usesDefaultSky, const fs::path& generatedPath, const std::string& ind = "");
 
         static std::string indentation(int spaces);
         static std::string formatVector2(const Vector2& v);
-        static std::string formatVector3(const Vector3& v);
         static std::string formatVector4(const Vector4& v);
         static std::string formatShaderUniforms(const ShaderUniformValues& uniforms);
         static std::string formatRect(const Rect& r);
@@ -114,6 +112,8 @@ namespace doriax::editor{
 
     public:
         Factory();
+        static std::string formatVector3(const Vector3& v);
+        static bool writeHeaderIfChanged(const std::filesystem::path& path, const std::string& varName, const unsigned char* data, size_t len);
 
         // Registry members in build_bundle_* order, children of nested roots excluded
         static std::vector<Entity> getBundleMemberEntities(EntityRegistry* registry, const std::vector<Entity>& registryEntities);

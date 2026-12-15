@@ -29,6 +29,16 @@ Scene::Scene(EntityPool defaultPool) : EntityRegistry(defaultPool) {
     init();
 }
 
+#ifndef DORIAX_NO_SPLASH
+Scene::Scene(Overlay) : EntityRegistry(), overlay(true) {
+    // A presentation-only scene must never join the game's network session.
+    registerSystem<UISystem>();
+    postUpdateSystem = systems.size();
+    registerSystem<RenderSystem>();
+    initDefaults();
+}
+#endif
+
 void Scene::init(){
     registerSystem<ActionSystem>();
     // moves entities too, before the render system resolves them
@@ -40,7 +50,10 @@ void Scene::init(){
     registerSystem<RenderSystem>();
     registerSystem<PhysicsSystem>();
     registerSystem<AudioSystem>();
+    initDefaults();
+}
 
+void Scene::initDefaults(){
     camera = NULL_ENTITY;
     defaultCamera = NULL_ENTITY;
     viewCamera = NULL_ENTITY;
@@ -54,7 +67,7 @@ void Scene::init(){
 
 Scene::~Scene(){
     // sounds of a deleted scene would play on; not in destroy(), which also runs on view recreation
-    getSystem<AudioSystem>()->stopSceneSounds();
+    if (!overlay) getSystem<AudioSystem>()->stopSceneSounds();
     // a later scene at this address would find its bundle instances
     BundleManager::forgetInstances(this);
     // and a Lua wrapper collected after this would destroy its entity in it

@@ -3,6 +3,7 @@
 
 
 #include "Input.h"
+#include "manager/SceneManager.h"
 
 using namespace doriax;
 
@@ -42,18 +43,18 @@ void Input::setMouseScroll(float xoffset, float yoffset){
 }
 
 void Input::addTouch(int pointer, float x, float y){
-    if (findTouchIndex(pointer) == -1)
+    if (rawTouchIndex(pointer) == -1)
         touches.push_back({pointer, Vector2(x, y)});
 }
 
 void Input::setTouchPosition(int pointer, float x, float y){
-    size_t index = findTouchIndex(pointer);
+    size_t index = rawTouchIndex(pointer);
     if (index >=0 && index < touches.size())
         touches[index].position = Vector2(x, y);
 }
 
 void Input::removeTouch(int pointer){
-    size_t index = findTouchIndex(pointer);
+    size_t index = rawTouchIndex(pointer);
     if (index != -1)
         touches.erase (touches.begin()+index);
 }
@@ -119,27 +120,35 @@ void Input::setModifiers(int mods){
     modifiers = mods;
 }
 
+// Keep tracking physical changes during startup, including releases.
+// Gameplay reads neutral values until the cover has finished fading.
 bool Input::isKeyPressed(int key){
+    if (SceneManager::hasSplashScreen()) return false;
     return keyPressed[key];
 }
 
 bool Input::isMousePressed(int button){
+    if (SceneManager::hasSplashScreen()) return false;
     return mousePressed[button];
 }
 
 bool Input::isTouch(){
+    if (SceneManager::hasSplashScreen()) return false;
     return (touches.size() > 0);
 }
 
 bool Input::isMouseEntered(){
+    if (SceneManager::hasSplashScreen()) return false;
     return mousedEntered;
 }
 
 Vector2 Input::getMousePosition(){
+    if (SceneManager::hasSplashScreen()) return Vector2(-1, -1);
     return mousePosition;
 }
 
 Vector2 Input::getMouseScroll(){
+    if (SceneManager::hasSplashScreen()) return Vector2(0, 0);
     return mouseScroll;
 }
 
@@ -152,10 +161,12 @@ Vector2 Input::getTouchPosition(int pointer){
 }
 
 std::vector<Touch> Input::getTouches(){
+    if (SceneManager::hasSplashScreen()) return {};
     return touches;
 }
 
 size_t Input::numTouches(){
+    if (SceneManager::hasSplashScreen()) return 0;
     return touches.size();
 }
 
@@ -172,6 +183,7 @@ std::string Input::getGamepadName(int id){
 }
 
 bool Input::isGamepadButtonPressed(int id, int button){
+    if (SceneManager::hasSplashScreen()) return false;
     size_t index = findGamepadIndex(id);
     if (index != -1)
         return gamepads[index].buttonPressed[button];
@@ -179,7 +191,12 @@ bool Input::isGamepadButtonPressed(int id, int button){
     return false;
 }
 
+static float restingAxis(int axis){
+    return (axis == D_GAMEPAD_AXIS_LEFT_TRIGGER || axis == D_GAMEPAD_AXIS_RIGHT_TRIGGER) ? -1.0f : 0.0f;
+}
+
 float Input::getGamepadAxis(int id, int axis){
+    if (SceneManager::hasSplashScreen()) return restingAxis(axis);
     size_t index = findGamepadIndex(id);
     if (index != -1)
         return gamepads[index].axisValue[axis];
@@ -188,6 +205,14 @@ float Input::getGamepadAxis(int id, int axis){
 }
 
 std::vector<Gamepad> Input::getGamepads(){
+    if (SceneManager::hasSplashScreen()){
+        auto neutral = gamepads;
+        for (auto& pad : neutral){
+            pad.buttonPressed.clear();
+            for (auto& [axis, value] : pad.axisValue) value = restingAxis(axis);
+        }
+        return neutral;
+    }
     return gamepads;
 }
 
@@ -203,10 +228,15 @@ int Input::getGamepadId(size_t index){
 }
 
 int Input::getModifiers(){
+    if (SceneManager::hasSplashScreen()) return 0;
     return modifiers;
 }
 
 size_t Input::findTouchIndex(int pointer){
+    return SceneManager::hasSplashScreen() ? size_t(-1) : rawTouchIndex(pointer);
+}
+
+size_t Input::rawTouchIndex(int pointer){
     size_t index = -1;
     for(int i = 0; i < touches.size(); i++){
         if (touches[i].pointer == pointer)
