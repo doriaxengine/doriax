@@ -1504,10 +1504,10 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::Colors::filenameLabel);
 
-    // reserve room for the action buttons, with one gap between each item and a trailing one
+    // reserve room for the action buttons, with a gap before each one
     ImVec2 fontButtonSize = ImGui::CalcItemSize(ImVec2(0, 0), ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
     int fontButtonCount = extraButton ? 3 : 2;
-    float fontButtonsReserve = fontButtonSize.x * fontButtonCount + ImGui::GetStyle().ItemSpacing.x * (fontButtonCount + 1);
+    float fontButtonsReserve = (fontButtonSize.x + ImGui::GetStyle().ItemSpacing.x) * fontButtonCount;
 
     // a fill width cannot be measured by an auto sized window, those pass an explicit one
     float frameWidth = (width > 0.0f) ? std::max(1.0f, width - fontButtonsReserve) : -fontButtonsReserve;
@@ -4155,10 +4155,10 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         ImVec2 texButtonSize = ImGui::CalcItemSize(ImVec2(0, 0), ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
         // reserve room for the action buttons (file + camera, plus a settings button when
-        // applicable), with one gap between each item and a trailing gap on the right
+        // applicable), with a gap before each one
         int texButtonCount = settings.allowCameraTexture ? 2 : 1;
         if (showTexSettings) texButtonCount++;
-        float texButtonsReserve = texButtonSize.x * texButtonCount + ImGui::GetStyle().ItemSpacing.x * (texButtonCount + 1);
+        float texButtonsReserve = (texButtonSize.x + ImGui::GetStyle().ItemSpacing.x) * texButtonCount;
         ImGui::BeginChild("textureframe", ImVec2(-texButtonsReserve, ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2),
             false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
