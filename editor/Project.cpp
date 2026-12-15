@@ -2139,6 +2139,8 @@ editor::ClosedSceneRename::ClosedSceneRename(Project* project, const std::vector
     if (!project || moves.empty()) {
         return;
     }
+    // queued map writes would go to the old paths
+    TerrainMapFileWriter::get().flushAll();
     // nothing loads during Play: text moves wait for Stop
     if (project->isAnyScenePlaying()) {
         mode = Mode::LATER;
