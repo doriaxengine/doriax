@@ -186,6 +186,7 @@ namespace doriax{
 
         AnchorPreset getAnchorPreset(Entity entity, const UILayoutComponent& layout, const Transform& transform) const;
         void applyAnchorPreset(UILayoutComponent& layout, AnchorPreset preset);
+        bool isStretched(Entity entity, const UILayoutComponent& layout, bool horizontal);
         // from its first baseline, as a layout is
         Vector2 getTextPoint(Entity entity, const TextComponent& text, float x, float y) const;
         // index of the link or hint at the pointer, negative for none

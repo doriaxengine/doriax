@@ -2256,6 +2256,21 @@ AnchorPreset UISystem::getAnchorPreset(Entity entity, const UILayoutComponent& l
     return AnchorPreset::TOP_LEFT;
 }
 
+// by its anchors, or a preset not applied yet
+bool UISystem::isStretched(Entity entity, const UILayoutComponent& layout, bool horizontal){
+    if (!layout.usingAnchors){
+        return false;
+    }
+
+    UILayoutComponent anchors = layout;
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (transform && layout.anchorPreset != AnchorPreset::NONE){
+        applyAnchorPreset(anchors, getAnchorPreset(entity, layout, *transform));
+    }
+
+    return horizontal ? anchors.anchorPointLeft != anchors.anchorPointRight : anchors.anchorPointTop != anchors.anchorPointBottom;
+}
+
 void UISystem::applyAnchorPreset(UILayoutComponent& layout, AnchorPreset preset){
     if (preset == AnchorPreset::TOP_LEFT){
         layout.anchorPointLeft = 0;
@@ -2823,10 +2838,8 @@ void UISystem::update(double dt){
                         container.maxWidth = std::max(container.maxWidth, (unsigned int)container.boxes[b].rect.getWidth());
 
                         // Check if child size is anchor-derived from parent in each dimension
-                        bool widthFromParent = childLayout && childLayout->usingAnchors &&
-                            (childLayout->anchorPointLeft != childLayout->anchorPointRight);
-                        bool heightFromParent = childLayout && childLayout->usingAnchors &&
-                            (childLayout->anchorPointTop != childLayout->anchorPointBottom);
+                        bool widthFromParent = childLayout && isStretched(container.boxes[b].layout, *childLayout, true);
+                        bool heightFromParent = childLayout && isStretched(container.boxes[b].layout, *childLayout, false);
 
                         // If child is anchor-derived but is itself a Container, use its intrinsic
                         // content minimum so the parent cannot shrink below the child's needs
@@ -2878,7 +2891,7 @@ void UISystem::update(double dt){
                         unsigned int minHeight = numRows * effCellH + (numRows - 1) * container.lineSpacing + paddingHeight;
                         layout.height = (layout.height > minHeight)? layout.height : minHeight;
                         // its lines, unless the parent sets its width
-                        if (!layout.usingAnchors || layout.anchorPointLeft == layout.anchorPointRight){
+                        if (!isStretched(entity, layout, true)){
                             contentMinMaxHeight = std::max(contentMinMaxHeight, minHeight);
                         }
                     }else{
@@ -2894,7 +2907,7 @@ void UISystem::update(double dt){
                         int numCols = (container.numBoxes + itemsPerCol - 1) / itemsPerCol;
                         unsigned int minWidth = numCols * effCellW + (numCols - 1) * container.lineSpacing + paddingWidth;
                         layout.width = (layout.width > minWidth)? layout.width : minWidth;
-                        if (!layout.usingAnchors || layout.anchorPointTop == layout.anchorPointBottom){
+                        if (!isStretched(entity, layout, false)){
                             contentMinMaxWidth = std::max(contentMinMaxWidth, minWidth);
                         }
                     }else{
