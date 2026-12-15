@@ -2232,8 +2232,32 @@ int UISystem::getAnchorReferenceHeight() const{
     return anchorReferenceHeight;
 }
 
-void UISystem::applyAnchorPreset(UILayoutComponent& layout){
-    if (layout.anchorPreset == AnchorPreset::TOP_LEFT){
+AnchorPreset UISystem::getAnchorPreset(Entity entity, const UILayoutComponent& layout, const Transform& transform) const{
+    if (layout.anchorPreset != AnchorPreset::AUTO){
+        return layout.anchorPreset;
+    }
+
+    // fills its share along the axis, centered across it
+    const UIContainerComponent* container = scene->findComponent<UIContainerComponent>(findNearestLayoutParent(transform.parent));
+    if (container && container->fitChildren && layout.containerBoxIndex >= 0 && layout.containerBoxIndex < (int)container->numBoxes){
+        const bool vertical = (container->type == ContainerType::VERTICAL);
+        if (vertical || container->type == ContainerType::HORIZONTAL){
+            // a text that sizes itself keeps its size
+            const TextComponent* text = scene->findComponent<TextComponent>(entity);
+            const bool sized = text && !(vertical ? text->fixedHeight : text->fixedWidth);
+            const bool fill = container->boxes[layout.containerBoxIndex].expand && layout.expand && !sized;
+            if (vertical){
+                return fill ? AnchorPreset::VERTICAL_CENTER_WIDE : AnchorPreset::CENTER_TOP;
+            }
+            return fill ? AnchorPreset::HORIZONTAL_CENTER_WIDE : AnchorPreset::CENTER_LEFT;
+        }
+    }
+
+    return AnchorPreset::TOP_LEFT;
+}
+
+void UISystem::applyAnchorPreset(UILayoutComponent& layout, AnchorPreset preset){
+    if (preset == AnchorPreset::TOP_LEFT){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 0;
@@ -2242,7 +2266,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = layout.width;
         layout.anchorOffsetBottom = layout.height;
-    }else if (layout.anchorPreset == AnchorPreset::TOP_RIGHT){
+    }else if (preset == AnchorPreset::TOP_RIGHT){
         layout.anchorPointLeft = 1;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 1;
@@ -2251,7 +2275,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = layout.height;
-    }else if (layout.anchorPreset == AnchorPreset::BOTTOM_RIGHT){
+    }else if (preset == AnchorPreset::BOTTOM_RIGHT){
         layout.anchorPointLeft = 1;
         layout.anchorPointTop = 1;
         layout.anchorPointRight = 1;
@@ -2260,7 +2284,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -layout.height;
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::BOTTOM_LEFT){
+    }else if (preset == AnchorPreset::BOTTOM_LEFT){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 1;
         layout.anchorPointRight = 0;
@@ -2269,7 +2293,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -layout.height;
         layout.anchorOffsetRight = layout.width;
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::CENTER_LEFT){
+    }else if (preset == AnchorPreset::CENTER_LEFT){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0.5;
         layout.anchorPointRight = 0;
@@ -2278,7 +2302,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -floor(layout.height / 2.0);
         layout.anchorOffsetRight = layout.width;
         layout.anchorOffsetBottom = ceil(layout.height / 2.0);
-    }else if (layout.anchorPreset == AnchorPreset::CENTER_TOP){
+    }else if (preset == AnchorPreset::CENTER_TOP){
         layout.anchorPointLeft = 0.5;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 0.5;
@@ -2287,7 +2311,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = ceil(layout.width / 2.0);
         layout.anchorOffsetBottom = layout.height;
-    }else if (layout.anchorPreset == AnchorPreset::CENTER_RIGHT){
+    }else if (preset == AnchorPreset::CENTER_RIGHT){
         layout.anchorPointLeft = 1;
         layout.anchorPointTop = 0.5;
         layout.anchorPointRight = 1;
@@ -2296,7 +2320,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -floor(layout.height / 2.0);
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = ceil(layout.height / 2.0);
-    }else if (layout.anchorPreset == AnchorPreset::CENTER_BOTTOM){
+    }else if (preset == AnchorPreset::CENTER_BOTTOM){
         layout.anchorPointLeft = 0.5;
         layout.anchorPointTop = 1;
         layout.anchorPointRight = 0.5;
@@ -2305,7 +2329,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -layout.height;
         layout.anchorOffsetRight = ceil(layout.width / 2.0);
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::CENTER){
+    }else if (preset == AnchorPreset::CENTER){
         layout.anchorPointLeft = 0.5;
         layout.anchorPointTop = 0.5;
         layout.anchorPointRight = 0.5;
@@ -2314,7 +2338,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -floor(layout.height / 2.0);
         layout.anchorOffsetRight = ceil(layout.width / 2.0);
         layout.anchorOffsetBottom = ceil(layout.height / 2.0);
-    }else if (layout.anchorPreset == AnchorPreset::LEFT_WIDE){
+    }else if (preset == AnchorPreset::LEFT_WIDE){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 0;
@@ -2323,7 +2347,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = layout.width;
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::TOP_WIDE){
+    }else if (preset == AnchorPreset::TOP_WIDE){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 1;
@@ -2332,7 +2356,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = layout.height;
-    }else if (layout.anchorPreset == AnchorPreset::RIGHT_WIDE){
+    }else if (preset == AnchorPreset::RIGHT_WIDE){
         layout.anchorPointLeft = 1;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 1;
@@ -2341,7 +2365,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::BOTTOM_WIDE){
+    }else if (preset == AnchorPreset::BOTTOM_WIDE){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 1;
         layout.anchorPointRight = 1;
@@ -2350,7 +2374,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -layout.height;
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::VERTICAL_CENTER_WIDE){
+    }else if (preset == AnchorPreset::VERTICAL_CENTER_WIDE){
         layout.anchorPointLeft = 0.5;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 0.5;
@@ -2359,7 +2383,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = 0;
         layout.anchorOffsetRight = ceil(layout.width / 2.0);
         layout.anchorOffsetBottom = 0;
-    }else if (layout.anchorPreset == AnchorPreset::HORIZONTAL_CENTER_WIDE){
+    }else if (preset == AnchorPreset::HORIZONTAL_CENTER_WIDE){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0.5;
         layout.anchorPointRight = 1;
@@ -2368,7 +2392,7 @@ void UISystem::applyAnchorPreset(UILayoutComponent& layout){
         layout.anchorOffsetTop = -floor(layout.height / 2.0);
         layout.anchorOffsetRight = 0;
         layout.anchorOffsetBottom = ceil(layout.height / 2.0);
-    }else if (layout.anchorPreset == AnchorPreset::FULL_LAYOUT){
+    }else if (preset == AnchorPreset::FULL_LAYOUT){
         layout.anchorPointLeft = 0;
         layout.anchorPointTop = 0;
         layout.anchorPointRight = 1;
@@ -2689,7 +2713,7 @@ void UISystem::update(double dt){
                 if (parentcontainer && isVisibleInHierarchy(transform) && parentcontainer->boxes.validIndex((int)parentcontainer->numBoxes)){
                     layout.containerBoxIndex = parentcontainer->numBoxes;
                     if (!layout.usingAnchors){
-                        layout.anchorPreset = AnchorPreset::TOP_LEFT;
+                        layout.anchorPreset = AnchorPreset::AUTO;
                         layout.usingAnchors = true;
                     }
                     parentcontainer->getBox(layout.containerBoxIndex).layout = entity;
@@ -2781,12 +2805,16 @@ void UISystem::update(double dt){
                 int contentMinTotalHeight = 0;
                 unsigned int contentMinMaxWidth = 0;
                 unsigned int contentMinMaxHeight = 0;
+                const bool fitWidth = container.fitChildren && container.type == ContainerType::HORIZONTAL;
+                const bool fitHeight = container.fitChildren && container.type == ContainerType::VERTICAL;
                 for (int b = 0; b < container.numBoxes; b++){
                     if (container.boxes[b].layout != NULL_ENTITY){
-                        if (!container.boxes[b].expand){
+                        UILayoutComponent* childLayout = scene->findComponent<UILayoutComponent>(container.boxes[b].layout);
+                        const bool expand = container.boxes[b].expand && childLayout && childLayout->expand;
+                        if (expand){
+                            container.numBoxExpand++;
+                        }else{
                             container.fixedWidth += container.boxes[b].rect.getWidth();
-                        }
-                        if (!container.boxes[b].expand){
                             container.fixedHeight += container.boxes[b].rect.getHeight();
                         }
                         totalWidth += container.boxes[b].rect.getWidth();
@@ -2795,7 +2823,6 @@ void UISystem::update(double dt){
                         container.maxWidth = std::max(container.maxWidth, (unsigned int)container.boxes[b].rect.getWidth());
 
                         // Check if child size is anchor-derived from parent in each dimension
-                        UILayoutComponent* childLayout = scene->findComponent<UILayoutComponent>(container.boxes[b].layout);
                         bool widthFromParent = childLayout && childLayout->usingAnchors &&
                             (childLayout->anchorPointLeft != childLayout->anchorPointRight);
                         bool heightFromParent = childLayout && childLayout->usingAnchors &&
@@ -2805,25 +2832,34 @@ void UISystem::update(double dt){
                         // content minimum so the parent cannot shrink below the child's needs
                         UIContainerComponent* childContainer = scene->findComponent<UIContainerComponent>(container.boxes[b].layout);
 
-                        if (!widthFromParent){
+                        // the share of a fitted child is not its own size
+                        const bool countWidth = !(fitWidth && expand);
+                        const bool countHeight = !(fitHeight && expand);
+
+                        if (countWidth && !widthFromParent){
                             contentMinTotalWidth += container.boxes[b].rect.getWidth();
                             contentMinMaxWidth = std::max(contentMinMaxWidth, (unsigned int)container.boxes[b].rect.getWidth());
-                        } else if (childContainer) {
+                        } else if (countWidth && childContainer) {
                             contentMinTotalWidth += childContainer->contentMinWidth;
                             contentMinMaxWidth = std::max(contentMinMaxWidth, childContainer->contentMinWidth);
                         }
-                        if (!heightFromParent){
+                        if (countHeight && !heightFromParent){
                             contentMinTotalHeight += container.boxes[b].rect.getHeight();
                             contentMinMaxHeight = std::max(contentMinMaxHeight, (unsigned int)container.boxes[b].rect.getHeight());
-                        } else if (childContainer) {
+                        } else if (countHeight && childContainer) {
                             contentMinTotalHeight += childContainer->contentMinHeight;
                             contentMinMaxHeight = std::max(contentMinMaxHeight, childContainer->contentMinHeight);
                         }
                     }
-                    if (container.boxes[b].expand){
-                        container.numBoxExpand++;
-                    }
                 }
+
+                const unsigned int paddingWidth = container.paddingLeft + container.paddingRight;
+                const unsigned int paddingHeight = container.paddingTop + container.paddingBottom;
+                const int gaps = container.spacing * (container.numBoxes - 1);
+                contentMinTotalWidth += gaps + (int)paddingWidth;
+                contentMinTotalHeight += gaps + (int)paddingHeight;
+                contentMinMaxWidth += paddingWidth;
+                contentMinMaxHeight += paddingHeight;
 
                 if (container.type == ContainerType::HORIZONTAL){
                     layout.width = (layout.width > contentMinTotalWidth)? layout.width : contentMinTotalWidth;
@@ -2832,30 +2868,30 @@ void UISystem::update(double dt){
                     layout.width = (layout.width > contentMinMaxWidth)? layout.width : contentMinMaxWidth;
                     layout.height = (layout.height > contentMinTotalHeight)? layout.height : contentMinTotalHeight;
                 }else if (container.type == ContainerType::HORIZONTAL_WRAP){
-                    layout.width = (layout.width > container.maxWidth)? layout.width : container.maxWidth;
+                    layout.width = std::max(layout.width, container.maxWidth + paddingWidth);
                     unsigned int effCellW = (container.wrapCellWidth > 0) ? container.wrapCellWidth : container.maxWidth;
                     unsigned int effCellH = (container.wrapCellHeight > 0) ? container.wrapCellHeight : container.maxHeight;
                     if (effCellW > 0 && effCellH > 0){
-                        int itemsPerRow = layout.width / effCellW;
+                        int itemsPerRow = (layout.width - paddingWidth + container.spacing) / (effCellW + container.spacing);
                         if (itemsPerRow < 1) itemsPerRow = 1;
                         int numRows = (container.numBoxes + itemsPerRow - 1) / itemsPerRow;
-                        unsigned int minHeight = numRows * effCellH;
+                        unsigned int minHeight = numRows * effCellH + (numRows - 1) * container.lineSpacing + paddingHeight;
                         layout.height = (layout.height > minHeight)? layout.height : minHeight;
                     }else{
-                        layout.height = (layout.height > container.maxHeight)? layout.height : container.maxHeight;
+                        layout.height = std::max(layout.height, container.maxHeight + paddingHeight);
                     }
                 }else if (container.type == ContainerType::VERTICAL_WRAP){
-                    layout.height = (layout.height > container.maxHeight)? layout.height : container.maxHeight;
+                    layout.height = std::max(layout.height, container.maxHeight + paddingHeight);
                     unsigned int effCellW = (container.wrapCellWidth > 0) ? container.wrapCellWidth : container.maxWidth;
                     unsigned int effCellH = (container.wrapCellHeight > 0) ? container.wrapCellHeight : container.maxHeight;
                     if (effCellH > 0 && effCellW > 0){
-                        int itemsPerCol = layout.height / effCellH;
+                        int itemsPerCol = (layout.height - paddingHeight + container.spacing) / (effCellH + container.spacing);
                         if (itemsPerCol < 1) itemsPerCol = 1;
                         int numCols = (container.numBoxes + itemsPerCol - 1) / itemsPerCol;
-                        unsigned int minWidth = numCols * effCellW;
+                        unsigned int minWidth = numCols * effCellW + (numCols - 1) * container.lineSpacing + paddingWidth;
                         layout.width = (layout.width > minWidth)? layout.width : minWidth;
                     }else{
-                        layout.width = (layout.width > container.maxWidth)? layout.width : container.maxWidth;
+                        layout.width = std::max(layout.width, container.maxWidth + paddingWidth);
                     }
                 }
 
@@ -2905,7 +2941,7 @@ void UISystem::update(double dt){
                 if (layout.anchorPointBottom < layout.anchorPointTop)
                     layout.anchorPointBottom = layout.anchorPointTop;
 
-                applyAnchorPreset(layout);
+                applyAnchorPreset(layout, getAnchorPreset(entity, layout, transform));
             }
 
             Rect anchorRefRect = getAnchorReferenceRect(layout, transform, false);
@@ -3007,195 +3043,217 @@ void UISystem::update(double dt){
 
         if (signature.test(scene->getComponentId<UIContainerComponent>())){
             UIContainerComponent& container = scene->getComponent<UIContainerComponent>(entity);
-            int numObjInLine = 0;
+            const int paddingLeft = container.paddingLeft;
+            const int paddingTop = container.paddingTop;
+            const int spacing = container.spacing;
+            const int lineSpacing = container.lineSpacing;
+            const int innerWidth = std::max(0, (int)layout.width - paddingLeft - (int)container.paddingRight);
+            const int innerHeight = std::max(0, (int)layout.height - paddingTop - (int)container.paddingBottom);
+            const int cellWidth = (container.wrapCellWidth > 0) ? container.wrapCellWidth : container.maxWidth;
+            const int cellHeight = (container.wrapCellHeight > 0) ? container.wrapCellHeight : container.maxHeight;
 
-            // Resolve effective cell sizes: custom override or auto from children
-            unsigned int effectiveCellWidth = (container.wrapCellWidth > 0) ? container.wrapCellWidth : container.maxWidth;
-            unsigned int effectiveCellHeight = (container.wrapCellHeight > 0) ? container.wrapCellHeight : container.maxHeight;
-
-            if (container.type == ContainerType::HORIZONTAL_WRAP){
-                if (effectiveCellWidth > 0){
-                    numObjInLine = floor((float)layout.width / (float)effectiveCellWidth);
-                }
-                if (numObjInLine < 1) numObjInLine = 1;
-            }else if (container.type == ContainerType::VERTICAL_WRAP){
-                if (effectiveCellHeight > 0){
-                    numObjInLine = floor((float)layout.height / (float)effectiveCellHeight);
-                }
-                if (numObjInLine < 1) numObjInLine = 1;
+            int numObjInLine = 1;
+            if (container.type == ContainerType::HORIZONTAL_WRAP && cellWidth > 0){
+                numObjInLine = std::max(1, (innerWidth + spacing) / (cellWidth + spacing));
+            }else if (container.type == ContainerType::VERTICAL_WRAP && cellHeight > 0){
+                numObjInLine = std::max(1, (innerHeight + spacing) / (cellHeight + spacing));
             }
+
             // configuring all container boxes
             if (container.numBoxes > 0){
+                const int numBoxes = container.numBoxes;
+
+                // negative for a box with no share
+                boxStretches.assign(numBoxes, -1.0f);
+                double stretch = 0;
+                for (int b = 0; b < numBoxes; b++){
+                    const UILayoutComponent* child = scene->findComponent<UILayoutComponent>(container.boxes[b].layout);
+                    if (child && child->expand && container.boxes[b].expand){
+                        boxStretches[b] = (std::isfinite(child->stretch) && child->stretch > 0) ? child->stretch : 0.0f;
+                        stretch += boxStretches[b];
+                    }
+                }
 
                 // Pre-compute sizes for expand boxes in HORIZONTAL/VERTICAL using
                 // freeze-and-redistribute: non-reducible boxes (images) that exceed
-                // their equal share are frozen at their natural size; the remaining
-                // space is distributed equally among the rest.
-                boxSizes.assign(container.numBoxes, -1);
+                // their share are frozen at their natural size; the remaining
+                // space is distributed by stretch among the rest.
+                boxSizes.assign(numBoxes, -1);
                 if (container.type == ContainerType::HORIZONTAL || container.type == ContainerType::VERTICAL){
                     bool horiz = (container.type == ContainerType::HORIZONTAL);
                     int available = horiz
-                        ? static_cast<int>(layout.width)  - static_cast<int>(container.fixedWidth)
-                        : static_cast<int>(layout.height) - static_cast<int>(container.fixedHeight);
-                    int frozenTotal = 0, frozenCount = 0;
-                    bool changed = true;
+                        ? innerWidth  - static_cast<int>(container.fixedWidth)
+                        : innerHeight - static_cast<int>(container.fixedHeight);
+                    available -= spacing * (numBoxes - 1);
+                    int frozenTotal = 0;
+                    bool changed = !container.fitChildren;
                     while (changed && available > 0){
                         changed = false;
-                        int freeCount = (int)container.numBoxExpand - frozenCount;
-                        if (freeCount <= 0) break;
                         // it only gets smaller, so one pass takes all that exceed it
-                        int share = (available - frozenTotal) / freeCount;
-                        for (int b = 0; b < container.numBoxes; b++){
-                            if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
+                        double unit = (stretch > 0) ? (available - frozenTotal) / stretch : 0;
+                        for (int b = 0; b < numBoxes; b++){
+                            if (boxStretches[b] >= 0){
                                 int nat = horiz ? (int)container.boxes[b].rect.getWidth() : (int)container.boxes[b].rect.getHeight();
-                                if (nat > share && !scene->findComponent<UIContainerComponent>(container.boxes[b].layout)){
-                                    boxSizes[b] = nat; frozenTotal += nat; frozenCount++; changed = true;
+                                if (nat > (int)(unit * boxStretches[b]) && !scene->findComponent<UIContainerComponent>(container.boxes[b].layout)){
+                                    boxSizes[b] = nat; frozenTotal += nat; stretch -= boxStretches[b]; changed = true;
+                                    boxStretches[b] = -1.0f;
                                 }
                             }
                         }
                     }
-                    int fc = (int)container.numBoxExpand - frozenCount;
-                    int rem = available - frozenTotal;
-                    int base = (fc > 0 && rem > 0) ? rem / fc : 1;
-                    int leftover = (fc > 0 && rem > 0) ? rem % fc : 0;
-                    int fi = 0;
-                    for (int b = 0; b < container.numBoxes; b++){
-                        if (boxSizes[b] < 0 && container.boxes[b].layout != NULL_ENTITY && container.boxes[b].expand){
-                            boxSizes[b] = std::max(1, base + (fi++ < leftover ? 1 : 0));
+
+                    stretch = 0;
+                    for (int b = 0; b < numBoxes; b++){
+                        if (boxStretches[b] >= 0) stretch += boxStretches[b];
+                    }
+                    int rem = (stretch > 0) ? std::max(0, available - frozenTotal) : 0;
+                    int leftover = rem;
+                    for (int b = 0; b < numBoxes; b++){
+                        if (boxStretches[b] >= 0){
+                            boxSizes[b] = (rem > 0) ? (int)((double)rem * boxStretches[b] / stretch) : 0;
+                            leftover -= boxSizes[b];
+                        }
+                    }
+                    for (int b = 0; b < numBoxes; b++){
+                        if (boxStretches[b] >= 0){
+                            if (leftover > 0 && boxStretches[b] > 0){
+                                boxSizes[b]++;
+                                leftover--;
+                            }
+                            if (!container.fitChildren) boxSizes[b] = std::max(1, boxSizes[b]);
                         }
                     }
                 }
 
-                for (int b = 0; b < container.numBoxes; b++){
+                for (int b = 0; b < numBoxes; b++){
+                    Rect& rect = container.boxes[b].rect;
                     if (container.boxes[b].layout != NULL_ENTITY){
                         if (container.type == ContainerType::HORIZONTAL){
                             if (b > 0){
-                                container.boxes[b].rect.setX(container.boxes[b-1].rect.getX() + container.boxes[b-1].rect.getWidth());
+                                rect.setX(container.boxes[b-1].rect.getX() + container.boxes[b-1].rect.getWidth() + spacing);
+                            }else{
+                                rect.setX(paddingLeft);
                             }
+                            rect.setY(paddingTop);
 
-                            if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (boxSizes[b] >= 0){
-                                    container.boxes[b].rect.setWidth(boxSizes[b]);
-                                }
+                            if (boxSizes[b] >= 0){
+                                rect.setWidth(boxSizes[b]);
                             }
-                            container.boxes[b].rect.setHeight(layout.height);
+                            rect.setHeight(innerHeight);
                         }else if (container.type == ContainerType::VERTICAL){
                             if (b > 0){
-                                container.boxes[b].rect.setY(container.boxes[b-1].rect.getY() + container.boxes[b-1].rect.getHeight());
+                                rect.setY(container.boxes[b-1].rect.getY() + container.boxes[b-1].rect.getHeight() + spacing);
+                            }else{
+                                rect.setY(paddingTop);
                             }
+                            rect.setX(paddingLeft);
 
-                            if (container.boxes[b].expand && container.numBoxExpand > 0){
-                                if (boxSizes[b] >= 0){
-                                    container.boxes[b].rect.setHeight(boxSizes[b]);
-                                }
+                            if (boxSizes[b] >= 0){
+                                rect.setHeight(boxSizes[b]);
                             }
-                            container.boxes[b].rect.setWidth(layout.width);
+                            rect.setWidth(innerWidth);
                         }else if (container.type == ContainerType::HORIZONTAL_WRAP){
                             if (container.useAllWrapSpace){
                                 int line = b / numObjInLine;
                                 int lineIndex = b % numObjInLine;
                                 int firstInLine = line * numObjInLine;
-                                int itemsInLine = std::min(numObjInLine, static_cast<int>(container.numBoxes) - firstInLine);
+                                int itemsInLine = std::min(numObjInLine, numBoxes - firstInLine);
 
                                 if (itemsInLine > 0){
-                                    int baseWidth = layout.width / itemsInLine;
-                                    int remainder = layout.width % itemsInLine;
+                                    int lineWidth = std::max(0, innerWidth - spacing * (itemsInLine - 1));
+                                    int baseWidth = lineWidth / itemsInLine;
+                                    int remainder = lineWidth % itemsInLine;
 
-                                    int lineX = 0;
+                                    int lineX = paddingLeft;
                                     for (int item = 0; item < lineIndex; item++){
-                                        lineX += baseWidth + ((item < remainder) ? 1 : 0);
+                                        lineX += baseWidth + ((item < remainder) ? 1 : 0) + spacing;
                                     }
 
                                     int itemWidth = baseWidth + ((lineIndex < remainder) ? 1 : 0);
 
-                                    container.boxes[b].rect.setX(lineX);
-                                    container.boxes[b].rect.setY(line * effectiveCellHeight);
-                                    container.boxes[b].rect.setWidth(itemWidth);
+                                    rect.setX(lineX);
+                                    rect.setY(paddingTop + line * (cellHeight + lineSpacing));
+                                    rect.setWidth(itemWidth);
                                 }
                             }else{
-                                // compute box width using signed math to avoid unsigned underflow
-                                int containerW = static_cast<int>(layout.width);
-                                int cellW = static_cast<int>(effectiveCellWidth);
-                                int boxWidth = static_cast<int>(container.boxes[b].rect.getWidth());
+                                int boxWidth = static_cast<int>(rect.getWidth());
 
-                                if (container.boxes[b].expand && numObjInLine > 0 && cellW > 0){
-                                    int diff = containerW - (numObjInLine * cellW);
-                                    boxWidth = cellW + diff / numObjInLine;
+                                if (boxStretches[b] >= 0 && cellWidth > 0){
+                                    int diff = innerWidth - (numObjInLine * cellWidth + (numObjInLine - 1) * spacing);
+                                    boxWidth = cellWidth + diff / numObjInLine;
                                 }
-                                boxWidth = std::clamp(boxWidth, 1, std::max(1, containerW));
+                                boxWidth = std::clamp(boxWidth, 1, std::max(1, innerWidth));
 
-                                container.boxes[b].rect.setWidth(boxWidth);
+                                rect.setWidth(boxWidth);
 
                                 if (b == 0){
-                                    container.boxes[b].rect.setX(0);
-                                    container.boxes[b].rect.setY(0);
+                                    rect.setX(paddingLeft);
+                                    rect.setY(paddingTop);
                                 }else{
-                                    int nextX = static_cast<int>(container.boxes[b-1].rect.getX() + container.boxes[b-1].rect.getWidth());
+                                    int nextX = static_cast<int>(container.boxes[b-1].rect.getX() + container.boxes[b-1].rect.getWidth()) + spacing;
                                     int nextY = static_cast<int>(container.boxes[b-1].rect.getY());
 
-                                    if (nextX + boxWidth > containerW){
-                                        nextX = 0;
-                                        nextY = static_cast<int>(container.boxes[b-1].rect.getY()) + static_cast<int>(effectiveCellHeight);
+                                    if (nextX + boxWidth > paddingLeft + innerWidth){
+                                        nextX = paddingLeft;
+                                        nextY += cellHeight + lineSpacing;
                                     }
 
-                                    container.boxes[b].rect.setX(nextX);
-                                    container.boxes[b].rect.setY(nextY);
+                                    rect.setX(nextX);
+                                    rect.setY(nextY);
                                 }
                             }
-                            container.boxes[b].rect.setHeight(effectiveCellHeight);
+                            rect.setHeight(cellHeight);
                         }else if (container.type == ContainerType::VERTICAL_WRAP){
                             if (container.useAllWrapSpace){
                                 int column = b / numObjInLine;
                                 int columnIndex = b % numObjInLine;
                                 int firstInColumn = column * numObjInLine;
-                                int itemsInColumn = std::min(numObjInLine, static_cast<int>(container.numBoxes) - firstInColumn);
+                                int itemsInColumn = std::min(numObjInLine, numBoxes - firstInColumn);
 
                                 if (itemsInColumn > 0){
-                                    int baseHeight = layout.height / itemsInColumn;
-                                    int remainder = layout.height % itemsInColumn;
+                                    int columnHeight = std::max(0, innerHeight - spacing * (itemsInColumn - 1));
+                                    int baseHeight = columnHeight / itemsInColumn;
+                                    int remainder = columnHeight % itemsInColumn;
 
-                                    int columnY = 0;
+                                    int columnY = paddingTop;
                                     for (int item = 0; item < columnIndex; item++){
-                                        columnY += baseHeight + ((item < remainder) ? 1 : 0);
+                                        columnY += baseHeight + ((item < remainder) ? 1 : 0) + spacing;
                                     }
 
                                     int itemHeight = baseHeight + ((columnIndex < remainder) ? 1 : 0);
 
-                                    container.boxes[b].rect.setX(column * effectiveCellWidth);
-                                    container.boxes[b].rect.setY(columnY);
-                                    container.boxes[b].rect.setHeight(itemHeight);
+                                    rect.setX(paddingLeft + column * (cellWidth + lineSpacing));
+                                    rect.setY(columnY);
+                                    rect.setHeight(itemHeight);
                                 }
                             }else{
-                                // compute box height using signed math to avoid unsigned underflow
-                                int containerH = static_cast<int>(layout.height);
-                                int cellH = static_cast<int>(effectiveCellHeight);
-                                int boxHeight = static_cast<int>(container.boxes[b].rect.getHeight());
+                                int boxHeight = static_cast<int>(rect.getHeight());
 
-                                if (container.boxes[b].expand && numObjInLine > 0 && cellH > 0){
-                                    int diff = containerH - (numObjInLine * cellH);
-                                    boxHeight = cellH + diff / numObjInLine;
+                                if (boxStretches[b] >= 0 && cellHeight > 0){
+                                    int diff = innerHeight - (numObjInLine * cellHeight + (numObjInLine - 1) * spacing);
+                                    boxHeight = cellHeight + diff / numObjInLine;
                                 }
-                                boxHeight = std::clamp(boxHeight, 1, std::max(1, containerH));
+                                boxHeight = std::clamp(boxHeight, 1, std::max(1, innerHeight));
 
-                                container.boxes[b].rect.setHeight(boxHeight);
+                                rect.setHeight(boxHeight);
 
                                 if (b == 0){
-                                    container.boxes[b].rect.setX(0);
-                                    container.boxes[b].rect.setY(0);
+                                    rect.setX(paddingLeft);
+                                    rect.setY(paddingTop);
                                 }else{
                                     int nextX = static_cast<int>(container.boxes[b-1].rect.getX());
-                                    int nextY = static_cast<int>(container.boxes[b-1].rect.getY() + container.boxes[b-1].rect.getHeight());
+                                    int nextY = static_cast<int>(container.boxes[b-1].rect.getY() + container.boxes[b-1].rect.getHeight()) + spacing;
 
-                                    if (nextY + boxHeight > containerH){
-                                        nextX = static_cast<int>(container.boxes[b-1].rect.getX()) + static_cast<int>(effectiveCellWidth);
-                                        nextY = 0;
+                                    if (nextY + boxHeight > paddingTop + innerHeight){
+                                        nextX += cellWidth + lineSpacing;
+                                        nextY = paddingTop;
                                     }
 
-                                    container.boxes[b].rect.setX(nextX);
-                                    container.boxes[b].rect.setY(nextY);
+                                    rect.setX(nextX);
+                                    rect.setY(nextY);
                                 }
                             }
-                            container.boxes[b].rect.setWidth(effectiveCellWidth);
+                            rect.setWidth(cellWidth);
                         }
                     }
                 }

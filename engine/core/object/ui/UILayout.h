@@ -62,6 +62,13 @@ namespace doriax{
 
         void setIgnoreScissor(bool ignoreScissor);
         bool isIgnoreScissor() const;
+
+        // in a container
+        void setExpand(bool expand);
+        bool isExpand() const;
+
+        void setStretch(float stretch);
+        float getStretch() const;
     };
 }
 

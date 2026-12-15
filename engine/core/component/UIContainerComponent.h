@@ -21,12 +21,21 @@ namespace doriax{
     struct ContainerBox{
         Entity layout = NULL_ENTITY;
         Rect rect = Rect(0,0,0,0);
-        bool expand = true;
+        bool expand = true; // until a later version: setBoxExpand, by box index
     };
 
     struct DORIAX_API UIContainerComponent{
         ContainerType type = ContainerType::VERTICAL;
         bool useAllWrapSpace = false;
+        bool fitChildren = false; // children sizes do not count along the axis
+
+        unsigned int spacing = 0;
+        unsigned int lineSpacing = 0; // between wrap lines
+
+        unsigned int paddingLeft = 0;
+        unsigned int paddingTop = 0;
+        unsigned int paddingRight = 0;
+        unsigned int paddingBottom = 0;
 
         unsigned int wrapCellWidth = 0;  // 0 = auto (use maxWidth from children)
         unsigned int wrapCellHeight = 0; // 0 = auto (use maxHeight from children)

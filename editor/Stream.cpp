@@ -753,6 +753,7 @@ std::string editor::Stream::anchorPresetToString(AnchorPreset preset) {
         case AnchorPreset::VERTICAL_CENTER_WIDE: return "VERTICAL_CENTER_WIDE";
         case AnchorPreset::HORIZONTAL_CENTER_WIDE: return "HORIZONTAL_CENTER_WIDE";
         case AnchorPreset::FULL_LAYOUT: return "FULL_LAYOUT";
+        case AnchorPreset::AUTO: return "AUTO";
         default: return "NONE";
     }
 }
@@ -775,6 +776,7 @@ AnchorPreset editor::Stream::stringToAnchorPreset(const std::string& str) {
     if (str == "VERTICAL_CENTER_WIDE") return AnchorPreset::VERTICAL_CENTER_WIDE;
     if (str == "HORIZONTAL_CENTER_WIDE") return AnchorPreset::HORIZONTAL_CENTER_WIDE;
     if (str == "FULL_LAYOUT") return AnchorPreset::FULL_LAYOUT;
+    if (str == "AUTO") return AnchorPreset::AUTO;
     return AnchorPreset::NONE;
 }
 
@@ -4119,10 +4121,24 @@ std::vector<Entity> editor::Stream::decodeEntity(const YAML::Node& entityNode, E
         }
 
         // Decode children from actualNode
+        std::vector<Entity> children;
         if (entityNode["children"]) {
             for (const auto& childNode : entityNode["children"]) {
                 std::vector<Entity> childEntities = decodeEntity(childNode, registry, entities, project, sceneProject, entity, createNewIfExists, removeMissingComponents, entityRemap);
+                if (!childEntities.empty()) children.push_back(childEntities[0]);
                 std::copy(childEntities.begin(), childEntities.end(), std::back_inserter(allEntities));
+            }
+        }
+
+        // until a later version: an expand kept by box goes to its child
+        YAML::Node containerNode = entityNode["components"] ? entityNode["components"][Catalog::getComponentName(ComponentType::UIContainerComponent, true)] : YAML::Node();
+        if (containerNode && (containerNode["expandBoxes"] || containerNode["boxExpand"])) {
+            for (Entity child : children) {
+                UILayoutComponent* layout = registry->findComponent<UILayoutComponent>(child);
+                if (!layout || layout->containerBoxIndex < 0) continue;
+                YAML::Node box = containerNode["boxExpand"] ? containerNode["boxExpand"][std::to_string(layout->containerBoxIndex)] : YAML::Node();
+                if (box) layout->expand = box.as<bool>();
+                else if (containerNode["expandBoxes"]) layout->expand = containerNode["expandBoxes"].as<bool>();
             }
         }
     }
@@ -6256,6 +6272,8 @@ YAML::Node editor::Stream::encodeUILayoutComponent(const UILayoutComponent& layo
     node["usingAnchors"] = layout.usingAnchors;
     node["panel"] = layout.panel;
     node["containerBoxIndex"] = layout.containerBoxIndex;
+    node["expand"] = layout.expand;
+    node["stretch"] = layout.stretch;
     //node["scissor"] = encodeRect(layout.scissor);
     node["ignoreScissor"] = layout.ignoreScissor;
     node["ignoreEvents"] = layout.ignoreEvents;
@@ -6289,6 +6307,12 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
     if (node["usingAnchors"]) layout.usingAnchors = node["usingAnchors"].as<bool>();
     if (node["panel"]) layout.panel = node["panel"].as<Entity>();
     if (node["containerBoxIndex"]) layout.containerBoxIndex = node["containerBoxIndex"].as<int>();
+    if (node["expand"]) layout.expand = node["expand"].as<bool>();
+    if (node["stretch"]) layout.stretch = node["stretch"].as<float>();
+    // until a later version: containers gave top left before auto
+    if (!node["expand"] && node["anchorPreset"] && layout.anchorPreset == AnchorPreset::TOP_LEFT && layout.containerBoxIndex >= 0){
+        layout.anchorPreset = AnchorPreset::AUTO;
+    }
     //layout.scissor = decodeRect(node["scissor"]);
     if (node["ignoreScissor"]) layout.ignoreScissor = node["ignoreScissor"].as<bool>();
     if (node["ignoreEvents"]) layout.ignoreEvents = node["ignoreEvents"].as<bool>();
@@ -6304,10 +6328,13 @@ YAML::Node editor::Stream::encodeUIContainerComponent(const UIContainerComponent
     node["useAllWrapSpace"] = container.useAllWrapSpace;
     node["wrapCellWidth"] = container.wrapCellWidth;
     node["wrapCellHeight"] = container.wrapCellHeight;
-    if (!container.expandBoxes) node["expandBoxes"] = false;
-    for (size_t b = 0; b < container.boxes.size(); b++) {
-        if (container.boxes[b].expand != container.expandBoxes) node["boxExpand"][std::to_string(b)] = container.boxes[b].expand;
-    }
+    node["fitChildren"] = container.fitChildren;
+    node["spacing"] = container.spacing;
+    node["lineSpacing"] = container.lineSpacing;
+    node["paddingLeft"] = container.paddingLeft;
+    node["paddingTop"] = container.paddingTop;
+    node["paddingRight"] = container.paddingRight;
+    node["paddingBottom"] = container.paddingBottom;
     return node;
 }
 
@@ -6324,11 +6351,13 @@ UIContainerComponent editor::Stream::decodeUIContainerComponent(const YAML::Node
     if (node["wrapCellWidth"]) container.wrapCellWidth = decodePixelSize(node["wrapCellWidth"]);
     if (node["wrapCellHeight"]) container.wrapCellHeight = decodePixelSize(node["wrapCellHeight"]);
 
-    container.expandBoxes = !node["expandBoxes"] || node["expandBoxes"].as<bool>();
-    for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = container.expandBoxes;
-    if (node["boxExpand"]) {
-        for (const auto& box : node["boxExpand"]) container.getBox(box.first.as<size_t>()).expand = box.second.as<bool>();
-    }
+    if (node["fitChildren"]) container.fitChildren = node["fitChildren"].as<bool>();
+    if (node["spacing"]) container.spacing = decodePixelSize(node["spacing"]);
+    if (node["lineSpacing"]) container.lineSpacing = decodePixelSize(node["lineSpacing"]);
+    if (node["paddingLeft"]) container.paddingLeft = decodePixelSize(node["paddingLeft"]);
+    if (node["paddingTop"]) container.paddingTop = decodePixelSize(node["paddingTop"]);
+    if (node["paddingRight"]) container.paddingRight = decodePixelSize(node["paddingRight"]);
+    if (node["paddingBottom"]) container.paddingBottom = decodePixelSize(node["paddingBottom"]);
 
     return container;
 }

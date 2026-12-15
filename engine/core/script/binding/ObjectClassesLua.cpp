@@ -1109,6 +1109,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("anchorPreset", &UILayout::getAnchorPreset, &UILayout::setAnchorPreset)
         .addProperty("usingAnchors", &UILayout::isUsingAnchors, &UILayout::setUsingAnchors)
         .addProperty("ignoreScissor", &UILayout::isIgnoreScissor, &UILayout::setIgnoreScissor)
+        .addProperty("expand", &UILayout::isExpand, &UILayout::setExpand)
+        .addProperty("stretch", &UILayout::getStretch, &UILayout::setStretch)
         .addFunction("getUILayoutComponent", &UILayout::getComponent<UILayoutComponent>)
         .endClass();
 
@@ -1119,6 +1121,16 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("useAllWrapSpace", &Container::isUseAllWrapSpace, &Container::setUseAllWrapSpace)
         .addProperty("wrapCellWidth", &Container::getWrapCellWidth, &Container::setWrapCellWidth)
         .addProperty("wrapCellHeight", &Container::getWrapCellHeight, &Container::setWrapCellHeight)
+        .addProperty("fitChildren", &Container::isFitChildren, &Container::setFitChildren)
+        .addProperty("spacing", &Container::getSpacing, &Container::setSpacing)
+        .addProperty("lineSpacing", &Container::getLineSpacing, &Container::setLineSpacing)
+        .addFunction("setPadding",
+            luabridge::overload<unsigned int>(&Container::setPadding),
+            luabridge::overload<unsigned int, unsigned int, unsigned int, unsigned int>(&Container::setPadding))
+        .addProperty("paddingBottom", &Container::getPaddingBottom, &Container::setPaddingBottom)
+        .addProperty("paddingLeft", &Container::getPaddingLeft, &Container::setPaddingLeft)
+        .addProperty("paddingRight", &Container::getPaddingRight, &Container::setPaddingRight)
+        .addProperty("paddingTop", &Container::getPaddingTop, &Container::setPaddingTop)
         .addProperty("contentWidth", &Container::getContentWidth)
         .addProperty("contentHeight", &Container::getContentHeight)
         .addFunction("resize", &Container::resize)

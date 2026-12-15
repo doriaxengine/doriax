@@ -36,6 +36,7 @@ namespace doriax::editor{
         PANEL,
         POLYGON,
         CONTAINER,
+        SPACER,
         POINT_LIGHT,
         DIRECTIONAL_LIGHT,
         SPOT_LIGHT,

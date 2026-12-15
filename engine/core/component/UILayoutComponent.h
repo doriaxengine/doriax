@@ -29,7 +29,8 @@ namespace doriax{
         BOTTOM_WIDE,
         VERTICAL_CENTER_WIDE,
         HORIZONTAL_CENTER_WIDE,
-        FULL_LAYOUT
+        FULL_LAYOUT,
+        AUTO // top left, or as a container that fits its children sets
     };
 
     struct DORIAX_API UILayoutComponent{
@@ -57,6 +58,8 @@ namespace doriax{
         Entity panel = NULL_ENTITY;
 
         int containerBoxIndex = -1;
+        bool expand = true; // takes a share of the container's free space
+        float stretch = 1.0f; // weight of that share
 
         Rect scissor = Rect(0, 0, 0, 0);
         bool scissorActive = false; // scissor is valid, empty rect included

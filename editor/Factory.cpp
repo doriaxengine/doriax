@@ -306,6 +306,7 @@ std::string editor::Factory::formatAnchorPreset(AnchorPreset preset) {
         case AnchorPreset::VERTICAL_CENTER_WIDE: return "AnchorPreset::VERTICAL_CENTER_WIDE";
         case AnchorPreset::HORIZONTAL_CENTER_WIDE: return "AnchorPreset::HORIZONTAL_CENTER_WIDE";
         case AnchorPreset::FULL_LAYOUT: return "AnchorPreset::FULL_LAYOUT";
+        case AnchorPreset::AUTO: return "AnchorPreset::AUTO";
         default: return "AnchorPreset::NONE";
     }
 }
@@ -1270,6 +1271,8 @@ std::string editor::Factory::createUILayoutComponent(int indentSpaces, EntityReg
     code << ind << "layout.usingAnchors = " << formatBool(layout.usingAnchors) << ";\n";
     code << ind << "layout.ignoreScissor = " << formatBool(layout.ignoreScissor) << ";\n";
     code << ind << "layout.ignoreEvents = " << formatBool(layout.ignoreEvents) << ";\n";
+    code << ind << "layout.expand = " << formatBool(layout.expand) << ";\n";
+    code << ind << "layout.stretch = " << formatFloat(layout.stretch) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "UILayoutComponent", "layout", assignExisting);
     return code.str();
 }
@@ -1284,14 +1287,13 @@ std::string editor::Factory::createUIContainerComponent(int indentSpaces, Entity
     code << ind << "container.useAllWrapSpace = " << formatBool(container.useAllWrapSpace) << ";\n";
     code << ind << "container.wrapCellWidth = " << formatUInt(container.wrapCellWidth) << ";\n";
     code << ind << "container.wrapCellHeight = " << formatUInt(container.wrapCellHeight) << ";\n";
-    if (!container.expandBoxes){
-        code << ind << "container.expandBoxes = false;\n";
-        code << ind << "for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = false;\n";
-    }
-    for (size_t b = 0; b < container.boxes.size(); b++) {
-        if (container.boxes[b].expand != container.expandBoxes)
-            code << ind << "container.getBox(" << b << ").expand = " << formatBool(container.boxes[b].expand) << ";\n";
-    }
+    code << ind << "container.fitChildren = " << formatBool(container.fitChildren) << ";\n";
+    code << ind << "container.spacing = " << formatUInt(container.spacing) << ";\n";
+    code << ind << "container.lineSpacing = " << formatUInt(container.lineSpacing) << ";\n";
+    code << ind << "container.paddingLeft = " << formatUInt(container.paddingLeft) << ";\n";
+    code << ind << "container.paddingTop = " << formatUInt(container.paddingTop) << ";\n";
+    code << ind << "container.paddingRight = " << formatUInt(container.paddingRight) << ";\n";
+    code << ind << "container.paddingBottom = " << formatUInt(container.paddingBottom) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "UIContainerComponent", "container", assignExisting);
     return code.str();
 }

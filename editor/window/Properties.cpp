@@ -299,6 +299,12 @@ static std::vector<editor::EnumEntry> entriesAnchorPreset = {
     { (int)AnchorPreset::FULL_LAYOUT, "Full Layout" }
 };
 
+static std::vector<editor::EnumEntry> entriesLayoutAnchorPreset = [](){
+    std::vector<editor::EnumEntry> entries = entriesAnchorPreset;
+    entries.insert(entries.begin() + 1, { (int)AnchorPreset::AUTO, "Auto" });
+    return entries;
+}();
+
 static std::vector<editor::EnumEntry> entriesLightType = {
     { (int)LightType::DIRECTIONAL, "Directional" },
     { (int)LightType::POINT, "Point" },
@@ -7538,7 +7544,8 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
 
     RowSettings settingsAnchorPreset;
-    settingsAnchorPreset.enumEntries = &entriesAnchorPreset;
+    settingsAnchorPreset.enumEntries = &entriesLayoutAnchorPreset;
+    settingsAnchorPreset.help = "Auto is top left, or what a container that fits its children sets";
 
     RowSettings settingsAnchorPoint;
     settingsAnchorPoint.stepSize = 0.01f;
@@ -7596,6 +7603,26 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     propertyRow(RowPropertyType::Bool, cpType, "ignoreScissor", "Ignore Scissor", sceneProject, entities);
     propertyRow(RowPropertyType::Bool, cpType, "ignoreEvents", "Ignore Events", sceneProject, entities);
     endTable();
+
+    bool inContainer = true;
+    for (const Entity& entity : entities){
+        if (sceneProject->scene->getComponent<UILayoutComponent>(entity).containerBoxIndex < 0){
+            inContainer = false;
+        }
+    }
+
+    if (inContainer){
+        RowSettings settingsStretch;
+        settingsStretch.stepSize = 0.1f;
+        settingsStretch.secondColSize = 6 * ImGui::GetFontSize();
+        settingsStretch.help = "Weight of its share of the container's free space";
+
+        ImGui::SeparatorText("Container box");
+        beginTable(cpType, getLabelSize("Stretch"), "container_box");
+        propertyRow(RowPropertyType::Bool, cpType, "expand", "Expand", sceneProject, entities);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "stretch", "Stretch", sceneProject, entities, settingsStretch);
+        endTable();
+    }
 }
 
 void editor::Properties::drawUIContainerComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
@@ -7620,13 +7647,29 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
     settingsLayout.stepSize = 1.0f;
     settingsLayout.secondColSize = 6 * ImGui::GetFontSize();
 
+    RowSettings settingsFit;
+    settingsFit.help = "Sizes the children by their stretch, not by their own sizes";
+
+    RowSettings settingsStretch;
+    settingsStretch.stepSize = 0.1f;
+    settingsStretch.secondColSize = 6 * ImGui::GetFontSize();
+
     unsigned int numBoxes = sceneProject->scene->getComponent<UIContainerComponent>(entities[0]).numBoxes;
+    bool showWrapSettings = false;
     for (Entity& entity : entities){
-        numBoxes = std::min(numBoxes, sceneProject->scene->getComponent<UIContainerComponent>(entity).numBoxes);
+        const UIContainerComponent& container = sceneProject->scene->getComponent<UIContainerComponent>(entity);
+        numBoxes = std::min(numBoxes, container.numBoxes);
+        if (container.type == ContainerType::VERTICAL_WRAP || container.type == ContainerType::HORIZONTAL_WRAP){
+            showWrapSettings = true;
+        }
     }
 
-    beginTable(cpType, getLabelSize("Num Boxes"));
+    beginTable(cpType, getLabelSize("Fit Children"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsContainerType);
+    if (!showWrapSettings){
+        propertyRow(RowPropertyType::Bool, cpType, "fitChildren", "Fit Children", sceneProject, entities, settingsFit);
+    }
+    propertyRow(RowPropertyType::UInt, cpType, "spacing", "Spacing", sceneProject, entities, settingsCellSize);
     propertyRow(RowPropertyType::Label, cpType, "numBoxes", "Num Boxes", sceneProject, entities, settingsLayout);
 
     ImGui::SameLine();
@@ -7646,7 +7689,12 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
             beginTable(cpType, getLabelSize("Rect Height"), "box_popup_" + std::to_string(b));
 
             propertyRow(RowPropertyType::Label, cpType, "boxes["+std::to_string(b)+"].layout", "Layout Entity", sceneProject, entities, settingsLayout);
-            propertyRow(RowPropertyType::Bool, cpType, "boxes["+std::to_string(b)+"].expand", "Expand", sceneProject, entities);
+            std::vector<Entity> children;
+            for (Entity& entity : entities){
+                children.push_back(sceneProject->scene->getComponent<UIContainerComponent>(entity).boxes[b].layout);
+            }
+            propertyRow(RowPropertyType::Bool, ComponentType::UILayoutComponent, "expand", "Expand", sceneProject, children);
+            propertyRow(RowPropertyType::FloatPositive, ComponentType::UILayoutComponent, "stretch", "Stretch", sceneProject, children, settingsStretch);
 
             propertyRow(RowPropertyType::Label, cpType, "boxes["+std::to_string(b)+"].rect.x", "Rect X", sceneProject, entities, settingsRect);
             propertyRow(RowPropertyType::Label, cpType, "boxes["+std::to_string(b)+"].rect.y", "Rect Y", sceneProject, entities, settingsRect);
@@ -7660,13 +7708,13 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
     }
     endTable();
 
-    bool showWrapSettings = false;
-    for (const Entity& entity : entities){
-        const UIContainerComponent& container = sceneProject->scene->getComponent<UIContainerComponent>(entity);
-        if (container.type == ContainerType::VERTICAL_WRAP || container.type == ContainerType::HORIZONTAL_WRAP){
-            showWrapSettings = true;
-        }
-    }
+    ImGui::SeparatorText("Padding");
+    beginTable(cpType, getLabelSize("Bottom"), "padding_settings");
+    propertyRow(RowPropertyType::UInt, cpType, "paddingLeft", "Left", sceneProject, entities, settingsCellSize);
+    propertyRow(RowPropertyType::UInt, cpType, "paddingTop", "Top", sceneProject, entities, settingsCellSize);
+    propertyRow(RowPropertyType::UInt, cpType, "paddingRight", "Right", sceneProject, entities, settingsCellSize);
+    propertyRow(RowPropertyType::UInt, cpType, "paddingBottom", "Bottom", sceneProject, entities, settingsCellSize);
+    endTable();
 
     if (showWrapSettings) {
         ImGui::SeparatorText("Wrap settings");
@@ -7674,6 +7722,7 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
         propertyRow(RowPropertyType::Bool, cpType, "useAllWrapSpace", "Use All Space", sceneProject, entities);
         propertyRow(RowPropertyType::UInt, cpType, "wrapCellWidth", "Cell Width", sceneProject, entities, settingsCellSize);
         propertyRow(RowPropertyType::UInt, cpType, "wrapCellHeight", "Cell Height", sceneProject, entities, settingsCellSize);
+        propertyRow(RowPropertyType::UInt, cpType, "lineSpacing", "Line Spacing", sceneProject, entities, settingsCellSize);
         endTable();
     }
 

@@ -69,6 +69,103 @@ unsigned int Container::getWrapCellHeight() const{
     return container.wrapCellHeight;
 }
 
+void Container::setFitChildren(bool fitChildren){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.fitChildren = fitChildren;
+}
+
+bool Container::isFitChildren() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.fitChildren;
+}
+
+void Container::setSpacing(unsigned int spacing){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.spacing = spacing;
+}
+
+unsigned int Container::getSpacing() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.spacing;
+}
+
+void Container::setLineSpacing(unsigned int lineSpacing){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.lineSpacing = lineSpacing;
+}
+
+unsigned int Container::getLineSpacing() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.lineSpacing;
+}
+
+void Container::setPadding(unsigned int padding){
+    setPadding(padding, padding, padding, padding);
+}
+
+void Container::setPadding(unsigned int paddingLeft, unsigned int paddingRight, unsigned int paddingTop, unsigned int paddingBottom){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.paddingLeft = paddingLeft;
+    container.paddingRight = paddingRight;
+    container.paddingTop = paddingTop;
+    container.paddingBottom = paddingBottom;
+}
+
+void Container::setPaddingBottom(unsigned int paddingBottom){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.paddingBottom = paddingBottom;
+}
+
+void Container::setPaddingLeft(unsigned int paddingLeft){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.paddingLeft = paddingLeft;
+}
+
+void Container::setPaddingRight(unsigned int paddingRight){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.paddingRight = paddingRight;
+}
+
+void Container::setPaddingTop(unsigned int paddingTop){
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    container.paddingTop = paddingTop;
+}
+
+unsigned int Container::getPaddingBottom() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.paddingBottom;
+}
+
+unsigned int Container::getPaddingLeft() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.paddingLeft;
+}
+
+unsigned int Container::getPaddingRight() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.paddingRight;
+}
+
+unsigned int Container::getPaddingTop() const{
+    UIContainerComponent& container = getComponent<UIContainerComponent>();
+
+    return container.paddingTop;
+}
+
 unsigned int Container::getContentWidth() const{
     UIContainerComponent& container = getComponent<UIContainerComponent>();
 
@@ -79,7 +176,7 @@ unsigned int Container::getContentWidth() const{
         }
     }
 
-    return static_cast<unsigned int>(std::ceil(maxX));
+    return static_cast<unsigned int>(std::ceil(maxX)) + container.paddingRight;
 }
 
 unsigned int Container::getContentHeight() const{
@@ -92,7 +189,7 @@ unsigned int Container::getContentHeight() const{
         }
     }
 
-    return static_cast<unsigned int>(std::ceil(maxY));
+    return static_cast<unsigned int>(std::ceil(maxY)) + container.paddingBottom;
 }
 
 void Container::resize(){

@@ -116,6 +116,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addVariable("VERTICAL_CENTER_WIDE", AnchorPreset::VERTICAL_CENTER_WIDE)
         .addVariable("HORIZONTAL_CENTER_WIDE", AnchorPreset::HORIZONTAL_CENTER_WIDE)
         .addVariable("FULL_LAYOUT", AnchorPreset::FULL_LAYOUT)
+        .addVariable("AUTO", AnchorPreset::AUTO)
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
@@ -447,6 +448,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("usingAnchors", &UILayoutComponent::usingAnchors, &UILayoutComponent::usingAnchors)
         .addProperty("panel", &UILayoutComponent::panel)
         .addProperty("containerBoxIndex", &UILayoutComponent::containerBoxIndex)
+        .addProperty("expand", &UILayoutComponent::expand, &UILayoutComponent::expand)
+        .addProperty("stretch", &UILayoutComponent::stretch, &UILayoutComponent::stretch)
         .addProperty("scissor", &UILayoutComponent::scissor, &UILayoutComponent::scissor)
         .addProperty("ignoreScissor", &UILayoutComponent::ignoreScissor, &UILayoutComponent::ignoreScissor)
         .addProperty("ignoreEvents", &UILayoutComponent::ignoreEvents, &UILayoutComponent::ignoreEvents)
@@ -1394,6 +1397,13 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("useAllWrapSpace", &UIContainerComponent::useAllWrapSpace, &UIContainerComponent::useAllWrapSpace)
         .addProperty("wrapCellWidth", &UIContainerComponent::wrapCellWidth, &UIContainerComponent::wrapCellWidth)
         .addProperty("wrapCellHeight", &UIContainerComponent::wrapCellHeight, &UIContainerComponent::wrapCellHeight)
+        .addProperty("fitChildren", &UIContainerComponent::fitChildren, &UIContainerComponent::fitChildren)
+        .addProperty("spacing", &UIContainerComponent::spacing, &UIContainerComponent::spacing)
+        .addProperty("lineSpacing", &UIContainerComponent::lineSpacing, &UIContainerComponent::lineSpacing)
+        .addProperty("paddingLeft", &UIContainerComponent::paddingLeft, &UIContainerComponent::paddingLeft)
+        .addProperty("paddingTop", &UIContainerComponent::paddingTop, &UIContainerComponent::paddingTop)
+        .addProperty("paddingRight", &UIContainerComponent::paddingRight, &UIContainerComponent::paddingRight)
+        .addProperty("paddingBottom", &UIContainerComponent::paddingBottom, &UIContainerComponent::paddingBottom)
         .addProperty("numBoxes", &UIContainerComponent::numBoxes)
         .endClass();
 

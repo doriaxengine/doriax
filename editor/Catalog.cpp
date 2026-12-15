@@ -254,6 +254,8 @@ namespace {
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::usingAnchors>("usingAnchors", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreScissor>("ignoreScissor", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreEvents>("ignoreEvents", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::expand>("expand", PropertyType::Bool, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UILayoutComponent, float, &UILayoutComponent::stretch>("stretch", PropertyType::Float, UpdateFlags_Layout_Sizes),
     };
 
     static const FastPropertyDescriptor kImageProperties[] = {
@@ -851,6 +853,13 @@ namespace {
         makeFastProperty<UIContainerComponent, bool, &UIContainerComponent::useAllWrapSpace>("useAllWrapSpace", PropertyType::Bool, UpdateFlags_Layout_Sizes),
         makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::wrapCellWidth>("wrapCellWidth", PropertyType::UInt, UpdateFlags_Layout_Sizes),
         makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::wrapCellHeight>("wrapCellHeight", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, bool, &UIContainerComponent::fitChildren>("fitChildren", PropertyType::Bool, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::spacing>("spacing", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::lineSpacing>("lineSpacing", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::paddingLeft>("paddingLeft", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::paddingTop>("paddingTop", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::paddingRight>("paddingRight", PropertyType::UInt, UpdateFlags_Layout_Sizes),
+        makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::paddingBottom>("paddingBottom", PropertyType::UInt, UpdateFlags_Layout_Sizes),
         makeFastProperty<UIContainerComponent, unsigned int, &UIContainerComponent::numBoxes>("numBoxes", PropertyType::UInt, UpdateFlags_None),
     };
 
@@ -1015,9 +1024,6 @@ namespace {
 
         if (propertyName.compare(fieldPos, 6, "layout") == 0 && fieldPos + 6 == propertyName.size()) {
             return {PropertyType::UInt, UpdateFlags_None, (void*)&defBox.layout, (void*)&box.layout};
-        }
-        if (propertyName.compare(fieldPos, 6, "expand") == 0 && fieldPos + 6 == propertyName.size()) {
-            return {PropertyType::Bool, UpdateFlags_Layout_Sizes, (void*)&defBox.expand, (void*)&box.expand};
         }
         if (propertyName.compare(fieldPos, 6, "rect.x") == 0 && fieldPos + 6 == propertyName.size()) {
             return {PropertyType::Float, UpdateFlags_None, (void*)&defBox.rect.ptr()[0], (void*)&box.rect.ptr()[0]};
@@ -3202,7 +3208,6 @@ namespace {
             float* boxRect = compRef ? box.rect.ptr() : nullptr;
 
             ps["boxes[" + idx + "].layout"] = {PropertyType::UInt, UpdateFlags_None, (void*)&defBox.layout, compRef ? (void*)&box.layout : nullptr};
-            ps["boxes[" + idx + "].expand"] = {PropertyType::Bool, UpdateFlags_Layout_Sizes, (void*)&defBox.expand, compRef ? (void*)&box.expand : nullptr};
             ps["boxes[" + idx + "].rect.x"] = {PropertyType::Float, UpdateFlags_None, (void*)&defRect[0], compRef ? (void*)&boxRect[0] : nullptr};
             ps["boxes[" + idx + "].rect.y"] = {PropertyType::Float, UpdateFlags_None, (void*)&defRect[1], compRef ? (void*)&boxRect[1] : nullptr};
             ps["boxes[" + idx + "].rect.width"] = {PropertyType::Float, UpdateFlags_None, (void*)&defRect[2], compRef ? (void*)&boxRect[2] : nullptr};

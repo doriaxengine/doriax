@@ -292,3 +292,27 @@ bool UILayout::isIgnoreScissor() const{
 
     return layout.ignoreScissor;
 }
+
+void UILayout::setExpand(bool expand){
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    layout.expand = expand;
+}
+
+bool UILayout::isExpand() const{
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    return layout.expand;
+}
+
+void UILayout::setStretch(float stretch){
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    layout.stretch = stretch;
+}
+
+float UILayout::getStretch() const{
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    return layout.stretch;
+}

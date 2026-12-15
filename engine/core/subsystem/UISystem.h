@@ -70,6 +70,7 @@ namespace doriax{
         // of the text being built, kept for their memory
         std::vector<TextQuad> textQuads;
         std::vector<int> boxSizes; // of the container in layout
+        std::vector<float> boxStretches;
         std::vector<float> textVertices;
 
         uint32_t pendingHighSurrogate; // first half of a character past U+FFFF
@@ -183,7 +184,8 @@ namespace doriax{
         void convertLayoutSpaceToLocalParentSpace(Entity transformParent, Entity layoutParent, float& posX, float& posY) const;
         void convertLocalParentSpaceToLayoutSpace(Entity transformParent, Entity layoutParent, float& posX, float& posY) const;
 
-        void applyAnchorPreset(UILayoutComponent& layout);
+        AnchorPreset getAnchorPreset(Entity entity, const UILayoutComponent& layout, const Transform& transform) const;
+        void applyAnchorPreset(UILayoutComponent& layout, AnchorPreset preset);
         // from its first baseline, as a layout is
         Vector2 getTextPoint(Entity entity, const TextComponent& text, float x, float y) const;
         // index of the link or hint at the pointer, negative for none

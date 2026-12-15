@@ -852,6 +852,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"panel", EntityCreationType::PANEL},
         {"polygon", EntityCreationType::POLYGON},
         {"container", EntityCreationType::CONTAINER},
+        {"spacer", EntityCreationType::SPACER},
         {"camera", EntityCreationType::CAMERA},
         {"point_light", EntityCreationType::POINT_LIGHT},
         {"directional_light", EntityCreationType::DIRECTIONAL_LIGHT},

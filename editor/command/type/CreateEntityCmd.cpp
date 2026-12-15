@@ -374,6 +374,15 @@ bool editor::CreateEntityCmd::execute(){
         layout.width = 100;
         layout.height = 100;
 
+    }else if (type == EntityCreationType::SPACER){
+
+        scene->addComponent<Transform>(entity, {});
+        scene->addComponent<UILayoutComponent>(entity, {});
+
+        UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
+        layout.width = 20;
+        layout.height = 20;
+
     }else if (type == EntityCreationType::SPRITE){
 
         scene->addComponent<Transform>(entity, {});
