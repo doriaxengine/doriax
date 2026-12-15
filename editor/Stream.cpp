@@ -27,17 +27,34 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <set>
 #include <stdexcept>
 
 using namespace doriax;
 
 // Whole pixels: a hand-written 100.5 rounds, the scene still loads
+static double decodePixels(const YAML::Node& node, double low, double high) {
+    const double value = node.as<double>();
+    if (!std::isfinite(value)) {
+        throw YAML::BadConversion(node.Mark());
+    }
+    return std::clamp(std::round(value), low, high);
+}
+
 static unsigned int decodePixelSize(const YAML::Node& node) {
     try {
         return node.as<unsigned int>();
     } catch (const YAML::Exception&) {
-        return (unsigned int)std::lround(std::max(0.0, node.as<double>()));
+        return (unsigned int)decodePixels(node, 0.0, (double)std::numeric_limits<unsigned int>::max());
+    }
+}
+
+static int decodePixelOffset(const YAML::Node& node) {
+    try {
+        return node.as<int>();
+    } catch (const YAML::Exception&) {
+        return (int)decodePixels(node, (double)std::numeric_limits<int>::min(), (double)std::numeric_limits<int>::max());
     }
 }
 
@@ -3428,10 +3445,10 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
         scene->setFixedResolutionEnabled(node["fixedResolutionEnabled"].as<bool>());
     }
     if (node["fixedResolutionWidth"]) {
-        scene->setFixedResolutionWidth(node["fixedResolutionWidth"].as<unsigned int>());
+        scene->setFixedResolutionWidth(decodePixelSize(node["fixedResolutionWidth"]));
     }
     if (node["fixedResolutionHeight"]) {
-        scene->setFixedResolutionHeight(node["fixedResolutionHeight"].as<unsigned int>());
+        scene->setFixedResolutionHeight(decodePixelSize(node["fixedResolutionHeight"]));
     }
     if (node["fixedResolutionFilter"]) {
         scene->setFixedResolutionFilter(stringToTextureFilter(node["fixedResolutionFilter"].as<std::string>()));
@@ -6045,10 +6062,10 @@ ScrollbarComponent editor::Stream::decodeScrollbarComponent(const YAML::Node& no
     if (node["type"]) scrollbar.type = stringToScrollbarType(node["type"].as<std::string>());
     if (node["barSize"]) scrollbar.barSize = node["barSize"].as<float>();
     if (node["step"]) scrollbar.step = node["step"].as<float>();
-    if (node["barMarginLeft"]) scrollbar.barMarginLeft = node["barMarginLeft"].as<int>();
-    if (node["barMarginRight"]) scrollbar.barMarginRight = node["barMarginRight"].as<int>();
-    if (node["barMarginTop"]) scrollbar.barMarginTop = node["barMarginTop"].as<int>();
-    if (node["barMarginBottom"]) scrollbar.barMarginBottom = node["barMarginBottom"].as<int>();
+    if (node["barMarginLeft"]) scrollbar.barMarginLeft = decodePixelOffset(node["barMarginLeft"]);
+    if (node["barMarginRight"]) scrollbar.barMarginRight = decodePixelOffset(node["barMarginRight"]);
+    if (node["barMarginTop"]) scrollbar.barMarginTop = decodePixelOffset(node["barMarginTop"]);
+    if (node["barMarginBottom"]) scrollbar.barMarginBottom = decodePixelOffset(node["barMarginBottom"]);
 
     scrollbar.needUpdateScrollbar = true;
 
@@ -6114,10 +6131,10 @@ ProgressbarComponent editor::Stream::decodeProgressbarComponent(const YAML::Node
     if (node["type"]) progressbar.type = stringToProgressbarType(node["type"].as<std::string>());
     progressbar.fillMode = node["fillMode"] && node["fillMode"].as<std::string>() == "crop" ? ProgressbarFillMode::CROP : ProgressbarFillMode::STRETCH;
     if (node["value"]) progressbar.value = node["value"].as<float>();
-    if (node["fillMarginLeft"]) progressbar.fillMarginLeft = node["fillMarginLeft"].as<int>();
-    if (node["fillMarginRight"]) progressbar.fillMarginRight = node["fillMarginRight"].as<int>();
-    if (node["fillMarginTop"]) progressbar.fillMarginTop = node["fillMarginTop"].as<int>();
-    if (node["fillMarginBottom"]) progressbar.fillMarginBottom = node["fillMarginBottom"].as<int>();
+    if (node["fillMarginLeft"]) progressbar.fillMarginLeft = decodePixelOffset(node["fillMarginLeft"]);
+    if (node["fillMarginRight"]) progressbar.fillMarginRight = decodePixelOffset(node["fillMarginRight"]);
+    if (node["fillMarginTop"]) progressbar.fillMarginTop = decodePixelOffset(node["fillMarginTop"]);
+    if (node["fillMarginBottom"]) progressbar.fillMarginBottom = decodePixelOffset(node["fillMarginBottom"]);
 
     progressbar.needUpdateProgressbar = true;
 
@@ -6204,14 +6221,14 @@ PanelComponent editor::Stream::decodePanelComponent(const YAML::Node& node, cons
     if (node["headercontainer"]) panel.headercontainer = node["headercontainer"].as<Entity>();
     if (node["headertext"]) panel.headertext = node["headertext"].as<Entity>();
     if (node["titleAnchorPreset"]) panel.titleAnchorPreset = stringToAnchorPreset(node["titleAnchorPreset"].as<std::string>());
-    if (node["minWidth"]) panel.minWidth = node["minWidth"].as<unsigned int>();
-    if (node["minHeight"]) panel.minHeight = node["minHeight"].as<unsigned int>();
-    if (node["headerMarginLeft"]) panel.headerMarginLeft = node["headerMarginLeft"].as<int>();
-    if (node["headerMarginTop"]) panel.headerMarginTop = node["headerMarginTop"].as<int>();
-    if (node["headerMarginRight"]) panel.headerMarginRight = node["headerMarginRight"].as<int>();
-    if (node["headerMarginBottom"]) panel.headerMarginBottom = node["headerMarginBottom"].as<int>();
+    if (node["minWidth"]) panel.minWidth = decodePixelSize(node["minWidth"]);
+    if (node["minHeight"]) panel.minHeight = decodePixelSize(node["minHeight"]);
+    if (node["headerMarginLeft"]) panel.headerMarginLeft = decodePixelOffset(node["headerMarginLeft"]);
+    if (node["headerMarginTop"]) panel.headerMarginTop = decodePixelOffset(node["headerMarginTop"]);
+    if (node["headerMarginRight"]) panel.headerMarginRight = decodePixelOffset(node["headerMarginRight"]);
+    if (node["headerMarginBottom"]) panel.headerMarginBottom = decodePixelOffset(node["headerMarginBottom"]);
     if (node["defaultHeaderMargin"]) panel.defaultHeaderMargin = node["defaultHeaderMargin"].as<bool>();
-    if (node["resizeMargin"]) panel.resizeMargin = node["resizeMargin"].as<int>();
+    if (node["resizeMargin"]) panel.resizeMargin = decodePixelOffset(node["resizeMargin"]);
     if (node["canMove"]) panel.canMove = node["canMove"].as<bool>();
     if (node["canResize"]) panel.canResize = node["canResize"].as<bool>();
     if (node["canBringToFront"]) panel.canBringToFront = node["canBringToFront"].as<bool>();
@@ -6262,10 +6279,10 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
     if (node["anchorPointTop"]) layout.anchorPointTop = node["anchorPointTop"].as<float>();
     if (node["anchorPointRight"]) layout.anchorPointRight = node["anchorPointRight"].as<float>();
     if (node["anchorPointBottom"]) layout.anchorPointBottom = node["anchorPointBottom"].as<float>();
-    if (node["anchorOffsetLeft"]) layout.anchorOffsetLeft = node["anchorOffsetLeft"].as<int>();
-    if (node["anchorOffsetTop"]) layout.anchorOffsetTop = node["anchorOffsetTop"].as<int>();
-    if (node["anchorOffsetRight"]) layout.anchorOffsetRight = node["anchorOffsetRight"].as<int>();
-    if (node["anchorOffsetBottom"]) layout.anchorOffsetBottom = node["anchorOffsetBottom"].as<int>();
+    if (node["anchorOffsetLeft"]) layout.anchorOffsetLeft = decodePixelOffset(node["anchorOffsetLeft"]);
+    if (node["anchorOffsetTop"]) layout.anchorOffsetTop = decodePixelOffset(node["anchorOffsetTop"]);
+    if (node["anchorOffsetRight"]) layout.anchorOffsetRight = decodePixelOffset(node["anchorOffsetRight"]);
+    if (node["anchorOffsetBottom"]) layout.anchorOffsetBottom = decodePixelOffset(node["anchorOffsetBottom"]);
     if (node["positionOffset"]) layout.positionOffset = decodeVector2(node["positionOffset"]);
     if (node["pivot"]) layout.pivot = decodeVector2(node["pivot"]);
     if (node["anchorPreset"]) layout.anchorPreset = stringToAnchorPreset(node["anchorPreset"].as<std::string>());
@@ -6304,8 +6321,8 @@ UIContainerComponent editor::Stream::decodeUIContainerComponent(const YAML::Node
     if (node["type"]) container.type = stringToContainerType(node["type"].as<std::string>());
     if (node["useAllWrapSpace"]) container.useAllWrapSpace = node["useAllWrapSpace"].as<bool>();
     if (node["fillAvailableSpace"]) container.useAllWrapSpace = node["fillAvailableSpace"].as<bool>();
-    if (node["wrapCellWidth"]) container.wrapCellWidth = node["wrapCellWidth"].as<unsigned int>();
-    if (node["wrapCellHeight"]) container.wrapCellHeight = node["wrapCellHeight"].as<unsigned int>();
+    if (node["wrapCellWidth"]) container.wrapCellWidth = decodePixelSize(node["wrapCellWidth"]);
+    if (node["wrapCellHeight"]) container.wrapCellHeight = decodePixelSize(node["wrapCellHeight"]);
 
     container.expandBoxes = !node["expandBoxes"] || node["expandBoxes"].as<bool>();
     for (size_t b = 0; b < container.boxes.size(); b++) container.boxes[b].expand = container.expandBoxes;
@@ -6379,7 +6396,7 @@ TextComponent editor::Stream::decodeTextComponent(const YAML::Node& node, const 
         }
     }
     if (node["text"]) text.text = node["text"].as<std::string>();
-    if (node["fontSize"]) text.fontSize = node["fontSize"].as<unsigned int>();
+    if (node["fontSize"]) text.fontSize = decodePixelSize(node["fontSize"]);
     if (node["multiline"]) text.multiline = node["multiline"].as<bool>();
     if (node["maxTextSize"]) text.maxTextSize = node["maxTextSize"].as<unsigned int>();
     // left by the pointer during play
@@ -6441,10 +6458,10 @@ ImageComponent editor::Stream::decodeImageComponent(const YAML::Node& node, cons
         image = *oldImage;
     }
 
-    if (node["patchMarginLeft"]) image.patchMarginLeft = node["patchMarginLeft"].as<int>();
-    if (node["patchMarginRight"]) image.patchMarginRight = node["patchMarginRight"].as<int>();
-    if (node["patchMarginTop"]) image.patchMarginTop = node["patchMarginTop"].as<int>();
-    if (node["patchMarginBottom"]) image.patchMarginBottom = node["patchMarginBottom"].as<int>();
+    if (node["patchMarginLeft"]) image.patchMarginLeft = decodePixelOffset(node["patchMarginLeft"]);
+    if (node["patchMarginRight"]) image.patchMarginRight = decodePixelOffset(node["patchMarginRight"]);
+    if (node["patchMarginTop"]) image.patchMarginTop = decodePixelOffset(node["patchMarginTop"]);
+    if (node["patchMarginBottom"]) image.patchMarginBottom = decodePixelOffset(node["patchMarginBottom"]);
     if (node["textureScaleFactor"]) image.textureScaleFactor = node["textureScaleFactor"].as<float>();
     // written only when they differ from the defaults
     image.fillAmount = node["fillAmount"] ? node["fillAmount"].as<float>() : 1.0f;
@@ -7323,8 +7340,8 @@ CameraComponent editor::Stream::decodeCameraComponent(const YAML::Node& node, co
     camera.snapVerticesToPixel = node["snapVerticesToPixel"] && node["snapVerticesToPixel"].as<bool>();
     if (node["useTarget"]) camera.useTarget = node["useTarget"].as<bool>();
     if (node["autoResize"]) camera.autoResize = node["autoResize"].as<bool>();
-    if (node["framebufferWidth"]) camera.framebufferWidth = node["framebufferWidth"].as<unsigned int>();
-    if (node["framebufferHeight"]) camera.framebufferHeight = node["framebufferHeight"].as<unsigned int>();
+    if (node["framebufferWidth"]) camera.framebufferWidth = decodePixelSize(node["framebufferWidth"]);
+    if (node["framebufferHeight"]) camera.framebufferHeight = decodePixelSize(node["framebufferHeight"]);
     if (node["framebufferFilter"]) camera.framebufferFilter = stringToTextureFilter(node["framebufferFilter"].as<std::string>());
     camera.shaderParameters = decodeShaderUniforms(node["shaderParameters"]);
 
