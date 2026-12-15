@@ -1068,7 +1068,7 @@ namespace doriax_editor {
         // A Lua script the plugin makes from another file, as "scripts/Box.lua"
         // from "ts/Box.ts"; '*' stands for the same part of both. An empty
         // source removes it
-        inline void setScriptSource(const std::string& script, const std::string& source) {
+        inline void setScriptSource(const std::string& script, const std::string& source = "") {
             detail::check(detail::api()->setScriptSource(detail::api()->host, script.c_str(), source.c_str()));
         }
 

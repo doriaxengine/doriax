@@ -47,6 +47,7 @@ namespace doriax::editor {
 
         // The next toolbar button, on a new row if it would be cut
         static void toolbarSameLine(const char* label, float spacing = -1.0f);
+        static void toolbarSameLine(float width, float spacing);
 
         // Draws the folders below currentPath as a tree, writing the clicked one
         // into selectedPath. Shared by the creation dialogs.

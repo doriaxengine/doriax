@@ -747,7 +747,10 @@ bool UIUtils::sliderInt(const char* label, int* value, int minValue, int maxValu
 }
 
 void UIUtils::toolbarSameLine(const char* label, float spacing) {
-    const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    toolbarSameLine(ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f, spacing);
+}
+
+void UIUtils::toolbarSameLine(float width, float spacing) {
     ImGui::SameLine(0.0f, spacing);
     if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
 }

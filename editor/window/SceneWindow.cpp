@@ -3237,7 +3237,7 @@ void editor::SceneWindow::show() {
                 }
 
                 const std::string cameraLabel = std::string(ICON_FA_VIDEO) + " " + cameraName;
-                UIUtils::toolbarSameLine(cameraLabel.c_str(), Theme::dpi(10.0f));
+                UIUtils::toolbarSameLine(ImGui::CalcTextSize(cameraLabel.c_str()).x, Theme::dpi(10.0f));
                 ImGui::TextUnformatted(cameraLabel.c_str());
                 ImGui::SetItemTooltip("Viewing through this camera");
                 std::string stopPreviewButtonId = std::string(ICON_FA_XMARK) + "##StopCameraPreview" + std::to_string(sceneProject.id);

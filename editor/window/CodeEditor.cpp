@@ -495,8 +495,12 @@ bool isOutside(const fs::path& path) {
 void applyScriptSource(editor::EditorInstance& instance) {
     if (isOutside(instance.filepath) || instance.isModified) return;
     const bool lua = editor::Util::isLuaFile(instance.filepath.string());
-    instance.madeFrom = lua ? editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath) : "";
-    instance.editor->SetReadOnly(!instance.madeFrom.empty());
+    const std::string madeFrom = lua ? editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath) : "";
+    if (madeFrom == instance.madeFrom) return;
+    instance.madeFrom = madeFrom;
+    instance.editor->SetReadOnly(!madeFrom.empty());
+    // the banner changed while the editor may be idle
+    editor::getEditorHost().requestFrame();
 }
 
 // Shaders share the C++ highlighter, with no breakpoints
@@ -1498,6 +1502,7 @@ bool editor::CodeEditor::save(EditorInstance& instance) {
         instance.savedUndoIndex = instance.editor->GetUndoIndex();
         instance.isModified = false;
         instance.propertyInsertUndoIndex = -1;
+        applyScriptSource(instance);
         instance.lastWriteTime = fs::last_write_time(fullPath);
 
         updateScriptProperties(instance);
