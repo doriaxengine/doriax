@@ -5086,7 +5086,8 @@ static bool holdsOnlyAssets(const std::filesystem::path& directory){
 static bool canHoldDirectory(const std::filesystem::path& directory){
     std::error_code ec;
     std::filesystem::path existing = directory;
-    while (!existing.empty() && !std::filesystem::exists(existing, ec)){
+    // a broken link is in the way too
+    while (!existing.empty() && !std::filesystem::exists(std::filesystem::symlink_status(existing, ec))){
         existing = existing.parent_path();
     }
     return !existing.empty() && std::filesystem::is_directory(existing, ec);
@@ -5866,12 +5867,18 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     const fs::path oldTerrainMaps = oldAssetsRoot / terrainMapsDir;
     const fs::path newTerrainMaps = newAssetsRoot / terrainMapsDir;
     std::vector<fs::path> terrainMaps;
+    std::string blocker;
     if (assetsChanged && fs::is_directory(oldTerrainMaps, ec) &&
             !isInsideRoot(oldTerrainMaps, newAssetsRoot) && !isInsideRoot(newAssetsRoot, oldTerrainMaps)){
         terrainMaps = findTerrainMapFiles(oldTerrainMaps, ec);
+        if (ec){
+            blocker = oldTerrainMaps.string() + " could not be read: " + ec.message();
+        }
     }
 
-    std::string blocker = findBlocker(assetSources, oldAssetsRoot, newAssetsRoot);
+    if (blocker.empty()){
+        blocker = findBlocker(assetSources, oldAssetsRoot, newAssetsRoot);
+    }
     if (blocker.empty()){
         blocker = findBlocker(luaSources, oldLuaRoot, newLuaRoot);
     }
@@ -5904,6 +5911,9 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     for (const fs::path& map : terrainMaps){
         moveEntry(map, newTerrainMaps / map.filename());
+        if (relocationFailed){
+            break;
+        }
     }
 
     for (const fs::path& source : assetSources){
