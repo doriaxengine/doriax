@@ -9103,6 +9103,7 @@ void editor::Project::clearTrash() {
     if (std::filesystem::exists(trashPath)) {
         try {
             std::filesystem::remove_all(trashPath);
+            TerrainMapFileWriter::get().moved(trashPath, std::filesystem::path());
             Out::info("Cleared trash directory: %s", trashPath.string().c_str());
         } catch (const std::exception& e) {
             Out::error("Failed to clear trash directory: %s", e.what());

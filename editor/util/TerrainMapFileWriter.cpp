@@ -65,14 +65,19 @@ void TerrainMapFileWriter::moved(const fs::path& from, const fs::path& to){
     const fs::path source = from.lexically_normal();
     for (std::map<std::string, Job>* queue : {&jobs, &failedJobs}){
         std::map<std::string, Job> kept;
+        std::map<std::string, Job> followed;
         for (auto& [path, job] : *queue){
             const fs::path file = fs::path(path).lexically_normal();
             if (path == writingPath || !FileUtils::isWithin(file, source)){
                 kept[path] = std::move(job);
             }else if (!to.empty()){
                 const fs::path inside = file.lexically_relative(source);
-                kept[(inside == "." ? to : to / inside).lexically_normal().string()] = std::move(job);
+                followed[(inside == "." ? to : to / inside).lexically_normal().string()] = std::move(job);
             }
+        }
+        // a moved write replaces one the move overwrote
+        for (auto& [path, job] : followed){
+            kept[path] = std::move(job);
         }
         queue->swap(kept);
     }
