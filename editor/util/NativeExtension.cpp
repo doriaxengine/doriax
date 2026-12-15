@@ -455,6 +455,11 @@ namespace {
         return extension->answer(extension->addLanguage(std::move(language)));
     }
 
+    const char* apiSetScriptSource(void* host, const char* script, const char* source) {
+        editor::NativeExtension* extension = self(host);
+        return extension->answer(extension->setScriptSource(orEmpty(script), orEmpty(source)));
+    }
+
     const char* apiExcludeFromExport(void* host, const char* pattern) {
         editor::NativeExtension* extension = self(host);
         return extension->answer(extension->excludeFromExport(orEmpty(pattern)));
@@ -541,6 +546,7 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.uiInputPath = apiUiInputPath;
     api.addLanguage = apiAddLanguage;
     api.excludeFromExport = apiExcludeFromExport;
+    api.setScriptSource = apiSetScriptSource;
 }
 
 editor::NativeExtension::~NativeExtension() {

@@ -487,6 +487,17 @@ void applyLanguage(editor::EditorInstance& instance) {
     instance.editor->SetCustomLanguage(definition);
 }
 
+bool isOutside(const fs::path& path) {
+    return path.is_absolute() || (!path.empty() && *path.begin() == "..");
+}
+
+// a script a plugin makes is read only, as its source is what to change
+void applyScriptSource(editor::EditorInstance& instance) {
+    if (isOutside(instance.filepath) || instance.isModified) return;
+    instance.madeFrom = editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath);
+    instance.editor->SetReadOnly(!instance.madeFrom.empty());
+}
+
 // Shaders share the C++ highlighter, with no breakpoints
 bool hasBreakpoints(const fs::path& path) {
     return languageForPath(path) == editor::SyntaxLanguage::Lua || editor::NativeDebugger::isSource(path);
@@ -1597,8 +1608,9 @@ void editor::CodeEditor::openFile(const std::string& filepath, bool dockToCentra
     }
 
     // a file from outside, as the debugger shows, is only read and not kept as a tab
-    const bool outside = instance.filepath.is_absolute() || (!instance.filepath.empty() && *instance.filepath.begin() == "..");
+    const bool outside = isOutside(instance.filepath);
     instance.editor->SetReadOnly(outside);
+    applyScriptSource(instance);
     if (!outside) {
         project->addTab(TabType::CODE_EDITOR, key);
         project->saveWorkspaceFile();
@@ -1746,6 +1758,7 @@ bool editor::CodeEditor::handleFileRename(const fs::path& oldPath, const fs::pat
         applyLanguage(renamed);
         updateAllProjectSymbols();
     }
+    applyScriptSource(renamed);
 
     auto changeIt = std::remove_if(changedFilesQueue.begin(), changedFilesQueue.end(),
         [&](const PendingFileChange& change) {
@@ -1765,12 +1778,13 @@ bool editor::CodeEditor::handleFileRename(const fs::path& oldPath, const fs::pat
 void editor::CodeEditor::show() {
     applyParsedProjectSymbols();
 
-    // plugins' languages came, went or changed
-    const uint64_t languages = Backend::getApp().getExtensions().getLanguageGeneration();
-    if (languages != languageGeneration) {
-        languageGeneration = languages;
+    // plugins' languages or script sources came, went or changed
+    const uint64_t code = Backend::getApp().getExtensions().getCodeGeneration();
+    if (code != codeGeneration) {
+        codeGeneration = code;
         for (auto& [key, instance] : editors) {
             if (instance.languageType == SyntaxLanguage::None || instance.languageType == SyntaxLanguage::Custom) applyLanguage(instance);
+            applyScriptSource(instance);
         }
     }
 
@@ -1867,6 +1881,17 @@ void editor::CodeEditor::show() {
             }
             showSettingsButton();
             ImGui::SetCursorPosY(statusRowY + ImGui::GetTextLineHeightWithSpacing());
+
+            if (!instance.madeFrom.empty()) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled(ICON_FA_LOCK " A plugin makes this file from %s", instance.madeFrom.c_str());
+                ImGui::SameLine();
+                if (ImGui::Button("Open Source")) {
+                    const std::string source = (project->getProjectPath() / FileUtils::pathFromUtf8(instance.madeFrom)).string();
+                    // the list of open files changes: after this frame
+                    Backend::getApp().enqueueMainThreadTask([this, source]() { openFile(source, true); });
+                }
+            }
 
             if (hasBreakpoints(instance.filepath)) {
                 if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_F9, false)) {

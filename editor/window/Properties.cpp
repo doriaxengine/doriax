@@ -9952,10 +9952,21 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
 
         std::string scriptLabel = script.className.empty() ? "Unnamed Script" : script.className;
         std::string typeLabel;
+        // a Lua script a plugin makes from another file shows that one
+        std::string madeFrom;
         if (script.type == ScriptType::CPP) {
             typeLabel = " [C++]";
         } else if (script.type == ScriptType::LUA) {
             typeLabel = Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]";
+            if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
+                const ExtensionManager& extensions = Backend::getApp().getExtensions();
+                madeFrom = extensions.findScriptSource(project->resolveLuaPath(script.path));
+                if (!madeFrom.empty()) {
+                    const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
+                    const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
+                    typeLabel = " [" + (language ? language->name : extension.substr(std::min<size_t>(1, extension.size()))) + "]";
+                }
+            }
         }
 
         const float indentation = 10.0f;
@@ -10040,6 +10051,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
 
             ImGui::EndPopup();
         }
+        if (!madeFrom.empty()) ImGui::SetItemTooltip("Lua a plugin makes from %s", madeFrom.c_str());
 
         // Trash button overlaid on the right of the collapsing header
         if (!removedScriptThisFrame) {
@@ -10361,6 +10373,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
             // Resolve source path: Lua sources are stored relative to the Lua root
             std::filesystem::path srcPath = script.type == ScriptType::LUA
                 ? project->resolveLuaPath(script.path) : std::filesystem::path(script.path);
+            if (!madeFrom.empty()) srcPath = FileUtils::pathFromUtf8(madeFrom);
             if (srcPath.is_relative()) srcPath = projectPath / srcPath;
             bool srcExists = !script.path.empty() && std::filesystem::exists(srcPath);
             // a logic graph opens in the graph window
@@ -10374,7 +10387,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
             }
             if (ImGui::IsItemHovered()) {
                 if (srcExists){
-                    ImGui::SetTooltip("Source: %s", script.path.c_str());
+                    ImGui::SetTooltip("Source: %s", madeFrom.empty() ? script.path.c_str() : madeFrom.c_str());
                 } else if (!script.path.empty()) {
                     ImGui::SetTooltip("Source file not found");
                 }

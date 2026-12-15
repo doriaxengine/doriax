@@ -431,6 +431,16 @@ namespace {
         return raise(L, failed);
     }
 
+    int luaSetScriptSource(lua_State* L) {
+        const char* script = luaL_checkstring(L, 1);
+        const char* source = luaL_checkstring(L, 2);
+        bool failed = false;
+        {
+            failed = pushError(L, getExtension(L)->setScriptSource(script, source));
+        }
+        return raise(L, failed);
+    }
+
     int luaExcludeFromExport(lua_State* L) {
         lua_settop(L, 1);
         int count = 1;
@@ -1035,6 +1045,7 @@ namespace {
         {"setThumbnail", luaSetThumbnail},
         {"addLanguage", luaAddLanguage},
         {"excludeFromExport", luaExcludeFromExport},
+        {"setScriptSource", luaSetScriptSource},
         {"getSetting", luaGetSetting},
         {"setSetting", luaSetSetting},
         {"openWindow", luaOpenWindow},

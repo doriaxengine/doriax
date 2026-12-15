@@ -35,6 +35,7 @@ namespace doriax::editor {
         uint64_t diffBaseVersion; // of the GitFileBase the change marks come from, 0 for none
         bool crlf; // the file uses CRLF line endings, kept on save
         std::string debugSource; // name the debugger knows the file by, set when first drawn
+        std::string madeFrom; // the file a plugin makes it from
 
         EditorInstance() : isOpen(true), languageType(SyntaxLanguage::None), isModified(false), lastCheckTime(0.0), savedUndoIndex(0), propertyInsertUndoIndex(-1), pendingWindowFocus(false), diffBaseVersion(0), crlf(false) {}
     };
@@ -54,7 +55,7 @@ namespace doriax::editor {
         // Script files referenced by entities but not open here, project-relative path -> last seen mtime
         std::unordered_map<std::string, fs::file_time_type> watchedScriptFiles;
         double lastScriptWatchTime;
-        uint64_t languageGeneration = 0; // of plugins' languages
+        uint64_t codeGeneration = 0; // of plugins' languages and sources
         bool isFileChangePopupOpen;
         bool windowFocused;
         EditorInstance* lastFocused;

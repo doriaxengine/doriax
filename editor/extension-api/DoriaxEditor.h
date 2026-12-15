@@ -1055,6 +1055,12 @@ namespace doriax_editor {
             detail::check(detail::api()->excludeFromExport(detail::api()->host, pattern.c_str()));
         }
 
+        // A script the plugin makes from another file, as "scripts/Box.lua"
+        // from "ts/Box.ts"; '*' stands for the same part of both
+        inline void setScriptSource(const std::string& script, const std::string& source) {
+            detail::check(detail::api()->setScriptSource(detail::api()->host, script.c_str(), source.c_str()));
+        }
+
         // The image the Resources window shows for a file of the plugin's
         // asset types, relative to the project folder or absolute; empty
         // removes it

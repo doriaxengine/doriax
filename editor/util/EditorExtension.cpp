@@ -66,7 +66,7 @@ void editor::EditorExtension::start() {
     inspectors.clear();
     toolbarButtons.clear();
     clearAssetTypes();
-    clearLanguages();
+    clearCode();
     exportExclusions.clear();
     manager.retryImports(plugin);
 
@@ -115,7 +115,7 @@ void editor::EditorExtension::stop() {
     inspectors.clear();
     toolbarButtons.clear();
     clearAssetTypes();
-    clearLanguages();
+    clearCode();
     exportExclusions.clear();
     for (Window& window : windows) {
         window.draw = nullptr;
@@ -265,10 +265,11 @@ std::string editor::EditorExtension::addAssetType(AssetType type) {
     return "";
 }
 
-void editor::EditorExtension::clearLanguages() {
-    if (languages.empty()) return;
+void editor::EditorExtension::clearCode() {
+    if (languages.empty() && scriptSources.empty()) return;
     languages.clear();
-    manager.languagesChanged();
+    scriptSources.clear();
+    manager.codeChanged();
 }
 
 std::string editor::EditorExtension::addLanguage(Language language) {
@@ -307,21 +308,52 @@ std::string editor::EditorExtension::addLanguage(Language language) {
         if (mark.empty() || mark.find_first_of(" \t") != std::string::npos) return function + ": a long string mark is a text with no spaces";
     }
     languages.push_back(std::move(language));
-    manager.languagesChanged();
+    manager.codeChanged();
     return "";
+}
+
+namespace {
+
+    // a path in the project, with "/"; false when it leaves it
+    bool cleanProjectPath(std::string& path) {
+        std::replace(path.begin(), path.end(), '\\', '/');
+        while (path.size() > 1 && path.back() == '/') path.pop_back();
+        if (path.rfind("./", 0) == 0) path.erase(0, 2);
+        const fs::path parts = fs::u8path(path);
+        const bool up = std::any_of(parts.begin(), parts.end(), [](const fs::path& part) { return part == ".."; });
+        return !path.empty() && path != "." && path[0] != '/' && !up && !parts.has_root_name();
+    }
+
 }
 
 std::string editor::EditorExtension::excludeFromExport(const std::string& pattern) {
     std::string clean = pattern;
-    std::replace(clean.begin(), clean.end(), '\\', '/');
-    while (clean.size() > 1 && clean.back() == '/') clean.pop_back();
-    if (clean.rfind("./", 0) == 0) clean.erase(0, 2);
-    const fs::path path = fs::u8path(clean);
-    const bool up = std::any_of(path.begin(), path.end(), [](const fs::path& part) { return part == ".."; });
-    if (clean.empty() || clean == "/" || clean == "." || up || path.has_root_name() || clean[0] == '/') {
+    if (!cleanProjectPath(clean)) {
         return "Editor.excludeFromExport(\"" + pattern + "\"): a pattern is a name, as \"*.ts\", or a path in the project, as \"tools/data\"";
     }
     if (std::find(exportExclusions.begin(), exportExclusions.end(), clean) == exportExclusions.end()) exportExclusions.push_back(clean);
+    return "";
+}
+
+std::string editor::EditorExtension::setScriptSource(const std::string& script, const std::string& source) {
+    const std::string function = "Editor.setScriptSource(\"" + script + "\", \"" + source + "\")";
+    ScriptSource entry{script, source};
+    if (!cleanProjectPath(entry.script) || !cleanProjectPath(entry.source)) return function + ": both are paths in the project";
+    const auto stars = [](const std::string& text) { return std::count(text.begin(), text.end(), '*'); };
+    if (stars(entry.script) > 1 || stars(entry.script) != stars(entry.source)) {
+        return function + ": both have one '*' for the same part, as \"scripts/*.lua\" and \"ts/*.ts\", or none";
+    }
+    if (entry.script == entry.source) return function + ": a script is not its own source";
+    for (ScriptSource& other : scriptSources) {
+        if (other.script != entry.script) continue;
+        if (other.source != entry.source) {
+            other.source = entry.source;
+            manager.codeChanged();
+        }
+        return "";
+    }
+    scriptSources.push_back(std::move(entry));
+    manager.codeChanged();
     return "";
 }
 

@@ -830,13 +830,46 @@ const editor::EditorExtension::Language* editor::ExtensionManager::findLanguage(
     return nullptr;
 }
 
-void editor::ExtensionManager::languagesChanged() {
-    languageGeneration++;
+void editor::ExtensionManager::codeChanged() {
+    codeGeneration++;
     getEditorHost().requestFrame();
 }
 
-uint64_t editor::ExtensionManager::getLanguageGeneration() const {
-    return languageGeneration;
+uint64_t editor::ExtensionManager::getCodeGeneration() const {
+    return codeGeneration;
+}
+
+namespace {
+
+    // the source for a script path, by a pattern with one '*' or none
+    std::string mapScriptSource(const editor::EditorExtension::ScriptSource& entry, const std::string& path) {
+        const size_t star = entry.script.find('*');
+        if (star == std::string::npos) return path == entry.script ? entry.source : "";
+        const std::string head = entry.script.substr(0, star);
+        const std::string tail = entry.script.substr(star + 1);
+        if (path.size() <= head.size() + tail.size() || path.compare(0, head.size(), head) != 0
+                || path.compare(path.size() - tail.size(), tail.size(), tail) != 0) {
+            return "";
+        }
+        const std::string middle = path.substr(head.size(), path.size() - head.size() - tail.size());
+        const size_t sourceStar = entry.source.find('*');
+        return entry.source.substr(0, sourceStar) + middle + entry.source.substr(sourceStar + 1);
+    }
+
+}
+
+std::string editor::ExtensionManager::findScriptSource(const fs::path& script) const {
+    if (!project || script.empty()) return "";
+    const fs::path relative = script.is_absolute() ? script.lexically_relative(project->getProjectPath()) : script;
+    const std::string path = FileUtils::pathToGenericUtf8(relative.lexically_normal());
+    for (const auto& part : extensions) {
+        for (const EditorExtension::ScriptSource& entry : part->scriptSources) {
+            const std::string source = mapScriptSource(entry, path);
+            std::error_code ec;
+            if (!source.empty() && fs::is_regular_file(project->getProjectPath() / FileUtils::pathFromUtf8(source), ec)) return source;
+        }
+    }
+    return "";
 }
 
 std::vector<std::string> editor::ExtensionManager::getExportExclusions() const {

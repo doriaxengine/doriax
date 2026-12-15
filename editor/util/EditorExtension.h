@@ -99,6 +99,11 @@ namespace doriax::editor {
             std::vector<std::string> longStrings;
         };
 
+        struct ScriptSource {
+            std::string script; // relative to the project, '*' for any part
+            std::string source;
+        };
+
         struct Handler {
             std::string event;
             std::function<std::string(const std::vector<std::string>&)> run;
@@ -156,6 +161,7 @@ namespace doriax::editor {
         std::string setThumbnail(const std::string& path, const std::string& image);
         std::string addLanguage(Language language);
         std::string excludeFromExport(const std::string& pattern);
+        std::string setScriptSource(const std::string& script, const std::string& source);
         ai::Json getSetting(const std::string& name, bool user) const;
         std::string setSetting(const std::string& name, const ai::Json& value, bool user);
         CallState call(const std::string& action, const ai::Json& arguments, ai::ActionResult& result);
@@ -175,6 +181,7 @@ namespace doriax::editor {
         std::vector<AssetType> assetTypes;
         std::vector<Language> languages;
         std::vector<std::string> exportExclusions;
+        std::vector<ScriptSource> scriptSources;
         std::string sourcesState;
         std::string lastError;
 
@@ -200,7 +207,7 @@ namespace doriax::editor {
 
         void stopRuns();
         void clearAssetTypes();
-        void clearLanguages();
+        void clearCode();
     };
 
 }

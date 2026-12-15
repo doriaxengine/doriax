@@ -60,8 +60,11 @@ namespace doriax::editor {
         bool getAssetView(const std::string& path, std::string& typeName, std::string& image);
         uint64_t getAssetGeneration() const;
         const EditorExtension::Language* findLanguage(const std::string& path, EditorExtension** owner = nullptr) const;
-        void languagesChanged();
-        uint64_t getLanguageGeneration() const;
+        // the file a plugin makes a script from, relative to the project
+        std::string findScriptSource(const std::filesystem::path& script) const;
+        // languages or script sources changed
+        void codeChanged();
+        uint64_t getCodeGeneration() const;
         // patterns of what exports leave out
         std::vector<std::string> getExportExclusions() const;
         void assetTypesChanged();
@@ -129,7 +132,7 @@ namespace doriax::editor {
         std::deque<std::string> importQueue;
         std::set<std::string> queuedImports;
         uint64_t assetGeneration = 0;
-        uint64_t languageGeneration = 0;
+        uint64_t codeGeneration = 0;
         bool assetsOutsideTold = false;
         bool importsChecked = false;
         bool assetRecordDirty = false;
