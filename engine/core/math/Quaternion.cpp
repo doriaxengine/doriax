@@ -529,7 +529,9 @@ Quaternion Quaternion::inverse () const{
     }
     else
     {
-        return NULL;
+        // No inverse: a zero quaternion. NULL here picked the Vector3* constructor
+        // and read through a null pointer.
+        return Quaternion(0.0f, 0.0f, 0.0f, 0.0f);
     }
 }
 
