@@ -53,7 +53,7 @@ typedef struct DoriaxEditorContext {
 
 typedef void (*DoriaxEditorCallback)(void* user);
 typedef void (*DoriaxEditorContextCallback)(void* user, const DoriaxEditorContext* context);
-/* Returns NULL. For beforeExport, a text returned stops the export with it */
+/* Returns NULL. For beforeExport and beforePlay, a text returned stops it with that text */
 typedef const char* (*DoriaxEditorEventCallback)(void* user, const char* const* args, int count);
 typedef void (*DoriaxEditorGizmoCallback)(void* user, const DoriaxEditorGizmoView* view);
 typedef void (*DoriaxEditorRunCallback)(void* user, const char* output, int code);
@@ -229,6 +229,11 @@ typedef struct DoriaxEditorApi {
      * from "ts/Box.ts"; '*' stands for the same part of both. A NULL
      * source removes it. Returns NULL, or why not */
     const char* (*setScriptSource)(void* host, const char* script, const char* source);
+    /* addMenuItem with a shortcut that runs it too, as "Ctrl+Shift+B" */
+    const char* (*addMenuItemShortcut)(void* host, const char* path, const char* shortcut, DoriaxEditorCallback run, void* user);
+    /* Stops the scene that plays, or keeps Play from starting while it
+     * waits for the programs beforePlay started. 0 when none plays */
+    int (*stopPlay)(void* host, const char* reason);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

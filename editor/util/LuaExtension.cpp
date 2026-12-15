@@ -104,13 +104,20 @@ namespace {
     int luaAddMenuItem(lua_State* L) {
         const char* path = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
+        const bool options = !lua_isnoneornil(L, 3);
+        if (options) luaL_checktype(L, 3, LUA_TTABLE);
+        lua_settop(L, 3);
+        if (options) lua_getfield(L, 3, "shortcut");
+        else lua_pushnil(L);
+        if (!lua_isnil(L, 4) && lua_type(L, 4) != LUA_TSTRING) return luaL_error(L, "Editor.addMenuItem: shortcut must be a string");
+        const char* shortcut = lua_isnil(L, 4) ? "" : lua_tostring(L, 4);
         bool failed = false;
         {
             editor::LuaExtension* extension = getExtension(L);
             const auto function = std::make_shared<LuaFunction>(L, 2);
             failed = pushError(L, extension->addMenuItem(path, [extension, function]() {
                 extension->callFunction(function->ref);
-            }));
+            }, shortcut));
         }
         return raise(L, failed);
     }
@@ -548,6 +555,12 @@ namespace {
             }
         }
         return luaL_error(L, "Editor.run: no folder \"%s\"", lua_tostring(L, 4));
+    }
+
+    int luaStopPlay(lua_State* L) {
+        const char* reason = luaL_optstring(L, 1, "");
+        lua_pushboolean(L, getExtension(L)->stopPlay(reason));
+        return 1;
     }
 
     int luaCancel(lua_State* L) {
@@ -1052,6 +1065,7 @@ namespace {
         {"call", luaCall},
         {"run", luaRun},
         {"cancel", luaCancel},
+        {"stopPlay", luaStopPlay},
         {"tools", luaTools},
         {"log", luaLog},
         {"warn", luaWarn},

@@ -14242,9 +14242,93 @@ void editor::Project::restorePlayBundleInstances(SceneProject* sceneProject) {
 }
 
 void editor::Project::start(uint32_t sceneId) {
+    if (pluginWait.active) {
+        Out::warning("Cannot start: Play waits for programs of plugins");
+        return;
+    }
+    // startPlay() tells why it can't
+    const SceneProject* sceneProject = getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene || isPlaySessionActive() || debugger.isActive()) {
+        startPlay(sceneId);
+        return;
+    }
+    if (AppSettings::getOutputClearOnPlay()) {
+        if (OutputWindow* output = Out::getOutputWindow()) {
+            output->clear();
+        }
+    }
+    editor::getEditorHost().saveAllCodeEditors();
+    preparePlay(sceneId, false);
+}
+
+void editor::Project::preparePlay(uint32_t sceneId, bool debug) {
+    SceneProject* sceneProject = getScene(sceneId);
+    const std::string path = sceneProject ? FileUtils::pathToGenericUtf8(sceneProject->filepath) : "";
+    pluginWait = PluginWait();
+    pluginWait.active = true;
+    pluginWait.debug = debug;
+    pluginWait.sceneId = sceneId;
+    const std::string stopped = editor::getEditorHost().runPluginEvent("beforePlay", {path, debug ? "debug" : "play"});
+    if (pluginWait.stop.empty()) pluginWait.stop = stopped;
+    if (!debug && sceneProject && sceneProject->playState == ScenePlayState::STOPPED) {
+        sceneProject->playState = ScenePlayState::LOADING;
+    }
+    updatePluginWait();
+}
+
+bool editor::Project::isWaitingForPlugins() const {
+    return pluginWait.active;
+}
+
+void editor::Project::updatePluginWait() {
+    if (!pluginWait.active) return;
+    if (pluginWait.stop.empty() && !editor::getEditorHost().getPluginPlayRuns().empty()) return;
+    const PluginWait wait = pluginWait;
+    endPluginWait();
+    if (!wait.stop.empty()) {
+        Out::error("Cannot start: %s", wait.stop.c_str());
+    } else if (wait.debug) {
+        startDebugRun();
+    } else {
+        startPlay(wait.sceneId);
+    }
+}
+
+void editor::Project::endPluginWait() {
+    const PluginWait wait = pluginWait;
+    pluginWait = PluginWait();
+    editor::getEditorHost().cancelPluginPlayRuns();
+    SceneProject* sceneProject = getScene(wait.sceneId);
+    if (!wait.debug && sceneProject && sceneProject->playState == ScenePlayState::LOADING) {
+        sceneProject->playState = ScenePlayState::STOPPED;
+    }
+}
+
+bool editor::Project::stopFromPlugin(const std::string& reason) {
+    if (pluginWait.active) {
+        if (pluginWait.stop.empty()) pluginWait.stop = reason;
+        return true;
+    }
+    if (debugger.isActive()) {
+        Out::error("%s", reason.c_str());
+        stopDebug();
+        return true;
+    }
+    uint32_t sceneId = 0;
+    {
+        std::scoped_lock lock(playSessionMutex);
+        if (!activePlaySession) return false;
+        sceneId = activePlaySession->mainSceneId;
+    }
+    Out::error("%s", reason.c_str());
+    stop(sceneId);
+    return true;
+}
+
+void editor::Project::startPlay(uint32_t sceneId) {
     // a scene type change, a save or a stop lands first
     if (isSceneTypeChanging() || isAnySceneSaving() || stopCleanups > 0) {
-        editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { start(sceneId); });
+        editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startPlay(sceneId); });
         return;
     }
 
@@ -14304,12 +14388,6 @@ void editor::Project::start(uint32_t sceneId) {
             }).detach();
         };
 
-    if (AppSettings::getOutputClearOnPlay()) {
-        if (OutputWindow* output = Out::getOutputWindow()) {
-            output->clear();
-        }
-    }
-
     auto session = std::make_shared<PlaySession>();
     session->mainSceneId = sceneId;
 
@@ -14330,7 +14408,6 @@ void editor::Project::start(uint32_t sceneId) {
     releaseInlineViewCamera(sceneProject);
 
     sceneProject->playState = ScenePlayState::LOADING;
-    editor::getEditorHost().saveAllCodeEditors();
     editor::getEditorHost().requestScenePlayFocus(sceneId);
 
     // runtime clones of 3D scenes without a camera start from these viewports
@@ -14437,6 +14514,10 @@ void editor::Project::resume(uint32_t sceneId) {
 }
 
 void editor::Project::stop(uint32_t sceneId) {
+    if (pluginWait.active) {
+        endPluginWait();
+        return;
+    }
     if (debugger.isActive()) {
         stopDebug();
         return;
@@ -14578,9 +14659,20 @@ void editor::Project::stop(uint32_t sceneId) {
 }
 
 void editor::Project::startDebug() {
+    if (debugger.isActive() || isAnyScenePlaying() || pluginWait.active) {
+        return;
+    }
+    if (AppSettings::getOutputClearOnPlay() && Out::getOutputWindow()) {
+        Out::getOutputWindow()->clear();
+    }
+    editor::getEditorHost().saveAllCodeEditors();
+    preparePlay(getSelectedSceneId(), true);
+}
+
+void editor::Project::startDebugRun() {
     // a scene type change or a save lands first
     if (isSceneTypeChanging() || isAnySceneSaving()) {
-        editor::getEditorHost().enqueueMainThreadTask([this]() { startDebug(); });
+        editor::getEditorHost().enqueueMainThreadTask([this]() { startDebugRun(); });
         return;
     }
     if (debugger.isActive() || isAnyScenePlaying()) {
@@ -14600,11 +14692,6 @@ void editor::Project::startDebug() {
             "\nPlease install the missing tools and try again.");
         return;
     }
-
-    if (AppSettings::getOutputClearOnPlay() && Out::getOutputWindow()) {
-        Out::getOutputWindow()->clear();
-    }
-    editor::getEditorHost().saveAllCodeEditors();
 
     // scripts can load any sheet's image, scenes take its frames
     applySpriteSheets(packSpriteSheets(getAssetsPath(), getImportPath(), {}, true, packsPowerOfTwo()));
@@ -14658,6 +14745,10 @@ void editor::Project::startDebug() {
 }
 
 void editor::Project::stopDebug() {
+    if (pluginWait.active) {
+        endPluginWait();
+        return;
+    }
     const bool building = debugger.getState() == ScriptDebugger::State::BUILDING;
     debugger.stop();
     if (building) {
@@ -14675,6 +14766,7 @@ editor::ScriptDebugger& editor::Project::getDebugger() {
 }
 
 editor::ScenePlayState editor::Project::getControlState(const SceneProject* sceneProject) const {
+    if (pluginWait.active && pluginWait.debug) return ScenePlayState::LOADING;
     switch (debugger.getState()) {
         case ScriptDebugger::State::BUILDING: return ScenePlayState::LOADING;
         case ScriptDebugger::State::RUNNING: return ScenePlayState::PLAYING;

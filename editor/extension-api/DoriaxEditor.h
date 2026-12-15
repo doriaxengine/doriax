@@ -589,9 +589,10 @@ namespace doriax_editor {
         // In a command line export, which has no windows
         inline bool isHeadless() { return detail::api()->isHeadless(detail::api()->host) != 0; }
 
-        // An item of the Plugins menu; "/" in the path makes submenus
-        inline void addMenuItem(const std::string& path, std::function<void()> run) {
-            detail::check(detail::api()->addMenuItem(detail::api()->host, path.c_str(), detail::callback, detail::keep(std::move(run))));
+        // An item of the Plugins menu; "/" in the path makes submenus.
+        // A shortcut, as "Ctrl+Shift+B", runs it too
+        inline void addMenuItem(const std::string& path, std::function<void()> run, const std::string& shortcut = "") {
+            detail::check(detail::api()->addMenuItemShortcut(detail::api()->host, path.c_str(), shortcut.c_str(), detail::callback, detail::keep(std::move(run))));
         }
 
         // A dockable window; draw runs every frame it shows, with UI functions
@@ -640,6 +641,22 @@ namespace doriax_editor {
                 return check(args.size() > 0 ? args[0] : "", args.size() > 1 ? args[1] : "");
             };
             detail::check(detail::api()->on(detail::api()->host, "beforeExport", detail::eventCallback, detail::keep(std::move(function))));
+        }
+
+        // Runs before Play and Debug, once the code editors save, and can
+        // stop them: check returns why. mode is "play" or "debug". Play
+        // waits for the programs run() starts in it
+        inline void onBeforePlay(std::function<std::string(const std::string& scene, const std::string& mode)> check) {
+            std::function<std::string(const std::vector<std::string>&)> function = [check](const std::vector<std::string>& args) {
+                return check(args.size() > 0 ? args[0] : "", args.size() > 1 ? args[1] : "");
+            };
+            detail::check(detail::api()->on(detail::api()->host, "beforePlay", detail::eventCallback, detail::keep(std::move(function))));
+        }
+
+        // Stops the scene that plays, or keeps Play from starting while it
+        // waits for programs; reason goes to the Output. False when none plays
+        inline bool stopPlay(const std::string& reason) {
+            return detail::api()->stopPlay(detail::api()->host, reason.c_str()) != 0;
         }
 
         // A button of the scene views' toolbar; run gets the scene and its selection

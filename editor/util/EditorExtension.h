@@ -22,9 +22,18 @@ namespace doriax::editor {
     // A plugin's editor part: what it asked of the editor, in any language
     class EditorExtension {
     public:
+        struct Shortcut {
+            bool ctrl = false;
+            bool alt = false;
+            bool shift = false;
+            std::string key; // "B", "7" or "F3"; empty for none
+            std::string getText() const;
+        };
+
         struct MenuItem {
             std::string path; // "Group/Item"
             std::function<void()> run;
+            Shortcut shortcut;
         };
 
         struct Window {
@@ -113,6 +122,7 @@ namespace doriax::editor {
             int id = 0;
             std::string command;
             bool waited = false;
+            bool forPlay = false; // Play waits for it
             std::function<void(const std::string&, int)> done;
             std::function<void(const std::string&)> line;
             CommandRunner runner;
@@ -142,6 +152,8 @@ namespace doriax::editor {
         virtual bool isLoading() const { return false; }
         virtual const char* getKind() const = 0;
         std::vector<std::string> getWaitedRuns() const;
+        std::vector<std::string> getPlayRuns() const;
+        void cancelPlayRuns();
         std::set<std::string> getOpenWindows() const;
 
         const std::string& getPlugin() const;
@@ -149,7 +161,7 @@ namespace doriax::editor {
         ExtensionManager& getManager() const;
 
         void log(LogLevel level, const std::string& text);
-        std::string addMenuItem(const std::string& path, std::function<void()> run);
+        std::string addMenuItem(const std::string& path, std::function<void()> run, const std::string& shortcut = "");
         std::string addWindow(const std::string& title, std::function<void()> draw, bool open);
         bool setWindowOpen(const std::string& title, bool open);
         std::string on(const std::string& event, std::function<std::string(const std::vector<std::string>&)> run);
@@ -168,6 +180,7 @@ namespace doriax::editor {
         int run(const std::string& command, const std::vector<std::string>& program, const std::filesystem::path& folder,
                 std::function<void(const std::string&, int)> done, std::function<void(const std::string&)> line);
         bool cancel(int id);
+        bool stopPlay(const std::string& reason);
         bool getRunFolder(const std::string& folder, std::filesystem::path& path) const;
         void failed(const std::string& error);
 
@@ -187,6 +200,8 @@ namespace doriax::editor {
 
         void updateRuns();
         const std::string& getStartError() const;
+        // "ctrl+shift+b" read; returns why it can't be one
+        static std::string readShortcut(const std::string& text, Shortcut& shortcut);
 
     protected:
         virtual std::string load() = 0;

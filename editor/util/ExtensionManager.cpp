@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <thread>
@@ -117,6 +118,10 @@ bool editor::ExtensionManager::areRunsWaited() const {
     return runsWaited;
 }
 
+bool editor::ExtensionManager::isPreparingPlay() const {
+    return preparingPlay;
+}
+
 void editor::ExtensionManager::reload() {
     reloadRequested = true;
 }
@@ -143,6 +148,13 @@ std::string editor::ExtensionManager::run(const std::string& event, const std::v
                     "Fix the error in the Output, or turn the plugin off in Project Settings";
             }
         }
+    }
+    if (event == "beforePlay") {
+        // the programs it starts make Play wait
+        preparingPlay = true;
+        const std::string stopped = dispatch({event, args});
+        preparingPlay = false;
+        return stopped;
     }
     if (event != "beforeExport") return dispatch({event, args});
     busy++;
@@ -552,7 +564,7 @@ void editor::ExtensionManager::unload() {
     LuaBinding::clearModuleRoots();
 }
 
-editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId) const {
+editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId, bool keys) const {
     PlatformMenuItem menu;
     menu.type = PlatformMenuItemType::Submenu;
     menu.label = "Plugins";
@@ -604,6 +616,7 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId)
                 return std::any_of(other.menuItems.begin(), other.menuItems.end(), [&full](const auto& o) { return o.path == full; });
             });
             items->push_back(command(label, "item\n" + extension.getPlugin() + "\n" + std::to_string(before(e, false) + i), false));
+            if (keys) items->back().shortcut = extension.menuItems[i].shortcut.getText();
         }
     }
 
@@ -660,6 +673,64 @@ void editor::ExtensionManager::runCommand(const std::string& payload) {
         }
         return;
     }
+}
+
+void editor::ExtensionManager::runShortcuts() {
+    const ImGuiIO& io = ImGui::GetIO();
+    for (const auto& extension : extensions) {
+        for (const EditorExtension::MenuItem& item : extension->menuItems) {
+            const EditorExtension::Shortcut& shortcut = item.shortcut;
+            if (shortcut.key.empty() || shortcut.ctrl != io.KeyCtrl || shortcut.alt != io.KeyAlt || shortcut.shift != io.KeyShift) continue;
+            const char first = shortcut.key[0];
+            ImGuiKey key = static_cast<ImGuiKey>(ImGuiKey_A + (first - 'A'));
+            if (shortcut.key.size() > 1) key = static_cast<ImGuiKey>(ImGuiKey_F1 + std::atoi(shortcut.key.c_str() + 1) - 1);
+            else if (first >= '0' && first <= '9') key = static_cast<ImGuiKey>(ImGuiKey_0 + (first - '0'));
+            if (!ImGui::IsKeyPressed(key, false)) continue;
+            // a copy: the item can add others
+            const std::function<void()> run = item.run;
+            run();
+            return;
+        }
+    }
+}
+
+std::vector<std::string> editor::ExtensionManager::getShortcutLines() const {
+    std::vector<std::string> lines;
+    for (const auto& extension : extensions) {
+        for (const EditorExtension::MenuItem& item : extension->menuItems) {
+            if (item.shortcut.key.empty()) continue;
+            lines.push_back(item.shortcut.getText() + "    " + item.path + " (" + extension->getPlugin() + ")");
+        }
+    }
+    return lines;
+}
+
+std::string editor::ExtensionManager::findShortcut(const EditorExtension::Shortcut& shortcut, const EditorExtension& asking) const {
+    const std::string text = shortcut.getText();
+    const auto owner = [&text](const EditorExtension& extension) -> std::string {
+        for (const EditorExtension::MenuItem& item : extension.menuItems) {
+            if (item.shortcut.getText() == text) return "\"" + item.path + "\" of plugin " + extension.getPlugin();
+        }
+        return "";
+    };
+    // a starting part is not in the list yet
+    std::string found = owner(asking);
+    for (const auto& extension : extensions) {
+        if (found.empty() && extension.get() != &asking) found = owner(*extension);
+    }
+    return found;
+}
+
+std::vector<std::string> editor::ExtensionManager::getPlayRuns() const {
+    std::vector<std::string> waiting;
+    for (const auto& extension : extensions) {
+        for (const std::string& command : extension->getPlayRuns()) waiting.push_back(extension->getPlugin() + ": " + command);
+    }
+    return waiting;
+}
+
+void editor::ExtensionManager::cancelPlayRuns() {
+    for (auto& extension : extensions) extension->cancelPlayRuns();
 }
 
 bool editor::ExtensionManager::drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info) {

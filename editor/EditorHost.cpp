@@ -77,6 +77,13 @@ std::vector<std::string> EditorHost::getExportExclusions() const {
     return {};
 }
 
+std::vector<std::string> EditorHost::getPluginPlayRuns() const {
+    return {};
+}
+
+void EditorHost::cancelPluginPlayRuns() {
+}
+
 void EditorHost::requestFrame() {
 }
 

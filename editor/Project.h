@@ -426,6 +426,15 @@ namespace doriax::editor{
         int sceneTypeChanges = 0;  // queued by setSceneType
         int stopCleanups = 0;      // queued by finalizeStop
 
+        // Play or Debug waits for the programs beforePlay started
+        struct PluginWait {
+            bool active = false;
+            bool debug = false;
+            uint32_t sceneId = 0;
+            std::string stop; // a plugin's reason not to start
+        };
+        PluginWait pluginWait;
+
         // Scenes project.yaml lists that could not be loaded, the position they held
         // in that list and the view state kept for them. They never become a
         // SceneProject, so a save would otherwise drop them from the shared file.
@@ -647,6 +656,12 @@ namespace doriax::editor{
         void finalizeStart(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene>& runtimeScenes);
         void finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys);
         void runPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const LocalBuildSettings& buildSettings);
+        // beforePlay, then the start once its programs end
+        void preparePlay(uint32_t sceneId, bool debug);
+        void startPlay(uint32_t sceneId);
+        void startDebugRun();
+        // and stops its programs that still run
+        void endPluginWait();
         void failPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const std::string& message,
                      const std::string& alertTitle = "", const std::string& alertMessage = "");
         bool saveSceneFile(SceneProject* sceneProject, const std::filesystem::path& path, bool stopTransientPreviews = true);
@@ -1266,6 +1281,11 @@ namespace doriax::editor{
         void stopDebug();
         bool isDebugging() const;
         ScriptDebugger& getDebugger();
+        // Play or Debug waits for programs of plugins, checked each frame
+        bool isWaitingForPlugins() const;
+        void updatePluginWait();
+        // false when nothing plays or waits to
+        bool stopFromPlugin(const std::string& reason);
         // What the Play controls show: the state of the scene, or of the debug run
         ScenePlayState getControlState(const SceneProject* sceneProject) const;
 

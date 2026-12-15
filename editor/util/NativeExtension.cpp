@@ -126,14 +126,18 @@ namespace {
         return self(host)->getPlugin().c_str();
     }
 
-    const char* apiAddMenuItem(void* host, const char* path, DoriaxEditorCallback run, void* user) {
+    const char* apiAddMenuItemShortcut(void* host, const char* path, const char* shortcut, DoriaxEditorCallback run, void* user) {
         editor::NativeExtension* extension = self(host);
         if (!run) return extension->answer("Editor.addMenuItem needs a function");
         return extension->answer(extension->addMenuItem(orEmpty(path), [extension, run, user]() {
             extension->enter();
             run(user);
             extension->leave();
-        }));
+        }, orEmpty(shortcut)));
+    }
+
+    const char* apiAddMenuItem(void* host, const char* path, DoriaxEditorCallback run, void* user) {
+        return apiAddMenuItemShortcut(host, path, nullptr, run, user);
     }
 
     const char* apiAddWindow(void* host, const char* title, DoriaxEditorCallback draw, void* user, int open) {
@@ -460,6 +464,10 @@ namespace {
         return extension->answer(extension->setScriptSource(orEmpty(script), orEmpty(source)));
     }
 
+    int apiStopPlay(void* host, const char* reason) {
+        return self(host)->stopPlay(orEmpty(reason)) ? 1 : 0;
+    }
+
     const char* apiExcludeFromExport(void* host, const char* const* patterns, int count) {
         editor::NativeExtension* extension = self(host);
         return extension->answer(extension->excludeFromExport(texts(patterns, count)));
@@ -547,6 +555,8 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.addLanguage = apiAddLanguage;
     api.excludeFromExport = apiExcludeFromExport;
     api.setScriptSource = apiSetScriptSource;
+    api.addMenuItemShortcut = apiAddMenuItemShortcut;
+    api.stopPlay = apiStopPlay;
 }
 
 editor::NativeExtension::~NativeExtension() {

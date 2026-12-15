@@ -45,6 +45,9 @@ namespace doriax::editor {
         virtual std::string importPluginAssets();
         // what editor parts keep out of exports, as patterns
         virtual std::vector<std::string> getExportExclusions() const;
+        // programs beforePlay started, which Play waits for
+        virtual std::vector<std::string> getPluginPlayRuns() const;
+        virtual void cancelPluginPlayRuns();
         // One more frame for an idle editor
         virtual void requestFrame();
         virtual void requestScenePlayFocus(uint32_t sceneId);

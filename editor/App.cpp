@@ -375,7 +375,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     bool isPaused = hasSelectedScene && selectedScene->playState == ScenePlayState::PAUSED;
     // a scene that runs with the debugger shares these commands
     const ScenePlayState controlState = project.getControlState(selectedScene);
-    bool canRun = hasSelectedScene && !isProjectBusy && !project.isDebugging();
+    bool canRun = hasSelectedScene && !isProjectBusy && !project.isDebugging() && !project.isWaitingForPlugins();
     bool canPause = hasSelectedScene && controlState == ScenePlayState::PLAYING;
     bool canResume = hasSelectedScene && controlState == ScenePlayState::PAUSED;
     bool canStop = hasSelectedScene && (canPause || canResume || controlState == ScenePlayState::LOADING);
@@ -520,7 +520,7 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
         menuCommand(AppMenuCommand::RemoveScene, "Remove Scene from Project", canRemove)
     }));
 
-    PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand));
+    PlatformMenuItem pluginsMenu = extensions.buildMenu(static_cast<uint32_t>(AppMenuCommand::PluginCommand), !playKeys);
     if (!pluginsMenu.children.empty()) {
         menu.menus.push_back(std::move(pluginsMenu));
     }
@@ -796,7 +796,11 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             }
             break;
         }
-        case AppMenuCommand::KeyboardShortcuts:
+        case AppMenuCommand::KeyboardShortcuts: {
+            std::string pluginShortcuts;
+            for (const std::string& line : extensions.getShortcutLines()) {
+                pluginShortcuts += (pluginShortcuts.empty() ? "\n\nPLUGINS\n" : "\n") + line;
+            }
             registerAlert("Keyboard Shortcuts",
                 "PROJECT AND EDITING\n"
                 "Ctrl+O    Open project\n"
@@ -823,10 +827,11 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n\n"
-                "F1    Documentation",
+                "F1    Documentation" + pluginShortcuts,
                 "While a running scene has the keyboard, only the playback keys stay with the editor. "
                 "On macOS, menu shortcuts use Command instead of Ctrl.");
             break;
+        }
     }
 }
 
@@ -954,7 +959,19 @@ void editor::App::showFooter(){
 
         // Left side: Status
         bool statusShown = false;
-        if (isDebugging) {
+        if (project.isWaitingForPlugins()) {
+            const std::vector<std::string> runs = extensions.getPlayRuns();
+            std::string program = runs.empty() ? std::string("plugins") : runs.front();
+            std::replace_if(program.begin(), program.end(), [](char c) { return c == '\n' || c == '\r' || c == '\t'; }, ' ');
+            if (program.size() > 60) {
+                // at the start of a character
+                size_t cut = 57;
+                while (cut > 0 && (static_cast<unsigned char>(program[cut]) & 0xC0) == 0x80) cut--;
+                program = program.substr(0, cut) + "...";
+            }
+            ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_SPINNER " Waiting for %s", program.c_str());
+            statusShown = true;
+        } else if (isDebugging) {
             if (isLoading) {
                 ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_SPINNER " Building to debug");
             } else if (isPaused) {
@@ -2021,6 +2038,7 @@ void editor::App::show(){
             }
         }
         if (!playKeys && ImGui::IsKeyPressed(ImGuiKey_F1)) executeMenuCommand({static_cast<uint32_t>(AppMenuCommand::Documentation), {}});
+        if (!playKeys) extensions.runShortcuts();
     }
 
     if (isDroppedExternalPaths) {
@@ -2113,6 +2131,7 @@ void editor::App::show(){
 
     if (!projectLoading && !pendingProjectChange) {
         extensions.update(&project, resourcesWindow);
+        project.updatePluginWait();
         extensions.drawWindows();
 
         // editor parts run once the user trusts the project; asked with no
@@ -3173,6 +3192,14 @@ std::string editor::App::runPluginEvent(const std::string& event, const std::vec
 
 std::vector<std::string> editor::App::getExportExclusions() const {
     return isMainThread() ? extensions.getExportExclusions() : std::vector<std::string>();
+}
+
+std::vector<std::string> editor::App::getPluginPlayRuns() const {
+    return extensions.getPlayRuns();
+}
+
+void editor::App::cancelPluginPlayRuns() {
+    extensions.cancelPlayRuns();
 }
 
 std::string editor::App::importPluginAssets() {

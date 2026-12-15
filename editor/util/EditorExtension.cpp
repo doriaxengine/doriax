@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 
@@ -28,7 +29,7 @@ namespace {
 
     const char* eventNames[] = {
         "fileCreated", "fileChanged", "fileDeleted", "fileRenamed",
-        "sceneOpened", "sceneSaved", "sceneClosed", "playStarted", "playStopped",
+        "sceneOpened", "sceneSaved", "sceneClosed", "beforePlay", "playStarted", "playStopped",
         "beforeExport", "afterExport", "projectClosed"
     };
 
@@ -135,14 +136,73 @@ namespace {
         return !path.empty() && path.front() != '/' && path.back() != '/' && path.find("//") == std::string::npos;
     }
 
+    // function keys with any modifiers, Ctrl ones with any others
+    bool isEditorShortcut(const editor::EditorExtension::Shortcut& shortcut) {
+        static const std::set<std::string> functionKeys = {"F1", "F2", "F5", "F6", "F7", "F8", "F9", "F10", "F11"};
+        static const std::string ctrlKeys = "ACDFHOQSVXYZ0";
+        if (functionKeys.count(shortcut.key) || (shortcut.alt && shortcut.key == "F4")) return true;
+        return shortcut.ctrl && shortcut.key.size() == 1 && ctrlKeys.find(shortcut.key[0]) != std::string::npos;
+    }
+
 }
 
-std::string editor::EditorExtension::addMenuItem(const std::string& path, std::function<void()> run) {
+std::string editor::EditorExtension::Shortcut::getText() const {
+    if (key.empty()) return "";
+    return std::string(ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + key;
+}
+
+std::string editor::EditorExtension::readShortcut(const std::string& text, Shortcut& shortcut) {
+    shortcut = Shortcut();
+    const std::string format = "the shortcut \"" + text + "\" is modifiers and a key, as \"Ctrl+Shift+B\"";
+    size_t start = 0;
+    while (true) {
+        const size_t plus = text.find('+', start);
+        std::string part = text.substr(start, plus == std::string::npos ? std::string::npos : plus - start);
+        part.erase(0, part.find_first_not_of(' '));
+        part.erase(part.find_last_not_of(' ') + 1);
+        std::string lower = part;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool functionKey = lower.size() > 1 && lower.size() <= 3 && lower[0] == 'f'
+            && lower.find_first_not_of("0123456789", 1) == std::string::npos;
+        const int number = functionKey ? std::atoi(lower.c_str() + 1) : 0;
+        // the key comes last
+        if (!shortcut.key.empty()) return format;
+        if (lower == "ctrl" || lower == "cmd") shortcut.ctrl = true;
+        else if (lower == "alt" || lower == "option") shortcut.alt = true;
+        else if (lower == "shift") shortcut.shift = true;
+        else if (lower.size() == 1 && ((lower[0] >= 'a' && lower[0] <= 'z') || (lower[0] >= '0' && lower[0] <= '9'))) {
+            shortcut.key = std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(lower[0]))));
+        } else if (number >= 1 && number <= 12) shortcut.key = "F" + std::to_string(number);
+        else return format;
+        if (plus == std::string::npos) break;
+        start = plus + 1;
+    }
+    if (shortcut.key.empty()) return format;
+    // so it never takes a key that is typed
+    if (shortcut.key.size() == 1 && !shortcut.ctrl && !shortcut.alt) {
+        return "the shortcut " + shortcut.getText() + " needs Ctrl or Alt, or a key from F1 to F12";
+    }
+    if (isEditorShortcut(shortcut)) return "the editor takes " + shortcut.getText();
+    return "";
+}
+
+std::string editor::EditorExtension::addMenuItem(const std::string& path, std::function<void()> run, const std::string& shortcut) {
     if (manager.isDrawing()) return "Editor.addMenuItem can't run while a window draws";
     if (!isMenuPath(path)) {
         return "Editor.addMenuItem(\"" + path + "\"): every part of the path needs a name";
     }
-    menuItems.push_back({path, std::move(run)});
+    MenuItem item{path, std::move(run), {}};
+    if (!shortcut.empty()) {
+        const std::string error = readShortcut(shortcut, item.shortcut);
+        if (!error.empty()) return "Editor.addMenuItem(\"" + path + "\"): " + error;
+        // the first one keeps it, and this item comes without
+        const std::string owner = manager.findShortcut(item.shortcut, *this);
+        if (!owner.empty()) {
+            log(LogLevel::Warning, item.shortcut.getText() + " runs " + owner + ", so \"" + path + "\" has no shortcut");
+            item.shortcut = Shortcut();
+        }
+    }
+    menuItems.push_back(std::move(item));
     return "";
 }
 
@@ -455,6 +515,8 @@ int editor::EditorExtension::run(const std::string& command, const std::vector<s
     run->command = command;
     for (const std::string& part : program) run->command += (run->command.empty() ? "" : " ") + part;
     run->waited = callingRun ? callingRun->waited : manager.areRunsWaited();
+    // beforePlay may run inside another program's function
+    run->forPlay = manager.isPreparingPlay() || (callingRun && callingRun->forPlay);
     run->done = std::move(done);
     run->line = std::move(line);
     run->runner.setRawOutput(true);
@@ -479,6 +541,27 @@ std::vector<std::string> editor::EditorExtension::getWaitedRuns() const {
         if (run->waited) commands.push_back(run->command);
     }
     return commands;
+}
+
+std::vector<std::string> editor::EditorExtension::getPlayRuns() const {
+    std::vector<std::string> commands;
+    for (const auto& run : runs) {
+        if (run->forPlay && !run->cancelled) commands.push_back(run->command);
+    }
+    return commands;
+}
+
+void editor::EditorExtension::cancelPlayRuns() {
+    for (auto& run : runs) {
+        if (!run->forPlay || run->cancelled) continue;
+        run->cancelled = true;
+        run->runner.cancel();
+    }
+}
+
+bool editor::EditorExtension::stopPlay(const std::string& reason) {
+    Project* project = manager.getProject();
+    return project && project->stopFromPlugin("Plugin " + plugin + ": " + (reason.empty() ? "it stopped the scene" : reason));
 }
 
 bool editor::EditorExtension::cancel(int id) {

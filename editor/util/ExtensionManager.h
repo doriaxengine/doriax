@@ -46,8 +46,16 @@ namespace doriax::editor {
         void closeProject();
         std::string importForExport();
 
-        PlatformMenuItem buildMenu(uint32_t commandId) const;
+        // keys shows the shortcuts, which a played scene may own
+        PlatformMenuItem buildMenu(uint32_t commandId, bool keys) const;
         void runCommand(const std::string& payload);
+        void runShortcuts();
+        std::vector<std::string> getShortcutLines() const;
+        // where it runs, as "item of plugin X"; empty if free
+        std::string findShortcut(const EditorExtension::Shortcut& shortcut, const EditorExtension& asking) const;
+        // programs beforePlay started, as "Plugin: command"
+        std::vector<std::string> getPlayRuns() const;
+        void cancelPlayRuns();
         void drawWindows();
         bool drawGizmos(const ExtensionGizmo::View& view, const EditorExtension::GizmoView& info);
         void drawContextItems(const std::string& menu, const EditorExtension::Context& context);
@@ -83,6 +91,7 @@ namespace doriax::editor {
         bool isHeadless() const;
         bool isBusy() const;
         bool areRunsWaited() const;
+        bool isPreparingPlay() const;
 
     private:
         struct Event {
@@ -140,6 +149,7 @@ namespace doriax::editor {
         int busy = 0;
         bool headless = false;
         bool runsWaited = false;
+        bool preparingPlay = false;
 
         std::mutex eventsMutex;
         std::vector<Event> events;
