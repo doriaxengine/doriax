@@ -37,9 +37,11 @@ namespace {
 #ifdef _WIN32
     using SocketHandle = SOCKET;
     void closeSocket(SocketHandle socket) { closesocket(socket); }
+    void endSocket(SocketHandle socket) { ::shutdown(socket, SD_BOTH); }
 #else
     using SocketHandle = int;
     void closeSocket(SocketHandle socket) { ::close(socket); }
+    void endSocket(SocketHandle socket) { ::shutdown(socket, SHUT_RDWR); }
 #endif
 
     constexpr std::intptr_t NO_SOCKET = -1;
@@ -401,12 +403,12 @@ bool editor::DebugAdapter::answerVariables(const json& request) {
         respond(request, {{"variables", json::array()}});
         return true;
     }
-    const std::vector<DebugVariable>* list = nullptr;
-    if (reference >= SCOPE_BASE) {
-        list = debugger.getVariables(reference - SCOPE_BASE);
-    } else if (reference > 0) {
-        list = debugger.getFields(reference);
+    const int frame = reference - SCOPE_BASE;
+    if (reference <= 0 || (reference >= SCOPE_BASE && frame >= static_cast<int>(debugger.getFrames().size()))) {
+        respond(request, {{"variables", json::array()}});
+        return true;
     }
+    const std::vector<DebugVariable>* list = reference >= SCOPE_BASE ? debugger.getVariables(frame) : debugger.getFields(reference);
     if (!list) return false;
     json variables = json::array();
     for (const DebugVariable& variable : *list) {
@@ -437,6 +439,10 @@ bool editor::DebugAdapter::answerEvaluate(const json& request) {
         return true;
     }
     const int frame = arguments.value("frameId", debugger.getSelectedFrame() + 1) - 1;
+    if (frame < 0 || frame >= static_cast<int>(debugger.getFrames().size())) {
+        respond(request, nullptr, "No such frame");
+        return true;
+    }
     const std::vector<DebugVariable>* list = debugger.getVariables(frame);
     for (size_t i = 0; list; i++) {
         const DebugVariable* found = findVariable(*list, names[i]);
@@ -603,7 +609,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
         pollfd sockets[2] = {{listener, POLLIN, 0}, {current != NO_SOCKET ? handle(current) : -1, POLLIN, 0}};
         if (poll(sockets, 2, 100) <= 0) continue;
         listenerReady = (sockets[0].revents & POLLIN) != 0;
-        clientReady = current != NO_SOCKET && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+        clientReady = current != NO_SOCKET && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0;
 #endif
 
         if (clientReady) {
@@ -678,6 +684,11 @@ void editor::DebugAdapterServer::writeClient(const std::string& text) {
 void editor::DebugAdapterServer::closeClient() {
     std::lock_guard<std::mutex> lock(mutex);
     if (client == NO_SOCKET) return;
+    // the thread that reads it closes it, once it sees the end
+    if (thread.joinable()) {
+        endSocket(handle(client));
+        return;
+    }
     closeSocket(handle(client));
     client = NO_SOCKET;
 }
@@ -686,6 +697,8 @@ void editor::DebugAdapterServer::endSession() {
     if (adapter) adapter->close();
     adapter.reset();
     closeClient();
+    std::lock_guard<std::mutex> lock(mutex);
+    inbox.clear();
 }
 
 void editor::DebugAdapterServer::update() {

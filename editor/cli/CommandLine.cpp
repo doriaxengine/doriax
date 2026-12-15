@@ -800,8 +800,8 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
     }
     _dup2(2, 1);
 #else
-    const int protocolIn = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 0);
-    const int protocolOut = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 0);
+    const int protocolIn = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
+    const int protocolOut = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3);
     if (protocolIn < 0 || protocolOut < 0) {
         std::cerr << commandName << " debug: the standard streams can't be read\n";
         return 1;

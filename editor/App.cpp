@@ -3704,7 +3704,7 @@ void editor::App::exit() {
                 saveAllFunc([this](bool success) {
                     if (success) {
                         closeWindow();
-                    } else {
+                    } else if (!instanceEnabled) {
                         mcpServer->applySettings(AppSettings::getMcpSettings());
                         const DebugAdapterSettings adapter = AppSettings::getDebugAdapterSettings();
                         debugAdapterServer->apply(adapter.enabled, adapter.port);

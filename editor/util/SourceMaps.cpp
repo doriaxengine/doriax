@@ -74,10 +74,8 @@ namespace {
     }
 
     fs::path pathFromUrl(std::string url) {
-        if (url.rfind("file://", 0) == 0) {
-            url.erase(0, 7);
-            if (url.size() > 2 && url[0] == '/' && url[2] == ':') url.erase(0, 1);
-        }
+        const bool fileUrl = url.rfind("file://", 0) == 0;
+        if (fileUrl) url.erase(0, 7);
         std::string decoded;
         for (size_t i = 0; i < url.size(); i++) {
             const int high = i + 2 < url.size() && url[i] == '%' ? std::isxdigit(static_cast<unsigned char>(url[i + 1])) : 0;
@@ -88,14 +86,31 @@ namespace {
                 decoded.push_back(url[i]);
             }
         }
+        // file:///C:/ on Windows
+        if (fileUrl && decoded.size() > 2 && decoded[0] == '/' && decoded[2] == ':') decoded.erase(0, 1);
         return editor::FileUtils::pathFromUtf8(decoded);
     }
 
-    std::string mapUrl(const std::string& lua) {
-        size_t end = lua.find_last_not_of(" \t\r\n");
+    std::string mapUrl(const fs::path& script) {
+        std::ifstream stream(script, std::ios::binary | std::ios::ate);
+        if (!stream) return "";
+        std::streamoff position = stream.tellg();
+        std::string tail;
+        size_t start = std::string::npos;
+        size_t end = std::string::npos;
+        while (position > 0 && start == std::string::npos) {
+            const std::streamoff size = std::min<std::streamoff>(position, 4096);
+            position -= size;
+            std::string part(static_cast<size_t>(size), '\0');
+            stream.seekg(position);
+            stream.read(&part[0], size);
+            tail.insert(0, part);
+            end = tail.find_last_not_of(" \t\r\n");
+            if (end != std::string::npos) start = tail.rfind('\n', end);
+        }
         if (end == std::string::npos) return "";
-        const size_t start = lua.rfind('\n', end);
-        std::string line = lua.substr(start == std::string::npos ? 0 : start + 1, end + 1 - (start == std::string::npos ? 0 : start + 1));
+        std::string line = tail.substr(start == std::string::npos ? 0 : start + 1);
+        line.erase(line.find_last_not_of(" \t\r\n") + 1);
         line.erase(0, line.find_first_not_of(" \t"));
         for (const char* mark : {"--# sourceMappingURL=", "--@ sourceMappingURL="}) {
             if (line.rfind(mark, 0) == 0) return line.substr(std::strlen(mark));
@@ -204,9 +219,7 @@ const editor::SourceMaps::Map* editor::SourceMaps::find(const std::string& chunk
         std::string text;
         if (!fs::is_regular_file(file, ec)) {
             // or the script names it at its end
-            std::string lua;
-            if (!readFile(script, lua)) return nullptr;
-            const std::string url = mapUrl(lua);
+            const std::string url = mapUrl(script);
             const size_t data = url.find(";base64,");
             if (url.empty()) return nullptr;
             if (url.rfind("data:", 0) == 0 && data != std::string::npos) {
@@ -234,7 +247,9 @@ void editor::SourceMaps::scan() {
              !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
             const std::string name = FileUtils::pathToUtf8(it->path().filename());
             if (it->is_directory(ec)) {
-                if (name.empty() || name[0] == '.' || name == "node_modules") it.disable_recursion_pending();
+                if (name.empty() || name[0] == '.' || name == "node_modules" || (it.depth() == 0 && name == "build")) {
+                    it.disable_recursion_pending();
+                }
                 continue;
             }
             if (!endsWith(name, ".lua")) continue;

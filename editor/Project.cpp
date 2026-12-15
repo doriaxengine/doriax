@@ -1798,6 +1798,7 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     if (isDir || Util::isMaterialFile(extension)) remapMaterialFilePath(from, to);
     if (isDir || Util::isSceneFile(extension)) remapSceneFilePath(from, to);
     if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension) || PluginScripts::find(extension)) remapScriptFilePath(from, to);
+    debugger.renameSourceBreakpoints(SourceMaps::sourceKey(getProjectPath() / from), SourceMaps::sourceKey(getProjectPath() / to));
     if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from) || SpriteSheet::isSheetFile(to) ||
             isPluginImportSource(from) || isPluginImportSource(to)) {
         remapAssetFilePath(from, to);
@@ -2431,7 +2432,6 @@ void editor::Project::remapScriptFilePath(const std::filesystem::path& oldPath, 
     // breakpoints go with the files, open in an editor or not
     debugger.renameBreakpoints(FileUtils::pathToGenericUtf8(normalizeToLuaRelative(oldPath)), FileUtils::pathToGenericUtf8(normalizeToLuaRelative(newPath)));
     debugger.renameBreakpoints(NativeDebugger::sourceName(getProjectPath() / oldPath), NativeDebugger::sourceName(getProjectPath() / newPath), true);
-    debugger.renameSourceBreakpoints(SourceMaps::sourceKey(getProjectPath() / oldPath), SourceMaps::sourceKey(getProjectPath() / newPath));
 
     for (auto& sceneProject : scenes) {
         if (!sceneProject.scene) {
