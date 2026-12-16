@@ -10882,6 +10882,11 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
                 continue;
             }
 
+            // a plugin's script has none until its Lua is written, which the
+            // code editor watches for, nor while its plugin does not run
+            std::error_code ec;
+            if (!Util::isLuaFile(fullPath.string()) || (PluginScripts::find(scriptEntry.path) && !fs::exists(fullPath, ec))) continue;
+
             ScriptEntry parsedEntry = scriptEntry;
 
             if (!inMemoryContent.empty() && fullPath.string() == fs::path(inMemoryPath).string()) {

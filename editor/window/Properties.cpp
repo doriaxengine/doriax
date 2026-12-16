@@ -9898,15 +9898,25 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
     if (ImGui::BeginPopup("script_add_menu")) {
         bool addLua = ImGui::MenuItem("Lua Script");
         bool addCpp = ImGui::MenuItem("C++ Script");
-        // a graph is picked at once: it runs as the Lua script written from it
-        std::filesystem::path graph;
-        if (ImGui::MenuItem("Logic Graph")) {
+        // a graph or a plugin's script is picked at once: it runs as the Lua made from it
+        std::filesystem::path picked;
+        auto pick = [&](const std::string& extension) {
             const std::string selected = FileDialogs::openFileDialog(project->getLuaPath().string(), FILE_DIALOG_SCRIPT);
-            if (!selected.empty() && !(Util::isLogicGraphFile(selected) && Util::isInsidePath(selected, project->getLuaPath()))) {
-                Backend::getApp().registerAlert("Error", "Select a logic graph (.logic) inside the Lua directory.");
+            PluginScripts::Type type;
+            const bool fits = extension == ".logic" ? Util::isLogicGraphFile(selected) : (PluginScripts::find(selected, &type) && type.extension == extension);
+            if (!selected.empty() && !(fits && Util::isInsidePath(selected, project->getLuaPath()))) {
+                Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the Lua directory.");
             } else if (!selected.empty()) {
-                graph = project->normalizeToLuaRelative(selected);
+                picked = project->normalizeToLuaRelative(selected);
                 addLua = true;
+            }
+        };
+        if (ImGui::MenuItem("Logic Graph")) {
+            pick(".logic");
+        }
+        for (const PluginScripts::Type& type : PluginScripts::getAll()) {
+            if (ImGui::MenuItem((type.name + " Script (" + type.extension + ")##" + type.extension).c_str())) {
+                pick(type.extension);
             }
         }
         if (addLua || addCpp) {
@@ -9917,9 +9927,9 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 ScriptEntry entry;
                 entry.type = addLua ? ScriptType::LUA : ScriptType::CPP;
                 entry.enabled = true;
-                if (!graph.empty()) {
-                    entry.path = graph.generic_string();
-                    entry.className = graph.stem().string();
+                if (!picked.empty()) {
+                    entry.path = picked.generic_string();
+                    entry.className = picked.stem().string();
                     newScripts.push_back(entry);
                     project->updateScriptProperties(sceneProject, entity, newScripts);
                     multiCmd->addPropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
