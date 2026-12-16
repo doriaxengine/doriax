@@ -5098,7 +5098,7 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     } else {
         scripts.push_back(entry);
     }
-    project->updateScriptProperties(sceneProject, entity, scripts);
+    project->updateScriptProperties(nullptr, entity, scripts);
 
     auto* multiCmd = new MultiPropertyCmd();
     if (!hasScript) {
@@ -5154,7 +5154,7 @@ ActionResult EditorActionExecutor::updateScriptEntry(const Json& arguments) {
     }
 
     // Reloads the exposed properties from the files the entry now points at.
-    project->updateScriptProperties(sceneProject, entity, scripts);
+    project->updateScriptProperties(nullptr, entity, scripts);
     CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::vector<ScriptEntry>>(
         project, sceneId, entity, ComponentType::ScriptComponent, "scripts", scripts));
     return okResult("Updated script entry through the command history.",
@@ -5178,7 +5178,7 @@ ActionResult EditorActionExecutor::removeScriptEntry(const Json& arguments) {
 
     const std::string className = scripts[index].className;
     scripts.erase(scripts.begin() + static_cast<std::ptrdiff_t>(index));
-    project->updateScriptProperties(sceneProject, entity, scripts);
+    project->updateScriptProperties(nullptr, entity, scripts);
     CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::vector<ScriptEntry>>(
         project, sceneId, entity, ComponentType::ScriptComponent, "scripts", scripts));
     return okResult("Removed script " + className + " through the command history.",

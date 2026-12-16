@@ -10461,6 +10461,29 @@ std::filesystem::path editor::Project::getScriptOutputPath() const{
     return getProjectInternalPath() / "scripts";
 }
 
+std::string editor::Project::findScriptWithoutLua() const{
+    auto find = [](EntityRegistry* registry) -> std::string {
+        auto scriptsArray = registry->getComponentArray<ScriptComponent>();
+        for (size_t i = 0; i < scriptsArray->size(); i++) {
+            for (const ScriptEntry& entry : scriptsArray->getComponentFromIndex(i).scripts) {
+                if (entry.type == ScriptType::LUA && !entry.path.empty() && !Util::isLuaFile(entry.path) &&
+                    !Util::isLogicGraphFile(entry.path) && !PluginScripts::find(entry.path))
+                    return entry.path;
+            }
+        }
+        return {};
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        const std::string path = sceneProject.scene ? find(sceneProject.scene) : std::string();
+        if (!path.empty()) return path;
+    }
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        const std::string path = bundle.registry ? find(bundle.registry.get()) : std::string();
+        if (!path.empty()) return path;
+    }
+    return {};
+}
+
 // the Lua of a moved or deleted script, or folder
 void editor::Project::removeScriptOutput(const fs::path& path) const{
     const fs::path relative = normalizeToLuaRelative(getProjectPath() / path).lexically_normal();
@@ -14755,6 +14778,11 @@ void editor::Project::startDebugRun(uint32_t sceneId) {
             updateSceneCppScripts(&sceneProject);
             updateSceneBundles(&sceneProject);
         }
+    }
+    const std::string withoutLua = findScriptWithoutLua();
+    if (!withoutLua.empty()) {
+        Out::error("Cannot debug: %s has no Lua: no plugin makes it, so its plugin may be off or untrusted", withoutLua.c_str());
+        return;
     }
     // and the closed ones as their files are now
     debugScene = sceneId;

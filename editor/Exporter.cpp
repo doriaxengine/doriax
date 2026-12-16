@@ -2248,6 +2248,12 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 }
             }
 
+            const std::string withoutLua = ok ? project->findScriptWithoutLua() : std::string();
+            if (!withoutLua.empty()) {
+                error = "Cannot export: " + withoutLua + " has no Lua: no plugin makes it, so its plugin may be off or untrusted";
+                ok = false;
+            }
+
             // main.cpp also lists scenes never saved, whose sources come a frame later
             if (ok) {
                 project->updateGeneratedSources();

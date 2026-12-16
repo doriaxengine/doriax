@@ -1142,6 +1142,8 @@ namespace doriax::editor{
         // a chunk's file, in the Lua folder or the plugins' scripts
         std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
         void removeScriptOutput(const std::filesystem::path& path) const;
+        // of a script whose Lua no plugin makes, as when its plugin is off
+        std::string findScriptWithoutLua() const;
         // Where imported models are kept, out of the assets and version control
         std::filesystem::path getImportPath() const;
 
