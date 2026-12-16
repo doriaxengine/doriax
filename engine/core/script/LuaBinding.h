@@ -7,6 +7,7 @@
 #include "Export.h"
 #include "ecs/Entity.h"
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,7 +28,7 @@ namespace doriax {
     private:
         static lua_State *luastate;
         static unsigned int luaStateGeneration;
-        static std::function<std::string(const std::string&)> scriptPathResolver;
+        static std::function<std::optional<std::string>(const std::string&)> scriptPathResolver;
         static std::vector<std::pair<std::string, std::string>> moduleRoots;
         static std::vector<std::string> luaRoots;
         
@@ -67,8 +68,8 @@ namespace doriax {
         static bool pushEntityHandleByType(lua_State* L, Scene* scene, Entity entity, const std::string& ptrTypeName);
 
     public:
-        // maps a script path to a file, empty for the usual one
-        static void setScriptPathResolver(std::function<std::string(const std::string&)> resolver);
+        // maps a script path to a file, empty for the usual one, none to leave it out
+        static void setScriptPathResolver(std::function<std::optional<std::string>(const std::string&)> resolver);
 
         static void addModuleRoot(const std::string& prefix, const std::string& dir);
         static void clearModuleRoots();

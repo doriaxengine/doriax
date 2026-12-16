@@ -405,9 +405,11 @@ editor::Project::Project(){
     debugger.setSourceMaps(&sourceMaps);
 
     // a logic graph or a plugin's script runs the Lua written from it
-    LuaBinding::setScriptPathResolver([this](const std::string& path) {
-        if (!path.empty() && !Util::isLuaFile(path) && !Util::isLogicGraphFile(path) && !PluginScripts::find(path))
+    LuaBinding::setScriptPathResolver([this](const std::string& path) -> std::optional<std::string> {
+        if (!path.empty() && !Util::isLuaFile(path) && !Util::isLogicGraphFile(path) && !PluginScripts::find(path)) {
             Out::error("%s has no Lua: no plugin makes it, so its plugin may be off or untrusted", path.c_str());
+            return std::nullopt;
+        }
         if (!Util::isLogicGraphFile(path) && !PluginScripts::find(path))
             return std::string();
         return FileUtils::pathToGenericUtf8(resolveLuaSource(FileUtils::pathFromUtf8(path)));
@@ -10885,7 +10887,7 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
             // a plugin's script has none until its Lua is written, which the
             // code editor watches for, nor while its plugin does not run
             std::error_code ec;
-            if (!Util::isLuaFile(fullPath.string()) || (PluginScripts::find(scriptEntry.path) && !fs::exists(fullPath, ec))) continue;
+            if (!Util::isLuaFile(fullPath.string()) || (PluginScripts::find(scriptEntry.path) && !fs::is_regular_file(fullPath, ec))) continue;
 
             ScriptEntry parsedEntry = scriptEntry;
 

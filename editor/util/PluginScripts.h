@@ -25,6 +25,8 @@ namespace doriax::editor {
         static void set(std::vector<Type> types);
         static std::vector<Type> getAll();
         static bool find(const std::string& path, Type* type = nullptr);
+        // as types.d.ts for ".ts"
+        static bool isDeclaration(const std::string& path, const std::string& extension);
         static std::string getExtensionList();
         static std::filesystem::path getOutput(const std::filesystem::path& output, const std::filesystem::path& luaRelative);
     };

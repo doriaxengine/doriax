@@ -35,11 +35,7 @@ std::vector<editor::PluginScripts::Type> editor::PluginScripts::getAll() {
 
 bool editor::PluginScripts::find(const std::string& path, Type* type) {
     const std::string extension = extensionOf(path);
-    if (extension.empty()) return false;
-    // a declaration, as types.d.ts, is no script
-    std::string name = std::filesystem::path(path).filename().string();
-    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (name.size() >= extension.size() + 2 && name.compare(name.size() - extension.size() - 2, 2, ".d") == 0) return false;
+    if (extension.empty() || isDeclaration(path, extension)) return false;
     std::lock_guard<std::mutex> lock(typesMutex);
     for (const Type& known : registered) {
         if (known.extension != extension) continue;
@@ -47,6 +43,13 @@ bool editor::PluginScripts::find(const std::string& path, Type* type) {
         return true;
     }
     return false;
+}
+
+bool editor::PluginScripts::isDeclaration(const std::string& path, const std::string& extension) {
+    std::string name = std::filesystem::path(path).filename().string();
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string ending = ".d" + extension;
+    return name.size() >= ending.size() && name.compare(name.size() - ending.size(), ending.size(), ending) == 0;
 }
 
 std::string editor::PluginScripts::getExtensionList() {

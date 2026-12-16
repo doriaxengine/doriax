@@ -99,7 +99,7 @@ using namespace doriax;
 
 
 lua_State *LuaBinding::luastate = NULL;
-std::function<std::string(const std::string&)> LuaBinding::scriptPathResolver;
+std::function<std::optional<std::string>(const std::string&)> LuaBinding::scriptPathResolver;
 std::vector<std::pair<std::string, std::string>> LuaBinding::moduleRoots;
 std::vector<std::string> LuaBinding::luaRoots;
 // the editor sets them while Play's startup thread loads scripts
@@ -384,7 +384,7 @@ int LuaBinding::luaRegisterEngineEvent(lua_State* L) {
 }
 
 // Note it can be done in the same way with Sol2: https://github.com/ThePhD/sol2/issues/692
-void LuaBinding::setScriptPathResolver(std::function<std::string(const std::string&)> resolver) {
+void LuaBinding::setScriptPathResolver(std::function<std::optional<std::string>(const std::string&)> resolver) {
     scriptPathResolver = std::move(resolver);
 }
 
@@ -808,8 +808,10 @@ void LuaBinding::initializeLuaScripts(Scene* scene) {
         const std::string path = entry->path;
         const std::string className = entry->className;
 
-        // a tool may keep a script elsewhere than the Lua directory
-        std::string luaFile = scriptPathResolver ? scriptPathResolver(path) : std::string();
+        // a tool may keep a script elsewhere than the Lua directory, or have none
+        const std::optional<std::string> resolved = scriptPathResolver ? scriptPathResolver(path) : std::string();
+        if (!resolved) continue;
+        std::string luaFile = *resolved;
         if (luaFile.empty()) {
             luaFile = std::string("lua://") + path;
         }

@@ -29,7 +29,8 @@ namespace doriax::editor{
     class FileDialogs{
 
     public:
-        inline static std::string openFileDialog(std::string defaultPath = "", int filterFlags = FILE_DIALOG_ALL, bool selectDirectory = false) {
+        // scriptFilter, as "ts", lists those scripts only
+        inline static std::string openFileDialog(std::string defaultPath = "", int filterFlags = FILE_DIALOG_ALL, bool selectDirectory = false, const std::string& scriptFilter = "") {
             std::string retPath;
 
             if (selectDirectory) {
@@ -83,9 +84,12 @@ namespace doriax::editor{
                     filterItems.push_back({ "Shader files", shaderExtensions.c_str() });
                 }
                 if (filterFlags & FILE_DIALOG_SCRIPT) {
-                    scriptExtensions = Util::getScriptExtensions();
-                    const std::string pluginExtensions = PluginScripts::getExtensionList();
-                    if (!pluginExtensions.empty()) scriptExtensions += "," + pluginExtensions;
+                    scriptExtensions = scriptFilter;
+                    if (scriptExtensions.empty()) {
+                        scriptExtensions = Util::getScriptExtensions();
+                        const std::string pluginExtensions = PluginScripts::getExtensionList();
+                        if (!pluginExtensions.empty()) scriptExtensions += "," + pluginExtensions;
+                    }
                     filterItems.push_back({ "Script files", scriptExtensions.c_str() });
                 }
                 if (filterFlags & FILE_DIALOG_BUNDLE) {

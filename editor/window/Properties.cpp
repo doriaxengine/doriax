@@ -9901,13 +9901,17 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
         // a graph or a plugin's script is picked at once: it runs as the Lua made from it
         std::filesystem::path picked;
         auto pick = [&](const std::string& extension) {
-            const std::string selected = FileDialogs::openFileDialog(project->getLuaPath().string(), FILE_DIALOG_SCRIPT);
+            const std::string selected = FileDialogs::openFileDialog(project->getLuaPath().string(), FILE_DIALOG_SCRIPT, false, extension.substr(1));
+            if (selected.empty()) return;
             PluginScripts::Type type;
             const bool fits = extension == ".logic" ? Util::isLogicGraphFile(selected) : (PluginScripts::find(selected, &type) && type.extension == extension);
-            if (!selected.empty() && !(fits && Util::isInsidePath(selected, project->getLuaPath()))) {
+            const std::filesystem::path relative = project->normalizeToLuaRelative(selected);
+            if (!fits && extension != ".logic" && PluginScripts::isDeclaration(selected, extension)) {
+                Backend::getApp().registerAlert("Error", FileUtils::pathToUtf8(std::filesystem::path(selected).filename()) + " is a declaration, not a script.");
+            } else if (!fits || !Util::isInsidePath(selected, project->getLuaPath()) || !Util::isSafeRelativePath(relative)) {
                 Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the Lua directory.");
-            } else if (!selected.empty()) {
-                picked = project->normalizeToLuaRelative(selected);
+            } else {
+                picked = relative;
                 addLua = true;
             }
         };
@@ -9931,7 +9935,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     entry.path = picked.generic_string();
                     entry.className = picked.stem().string();
                     newScripts.push_back(entry);
-                    project->updateScriptProperties(sceneProject, entity, newScripts);
+                    project->updateScriptProperties(nullptr, entity, newScripts);
                     multiCmd->addPropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
                     continue;
                 }
@@ -10011,7 +10015,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 std::vector<ScriptEntry> newScripts = sc.scripts;
                 if (scriptIdx < newScripts.size()) {
                     newScripts.erase(newScripts.begin() + scriptIdx);
-                    project->updateScriptProperties(sceneProject, entity, newScripts);
+                    project->updateScriptProperties(nullptr, entity, newScripts);
                     cmd = new PropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
                     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 }
@@ -10033,7 +10037,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     if (scriptIdx < newScripts.size() && scriptIdx > 0) {
                         std::swap(newScripts[scriptIdx], newScripts[scriptIdx - 1]);
 
-                        project->updateScriptProperties(sceneProject, entity, newScripts);
+                        project->updateScriptProperties(nullptr, entity, newScripts);
 
                         cmd = new PropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -10050,7 +10054,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     if (scriptIdx < newScripts.size() - 1) {
                         std::swap(newScripts[scriptIdx], newScripts[scriptIdx + 1]);
 
-                        project->updateScriptProperties(sceneProject, entity, newScripts);
+                        project->updateScriptProperties(nullptr, entity, newScripts);
 
                         cmd = new PropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -10344,7 +10348,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                             const ScriptEntry& updated = newScripts[scriptIdx];
                             bool hasAnyPath = !updated.path.empty() || !updated.headerPath.empty();
                             if (hasAnyPath) {
-                                project->updateScriptProperties(sceneProject, entity, newScripts);
+                                project->updateScriptProperties(nullptr, entity, newScripts);
                             }
 
                             cmd = new PropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
@@ -16156,7 +16160,7 @@ void editor::Properties::show(){
 
                         newScripts.push_back(entry);
 
-                        project->updateScriptProperties(sceneProject, entity, newScripts);
+                        project->updateScriptProperties(nullptr, entity, newScripts);
 
                         auto propCmd = std::make_unique<editor::PropertyCmd<std::vector<ScriptEntry>>>(
                             project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts

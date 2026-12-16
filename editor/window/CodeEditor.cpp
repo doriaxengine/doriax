@@ -757,14 +757,17 @@ void editor::CodeEditor::checkExternalScriptChanges() {
         }
 
         auto it = watchedScriptFiles.find(relPath);
+        if (it != watchedScriptFiles.end() && it->second == currentWriteTime)
+            continue;
+        // a compiler may still be writing it, or the files it requires
+        if (FileUtils::isBeingWritten(currentWriteTime))
+            continue;
         if (it == watchedScriptFiles.end()) {
             // First sighting, the scene may hold stale properties
             watchedScriptFiles[relPath] = currentWriteTime;
             updateScriptPropertiesForPath(relPath);
             continue;
         }
-        if (it->second == currentWriteTime)
-            continue;
 
         // checkFileChanges owns open files, including the unsaved-edit conflict prompt
         it->second = currentWriteTime;
@@ -888,6 +891,8 @@ void editor::CodeEditor::updateScriptPropertiesForPath(const fs::path& relFilepa
                 if (project->updateScriptProperties(&sceneProject, entity, newScripts, inMemoryContent, fullPath.string())) {
                     PropertyCmd<std::vector<ScriptEntry>> propertyCmd(project, sceneProject.id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
                     propertyCmd.execute();
+                    // an idle editor shows them too
+                    Backend::getApp().requestRedraw();
                 }
 
                 break;
