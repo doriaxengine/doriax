@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <future>
 #include <map>
 #include <sstream>
@@ -1006,6 +1007,20 @@ namespace {
         const fs::path& folder = (config.mode == editor::ExportMode::SourceCode) ? config.targetDir : config.destinationDir;
         const char* kind = (config.mode == editor::ExportMode::Desktop) ? "desktop" : (config.mode == editor::ExportMode::Web) ? "web" : "source";
         return {editor::FileUtils::pathToGenericUtf8(folder), kind};
+    }
+
+    std::vector<std::string> requiredModules(const std::string& text) {
+        std::vector<std::string> modules;
+        for (size_t at = text.find("require"); at != std::string::npos; at = text.find("require", at + 7)) {
+            const char before = at > 0 ? text[at - 1] : ' ';
+            if (std::isalnum(static_cast<unsigned char>(before)) || before == '_' || before == '.' || before == ':') continue;
+            size_t i = at + 7;
+            while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '(')) i++;
+            if (i >= text.size() || (text[i] != '"' && text[i] != '\'')) continue;
+            const size_t end = text.find(text[i], i + 1);
+            if (end != std::string::npos && end - i < 256) modules.push_back(text.substr(i + 1, end - i - 1));
+        }
+        return modules;
     }
 
     bool takesProjectAssets(const editor::Project* project, fs::path assets) {
@@ -2855,19 +2870,28 @@ bool editor::Exporter::copyLua() try {
         luaExportedPaths.insert(relPath.lexically_normal());
     }
 
-    // the rest those scripts require, as the library of their language
+    // only what they require: an older build may have left others
     const fs::path made = project->getScriptOutputPath();
     std::error_code ec;
-    if (!PluginScripts::getAll().empty() && fs::is_directory(made, ec)) {
-        for (auto it = fs::recursive_directory_iterator(made, fs::directory_options::skip_permission_denied);
-             it != fs::recursive_directory_iterator(); ++it) {
-            const fs::path relPath = pathBelow(it->path(), made);
-            if (relPath.empty() || !it->is_regular_file() || relPath.extension() != ".lua") continue;
+    std::vector<fs::path> pending;
+    for (const fs::path& relPath : luaExportedPaths) {
+        if (relPath.extension() == ".lua") pending.push_back(relPath);
+    }
+    while (fs::is_directory(made, ec) && !pending.empty()) {
+        const fs::path file = luaDst / pending.back();
+        pending.pop_back();
+        std::ifstream stream(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        for (std::string module : requiredModules(text)) {
+            std::replace(module.begin(), module.end(), '.', '/');
+            const fs::path relPath = FileUtils::pathFromUtf8(module + ".lua").lexically_normal();
+            if (!Util::isSafeRelativePath(relPath) || luaExportedPaths.count(relPath)) continue;
             const fs::path destPath = luaDst / relPath;
-            if (luaExportedPaths.count(relPath.lexically_normal()) || fs::exists(destPath)) continue;
+            if (!fs::is_regular_file(made / relPath, ec) || fs::exists(destPath, ec)) continue;
             fs::create_directories(destPath.parent_path());
-            fs::copy_file(it->path(), destPath, fs::copy_options::overwrite_existing);
-            luaExportedPaths.insert(relPath.lexically_normal());
+            fs::copy_file(made / relPath, destPath, fs::copy_options::overwrite_existing);
+            luaExportedPaths.insert(relPath);
+            pending.push_back(relPath);
         }
     }
 

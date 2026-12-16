@@ -11,6 +11,8 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <cerrno>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -38,16 +40,25 @@ namespace {
     using SocketHandle = SOCKET;
     void closeSocket(SocketHandle socket) { closesocket(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SD_BOTH); }
+    void setNonBlocking(SocketHandle socket) { u_long on = 1; ioctlsocket(socket, FIONBIO, &on); }
+    bool wouldBlock() { return WSAGetLastError() == WSAEWOULDBLOCK; }
 #else
     using SocketHandle = int;
     void closeSocket(SocketHandle socket) { ::close(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SHUT_RDWR); }
+    void setNonBlocking(SocketHandle socket) { fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK); }
+    bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK; }
 #endif
 
     constexpr std::intptr_t NO_SOCKET = -1;
     // references of the frames' locals, apart from values'
     constexpr int SCOPE_BASE = 1 << 24;
     constexpr size_t MAX_MESSAGE = 64u << 20;
+#ifdef MSG_NOSIGNAL
+    constexpr int SEND_FLAGS = MSG_NOSIGNAL;
+#else
+    constexpr int SEND_FLAGS = 0;
+#endif
 
     SocketHandle handle(std::intptr_t socket) {
         return static_cast<SocketHandle>(socket);
@@ -151,7 +162,9 @@ void editor::DebugAdapter::handle(const json& message) {
     const json arguments = message.contains("arguments") && message["arguments"].is_object() ? message["arguments"] : json::object();
     ScriptDebugger& debugger = project->getDebugger();
 
-    if (command == "initialize") {
+    if (command == "project") {
+        respond(message, {{"path", FileUtils::pathToGenericUtf8(project->getProjectPath())}});
+    } else if (command == "initialize") {
         if (!initialized) Out::info("%s connected to debug the project", arguments.value("clientName", std::string("An IDE")).c_str());
         initialized = true;
         respond(message, {{"supportsConfigurationDoneRequest", true}, {"supportsTerminateRequest", true},
@@ -160,6 +173,13 @@ void editor::DebugAdapter::handle(const json& message) {
     } else if (command == "launch" || command == "attach") {
         if (mode != Mode::NONE) {
             respond(message, nullptr, "This session already started");
+            return;
+        }
+        fs::path wanted = FileUtils::pathFromUtf8(arguments.value("project", ""));
+        if (wanted.filename() == "project.yaml") wanted = wanted.parent_path();
+        std::error_code ec;
+        if (!wanted.empty() && fs::weakly_canonical(wanted, ec) != fs::weakly_canonical(project->getProjectPath(), ec)) {
+            respond(message, nullptr, "This editor has " + FileUtils::pathToUtf8(project->getProjectPath()) + " open, not " + FileUtils::pathToUtf8(wanted));
             return;
         }
         if (command == "launch") {
@@ -316,7 +336,10 @@ void editor::DebugAdapter::setBreakpoints(const json& request) {
     }
     std::map<int, int> moved;
     if (problem.empty()) {
-        files.insert({kind, key});
+        // the editor's own come back when the IDE goes
+        if (!files.count({kind, key})) {
+            files[{kind, key}] = kind == 2 ? debugger.getSourceBreakpoints(key) : debugger.getBreakpoints(key, kind == 1);
+        }
         if (kind == 2) {
             project->getSourceMaps();
             debugger.setSourceBreakpoints(key, wanted);
@@ -358,9 +381,9 @@ void editor::DebugAdapter::verifyBreakpoints() {
 
 void editor::DebugAdapter::clearBreakpoints() {
     ScriptDebugger& debugger = project->getDebugger();
-    for (const auto& [kind, key] : files) {
-        if (kind == 2) debugger.setSourceBreakpoints(key, {});
-        else debugger.setBreakpoints(key, {}, kind == 1);
+    for (const auto& [file, lines] : files) {
+        if (file.first == 2) debugger.setSourceBreakpoints(file.second, lines);
+        else debugger.setBreakpoints(file.second, lines, file.first == 1);
     }
     files.clear();
     breakpoints.clear();
@@ -561,6 +584,27 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
         error = "Could not listen on port " + std::to_string(port) + ". Another program may be using it.";
         return;
     }
+    // wakes the thread when there is something to send
+    const SocketHandle receiver = socket(AF_INET, SOCK_DGRAM, 0);
+    const SocketHandle sender = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in wake = {};
+    wake.sin_family = AF_INET;
+    wake.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t wakeSize = sizeof(wake);
+    if (static_cast<std::intptr_t>(receiver) == NO_SOCKET || static_cast<std::intptr_t>(sender) == NO_SOCKET ||
+            bind(receiver, reinterpret_cast<const sockaddr*>(&wake), sizeof(wake)) != 0 ||
+            getsockname(receiver, reinterpret_cast<sockaddr*>(&wake), &wakeSize) != 0 ||
+            connect(sender, reinterpret_cast<const sockaddr*>(&wake), sizeof(wake)) != 0) {
+        for (SocketHandle open : {receiver, sender, listener}) {
+            if (static_cast<std::intptr_t>(open) != NO_SOCKET) closeSocket(open);
+        }
+        error = "Could not open a socket";
+        return;
+    }
+    setNonBlocking(receiver);
+    setNonBlocking(sender);
+    wakeRead = static_cast<std::intptr_t>(receiver);
+    wakeWrite = static_cast<std::intptr_t>(sender);
     this->port = port;
     running = true;
     stopping = false;
@@ -579,6 +623,11 @@ void editor::DebugAdapterServer::shutdown() {
     closeClient();
     std::lock_guard<std::mutex> lock(mutex);
     inbox.clear();
+    outbox.clear();
+    for (std::intptr_t* wake : {&wakeRead, &wakeWrite}) {
+        if (*wake != NO_SOCKET) closeSocket(handle(*wake));
+        *wake = NO_SOCKET;
+    }
 }
 
 // On a thread of its own: connections and what they send
@@ -596,40 +645,71 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
                 inbox.push_back({{"gone", true}});
                 pushed = true;
             }
-            if (old == client) client = NO_SOCKET;
+            if (old == client) {
+                client = NO_SOCKET;
+                outbox.clear();
+            }
             closing = NO_SOCKET;
         };
         std::intptr_t current = NO_SOCKET;
+        bool sending = false;
         {
             std::lock_guard<std::mutex> lock(mutex);
             if (closing != NO_SOCKET && closing == client) drop(client);
             current = client;
+            sending = current != NO_SOCKET && !outbox.empty();
         }
         bool listenerReady = false;
         bool clientReady = false;
+        bool clientWritable = false;
 #ifdef _WIN32
         fd_set readable;
+        fd_set writable;
         FD_ZERO(&readable);
+        FD_ZERO(&writable);
         FD_SET(listener, &readable);
+        FD_SET(handle(wakeRead), &readable);
         if (current != NO_SOCKET) FD_SET(handle(current), &readable);
+        if (sending) FD_SET(handle(current), &writable);
         timeval timeout = {0, 100000};
-        if (select(0, &readable, nullptr, nullptr, &timeout) <= 0) continue;
+        if (select(0, &readable, &writable, nullptr, &timeout) <= 0) continue;
         listenerReady = FD_ISSET(listener, &readable);
         clientReady = current != NO_SOCKET && FD_ISSET(handle(current), &readable);
+        clientWritable = sending && FD_ISSET(handle(current), &writable);
 #else
-        pollfd sockets[2] = {{listener, POLLIN, 0}, {current != NO_SOCKET ? handle(current) : -1, POLLIN, 0}};
-        if (poll(sockets, 2, 100) <= 0) continue;
+        pollfd sockets[3] = {{listener, POLLIN, 0}, {handle(wakeRead), POLLIN, 0},
+                             {current != NO_SOCKET ? handle(current) : -1, static_cast<short>(POLLIN | (sending ? POLLOUT : 0)), 0}};
+        if (poll(sockets, 3, 100) <= 0) continue;
         listenerReady = (sockets[0].revents & POLLIN) != 0;
-        clientReady = current != NO_SOCKET && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0;
+        clientReady = current != NO_SOCKET && (sockets[2].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0;
+        clientWritable = sending && (sockets[2].revents & POLLOUT) != 0;
 #endif
+        char wake[64];
+        while (recv(handle(wakeRead), wake, sizeof(wake), 0) > 0) {
+        }
 
-        if (clientReady) {
+        if (clientWritable) {
+            std::string chunk;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                chunk = outbox.substr(0, 65536);
+            }
+            const int written = static_cast<int>(send(handle(current), chunk.data(), static_cast<int>(chunk.size()), SEND_FLAGS));
+            std::lock_guard<std::mutex> lock(mutex);
+            if (client == current && written > 0) {
+                outbox.erase(0, static_cast<size_t>(written));
+            } else if (client == current && written < 0 && !wouldBlock()) {
+                drop(current);
+                current = NO_SOCKET;
+            }
+        }
+        if (current != NO_SOCKET && clientReady) {
             char data[16384];
             const int received = static_cast<int>(recv(handle(current), data, sizeof(data), 0));
-            if (received <= 0) {
+            if (received == 0 || (received < 0 && !wouldBlock())) {
                 std::lock_guard<std::mutex> lock(mutex);
                 if (client == current) drop(current);
-            } else {
+            } else if (received > 0) {
                 talked = true;
                 buffer.append(data, static_cast<size_t>(received));
                 json message;
@@ -653,6 +733,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
                     closeSocket(accepted);
                 } else {
                     if (client != NO_SOCKET) drop(client);
+                    setNonBlocking(accepted);
                     client = static_cast<std::intptr_t>(accepted);
                     buffer.clear();
                     talked = false;
@@ -669,18 +750,13 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
 
 void editor::DebugAdapterServer::writeClient(const std::string& text) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (client == NO_SOCKET) return;
-#ifdef MSG_NOSIGNAL
-    const int flags = MSG_NOSIGNAL;
-#else
-    const int flags = 0;
-#endif
-    size_t sent = 0;
-    while (sent < text.size()) {
-        const int written = static_cast<int>(send(handle(client), text.data() + sent, static_cast<int>(text.size() - sent), flags));
-        if (written <= 0) return;
-        sent += static_cast<size_t>(written);
+    if (client == NO_SOCKET || closing == client) return;
+    outbox += text;
+    if (outbox.size() > MAX_MESSAGE) {
+        dropClient();
+        return;
     }
+    if (wakeWrite != NO_SOCKET) send(handle(wakeWrite), "w", 1, 0);
 }
 
 void editor::DebugAdapterServer::closeClient() {

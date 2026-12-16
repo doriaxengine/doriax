@@ -8922,6 +8922,7 @@ bool editor::Project::createTempProject(std::string projectName, bool deleteIfEx
         return false;
     }
 
+    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     return true;
 }
 
@@ -9219,6 +9220,7 @@ bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
     if (!isTempProject() && editor::getEditorHost().recordsRecentProjects()){
         AppSettings::setLastProjectPath(path);
     }
+    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     editor::getEditorHost().updateResourcesPath();
 
     return true;

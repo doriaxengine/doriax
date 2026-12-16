@@ -227,21 +227,19 @@ const editor::SourceMaps::Map* editor::SourceMaps::find(const std::string& chunk
     for (const fs::path& root : roots) {
         const fs::path script = root / FileUtils::pathFromUtf8(chunk);
         if (!fs::is_regular_file(script, ec)) continue;
-        // the engine loads the first one it finds
+        // the map it names before one an older build may have left beside it
         fs::path file = fs::path(script).concat(".map");
         std::string text;
-        if (!fs::is_regular_file(file, ec)) {
-            // or the script names it at its end
-            const std::string url = mapUrl(script);
-            const size_t data = url.find(";base64,");
-            if (url.empty()) return nullptr;
-            if (url.rfind("data:", 0) == 0 && data != std::string::npos) {
-                text = decodeBase64(url.substr(data + 8));
-                file = script;
-            } else {
-                const fs::path path = pathFromUrl(url);
-                file = path.is_absolute() ? path : script.parent_path() / path;
-            }
+        const std::string url = mapUrl(script);
+        const size_t data = url.find(";base64,");
+        if (url.rfind("data:", 0) == 0 && data != std::string::npos) {
+            text = decodeBase64(url.substr(data + 8));
+            file = script;
+        } else if (!url.empty()) {
+            const fs::path path = pathFromUrl(url);
+            file = path.is_absolute() ? path : script.parent_path() / path;
+        } else if (!fs::is_regular_file(file, ec)) {
+            return nullptr;
         }
         if (text.empty() && !readFile(file, text)) return nullptr;
         Map map;

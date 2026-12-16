@@ -7,7 +7,8 @@ Breakpoints, stepping, the call stack and variables work in the original files.
 The Doriax editor does the debugging, with the Debug Adapter Protocol. This extension
 only tells VS Code where to find it:
 
-- the open Doriax editor, when **External Debugger** is on in its **Editor Settings**;
+- the open Doriax editor, when **External Debugger** is on in its **Editor Settings** and it
+  has the project open;
 - otherwise `doriax-editor debug`, which builds and runs the project without an editor.
 
 ## Install

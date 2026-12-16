@@ -151,6 +151,14 @@ std::string editor::ExtensionManager::run(const std::string& event, const std::v
         }
     }
     if (event == "beforePlay") {
+        for (const auto& extension : extensions) {
+            if (extension->isLoading()) {
+                return "Plugin " + extension->getPlugin() + ": its C++ editor part is still building; play again once it is loaded";
+            }
+            if (!extension->getStartError().empty()) {
+                Out::warning("Plugin " + extension->getPlugin() + " did not start, so its beforePlay does not run");
+            }
+        }
         // the programs it starts make Play wait
         preparingPlay = true;
         const std::string stopped = dispatch({event, args});

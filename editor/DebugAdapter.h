@@ -91,7 +91,7 @@ namespace doriax::editor {
 
         int nextBreakpoint = 0;
         std::map<int, Breakpoint> breakpoints;
-        std::set<std::pair<int, std::string>> files;
+        std::map<std::pair<int, std::string>, std::set<int>> files;
         std::vector<std::pair<nlohmann::json, std::chrono::steady_clock::time_point>> waiting;
 
         std::mutex outputMutex;
@@ -132,6 +132,9 @@ namespace doriax::editor {
         mutable std::mutex mutex;
         std::intptr_t client = -1;
         std::intptr_t closing = -1;
+        std::intptr_t wakeRead = -1;
+        std::intptr_t wakeWrite = -1;
+        std::string outbox;
         std::deque<nlohmann::json> inbox;
         std::unique_ptr<DebugAdapter> adapter;
     };
