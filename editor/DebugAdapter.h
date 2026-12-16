@@ -117,8 +117,8 @@ namespace doriax::editor {
 
     private:
         void listen(std::intptr_t socket);
-        void writeClient(const std::string& text);
-        void closeClient(bool drain);
+        void writeClient(uint64_t id, const std::string& text);
+        void closeClient(uint64_t id, bool drain);
         // with the mutex held
         void markClient(bool drain);
         void wake();
@@ -132,6 +132,9 @@ namespace doriax::editor {
 
         mutable std::mutex mutex;
         std::intptr_t client = -1;
+        uint64_t clientId = 0;
+        uint64_t connections = 0;
+        uint64_t adapterClient = 0;
         std::intptr_t closing = -1;
         std::intptr_t draining = -1;
         std::intptr_t wakeRead = -1;

@@ -653,7 +653,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
         const auto drop = [&](std::intptr_t old) {
             closeSocket(handle(old));
             if (old != closing && old != draining) {
-                inbox.push_back({{"gone", true}});
+                inbox.push_back({{"gone", clientId}});
                 pushed = true;
             }
             if (old == client) {
@@ -705,11 +705,11 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
             std::string chunk;
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                if (client == current) chunk = outbox.substr(outboxSent, 65536);
+                if (client == current && client != closing) chunk = outbox.substr(outboxSent, 65536);
             }
             const int written = chunk.empty() ? 0 : static_cast<int>(send(handle(current), chunk.data(), static_cast<int>(chunk.size()), SEND_FLAGS));
             std::lock_guard<std::mutex> lock(mutex);
-            if (client == current && written > 0) {
+            if (client == current && client != closing && written > 0) {
                 outboxSent += static_cast<size_t>(written);
                 if (outboxSent == outbox.size()) {
                     outbox.clear();
@@ -735,7 +735,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
                 while (DebugAdapter::takeMessage(buffer, message)) {
                     if (!message.is_object() || !message.contains("command") || message["command"] != "project") talked = true;
                     std::lock_guard<std::mutex> lock(mutex);
-                    inbox.push_back({{"message", message}});
+                    inbox.push_back({{"message", message}, {"id", clientId}});
                     pushed = true;
                 }
             }
@@ -755,9 +755,10 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
                     if (client != NO_SOCKET) drop(client);
                     setNonBlocking(accepted);
                     client = static_cast<std::intptr_t>(accepted);
+                    clientId = ++connections;
                     buffer.clear();
                     talked = false;
-                    inbox.push_back({{"connect", true}});
+                    inbox.push_back({{"connect", clientId}});
                     pushed = true;
                 }
             }
@@ -768,9 +769,10 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
     closeSocket(listener);
 }
 
-void editor::DebugAdapterServer::writeClient(const std::string& text) {
+// only to the client its adapter came for
+void editor::DebugAdapterServer::writeClient(uint64_t id, const std::string& text) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (client == NO_SOCKET || closing == client) return;
+    if (client == NO_SOCKET || id != clientId || closing == client || draining == client) return;
     outbox += text;
     if (outbox.size() - outboxSent > MAX_MESSAGE) {
         markClient(false);
@@ -779,9 +781,9 @@ void editor::DebugAdapterServer::writeClient(const std::string& text) {
     wake();
 }
 
-void editor::DebugAdapterServer::closeClient(bool drain) {
+void editor::DebugAdapterServer::closeClient(uint64_t id, bool drain) {
     std::lock_guard<std::mutex> lock(mutex);
-    markClient(drain);
+    if (id == clientId) markClient(drain);
 }
 
 // the thread that reads it closes it, after what is left to send when drained
@@ -830,15 +832,16 @@ void editor::DebugAdapterServer::update() {
         if (item.contains("connect")) {
             // the old one first, as only one hears the Output
             adapter.reset();
-            adapter = std::make_unique<DebugAdapter>(project, [this](const std::string& text) { writeClient(text); });
+            adapterClient = item["connect"].get<uint64_t>();
+            adapter = std::make_unique<DebugAdapter>(project, [this, id = adapterClient](const std::string& text) { writeClient(id, text); });
         } else if (item.contains("gone")) {
-            if (adapter) {
+            if (adapter && item["gone"].get<uint64_t>() == adapterClient) {
                 // a check for the port says nothing
                 if (adapter->isInitialized()) Out::info("The IDE that debugged the project disconnected");
                 adapter->close();
                 adapter.reset();
             }
-        } else if (adapter) {
+        } else if (adapter && item["id"].get<uint64_t>() == adapterClient) {
             adapter->receive(item["message"]);
         }
     }
@@ -846,7 +849,7 @@ void editor::DebugAdapterServer::update() {
         adapter->update();
         if (adapter->isDone()) {
             adapter.reset();
-            closeClient(true);
+            closeClient(adapterClient, true);
         }
     }
 }

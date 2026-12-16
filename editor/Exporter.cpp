@@ -1031,7 +1031,7 @@ namespace {
             if (text[i] == '\\') i++;
             i++;
         }
-        if (inside) *inside = text.substr(at + 1, std::min(i, text.size()) - at - 1);
+        if (inside && i < text.size() && text[i] == text[at]) *inside = text.substr(at + 1, i - at - 1);
         return i + 1;
     }
 
