@@ -64,6 +64,9 @@ namespace doriax{
 		// editor previews start actions at their beginning, with no start offset
 		bool previewing = false;
 
+		// scales the time of every action in the scene, editor previews excluded
+		float timeScale = 1.0f;
+
 		void clearPoseBlend();
 		void flushPoseBlend();
 
@@ -174,6 +177,10 @@ namespace doriax{
 		void actionStop(Entity entity);
 		void actionPause(Entity entity);
 		void particleActionReset(Entity entity);
+
+		// 1 is real time, 0 stops time without pausing callbacks
+		void setTimeScale(float timeScale);
+		float getTimeScale() const;
 
 		void updateAnimationPreview(double dt, Entity entity);
 		void updateAnimationPreview(double dt, const std::vector<Entity>& entities);

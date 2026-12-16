@@ -203,6 +203,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addFunction("actionStop", &ActionSystem::actionStop)
         .addFunction("actionPause", &ActionSystem::actionPause)
         .addFunction("particleActionReset", &ActionSystem::particleActionReset)
+        .addProperty("timeScale", &ActionSystem::getTimeScale, &ActionSystem::setTimeScale)
         .addFunction("getDuration", luabridge::overload<Entity>(&ActionSystem::getDuration))
         .addFunction("getFrameDuration", &ActionSystem::getFrameDuration)
         .addProperty("onPostAnimation", [] (ActionSystem* self, lua_State* L) { return &self->onPostAnimation; }, [] (ActionSystem* self, lua_State* L) { self->onPostAnimation = L; })
