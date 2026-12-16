@@ -67,14 +67,19 @@ namespace doriax{
 		void clearPoseBlend();
 		void flushPoseBlend();
 
-		void actionStateChange(Entity entity, ActionComponent& action);
+		// nullptr when the entity or its action is not there now
+		ActionComponent* findAction(Entity entity);
+		bool isRunning(Entity entity);
+		// callbacks may destroy the entity or move its components: the action
+		// as it is after them, nullptr when gone
+		ActionComponent* actionStateChange(Entity entity, ActionComponent& action);
 
 		void actionComponentStart(ActionComponent& action);
 		void actionComponentStop(ActionComponent& action);
 		void actionComponentPause(ActionComponent& action);
 		void actionUpdate(double dt, ActionComponent& action);
 
-		void animationUpdate(double dt, Entity entity, ActionComponent& action, AnimationComponent& animcomp);
+		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
 		void animationStopChildren(const std::vector<Entity>& children);
 		void animationPauseChildren(const std::vector<Entity>& children);
