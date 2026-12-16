@@ -9691,7 +9691,7 @@ bool editor::Project::hasMissingSceneSources() const {
 
 // Scenes the editor never saved or played, like one created outside it.
 // All of them when a file may be newer than its source, as after a git pull
-void editor::Project::writeSceneSources(bool onlyMissing) {
+void editor::Project::writeSceneSources(bool onlyMissing, std::string* withoutLua) {
     for (SceneProject& sceneProject : scenes) {
         if (onlyMissing && generator.hasSceneSource(sceneProject.id, sceneProject.name, getProjectInternalPath())) {
             continue;
@@ -9710,6 +9710,7 @@ void editor::Project::writeSceneSources(bool onlyMissing) {
             probe.reset(createRuntimeCloneFromSource(&sceneProject));
             syncSheetSprites(probe->scene);
             writeSceneSource(probe.get());
+            if (withoutLua && withoutLua->empty()) *withoutLua = findScriptWithoutLua(probe->scene);
             // what the generator and the shader cache read of it, as the file is now
             updateSceneCppScripts(probe.get());
             sceneProject.cppScripts = probe->cppScripts;
@@ -9766,12 +9767,12 @@ void editor::Project::markGeneratedSourcesDirty() {
     generatedSourcesDirty.store(true);
 }
 
-bool editor::Project::writeGeneratedSources(bool allScenes) {
+bool editor::Project::writeGeneratedSources(bool allScenes, std::string* withoutLua) {
     if (isAnyScenePlaying()) {
         return false;
     }
     try {
-        writeSceneSources(!allScenes);
+        writeSceneSources(!allScenes, withoutLua);
         configureGenerator();
     } catch (const std::exception& e) {
         Out::error("Failed to update generated sources: %s", e.what());
@@ -10461,7 +10462,7 @@ std::filesystem::path editor::Project::getScriptOutputPath() const{
     return getProjectInternalPath() / "scripts";
 }
 
-std::string editor::Project::findScriptWithoutLua() const{
+std::string editor::Project::findScriptWithoutLua(EntityRegistry* also) const{
     auto find = [](EntityRegistry* registry) -> std::string {
         auto scriptsArray = registry->getComponentArray<ScriptComponent>();
         for (size_t i = 0; i < scriptsArray->size(); i++) {
@@ -10481,7 +10482,7 @@ std::string editor::Project::findScriptWithoutLua() const{
         const std::string path = bundle.registry ? find(bundle.registry.get()) : std::string();
         if (!path.empty()) return path;
     }
-    return {};
+    return also ? find(also) : std::string();
 }
 
 // the Lua of a moved or deleted script, or folder
@@ -14779,15 +14780,15 @@ void editor::Project::startDebugRun(uint32_t sceneId) {
             updateSceneBundles(&sceneProject);
         }
     }
-    const std::string withoutLua = findScriptWithoutLua();
+    // and the closed ones as their files are now
+    std::string withoutLua = findScriptWithoutLua();
+    debugScene = sceneId;
+    const bool written = withoutLua.empty() && writeGeneratedSources(true, &withoutLua);
+    debugScene = 0;
     if (!withoutLua.empty()) {
         Out::error("Cannot debug: %s has no Lua: no plugin makes it, so its plugin may be off or untrusted", withoutLua.c_str());
         return;
     }
-    // and the closed ones as their files are now
-    debugScene = sceneId;
-    const bool written = writeGeneratedSources(true);
-    debugScene = 0;
     if (!written) {
         return;
     }

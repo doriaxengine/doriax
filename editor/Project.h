@@ -673,7 +673,7 @@ namespace doriax::editor{
         bool writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true);
         void writeSceneSource(const SceneProject* sceneProject);
         bool hasMissingSceneSources() const;
-        void writeSceneSources(bool onlyMissing);
+        void writeSceneSources(bool onlyMissing, std::string* withoutLua = nullptr);
         void configureGenerator();
         void saveModifiedChildScenes(uint32_t sceneId, std::function<void(bool)> callback = nullptr);
         bool hasSceneUnsavedChangesImpl(uint32_t sceneId, std::unordered_set<uint32_t>& visited) const;
@@ -973,8 +973,9 @@ namespace doriax::editor{
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();
-        // allScenes: also the sources that a scene file may have outdated
-        bool writeGeneratedSources(bool allScenes = false);
+        // allScenes: also the sources that a scene file may have outdated;
+        // withoutLua takes the first script with no Lua of a closed scene
+        bool writeGeneratedSources(bool allScenes = false, std::string* withoutLua = nullptr);
         // The standalone build reads shaders from the editor cache (DORIAX_SHADER_PATH)
         // and cannot compile, so a variant the editor never draws with is missing there.
         void buildStandaloneShaderCache();
@@ -1142,8 +1143,9 @@ namespace doriax::editor{
         // a chunk's file, in the Lua folder or the plugins' scripts
         std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
         void removeScriptOutput(const std::filesystem::path& path) const;
-        // of a script whose Lua no plugin makes, as when its plugin is off
-        std::string findScriptWithoutLua() const;
+        // of a script whose Lua no plugin makes, as when its plugin is off,
+        // in the open scenes, the bundles and also
+        std::string findScriptWithoutLua(EntityRegistry* also = nullptr) const;
         // Where imported models are kept, out of the assets and version control
         std::filesystem::path getImportPath() const;
 
