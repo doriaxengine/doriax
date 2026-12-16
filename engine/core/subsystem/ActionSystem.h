@@ -69,7 +69,6 @@ namespace doriax{
 
 		// nullptr when the entity or its action is not there now
 		ActionComponent* findAction(Entity entity);
-		bool isRunning(Entity entity);
 		// callbacks may destroy the entity or move its components: the action
 		// as it is after them, nullptr when gone
 		ActionComponent* actionStateChange(Entity entity, ActionComponent& action);
@@ -88,7 +87,8 @@ namespace doriax{
 		void setSpriteTextureRect(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
 		void spriteActionStart(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
 		void spriteActionStop(SpriteAnimationComponent& spriteanim);
-		void spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
+		// true when it stopped the action: onStop ran
+		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
 
 		void timedActionStop(TimedActionComponent& timedaction);
 		// true when a non-looping action reached its end
@@ -148,8 +148,9 @@ namespace doriax{
 
 		void particleActionStart(ParticlesComponent& particles, InstancedMeshComponent& instmesh, MeshComponent& mesh);
 		void particleActionStart(ParticlesComponent& particles, PointsComponent& points);
-		void particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh);
-		void particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points);
+		// true when it stopped the action: onStop ran
+		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh);
+		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points);
 
 		//Keyframe
 		void keyframeUpdate(double dt, ActionComponent& action, KeyframeTracksComponent& keyframe);

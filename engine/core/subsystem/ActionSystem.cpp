@@ -320,15 +320,16 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
 
     actionComponentStart(action);
 
-    // onStart may destroy the entity or add components that move this one
+    // onStart may destroy the entity, add components that move this one, or
+    // stop or pause it, which the setup below would undo
     ActionComponent* started = findAction(entity);
-    if (!started){
+    if (!started || started->state != ActionState::Running){
         return;
     }
     const Entity target = started->target;
     signature = scene->getSignature(entity);
 
-    if (target != NULL_ENTITY){
+    if (target != NULL_ENTITY && scene->isEntityCreated(target)){
         Signature targetSignature = scene->getSignature(target);
 
         if (signature.test(scene->getComponentId<SpriteAnimationComponent>())){
@@ -522,15 +523,17 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 if (iaction->state != ActionState::Running) {
                     actionStart(child, newRun);
 
-                    // its onStart may destroy entities or add components that
-                    // move this animation, its action or the child's
+                    // its onStart may destroy entities, add components that move
+                    // this animation, its action or the child's, stop or pause
+                    // either of them, or change the frames
                     action = findAction(entity);
                     animcomp = action ? scene->findComponent<AnimationComponent>(entity) : nullptr;
-                    if (!animcomp){
+                    if (!animcomp || action->state != ActionState::Running){
                         return;
                     }
                     iaction = findAction(child);
-                    if (!iaction || i >= (int)animcomp->actions.size()){
+                    if (!iaction || iaction->state != ActionState::Running ||
+                            i >= (int)animcomp->actions.size() || animcomp->actions[i].action != child){
                         continue;
                     }
                 }
@@ -650,7 +653,7 @@ void ActionSystem::spriteActionStop(SpriteAnimationComponent& spriteanim){
     spriteanim.spriteFrameCount = 0;
 }
 
-void ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
     spriteanim.spriteFrameCount += dt * 1000;
     while (spriteanim.spriteFrameCount >= spriteanim.framesTime[spriteanim.frameTimeIndex]) {
 
@@ -677,13 +680,15 @@ void ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
         // checked after the wrap so a single frame animation also stops
         if (!spriteanim.loop && spriteanim.frameIndex == spriteanim.framesSize - 1) {
             actionStop(entity);
-            return;
+            return true;
         }
 
         // zero time frames advance once per update
         if (frameTime <= 0)
             break;
     }
+
+    return false;
 }
 
 void ActionSystem::timedActionStop(TimedActionComponent& timedaction){
@@ -1274,7 +1279,7 @@ void ActionSystem::particleActionReset(Entity entity){
     }
 }
 
-void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh){
+bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh){
     SpriteComponent* sprite = scene->findComponent<SpriteComponent>(target);
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
@@ -1337,6 +1342,7 @@ void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     if (!existParticles && !particles.emitter){
         actionStop(entity);
         //onFinish.call(object);
+        return true;
     } else if (particles.loop) {
         float cycleDuration = getParticleCycleDuration(particles);
         if (cycleDuration > 0.0f){
@@ -1346,9 +1352,11 @@ void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
             }
         }
     }
+
+    return false;
 }
 
-void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points){
+bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points){
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
@@ -1410,6 +1418,7 @@ void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     if (!existParticles && !particles.emitter){
         actionStop(entity);
         //onFinish.call(object);
+        return true;
     } else if (particles.loop) {
         float cycleDuration = getParticleCycleDuration(particles);
         if (cycleDuration > 0.0f){
@@ -1419,6 +1428,8 @@ void ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
             }
         }
     }
+
+    return false;
 }
 
 void ActionSystem::keyframeUpdate(double dt, ActionComponent& action, KeyframeTracksComponent& keyframe){
@@ -1825,11 +1836,6 @@ ActionComponent* ActionSystem::findAction(Entity entity){
     return scene->isEntityCreated(entity) ? scene->findComponent<ActionComponent>(entity) : nullptr;
 }
 
-bool ActionSystem::isRunning(Entity entity){
-    ActionComponent* action = findAction(entity);
-    return action && action->state == ActionState::Running;
-}
-
 ActionComponent* ActionSystem::actionStateChange(Entity entity, ActionComponent& action){
     ActionComponent* current = &action;
 
@@ -1868,7 +1874,8 @@ ActionComponent* ActionSystem::actionStateChange(Entity entity, ActionComponent&
 void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponent& action){
     Signature signature = scene->getSignature(entity);
     Signature targetSignature;
-    if (action.target != NULL_ENTITY){
+    // a destroyed target leaves an empty signature, without an error each frame
+    if (action.target != NULL_ENTITY && scene->isEntityCreated(action.target)){
         targetSignature = scene->getSignature(action.target);
     }
 
@@ -1879,10 +1886,9 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
             SpriteComponent& sprite = scene->getComponent<SpriteComponent>(action.target);
             MeshComponent& mesh = scene->getComponent<MeshComponent>(action.target);
 
-            spriteActionUpdate(dt, entity, action, mesh, sprite, spriteanim);
-            // a stop ran onStop, which may move or destroy this action; one still
-            // running was not stopped, so no callback ran and `action` holds
-            if (!isRunning(entity)) return;
+            // a stop ran onStop, which may have moved, destroyed or restarted
+            // this action: none of these references can be used after it
+            if (spriteActionUpdate(dt, entity, action, mesh, sprite, spriteanim)) return;
         }
     }
 
@@ -1893,14 +1899,12 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
         if (targetSignature.test(scene->getComponentId<InstancedMeshComponent>())){
             InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(action.target);
 
-            particlesActionUpdate(dt, entity, action.target, action, particles, instmesh);
-            if (!isRunning(entity)) return;
+            if (particlesActionUpdate(dt, entity, action.target, action, particles, instmesh)) return;
         }
         if (targetSignature.test(scene->getComponentId<PointsComponent>())){
             PointsComponent& points = scene->getComponent<PointsComponent>(action.target);
 
-            particlesActionUpdate(dt, entity, action.target, action, particles, points);
-            if (!isRunning(entity)) return;
+            if (particlesActionUpdate(dt, entity, action.target, action, particles, points)) return;
         }
     }
 
@@ -2084,18 +2088,19 @@ void ActionSystem::updateAnimationPreview(double dt, const std::vector<Entity>& 
                 continue;
             }
 
-            Signature childSig = scene->getSignature(childEntity);
-            if (!childSig.test(scene->getComponentId<ActionComponent>())) {
+            ActionComponent* childAction = findAction(childEntity);
+            if (!childAction) {
                 continue;
             }
 
-            ActionComponent* childAction = actionStateChange(childEntity, scene->getComponent<ActionComponent>(childEntity));
+            childAction = actionStateChange(childEntity, *childAction);
 
             if (!childAction || childAction->state != ActionState::Running) {
                 continue;
             }
 
-            if (childSig.test(scene->getComponentId<AnimationComponent>())) {
+            // read after the callbacks, which may add or remove it
+            if (scene->findComponent<AnimationComponent>(childEntity)) {
                 previewAnimation(childEntity);
             } else {
                 processRunningAction(dt, childEntity, *childAction);
