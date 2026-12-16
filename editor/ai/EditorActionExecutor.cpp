@@ -4545,6 +4545,23 @@ ActionResult EditorActionExecutor::setTerrainTextures(const Json& arguments) {
         return true;
     };
 
+    if (arguments.contains("material_index_mode")) {
+        if (!arguments["material_index_mode"].is_boolean()) {
+            delete multiCmd;
+            return failResult("material_index_mode must be a boolean.");
+        }
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, ComponentType::TerrainComponent,
+                                       "materialIndexMode", arguments["material_index_mode"].get<bool>(),
+                                       terrainChanged(false));
+        changed++;
+    }
+
+    Texture materialMap;
+    if (readTexture("material_map_path", materialMap)) {
+        multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, ComponentType::TerrainComponent,
+                                          "materialMap", materialMap, terrainChanged(false));
+    }
+
     Texture heightMap;
     if (readTexture("heightmap_path", heightMap)) {
         multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, ComponentType::TerrainComponent,
@@ -4580,9 +4597,10 @@ ActionResult EditorActionExecutor::setTerrainTextures(const Json& arguments) {
     // A single layer, with every map a painted surface can hold
     if (arguments.contains("layer_index")) {
         const int index = arguments["layer_index"].is_number_integer() ? arguments["layer_index"].get<int>() : -1;
-        if (index < 0 || index >= MAX_TERRAIN_LAYERS) {
+        const int layerLimit = getTerrainLayerLimit(terrain);
+        if (index < 0 || index >= layerLimit) {
             delete multiCmd;
-            return failResult("layer_index must be between 0 and " + std::to_string(MAX_TERRAIN_LAYERS - 1) + ".");
+            return failResult("layer_index must be between 0 and " + std::to_string(layerLimit - 1) + ".");
         }
         if (layers.size() <= (size_t)index) layers.resize(index + 1);
         TerrainSurfaceLayer& layer = layers[index];
@@ -4655,7 +4673,7 @@ ActionResult EditorActionExecutor::setTerrainTextures(const Json& arguments) {
 
     if (changed == 0) {
         delete multiCmd;
-        return failResult("Provide at least one terrain texture path.");
+        return failResult("Provide at least one terrain texture path or index-mode field.");
     }
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
     return okResult("Set terrain texture paths through the command history.");

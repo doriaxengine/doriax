@@ -22,6 +22,15 @@
 // maps are opaque, so it would read as full strength.
 #define MAX_TERRAIN_BLENDMAPS 3
 #define MAX_TERRAIN_LAYERS (MAX_TERRAIN_BLENDMAPS * 3)
+// Index mode stores ids one texel per tile and weights as a finer continuous field,
+// so brush falloff and neighbouring-material cross-fades do not snap to the tile grid.
+#define TERRAIN_WEIGHT_SUPERSAMPLE 4
+
+// Material index mode addresses the surface library by id instead of by position, so the
+// library is not tied to the blend map count. 64 entries fit in the 8-bit ids of the
+// material map; each entry is one or three array slices, well inside the guaranteed
+// 256-layer floor of MAX_ARRAY_TEXTURE_LAYERS.
+#define MAX_TERRAIN_MATERIALS 64
 
 // One array texture holds every layer map, so a bigger source is downscaled into it
 // instead of resizing every other slice up with it.
@@ -145,6 +154,12 @@ namespace doriax{
         std::vector<Texture> blendMaps;
         std::vector<TerrainSurfaceLayer> surfaceLayers;
 
+        // Material index mode: blendMaps[0] still holds the three slot weights, but the
+        // weight channels name entries of surfaceLayers through this per-tile map instead
+        // of fixed layers. One texel per tile, three 8-bit ids in RGB, sampled nearest.
+        Texture materialMap;
+        bool materialIndexMode = false;
+
         std::vector<TerrainFoliageLayer> foliageLayers;
         // Runtime quality setting: scales every foliage layer's draw distances (1 = as authored)
         float foliageDistanceScale = 1.0f;
@@ -220,14 +235,24 @@ namespace doriax{
         return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
     }
 
-    // A layer with its own surface, or its own tiling, needs the wider terrain shader
+    // A layer with its own surface, or its own tiling, needs the wider terrain shader.
+    // Index mode always does: its materials can carry a surface and their parameters are
+    // read through the material block, which only the surface path has.
     inline bool hasTerrainSurfaceLayers(const TerrainComponent& terrain){
+        if (terrain.materialIndexMode){
+            return true;
+        }
         for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers){
             if (layer.pbr || layer.uvScale != Vector2(1, 1) || layer.uvOffset != Vector2(0, 0)){
                 return true;
             }
         }
         return false;
+    }
+
+    // How many entries surfaceLayers may hold in this terrain's mode
+    inline int getTerrainLayerLimit(const TerrainComponent& terrain){
+        return terrain.materialIndexMode ? MAX_TERRAIN_MATERIALS : MAX_TERRAIN_LAYERS;
     }
 
 }

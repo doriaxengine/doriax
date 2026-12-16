@@ -138,8 +138,12 @@ bool editor::ResourcesWindow::writeImageThumbnail(const fs::path& sourcePath, co
         STBIR_RGBA
     );
 
-    fs::create_directories(thumbnailPath.parent_path());
-    const bool written = stbi_write_png(thumbnailPath.string().c_str(), newWidth, newHeight, 4, thumbData.data(), newWidth * 4) != 0;
+    // Published atomically: the UI polls these thumbnails by path while the worker
+    // writes them, and a reader that finds the file before the PNG is complete would
+    // try to load half a file and print a missing-texture error
+    const bool written = FileUtils::writeFileAtomically(thumbnailPath, [&](const fs::path& temporary){
+        return stbi_write_png(temporary.string().c_str(), newWidth, newHeight, 4, thumbData.data(), newWidth * 4) != 0;
+    });
 
     sourceData.releaseImageData();
     return written;
@@ -1041,16 +1045,29 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             // the GPU texture cache stays bounded with large directories
             // (clipped items never draw the image anyway)
             if (file.hasThumbnail && ImGui::IsItemVisible()){
-                int tw = 0;
-                int th = 0;
-                if (ImTextureID thumbTex = getThumbnailTexture(file.thumbnailPath, tw, th)){
-                    if (tw > 0 && th > 0){
-                        float scale = std::min(uiIconSize / static_cast<float>(tw),
-                                               uiIconSize / static_cast<float>(th));
-                        dispW = std::max(1.0f, tw * scale);
-                        dispH = std::max(1.0f, th * scale);
+                std::error_code thumbEc;
+                if (!fs::is_regular_file(file.thumbnailPath, thumbEc) || thumbEc){
+                    // The map was just rewritten (painting, import, rename), so this hash is
+                    // stale. Drop it and ask for a fresh thumbnail instead of retrying a dead path.
+                    evictThumbnailTexture(file.thumbnailPath);
+                    file.hasThumbnail = false;
+                    file.thumbnailPath.clear();
+                    if (file.type == FileType::IMAGE || file.type == FileType::MATERIAL ||
+                        file.type == FileType::MODEL || file.type == FileType::SHEET){
+                        queueThumbnailGeneration(currentPath / file.name, file.type);
                     }
-                    fileIconImage = thumbTex;
+                }else{
+                    int tw = 0;
+                    int th = 0;
+                    if (ImTextureID thumbTex = getThumbnailTexture(file.thumbnailPath, tw, th)){
+                        if (tw > 0 && th > 0){
+                            float scale = std::min(uiIconSize / static_cast<float>(tw),
+                                                   uiIconSize / static_cast<float>(th));
+                            dispW = std::max(1.0f, tw * scale);
+                            dispH = std::max(1.0f, th * scale);
+                        }
+                        fileIconImage = thumbTex;
+                    }
                 }
             }
 
@@ -2619,6 +2636,14 @@ void editor::ResourcesWindow::thumbnailWorker() {
 }
 
 ImTextureID editor::ResourcesWindow::getThumbnailTexture(const std::string& thumbnailPath, int& outWidth, int& outHeight) {
+    // A source edit changes the thumbnail hash, and the old file is swept as an orphan.
+    // Entries still holding the previous path must not try to load a file that is gone.
+    std::error_code fileEc;
+    if (!fs::is_regular_file(thumbnailPath, fileEc) || fileEc){
+        evictThumbnailTexture(thumbnailPath);
+        return ImTextureID{};
+    }
+
     auto it = thumbnailTextures.find(thumbnailPath);
     if (it == thumbnailTextures.end()) {
         ThumbnailTexture cached;
@@ -2787,6 +2812,10 @@ void editor::ResourcesWindow::cleanupThumbnails() {
     // Recursively iterate through the thumbnails directory to handle subdirectories
     for (auto& p : fs::recursive_directory_iterator(thumbsDir)) {
         if (!fs::is_regular_file(p.status())) continue;
+
+        // A sibling temporary file belongs to a thumbnail save still in flight
+        const std::string filename = p.path().filename().string();
+        if (filename.find(".png.tmp") != std::string::npos) continue;
 
         std::string thumbnailPath = p.path().string();
         if (validThumbPaths.find(thumbnailPath) == validThumbPaths.end()) {

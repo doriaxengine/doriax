@@ -231,6 +231,8 @@ int ShaderData::getUniformBlockIndex(UniformBlockType type){
         ustr = "u_vs_terrainParams";
     }else if (type == UniformBlockType::FS_TERRAIN_LAYERS){
         ustr = "u_fs_terrainLayers";
+    }else if (type == UniformBlockType::FS_TERRAIN_MATERIALS){
+        ustr = "u_fs_terrainMaterials";
     }else if (type == UniformBlockType::GTAO_FS_PARAMS){
         ustr = "u_fs_gtaoParams";
     }else if (type == UniformBlockType::GTAO_BLUR_FS_PARAMS){
@@ -368,6 +370,8 @@ std::pair<int, int> ShaderData::getTextureIndex(TextureShaderType type){
         texstr = "u_blendMap2";
     }else if (type == TextureShaderType::TERRAINDETAIL){
         texstr = "u_terrainDetail";
+    }else if (type == TextureShaderType::TERRAINMATERIALMAP){
+        texstr = "u_terrainMaterialMap";
     }else if (type == TextureShaderType::DEPTHTEXTURE){
         texstr = "u_depthTexture";
     }else if (type == TextureShaderType::GTAOTEXTURE){

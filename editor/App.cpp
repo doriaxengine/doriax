@@ -3356,7 +3356,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v107: snapped ties round unflipped, water snaps too.
     // v108: rich texts.
     // v109: no overloaded functions in HLSL.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v109";
+    // v110: terrain index mode reads per-tile material params and supersampled weights.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v110";
 }
 
 void editor::App::pushTabNotificationStyle(){

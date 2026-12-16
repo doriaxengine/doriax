@@ -1463,6 +1463,10 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
     for (size_t i = 0; i < terrain.blendMaps.size(); i++){
         code << formatTexture(indentSpaces, terrain.blendMaps[i], "terrain.blendMaps[" + std::to_string(i) + "]", projectPath);
     }
+    if (terrain.materialIndexMode){
+        code << ind << "terrain.materialIndexMode = true;\n";
+    }
+    code << formatTexture(indentSpaces, terrain.materialMap, "terrain.materialMap", projectPath);
     code << ind << "terrain.surfaceLayers.resize(" << terrain.surfaceLayers.size() << ");\n";
     for (size_t i = 0; i < terrain.surfaceLayers.size(); i++){
         const TerrainSurfaceLayer& layer = terrain.surfaceLayers[i];

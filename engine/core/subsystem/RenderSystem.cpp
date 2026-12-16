@@ -2965,15 +2965,17 @@ TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureR
 // Read here rather than through Texture, which would upload a 2D image per layer on top
 // of the array. Rebuilt only when the set of source files changes.
 RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity entity, TerrainComponent& terrain){
-    // The shader reaches all three layers of any bound blend map, so colors come in threes
-    const size_t layerCount = std::min(terrain.surfaceLayers.size(), (size_t)MAX_TERRAIN_LAYERS);
-    const size_t colorSlices = ((layerCount + 2) / 3) * 3;
+    // In classic mode the shader reaches all three layers of any bound blend map, so colors
+    // come in threes. Index mode addresses the library by id and needs one color slice per
+    // material, with no rounding.
+    const size_t layerCount = std::min(terrain.surfaceLayers.size(), (size_t)getTerrainLayerLimit(terrain));
+    const size_t colorSlices = terrain.materialIndexMode ? layerCount : ((layerCount + 2) / 3) * 3;
 
     // One slice key per array slice: the color slices first, then the normal and packed
     // surface slices of the layers that have them
     std::vector<std::string> sliceKeys(colorSlices);
-    std::array<int, MAX_TERRAIN_LAYERS> normalSlice;
-    std::array<int, MAX_TERRAIN_LAYERS> surfaceSlice;
+    std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
+    std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
     normalSlice.fill(-1);
     surfaceSlice.fill(-1);
 
@@ -2999,7 +3001,11 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         }
     }
 
-    if (!anySource){
+    // Index mode addresses the library through per-material slice indices, so the array has
+    // to exist as soon as there is one material even when none of them owns a map: otherwise
+    // every material id would land on the single white fallback slice
+    const bool indexedLibrary = terrain.materialIndexMode && layerCount > 0;
+    if (!anySource && !indexedLibrary){
         destroyTerrainDetailArray(entity);
         return NULL;
     }
@@ -3108,13 +3114,30 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     }
 
     if (width == 0){
-        remember(true);
-        return NULL;
+        // A map-free index-mode library holds only neutral slices: one texel says as much
+        // as a megabyte of them, and the array still has to be there to be sampled
+        if (!indexedLibrary){
+            remember(true);
+            return NULL;
+        }
+        width = 1;
+        height = 1;
     }
     if (width > MAX_TERRAIN_DETAIL_SIZE || height > MAX_TERRAIN_DETAIL_SIZE){
         Log::warn("Terrain detail maps are capped at %d px, larger sources are downscaled", MAX_TERRAIN_DETAIL_SIZE);
         width = std::min(width, MAX_TERRAIN_DETAIL_SIZE);
         height = std::min(height, MAX_TERRAIN_DETAIL_SIZE);
+    }
+
+    // An index-mode library owns up to three slices per material, so a source size that is
+    // merely heavy for nine layers can turn into gigabytes here. Cap the whole array and fall
+    // back to 512 px, which keeps a full library inside a few hundred MB.
+    const size_t arrayBytes = (size_t)sliceKeys.size() * (size_t)width * (size_t)height * 4ull;
+    if (width > 512 && arrayBytes > 512ull * 1024ull * 1024ull){
+        Log::warn("Terrain detail array would be %d MB with %d px sources and %d slices; using 512 px",
+                  (int)(arrayBytes / (1024ull * 1024ull)), width, (int)sliceKeys.size());
+        width = 512;
+        height = 512;
     }
 
     for (auto& entry : sources){
@@ -3193,8 +3216,21 @@ void RenderSystem::applyTerrainLayersUniform(ObjectRender& render, int slot, Ent
 
     static const TerrainSurfaceLayer emptyLayer;
 
-    fs_terrain_layers_t layers;
-    for (int i = 0; i < MAX_TERRAIN_LAYERS; i++){
+    // A material map that has not finished loading, or whose file is missing, leaves the mode
+    // off so the classic path draws instead of every id falling out of range
+    const float mapWidth = (float)terrain.materialMap.getWidth();
+    const bool indexed = terrain.materialIndexMode && mapWidth > 0.0f;
+
+    fs_terrain_layers_t layers = {};
+    // Every slice reference has to point inside the built array. The classic branch reads
+    // this block, and it can also run for a frame while the material map is still loading,
+    // so the index-mode layout keeps color slices in layer order and a layer past the
+    // array's depth points at slice 0 rather than an undefined slice. The indexed branch
+    // reads its per-material parameters from the material block, so the arrays are only
+    // filled while the classic layout is the one being drawn.
+    const size_t colorDepth = detail ? (size_t)detail->colorSlices : 0;
+    const size_t totalSlices = detail ? detail->sliceKeys.size() : 0;
+    for (int i = 0; !indexed && i < MAX_TERRAIN_LAYERS; i++){
         const bool present = i < (int)terrain.surfaceLayers.size();
         const TerrainSurfaceLayer& layer = present ? terrain.surfaceLayers[i] : emptyLayer;
         const bool pbr = present && layer.pbr;
@@ -3202,12 +3238,55 @@ void RenderSystem::applyTerrainLayersUniform(ObjectRender& render, int slot, Ent
         layers.colorFactor[i] = Vector4(layer.colorFactor.x, layer.colorFactor.y, layer.colorFactor.z, pbr ? 1.0f : 0.0f);
         layers.uvTransform[i] = Vector4(layer.uvScale.x, layer.uvScale.y, layer.uvOffset.x, layer.uvOffset.y);
         layers.surface[i] = Vector4(layer.roughnessFactor, layer.metallicFactor, layer.normalStrength, layer.occlusionStrength);
-        layers.slices[i] = Vector4((float)i,
-                                   detail ? (float)detail->normalSlice[i] : -1.0f,
-                                   detail ? (float)detail->surfaceSlice[i] : -1.0f, 0.0f);
+
+        const float colorSlice = (present && (size_t)i < colorDepth) ? (float)i : 0.0f;
+        const int normalIndex = detail ? detail->normalSlice[i] : -1;
+        const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
+        const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
+        const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
+        layers.slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, 0.0f);
     }
 
+    const size_t materialCount = std::min(terrain.surfaceLayers.size(), (size_t)MAX_TERRAIN_MATERIALS);
+    layers.params = Vector4(indexed ? 1.0f : 0.0f, mapWidth, (float)materialCount, 0.0f);
+
     render.applyUniformBlock(slot, sizeof(fs_terrain_layers_t), &layers);
+}
+
+// Per-material tint, UV transform and surface factors of index mode: the slot is whatever id
+// the material map names, so the whole library travels in one block keyed by id
+void RenderSystem::applyTerrainMaterialsUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain){
+    // The shader reaches this block only in the indexed branch; classic draws skip the upload
+    if (slot == -1 || !terrain.materialIndexMode || terrain.materialMap.getWidth() <= 0){
+        return;
+    }
+
+    auto it = terrainDetailArrays.find(entity);
+    const TerrainDetailArray* detail = (it != terrainDetailArrays.end() && !it->second.failed) ? &it->second : NULL;
+
+    static const TerrainSurfaceLayer emptyLayer;
+    const size_t colorDepth = detail ? (size_t)detail->colorSlices : 0;
+    const size_t totalSlices = detail ? detail->sliceKeys.size() : 0;
+
+    fs_terrain_materials_t materials;
+    for (int i = 0; i < MAX_TERRAIN_MATERIALS; i++){
+        const bool present = i < (int)terrain.surfaceLayers.size();
+        const TerrainSurfaceLayer& layer = present ? terrain.surfaceLayers[i] : emptyLayer;
+        const bool pbr = present && layer.pbr;
+
+        materials.colorFactor[i] = Vector4(layer.colorFactor.x, layer.colorFactor.y, layer.colorFactor.z, pbr ? 1.0f : 0.0f);
+        materials.uvTransform[i] = Vector4(layer.uvScale.x, layer.uvScale.y, layer.uvOffset.x, layer.uvOffset.y);
+        materials.surface[i] = Vector4(layer.roughnessFactor, layer.metallicFactor, layer.normalStrength, layer.occlusionStrength);
+
+        const float colorSlice = (present && (size_t)i < colorDepth) ? (float)i : 0.0f;
+        const int normalIndex = detail ? detail->normalSlice[i] : -1;
+        const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
+        const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
+        const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
+        materials.slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, 0.0f);
+    }
+
+    render.applyUniformBlock(slot, sizeof(fs_terrain_materials_t), &materials);
 }
 
 bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData){
@@ -3241,8 +3320,30 @@ bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain,
     slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINDETAIL);
     render.addTexture(slotTex, ShaderStageType::FRAGMENT, arrayCreated ? detail->render.get() : &emptyArrayWhite);
 
-    // The rest bind black, which weights none of their layers
-    const int coveredMaps = arrayCreated ? detail->colorSlices / 3 : 0;
+    // A classification map: ids must be read whole, never filtered or mipmapped
+    if (!terrain.materialMap.empty()){
+        terrain.materialMap.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setMinFilter(TextureFilter::NEAREST);
+        terrain.materialMap.setMagFilter(TextureFilter::NEAREST);
+    }
+    textureRender = terrain.materialMap.getRender(&emptyWhite);
+    slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINMATERIALMAP);
+    if (textureRender){
+        if (!textureRender->isCreated()){
+            return false;
+        }
+        render.addTexture(slotTex, ShaderStageType::FRAGMENT, textureRender);
+    }else{
+        render.addTexture(slotTex, ShaderStageType::FRAGMENT, &emptyWhite);
+    }
+
+    // The rest bind black, which weights none of their layers. Index mode reads blend map 0
+    // only, so a leftover second or third map from classic mode stays unbound: binding a map
+    // with no built render would fail the whole texture set and retry every frame
+    const int coveredMaps = !arrayCreated ? 0
+                          : terrain.materialIndexMode ? 1
+                          : detail->colorSlices / 3;
     TextureRender* blendSampler = &emptyBlack;    // the first map's, shared by all
     for (int m = 0; m < MAX_TERRAIN_BLENDMAPS; m++){
         const bool covered = m < coveredMaps && m < static_cast<int>(terrain.blendMaps.size());
@@ -3914,6 +4015,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             mesh.submeshes[i].slotVSTerrain = shaderData.getUniformBlockIndex(UniformBlockType::TERRAIN_VS_PARAMS);
             if (sh.terrainSurface){
                 mesh.submeshes[i].slotFSTerrainLayers = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
+                mesh.submeshes[i].slotFSTerrainMaterials = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
             }
 
             if (!loadTerrainTextures(entity, *terrain, mesh.submeshes[i].render, shaderData)){
@@ -4171,6 +4273,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                 // same blend maps and detail array the color pass does
                 if (sh.terrainSurface && mesh.submeshes[i].hasNormal){
                     mesh.submeshes[i].slotFSGBufferTerrainLayers = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
+                    mesh.submeshes[i].slotFSGBufferTerrainMaterials = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
                     if (!loadTerrainTextures(entity, *terrain, gbufferRender, gbufferShaderData)){
                         return false;
                     }
@@ -5603,6 +5706,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 render.applyUniformBlock(mesh.submeshes[i].slotVSTerrain, sizeof(float) * 8, &(terrain->eyePos));
                 applyTerrainLayersUniform(render, mesh.submeshes[i].slotFSTerrainLayers, entity, *terrain);
+                applyTerrainMaterialsUniform(render, mesh.submeshes[i].slotFSTerrainMaterials, entity, *terrain);
             }
 
             //model, normal and mvp matrix
@@ -6108,6 +6212,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
             terrain->eyePos = terrain->views[0].nodesEyePos;
             gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferTerrain, sizeof(float) * 8, &(terrain->eyePos));
             applyTerrainLayersUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainLayers, entity, *terrain);
+            applyTerrainMaterialsUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainMaterials, entity, *terrain);
             instanceCount = terrain->views[0].nodesbuffer[i].getCount();
             gbufferRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
         }
@@ -7154,6 +7259,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
                 for (Texture& blendMap : terrain->blendMaps){
                     blendMap.destroy();
                 }
+                terrain->materialMap.destroy();
                 for (TerrainSurfaceLayer& layer : terrain->surfaceLayers){
                     forEachTerrainLayerTexture(layer, [](Texture& texture){ texture.destroy(); });
                 }
@@ -7204,6 +7310,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSMorphTarget = -1;
         submesh.slotVSTerrain = -1;
         submesh.slotFSTerrainLayers = -1;
+        submesh.slotFSTerrainMaterials = -1;
 
         submesh.slotVSDepthParams = -1;
         submesh.slotVSDepthFade = -1;
@@ -7222,6 +7329,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSGBufferMorphTarget = -1;
         submesh.slotVSGBufferTerrain = -1;
         submesh.slotFSGBufferTerrainLayers = -1;
+        submesh.slotFSGBufferTerrainMaterials = -1;
 
         submesh.paramsVS.clear();
         submesh.paramsFS.clear();

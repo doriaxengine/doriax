@@ -96,6 +96,9 @@ namespace doriax::editor {
         // graph of files it includes. No directory walk is required.
         static bool isCustomCacheStale(ShaderKey shaderKey, Project* project, const std::filesystem::path& cachePath,
                                        ShaderSourceUse use = ShaderSourceUse::EDITOR);
+        // The same for a built-in shader: its source lives in editor::shaderMap, which
+        // changes with the binary, so the stored signature is a hash of that map.
+        static bool isBuiltinCacheStale(const std::filesystem::path& cachePath);
 
     public:
         ShaderBuilder();

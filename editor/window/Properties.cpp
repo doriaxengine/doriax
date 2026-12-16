@@ -9234,17 +9234,19 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
     }
 
     ImGui::SeparatorText("Maps");
-    beginTable(cpType, getLabelSize("Height Map"), "terrain_maps");
+    beginTable(cpType, getLabelSize("Material Map"), "terrain_maps");
     propertyRow(RowPropertyType::Texture, cpType, "heightMap", "Height Map", sceneProject, entities, textureSettings);
+    propertyRow(RowPropertyType::Bool, cpType, "materialIndexMode", "Index Mode", sceneProject, entities, textureSettings);
+    propertyRow(RowPropertyType::Texture, cpType, "materialMap", "Material Map", sceneProject, entities, textureSettings);
     endTable();
 
     // The Terrain Editor owns adding and removing these, so here they are only listed
     if (!terrain.blendMaps.empty()){
-        ImGui::SeparatorText("Blend Maps");
+        ImGui::SeparatorText(terrain.materialIndexMode ? "Weight Map" : "Blend Maps");
         beginTable(cpType, getLabelSize("Blend Map 1"), "terrain_blendmaps");
         for (size_t i = 0; i < terrain.blendMaps.size(); i++){
             const std::string property = "blendMaps[" + std::to_string(i) + "]";
-            const std::string label = "Blend Map " + std::to_string(i + 1);
+            const std::string label = terrain.materialIndexMode ? "Weight Map" : ("Blend Map " + std::to_string(i + 1));
             propertyRow(RowPropertyType::Texture, cpType, property, label, sceneProject, entities, textureSettings);
         }
         endTable();
@@ -9254,10 +9256,12 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
         RowSettings settingsLayerFloat;
         settingsLayerFloat.secondColSize = 6 * ImGui::GetFontSize();
 
-        ImGui::SeparatorText("Layers");
-        for (size_t i = 0; i < terrain.surfaceLayers.size(); i++){
+        const int layerLimit = getTerrainLayerLimit(terrain);
+        const size_t layerCount = std::min(terrain.surfaceLayers.size(), (size_t)layerLimit);
+        ImGui::SeparatorText(terrain.materialIndexMode ? "Materials" : "Layers");
+        for (size_t i = 0; i < layerCount; i++){
             const std::string property = "surfaceLayers[" + std::to_string(i) + "]";
-            const std::string label = "Layer " + std::to_string(i + 1);
+            const std::string label = (terrain.materialIndexMode ? "Material " : "Layer ") + std::to_string(i + 1);
             if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)){
                 continue;
             }
@@ -9265,9 +9269,12 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
             beginTable(cpType, getLabelSize("Occlusion Strength"), "terrain_layer");
             propertyRow(RowPropertyType::Bool, cpType, property + ".pbr", "Enable PBR", sceneProject, entities, textureSettings);
             propertyRow(RowPropertyType::Texture, cpType, property + ".colorTexture", "Color", sceneProject, entities, textureSettings);
-            // A color layer blends its texture as it is; the rest belongs to PBR layers
-            if (terrain.surfaceLayers[i].pbr){
+            // A color layer blends its texture as it is; the rest belongs to PBR layers.
+            // Index mode tints color-only materials too, so its tint row is shown as well.
+            if (terrain.surfaceLayers[i].pbr || terrain.materialIndexMode){
                 propertyRow(RowPropertyType::Color4L, cpType, property + ".colorFactor", "Tint", sceneProject, entities, textureSettings);
+            }
+            if (terrain.surfaceLayers[i].pbr){
                 propertyRow(RowPropertyType::Texture, cpType, property + ".normalTexture", "Normal", sceneProject, entities, textureSettings);
                 propertyRow(RowPropertyType::Float, cpType, property + ".normalStrength", "Normal Strength", sceneProject, entities, settingsLayerFloat);
                 propertyRow(RowPropertyType::Texture, cpType, property + ".roughnessTexture", "Roughness", sceneProject, entities, textureSettings);

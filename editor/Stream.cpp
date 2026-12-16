@@ -6769,6 +6769,13 @@ YAML::Node editor::Stream::encodeTerrainComponent(const TerrainComponent& terrai
         blendMapsNode.push_back(encodeTexture(blendMap));
     }
     node["blendMaps"] = blendMapsNode;
+    // Optional both ways: absent keys decode as classic mode, so old scenes load unchanged
+    if (terrain.materialIndexMode) {
+        node["materialIndexMode"] = true;
+    }
+    if (!terrain.materialMap.empty()) {
+        node["materialMap"] = encodeTexture(terrain.materialMap);
+    }
 
     YAML::Node layersNode;
     for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers) {
@@ -6828,6 +6835,13 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
         }
     }
 
+    // Reset before decoding: an absent key means classic mode, not whatever the terrain
+    // that happened to be loaded here before was using.
+    terrain.materialIndexMode = false;
+    terrain.materialMap = Texture();
+    if (node["materialIndexMode"]) terrain.materialIndexMode = node["materialIndexMode"].as<bool>();
+    if (node["materialMap"]) terrain.materialMap = decodeTexture(node["materialMap"]);
+
     // Backward compatibility: scenes saved before the terrain took lists named the single
     // blend map and the first three layers, and before a layer was more than its color.
     // Remove this block with support for them.
@@ -6858,8 +6872,10 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
     if (terrain.blendMaps.size() > MAX_TERRAIN_BLENDMAPS) {
         terrain.blendMaps.resize(MAX_TERRAIN_BLENDMAPS);
     }
-    if (terrain.surfaceLayers.size() > MAX_TERRAIN_LAYERS) {
-        terrain.surfaceLayers.resize(MAX_TERRAIN_LAYERS);
+    // Kept up to the index-mode library size regardless of the mode, so a terrain saved in
+    // classic mode still carries entries 9 and up for when the mode is turned back on
+    if (terrain.surfaceLayers.size() > MAX_TERRAIN_MATERIALS) {
+        terrain.surfaceLayers.resize(MAX_TERRAIN_MATERIALS);
     }
     if (node["autoSetRanges"]) terrain.autoSetRanges = node["autoSetRanges"].as<bool>();
     if (node["offset"]) terrain.offset = decodeVector2(node["offset"]);

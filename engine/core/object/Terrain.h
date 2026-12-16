@@ -26,6 +26,13 @@ namespace doriax{
 
         void setBlendMap(unsigned int index, const std::string& path);
 
+        // Material index mode: the blend map 0 channels stop naming fixed layers and name
+        // entries of the surface library through the material map instead
+        void setMaterialMap(const std::string& path);
+        void setMaterialIndexMode(bool enabled);
+        bool isMaterialIndexMode() const;
+        unsigned int getNumMaterials() const;
+
         // Only the layer color: a PBR layer keeps the rest of its surface
         void setTextureLayer(unsigned int index, const std::string& path);
 

@@ -32,6 +32,7 @@
 #include <memory>
 #include <sstream>
 #include <unordered_set>
+#include <vector>
 
 #ifdef _WIN32
     #ifndef NOMINMAX
@@ -315,6 +316,31 @@ std::string nameGraphNodes(editor::Project* project, uint16_t customId, const st
 
 std::filesystem::path sourceSignaturePath(const std::filesystem::path& shaderCachePath) {
     return std::filesystem::path(shaderCachePath.string() + ".sources.sha1");
+}
+
+// Built-in shaders are compiled from the copy embedded in the binary, not from files at
+// run time. The .sdat cache is named by shader type and properties alone, so without a
+// source signature a rebuilt editor keeps loading the first compiled shader from the user
+// cache and every shader edit appears to do nothing. Hashing the map once per process is
+// enough: it cannot change while the editor runs.
+const std::string& builtinShaderSignature() {
+    static const std::string signature = []{
+        std::vector<std::string> keys;
+        keys.reserve(editor::shaderMap.size());
+        for (const auto& entry : editor::shaderMap){
+            keys.push_back(entry.first);
+        }
+        std::sort(keys.begin(), keys.end());
+        std::string input;
+        for (const std::string& key : keys){
+            input += key;
+            input.push_back('\0');
+            input += editor::shaderMap.at(key);
+            input.push_back('\0');
+        }
+        return editor::SHA1::hash(input);
+    }();
+    return signature;
 }
 
 bool readSourceSignature(const std::filesystem::path& path, std::string& signature) {
@@ -1184,8 +1210,11 @@ ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Projec
 
     // Try disk cache (<cache>/doriax/shaders/<version>/<basename>.sdat). Shader files
     // are cached too (the run-build / standalone runtime loads shaders from this same
-    // dir and cannot compile). A persisted source signature covers the file and its
-    // exact resolved include graph. The validation key is the storage key
+    // dir and cannot compile). The key is only shader type and properties, so freshness
+    // comes from a stored source signature: the resolved include graph for a custom
+    // shader, the embedded shader sources in this binary for a built-in one. Bump the
+    // cache directory version in App::getUserShaderCacheDir when a generator change or
+    // a C++ define alters the emitted source. The validation key is the storage key
     // (customId stripped) because that id is session-local and would not match across
     // the editor and a separate run process.
     const bool isCustom = ShaderPool::getCustomIdFromKey(shaderKey) != 0;
@@ -1193,11 +1222,13 @@ ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Projec
         lock.unlock();
         const bool live = isLiveShader(shaderKey);
         std::filesystem::path cachePath = getShaderCachePath(shaderKey, project, live);
-        bool fresh = !isCustom || !isCustomCacheStale(shaderKey, project, cachePath);
+        bool fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath)
+                              : !isBuiltinCacheStale(cachePath);
         // a pass without pin numbers has the plain name
         if (!fresh && live) {
             cachePath = getShaderCachePath(shaderKey, project);
-            fresh = !isCustomCacheStale(shaderKey, project, cachePath);
+            fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath)
+                             : !isBuiltinCacheStale(cachePath);
         }
         if (fresh) {
             ShaderData diskData;
@@ -1276,7 +1307,8 @@ void editor::ShaderBuilder::buildMissingShaders(const std::set<ShaderKey>& shade
     for (const ShaderKey& shaderKey : shaderKeys) {
         const std::filesystem::path cachePath = getShaderCachePath(shaderKey, project);
         const bool isCustom = ShaderPool::getCustomIdFromKey(shaderKey) != 0;
-        const bool fresh = !isCustom || !isCustomCacheStale(shaderKey, project, cachePath, ShaderSourceUse::RUN);
+        const bool fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath, ShaderSourceUse::RUN)
+                                    : !isBuiltinCacheStale(cachePath);
 
         ShaderData diskData;
         if (fresh && ShaderDataSerializer::readFromFile(cachePath.string(), ShaderPool::getStorageKey(shaderKey), diskData)) {
@@ -1382,6 +1414,7 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
 
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::GBUFFER){
         args.defines.push_back({"MAX_TERRAIN_LAYERS", std::to_string(MAX_TERRAIN_LAYERS)});
+        args.defines.push_back({"MAX_TERRAIN_MATERIALS", std::to_string(MAX_TERRAIN_MATERIALS)});
     }
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::WATER){
         args.defines.push_back({"MAX_LIGHTS", std::to_string(MAX_LIGHTS)});
@@ -1681,15 +1714,16 @@ bool editor::ShaderBuilder::saveShaderDataCache(ShaderKey shaderKey, Project* pr
         return false;
 
     const uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
-    if (customId == 0)
-        return true;
-
-    const std::string customShader = ShaderPool::getCustomShaderName(customId);
-    const std::shared_ptr<const CustomSourceSnapshot> sources = resolveCustomSources(project, customShader, use);
-    if (!sources->valid) {
-        if (err)
-            *err = sources->error;
-        return false;
+    std::string signature = builtinShaderSignature();
+    if (customId != 0){
+        const std::string customShader = ShaderPool::getCustomShaderName(customId);
+        const std::shared_ptr<const CustomSourceSnapshot> sources = resolveCustomSources(project, customShader, use);
+        if (!sources->valid) {
+            if (err)
+                *err = sources->error;
+            return false;
+        }
+        signature = sources->signature;
     }
 
     std::ofstream signatureFile(sourceSignaturePath(cachePath), std::ios::binary | std::ios::trunc);
@@ -1698,13 +1732,22 @@ bool editor::ShaderBuilder::saveShaderDataCache(ShaderKey shaderKey, Project* pr
             *err = "Failed to write custom shader source signature.";
         return false;
     }
-    signatureFile << sources->signature << '\n';
+    signatureFile << signature << '\n';
     if (!signatureFile) {
         if (err)
-            *err = "Failed to write custom shader source signature.";
+            *err = "Failed to write shader source signature.";
         return false;
     }
     return true;
+}
+
+bool editor::ShaderBuilder::isBuiltinCacheStale(const std::filesystem::path& cachePath) {
+    std::error_code ec;
+    if (!std::filesystem::exists(cachePath, ec))
+        return true;
+    std::string cachedSignature;
+    return !readSourceSignature(sourceSignaturePath(cachePath), cachedSignature) ||
+           cachedSignature != builtinShaderSignature();
 }
 
 bool editor::ShaderBuilder::isCustomCacheStale(ShaderKey shaderKey, Project* project, const std::filesystem::path& cachePath, ShaderSourceUse use) {
