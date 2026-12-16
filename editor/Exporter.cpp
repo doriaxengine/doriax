@@ -1009,16 +1009,64 @@ namespace {
         return {editor::FileUtils::pathToGenericUtf8(folder), kind};
     }
 
+    // the level of a long bracket at text[at], as [[ or [==[; -1 for none
+    int longBracket(const std::string& text, size_t at) {
+        if (at >= text.size() || text[at] != '[') return -1;
+        size_t i = at + 1;
+        while (i < text.size() && text[i] == '=') i++;
+        return i < text.size() && text[i] == '[' ? static_cast<int>(i - at - 1) : -1;
+    }
+
+    size_t skipLong(const std::string& text, size_t at, int level, std::string* inside = nullptr) {
+        const std::string close = "]" + std::string(static_cast<size_t>(level), '=') + "]";
+        const size_t begin = at + static_cast<size_t>(level) + 2;
+        const size_t end = text.find(close, begin);
+        if (inside && end != std::string::npos) *inside = text.substr(begin, end - begin);
+        return end == std::string::npos ? text.size() : end + close.size();
+    }
+
+    size_t skipQuoted(const std::string& text, size_t at, std::string* inside = nullptr) {
+        size_t i = at + 1;
+        while (i < text.size() && text[i] != text[at] && text[i] != '\n') {
+            if (text[i] == '\\') i++;
+            i++;
+        }
+        if (inside) *inside = text.substr(at + 1, std::min(i, text.size()) - at - 1);
+        return i + 1;
+    }
+
+    // as require("ts.util"), not in comments or strings
     std::vector<std::string> requiredModules(const std::string& text) {
         std::vector<std::string> modules;
-        for (size_t at = text.find("require"); at != std::string::npos; at = text.find("require", at + 7)) {
-            const char before = at > 0 ? text[at - 1] : ' ';
-            if (std::isalnum(static_cast<unsigned char>(before)) || before == '_' || before == '.' || before == ':') continue;
-            size_t i = at + 7;
-            while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '(')) i++;
-            if (i >= text.size() || (text[i] != '"' && text[i] != '\'')) continue;
-            const size_t end = text.find(text[i], i + 1);
-            if (end != std::string::npos && end - i < 256) modules.push_back(text.substr(i + 1, end - i - 1));
+        size_t i = 0;
+        while (i < text.size()) {
+            const char c = text[i];
+            if (c == '-' && i + 1 < text.size() && text[i + 1] == '-') {
+                const int level = longBracket(text, i + 2);
+                i = level >= 0 ? skipLong(text, i + 2, level) : text.find('\n', i);
+                if (i == std::string::npos) break;
+            } else if (c == '"' || c == '\'') {
+                i = skipQuoted(text, i);
+            } else if (c == '[' && longBracket(text, i) >= 0) {
+                i = skipLong(text, i, longBracket(text, i));
+            } else if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+                const size_t start = i;
+                while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) i++;
+                const char before = start > 0 ? text[start - 1] : ' ';
+                if (text.compare(start, i - start, "require") != 0 || before == '.' || before == ':') continue;
+                size_t next = text.find_first_not_of(" \t\r\n", i);
+                if (next != std::string::npos && text[next] == '(') next = text.find_first_not_of(" \t\r\n", next + 1);
+                if (next == std::string::npos) break;
+                std::string module;
+                if (text[next] == '"' || text[next] == '\'') {
+                    i = skipQuoted(text, next, &module);
+                } else if (longBracket(text, next) >= 0) {
+                    i = skipLong(text, next, longBracket(text, next), &module);
+                }
+                if (!module.empty() && module.size() < 256) modules.push_back(module);
+            } else {
+                i++;
+            }
         }
         return modules;
     }
@@ -2877,7 +2925,8 @@ bool editor::Exporter::copyLua() try {
     for (const fs::path& relPath : luaExportedPaths) {
         if (relPath.extension() == ".lua") pending.push_back(relPath);
     }
-    while (fs::is_directory(made, ec) && !pending.empty()) {
+    if (!fs::is_directory(made, ec)) pending.clear();
+    while (!pending.empty()) {
         const fs::path file = luaDst / pending.back();
         pending.pop_back();
         std::ifstream stream(file, std::ios::binary);
@@ -2885,9 +2934,10 @@ bool editor::Exporter::copyLua() try {
         for (std::string module : requiredModules(text)) {
             std::replace(module.begin(), module.end(), '.', '/');
             const fs::path relPath = FileUtils::pathFromUtf8(module + ".lua").lexically_normal();
-            if (!Util::isSafeRelativePath(relPath) || luaExportedPaths.count(relPath)) continue;
+            // the project's own, at the module's path or under lua/, comes first
+            if (!Util::isSafeRelativePath(relPath) || luaExportedPaths.count(relPath) || luaExportedPaths.count(fs::path("lua") / relPath)) continue;
             const fs::path destPath = luaDst / relPath;
-            if (!fs::is_regular_file(made / relPath, ec) || fs::exists(destPath, ec)) continue;
+            if (!fs::is_regular_file(made / relPath, ec) || fs::exists(destPath, ec) || fs::exists(luaDst / "lua" / relPath, ec)) continue;
             fs::create_directories(destPath.parent_path());
             fs::copy_file(made / relPath, destPath, fs::copy_options::overwrite_existing);
             luaExportedPaths.insert(relPath);

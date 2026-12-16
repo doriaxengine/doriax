@@ -39,7 +39,7 @@ bool editor::PluginScripts::find(const std::string& path, Type* type) {
     // a declaration, as types.d.ts, is no script
     std::string name = std::filesystem::path(path).filename().string();
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (name.size() > extension.size() + 2 && name.compare(name.size() - extension.size() - 2, 2, ".d") == 0) return false;
+    if (name.size() >= extension.size() + 2 && name.compare(name.size() - extension.size() - 2, 2, ".d") == 0) return false;
     std::lock_guard<std::mutex> lock(typesMutex);
     for (const Type& known : registered) {
         if (known.extension != extension) continue;

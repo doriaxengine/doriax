@@ -41,13 +41,13 @@ namespace {
     void closeSocket(SocketHandle socket) { closesocket(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SD_BOTH); }
     void setNonBlocking(SocketHandle socket) { u_long on = 1; ioctlsocket(socket, FIONBIO, &on); }
-    bool wouldBlock() { return WSAGetLastError() == WSAEWOULDBLOCK; }
+    bool transient() { return WSAGetLastError() == WSAEWOULDBLOCK || WSAGetLastError() == WSAEINTR; }
 #else
     using SocketHandle = int;
     void closeSocket(SocketHandle socket) { ::close(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SHUT_RDWR); }
     void setNonBlocking(SocketHandle socket) { fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK); }
-    bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK; }
+    bool transient() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 #endif
 
     constexpr std::intptr_t NO_SOCKET = -1;
@@ -164,6 +164,7 @@ void editor::DebugAdapter::handle(const json& message) {
 
     if (command == "project") {
         respond(message, {{"path", FileUtils::pathToGenericUtf8(project->getProjectPath())}});
+        done = true;
     } else if (command == "initialize") {
         if (!initialized) Out::info("%s connected to debug the project", arguments.value("clientName", std::string("An IDE")).c_str());
         initialized = true;
@@ -176,11 +177,17 @@ void editor::DebugAdapter::handle(const json& message) {
             return;
         }
         fs::path wanted = FileUtils::pathFromUtf8(arguments.value("project", ""));
-        if (wanted.filename() == "project.yaml") wanted = wanted.parent_path();
-        std::error_code ec;
-        if (!wanted.empty() && fs::weakly_canonical(wanted, ec) != fs::weakly_canonical(project->getProjectPath(), ec)) {
-            respond(message, nullptr, "This editor has " + FileUtils::pathToUtf8(project->getProjectPath()) + " open, not " + FileUtils::pathToUtf8(wanted));
-            return;
+        if (!wanted.empty()) {
+            if (wanted.filename() == "project.yaml") wanted = wanted.parent_path();
+            if (wanted.empty()) wanted = ".";
+            std::error_code wantedEc;
+            std::error_code openEc;
+            const fs::path asked = fs::weakly_canonical(wanted, wantedEc);
+            const fs::path open = fs::weakly_canonical(project->getProjectPath(), openEc);
+            if (wantedEc || openEc || project->getProjectPath().empty() || asked != open) {
+                respond(message, nullptr, "This editor has " + FileUtils::pathToUtf8(project->getProjectPath()) + " open, not " + FileUtils::pathToUtf8(wanted));
+                return;
+            }
         }
         if (command == "launch") {
             if (project->isDebugging() || project->isAnyScenePlaying() || project->isWaitingForPlugins()) {
@@ -603,6 +610,7 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
     }
     setNonBlocking(receiver);
     setNonBlocking(sender);
+    setNonBlocking(listener);
     wakeRead = static_cast<std::intptr_t>(receiver);
     wakeWrite = static_cast<std::intptr_t>(sender);
     this->port = port;
@@ -615,15 +623,18 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
 void editor::DebugAdapterServer::shutdown() {
     if (thread.joinable()) {
         stopping = true;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            wake();
+        }
         thread.join();
     }
     running = false;
     if (adapter) adapter->close();
     adapter.reset();
-    closeClient();
     std::lock_guard<std::mutex> lock(mutex);
+    markClient(false);
     inbox.clear();
-    outbox.clear();
     for (std::intptr_t* wake : {&wakeRead, &wakeWrite}) {
         if (*wake != NO_SOCKET) closeSocket(handle(*wake));
         *wake = NO_SOCKET;
@@ -634,30 +645,32 @@ void editor::DebugAdapterServer::shutdown() {
 void editor::DebugAdapterServer::listen(std::intptr_t socket) {
     const SocketHandle listener = handle(socket);
     std::string buffer;
-    // a port check that sent nothing gives way
+    // a port check that asked only for the project gives way
     bool talked = false;
     while (!stopping) {
         bool pushed = false;
         // with the mutex held: an ended session's client says nothing
         const auto drop = [&](std::intptr_t old) {
             closeSocket(handle(old));
-            if (old != closing) {
+            if (old != closing && old != draining) {
                 inbox.push_back({{"gone", true}});
                 pushed = true;
             }
             if (old == client) {
                 client = NO_SOCKET;
                 outbox.clear();
+                outboxSent = 0;
             }
             closing = NO_SOCKET;
+            draining = NO_SOCKET;
         };
         std::intptr_t current = NO_SOCKET;
         bool sending = false;
         {
             std::lock_guard<std::mutex> lock(mutex);
-            if (closing != NO_SOCKET && closing == client) drop(client);
+            if (client != NO_SOCKET && (client == closing || (client == draining && outboxSent == outbox.size()))) drop(client);
             current = client;
-            sending = current != NO_SOCKET && !outbox.empty();
+            sending = current != NO_SOCKET && outboxSent < outbox.size();
         }
         bool listenerReady = false;
         bool clientReady = false;
@@ -684,21 +697,28 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
         clientReady = current != NO_SOCKET && (sockets[2].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0;
         clientWritable = sending && (sockets[2].revents & POLLOUT) != 0;
 #endif
-        char wake[64];
-        while (recv(handle(wakeRead), wake, sizeof(wake), 0) > 0) {
+        char signal[64];
+        while (recv(handle(wakeRead), signal, sizeof(signal), 0) > 0) {
         }
 
         if (clientWritable) {
             std::string chunk;
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                chunk = outbox.substr(0, 65536);
+                if (client == current) chunk = outbox.substr(outboxSent, 65536);
             }
-            const int written = static_cast<int>(send(handle(current), chunk.data(), static_cast<int>(chunk.size()), SEND_FLAGS));
+            const int written = chunk.empty() ? 0 : static_cast<int>(send(handle(current), chunk.data(), static_cast<int>(chunk.size()), SEND_FLAGS));
             std::lock_guard<std::mutex> lock(mutex);
             if (client == current && written > 0) {
-                outbox.erase(0, static_cast<size_t>(written));
-            } else if (client == current && written < 0 && !wouldBlock()) {
+                outboxSent += static_cast<size_t>(written);
+                if (outboxSent == outbox.size()) {
+                    outbox.clear();
+                    outboxSent = 0;
+                } else if (outboxSent > outbox.size() / 2) {
+                    outbox.erase(0, outboxSent);
+                    outboxSent = 0;
+                }
+            } else if (client == current && written < 0 && !transient()) {
                 drop(current);
                 current = NO_SOCKET;
             }
@@ -706,14 +726,14 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
         if (current != NO_SOCKET && clientReady) {
             char data[16384];
             const int received = static_cast<int>(recv(handle(current), data, sizeof(data), 0));
-            if (received == 0 || (received < 0 && !wouldBlock())) {
+            if (received == 0 || (received < 0 && !transient())) {
                 std::lock_guard<std::mutex> lock(mutex);
                 if (client == current) drop(current);
             } else if (received > 0) {
-                talked = true;
                 buffer.append(data, static_cast<size_t>(received));
                 json message;
                 while (DebugAdapter::takeMessage(buffer, message)) {
+                    if (!message.is_object() || !message.contains("command") || message["command"] != "project") talked = true;
                     std::lock_guard<std::mutex> lock(mutex);
                     inbox.push_back({{"message", message}});
                     pushed = true;
@@ -729,7 +749,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
 #endif
                 std::lock_guard<std::mutex> lock(mutex);
                 // one IDE at a time
-                if (client != NO_SOCKET && talked && client != closing) {
+                if (client != NO_SOCKET && talked && client != closing && client != draining) {
                     closeSocket(accepted);
                 } else {
                     if (client != NO_SOCKET) drop(client);
@@ -752,36 +772,50 @@ void editor::DebugAdapterServer::writeClient(const std::string& text) {
     std::lock_guard<std::mutex> lock(mutex);
     if (client == NO_SOCKET || closing == client) return;
     outbox += text;
-    if (outbox.size() > MAX_MESSAGE) {
-        dropClient();
+    if (outbox.size() - outboxSent > MAX_MESSAGE) {
+        markClient(false);
         return;
     }
-    if (wakeWrite != NO_SOCKET) send(handle(wakeWrite), "w", 1, 0);
+    wake();
 }
 
-void editor::DebugAdapterServer::closeClient() {
+void editor::DebugAdapterServer::closeClient(bool drain) {
     std::lock_guard<std::mutex> lock(mutex);
-    dropClient();
+    markClient(drain);
 }
 
-// the thread that reads it closes it, on its next turn
-void editor::DebugAdapterServer::dropClient() {
+// the thread that reads it closes it, after what is left to send when drained
+void editor::DebugAdapterServer::markClient(bool drain) {
     if (client == NO_SOCKET) return;
-    if (thread.joinable()) {
+    if (!thread.joinable()) {
+        closeSocket(handle(client));
+        client = NO_SOCKET;
+        closing = NO_SOCKET;
+        draining = NO_SOCKET;
+        outbox.clear();
+        outboxSent = 0;
+        return;
+    }
+    if (drain) {
+        draining = client;
+    } else {
         endSocket(handle(client));
         closing = client;
-        return;
+        outbox.clear();
+        outboxSent = 0;
     }
-    closeSocket(handle(client));
-    client = NO_SOCKET;
-    closing = NO_SOCKET;
+    wake();
+}
+
+void editor::DebugAdapterServer::wake() {
+    if (wakeWrite != NO_SOCKET) send(handle(wakeWrite), "w", 1, SEND_FLAGS);
 }
 
 void editor::DebugAdapterServer::endSession() {
     if (adapter) adapter->close();
     adapter.reset();
     std::lock_guard<std::mutex> lock(mutex);
-    dropClient();
+    markClient(false);
     inbox.clear();
 }
 
@@ -812,7 +846,7 @@ void editor::DebugAdapterServer::update() {
         adapter->update();
         if (adapter->isDone()) {
             adapter.reset();
-            closeClient();
+            closeClient(true);
         }
     }
 }
