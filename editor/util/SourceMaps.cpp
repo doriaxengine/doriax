@@ -95,21 +95,34 @@ namespace {
         std::ifstream stream(script, std::ios::binary | std::ios::ate);
         if (!stream) return "";
         std::streamoff position = stream.tellg();
-        std::string tail;
-        size_t start = std::string::npos;
-        size_t end = std::string::npos;
-        while (position > 0 && start == std::string::npos) {
+        // the last line, from its end back
+        std::vector<std::string> parts;
+        bool found = false;
+        size_t start = 0;
+        while (position > 0) {
             const std::streamoff size = std::min<std::streamoff>(position, 4096);
             position -= size;
             std::string part(static_cast<size_t>(size), '\0');
             stream.seekg(position);
             stream.read(&part[0], size);
-            tail.insert(0, part);
-            end = tail.find_last_not_of(" \t\r\n");
-            if (end != std::string::npos) start = tail.rfind('\n', end);
+            if (stream.gcount() != size) return "";
+            bool begins = false;
+            for (size_t i = part.size(); i-- > 0;) {
+                const bool blank = part[i] == ' ' || part[i] == '\t' || part[i] == '\r' || part[i] == '\n';
+                if (!found) {
+                    found = !blank;
+                } else if (part[i] == '\n') {
+                    start = i + 1;
+                    begins = true;
+                    break;
+                }
+            }
+            parts.push_back(std::move(part));
+            if (begins) break;
         }
-        if (end == std::string::npos) return "";
-        std::string line = tail.substr(start == std::string::npos ? 0 : start + 1);
+        if (!found) return "";
+        std::string line = parts.back().substr(start);
+        for (size_t i = parts.size() - 1; i-- > 0;) line += parts[i];
         line.erase(line.find_last_not_of(" \t\r\n") + 1);
         line.erase(0, line.find_first_not_of(" \t"));
         for (const char* mark : {"--# sourceMappingURL=", "--@ sourceMappingURL="}) {

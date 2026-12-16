@@ -207,10 +207,10 @@ void editor::DebugAdapter::handle(const json& message) {
     } else if (command == "stackTrace") {
         respond(message, stackTrace(arguments));
     } else if (command == "scopes") {
-        const int frame = arguments.value("frameId", 0) - 1;
+        const int id = arguments.value("frameId", 0);
         json scopes = json::array();
-        if (frame >= 0 && frame < static_cast<int>(debugger.getFrames().size())) {
-            scopes.push_back({{"name", "Locals"}, {"presentationHint", "locals"}, {"variablesReference", SCOPE_BASE + frame}, {"expensive", false}});
+        if (id >= 1 && id <= static_cast<int>(debugger.getFrames().size())) {
+            scopes.push_back({{"name", "Locals"}, {"presentationHint", "locals"}, {"variablesReference", SCOPE_BASE + id - 1}, {"expensive", false}});
         }
         respond(message, {{"scopes", scopes}});
     } else if (command == "variables") {
@@ -375,7 +375,7 @@ json editor::DebugAdapter::stackTrace(const json& arguments) {
     }
     const int first = std::max(0, arguments.value("startFrame", 0));
     const int levels = arguments.value("levels", 0);
-    const int last = levels > 0 ? std::min(static_cast<int>(stack.size()), first + levels) : static_cast<int>(stack.size());
+    const int last = levels > 0 ? static_cast<int>(std::min<long long>(stack.size(), static_cast<long long>(first) + levels)) : static_cast<int>(stack.size());
     for (int i = first; i < last; i++) {
         const DebugFrame& frame = stack[i];
         json entry = {{"id", i + 1}, {"name", frame.name}, {"line", frame.line}, {"column", 1}};
@@ -403,12 +403,12 @@ bool editor::DebugAdapter::answerVariables(const json& request) {
         respond(request, {{"variables", json::array()}});
         return true;
     }
-    const int frame = reference - SCOPE_BASE;
+    const int frame = reference >= SCOPE_BASE ? reference - SCOPE_BASE : -1;
     if (reference <= 0 || (reference >= SCOPE_BASE && frame >= static_cast<int>(debugger.getFrames().size()))) {
         respond(request, {{"variables", json::array()}});
         return true;
     }
-    const std::vector<DebugVariable>* list = reference >= SCOPE_BASE ? debugger.getVariables(frame) : debugger.getFields(reference);
+    const std::vector<DebugVariable>* list = frame >= 0 ? debugger.getVariables(frame) : debugger.getFields(reference);
     if (!list) return false;
     json variables = json::array();
     for (const DebugVariable& variable : *list) {
@@ -438,12 +438,12 @@ bool editor::DebugAdapter::answerEvaluate(const json& request) {
         respond(request, nullptr, "The scene is not stopped");
         return true;
     }
-    const int frame = arguments.value("frameId", debugger.getSelectedFrame() + 1) - 1;
-    if (frame < 0 || frame >= static_cast<int>(debugger.getFrames().size())) {
+    const int id = arguments.value("frameId", debugger.getSelectedFrame() + 1);
+    if (id < 1 || id > static_cast<int>(debugger.getFrames().size())) {
         respond(request, nullptr, "No such frame");
         return true;
     }
-    const std::vector<DebugVariable>* list = debugger.getVariables(frame);
+    const std::vector<DebugVariable>* list = debugger.getVariables(id - 1);
     for (size_t i = 0; list; i++) {
         const DebugVariable* found = findVariable(*list, names[i]);
         if (!found) {
@@ -588,14 +588,25 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
     // a port check that sent nothing gives way
     bool talked = false;
     while (!stopping) {
+        bool pushed = false;
+        // with the mutex held: an ended session's client says nothing
+        const auto drop = [&](std::intptr_t old) {
+            closeSocket(handle(old));
+            if (old != closing) {
+                inbox.push_back({{"gone", true}});
+                pushed = true;
+            }
+            if (old == client) client = NO_SOCKET;
+            closing = NO_SOCKET;
+        };
         std::intptr_t current = NO_SOCKET;
         {
             std::lock_guard<std::mutex> lock(mutex);
+            if (closing != NO_SOCKET && closing == client) drop(client);
             current = client;
         }
         bool listenerReady = false;
         bool clientReady = false;
-        bool pushed = false;
 #ifdef _WIN32
         fd_set readable;
         FD_ZERO(&readable);
@@ -617,13 +628,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
             const int received = static_cast<int>(recv(handle(current), data, sizeof(data), 0));
             if (received <= 0) {
                 std::lock_guard<std::mutex> lock(mutex);
-                if (client == current) {
-                    closeSocket(handle(current));
-                    client = NO_SOCKET;
-                    inbox.push_back({{"gone", true}});
-                    pushed = true;
-                }
-                current = NO_SOCKET;
+                if (client == current) drop(current);
             } else {
                 talked = true;
                 buffer.append(data, static_cast<size_t>(received));
@@ -644,13 +649,10 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
 #endif
                 std::lock_guard<std::mutex> lock(mutex);
                 // one IDE at a time
-                if (client != NO_SOCKET && talked) {
+                if (client != NO_SOCKET && talked && client != closing) {
                     closeSocket(accepted);
                 } else {
-                    if (client != NO_SOCKET) {
-                        closeSocket(handle(client));
-                        inbox.push_back({{"gone", true}});
-                    }
+                    if (client != NO_SOCKET) drop(client);
                     client = static_cast<std::intptr_t>(accepted);
                     buffer.clear();
                     talked = false;
@@ -683,21 +685,27 @@ void editor::DebugAdapterServer::writeClient(const std::string& text) {
 
 void editor::DebugAdapterServer::closeClient() {
     std::lock_guard<std::mutex> lock(mutex);
+    dropClient();
+}
+
+// the thread that reads it closes it, on its next turn
+void editor::DebugAdapterServer::dropClient() {
     if (client == NO_SOCKET) return;
-    // the thread that reads it closes it, once it sees the end
     if (thread.joinable()) {
         endSocket(handle(client));
+        closing = client;
         return;
     }
     closeSocket(handle(client));
     client = NO_SOCKET;
+    closing = NO_SOCKET;
 }
 
 void editor::DebugAdapterServer::endSession() {
     if (adapter) adapter->close();
     adapter.reset();
-    closeClient();
     std::lock_guard<std::mutex> lock(mutex);
+    dropClient();
     inbox.clear();
 }
 

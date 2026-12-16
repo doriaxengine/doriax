@@ -119,6 +119,8 @@ namespace doriax::editor {
         void listen(std::intptr_t socket);
         void writeClient(const std::string& text);
         void closeClient();
+        // with the mutex held
+        void dropClient();
 
         Project* project;
         std::thread thread;
@@ -129,6 +131,7 @@ namespace doriax::editor {
 
         mutable std::mutex mutex;
         std::intptr_t client = -1;
+        std::intptr_t closing = -1;
         std::deque<nlohmann::json> inbox;
         std::unique_ptr<DebugAdapter> adapter;
     };
