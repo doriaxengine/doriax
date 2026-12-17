@@ -6,6 +6,7 @@
 
 #include "math/Vector2.h"
 #include "math/Vector3.h"
+#include "math/Vector4.h"
 #include "math/Matrix4.h"
 #include "math/Plane.h"
 #include "texture/Framebuffer.h"
@@ -109,6 +110,7 @@ namespace doriax{
         // triangle winding for the reflected (handedness-mirrored) pass
         bool hasCustomViewMatrix = false;
         Matrix4 customViewMatrix;
+        Vector4 reflectionPlane; // world-space mirror or water plane, zero for ordinary cameras
         bool invertCulling = false;
 
         // saved view shader parameters by "Collection.name"

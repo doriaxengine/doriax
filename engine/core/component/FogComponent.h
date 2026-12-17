@@ -21,6 +21,9 @@ namespace doriax{
 		float linearStart = 10;
 		float linearEnd = 60;
 		float skyBlend = 0.0f; // 0 to 1: how much the fog takes the color of the sky behind each point
+		bool heightEnabled = false;
+		float baseHeight = 0.0f; // world Y at the reference density
+		float heightFalloff = 0.1f; // exponential decay per world unit above the base
     };
     
 }

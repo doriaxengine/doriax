@@ -7221,6 +7221,9 @@ YAML::Node editor::Stream::encodeFogComponent(const FogComponent& fog) {
     node["linearStart"] = fog.linearStart;
     node["linearEnd"] = fog.linearEnd;
     node["skyBlend"] = fog.skyBlend;
+    node["heightEnabled"] = fog.heightEnabled;
+    node["baseHeight"] = fog.baseHeight;
+    node["heightFalloff"] = fog.heightFalloff;
 
     return node;
 }
@@ -7238,6 +7241,9 @@ FogComponent editor::Stream::decodeFogComponent(const YAML::Node& node, const Fo
     if (node["linearStart"]) fog.linearStart = node["linearStart"].as<float>();
     if (node["linearEnd"]) fog.linearEnd = node["linearEnd"].as<float>();
     if (node["skyBlend"]) fog.skyBlend = node["skyBlend"].as<float>();
+    if (node["heightEnabled"]) fog.heightEnabled = node["heightEnabled"].as<bool>();
+    if (node["baseHeight"]) fog.baseHeight = node["baseHeight"].as<float>();
+    if (node["heightFalloff"]) fog.heightFalloff = node["heightFalloff"].as<float>();
 
     return fog;
 }

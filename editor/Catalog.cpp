@@ -525,6 +525,9 @@ namespace {
         makeFastProperty<FogComponent, float, &FogComponent::linearStart>("linearStart", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::linearEnd>("linearEnd", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::skyBlend>("skyBlend", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<FogComponent, bool, &FogComponent::heightEnabled>("heightEnabled", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<FogComponent, float, &FogComponent::baseHeight>("baseHeight", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<FogComponent, float, &FogComponent::heightFalloff>("heightFalloff", PropertyType::Float, UpdateFlags_None),
     };
 
     static const FastPropertyDescriptor kMirrorProperties[] = {

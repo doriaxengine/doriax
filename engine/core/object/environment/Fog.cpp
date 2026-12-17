@@ -46,6 +46,18 @@ float Fog::getSkyBlend() const{
     return fog.skyBlend;
 }
 
+bool Fog::getHeightEnabled() const{
+    return getComponent<FogComponent>().heightEnabled;
+}
+
+float Fog::getBaseHeight() const{
+    return getComponent<FogComponent>().baseHeight;
+}
+
+float Fog::getHeightFalloff() const{
+    return getComponent<FogComponent>().heightFalloff;
+}
+
 void Fog::setType(FogType type){
     FogComponent& fog = getComponent<FogComponent>();
     fog.type = type;
@@ -84,4 +96,16 @@ void Fog::setLinearStartEnd(float start, float end){
 void Fog::setSkyBlend(float skyBlend){
     FogComponent& fog = getComponent<FogComponent>();
     fog.skyBlend = skyBlend;
+}
+
+void Fog::setHeightEnabled(bool heightEnabled){
+    getComponent<FogComponent>().heightEnabled = heightEnabled;
+}
+
+void Fog::setBaseHeight(float baseHeight){
+    getComponent<FogComponent>().baseHeight = baseHeight;
+}
+
+void Fog::setHeightFalloff(float heightFalloff){
+    getComponent<FogComponent>().heightFalloff = heightFalloff;
 }

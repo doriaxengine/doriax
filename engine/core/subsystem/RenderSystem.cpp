@@ -1547,6 +1547,7 @@ bool RenderSystem::loadAndProcessFog(){
 
         fs_fog.color_type = Vector4(fog->color.x, fog->color.y, fog->color.z, fogTypeI);
         fs_fog.density_start_end = Vector4(fog->density, 0.0, fog->linearStart, fog->linearEnd);
+        fs_fog.height = Vector4(fog->baseHeight, std::max(0.0f, fog->heightFalloff), fog->heightEnabled ? 1.0f : 0.0f, 0.0f);
     }
 
     // taking the sky's color is a variant of the meshes the sky does not light, kept once taken
@@ -10496,6 +10497,7 @@ void RenderSystem::updateMirrors(Entity mainCameraEntity){
         // the skybox renders from projectionMatrix and the oblique depth would clip it.
         // Only the depth row changes, so projective sampling (clip.xy/w) is unaffected.
         Vector4 worldClipPlane(worldNormal.x, worldNormal.y, worldNormal.z, plane.d);
+        refCam->reflectionPlane = worldClipPlane;
         Vector4 viewClipPlane = refCam->viewMatrix.inverse().transpose() * worldClipPlane;
         Matrix4 obliqueProjection = refCam->projectionMatrix.obliqueNearClip(viewClipPlane);
         refCam->viewProjectionMatrix = obliqueProjection * refCam->viewMatrix;
@@ -11006,6 +11008,8 @@ void RenderSystem::setEffectView(Entity cameraEntity, const CameraComponent& cam
     // the fog looks toward the sky as the pass does
     fs_fog.eye = Vector4(effectView.eye.x, effectView.eye.y, effectView.eye.z, effectView.perspective ? 1.0f : 0.0f);
     fs_fog.forward_skyBlend = Vector4(effectView.forward.x, effectView.forward.y, effectView.forward.z, fs_fog.forward_skyBlend.w);
+    fs_fog.height.w = camera.nearClip;
+    fs_fog.reflectionPlane = camera.reflectionPlane;
     effectView.viewMatrix = camera.viewMatrix;
     effectView.depthProjection = Vector4(camera.projectionMatrix[2][2], camera.projectionMatrix[2][3],
                                          camera.projectionMatrix[3][2], camera.projectionMatrix[3][3]);

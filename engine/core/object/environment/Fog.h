@@ -22,6 +22,9 @@ namespace doriax{
         float getLinearStart() const;
         float getLinearEnd() const;
         float getSkyBlend() const;
+        bool getHeightEnabled() const;
+        float getBaseHeight() const;
+        float getHeightFalloff() const;
 
         void setType(FogType type);
         void setColor(Vector3 color);
@@ -31,6 +34,9 @@ namespace doriax{
         void setLinearEnd(float end);
         void setLinearStartEnd(float start, float end);
         void setSkyBlend(float skyBlend);
+        void setHeightEnabled(bool heightEnabled);
+        void setBaseHeight(float baseHeight);
+        void setHeightFalloff(float heightFalloff);
     };
 }
 

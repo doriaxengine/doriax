@@ -1606,6 +1606,9 @@ std::string editor::Factory::createFogComponent(int indentSpaces, EntityRegistry
     code << ind << "fog.linearStart = " << formatFloat(fog.linearStart) << ";\n";
     code << ind << "fog.linearEnd = " << formatFloat(fog.linearEnd) << ";\n";
     code << ind << "fog.skyBlend = " << formatFloat(fog.skyBlend) << ";\n";
+    code << ind << "fog.heightEnabled = " << formatBool(fog.heightEnabled) << ";\n";
+    code << ind << "fog.baseHeight = " << formatFloat(fog.baseHeight) << ";\n";
+    code << ind << "fog.heightFalloff = " << formatFloat(fog.heightFalloff) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "FogComponent", "fog", assignExisting);
     return code.str();
 }

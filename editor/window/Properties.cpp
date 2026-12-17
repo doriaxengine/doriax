@@ -9577,7 +9577,7 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
     settingsSkyBlend.stepSize = 0.01f;
     settingsSkyBlend.help = "How much the fog takes the color of the sky behind it, so far things fade into the sky. Needs a sky with a cube map or a shader file.";
 
-    beginTable(cpType, getLabelSize("Linear Start"));
+    beginTable(cpType, getLabelSize("Height Falloff"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsFogType);
     propertyRow(RowPropertyType::Color3L, cpType, "color", "Color", sceneProject, entities);
     propertyRow(RowPropertyType::Float_0_1, cpType, "skyBlend", "Sky Blend", sceneProject, entities, settingsSkyBlend);
@@ -9586,6 +9586,15 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
         propertyRow(RowPropertyType::Float, cpType, "linearEnd", "Linear End", sceneProject, entities, settingsFloat);
     } else {
         propertyRow(RowPropertyType::Float, cpType, "density", "Density", sceneProject, entities, settingsDensity);
+    }
+    propertyRow(RowPropertyType::Bool, cpType, "heightEnabled", "Height Fog", sceneProject, entities);
+    if (fog.heightEnabled) {
+        RowSettings base = settingsFloat;
+        base.help = "World Y where the fog starts thinning. Density stays constant below this height.";
+        propertyRow(RowPropertyType::Float, cpType, "baseHeight", "Base Height", sceneProject, entities, base);
+        RowSettings falloff = settingsDensity;
+        falloff.help = "How fast density drops above the base, per world unit. Zero keeps density uniform with world-space distances.";
+        propertyRow(RowPropertyType::FloatPositive, cpType, "heightFalloff", "Height Falloff", sceneProject, entities, falloff);
     }
     endTable();
 }

@@ -240,6 +240,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("linearEnd", &Fog::getLinearEnd, &Fog::setLinearEnd)
         .addFunction("setLinearStartEnd", &Fog::setLinearStartEnd)
         .addProperty("skyBlend", &Fog::getSkyBlend, &Fog::setSkyBlend)
+        .addProperty("heightEnabled", &Fog::getHeightEnabled, &Fog::setHeightEnabled)
+        .addProperty("baseHeight", &Fog::getBaseHeight, &Fog::setBaseHeight)
+        .addProperty("heightFalloff", &Fog::getHeightFalloff, &Fog::setHeightFalloff)
         .addFunction("getFogComponent", &Fog::getComponent<FogComponent>)
         .endClass();
 

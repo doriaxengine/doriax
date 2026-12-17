@@ -103,6 +103,8 @@ namespace doriax{
 		Vector4 eye;              // of the pass; w = 1 for a perspective one
 		Vector4 forward_skyBlend; // where the pass looks, and how much the fog takes the sky's color
 		Vector4 skyEnvironment;   // the sky's tint and rotation, as its lighting maps are read
+		Vector4 height;           // base Y, falloff, enabled, orthographic near distance
+		Vector4 reflectionPlane;  // world-space oblique near plane, zero for ordinary views
 	} fs_fog_t;
 
 	// all shadows of the frame, point lights last

@@ -3499,7 +3499,9 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v107: snapped ties round unflipped, water snaps too.
     // v108: rich texts.
     // v109: no overloaded functions in HLSL.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v109";
+    // v110: height fog uses world position and an extended fog uniform block.
+    // v111: height fog starts at the near plane in orthographic and reflected views.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v111";
 }
 
 void editor::App::pushTabNotificationStyle(){

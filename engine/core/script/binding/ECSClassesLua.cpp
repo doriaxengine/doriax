@@ -1018,6 +1018,9 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("linearStart", &FogComponent::linearStart, &FogComponent::linearStart)
         .addProperty("linearEnd", &FogComponent::linearEnd, &FogComponent::linearEnd)
         .addProperty("skyBlend", &FogComponent::skyBlend, &FogComponent::skyBlend)
+        .addProperty("heightEnabled", &FogComponent::heightEnabled, &FogComponent::heightEnabled)
+        .addProperty("baseHeight", &FogComponent::baseHeight, &FogComponent::baseHeight)
+        .addProperty("heightFalloff", &FogComponent::heightFalloff, &FogComponent::heightFalloff)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
