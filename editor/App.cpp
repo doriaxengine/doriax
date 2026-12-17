@@ -891,6 +891,69 @@ void editor::App::showMenu(){
     showImGuiMenu(menu);
 }
 
+namespace {
+// Keep the spinner in the footer draw list so it can also animate between
+// ImGui frames while the project is temporarily unsafe for widgets to read.
+struct SceneSpinner {
+    int frame = -1;
+    int first = 0;
+    ImVec2 center{};
+    float angle = 0;
+
+    void animate(ImDrawList* list) {
+        if (frame != ImGui::GetFrameCount() || first + 4 > list->VtxBuffer.Size) return;
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        const float next = (std::chrono::duration_cast<std::chrono::milliseconds>(now).count() % 1000)
+                         * (2.0f * IM_PI / 1000.0f);
+        const float delta = next - angle;
+        ImGui::ShadeVertsTransformPos(list, first, first + 4, center, std::cos(delta), std::sin(delta), center);
+        angle = next;
+    }
+
+    void show() {
+        const ImVec4 color(0.4f, 0.7f, 1.0f, 1.0f);
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        first = list->VtxBuffer.Size;
+        ImGui::TextColored(color, ICON_FA_SPINNER);
+        if (list->VtxBuffer.Size == first + 4) {
+            frame = ImGui::GetFrameCount();
+            // Rotate the icon around the center of its glyph quad.
+            center = ImLerp(list->VtxBuffer[first].pos, list->VtxBuffer[first + 2].pos, 0.5f);
+            angle = 0;
+            animate(list);
+        }
+        ImGui::SameLine(0, ImGui::CalcTextSize(" ").x);
+        ImGui::TextColored(color, "Loading scene...");
+    }
+} sceneSpinner;
+}
+
+editor::App::SceneFrame editor::App::prepareSceneFrame(int width, int height) {
+    if (!openingScene) return SceneFrame::Normal;
+
+    // Reuse the last complete editor frame until entity creation finishes.
+    // Drain input without replaying clicks or typed text on the new scene.
+    ImGui::UpdateInputEvents(false);
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 mousePos = io.MousePos;
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+    io.MousePos = mousePos;
+    SystemRender::executeQueue();
+
+    // Fit the frozen layout to the current drawable until ImGui can lay
+    // out the editor again. The next NewFrame replaces this draw data.
+    ImDrawData* data = ImGui::GetDrawData();
+    if (!data || width <= 0 || height <= 0 || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0) {
+        return SceneFrame::Skip;
+    }
+    data->FramebufferScale = ImVec2(width / data->DisplaySize.x, height / data->DisplaySize.y);
+    if (auto* footer = ImGui::FindWindowByName("##Footer")) {
+        sceneSpinner.animate(footer->DrawList);
+    }
+    return SceneFrame::Replay;
+}
+
 void editor::App::showFooter(){
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (!viewport) {
@@ -961,7 +1024,10 @@ void editor::App::showFooter(){
 
         // Left side: Status
         bool statusShown = false;
-        if (project.isWaitingForPlugins()) {
+        if (project.isOpeningScene()) {
+            sceneSpinner.show();
+            statusShown = true;
+        } else if (project.isWaitingForPlugins()) {
             const std::vector<std::string> runs = extensions.getPlayRuns();
             std::string program = runs.empty() ? std::string("plugins") : runs.front();
             std::replace_if(program.begin(), program.end(), [](char c) { return c == '\n' || c == '\r' || c == '\t'; }, ' ');
@@ -985,8 +1051,8 @@ void editor::App::showFooter(){
         } else if (isSaving || isAnySaving) {
             ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_FLOPPY_DISK " Saving scene");
             statusShown = true;
-        } else if (isLoading || project.isOpeningScene()) {
-            ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_SPINNER " Loading scene");
+        } else if (isLoading) {
+            sceneSpinner.show();
             statusShown = true;
         } else if (isCancelling) {
             ImGui::TextColored(ImVec4(0.8f, 0.7f, 0.4f, 1.0f), ICON_FA_STOP " Stopping");
@@ -1937,7 +2003,7 @@ void editor::App::show(){
             ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_KeepAliveOnly);
         }
         if (preparingExport) exportWindow.show();
-        else loadingWindow->show();
+        else if (!openingScene) loadingWindow->show();
         return;
     }
 
@@ -2107,6 +2173,9 @@ void editor::App::show(){
     gitMonitor.update(project.getProjectPath(), project.hasVersionControlMetadata());
 
     showMenu();
+    // Requests from panels and closing popups come after the footer. Wait
+    // for a clean loading frame before freezing the editor for entity creation.
+    sceneFrameReady = project.isOpeningScene() && !hasOpenDialog();
     showFooter();
 
     isInitialized = true;
@@ -2530,7 +2599,7 @@ void editor::App::processProjectChange() {
     }
     // Entity creation needs the main thread. Run it between ImGui frames so
     // Stream's progress callbacks can pump native events and the loading view.
-    if (project.isOpeningScene() && !pendingProjectChange && !exportWindow.isRunning() && !hasOpenDialog()) {
+    if (project.isOpeningScene() && sceneFrameReady && !pendingProjectChange && !exportWindow.isRunning() && !hasOpenDialog()) {
         projectLoading = openingScene = true;
         lastLoadingFrame = std::chrono::steady_clock::now();
         try {

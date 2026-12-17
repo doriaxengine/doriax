@@ -617,7 +617,12 @@ bool Renderer::endFrame(ImDrawData* drawData, int width, int height){
     attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     attachment.imageView = frame.BackbufferView;
     attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    // Scissor rounding can leave edge pixels uncovered when replaying a
+    // scaled editor frame during a resize.
+    const bool scaled = drawData->DisplaySize.x != state->swapchain.Width ||
+                        drawData->DisplaySize.y != state->swapchain.Height;
+    attachment.loadOp = scaled ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    attachment.clearValue.color = {{0.45f, 0.55f, 0.60f, 1.0f}};
     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo renderingInfo{};
     renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;

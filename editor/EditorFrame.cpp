@@ -96,7 +96,7 @@ bool EditorFrame::detectActivity(bool& redrawRequested){
         io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f ||
         io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f ||
         ImGui::IsAnyMouseDown() || typing ||
-        activeWidget || app->didRenderScene() ||
+        activeWidget || app->didRenderScene() || app->getProject()->isOpeningScene() ||
         app->hasPendingMainThreadTasks() || redrawRequested || appRedraw;
     redrawRequested = false;
 
@@ -123,6 +123,8 @@ bool EditorFrame::run(EditorFrameState& state){
         ? project->isVSyncEnabled()
         : AppSettings::getEditorVSyncEnabled());
     const bool frameSync = state.focused && vsync;
+    const auto sceneFrame = app->prepareSceneFrame(state.width, state.height);
+    if (sceneFrame == App::SceneFrame::Skip) return true;
     const bool targetReady =
         state.minimized || renderer->updateTarget(state.width, state.height, frameSync);
 
@@ -145,11 +147,17 @@ bool EditorFrame::run(EditorFrameState& state){
     const bool renderRequested = state.forceRedraw || playSessionActive ||
                                  !idleFrame || state.redrawRequested ||
                                  app->hasPendingMainThreadTasks() || frameRequest ||
-                                 textFocused || project->hasPendingImports();
+                                 textFocused || project->isOpeningScene() || project->hasPendingImports();
     const bool frameReady = !state.minimized && renderRequested && renderer->beginFrame();
 
     renderer->newFrame();
     platformNewFrame();
+    if (sceneFrame == App::SceneFrame::Replay){
+        if (frameReady && renderer->endFrame(ImGui::GetDrawData(), state.width, state.height)){
+            renderer->present();
+        }
+        return true;
+    }
     ImGui::NewFrame();
 
     if (frameReady){

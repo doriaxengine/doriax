@@ -616,7 +616,10 @@ bool renderEditorFrame() {
 
     backend->frameInProgress = true;
     syncDrawableSize();
-    if (!acquireMainWindowDrawable()) {
+    editor::App& app = editor::Backend::getApp();
+    const CGSize size = static_cast<CAMetalLayer*>(backend->view.layer).drawableSize;
+    const auto sceneFrame = app.prepareSceneFrame(static_cast<int>(size.width), static_cast<int>(size.height));
+    if (sceneFrame == editor::App::SceneFrame::Skip || !acquireMainWindowDrawable()) {
         backend->frameInProgress = false;
         return false;
     }
@@ -626,9 +629,12 @@ bool renderEditorFrame() {
     // A screen-change notification can rebuild the list between frames.
     normalizeMonitorDpiScale();
     applyRelativeMouseData();
+    if (sceneFrame == editor::App::SceneFrame::Replay) {
+        renderMainWindow(ImGui::GetDrawData());
+        backend->frameInProgress = false;
+        return true;
+    }
     ImGui::NewFrame();
-
-    editor::App& app = editor::Backend::getApp();
     app.engineRender();
     app.show();
 
@@ -1029,7 +1035,7 @@ int editor::Backend::init(int argc, char* argv[]) {
                 // Consumed apart from the test below, which short-circuits
                 const bool frameRequest = app.consumeFrameRequest();
                 const bool renderRequested = playSessionActive || !idleFrame ||
-                    backend->redrawRequested ||
+                    backend->redrawRequested || activeProject->isOpeningScene() ||
                     app.hasPendingMainThreadTasks() || frameRequest;
 
                 if (visible && renderRequested)
@@ -1059,7 +1065,7 @@ int editor::Backend::init(int argc, char* argv[]) {
                     io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f ||
                     ImGui::IsAnyMouseDown() || typing || io.WantTextInput ||
                     ImGui::IsAnyItemActive() || app.didRenderScene() ||
-                    app.hasPendingMainThreadTasks() ||
+                    app.hasPendingMainThreadTasks() || activeProject->isOpeningScene() ||
                     backend->redrawRequested || appRedraw;
                 backend->redrawRequested = false;
                 if (activity) lastActivityTime = monotonicSeconds();

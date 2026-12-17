@@ -103,6 +103,7 @@ namespace doriax::editor{
         bool projectLoading = true;
         bool pumpingLoading = false;
         bool openingScene = false;
+        bool sceneFrameReady = false;
         bool preparingExport = false;
         std::queue<std::function<void()>> pendingSceneExports;
         bool shuttingDown = false;
@@ -312,6 +313,8 @@ namespace doriax::editor{
         bool consumeExitRequest();
         int getExitCode() const { return (benchmarkFailed || instanceFailed) ? 1 : 0; }
 
+        enum class SceneFrame { Normal, Replay, Skip };
+        SceneFrame prepareSceneFrame(int width, int height);
         bool isProjectLoading() const { return projectLoading; }
         const std::string& getLoadingStatus() const { return loadingStatus; }
         void setLoadingPump(std::function<void(bool render)> pump);
