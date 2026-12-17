@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Project.h"
+#include "window/dialog/SearchDialog.h"
 #include "window/CodeEditor.h"
 #include "util/EntityPayload.h"
 #include "util/SpriteSheet.h"
@@ -104,6 +105,9 @@ namespace doriax::editor {
         bool firstOpen;
         bool requestSort;
         fs::path currentPath;
+        ResourceSearch search;
+        std::unordered_map<fs::path, FileEntry> searchPreviews;
+        void setFileTypeAndIcon(const fs::path& path, FileEntry& file);
         fs::path treeSelectedPath;
         std::vector<editor::FileEntry> files;
 
@@ -127,6 +131,8 @@ namespace doriax::editor {
         int iconSize;
 
         std::string lastSelectedFile;
+        bool scrollToSelection = false;
+        void openResource(const fs::path& filePath, FileType type);
         std::unordered_set<std::string> selectedFiles;
         std::string hoveredFile;
         std::unordered_set<std::string> projectFiles;  // project-relative scene and built bundle paths
@@ -230,7 +236,7 @@ namespace doriax::editor {
         void refreshChangedThumbnails();
         bool fileNotInProject(const FileEntry& fe) const;
 
-        void renderHeader();
+        bool renderHeader();
         void renderPathBreadcrumb(const ImVec2& size);
         void renderFileListing(bool showDirectories);
         void renderNewItemMenu(const fs::path& directory);
@@ -240,7 +246,7 @@ namespace doriax::editor {
         void scanDirectory(const fs::path& path);
         void sortWithSortSpecs(ImGuiTableSortSpecs* sortSpecs, std::vector<FileEntry>& files);
         void highlightDragAndDrop();
-        void handleInternalDragAndDrop(const fs::path& targetDirectory);
+        void handleInternalDragAndDrop(const fs::path& targetDirectory, const std::vector<std::string>& paths);
         void startNewItem(NewItemType type, const fs::path& directory, ShaderType shaderType = ShaderType::MESH);
         void handleNewItem();
         // A new sheet of the selected images and folders
@@ -277,6 +283,8 @@ namespace doriax::editor {
         bool isFocused() const;
 
         void notifyProjectPathChange();
+        ImTextureID getSearchPreview(const fs::path& path, int& width, int& height);
+        void openSearchResult(const fs::path& path, bool reveal);
         void cancelThumbnailWork();
         void resumeThumbnailWork();
 

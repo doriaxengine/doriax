@@ -656,6 +656,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/window/SceneWindow.cpp
     ${EDITOR_DIR}/window/Structure.cpp
     ${EDITOR_DIR}/window/ResourcesWindow.cpp
+    ${EDITOR_DIR}/window/dialog/SearchDialog.cpp
     ${EDITOR_DIR}/window/ImageViewerWindow.cpp
     ${EDITOR_DIR}/window/GraphEditorWindow.cpp
     ${EDITOR_DIR}/window/CodeEditor.cpp

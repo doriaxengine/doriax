@@ -7,6 +7,7 @@
 
 #include "EditorHost.h"
 #include "PlatformMenu.h"
+#include "window/dialog/SearchDialog.h"
 #include "Project.h"
 
 #include "window/Properties.h"
@@ -169,6 +170,7 @@ namespace doriax::editor{
         SceneWindow* sceneWindow;
         CodeEditor* codeEditor;
         ResourcesWindow* resourcesWindow;
+        SearchDialog searchDialog;
         ImageViewerWindow* imageViewerWindow;
         GraphEditorWindow* graphEditorWindow;
         AnimationWindow* animationWindow;

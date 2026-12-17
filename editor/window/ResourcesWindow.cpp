@@ -229,6 +229,8 @@ bool editor::ResourcesWindow::isOpen() const{
 }
 
 void editor::ResourcesWindow::notifyProjectPathChange(){
+    search.clear();
+    searchPreviews.clear();
     // This is also used by project moves, which may not go through the normal
     // project-open path. Quiesce the old path before scanning the new one.
     cancelThumbnailWork();
@@ -597,7 +599,49 @@ ImU32 editor::ResourcesWindow::fileSeparatorColor(const FileEntry& fe) const{
     }
 }
 
-void editor::ResourcesWindow::renderHeader() {
+void editor::ResourcesWindow::openResource(const fs::path& filePath, FileType type) {
+    if (type == FileType::IMAGE)
+        imageViewerWindow->openFile(filePath);
+    else if (type == FileType::SHEET)
+        spriteSheetWindow->open(filePath);
+    else if (type == FileType::GRAPH)
+        graphEditorWindow->openFile(filePath);
+    else if (type == FileType::SCENE)
+        project->requestOpenScene(filePath);
+    // a type an editor extension opens, or text
+    else if (!Backend::getApp().getExtensions().openFile(FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()))))
+        codeEditor->openScript(filePath.string());
+}
+
+void editor::ResourcesWindow::openSearchResult(const fs::path& path, bool reveal) {
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec)) return;
+
+    if (!reveal) {
+        FileEntry entry{};
+        setFileTypeAndIcon(path, entry);
+        openResource(path, entry.type);
+        return;
+    }
+    search.clear();
+    scanDirectory(path.parent_path());
+    for (const auto& file : files) {
+        if (file.name != path.filename()) continue;
+        lastSelectedFile = file.name;
+        selectedFiles = {file.name};
+        scrollToSelection = true;
+        setOpen(true);
+        focusRequested = true;
+        break;
+    }
+}
+
+bool editor::ResourcesWindow::renderHeader() {
+    const bool narrow = ImGui::GetContentRegionAvail().x < Theme::dpi(430.f);
+    const ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_F, false))
+        search.open(*project);
     ImGui::BeginDisabled(currentPath == project->getProjectPath());
     if (ImGui::Button(ICON_FA_HOUSE)) {
         scanDirectory(project->getProjectPath().string());
@@ -605,7 +649,7 @@ void editor::ResourcesWindow::renderHeader() {
     }
     if (currentPath != project->getProjectPath() && ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files")) {
-            handleInternalDragAndDrop(project->getProjectPath());
+            handleInternalDragAndDrop(project->getProjectPath(), Util::getStringsFromPayload(payload));
         }
         ImGui::EndDragDropTarget();
     }
@@ -613,21 +657,31 @@ void editor::ResourcesWindow::renderHeader() {
     if (ImGui::Button(ICON_FA_ANGLE_LEFT)) {
         if (!currentPath.empty() && currentPath != project->getProjectPath()) {
             fs::path parentPath = currentPath.parent_path();
-            currentPath = parentPath;
-            scanDirectory(currentPath);
+            scanDirectory(parentPath);
             selectedFiles.clear();
         }
     }
     if (currentPath != project->getProjectPath() && ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files")) {
-            handleInternalDragAndDrop(currentPath.parent_path());
+            handleInternalDragAndDrop(currentPath.parent_path(), Util::getStringsFromPayload(payload));
         }
         ImGui::EndDragDropTarget();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImVec2 pathDisplaySize = ImVec2(-ImGui::CalcTextSize(ICON_FA_GEAR).x - ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().FramePadding.x * 2, ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2);
-    renderPathBreadcrumb(pathDisplaySize);
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float settingsWidth = ImGui::CalcTextSize(ICON_FA_GEAR).x + 2 * ImGui::GetStyle().FramePadding.x;
+    const float buttonWidth = ImGui::CalcTextSize(ICON_FA_MAGNIFYING_GLASS).x + 2 * ImGui::GetStyle().FramePadding.x;
+    const bool inlineInput = search.visible() && !narrow;
+    const float searchWidth = inlineInput ? std::min(Theme::dpi(260.f), ImGui::GetContentRegionAvail().x * 0.45f) : buttonWidth;
+    renderPathBreadcrumb(ImVec2(-settingsWidth - searchWidth - 2 * spacing, ImGui::GetFrameHeight()));
+    ImGui::SameLine();
+    if (inlineInput && search.visible()) {
+        search.drawInput(searchWidth);
+    } else {
+        if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS)) search.open(*project);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Search resources (Ctrl+F)");
+    }
     ImGui::SameLine();
     if (ImGui::Button(ICON_FA_GEAR)) {
         ImGui::OpenPopup("SettingsPopup");
@@ -708,6 +762,9 @@ void editor::ResourcesWindow::renderHeader() {
 
         ImGui::EndPopup();
     }
+    const bool stacked = narrow && search.visible();
+    if (stacked) search.drawInput(ImGui::GetContentRegionAvail().x);
+    return stacked;
 }
 
 // ImGui hides label text after "##", so breadcrumb items (directory names that
@@ -761,6 +818,7 @@ void editor::ResourcesWindow::renderPathBreadcrumb(const ImVec2& size) {
     // handleInternalDragAndDrop don't mutate state mid-layout
     fs::path navigateTo;
     fs::path dropTarget;
+    std::vector<std::string> droppedPaths;
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(50, 50, 50, 255));
     ImGui::BeginChild("##ResourcesPath", size, false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -815,6 +873,8 @@ void editor::ResourcesWindow::renderPathBreadcrumb(const ImVec2& size) {
         if (!isCurrent && ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files")) {
                 dropTarget = segments[i].second;
+                // EndDragDropTarget clears the delivered payload before we navigate.
+                droppedPaths = Util::getStringsFromPayload(payload);
             }
             ImGui::EndDragDropTarget();
         }
@@ -851,7 +911,7 @@ void editor::ResourcesWindow::renderPathBreadcrumb(const ImVec2& size) {
         selectedFiles.clear();
     }
     if (!dropTarget.empty()) {
-        handleInternalDragAndDrop(dropTarget);
+        handleInternalDragAndDrop(dropTarget, droppedPaths);
     }
 }
 
@@ -928,7 +988,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
 
             bool deferredDirectoryChange = false;
             bool deferredDuplicate = false;
-            fs::path dropTarget;
+            std::vector<std::string> droppedPaths;
             fs::path pasteTarget;
 
             ImGui::TableNextColumn();
@@ -1002,6 +1062,10 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             ImVec2 itemMin = ImGui::GetItemRectMin();
             ImVec2 itemMax = ImGui::GetItemRectMax();
 
+            if (scrollToSelection && isSelected) {
+                ImGui::SetScrollHereY();
+                scrollToSelection = false;
+            }
             if (hovered) hoveredFile = file.name;
 
             const bool doubleClickedItem = hovered && ImGui::IsMouseDoubleClicked(0);
@@ -1017,18 +1081,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                 if (file.isDirectory){
                     deferredDirectoryChange = true;
                 }else{
-                    const fs::path filePath = currentPath / file.name;
-                    if (file.type == FileType::IMAGE)
-                        imageViewerWindow->openFile(filePath);
-                    else if (file.type == FileType::SHEET)
-                        spriteSheetWindow->open(filePath);
-                    else if (file.type == FileType::GRAPH)
-                        graphEditorWindow->openFile(filePath);
-                    else if (file.type == FileType::SCENE)
-                        project->requestOpenScene(filePath);
-                    // a type an editor extension opens, or text
-                    else if (!Backend::getApp().getExtensions().openFile(FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()))))
-                        codeEditor->openScript(filePath.string());
+                    openResource(currentPath / file.name, file.type);
                 }
             }
 
@@ -1101,7 +1154,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             if (file.isDirectory){
                 if (ImGui::BeginDragDropTarget()){
                     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files")){
-                        dropTarget = currentPath / file.name;
+                        droppedPaths = Util::getStringsFromPayload(payload);
                     }
                     ImGui::EndDragDropTarget();
                 }
@@ -1396,8 +1449,8 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             }
 
             // These rebuild files, so the entry this iteration holds is gone from here on
-            if (!dropTarget.empty()){
-                handleInternalDragAndDrop(dropTarget);
+            if (!droppedPaths.empty()){
+                handleInternalDragAndDrop(currentPath / file.name, droppedPaths);
                 break;
             }
             if (!pasteTarget.empty()){
@@ -1651,7 +1704,7 @@ void editor::ResourcesWindow::renderDirectoryTree(const fs::path& rootPath) {
     // Handle drag and drop target
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files")) {
-            handleInternalDragAndDrop(rootPath);
+            handleInternalDragAndDrop(rootPath, Util::getStringsFromPayload(payload));
         }
         ImGui::EndDragDropTarget();
     }
@@ -1668,7 +1721,73 @@ void editor::ResourcesWindow::renderDirectoryTree(const fs::path& rootPath) {
     ImGui::PopID();
 }
 
+void editor::ResourcesWindow::setFileTypeAndIcon(const fs::path& path, FileEntry& fileEntry) {
+    fileEntry.icon = fileIcon.getRender();
+    fileEntry.extension = path.extension().string();
+    if (Util::isImageFile(fileEntry.extension)){
+        fileEntry.type = FileType::IMAGE;
+    }else if (Util::isSceneFile(fileEntry.extension)){
+        fileEntry.type = FileType::SCENE;
+        fileEntry.icon = sceneIcon.getRender();
+    }else if (Util::isMaterialFile(fileEntry.extension)){
+        fileEntry.type = FileType::MATERIAL;
+    }else if (SpriteSheet::isSheetFile(path)){
+        fileEntry.type = FileType::SHEET;
+    }else if (Util::isBundleFile(fileEntry.extension)){
+        fileEntry.type = FileType::BUNDLE;
+        fileEntry.icon = entityIcon.getRender();
+    }else if (Util::isModelFile(fileEntry.extension)){
+        fileEntry.type = FileType::MODEL;
+    }else if (Util::isLuaFile(fileEntry.extension)){
+        fileEntry.type = FileType::LUA;
+        fileEntry.icon = luaIcon.getRender();
+    }else if (Util::isHeaderFile(fileEntry.extension)){
+        fileEntry.type = FileType::HEADER;
+        fileEntry.icon = headerIcon.getRender();
+    }else if (Util::isSourceFile(fileEntry.extension)){
+        fileEntry.type = FileType::SOURCE;
+        fileEntry.icon = sourceIcon.getRender();
+    }else if (Util::isAudioFile(fileEntry.extension)){
+        fileEntry.type = FileType::AUDIO;
+        fileEntry.icon = audioIcon.getRender();
+    }else if (Util::isFontFile(fileEntry.extension)){
+        fileEntry.type = FileType::FONT;
+        fileEntry.icon = fontIcon.getRender();
+    }else if (Util::isGraphFile(fileEntry.extension)){
+        fileEntry.type = FileType::GRAPH;
+        fileEntry.icon = Util::isLogicGraphFile(fileEntry.extension) ? logicIcon.getRender() : shaderIcon.getRender();
+    }
+
+    // a kind an editor extension handles, with its picture
+    std::string image;
+    if (fileEntry.type == FileType::NONE && Backend::getApp().getExtensions().getAssetView(
+            FileUtils::pathToGenericUtf8(path.lexically_relative(project->getProjectPath())), fileEntry.typeName, image)
+            && !image.empty()) {
+        fileEntry.hasThumbnail = true;
+        fileEntry.thumbnailPath = image;
+    }
+}
+
+ImTextureID editor::ResourcesWindow::getSearchPreview(const fs::path& path, int& width, int& height) {
+    // Only prepare visible results. Thumbnail completion updates this entry even
+    // when its file is outside the current directory.
+    auto [it, inserted] = searchPreviews.try_emplace(path.lexically_normal());
+    auto& file = it->second;
+    if (inserted) {
+        setFileTypeAndIcon(path, file);
+        if (file.type == FileType::IMAGE || file.type == FileType::MATERIAL ||
+            file.type == FileType::MODEL || file.type == FileType::SHEET)
+            queueThumbnailGeneration(path, file.type);
+    }
+    if (file.hasThumbnail) {
+        if (auto texture = getThumbnailTexture(file.thumbnailPath, width, height)) return texture;
+    }
+    width = height = 1;
+    return Backend::getImGuiTexture(file.icon);
+}
+
 void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
+    if (currentPath != path) search.clear();
     currentPath = path;
 
     std::error_code ec;
@@ -1698,16 +1817,9 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
     const bool asyncLoading = Engine::isAsyncLoading();
     Engine::setAsyncLoading(false);
     TextureRender* folderIconH = folderIcon.getRender();
-    TextureRender* fileIconH = fileIcon.getRender();
-    TextureRender* sceneIconH = sceneIcon.getRender();
-    TextureRender* entityIconH = entityIcon.getRender();
-    TextureRender* sourceIconH = sourceIcon.getRender();
-    TextureRender* headerIconH = headerIcon.getRender();
-    TextureRender* luaIconH = luaIcon.getRender();
-    TextureRender* logicIconH = logicIcon.getRender();
-    TextureRender* shaderIconH = shaderIcon.getRender();
-    TextureRender* audioIconH = audioIcon.getRender();
-    TextureRender* fontIconH = fontIcon.getRender();
+    for (Texture* icon : {&fileIcon, &sceneIcon, &entityIcon, &sourceIcon, &headerIcon,
+                          &luaIcon, &logicIcon, &shaderIcon, &audioIcon, &fontIcon})
+        icon->getRender();
     Engine::setAsyncLoading(asyncLoading);
 
     files.clear();
@@ -1743,62 +1855,17 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
                 baseName = baseName.substr(0, dotPos);
         }
         fileEntry.displayBaseName = BidiText::toVisual(baseName);
-        fileEntry.icon = fileEntry.isDirectory ? folderIconH : fileIconH;
         fileEntry.hasThumbnail = false;
-
-        if (!fileEntry.isDirectory) {
-            fileEntry.extension = entry.path().extension().string();
-            if (Util::isImageFile(fileEntry.extension)){
-                fileEntry.type = FileType::IMAGE;
-            }else if (Util::isSceneFile(fileEntry.extension)){
-                fileEntry.type = FileType::SCENE;
-                fileEntry.icon = sceneIconH;
-            }else if (Util::isMaterialFile(fileEntry.extension)){
-                fileEntry.type = FileType::MATERIAL;
-            }else if (SpriteSheet::isSheetFile(entry.path())){
-                fileEntry.type = FileType::SHEET;
-            }else if (Util::isBundleFile(fileEntry.extension)){
-                fileEntry.type = FileType::BUNDLE;
-                fileEntry.icon = entityIconH;
-            }else if (Util::isModelFile(fileEntry.extension)){
-                fileEntry.type = FileType::MODEL;
-            }else if (Util::isLuaFile(fileEntry.extension)){
-                fileEntry.type = FileType::LUA;
-                fileEntry.icon = luaIconH;
-            }else if (Util::isHeaderFile(fileEntry.extension)){
-                fileEntry.type = FileType::HEADER;
-                fileEntry.icon = headerIconH;
-            }else if (Util::isSourceFile(fileEntry.extension)){
-                fileEntry.type = FileType::SOURCE;
-                fileEntry.icon = sourceIconH;
-            }else if (Util::isAudioFile(fileEntry.extension)){
-                fileEntry.type = FileType::AUDIO;
-                fileEntry.icon = audioIconH;
-            }else if (Util::isFontFile(fileEntry.extension)){
-                fileEntry.type = FileType::FONT;
-                fileEntry.icon = fontIconH;
-            }else if (Util::isGraphFile(fileEntry.extension)){
-                fileEntry.type = FileType::GRAPH;
-                fileEntry.icon = Util::isLogicGraphFile(fileEntry.extension) ? logicIconH : shaderIconH;
-            }
-
-            // a kind an editor extension handles, with its picture
-            std::string image;
-            if (fileEntry.type == FileType::NONE && Backend::getApp().getExtensions().getAssetView(
-                    FileUtils::pathToGenericUtf8(entry.path().lexically_relative(project->getProjectPath())), fileEntry.typeName, image)
-                    && !image.empty()) {
-                fileEntry.hasThumbnail = true;
-                fileEntry.thumbnailPath = image;
-            }
-
+        if (fileEntry.isDirectory) {
+            fileEntry.icon = folderIconH;
+        } else {
+            setFileTypeAndIcon(entry.path(), fileEntry);
             if (fileEntry.type == FileType::IMAGE || fileEntry.type == FileType::MATERIAL || fileEntry.type == FileType::MODEL ||
                     fileEntry.type == FileType::SHEET) {
                 std::error_code timeError;
                 fileEntry.writeTime = entry.last_write_time(timeError);
                 queueThumbnailGeneration(entry.path(), fileEntry.type);
             }
-        } else {
-            fileEntry.extension = "";
         }
 
         files.push_back(fileEntry);
@@ -1863,12 +1930,11 @@ void editor::ResourcesWindow::highlightDragAndDrop(){
         0.0f, 0, 2.0f);
 }
 
-void editor::ResourcesWindow::handleInternalDragAndDrop(const fs::path& targetDirectory) {
-    std::vector<std::string> filesVector(selectedFiles.begin(), selectedFiles.end());
-    project->getProjectCommandHistory()->addCommand(new CopyFileCmd(project, filesVector, currentPath.string(), targetDirectory.string(), false));
-
-    selectedFiles.clear();
-    scanDirectory(currentPath);
+void editor::ResourcesWindow::handleInternalDragAndDrop(const fs::path& targetDirectory,
+                                                      const std::vector<std::string>& paths) {
+    if (!paths.empty() && copyFilesTo(paths, targetDirectory, false)) {
+        search.clear();
+    }
 }
 
 void editor::ResourcesWindow::startNewItem(NewItemType type, const fs::path& directory, ShaderType shaderType){
@@ -2891,20 +2957,18 @@ void editor::ResourcesWindow::show() {
                 continue;
             }
         }
-        // Find and mark the corresponding file entry; the texture itself is
-        // created on demand when the item becomes visible
+        auto markReady = [&](FileEntry& file) {
+            const auto thumbnailPath = project->getThumbnailPath(thumbFile.path);
+            std::error_code ec;
+            file.hasThumbnail = fs::is_regular_file(thumbnailPath, ec);
+            file.thumbnailPath = file.hasThumbnail ? thumbnailPath.string() : "";
+            thumbnailsDone = true;
+        };
+        if (auto match = searchPreviews.find(thumbFile.path); match != searchPreviews.end())
+            markReady(match->second);
         for (auto& file : files) {
             if ((currentPath / file.name) == thumbFile.path) {
-                fs::path thumbnailPath = project->getThumbnailPath(thumbFile.path);
-                std::error_code ec;
-                if (fs::exists(thumbnailPath, ec) && !ec) {
-                    file.hasThumbnail = true;
-                    file.thumbnailPath = thumbnailPath.string();
-                } else {
-                    file.hasThumbnail = false;
-                    file.thumbnailPath.clear();
-                }
-                thumbnailsDone = true;
+                markReady(file);
                 break;
             }
         }
@@ -2917,6 +2981,10 @@ void editor::ResourcesWindow::show() {
     const uint64_t extensionsGeneration = Backend::getApp().getExtensions().getAssetGeneration();
     if (extensionsGeneration != assetGeneration && !currentPath.empty()) {
         assetGeneration = extensionsGeneration;
+        for (const auto& [path, file] : searchPreviews) {
+            if (!file.typeName.empty() && file.hasThumbnail) evictThumbnailTexture(file.thumbnailPath);
+        }
+        searchPreviews.clear();
         for (const FileEntry& file : files) {
             if (!file.typeName.empty() && file.hasThumbnail) evictThumbnailTexture(file.thumbnailPath);
         }
@@ -2983,29 +3051,13 @@ void editor::ResourcesWindow::show() {
     // spacing above/below (same layout pattern as the scene window toolbar)
     float headerRowY = ImGui::GetCursorPosY();
     ImGui::SetCursorPosY(headerRowY - (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f);
-    renderHeader();
-    ImGui::SetCursorPosY(headerRowY + ImGui::GetTextLineHeightWithSpacing());
+    const bool stacked = renderHeader();
+    ImGui::SetCursorPosY(headerRowY + ImGui::GetTextLineHeightWithSpacing() +
+                         (stacked ? ImGui::GetFrameHeightWithSpacing() : 0.f));
     ImGui::Separator();
 
-    if (effectiveLayout == LayoutType::GRID) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-        if (ImGui::BeginTable("for_sort_specs_only", 2, table_flags_for_sort_specs, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
-            ImGui::TableSetupColumn("Name");
-            ImGui::TableSetupColumn("Type");
-            ImGui::TableHeadersRow();
-            if (ImGuiTableSortSpecs* sort_specs = ImGui::TableGetSortSpecs()) {
-                if (sort_specs->SpecsDirty || requestSort) {
-                    sortWithSortSpecs(sort_specs, files);
-                    sort_specs->SpecsDirty = requestSort = false;
-                }
-            }
-            ImGui::EndTable();
-        }
-        ImGui::PopStyleVar();
-        ImGui::BeginChild("FileTableScrollRegion", ImVec2(0, 0), true);
-        renderFileListing(true);
-        ImGui::EndChild();
-    } else if (effectiveLayout == LayoutType::SPLIT_FILES_ONLY || effectiveLayout == LayoutType::SPLIT) {
+    const bool split = effectiveLayout != LayoutType::GRID;
+    if (split) {
         float splitterWidth = Theme::dpi(4.0f);
         ImGui::BeginChild("LeftPanel", ImVec2(Theme::dpi(leftPanelWidth), 0), true);
         renderDirectoryTree(project->getProjectPath());
@@ -3041,6 +3093,13 @@ void editor::ResourcesWindow::show() {
         }
         ImGui::SameLine();
         ImGui::BeginChild("RightPanel", ImVec2(0, 0), true);
+    }
+
+    const bool searching = search.active();
+    if (searching) {
+        search.drawResults(*this);
+    } else {
+        searchPreviews.clear();
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         if (ImGui::BeginTable("for_sort_specs_only", 2, table_flags_for_sort_specs, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
             ImGui::TableSetupColumn("Name");
@@ -3055,11 +3114,11 @@ void editor::ResourcesWindow::show() {
             ImGui::EndTable();
         }
         ImGui::PopStyleVar();
-        ImGui::BeginChild("FileTableScrollRegion", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
-        renderFileListing(effectiveLayout == LayoutType::SPLIT);
-        ImGui::EndChild();
+        ImGui::BeginChild("FileTableScrollRegion", ImVec2(0, 0), true, split ? ImGuiWindowFlags_HorizontalScrollbar : 0);
+        renderFileListing(effectiveLayout != LayoutType::SPLIT_FILES_ONLY);
         ImGui::EndChild();
     }
+    if (split) ImGui::EndChild();
 
     // Remaining code (drag and drop, context menus, keyboard shortcuts, etc.) remains unchanged
     if (ImGui::BeginDragDropTarget()) {
@@ -3112,8 +3171,7 @@ void editor::ResourcesWindow::show() {
     if (isExternalDragHovering) highlightDragAndDrop();
 
     windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-
-    if (windowFocused) {
+    if (windowFocused && !searching) {
         if (!selectedFiles.empty() && !ImGui::GetIO().WantTextInput &&
             (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace))) {
             // Trigger delete confirmation (handled in renderFileListing)

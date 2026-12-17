@@ -296,7 +296,8 @@ enum class AppMenuCommand : uint32_t {
     KeyboardShortcuts,
     ReportIssue,
     ReloadPlugins,
-    PluginCommand
+    PluginCommand,
+    SearchEverywhere
 };
 
 editor::PlatformMenuItem menuCommand(AppMenuCommand command,
@@ -454,6 +455,8 @@ editor::PlatformMenuModel editor::App::buildMenuModel(){
     }));
 
     menu.menus.push_back(menuSubmenu("Edit", {
+        menuShortcut(AppMenuCommand::SearchEverywhere, "Search", "Ctrl+K", !playKeys),
+        menuSeparator(),
         menuShortcut(AppMenuCommand::Undo, "Undo", "Ctrl+Z", canUndo),
         menuShortcut(AppMenuCommand::Redo, "Redo", "Ctrl+Shift+Z", canRedo),
         menuSeparator(),
@@ -704,6 +707,9 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
         case AppMenuCommand::PluginCommand:
             extensions.runCommand(command.payload);
             break;
+        case AppMenuCommand::SearchEverywhere:
+            searchDialog.open();
+            break;
         case AppMenuCommand::EditorSettings:
             editorSettingsWindow.open(&project);
             break;
@@ -805,6 +811,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             }
             registerAlert("Keyboard Shortcuts",
                 "PROJECT AND EDITING\n"
+                "Ctrl+K    Search everywhere\n"
                 "Ctrl+O    Open project\n"
                 "Ctrl+S    Save current scene or script\n"
                 "Ctrl+Shift+S    Save all scenes, scripts, and project\n"
@@ -873,6 +880,9 @@ void editor::App::showImGuiMenu(const PlatformMenuModel& menu){
 
 void editor::App::showMenu(){
     PlatformMenuModel menu = buildMenuModel();
+    if (auto command = searchDialog.show(project, *resourcesWindow, *codeEditor, menu,
+                                         static_cast<uint32_t>(AppMenuCommand::SearchEverywhere)))
+        executeMenuCommand(*command);
     const float nativeMenuHeight = Backend::setMainMenu(
         menu, [this](const PlatformMenuCommand& command) {
             executeMenuCommand(command);
@@ -2060,6 +2070,9 @@ void editor::App::show(){
                 saveFunc();
             }
         }
+
+        if (!playKeys && io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_K, false))
+            searchDialog.open();
 
         if (!playKeys && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
             // CTRL+O opens a project
