@@ -8,6 +8,7 @@
 #include "io/File.h"
 #include "json.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <limits>
@@ -20,10 +21,13 @@ constexpr uint32_t SDAT_MAGIC = 0x54414453; // 'S''D''A''T' little-endian
 // layout changes. To invalidate caches after a shader *source* change, bump the
 // cache directory version in App::getUserShaderCacheDir() instead.
 // v2 adds the declared shader parameters, v3 the shader flags.
-// Only compute files need v4. Keep graphics files readable by v3 runtimes.
-constexpr uint32_t SDAT_VERSION = 4;
+// v4 adds compute workgroups, v5 adds storage images only when present.
+constexpr uint32_t SDAT_VERSION = 5;
+constexpr uint32_t kMaxStorageImages = 4;
+constexpr uint32_t kMaxD3D11Uavs = 8;
 static uint32_t formatVersion(const ShaderData& data) {
-    return data.stages.size() == 1 && data.stages.front().type == ShaderStageType::COMPUTE ? SDAT_VERSION : 3;
+    if (data.stages.size() != 1 || data.stages.front().type != ShaderStageType::COMPUTE) return 3;
+    return data.stages.front().storageImages.empty() ? 4 : SDAT_VERSION;
 }
 
 // Sanity limits to guard against malformed files
@@ -225,6 +229,18 @@ void ShaderDataSerializerHelper::writeShaderData(Writer& out, uint64_t shaderKey
             writeU32(out, static_cast<uint32_t>(sb.type));
         }
 
+        if (!stage.storageImages.empty()) {
+            writeU32(out, static_cast<uint32_t>(stage.storageImages.size()));
+            for (const auto& image : stage.storageImages) {
+                writeString(out, image.name);
+                writeU32(out, image.set);
+                writeU32(out, image.binding);
+                writeU32(out, image.slot);
+                writeU32(out, static_cast<uint32_t>(image.format));
+                writeBool(out, image.writeonly);
+            }
+        }
+
         writeU32(out, static_cast<uint32_t>(stage.textures.size()));
         for (const auto& t : stage.textures) {
             writeString(out, t.name);
@@ -363,6 +379,14 @@ nlohmann::json ShaderDataSerializerHelper::shaderDataToJson(uint64_t shaderKey, 
                 {"sizeBytes", buffer.sizeBytes},
                 {"readonly", buffer.readonly},
                 {"type", static_cast<uint32_t>(buffer.type)}
+            });
+        }
+
+        for (const auto& image : stage.storageImages) {
+            stageJson["storageImages"].push_back({
+                {"name", image.name}, {"set", image.set}, {"binding", image.binding}, {"slot", image.slot},
+                {"format", image.format == ColorFormat::RGBA ? "rgba8" : image.format == ColorFormat::RGBA16F ? "rgba16f" : "r32f"},
+                {"writeonly", image.writeonly}
             });
         }
 
@@ -519,6 +543,36 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
             }
             if (shaderData.lang == ShaderLang::MSL && threads % 32 != 0)
                 return ShaderDataSerializerHelper::setErr(err, "Metal requires a multiple of 32 threads per workgroup");
+        }
+        if (!stage.storageImages.empty()) {
+            if (stage.type != ShaderStageType::COMPUTE || stage.storageImages.size() > kMaxStorageImages)
+                return ShaderDataSerializerHelper::setErr(err, "Invalid storage image count or stage");
+            if (shaderData.lang == ShaderLang::HLSL) {
+                const auto writableBuffers = std::count_if(stage.storagebuffers.begin(), stage.storagebuffers.end(),
+                    [](const ShaderStorageBuffer& buffer) { return !buffer.readonly; });
+                if (writableBuffers + stage.storageImages.size() > kMaxD3D11Uavs)
+                    return ShaderDataSerializerHelper::setErr(err, "D3D11 allows at most 8 UAVs across writable storage buffers and storage images combined");
+            }
+            for (size_t i = 0; i < stage.storageImages.size(); i++) {
+                const auto& image = stage.storageImages[i];
+                if (image.name.empty() || image.slot >= kMaxStorageImages ||
+                    (image.format != ColorFormat::RGBA && image.format != ColorFormat::RGBA16F && image.format != ColorFormat::R32F))
+                    return ShaderDataSerializerHelper::setErr(err, "Invalid storage image");
+                const bool vulkan = shaderData.lang == ShaderLang::SPIRV;
+                const uint32_t limit = vulkan ? 128 : shaderData.lang == ShaderLang::HLSL ? kMaxD3D11Uavs : kMaxStorageImages;
+                if (image.binding >= limit || image.set != (vulkan ? 1u : 0u))
+                    return ShaderDataSerializerHelper::setErr(err, "Invalid storage image binding");
+                for (size_t j = 0; j < i; ++j) {
+                    const auto& other = stage.storageImages[j];
+                    if (image.slot == other.slot || image.name == other.name || image.binding == other.binding)
+                        return ShaderDataSerializerHelper::setErr(err, "Duplicate storage image");
+                }
+                for (const auto& buffer : stage.storagebuffers) {
+                    if ((vulkan || (shaderData.lang == ShaderLang::HLSL && !buffer.readonly)) &&
+                        image.binding == uint32_t(buffer.binding))
+                        return ShaderDataSerializerHelper::setErr(err, "Storage buffer and image binding collision");
+                }
+            }
         }
         if (stage.attributes.size() > kMaxAttributes || stage.uniformblocks.size() > kMaxUniformBlocks ||
             stage.storagebuffers.size() > kMaxStorageBuffers || stage.textures.size() > kMaxTextures ||
@@ -789,6 +843,21 @@ bool ShaderDataSerializerHelper::readShaderData(FileData& in, const std::string&
             storage.type = static_cast<ShaderStorageBufferType>(sbType);
 
             stage.storagebuffers.push_back(storage);
+        }
+
+        if (version >= 5) {
+            uint32_t count = 0;
+            if (stage.type != ShaderStageType::COMPUTE || !readU32(in, count) || !count || count > kMaxStorageImages)
+                return setErr(err, "Invalid storage image count: " + filepath);
+            for (uint32_t j = 0; j < count; ++j) {
+                ShaderStorageImage image;
+                uint32_t format;
+                if (!readString(in, image.name) || !readU32(in, image.set) || !readU32(in, image.binding) ||
+                    !readU32(in, image.slot) || !readU32(in, format) || !readBool(in, image.writeonly))
+                    return setErr(err, "Failed to read storage image: " + filepath);
+                image.format = static_cast<ColorFormat>(format);
+                stage.storageImages.push_back(image);
+            }
         }
 
         uint32_t texCount = 0;

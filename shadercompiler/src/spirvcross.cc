@@ -180,12 +180,26 @@ static void to_combined_image_samplers(spirv_cross::CompilerGLSL* compiler) {
 }
 
 static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cross::Compiler* compiler, const spirv_cross::ShaderResources& res, const input_t& input) {
-    if (input.stage_type == STAGE_COMPUTE && (!res.storage_images.empty() || !res.separate_images.empty() ||
+    if (!res.storage_images.empty() && input.stage_type != STAGE_COMPUTE) {
+        fprintf(stderr, "%s: storage images require a compute stage\n", input.filename.c_str());
+        return false;
+    }
+    if (input.stage_type == STAGE_COMPUTE && (res.storage_images.size() > MaxStorageImages || !res.separate_images.empty() ||
             !res.separate_samplers.empty() || res.storage_buffers.size() > MaxStorageBuffers ||
             res.uniform_buffers.size() > MaxUniformBlocks)) {
-        fprintf(stderr, "%s: compute supports up to %d storage buffers and %d uniform blocks, without images or samplers\n",
-                input.filename.c_str(), MaxStorageBuffers, MaxUniformBlocks);
+        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks, without sampled textures or samplers\n",
+                input.filename.c_str(), MaxStorageBuffers, MaxStorageImages, MaxUniformBlocks);
         return false;
+    }
+    for (const auto& image : res.storage_images) {
+        const auto& type = compiler->get_type(image.type_id);
+        if (type.image.dim != spv::Dim2D || type.image.arrayed || type.image.ms || !type.array.empty() ||
+                (type.image.format != spv::ImageFormatRgba8 && type.image.format != spv::ImageFormatRgba16f &&
+                 type.image.format != spv::ImageFormatR32f) || compiler->has_decoration(image.id, spv::DecorationNonWritable)) {
+            fprintf(stderr, "%s: '%s' must be a writable image2D with rgba8, rgba16f or r32f format\n",
+                    input.filename.c_str(), image.name.c_str());
+            return false;
+        }
     }
     for (const spirv_cross::Resource& ub_res: res.uniform_buffers) {
         const spirv_cross::SPIRType& ub_type = compiler->get_type(ub_res.base_type_id);
@@ -313,13 +327,20 @@ static void fix_bind_slots(spirv_cross::Compiler* compiler, const stage_type_t s
         }
     }
 
-    // storage buffers
-    {
-        uint32_t binding = base_slot(lang, stage_type, BindingType::STORAGE_BUFFER);
-        for (const spirv_cross::Resource& res: shader_resources.storage_buffers) {
-            compiler->set_decoration(res.id, spv::DecorationDescriptorSet, descriptor_set(lang, BindingType::STORAGE_BUFFER));
-            compiler->set_decoration(res.id, spv::DecorationBinding, binding++);
-        }
+    // D3D11 shares UAV registers between writable buffers and images. Read-only
+    // buffers use SRVs. Vulkan places both kinds of resource in set 1.
+    uint32_t bufferBinding = base_slot(lang, stage_type, BindingType::STORAGE_BUFFER);
+    uint32_t imageBinding = 0;
+    const bool sharedUav = lang && *lang == LANG_HLSL && !shader_resources.storage_images.empty();
+    for (const auto& res : shader_resources.storage_buffers) {
+        const bool uav = sharedUav && !compiler->get_buffer_block_flags(res.id).get(spv::DecorationNonWritable);
+        compiler->set_decoration(res.id, spv::DecorationDescriptorSet, descriptor_set(lang, BindingType::STORAGE_BUFFER));
+        compiler->set_decoration(res.id, spv::DecorationBinding, uav ? imageBinding++ : bufferBinding++);
+    }
+    if (lang && *lang == LANG_SPIRV) imageBinding = bufferBinding;
+    for (const auto& res : shader_resources.storage_images) {
+        compiler->set_decoration(res.id, spv::DecorationDescriptorSet, descriptor_set(lang, BindingType::IMAGE));
+        compiler->set_decoration(res.id, spv::DecorationBinding, imageBinding++);
     }
 }
 
@@ -350,6 +371,7 @@ static bool patch_spirv_bind_slots(std::vector<uint32_t>& bytecode, const stage_
     collect(res.separate_images);
     collect(res.separate_samplers);
     collect(res.storage_buffers);
+    collect(res.storage_images);
 
     // SPIRV binary layout: 5-word header, then instructions of
     // [wordcount<<16 | opcode, operands...]; OpDecorate is
@@ -545,6 +567,25 @@ static bool parse_stage_reflection(spirvcross_t& spirvcross, const spirv_cross::
         sb.type = storage_buffer_type_t::STRUCT;
 
         spirvcross.storage_buffers.push_back(sb);
+    }
+
+    for (const auto& res : shd_resources.storage_images) {
+        s_storage_image_t image;
+        image.name = res.name;
+        image.set = compiler->get_decoration(res.id, spv::DecorationDescriptorSet);
+        image.binding = compiler->get_decoration(res.id, spv::DecorationBinding);
+        image.writeonly = compiler->has_decoration(res.id, spv::DecorationNonReadable);
+        if (compiler->has_decoration(res.id, spv::DecorationNonWritable)) {
+            fprintf(stderr, "Storage image '%s' requires write access\n", res.name.c_str());
+            return false;
+        }
+        switch (compiler->get_type(res.type_id).image.format) {
+            case spv::ImageFormatRgba8: image.format = storage_format_t::RGBA8; break;
+            case spv::ImageFormatRgba16f: image.format = storage_format_t::RGBA16F; break;
+            case spv::ImageFormatR32f: image.format = storage_format_t::R32F; break;
+            default: return false;
+        }
+        spirvcross.storage_images.push_back(image);
     }
 
     // (separate) images

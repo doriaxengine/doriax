@@ -60,6 +60,14 @@ bool TextureRender::createFramebufferTexture(
         return false;
 }
 
+bool TextureRender::supportsStorageImage(ColorFormat format, bool readWrite){
+    return SokolTexture::supportsStorageImage(format, readWrite);
+}
+
+bool TextureRender::createStorageImage(const std::string& label, int width, int height, ColorFormat format){
+    return Engine::isViewLoaded() && !isCreated() && backend.createStorageImage(label, width, height, format);
+}
+
 bool TextureRender::createDynamicTexture(const std::string& label, int width, int height){
     return Engine::isViewLoaded() && !isCreated() &&
         backend.createDynamicTexture(label, width, height);

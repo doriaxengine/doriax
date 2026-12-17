@@ -83,12 +83,13 @@ SokolTexture::SokolTexture(){
     mipmaps = false;
 }
 
-SokolTexture::SokolTexture(const SokolTexture& rhs) noexcept: image(rhs.image), sampler(rhs.sampler), view(rhs.view), colorFormat(rhs.colorFormat), mipmaps(rhs.mipmaps) {}
+SokolTexture::SokolTexture(const SokolTexture& rhs) noexcept: image(rhs.image), sampler(rhs.sampler), view(rhs.view), storageView(rhs.storageView), colorFormat(rhs.colorFormat), mipmaps(rhs.mipmaps) {}
 
 SokolTexture& SokolTexture::operator=(const SokolTexture& rhs) noexcept{
     image = rhs.image;
     sampler = rhs.sampler;
     view = rhs.view;
+    storageView = rhs.storageView;
     colorFormat = rhs.colorFormat;
     mipmaps = rhs.mipmaps;
     return *this;
@@ -432,7 +433,7 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
 
 // made on this thread, valid or failed: not one still queued
 bool SokolTexture::canRemake(){
-    if (Engine::isAsyncThread() || image.id == SG_INVALID_ID || view.id == SG_INVALID_ID || !sg_isvalid())
+    if (storageView.id || Engine::isAsyncThread() || image.id == SG_INVALID_ID || view.id == SG_INVALID_ID || !sg_isvalid())
         return false;
 
     const sg_resource_state imageState = sg_query_image_state(image);
@@ -487,7 +488,7 @@ bool SokolTexture::createDynamicTexture(const std::string& label, int width, int
 }
 
 void SokolTexture::updateTexture(const void* data, size_t size){
-    if (image.id == SG_INVALID_ID || !data || size == 0)
+    if (storageView.id || image.id == SG_INVALID_ID || !data || size == 0)
         return;
 
     sg_image_data imageData = {};
@@ -577,10 +578,58 @@ void SokolTexture::createTextureView(const char* label){
 
 sg_pixel_format SokolTexture::getRenderTargetFormat(ColorFormat format){
     switch (format){
+        case ColorFormat::R32F: return SG_PIXELFORMAT_R32F;
         case ColorFormat::RED: return SG_PIXELFORMAT_R8;
         case ColorFormat::RGBA16F: return SG_PIXELFORMAT_RGBA16F;
         default: return SG_PIXELFORMAT_RGBA8;
     }
+}
+
+bool SokolTexture::supportsStorageImage(ColorFormat format, bool readWrite){
+    if (Engine::isAsyncThread() || !sg_isvalid() || !sg_query_features().compute ||
+        (format != ColorFormat::RGBA && format != ColorFormat::RGBA16F && format != ColorFormat::R32F))
+        return false;
+    const auto info = sg_query_pixelformat(getRenderTargetFormat(format));
+    return info.sample && info.write && (!readWrite || info.read);
+}
+
+bool SokolTexture::createStorageImage(const std::string& label, int width, int height, ColorFormat format){
+    if (image.id != SG_INVALID_ID || !supportsStorageImage(format, false) || width <= 0 || height <= 0 ||
+        width > sg_query_limits().max_image_size_2d || height > sg_query_limits().max_image_size_2d)
+        return false;
+
+    sg_image_desc desc = {};
+    desc.usage.storage_image = true;
+    desc.width = width;
+    desc.height = height;
+    desc.pixel_format = getRenderTargetFormat(format);
+    desc.label = label.c_str();
+    image = sg_make_image(desc);
+    if (!isCreated()){
+        destroyTexture();
+        return false;
+    }
+
+    // A texture view is sampled by drawing passes. Compute uses a separate writable view.
+    createTextureView(label.c_str());
+    sg_view_desc writable = {};
+    writable.storage_image.image = image;
+    writable.label = label.c_str();
+    storageView = sg_make_view(writable);
+    sg_sampler_desc sampling = {};
+    // Portable R32F shaders use a nonfiltering sampler even on devices that support linear filtering.
+    const bool linear = format != ColorFormat::R32F && sg_query_pixelformat(desc.pixel_format).filter;
+    sampling.min_filter = sampling.mag_filter = linear ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
+    sampling.wrap_u = sampling.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+    sampler = sg_make_sampler(sampling);
+    if (sg_query_view_state(view) != SG_RESOURCESTATE_VALID || sg_query_view_state(storageView) != SG_RESOURCESTATE_VALID ||
+        sg_query_sampler_state(sampler) != SG_RESOURCESTATE_VALID){
+        destroyTexture();
+        return false;
+    }
+    colorFormat = format;
+    mipmaps = false;
+    return true;
 }
 
 bool SokolTexture::createFramebufferTexture(
@@ -644,6 +693,13 @@ bool SokolTexture::createFramebufferTexture(
 
 // the view and the image, the sampler stays
 void SokolTexture::destroyImage(){
+    if (storageView.id && sg_isvalid()){
+        if (Engine::isAsyncThread())
+            SokolCmdQueue::add_command_destroy_view(storageView);
+        else
+            sg_destroy_view(storageView);
+    }
+    storageView.id = SG_INVALID_ID;
     if (view.id != SG_INVALID_ID && sg_isvalid()){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_destroy_view(view);

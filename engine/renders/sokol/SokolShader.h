@@ -13,7 +13,10 @@ namespace doriax{
     // textures and storage buffers share the sg_bindings.views[] bindspace, but
     // shader reflection (ShaderData) keeps independent slot counters for each type,
     // so storage-buffer view slots are placed after the texture range
-    enum { SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET = SG_MAX_VIEW_BINDSLOTS - 8 };
+    enum {
+        SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET = SG_MAX_VIEW_BINDSLOTS - 8,
+        SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET = SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET - 4
+    };
 
     class SokolShader{
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "SokolShader.h"
+#include "SokolTexture.h"
 
 #include "math/Vector3.h"
 #include "math/Vector4.h"
@@ -274,6 +275,20 @@ bool SokolShader::createShader(ShaderData& shaderData){
             sbdesc->wgsl_group1_binding_n = stage->storagebuffers[sb].binding;
             sbdesc->glsl_binding_n = stage->storagebuffers[sb].binding;
             sbdesc->spirv_set1_binding_n = stage->storagebuffers[sb].binding;
+        }
+
+        for (const auto& image : stage->storageImages){
+            if (shader_stage != SG_SHADERSTAGE_COMPUTE || !SokolTexture::supportsStorageImage(image.format, !image.writeonly))
+                return false;
+            auto& desc = shader_desc.views[SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET + image.slot].storage_image;
+            desc.stage = shader_stage;
+            desc.image_type = SG_IMAGETYPE_2D;
+            desc.access_format = SokolTexture::getRenderTargetFormat(image.format);
+            desc.writeonly = image.writeonly;
+            desc.hlsl_register_u_n = image.binding;
+            desc.msl_texture_n = image.binding;
+            desc.glsl_binding_n = image.binding;
+            desc.spirv_set1_binding_n = image.binding;
         }
 
         std::unordered_set<std::string> usedTextures;

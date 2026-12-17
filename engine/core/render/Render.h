@@ -229,7 +229,8 @@ namespace doriax{
         RED,
         RGBA,
         RED16, // single channel, 16-bit unsigned normalized (2 bytes/texel)
-        RGBA16F // four channels, 16-bit float, for HDR render targets
+        RGBA16F, // four channels, 16-bit float, for HDR render targets
+        R32F // single channel, 32-bit float, for storage images
     };
 
     enum class TextureFilter{

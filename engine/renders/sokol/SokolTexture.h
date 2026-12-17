@@ -15,6 +15,7 @@ namespace doriax{
         sg_image image;
         sg_sampler sampler;
         sg_view view;
+        sg_view storageView = {};
         ColorFormat colorFormat; // of a render target
         bool mipmaps;
 
@@ -66,6 +67,10 @@ namespace doriax{
                     TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV,
                     ColorFormat colorFormat = ColorFormat::RGBA, int numMipmaps = 1);
 
+        // A single-mip 2D image, writable in compute and sampleable in later passes.
+        static bool supportsStorageImage(ColorFormat format, bool readWrite = false);
+        bool createStorageImage(const std::string& label, int width, int height, ColorFormat format);
+
         bool createDynamicTexture(const std::string& label, int width, int height);
         bool createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,
                     TextureFilter filter, TextureWrap wrap);
@@ -90,6 +95,7 @@ namespace doriax{
         sg_image get();
         sg_sampler getSampler();
         sg_view getView();
+        sg_view getStorageView() const { return storageView; }
     };
 }
 

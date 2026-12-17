@@ -39,6 +39,15 @@ namespace doriax {
         std::vector<ShaderUniform> uniforms;
     };
 
+    struct ShaderStorageImage {
+        std::string name;
+        uint32_t set;
+        uint32_t binding;
+        uint32_t slot;
+        ColorFormat format;
+        bool writeonly;
+    };
+
     struct ShaderStorageBuffer {
         std::string name;
         std::string instName;
@@ -144,6 +153,7 @@ namespace doriax {
         std::vector<ShaderAttr> attributes;
         std::vector<ShaderUniformBlock> uniformblocks;
         std::vector<ShaderStorageBuffer> storagebuffers;
+        std::vector<ShaderStorageImage> storageImages;
         std::vector<ShaderTexture> textures;
         std::vector<ShaderSampler> samplers;
         std::vector<ShaderTextureSamplerPair> textureSamplerPairs;

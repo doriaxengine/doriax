@@ -29,6 +29,7 @@ namespace shadercompiler{
     inline static const int MaxImages = 16;
     inline static const int MaxSamplers = 16;
     inline static const int MaxStorageBuffers = 8;
+    inline static const int MaxStorageImages = 4;
     inline static const int MaxImageSamplers = 16;
     inline static const int MaxVertexAttribs = 16;
 
@@ -277,6 +278,16 @@ namespace shadercompiler{
         std::vector<s_uniform_t> uniforms;
     };
 
+    enum class storage_format_t { RGBA8, RGBA16F, R32F };
+
+    struct s_storage_image_t {
+        std::string name;
+        uint32_t set;
+        uint32_t binding;
+        storage_format_t format;
+        bool writeonly;
+    };
+
     struct s_storage_buffer_t {
         std::string name;
         std::string inst_name;
@@ -320,6 +331,7 @@ namespace shadercompiler{
         std::vector<s_attr_t> outputs;
         std::vector<s_uniform_block_t> uniform_blocks;
         std::vector<s_storage_buffer_t> storage_buffers;
+        std::vector<s_storage_image_t> storage_images;
         std::vector<s_texture_t> textures;
         std::vector<s_sampler_t> samplers;
         std::vector<s_texture_sampler_pair_t> texture_sampler_pairs;

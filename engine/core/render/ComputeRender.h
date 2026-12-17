@@ -11,13 +11,18 @@
 
 namespace doriax {
     class ShaderData;
+    class TextureRender;
 
-    // Use on the render thread between graphics passes. Buffers belong to the caller.
+    // Use on the render thread between graphics passes. The caller owns buffers and textures.
     class DORIAX_API ComputeRender {
     public:
         struct Storage {
             std::string name;
             BufferRender* buffer; // writable blocks require BufferUsage::IMMUTABLE
+        };
+        struct Image {
+            std::string name;
+            TextureRender* texture;
         };
         struct Uniforms {
             std::string name;
@@ -34,9 +39,11 @@ namespace doriax {
         static bool isSupported();
         bool create(const ShaderData& data);
         bool load(const std::string& path);
-        // Counts are workgroups, not individual threads. Bind by GLSL block name.
+        // Counts are workgroups, not individual threads.
+        // Bind buffers and uniforms by GLSL block name and images by GLSL uniform name.
         bool dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
-                      const std::vector<Uniforms>& uniforms = {});
+                      const std::vector<Uniforms>& uniforms = {},
+                      const std::vector<Image>& images = {});
         void destroy();
 
     private:

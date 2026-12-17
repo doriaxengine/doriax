@@ -1033,6 +1033,20 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
             stage.storagebuffers.push_back(ssb);
         }
 
+        for (const auto& image : cross.storage_images) {
+            ColorFormat format;
+            switch (image.format) {
+                case shadercompiler::storage_format_t::RGBA8: format = ColorFormat::RGBA; break;
+                case shadercompiler::storage_format_t::RGBA16F: format = ColorFormat::RGBA16F; break;
+                case shadercompiler::storage_format_t::R32F: format = ColorFormat::R32F; break;
+                default: throw std::runtime_error("Unsupported storage image format");
+            }
+            if (args.es && !image.writeonly && format != ColorFormat::R32F)
+                throw std::runtime_error("OpenGL ES requires r32f for read/write storage images");
+            stage.storageImages.push_back({image.name, image.set, image.binding,
+                uint32_t(stage.storageImages.size()), format, image.writeonly});
+        }
+
         // Textures
         for (const auto& tex : cross.textures) {
             ShaderTexture st;

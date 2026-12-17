@@ -3,6 +3,7 @@
 
 #include "render/ComputeRender.h"
 #include "Engine.h"
+#include "render/TextureRender.h"
 #include "SokolCmdQueue.h"
 #include "SokolShader.h"
 #include "shader/ShaderDataSerializer.h"
@@ -15,6 +16,7 @@ struct ComputeRender::Impl {
     sg_pipeline pipeline = {};
     std::vector<ShaderStorageBuffer> buffers;
     std::vector<ShaderUniformBlock> uniforms;
+    std::vector<ShaderStorageImage> images;
 
     ~Impl(){
         if (pipeline.id && sg_isvalid()){
@@ -45,6 +47,7 @@ bool ComputeRender::create(const ShaderData& data){
     const auto& stage = data.stages.front();
     if (stage.type != ShaderStageType::COMPUTE || (!stage.bytecode.data && stage.source.empty()) ||
         !stage.textures.empty() || !stage.samplers.empty() || !stage.textureSamplerPairs.empty() ||
+        int(stage.storageImages.size()) > sg_query_limits().max_storage_image_bindings_per_stage ||
         int(stage.storagebuffers.size()) > sg_query_limits().max_storage_buffer_bindings_per_stage)
         return false;
 
@@ -89,6 +92,7 @@ bool ComputeRender::create(const ShaderData& data){
     desc.compute = true;
     next->pipeline = sg_make_pipeline(desc);
     if (sg_query_pipeline_state(next->pipeline) != SG_RESOURCESTATE_VALID) return false;
+    next->images = stage.storageImages;
     next->buffers = stage.storagebuffers;
     next->uniforms = stage.uniformblocks;
     impl = std::move(next);
@@ -96,9 +100,9 @@ bool ComputeRender::create(const ShaderData& data){
 }
 
 bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
-                             const std::vector<Uniforms>& uniforms){
+                             const std::vector<Uniforms>& uniforms, const std::vector<Image>& images){
     if (!impl || !isSupported() || x <= 0 || y <= 0 || z <= 0 || x > 65535 || y > 65535 || z > 65535 ||
-        buffers.size() != impl->buffers.size() || uniforms.size() != impl->uniforms.size() ||
+        images.size() != impl->images.size() || buffers.size() != impl->buffers.size() || uniforms.size() != impl->uniforms.size() ||
         sg_query_pipeline_state(impl->pipeline) != SG_RESOURCESTATE_VALID)
         return false;
 
@@ -120,6 +124,19 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
         }
         bindings.views[SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET + block.slot] = view;
     }
+    for (const auto& image : impl->images){
+        auto it = std::find_if(images.begin(), images.end(), [&](const Image& i){ return i.name == image.name; });
+        if (it == images.end() || !it->texture || !it->texture->isCreated() ||
+            it->texture->getColorFormat() != image.format)
+            return false;
+        const sg_view view = it->texture->backend.getStorageView();
+        if (!view.id || sg_query_view_state(view) != SG_RESOURCESTATE_VALID) return false;
+        for (const auto& other : impl->images){
+            if (bindings.views[SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET + other.slot].id == view.id)
+                return false;
+        }
+        bindings.views[SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET + image.slot] = view;
+    }
     sg_range params[SG_MAX_UNIFORMBLOCK_BINDSLOTS] = {};
     for (const auto& block : impl->uniforms){
         auto it = std::find_if(uniforms.begin(), uniforms.end(), [&](const Uniforms& u){ return u.name == block.name; });
@@ -131,7 +148,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
     pass.compute = true;
     sg_begin_pass(pass);
     sg_apply_pipeline(impl->pipeline);
-    if (!impl->buffers.empty())
+    if (!impl->buffers.empty() || !impl->images.empty())
         sg_apply_bindings(bindings);
     for (const auto& block : impl->uniforms)
         sg_apply_uniforms(block.slot, params[block.slot]);
