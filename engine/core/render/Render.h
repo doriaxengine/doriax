@@ -309,7 +309,8 @@ namespace doriax{
 
     enum class ShaderStageType{
         VERTEX,
-        FRAGMENT
+        FRAGMENT,
+        COMPUTE
     };
     //-------End shader definition--------
 }

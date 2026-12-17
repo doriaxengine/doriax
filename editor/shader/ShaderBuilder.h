@@ -104,6 +104,7 @@ namespace doriax::editor {
         ShaderBuildResult buildShader(ShaderKey shaderKey, Project* project);
         // annotations of a shader file, with its includes
         static ShaderEffectAnnotations getShaderAnnotations(Project* project, const std::string& shader);
+        ShaderData buildComputeShader(const std::filesystem::path& file, ShaderBackend backend);
         ShaderData buildShaderForExport(ShaderKey shaderKey, Project* project, ShaderBackend backend, bool fogSky = true);
 
         // Replaces HLSL sources with the bytecode D3D11 would compile at every game start.

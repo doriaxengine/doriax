@@ -180,6 +180,13 @@ static void to_combined_image_samplers(spirv_cross::CompilerGLSL* compiler) {
 }
 
 static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cross::Compiler* compiler, const spirv_cross::ShaderResources& res, const input_t& input) {
+    if (input.stage_type == STAGE_COMPUTE && (!res.storage_images.empty() || !res.separate_images.empty() ||
+            !res.separate_samplers.empty() || res.storage_buffers.size() > MaxStorageBuffers ||
+            res.uniform_buffers.size() > MaxUniformBlocks)) {
+        fprintf(stderr, "%s: compute supports up to %d storage buffers and %d uniform blocks, without images or samplers\n",
+                input.filename.c_str(), MaxStorageBuffers, MaxUniformBlocks);
+        return false;
+    }
     for (const spirv_cross::Resource& ub_res: res.uniform_buffers) {
         const spirv_cross::SPIRType& ub_type = compiler->get_type(ub_res.base_type_id);
         for (int m_index = 0; m_index < (int)ub_type.member_types.size(); m_index++) {
@@ -245,7 +252,7 @@ uint32_t base_slot(const shadercompiler::lang_type_t* lang, const stage_type_t s
             if (*lang == LANG_MSL) {
                 res = MaxUniformBlocks;
             } else if (*lang == LANG_HLSL) {
-                res = MaxImages;
+                res = stage_type == STAGE_COMPUTE ? 0 : MaxImages;
             } else if (*lang == LANG_GLSL) {
                 if (stage_type == STAGE_FRAGMENT) {
                     res = MaxStorageBuffers;
@@ -425,6 +432,11 @@ static bool parse_stage_reflection(spirvcross_t& spirvcross, const spirv_cross::
 
     // Stage
     switch (compiler->get_execution_model()) {
+        case spv::ExecutionModelGLCompute:
+            spirvcross.stage_type = STAGE_COMPUTE;
+            for (unsigned axis = 0; axis < 3; ++axis)
+                spirvcross.local_size[axis] = compiler->get_execution_mode_argument(spv::ExecutionModeLocalSize, axis);
+            break;
         case spv::ExecutionModelVertex:   spirvcross.stage_type = STAGE_VERTEX; break;
         case spv::ExecutionModelFragment: spirvcross.stage_type = STAGE_FRAGMENT; break;
         default: fprintf(stderr, "INVALID Stage\n"); return false; break;
@@ -621,6 +633,9 @@ bool validate_inputs_and_outputs(std::vector<spirvcross_t>& spirvcrossvec, const
             fsIndex = s;
     }
 
+    if (vsIndex < 0 || fsIndex < 0)
+        return inputs.size() == 1 && inputs.front().stage_type == STAGE_COMPUTE;
+
     for (int o = 0; o < spirvcrossvec[vsIndex].outputs.size(); o++){
         bool found = false;
         shadercompiler::s_attr_t output = spirvcrossvec[vsIndex].outputs[o];
@@ -658,6 +673,9 @@ bool validate_inputs_and_outputs(std::vector<spirvcross_t>& spirvcrossvec, const
 
 bool shadercompiler::compile_to_lang(std::vector<spirvcross_t>& spirvcrossvec, const std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args){
     for (int i = 0; i < inputs.size(); i++){
+        if (inputs[i].stage_type == STAGE_COMPUTE && (inputs.size() != 1 ||
+                (args.lang == LANG_GLSL && args.version < (args.es ? 310 : 430))))
+            return false;
         // SPIRV (Vulkan): no cross-compilation, the SPIRV bytecode itself is the
         // output; only the set/binding decorations are patched to the sokol_gfx.h
         // Vulkan binding convention

@@ -3,7 +3,7 @@
 
 #include "shadercompiler.h"
 
-#include <iostream>
+#include <utility>
 #include <fstream>
 #include <string>
 
@@ -24,33 +24,21 @@ static bool load_string_from_file(std::string& buffer, std::string path){
 
 bool shadercompiler::load_input(std::vector<input_t>& inputs, const args_t& args){
 
-    std::string buffer;
-
-    if (!args.vert_file.empty()){
+    auto load = [&](stage_type_t type, const std::string& file){
+        if (file.empty()) return true;
+        std::string buffer;
         if (args.useBuffers){
-            if (args.fileBuffers.find(args.vert_file) == args.fileBuffers.end())
-                return false;
-            buffer = args.fileBuffers.at(args.vert_file);
-        }else{
-            if (!load_string_from_file(buffer, args.vert_file))
-                return false;
+            auto it = args.fileBuffers.find(file);
+            if (it == args.fileBuffers.end()) return false;
+            buffer = it->second;
+        }else if (!load_string_from_file(buffer, file)){
+            return false;
         }
+        inputs.push_back({type, file, std::move(buffer)});
+        return true;
+    };
 
-        inputs.push_back({STAGE_VERTEX, args.vert_file, buffer});
-    }
-    
-    if (!args.frag_file.empty()){
-        if (args.useBuffers){
-            if (args.fileBuffers.find(args.frag_file) == args.fileBuffers.end())
-                return false;
-            buffer = args.fileBuffers.at(args.frag_file);
-        }else{
-            if (!load_string_from_file(buffer, args.frag_file))
-                return false;
-        }
-
-        inputs.push_back({STAGE_FRAGMENT, args.frag_file, buffer});
-    }
-
-    return true;
+    if (!args.comp_file.empty())
+        return args.vert_file.empty() && args.frag_file.empty() && load(STAGE_COMPUTE, args.comp_file);
+    return load(STAGE_VERTEX, args.vert_file) && load(STAGE_FRAGMENT, args.frag_file);
 }

@@ -17,6 +17,7 @@
 #include "util/NativePlugins.h"
 #include "pool/ShaderPool.h"
 #include "shader/ShaderBuilder.h"
+#include "shader/ShaderDataSerializer.h"
 #include "logic/LogicGraphCompiler.h"
 #include "logic/LogicGraphJson.h"
 #include "shader/graph/ShaderGraphJson.h"
@@ -81,6 +82,7 @@ struct ExportCliOptions {
 };
 
 struct ShaderCliOptions {
+    fs::path computeFile;
     fs::path targetDir;
     std::set<ShaderBackend> backends;
     std::set<ShaderKey> shaderKeys;
@@ -397,11 +399,12 @@ static void printBenchmarkUsage(const std::string& commandName) {
 static void printShadersUsage(const std::string& commandName) {
     std::cout
         << "Usage:\n"
-        << "  " << commandName << " shaders --out <dir> --shader <spec> [options]\n\n"
+        << "  " << commandName << " shaders --out <dir> (--shader <spec> | --compute <file.comp>) [options]\n\n"
         << "Options:\n"
         << "  -o, --out <path>            Destination directory for generated shader files.\n"
         << "      --format <format>       binary, header, or json. Default: binary.\n"
         << "      --backend <list>        opengl, opengles, d3d11, metal-macos, metal-ios, vulkan, all. Can repeat.\n"
+        << "      --compute <file.comp>   Compile a standalone compute shader (binary or json, GL 4.3 / ES 3.1+).\n"
         << "      --shader <spec>         Shader type and optional properties, e.g. mesh:Uv1,Nor. Can repeat.\n"
         << "  -h, --help                  Show this help.\n\n"
         << "If no --backend is provided, all supported backends are used.\n"
@@ -497,6 +500,13 @@ static bool parseShadersArgs(int argc, char** argv, ShaderCliOptions& options, s
         } else if (arg == "--backend") {
             if (!requireValue(argc, argv, i, value, error)) return false;
             if (!parseBackendList(value, options.backends, error)) return false;
+        } else if (arg == "--compute") {
+            if (!requireValue(argc, argv, i, value, error)) return false;
+            if (!options.computeFile.empty() || fs::path(value).extension() != ".comp") {
+                error = "Provide one .comp file.";
+                return false;
+            }
+            options.computeFile = value;
         } else if (arg == "--shader") {
             if (!requireValue(argc, argv, i, value, error)) return false;
             ShaderKey key;
@@ -517,8 +527,12 @@ static bool parseShadersArgs(int argc, char** argv, ShaderCliOptions& options, s
         error = "Missing required --out path.";
         return false;
     }
-    if (options.shaderKeys.empty()) {
-        error = "Missing required --shader spec.";
+    if (!options.computeFile.empty() && (!options.shaderKeys.empty() || options.outputFormat == ShaderOutputFormat::Header)) {
+        error = "--compute requires binary or json output and cannot be combined with --shader.";
+        return false;
+    }
+    if (options.shaderKeys.empty() && options.computeFile.empty()) {
+        error = "Missing --shader or --compute.";
         return false;
     }
     if (options.backends.empty()) {
@@ -731,6 +745,26 @@ int CommandLine::runShadersCommand(int argc, char** argv, const char* executable
     engineRuntime.initialized = true;
     Engine::pauseGameEvents(true);
     Engine::setAsyncLoading(true);
+
+    if (!options.computeFile.empty()) {
+        try {
+            const fs::path targetDir = fs::absolute(options.targetDir);
+            fs::create_directories(targetDir);
+            ShaderBuilder builder;
+            for (auto backend : options.backends) {
+                auto data = builder.buildComputeShader(options.computeFile, backend);
+                const bool json = options.outputFormat == ShaderOutputFormat::Json;
+                const auto path = targetDir / (data.stages.front().name + (json ? ".json" : ".sdat"));
+                auto write = json ? ShaderDataSerializer::writeJsonToFile : ShaderDataSerializer::writeToFile;
+                if (!write(path.string(), 0, data, &error)) throw std::runtime_error(error);
+                std::cout << "Generated " << path.string() << "\n";
+            }
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << commandName << " shaders: " << e.what() << "\n";
+            return 1;
+        }
+    }
 
     ExportConfig config;
     config.targetDir = options.targetDir;

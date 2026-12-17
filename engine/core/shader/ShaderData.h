@@ -135,6 +135,7 @@ namespace doriax {
 
     struct ShaderStage{
         ShaderStageType type;
+        uint32_t localSize[3] = {1, 1, 1}; // compute threads per workgroup
         std::string name;
 
         std::string source;

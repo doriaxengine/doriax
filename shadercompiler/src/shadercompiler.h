@@ -71,6 +71,7 @@ namespace shadercompiler{
         
         std::string vert_file;
         std::string frag_file;
+        std::string comp_file;
 
         lang_type_t lang;
         int version;
@@ -94,7 +95,8 @@ namespace shadercompiler{
 
     enum stage_type_t{
         STAGE_VERTEX,
-        STAGE_FRAGMENT
+        STAGE_FRAGMENT,
+        STAGE_COMPUTE
     };
 
     struct input_t{
@@ -307,6 +309,7 @@ namespace shadercompiler{
     };
 
     struct spirvcross_t{
+        uint32_t local_size[3] = {1, 1, 1};
         stage_type_t stage_type;
         std::string entry_point;
 

@@ -20,7 +20,11 @@ constexpr uint32_t SDAT_MAGIC = 0x54414453; // 'S''D''A''T' little-endian
 // layout changes. To invalidate caches after a shader *source* change, bump the
 // cache directory version in App::getUserShaderCacheDir() instead.
 // v2 adds the declared shader parameters, v3 the shader flags.
-constexpr uint32_t SDAT_VERSION = 3;
+// Only compute files need v4. Keep graphics files readable by v3 runtimes.
+constexpr uint32_t SDAT_VERSION = 4;
+static uint32_t formatVersion(const ShaderData& data) {
+    return data.stages.size() == 1 && data.stages.front().type == ShaderStageType::COMPUTE ? SDAT_VERSION : 3;
+}
 
 // Sanity limits to guard against malformed files
 constexpr uint32_t kMaxString = 32u * 1024u * 1024u; // 32MB
@@ -157,7 +161,7 @@ void ShaderDataSerializerHelper::writeString(Writer& out, const std::string& s) 
 template <typename Writer>
 void ShaderDataSerializerHelper::writeShaderData(Writer& out, uint64_t shaderKey, const ShaderData& shaderData) {
     writeU32(out, SDAT_MAGIC);
-    writeU32(out, SDAT_VERSION);
+    writeU32(out, formatVersion(shaderData));
     writeU64(out, shaderKey);
 
     writeU32(out, static_cast<uint32_t>(shaderData.lang));
@@ -168,6 +172,8 @@ void ShaderDataSerializerHelper::writeShaderData(Writer& out, uint64_t shaderKey
 
     for (const auto& stage : shaderData.stages) {
         writeU32(out, static_cast<uint32_t>(stage.type));
+        if (stage.type == ShaderStageType::COMPUTE)
+            for (uint32_t count : stage.localSize) writeU32(out, count);
         writeString(out, stage.name);
         writeString(out, stage.source);
 
@@ -286,6 +292,7 @@ const char* ShaderDataSerializerHelper::shaderStageName(ShaderStageType type) {
     switch (type) {
         case ShaderStageType::VERTEX:   return "vertex";
         case ShaderStageType::FRAGMENT: return "fragment";
+        case ShaderStageType::COMPUTE:  return "compute";
         default:                                return "unknown";
     }
 }
@@ -293,7 +300,7 @@ const char* ShaderDataSerializerHelper::shaderStageName(ShaderStageType type) {
 nlohmann::json ShaderDataSerializerHelper::shaderDataToJson(uint64_t shaderKey, const ShaderData& shaderData) {
     nlohmann::json root;
     root["magic"] = "SDAT";
-    root["version"] = SDAT_VERSION;
+    root["version"] = formatVersion(shaderData);
     root["shaderKey"] = shaderKey;
     root["lang"] = shaderLangName(shaderData.lang);
     root["langValue"] = static_cast<uint32_t>(shaderData.lang);
@@ -304,6 +311,8 @@ nlohmann::json ShaderDataSerializerHelper::shaderDataToJson(uint64_t shaderKey, 
     for (const auto& stage : shaderData.stages) {
         nlohmann::json stageJson;
         stageJson["type"] = shaderStageName(stage.type);
+        if (stage.type == ShaderStageType::COMPUTE)
+            stageJson["localSize"] = stage.localSize;
         stageJson["typeValue"] = static_cast<uint32_t>(stage.type);
         stageJson["name"] = stage.name;
         stageJson["source"] = stage.source;
@@ -498,6 +507,19 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
     if (shaderData.parameters.size() > kMaxParameters)
         return ShaderDataSerializerHelper::setErr(err, "Too many shader parameters (limit " + std::to_string(kMaxParameters) + ")");
     for (const ShaderStage& stage : shaderData.stages) {
+        if (stage.type == ShaderStageType::COMPUTE) {
+            if (shaderData.stages.size() != 1)
+                return ShaderDataSerializerHelper::setErr(err, "Compute shaders require a single stage");
+            // Sokol's Metal validator multiplies all three dimensions as signed ints.
+            uint32_t threads = 1;
+            for (uint32_t count : stage.localSize) {
+                if (!count || count > std::numeric_limits<int>::max() / threads)
+                    return ShaderDataSerializerHelper::setErr(err, "Invalid compute workgroup size");
+                threads *= count;
+            }
+            if (shaderData.lang == ShaderLang::MSL && threads % 32 != 0)
+                return ShaderDataSerializerHelper::setErr(err, "Metal requires a multiple of 32 threads per workgroup");
+        }
         if (stage.attributes.size() > kMaxAttributes || stage.uniformblocks.size() > kMaxUniformBlocks ||
             stage.storagebuffers.size() > kMaxStorageBuffers || stage.textures.size() > kMaxTextures ||
             stage.samplers.size() > kMaxSamplers || stage.textureSamplerPairs.size() > kMaxTextureSamplerPairs)
@@ -537,14 +559,15 @@ bool ShaderDataSerializer::writeToFile(const std::string& filepath, uint64_t sha
 }
 
 bool ShaderDataSerializer::writeToBytes(std::vector<unsigned char>& outBytes, uint64_t shaderKey, const ShaderData& shaderData, std::string* err) {
-    (void)err;
     outBytes.clear();
+    if (!validate(shaderData, err)) return false;
     ShaderDataSerializerHelper::ByteWriter writer{outBytes};
     ShaderDataSerializerHelper::writeShaderData(writer, shaderKey, shaderData);
     return true;
 }
 
 bool ShaderDataSerializer::writeJsonToFile(const std::string& filepath, uint64_t shaderKey, const ShaderData& shaderData, std::string* err) {
+    if (!validate(shaderData, err)) return false;
     const std::string json = ShaderDataSerializerHelper::shaderDataToJson(shaderKey, shaderData).dump(4) + "\n";
 
     File out;
@@ -623,7 +646,14 @@ bool ShaderDataSerializerHelper::readShaderData(FileData& in, const std::string&
         if (!readU32(in, stageType)) {
             return setErr(err, "Failed to read stage type: " + filepath);
         }
+        if (stageType > static_cast<uint32_t>(ShaderStageType::COMPUTE))
+            return setErr(err, "Unknown shader stage: " + filepath);
         stage.type = static_cast<ShaderStageType>(stageType);
+        if (stage.type == ShaderStageType::COMPUTE) {
+            if (version < 4 || stageCount != 1) return setErr(err, "Invalid compute stage: " + filepath);
+            for (uint32_t& count : stage.localSize)
+                if (!readU32(in, count) || !count) return setErr(err, "Invalid workgroup size: " + filepath);
+        }
 
         if (!readString(in, stage.name) || !readString(in, stage.source)) {
             return setErr(err, "Failed to read stage strings: " + filepath);
@@ -895,6 +925,7 @@ bool ShaderDataSerializerHelper::readShaderData(FileData& in, const std::string&
         }
     }
 
+    if (!ShaderDataSerializer::validate(tmp, err)) return false;
     outShaderData = tmp;
     return true;
 }

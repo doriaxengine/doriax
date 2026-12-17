@@ -907,6 +907,7 @@ ShaderStageType editor::ShaderBuilder::mapStageType(shadercompiler::stage_type_t
     switch(type) {
         case STAGE_VERTEX:   return ShaderStageType::VERTEX;
         case STAGE_FRAGMENT: return ShaderStageType::FRAGMENT;
+        case STAGE_COMPUTE:  return ShaderStageType::COMPUTE;
         default:             return ShaderStageType::VERTEX;
     }
 }
@@ -974,6 +975,7 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
     for (const auto& cross : spirvcrossvec) {
         ShaderStage stage;
         stage.type = mapStageType(cross.stage_type);
+        std::copy_n(cross.local_size, 3, stage.localSize);
         stage.name = args.output_basename;  // Using output basename for stage name
         stage.source = cross.source;
 
@@ -1941,6 +1943,32 @@ ShaderData editor::ShaderBuilder::buildShaderForExport(ShaderKey shaderKey, Proj
     return shaderData;
 }
 
+ShaderData editor::ShaderBuilder::buildComputeShader(const std::filesystem::path& file, ShaderBackend backend) {
+    auto args = shadercompiler::initialize_args();
+    applyShaderBackend(args, backend);
+    if (args.lang == shadercompiler::LANG_GLSL)
+        args.version = args.es ? 310 : 430;
+    args.comp_file = file.string();
+    args.include_dir = file.parent_path().string();
+    const std::string suffix = args.lang == shadercompiler::LANG_GLSL
+        ? ShaderPool::getShaderLangStr(ShaderLang::GLSL, args.version, args.es)
+        : ShaderPool::getShaderLangStr(backend);
+    args.output_basename = file.stem().string() + "_" + suffix;
+
+    std::vector<shadercompiler::input_t> inputs;
+    std::vector<shadercompiler::spirv_t> spirv(1);
+    std::vector<shadercompiler::spirvcross_t> output(1);
+    if (!shadercompiler::load_input(inputs, args) || !shadercompiler::compile_to_spirv(spirv, inputs, args) ||
+            !shadercompiler::compile_to_lang(output, spirv, inputs, args))
+        throw std::runtime_error("Cannot compile compute shader " + args.comp_file);
+
+    ShaderData data = convertToShaderData(output, inputs, args);
+    const auto error = getShaderDataError(data);
+    if (!error.empty()) throw std::runtime_error(error);
+    if (args.lang == shadercompiler::LANG_HLSL) compileHlslBytecode(data);
+    return data;
+}
+
 void editor::ShaderBuilder::compileHlslBytecode(ShaderData& shaderData) {
 #ifdef _WIN32
     static const pD3DCompile d3dCompile = []() -> pD3DCompile {
@@ -1953,7 +1981,8 @@ void editor::ShaderBuilder::compileHlslBytecode(ShaderData& shaderData) {
 
     for (ShaderStage& stage : shaderData.stages) {
         // Target and flags of sokol_gfx compiling the source
-        const char* target = (stage.type == ShaderStageType::VERTEX) ? "vs_5_0" : "ps_5_0";
+        const char* target = stage.type == ShaderStageType::COMPUTE ? "cs_5_0" :
+                             stage.type == ShaderStageType::VERTEX ? "vs_5_0" : "ps_5_0";
         ID3DBlob* code = nullptr;
         ID3DBlob* messages = nullptr;
         HRESULT hr = d3dCompile(stage.source.c_str(), stage.source.size(), nullptr, nullptr, nullptr, "main", target,

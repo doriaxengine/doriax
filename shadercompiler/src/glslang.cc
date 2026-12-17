@@ -178,6 +178,8 @@ static EShLanguage get_stage(stage_type_t stage_type){
         return EShLangVertex;
     }else if (stage_type == STAGE_FRAGMENT){
         return EShLangFragment;
+    }else if (stage_type == STAGE_COMPUTE){
+        return EShLangCompute;
     }else{
         fprintf(stderr, "Not a valid stage input type");
         return EShLangVertex;
