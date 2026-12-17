@@ -102,6 +102,7 @@ namespace doriax::editor{
         // Active during startup and project changes; scene editing waits until loading finishes.
         bool projectLoading = true;
         bool pumpingLoading = false;
+        bool openingScene = false;
         bool preparingExport = false;
         std::queue<std::function<void()>> pendingSceneExports;
         bool shuttingDown = false;

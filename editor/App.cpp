@@ -985,7 +985,7 @@ void editor::App::showFooter(){
         } else if (isSaving || isAnySaving) {
             ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_FLOPPY_DISK " Saving scene");
             statusShown = true;
-        } else if (isLoading) {
+        } else if (isLoading || project.isOpeningScene()) {
             ImGui::TextColored(ImVec4(0.4f, 0.7f, 1.0f, 1.0f), ICON_FA_SPINNER " Loading scene");
             statusShown = true;
         } else if (isCancelling) {
@@ -1169,7 +1169,7 @@ void editor::App::showAlert(){
         if (ImGui::BeginPopupModal((alert.title + "##AlertModal").c_str(), nullptr, flags)) {
             // the agent opened another project before the user answered
             if (!alert.project.empty() && alert.project != project.getProjectPath()) {
-                alert.needShow = false;
+                alert = {};
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
                 return;
@@ -1250,6 +1250,7 @@ void editor::App::showAlert(){
                 }
             }
             ImGui::EndPopup();
+            if (!alert.needShow) alert = {};
         }
     }
 }
@@ -2527,6 +2528,24 @@ void editor::App::processProjectChange() {
         requestRedraw();
         return;
     }
+    // Entity creation needs the main thread. Run it between ImGui frames so
+    // Stream's progress callbacks can pump native events and the loading view.
+    if (project.isOpeningScene() && !pendingProjectChange && !exportWindow.isRunning() && !hasOpenDialog()) {
+        projectLoading = openingScene = true;
+        lastLoadingFrame = std::chrono::steady_clock::now();
+        try {
+            project.updateSceneOpen();
+        } catch (const std::exception& e) {
+            Out::error("Failed to open scene: %s", e.what());
+            registerAlert("Error", "Failed to open scene file!");
+        } catch (...) {
+            Out::error("Unexpected error opening scene");
+            registerAlert("Error", "Failed to open scene file!");
+        }
+        projectLoading = openingScene = false;
+        if (!project.isOpeningScene()) requestRedraw();
+        return;
+    }
     if (!pendingProjectChange || exportWindow.isRunning()) return;
     auto change = std::move(pendingProjectChange);
     pendingProjectChange = nullptr;
@@ -3003,6 +3022,7 @@ void editor::App::setWindowFocused(bool focused) {
 }
 
 void editor::App::shutdownBackgroundWork() {
+    project.cancelSceneOpen();
     {
         std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
         shuttingDown = true;
@@ -3035,7 +3055,7 @@ void editor::App::engineShutdown(){
 }
 
 void editor::App::addNewSceneToDock(uint32_t sceneId){
-    if (isInitialized && !projectLoading){
+    if (isInitialized && (!projectLoading || openingScene)){
         const std::string windowName = "###Scene" + std::to_string(sceneId);
         const SceneProject* sceneProject = project.getScene(sceneId);
         const bool isUnsavedScene = sceneProject && sceneProject->filepath.empty();
@@ -3716,6 +3736,11 @@ void editor::App::exit() {
     // Cancel first. A subsequent close follows the normal unsaved-work checks.
     if (preparingExport || exportWindow.isRunning()) {
         exportWindow.cancel();
+        return;
+    }
+    if (openingScene) {
+        // Check unsaved tabs after the loading pump returns.
+        enqueueMainThreadTask([this]() { exit(); });
         return;
     }
     if (projectLoading) {

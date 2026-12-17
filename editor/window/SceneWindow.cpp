@@ -344,34 +344,21 @@ void editor::SceneWindow::requestOpenParentScene(uint32_t childSceneId, uint32_t
             Out::warning("Cannot open a new scene while a scene is playing.");
             return;
         }
-        if (!project->getScene(childSceneId) || !project->getScene(parentSceneId)) {
+        const SceneProject* parent = project->getScene(parentSceneId);
+        if (!parent || project->getSelectedSceneId() != childSceneId) return;
+
+        if (!parent->opened) {
+            if (!parent->filepath.empty()) project->requestOpenScene(parent->filepath);
             return;
         }
 
+        // An existing tab (including an unsaved parent) only needs focus.
         project->checkUnsavedAndExecute(childSceneId, [this, childSceneId, parentSceneId]() {
-            if (project->isAnyScenePlaying()) {
-                Out::warning("Cannot open a new scene while a scene is playing.");
-                return;
-            }
-
-            SceneProject* parentScene = project->getScene(parentSceneId);
-            if (!parentScene) {
-                return;
-            }
-
-            const fs::path parentPath = parentScene->filepath;
+            const SceneProject* parent = project->getScene(parentSceneId);
+            if (!parent || !parent->opened || project->isAnyScenePlaying()) return;
+            project->setSelectedSceneId(parentSceneId);
+            focusSceneWindow(*parent);
             project->closeScene(childSceneId, true);
-
-            if (parentPath.empty()) {
-                project->setSelectedSceneId(parentSceneId);
-            } else {
-                project->openScene(parentPath, false);
-            }
-
-            parentScene = project->getScene(parentSceneId);
-            if (parentScene && parentScene->opened) {
-                focusSceneWindow(*parentScene);
-            }
         });
     });
 }

@@ -696,7 +696,11 @@ namespace doriax::editor{
         bool clearEntityReferencesInScene(SceneProject& sceneProject, uint32_t sceneId);
         void purgeReferencesToScene(uint32_t sceneId);
         std::vector<std::filesystem::path> findProjectFiles(const std::function<bool(const std::string&)>& matches) const;
-        void openSceneInternal(fs::path filepath, uint32_t sceneToClose);
+        struct SceneFile;
+        std::future<std::shared_ptr<SceneFile>> pendingSceneOpen;
+        void readSceneForOpen(fs::path path, uint32_t previous, bool confirmed);
+        void openSceneInternal(fs::path filepath, uint32_t sceneToClose, const SceneFile* prepared = nullptr);
+        bool loadSceneInternal(fs::path filepath, bool opened, bool isNewScene, bool loadSceneData, const SceneFile* prepared);
         // false when another editor holds the folder
         bool lockFolder(const std::filesystem::path& path, ProjectLock& lock) const;
 
@@ -737,8 +741,8 @@ namespace doriax::editor{
         // Live-derive the shader keys a scene needs from its current components
         // (used at scene save and by the Export window's pre-populated list).
         void collectSceneShaderKeys(const SceneProject* sceneProject, std::set<ShaderKey>& shaderKeys, bool includeRuntimeEntities = false) const;
-        std::string hashShaderKeySources(const SceneProject* sceneProject, const YAML::Node& sceneNode) const;
-        bool hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode) const;
+        std::string hashShaderKeySources(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash = {}) const;
+        bool hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash = {}) const;
         // Changes not drawn yet or pending loads would leave a save without all its keys
         bool wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const;
 
@@ -1056,6 +1060,11 @@ namespace doriax::editor{
         // the file may be unreadable only in this checkout
         bool loadScene(fs::path filepath, bool opened, bool isNewScene = true, bool loadSceneData = true);
         void openScene(fs::path filepath, bool closePrevious = true);
+        // Interactive opens prepare the file off the UI thread. Automation needs the scene immediately.
+        void requestOpenScene(fs::path filepath, bool closePrevious = true);
+        bool isOpeningScene() const { return pendingSceneOpen.valid(); }
+        void updateSceneOpen();
+        void cancelSceneOpen() { pendingSceneOpen = {}; }
         void closeScene(uint32_t sceneId, bool systemClose = false);
         void removeScene(uint32_t sceneId);
 

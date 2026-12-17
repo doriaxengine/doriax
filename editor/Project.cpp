@@ -48,6 +48,7 @@
 #include "util/RichText.h"
 #include "command/CommandHandle.h"
 #include "util/FileHash.h"
+#include "thread/ThreadPoolManager.h"
 #include "command/type/DeleteEntityCmd.h"
 #include "command/type/CreateEntityCmd.h"
 #include "command/type/MoveEntityOrderCmd.h"
@@ -6686,8 +6687,8 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
 }
 
 // The scene file and the bundle versions its instances hold, which it doesn't store
-std::string editor::Project::hashShaderKeySources(const SceneProject* sceneProject, const YAML::Node& sceneNode) const {
-    std::string sources = Stream::hashSceneContent(sceneNode);
+std::string editor::Project::hashShaderKeySources(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash) const {
+    std::string sources = contentHash.empty() ? Stream::hashSceneContent(sceneNode) : contentHash;
     for (const auto& bundlePath : sceneNode["bundles"]) {
         auto it = sceneProject->bundleHashes.find(bundlePath.as<std::string>());
         sources += "\n" + bundlePath.as<std::string>() + " " + (it != sceneProject->bundleHashes.end() ? it->second : std::string());
@@ -6695,14 +6696,14 @@ std::string editor::Project::hashShaderKeySources(const SceneProject* sceneProje
     return SHA1::hash(sources);
 }
 
-bool editor::Project::hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode) const {
+bool editor::Project::hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash) const {
     // older editors saved keys without a hash
     if (!sceneNode["shaderKeysHash"]) {
         return !sceneNode["shaderKeys"];
     }
     // An empty hash explicitly marks stale keys. Avoid emitting the whole scene to compare it.
     const auto hash = sceneNode["shaderKeysHash"].as<std::string>();
-    return hash.empty() || hash != hashShaderKeySources(sceneProject, sceneNode);
+    return hash.empty() || hash != hashShaderKeySources(sceneProject, sceneNode, contentHash);
 }
 
 void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, std::set<ShaderKey>& keys, bool includeRuntimeEntities) const {
@@ -7252,7 +7253,23 @@ void editor::Project::cleanupPlaySession(const std::shared_ptr<PlaySession>& ses
     }
 }
 
+struct editor::Project::SceneFile {
+    fs::path path;
+    fs::file_time_type time;
+    std::uintmax_t size;
+    std::string hash;
+    YAML::Node root;
+    std::string contentHash;
+    uint32_t sceneToClose;
+    bool confirmed = false;
+    uint64_t revision = 0;
+};
+
 bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene, bool loadSceneData){
+    return loadSceneInternal(filepath, opened, isNewScene, loadSceneData, nullptr);
+}
+
+bool editor::Project::loadSceneInternal(fs::path filepath, bool opened, bool isNewScene, bool loadSceneData, const SceneFile* prepared){
     // Both outside the try so a failure can undo exactly what was built. The file is
     // parsed before anything is appended, so only this call's own entry may be popped.
     SceneProject* targetScene = nullptr;
@@ -7272,12 +7289,12 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
             fullPath = getProjectPath() / fullPath;
         }
 
-        editor::getEditorHost().reportLoadingProgress("Loading scenes...");
+        editor::getEditorHost().reportLoadingProgress("Loading scene");
         // Before reading, so a write during the load still counts
         std::error_code timeError;
-        const fs::file_time_type fileTime = opened ? fs::last_write_time(fullPath, timeError) : fs::file_time_type{};
-        const std::string fileHash = opened ? hashFile(fullPath) : std::string();
-        YAML::Node sceneNode = TextEncoding::loadYamlFile(fullPath);
+        const auto fileTime = prepared ? prepared->time : (opened ? fs::last_write_time(fullPath, timeError) : fs::file_time_type{});
+        const auto fileHash = prepared ? prepared->hash : (opened ? hashFile(fullPath) : std::string());
+        YAML::Node sceneNode = prepared ? prepared->root : TextEncoding::loadYamlFile(fullPath);
 
         if (isNewScene) {
             scenes.emplace_back();
@@ -7352,7 +7369,7 @@ bool editor::Project::loadScene(fs::path filepath, bool opened, bool isNewScene,
 
             targetScene->bundleHashes.clear();
             loadSceneProjectData(targetScene, sceneNode);
-            targetScene->shaderKeysStale = hasStaleShaderKeys(targetScene, sceneNode);
+            targetScene->shaderKeysStale = hasStaleShaderKeys(targetScene, sceneNode, prepared ? prepared->contentHash : std::string());
         }
 
         if (opened){
@@ -7472,7 +7489,110 @@ void editor::Project::discardHalfLoadedScene(SceneProject* sceneProject, bool ap
     }
 }
 
+void editor::Project::requestOpenScene(fs::path filepath, bool closePrevious) {
+    const SceneProject* target = getScene(findSceneByPath(filepath));
+    if (!target || target->opened || isAnyScenePlaying()) {
+        openScene(filepath, closePrevious);
+        return;
+    }
+
+    const auto path = getProjectPath() / target->filepath;
+    const auto previous = closePrevious ? selectedScene : NULL_PROJECT_SCENE;
+    if (previous != NULL_PROJECT_SCENE && hasSceneUnsavedChanges(previous)) {
+        cancelSceneOpen();
+        // Saving the parent may rewrite an inline child, even with unchanged
+        // timestamp and size. Only read the target after the decision.
+        checkUnsavedAndExecute(previous, [this, previous, path]() {
+            if (!isOpeningScene() && previous == selectedScene && getScene(findSceneByPath(path))) {
+                readSceneForOpen(path, previous, true);
+            }
+        });
+        return;
+    }
+    readSceneForOpen(path, previous, false);
+}
+
+void editor::Project::readSceneForOpen(fs::path path, uint32_t previous, bool confirmed) {
+    // Publish the result before waking the backend. A wake inside a packaged
+    // task can arrive before its future is ready, leaving an idle editor asleep.
+    std::promise<std::shared_ptr<SceneFile>> result;
+    pendingSceneOpen = result.get_future();
+    const auto mainThread = std::this_thread::get_id();
+    const auto revision = CommandHistory::getTotalRevision();
+    // The final owner may be a superseded future or a rejected open. Free the
+    // YAML tree off the UI thread in all cases, including those early exits.
+    auto dispose = [mainThread](SceneFile* data) noexcept {
+        std::unique_ptr<SceneFile> file(data);
+        if (std::this_thread::get_id() != mainThread) return;
+        try {
+            ThreadPoolManager::enqueueIfRunning([file = std::move(file)]() mutable { file.reset(); });
+        } catch (...) {
+            // The unique_ptr still releases the file if queuing fails.
+        }
+    };
+    ThreadPoolManager::getInstance().enqueue([path, previous, confirmed, revision, dispose, result = std::move(result)]() mutable {
+        try {
+            auto file = std::shared_ptr<SceneFile>(new SceneFile, dispose);
+            file->path = path;
+            file->sceneToClose = previous;
+            file->confirmed = confirmed;
+            file->revision = revision;
+            file->time = fs::last_write_time(path);
+            file->size = fs::file_size(path);
+            file->hash = hashFileContents(path);
+            file->root = TextEncoding::loadYamlFile(path);
+            const YAML::Node& root = file->root;
+            if (!root.IsMap()) throw std::runtime_error("Expected a scene mapping");
+            // Bundle hashes are available only after loading the instances.
+            if (root["shaderKeysHash"] && !root["shaderKeysHash"].as<std::string>().empty()) {
+                file->contentHash = Stream::hashSceneContent(root);
+            }
+            result.set_value(std::move(file));
+        } catch (...) {
+            result.set_exception(std::current_exception());
+        }
+        // The backends wake for queued tasks even when rendering is idle.
+        getEditorHost().enqueueMainThreadTask([] {});
+    });
+    getEditorHost().requestFrame();
+}
+
+void editor::Project::updateSceneOpen() {
+    if (!pendingSceneOpen.valid() ||
+        pendingSceneOpen.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+
+    std::shared_ptr<SceneFile> file;
+    try {
+        file = pendingSceneOpen.get();
+    } catch (const std::exception& e) {
+        Out::error("Failed to open scene: %s", e.what());
+        getEditorHost().registerAlert("Error", "Failed to open scene file!");
+        return;
+    }
+
+    // Edits made during the read must also go through the unsaved-changes prompt.
+    if (isAnyScenePlaying()) return;
+    const auto previous = file->sceneToClose;
+    if (previous != NULL_PROJECT_SCENE && previous != selectedScene) return;
+    if (!getScene(findSceneByPath(file->path))) return;
+    // A discard covers only the edits that existed at the time of the decision.
+    if (file->revision != CommandHistory::getTotalRevision()) file->confirmed = false;
+    std::error_code ec;
+    if (fs::last_write_time(file->path, ec) != file->time || ec ||
+        fs::file_size(file->path, ec) != file->size || ec) {
+        readSceneForOpen(file->path, previous, file->confirmed);
+        return;
+    }
+    if (!file->confirmed && previous != NULL_PROJECT_SCENE && hasSceneUnsavedChanges(previous)) {
+        requestOpenScene(file->path);
+        return;
+    }
+
+    openSceneInternal(file->path, previous, file.get());
+}
+
 void editor::Project::openScene(fs::path filepath, bool closePrevious){
+    cancelSceneOpen();
     if (isAnyScenePlaying()){
         Out::warning("Cannot open a new scene while a scene is playing.");
         return;
@@ -7491,7 +7611,7 @@ void editor::Project::openScene(fs::path filepath, bool closePrevious){
     });
 }
 
-void editor::Project::openSceneInternal(fs::path filepath, uint32_t sceneToClose){
+void editor::Project::openSceneInternal(fs::path filepath, uint32_t sceneToClose, const SceneFile* prepared){
     if (filepath.is_relative()) {
         filepath = getProjectPath() / filepath;
     }
@@ -7513,15 +7633,57 @@ void editor::Project::openSceneInternal(fs::path filepath, uint32_t sceneToClose
             }
             return;
         }
-        // If expanded inline, unload inline data first so loadScene can reload fully
+        const auto targetId = it->id;
         if (it->expandedInline) {
-            unloadChildSceneInline(it->id);
+            // Decode into the usual project slot so bundle lookups still see the
+            // scene being built. Keep the old inline scene and its registrations
+            // separate until the replacement has decoded successfully.
+            getEditorHost().flushSceneMaterialWrites(targetId);
+            const auto backupId = allocateSceneId();
+            if (backupId == NULL_PROJECT_SCENE) return;
+            auto moveInstances = [this](uint32_t from, uint32_t to) {
+                for (auto& [path, bundle] : entityBundles) {
+                    auto instances = bundle.instances.extract(from);
+                    if (instances.empty()) continue;
+                    instances.key() = to;
+                    bundle.instances.insert(std::move(instances));
+                }
+            };
+            moveInstances(targetId, backupId);
+            decltype(materialFileLinks) links;
+            for (auto link = materialFileLinks.begin(); link != materialFileLinks.end();) {
+                if (std::get<0>(link->first) == targetId) {
+                    links.insert(materialFileLinks.extract(link++));
+                } else {
+                    ++link;
+                }
+            }
+
+            SceneProject replacement{};
+            replacement.id = targetId;
+            replacement.name = it->name;
+            replacement.filepath = it->filepath;
+            replacement.opened = false;
+            replacement.sceneType = it->sceneType;
+            replacement.displaySettings = it->displaySettings;
+            replacement.editorCameraState = it->editorCameraState;
+            std::swap(*it, replacement);
+            if (!loadSceneInternal(filepath, true, false, true, prepared)) {
+                std::swap(*it, replacement);
+                moveInstances(backupId, targetId);
+                materialFileLinks.merge(links);
+                return;
+            }
+            deleteSceneProject(&replacement);
+            cleanupEntityBundlesForScene(backupId);
+            markParentScenesNeedUpdate(targetId);
+            getEditorHost().clearSceneWindowState(targetId);
+        } else if (!loadSceneInternal(filepath, true, false, true, prepared)) {
+            return;
         }
-        // Scene exists in project but is closed
-        if (sceneToClose != NULL_PROJECT_SCENE && sceneToClose != it->id) {
+        if (sceneToClose != NULL_PROJECT_SCENE && sceneToClose != targetId) {
             closeScene(sceneToClose, true);
         }
-        loadScene(filepath, true, false, true);
         // The project already lists this scene; only the open tabs changed.
         saveWorkspaceFile();
         return;
@@ -7532,10 +7694,10 @@ void editor::Project::openSceneInternal(fs::path filepath, uint32_t sceneToClose
         "Add Scene",
         "This scene is not part of the current project. Do you want to add it?",
         [this, filepath, sceneToClose]() {
+            if (!loadScene(filepath, true, true, true)) return;
             if (sceneToClose != NULL_PROJECT_SCENE) {
                 closeScene(sceneToClose, true);
             }
-            loadScene(filepath, true, true, true);
             saveProjectFile();
         },
         []() {
@@ -8179,6 +8341,7 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
 }
 
 void editor::Project::resetConfigs() {
+    cancelSceneOpen();
     // its build reads the scenes dropped below
     stopDebug();
     debugger.reset();

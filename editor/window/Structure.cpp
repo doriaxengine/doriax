@@ -1634,7 +1634,7 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
     if (node.isChildScene && nodeHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         SceneProject* childScene = project->getScene(node.childSceneId);
         if (childScene) {
-            project->openScene(childScene->filepath);
+            project->requestOpenScene(childScene->filepath);
         }
     }
 

@@ -35,6 +35,15 @@ namespace doriax {
         static ThreadPoolManager& getInstance();
         static void initialize(size_t maxThreads = std::thread::hardware_concurrency());
         static void shutdown();
+
+        // Best-effort cleanup must not create a pool after shutdown.
+        template<class F>
+        static void enqueueIfRunning(F&& task) {
+            std::lock_guard<std::mutex> lock(instanceMutex);
+            if (instance && !instance->stop) {
+                instance->enqueue(std::forward<F>(task));
+            }
+        }
         
         template<class F, class... Args>
         auto enqueue(F&& f, Args&&... args) 

@@ -1025,7 +1025,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                     else if (file.type == FileType::GRAPH)
                         graphEditorWindow->openFile(filePath);
                     else if (file.type == FileType::SCENE)
-                        project->openScene(filePath);
+                        project->requestOpenScene(filePath);
                     // a type an editor extension opens, or text
                     else if (!Backend::getApp().getExtensions().openFile(FileUtils::pathToGenericUtf8(filePath.lexically_relative(project->getProjectPath()))))
                         codeEditor->openScript(filePath.string());
@@ -1321,7 +1321,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             if (ImGui::BeginPopup("FileContextMenu")){
                 if (file.type == FileType::SCENE){
                     if (ImGui::MenuItem(ICON_FA_FOLDER_PLUS " Open (Add)")) {
-                        project->openScene(currentPath / file.name, false);
+                        project->requestOpenScene(currentPath / file.name, false);
                     }
                     ImGui::Separator();
                 }
