@@ -280,6 +280,9 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
     ActionComponent& action = scene->getComponent<ActionComponent>(entity);
     Signature signature = scene->getSignature(entity);
 
+    // started again before the stop of its end, it keeps running
+    endedAnimations.erase(std::remove(endedAnimations.begin(), endedAnimations.end(), entity), endedAnimations.end());
+
     // a paused action resumes where it was
     float startTime = 0;
     if (action.state == ActionState::Stopped && newRun){
@@ -508,6 +511,11 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
         }
     }
 
+    // an animation cut by its duration gives its children that time, not the overshoot
+    if (!animcomp->loop && animcomp->duration >= 0 && action->timecount > animcomp->duration){
+        action->timecount = animcomp->duration;
+    }
+
     for (int i = 0; i < animcomp->actions.size(); i++){
 
         float timeDiff = action->timecount - animcomp->actions[i].startTime;
@@ -565,7 +573,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
 
     if (actionsPassed || durationPassed) {
         if (!animcomp->loop) {
-            actionStop(entity);
+            endedAnimations.push_back(entity);
             //onFinish.call(object);
         }else{
             float loopDuration = durationPassed ? animcomp->duration : actionsEnd;
@@ -587,6 +595,23 @@ std::vector<Entity> ActionSystem::animationChildEntities(const AnimationComponen
         children.push_back(frame.action);
     }
     return children;
+}
+
+void ActionSystem::stopEndedAnimations(){
+    // taken one at a time: an onStop may start one that is still listed
+    while (!endedAnimations.empty()){
+        Entity entity = endedAnimations.front();
+        endedAnimations.erase(endedAnimations.begin());
+
+        ActionComponent* action = findAction(entity);
+        if (action && action->state == ActionState::Running){
+            actionStop(entity);
+        }
+    }
+}
+
+bool ActionSystem::animationEnded(Entity entity) const{
+    return std::find(endedAnimations.begin(), endedAnimations.end(), entity) != endedAnimations.end();
 }
 
 void ActionSystem::animationStopChildren(const std::vector<Entity>& children){
@@ -1836,6 +1861,8 @@ void ActionSystem::resetRunningActions(){
 }
 
 void ActionSystem::destroy(){
+    endedAnimations.clear();
+
     auto actions = scene->getComponentArray<ActionComponent>();
     for (int i = 0; i < actions->size(); i++) {
         ActionComponent &action = actions->getComponentFromIndex(i);
@@ -2069,6 +2096,11 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
         }
     }
 
+    // an animation that ended takes no more steps until its stop, like any other action
+    if (animationEnded(entity)){
+        return;
+    }
+
     actionUpdate(dt, action);
 }
 
@@ -2082,6 +2114,7 @@ void ActionSystem::updateAnimationPreview(double dt, const std::vector<Entity>& 
     // Drives one or more top-level animations into a single pose-blend scope so
     // concurrently running clips crossfade (used by the editor transition preview).
     clearPoseBlend();
+    endedAnimations.clear();
     previewing = true;
 
     std::unordered_set<Entity> visitedAnimations;
@@ -2136,7 +2169,7 @@ void ActionSystem::updateAnimationPreview(double dt, const std::vector<Entity>& 
         }
 
         action = findAction(animationEntity);
-        if (action && action->state == ActionState::Running){
+        if (action && action->state == ActionState::Running && !animationEnded(animationEntity)){
             actionUpdate(dt, *action);
         }
     };
@@ -2147,8 +2180,10 @@ void ActionSystem::updateAnimationPreview(double dt, const std::vector<Entity>& 
         }
     }
 
-    previewing = false;
+    // onStop sees the last pose, and what it writes is not overwritten
     flushPoseBlend();
+    stopEndedAnimations();
+    previewing = false;
 }
 
 void ActionSystem::updateActionPreview(double dt, Entity entity){
@@ -2203,6 +2238,7 @@ void ActionSystem::update(double dt){
     scene->getSystem<RenderSystem>()->updateBones2D();
 
     clearPoseBlend();
+    endedAnimations.clear();
 
     //Animations actions
     auto animations = scene->getComponentArray<AnimationComponent>();
@@ -2235,6 +2271,9 @@ void ActionSystem::update(double dt){
 
     // Write the blended (weighted-average) pose to each animated target.
     flushPoseBlend();
+
+    // onStop sees the last pose, and what it writes is not overwritten
+    stopEndedAnimations();
 
     // scripts pose bones and place IK targets over the clips
     if (onPostAnimation.isEnabled() && !onPostAnimation.empty()){
