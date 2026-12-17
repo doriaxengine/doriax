@@ -617,10 +617,18 @@ Matrix4 Matrix4::obliqueNearClip(const Vector4& clipPlane) const {
 
     // clip-space corner opposite the clip plane, transformed to view space
     Vector4 q;
-    q.x = (sgn(clipPlane.x) + get(2, 0)) / get(0, 0);
-    q.y = (sgn(clipPlane.y) + get(2, 1)) / get(1, 1);
-    q.z = -1.0f;
-    q.w = (1.0f + get(2, 2)) / get(3, 2);
+    if (get(3, 3) == 1.0f){
+        // Orthographic projection keeps w = 1, even for a negative near distance.
+        q.x = (sgn(clipPlane.x * get(0, 0)) - get(3, 0)) / get(0, 0);
+        q.y = (sgn(clipPlane.y * get(1, 1)) - get(3, 1)) / get(1, 1);
+        q.z = (1.0f - get(3, 2)) / get(2, 2);
+        q.w = 1.0f;
+    }else{
+        q.x = (sgn(clipPlane.x) + get(2, 0)) / get(0, 0);
+        q.y = (sgn(clipPlane.y) + get(2, 1)) / get(1, 1);
+        q.z = -1.0f;
+        q.w = (1.0f + get(2, 2)) / get(3, 2);
+    }
 
     // scale the plane so the new near plane lands exactly on it
     float denom = clipPlane.dotProduct(q);
@@ -632,8 +640,8 @@ Matrix4 Matrix4::obliqueNearClip(const Vector4& clipPlane) const {
     // replace the projection's depth (3rd) row; x/y/w rows untouched
     m.set(0, 2, c.x);
     m.set(1, 2, c.y);
-    m.set(2, 2, c.z + 1.0f);
-    m.set(3, 2, c.w);
+    m.set(2, 2, c.z - get(2, 3));
+    m.set(3, 2, c.w - get(3, 3));
 
     return m;
 }
