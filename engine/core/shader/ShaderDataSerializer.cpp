@@ -22,12 +22,17 @@ constexpr uint32_t SDAT_MAGIC = 0x54414453; // 'S''D''A''T' little-endian
 // cache directory version in App::getUserShaderCacheDir() instead.
 // v2 adds the declared shader parameters, v3 the shader flags.
 // v4 adds compute workgroups, v5 adds storage images only when present.
-constexpr uint32_t SDAT_VERSION = 5;
+// v6 records each image type when at least one storage image is 3D.
+constexpr uint32_t SDAT_VERSION = 6;
 constexpr uint32_t kMaxStorageImages = 4;
 constexpr uint32_t kMaxD3D11Uavs = 8;
 static uint32_t formatVersion(const ShaderData& data) {
     if (data.stages.size() != 1 || data.stages.front().type != ShaderStageType::COMPUTE) return 3;
-    return data.stages.front().storageImages.empty() ? 4 : SDAT_VERSION;
+    const auto& images = data.stages.front().storageImages;
+    if (images.empty()) return 4;
+    for (const auto& image : images)
+        if (image.type == TextureType::TEXTURE_3D) return SDAT_VERSION;
+    return 5;
 }
 
 // Sanity limits to guard against malformed files
@@ -165,7 +170,8 @@ void ShaderDataSerializerHelper::writeString(Writer& out, const std::string& s) 
 template <typename Writer>
 void ShaderDataSerializerHelper::writeShaderData(Writer& out, uint64_t shaderKey, const ShaderData& shaderData) {
     writeU32(out, SDAT_MAGIC);
-    writeU32(out, formatVersion(shaderData));
+    const uint32_t version = formatVersion(shaderData);
+    writeU32(out, version);
     writeU64(out, shaderKey);
 
     writeU32(out, static_cast<uint32_t>(shaderData.lang));
@@ -238,6 +244,7 @@ void ShaderDataSerializerHelper::writeShaderData(Writer& out, uint64_t shaderKey
                 writeU32(out, image.slot);
                 writeU32(out, static_cast<uint32_t>(image.format));
                 writeBool(out, image.writeonly);
+                if (version >= 6) writeU32(out, static_cast<uint32_t>(image.type));
             }
         }
 
@@ -386,6 +393,7 @@ nlohmann::json ShaderDataSerializerHelper::shaderDataToJson(uint64_t shaderKey, 
             stageJson["storageImages"].push_back({
                 {"name", image.name}, {"set", image.set}, {"binding", image.binding}, {"slot", image.slot},
                 {"format", image.format == ColorFormat::RGBA ? "rgba8" : image.format == ColorFormat::RGBA16F ? "rgba16f" : "r32f"},
+                {"type", image.type == TextureType::TEXTURE_3D ? "image3D" : "image2D"},
                 {"writeonly", image.writeonly}
             });
         }
@@ -556,6 +564,7 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
             for (size_t i = 0; i < stage.storageImages.size(); i++) {
                 const auto& image = stage.storageImages[i];
                 if (image.name.empty() || image.slot >= kMaxStorageImages ||
+                    (image.type != TextureType::TEXTURE_2D && image.type != TextureType::TEXTURE_3D) ||
                     (image.format != ColorFormat::RGBA && image.format != ColorFormat::RGBA16F && image.format != ColorFormat::R32F))
                     return ShaderDataSerializerHelper::setErr(err, "Invalid storage image");
                 const bool vulkan = shaderData.lang == ShaderLang::SPIRV;
@@ -856,6 +865,11 @@ bool ShaderDataSerializerHelper::readShaderData(FileData& in, const std::string&
                     !readU32(in, image.slot) || !readU32(in, format) || !readBool(in, image.writeonly))
                     return setErr(err, "Failed to read storage image: " + filepath);
                 image.format = static_cast<ColorFormat>(format);
+                if (version >= 6) {
+                    uint32_t type;
+                    if (!readU32(in, type)) return setErr(err, "Failed to read storage image type: " + filepath);
+                    image.type = static_cast<TextureType>(type);
+                }
                 stage.storageImages.push_back(image);
             }
         }

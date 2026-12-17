@@ -43,9 +43,10 @@ namespace doriax {
                 TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV,
                 ColorFormat colorFormat = ColorFormat::RGBA, int numMipmaps = 1);
 
-        // A single-mip 2D image, writable in compute and sampleable in later passes.
+        // A single-mip 2D or 3D image, writable in compute and sampleable in later passes.
         static bool supportsStorageImage(ColorFormat format, bool readWrite = false);
         bool createStorageImage(const std::string& label, int width, int height, ColorFormat format);
+        bool createStorageImage3D(const std::string& label, int width, int height, int depth, ColorFormat format);
 
         bool createDynamicTexture(const std::string& label, int width, int height);
         bool createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,

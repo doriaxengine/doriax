@@ -46,6 +46,7 @@ namespace doriax {
         uint32_t slot;
         ColorFormat format;
         bool writeonly;
+        TextureType type = TextureType::TEXTURE_2D;
     };
 
     struct ShaderStorageBuffer {

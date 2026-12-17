@@ -845,7 +845,14 @@ include_directories(SYSTEM libs/harfbuzz)
 include_directories(SYSTEM libs/sheenbidi/Headers)
 include_directories(SYSTEM libs/meshoptimizer)
 
-add_subdirectory(libs/sokol)
+# On Vulkan, SokolTexture.cpp owns SOKOL_IMPL so its image-view adapter
+# also runs in standalone builds. Do not link a second copy from libsokol.
+if(GRAPHIC_BACKEND STREQUAL "vulkan" AND NOT DORIAX_HEADLESS)
+    add_library(sokol INTERFACE)
+    target_link_libraries(sokol INTERFACE Vulkan::Vulkan)
+else()
+    add_subdirectory(libs/sokol)
+endif()
 add_subdirectory(libs/lua)
 add_subdirectory(libs/stb)
 add_subdirectory(libs/soloud)
@@ -870,7 +877,10 @@ endif()
 foreach(lib IN ITEMS
     sokol lua stb soloud tinyobjloader tinygltf tinyxml2
     harfbuzz sheenbidi meshoptimizer ${DORIAX_PHYSICS_LIBS})
-    target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
+    get_target_property(lib_type ${lib} TYPE)
+    if(NOT lib_type STREQUAL "INTERFACE_LIBRARY")
+        target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
+    endif()
 endforeach()
 
 # MSVC unwinds a Lua error's longjmp like an exception, and /EHsc

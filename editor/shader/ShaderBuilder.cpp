@@ -1044,7 +1044,7 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
             if (args.es && !image.writeonly && format != ColorFormat::R32F)
                 throw std::runtime_error("OpenGL ES requires r32f for read/write storage images");
             stage.storageImages.push_back({image.name, image.set, image.binding,
-                uint32_t(stage.storageImages.size()), format, image.writeonly});
+                uint32_t(stage.storageImages.size()), format, image.writeonly, mapTextureType(image.type)});
         }
 
         // Textures

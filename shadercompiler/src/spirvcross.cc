@@ -193,10 +193,10 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
     }
     for (const auto& image : res.storage_images) {
         const auto& type = compiler->get_type(image.type_id);
-        if (type.image.dim != spv::Dim2D || type.image.arrayed || type.image.ms || !type.array.empty() ||
+        if ((type.image.dim != spv::Dim2D && type.image.dim != spv::Dim3D) || type.image.arrayed || type.image.ms || !type.array.empty() ||
                 (type.image.format != spv::ImageFormatRgba8 && type.image.format != spv::ImageFormatRgba16f &&
                  type.image.format != spv::ImageFormatR32f) || compiler->has_decoration(image.id, spv::DecorationNonWritable)) {
-            fprintf(stderr, "%s: '%s' must be a writable image2D with rgba8, rgba16f or r32f format\n",
+            fprintf(stderr, "%s: '%s' must be a writable image2D or image3D with rgba8, rgba16f or r32f format\n",
                     input.filename.c_str(), image.name.c_str());
             return false;
         }
@@ -574,6 +574,7 @@ static bool parse_stage_reflection(spirvcross_t& spirvcross, const spirv_cross::
         image.name = res.name;
         image.set = compiler->get_decoration(res.id, spv::DecorationDescriptorSet);
         image.binding = compiler->get_decoration(res.id, spv::DecorationBinding);
+        image.type = spirtype_to_image_type(compiler->get_type(res.type_id));
         image.writeonly = compiler->has_decoration(res.id, spv::DecorationNonReadable);
         if (compiler->has_decoration(res.id, spv::DecorationNonWritable)) {
             fprintf(stderr, "Storage image '%s' requires write access\n", res.name.c_str());

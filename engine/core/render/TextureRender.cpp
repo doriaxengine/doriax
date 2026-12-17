@@ -68,6 +68,10 @@ bool TextureRender::createStorageImage(const std::string& label, int width, int 
     return Engine::isViewLoaded() && !isCreated() && backend.createStorageImage(label, width, height, format);
 }
 
+bool TextureRender::createStorageImage3D(const std::string& label, int width, int height, int depth, ColorFormat format){
+    return Engine::isViewLoaded() && !isCreated() && backend.createStorageImage(label, width, height, format, TextureType::TEXTURE_3D, depth);
+}
+
 bool TextureRender::createDynamicTexture(const std::string& label, int width, int height){
     return Engine::isViewLoaded() && !isCreated() &&
         backend.createDynamicTexture(label, width, height);

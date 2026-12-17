@@ -284,6 +284,7 @@ namespace shadercompiler{
         std::string name;
         uint32_t set;
         uint32_t binding;
+        texture_type_t type;
         storage_format_t format;
         bool writeonly;
     };

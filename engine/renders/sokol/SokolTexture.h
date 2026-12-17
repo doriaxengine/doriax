@@ -7,6 +7,7 @@
 #include "render/Render.h"
 #include "sokol_gfx.h"
 #include <string>
+#include <memory>
 
 namespace doriax{
     class SokolTexture{
@@ -16,6 +17,9 @@ namespace doriax{
         sg_sampler sampler;
         sg_view view;
         sg_view storageView = {};
+#if defined(_WIN32)
+        std::shared_ptr<void> volumeUav;
+#endif
         ColorFormat colorFormat; // of a render target
         bool mipmaps;
 
@@ -67,9 +71,11 @@ namespace doriax{
                     TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV,
                     ColorFormat colorFormat = ColorFormat::RGBA, int numMipmaps = 1);
 
-        // A single-mip 2D image, writable in compute and sampleable in later passes.
+        // A single-mip 2D or 3D image, writable in compute and sampleable in later passes.
         static bool supportsStorageImage(ColorFormat format, bool readWrite = false);
-        bool createStorageImage(const std::string& label, int width, int height, ColorFormat format);
+        bool createStorageImage(const std::string& label, int width, int height, ColorFormat format,
+                                TextureType type = TextureType::TEXTURE_2D, int depth = 1);
+        void bindStorageVolume(unsigned int binding, bool writeonly) const;
 
         bool createDynamicTexture(const std::string& label, int width, int height);
         bool createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,

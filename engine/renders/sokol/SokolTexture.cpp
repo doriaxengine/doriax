@@ -13,31 +13,70 @@
 
 #include "meshoptimizer.h"
 
-// Sokol never sets TRANSFER_SRC, needed to copy render targets out for editor
-// thumbnails (GraphicUtils). Wrapping the call keeps sokol itself unpatched
-// (re-check when sokol_gfx is updated)
-#if defined(DORIAX_EDITOR) && defined(SOKOL_VULKAN)
+#if defined(SOKOL_D3D11)
+#include <d3d11.h>
+#elif defined(SOKOL_GLCORE) && !defined(__APPLE__)
+#if defined(_WIN32)
+#include <windows.h>
+#include <GL/gl.h>
+// The Windows SDK ships OpenGL 1.1 headers.
+using BindImageTexture = void (APIENTRY *)(GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum);
+static thread_local BindImageTexture bindImageTexture = nullptr;
+#ifndef GL_WRITE_ONLY
+#define GL_WRITE_ONLY 0x88B9
+#define GL_READ_WRITE 0x88BA
+#endif
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+#ifndef GL_R32F
+#define GL_R32F 0x822E
+#endif
+#else
+#define GL_GLEXT_PROTOTYPES
+#include <GL/gl.h>
+#endif
+#elif defined(SOKOL_GLES3) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
+#include <GLES3/gl31.h>
+#endif
+
+// Keep the Vulkan adaptations here so the upstream Sokol files stay unchanged.
+#if defined(SOKOL_VULKAN)
 #include <vulkan/vulkan.h>
 
 namespace {
+// Sokol uses a 2D attachment view for storage images. A storage volume
+// needs a 3D view of its single Vulkan array layer, just like a sampled volume.
+thread_local bool creatingStorageVolume = false;
+VkResult createSokolImageView(VkDevice device, const VkImageViewCreateInfo* createInfo,
+                              const VkAllocationCallbacks* allocator, VkImageView* view){
+    VkImageViewCreateInfo info = *createInfo;
+    if (creatingStorageVolume) info.viewType = VK_IMAGE_VIEW_TYPE_3D;
+    return vkCreateImageView(device, &info, allocator, view);
+}
+#define vkCreateImageView createSokolImageView
+#if defined(DORIAX_EDITOR)
 VkResult createSokolImage(VkDevice device, const VkImageCreateInfo* createInfo,
                           const VkAllocationCallbacks* allocator, VkImage* image);
 void destroySokolImageView(VkDevice device, VkImageView view,
                            const VkAllocationCallbacks* allocator);
 void (*viewDestroyHook)(const void* view) = nullptr;
-}
-
 #define vkCreateImage createSokolImage
 #define vkDestroyImageView destroySokolImageView
+#endif
+}
 
 #include "../../libs/sokol/sokol.cpp"
 
+#undef vkCreateImageView
+#if defined(DORIAX_EDITOR)
 #undef vkCreateImage
 #undef vkDestroyImageView
 
 namespace {
 VkResult createSokolImage(VkDevice device, const VkImageCreateInfo* createInfo,
                           const VkAllocationCallbacks* allocator, VkImage* image){
+    // Editor thumbnails copy render targets out of the image.
     VkImageCreateInfo info = *createInfo;
     if (info.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -51,6 +90,7 @@ void destroySokolImageView(VkDevice device, VkImageView view,
     vkDestroyImageView(device, view, allocator);
 }
 }
+#endif
 #endif
 
 using namespace doriax;
@@ -83,17 +123,8 @@ SokolTexture::SokolTexture(){
     mipmaps = false;
 }
 
-SokolTexture::SokolTexture(const SokolTexture& rhs) noexcept: image(rhs.image), sampler(rhs.sampler), view(rhs.view), storageView(rhs.storageView), colorFormat(rhs.colorFormat), mipmaps(rhs.mipmaps) {}
-
-SokolTexture& SokolTexture::operator=(const SokolTexture& rhs) noexcept{
-    image = rhs.image;
-    sampler = rhs.sampler;
-    view = rhs.view;
-    storageView = rhs.storageView;
-    colorFormat = rhs.colorFormat;
-    mipmaps = rhs.mipmaps;
-    return *this;
-}
+SokolTexture::SokolTexture(const SokolTexture& rhs) noexcept = default;
+SokolTexture& SokolTexture::operator=(const SokolTexture& rhs) noexcept = default;
 
 sg_image_type SokolTexture::getTextureType(TextureType textureType){
     if (textureType == TextureType::TEXTURE_2D){
@@ -593,12 +624,28 @@ bool SokolTexture::supportsStorageImage(ColorFormat format, bool readWrite){
     return info.sample && info.write && (!readWrite || info.read);
 }
 
-bool SokolTexture::createStorageImage(const std::string& label, int width, int height, ColorFormat format){
-    if (image.id != SG_INVALID_ID || !supportsStorageImage(format, false) || width <= 0 || height <= 0 ||
-        width > sg_query_limits().max_image_size_2d || height > sg_query_limits().max_image_size_2d)
+bool SokolTexture::createStorageImage(const std::string& label, int width, int height, ColorFormat format, TextureType type, int depth){
+    if (image.id != SG_INVALID_ID || !supportsStorageImage(format, false) ||
+        (type != TextureType::TEXTURE_2D && type != TextureType::TEXTURE_3D) || (type == TextureType::TEXTURE_2D && depth != 1))
+        return false;
+    const auto limits = sg_query_limits();
+    const bool volume = type == TextureType::TEXTURE_3D;
+    const int limit = volume ? limits.max_image_size_3d : limits.max_image_size_2d;
+    if (width <= 0 || height <= 0 || depth <= 0 || width > limit || height > limit || depth > limit)
         return false;
 
+#if defined(SOKOL_GLCORE) && defined(_WIN32)
+    if (volume){
+        PROC proc = wglGetProcAddress("glBindImageTexture");
+        if (!proc || proc == reinterpret_cast<PROC>(1) || proc == reinterpret_cast<PROC>(2) ||
+            proc == reinterpret_cast<PROC>(3) || proc == reinterpret_cast<PROC>(-1))
+            return false;
+        bindImageTexture = reinterpret_cast<BindImageTexture>(proc);
+    }
+#endif
     sg_image_desc desc = {};
+    desc.type = volume ? SG_IMAGETYPE_3D : SG_IMAGETYPE_2D;
+    desc.num_slices = depth;
     desc.usage.storage_image = true;
     desc.width = width;
     desc.height = height;
@@ -615,12 +662,30 @@ bool SokolTexture::createStorageImage(const std::string& label, int width, int h
     sg_view_desc writable = {};
     writable.storage_image.image = image;
     writable.label = label.c_str();
+#if defined(SOKOL_VULKAN)
+    creatingStorageVolume = volume;
+#endif
     storageView = sg_make_view(writable);
+#if defined(SOKOL_VULKAN)
+    creatingStorageVolume = false;
+#elif defined(SOKOL_D3D11)
+    // Sokol's storage UAV covers one depth slice. A default UAV spans the entire mip.
+    if (volume){
+        auto* device = (ID3D11Device*)sg_d3d11_device();
+        auto* resource = (ID3D11Resource*)sg_d3d11_query_image_info(image).res;
+        ID3D11UnorderedAccessView* uav = nullptr;
+        if (FAILED(device->CreateUnorderedAccessView(resource, nullptr, &uav))){
+            destroyTexture();
+            return false;
+        }
+        volumeUav.reset(uav, [](ID3D11UnorderedAccessView* v){ v->Release(); });
+    }
+#endif
     sg_sampler_desc sampling = {};
     // Portable R32F shaders use a nonfiltering sampler even on devices that support linear filtering.
     const bool linear = format != ColorFormat::R32F && sg_query_pixelformat(desc.pixel_format).filter;
     sampling.min_filter = sampling.mag_filter = linear ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
-    sampling.wrap_u = sampling.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+    sampling.wrap_u = sampling.wrap_v = sampling.wrap_w = SG_WRAP_CLAMP_TO_EDGE;
     sampler = sg_make_sampler(sampling);
     if (sg_query_view_state(view) != SG_RESOURCESTATE_VALID || sg_query_view_state(storageView) != SG_RESOURCESTATE_VALID ||
         sg_query_sampler_state(sampler) != SG_RESOURCESTATE_VALID){
@@ -630,6 +695,29 @@ bool SokolTexture::createStorageImage(const std::string& label, int width, int h
     colorFormat = format;
     mipmaps = false;
     return true;
+}
+
+// Sokol binds a single slice on GL and D3D11. Override that binding after
+// sg_apply_bindings so image3D can address every depth slice in the dispatch.
+void SokolTexture::bindStorageVolume(unsigned int binding, bool writeonly) const{
+#if (defined(SOKOL_GLCORE) && !defined(__APPLE__)) || (defined(SOKOL_GLES3) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__))
+#if defined(_WIN32)
+    if (!bindImageTexture) return;
+#else
+    auto bindImageTexture = glBindImageTexture;
+#endif
+    const GLenum format = colorFormat == ColorFormat::RGBA16F ? GL_RGBA16F :
+                          colorFormat == ColorFormat::R32F ? GL_R32F : GL_RGBA8;
+    bindImageTexture(binding, getGLHandler(), 0, GL_TRUE, 0, writeonly ? GL_WRITE_ONLY : GL_READ_WRITE, format);
+#elif defined(SOKOL_D3D11)
+    (void)writeonly;
+    auto* context = (ID3D11DeviceContext*)sg_d3d11_device_context();
+    auto* uav = static_cast<ID3D11UnorderedAccessView*>(volumeUav.get());
+    if (context && uav) context->CSSetUnorderedAccessViews(binding, 1, &uav, nullptr);
+#else
+    (void)binding;
+    (void)writeonly;
+#endif
 }
 
 bool SokolTexture::createFramebufferTexture(
@@ -693,6 +781,9 @@ bool SokolTexture::createFramebufferTexture(
 
 // the view and the image, the sampler stays
 void SokolTexture::destroyImage(){
+#if defined(_WIN32)
+    volumeUav.reset();
+#endif
     if (storageView.id && sg_isvalid()){
         if (Engine::isAsyncThread())
             SokolCmdQueue::add_command_destroy_view(storageView);

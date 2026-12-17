@@ -108,6 +108,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
 
     // Validate everything before opening a pass. Reflection order can vary by backend.
     sg_bindings bindings = {};
+    const SokolTexture* volumes[SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET - SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET] = {};
     for (const auto& block : impl->buffers){
         auto it = std::find_if(buffers.begin(), buffers.end(), [&](const Storage& b){ return b.name == block.name; });
         if (it == buffers.end() || !it->buffer || !it->buffer->isCreated()) return false;
@@ -129,6 +130,8 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
         if (it == images.end() || !it->texture || !it->texture->isCreated() ||
             it->texture->getColorFormat() != image.format)
             return false;
+        const auto type = image.type == TextureType::TEXTURE_3D ? SG_IMAGETYPE_3D : SG_IMAGETYPE_2D;
+        if (sg_query_image_type(it->texture->backend.get()) != type) return false;
         const sg_view view = it->texture->backend.getStorageView();
         if (!view.id || sg_query_view_state(view) != SG_RESOURCESTATE_VALID) return false;
         for (const auto& other : impl->images){
@@ -136,6 +139,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
                 return false;
         }
         bindings.views[SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET + image.slot] = view;
+        if (type == SG_IMAGETYPE_3D) volumes[image.slot] = &it->texture->backend;
     }
     sg_range params[SG_MAX_UNIFORMBLOCK_BINDSLOTS] = {};
     for (const auto& block : impl->uniforms){
@@ -150,6 +154,9 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
     sg_apply_pipeline(impl->pipeline);
     if (!impl->buffers.empty() || !impl->images.empty())
         sg_apply_bindings(bindings);
+    for (const auto& image : impl->images){
+        if (volumes[image.slot]) volumes[image.slot]->bindStorageVolume(image.binding, image.writeonly);
+    }
     for (const auto& block : impl->uniforms)
         sg_apply_uniforms(block.slot, params[block.slot]);
     sg_dispatch(x, y, z);

@@ -282,7 +282,7 @@ bool SokolShader::createShader(ShaderData& shaderData){
                 return false;
             auto& desc = shader_desc.views[SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET + image.slot].storage_image;
             desc.stage = shader_stage;
-            desc.image_type = SG_IMAGETYPE_2D;
+            desc.image_type = textureToSokolType(image.type);
             desc.access_format = SokolTexture::getRenderTargetFormat(image.format);
             desc.writeonly = image.writeonly;
             desc.hlsl_register_u_n = image.binding;
