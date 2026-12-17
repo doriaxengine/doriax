@@ -191,6 +191,7 @@
 #include "registry/EntityRegistry.h"
 
 #include "render/BufferRender.h"
+#include "render/ComputeRender.h"
 #include "render/CameraRender.h"
 #include "render/FramebufferRender.h"
 #include "render/ObjectRender.h"

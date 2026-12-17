@@ -440,6 +440,7 @@
 		7128D10025C2354A00965B51 /* SystemRender.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7128D0FE25C2354A00965B51 /* SystemRender.cpp */; };
 		7128D10125C2354A00965B51 /* SystemRender.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7128D0FE25C2354A00965B51 /* SystemRender.cpp */; };
 		7128D10225C2354A00965B51 /* SystemRender.h in Headers */ = {isa = PBXBuildFile; fileRef = 7128D0FF25C2354A00965B51 /* SystemRender.h */; };
+		C9AC8E1A994D40FF8F8F16D1 /* ComputeRender.h in Headers */ = {isa = PBXBuildFile; fileRef = C4B21E0D13954CBAB2E7F4C3 /* ComputeRender.h */; };
 		7128D11D25C2356200965B51 /* SokolSystem.h in Headers */ = {isa = PBXBuildFile; fileRef = 7128D11B25C2356200965B51 /* SokolSystem.h */; };
 		7128D11E25C2356200965B51 /* SokolSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7128D11C25C2356200965B51 /* SokolSystem.cpp */; };
 		7128D11F25C2356200965B51 /* SokolSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7128D11C25C2356200965B51 /* SokolSystem.cpp */; };
@@ -480,6 +481,7 @@
 		713D82B2259D307F00567F9F /* IndexBuffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8525962A0E0075B97D /* IndexBuffer.cpp */; };
 		713D82B3259D307F00567F9F /* SokolObject.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8925962A0E0075B97D /* SokolObject.cpp */; };
 		713D82B4259D307F00567F9F /* SokolBuffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8B25962A0E0075B97D /* SokolBuffer.cpp */; };
+		192C1E4A3A104D7BA75A2E54 /* SokolCompute.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A391766D5B684461A833EEE8 /* SokolCompute.cpp */; };
 		713D82B5259D307F00567F9F /* SokolShader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8C25962A0E0075B97D /* SokolShader.cpp */; };
 		713D82B6259D307F00567F9F /* SokolTexture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8F25962A0E0075B97D /* SokolTexture.cpp */; };
 		713D82B7259D307F00567F9F /* SokolCamera.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC9525962A0E0075B97D /* SokolCamera.cpp */; };
@@ -609,6 +611,7 @@
 		7162FE07259644C40075B97D /* libsokol-macos.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7162FDD925963F300075B97D /* libsokol-macos.a */; };
 		7162FE0C2596A5BE0075B97D /* SokolObject.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8925962A0E0075B97D /* SokolObject.cpp */; };
 		7162FE0D2596A5BE0075B97D /* SokolBuffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8B25962A0E0075B97D /* SokolBuffer.cpp */; };
+		B53E5D87B24D45589D437416 /* SokolCompute.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A391766D5B684461A833EEE8 /* SokolCompute.cpp */; };
 		7162FE0E2596A5BE0075B97D /* SokolShader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8C25962A0E0075B97D /* SokolShader.cpp */; };
 		7162FE0F2596A5BE0075B97D /* SokolTexture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC8F25962A0E0075B97D /* SokolTexture.cpp */; };
 		7162FE102596A5BE0075B97D /* SokolCamera.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7162FC9525962A0E0075B97D /* SokolCamera.cpp */; };
@@ -2083,6 +2086,7 @@
 		7128D0AD25BB18DC00965B51 /* StringUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StringUtils.h; sourceTree = "<group>"; };
 		7128D0FE25C2354A00965B51 /* SystemRender.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SystemRender.cpp; sourceTree = "<group>"; };
 		7128D0FF25C2354A00965B51 /* SystemRender.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SystemRender.h; sourceTree = "<group>"; };
+		C4B21E0D13954CBAB2E7F4C3 /* ComputeRender.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ComputeRender.h; sourceTree = "<group>"; };
 		7128D11B25C2356200965B51 /* SokolSystem.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SokolSystem.h; sourceTree = "<group>"; };
 		7128D11C25C2356200965B51 /* SokolSystem.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SokolSystem.cpp; sourceTree = "<group>"; };
 		71393EBB28F8EEF60074442E /* libtinyxml2-ios.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libtinyxml2-ios.a"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -2256,6 +2260,7 @@
 		7162FC8925962A0E0075B97D /* SokolObject.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SokolObject.cpp; sourceTree = "<group>"; };
 		7162FC8A25962A0E0075B97D /* SokolObject.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SokolObject.h; sourceTree = "<group>"; };
 		7162FC8B25962A0E0075B97D /* SokolBuffer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SokolBuffer.cpp; sourceTree = "<group>"; };
+		A391766D5B684461A833EEE8 /* SokolCompute.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SokolCompute.cpp; sourceTree = "<group>"; };
 		7162FC8C25962A0E0075B97D /* SokolShader.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SokolShader.cpp; sourceTree = "<group>"; };
 		7162FC8D25962A0E0075B97D /* SokolTexture.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SokolTexture.h; sourceTree = "<group>"; };
 		7162FC8E25962A0E0075B97D /* SokolBuffer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SokolBuffer.h; sourceTree = "<group>"; };
@@ -4360,6 +4365,7 @@
 				7162FC3C25962A0E0075B97D /* ShaderRender.h */,
 				7128D0FE25C2354A00965B51 /* SystemRender.cpp */,
 				7128D0FF25C2354A00965B51 /* SystemRender.h */,
+				C4B21E0D13954CBAB2E7F4C3 /* ComputeRender.h */,
 				7162FC4025962A0E0075B97D /* TextureRender.cpp */,
 				7162FC3B25962A0E0075B97D /* TextureRender.h */,
 			);
@@ -4587,6 +4593,7 @@
 			isa = PBXGroup;
 			children = (
 				7162FC8B25962A0E0075B97D /* SokolBuffer.cpp */,
+				A391766D5B684461A833EEE8 /* SokolCompute.cpp */,
 				7162FC8E25962A0E0075B97D /* SokolBuffer.h */,
 				71A41CB329AC3D7C006953D3 /* SokolCmdQueue.cpp */,
 				71A41CB429AC3D7C006953D3 /* SokolCmdQueue.h */,
@@ -6072,6 +6079,7 @@
 				17235AD82FCF546A00AF8D04 /* ObjModelData.h in Headers */,
 				717AD96F290B661A007D7DB5 /* AudioSystem.h in Headers */,
 				7128D10225C2354A00965B51 /* SystemRender.h in Headers */,
+				C9AC8E1A994D40FF8F8F16D1 /* ComputeRender.h in Headers */,
 				715253542CD057C400D294D8 /* Sphere.h in Headers */,
 				71E544FE284D5BB700C68FAB /* Animation.h in Headers */,
 				175DCCB3300FA1C2008C19EC /* ReflectionProbeComponent.h in Headers */,
@@ -7637,6 +7645,7 @@
 				7105CAB32AD61CB6007C91BA /* Joint3D.cpp in Sources */,
 				713D82B3259D307F00567F9F /* SokolObject.cpp in Sources */,
 				713D82B4259D307F00567F9F /* SokolBuffer.cpp in Sources */,
+				192C1E4A3A104D7BA75A2E54 /* SokolCompute.cpp in Sources */,
 				71ED64C628B45E0B005D2D96 /* Angle.cpp in Sources */,
 				71CC83AC26B8D54800EEBB93 /* SokolFramebuffer.cpp in Sources */,
 				71E54507284D5BB700C68FAB /* MorphTracks.cpp in Sources */,
@@ -7718,6 +7727,7 @@
 				713E580F27BA9CE400376680 /* Polygon.cpp in Sources */,
 				717AD9842919E1CB007D7DB5 /* UILayout.cpp in Sources */,
 				7162FE0D2596A5BE0075B97D /* SokolBuffer.cpp in Sources */,
+				B53E5D87B24D45589D437416 /* SokolCompute.cpp in Sources */,
 				7157344D2D9A23A40078952E /* OBB.cpp in Sources */,
 				7105A56828B305B20092EA05 /* ECSClassesLua.cpp in Sources */,
 				71451BDC270CA17F00712643 /* RotationAction.cpp in Sources */,

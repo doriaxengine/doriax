@@ -1076,6 +1076,7 @@ endif()
 
 set(RENDER_SOKOL_SRC
     renders/sokol/SokolBuffer.cpp
+    renders/sokol/SokolCompute.cpp
     renders/sokol/SokolTexture.cpp
     renders/sokol/SokolSystem.cpp
     renders/sokol/SokolCamera.cpp

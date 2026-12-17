@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "SokolCmdQueue.h"
 #include "render/ShaderRender.h"
+#include "shader/ShaderDataSerializer.h"
 #include "Engine.h"
 
 #if defined(SOKOL_D3D11)
@@ -172,6 +173,14 @@ bool SokolShader::createShader(ShaderData& shaderData){
             shader_stage = SG_SHADERSTAGE_FRAGMENT;
             shader_function = &shader_desc.fragment_func;
             shader_function->d3d11_target = "ps_5_0";
+        }else if (stage->type == ShaderStageType::COMPUTE && shaderData.stages.size() == 1 && sg_query_features().compute){
+            if (!ShaderDataSerializer::validate(shaderData)) return false;
+            shader_stage = SG_SHADERSTAGE_COMPUTE;
+            shader_function = &shader_desc.compute_func;
+            shader_function->d3d11_target = "cs_5_0";
+            shader_desc.mtl_threads_per_threadgroup = {int(stage->localSize[0]), int(stage->localSize[1]), int(stage->localSize[2])};
+        }else{
+            return false;
         }
 
         if (shaderData.lang == ShaderLang::MSL){
@@ -249,6 +258,10 @@ bool SokolShader::createShader(ShaderData& shaderData){
 
         // storage buffers
         for (int sb = 0; sb < stage->storagebuffers.size(); sb++) {
+            if (stage->storagebuffers[sb].slot >= SG_MAX_VIEW_BINDSLOTS - SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET){
+                Log::error("Storage buffer slot exceeds the view limit");
+                return false;
+            }
             sg_shader_storage_buffer_view* sbdesc = &shader_desc.views[SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET + stage->storagebuffers[sb].slot].storage_buffer;
 
             sbdesc->stage = shader_stage;

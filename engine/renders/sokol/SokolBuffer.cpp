@@ -44,7 +44,7 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
 
     if (usage == BufferUsage::IMMUTABLE){
         vbuf_desc.size = (size_t)size;
-        vbuf_desc.data = {data, (size_t)size};
+        if (data) vbuf_desc.data = {data, (size_t)size};
     }else{
         vbuf_desc.size = (size_t)size;
     }
