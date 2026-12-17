@@ -64,6 +64,10 @@ namespace doriax{
 		// editor previews start actions at their beginning, with no start offset
 		bool previewing = false;
 
+		// non-loop animations that ended in this update: they stop after the
+		// all-actions pass, where the children ending now take their last value
+		std::vector<Entity> endedAnimations;
+
 		// scales the time of every action in the scene, editor previews excluded
 		float timeScale = 1.0f;
 
@@ -84,6 +88,8 @@ namespace doriax{
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
 		void animationStopChildren(const std::vector<Entity>& children);
+		void stopEndedAnimations();
+		bool animationEnded(Entity entity) const;
 		void animationPauseChildren(const std::vector<Entity>& children);
 
 		// Sprite action functions
