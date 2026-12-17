@@ -27,6 +27,7 @@ namespace doriax::editor {
         };
 
         bool m_isOpen = false;
+        bool m_closeRequested = false;
         Step m_step = Step::ModeSelect;
         ExportMode m_mode = ExportMode::SourceCode;
         Project* m_project = nullptr;
@@ -120,6 +121,10 @@ namespace doriax::editor {
         ~ExportWindow() = default;
 
         void open(Project* project);
+        bool isRunning() const { return m_exporter.isRunning(); }
+        bool dismissProgress();
+        void cancel() { m_exporter.cancelExport(); }
+        void shutdown() { m_exporter.shutdown(); }
         void show();
         bool isOpen() const { return m_isOpen; }
     };

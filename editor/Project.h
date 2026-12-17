@@ -670,7 +670,7 @@ namespace doriax::editor{
         bool saveSceneForPlayStartup(SceneProject* sceneProject);
         bool saveLoadedSceneOnStop(SceneProject* loadedSceneProject, SceneProject* editorScene, bool keepModified);
         bool saveSceneShaderKeys(const SceneProject* sceneProject);
-        bool writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true);
+        bool writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true, bool deferGenerator = false);
         void writeSceneSource(const SceneProject* sceneProject);
         bool hasMissingSceneSources() const;
         void writeSceneSources(bool onlyMissing, std::string* withoutLua = nullptr);
@@ -1043,6 +1043,7 @@ namespace doriax::editor{
         void saveScene(uint32_t sceneId, std::function<void(bool)> callback = nullptr);
         bool saveSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true);
         void saveSceneToPathAsync(uint32_t sceneId, const std::filesystem::path& path, std::function<void(bool)> callback = nullptr);
+        bool saveScenesForExport(const std::function<bool(size_t)>& beforeSave, std::string& error);
         void saveAllScenes(std::function<void(bool)> callback = nullptr);
         // Untouched scenes with no file, which saveAllScenes() skips
         void saveScenesWithoutFile(std::function<void(bool)> callback = nullptr);

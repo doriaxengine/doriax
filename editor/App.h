@@ -102,6 +102,9 @@ namespace doriax::editor{
         // Active during startup and project changes; scene editing waits until loading finishes.
         bool projectLoading = true;
         bool pumpingLoading = false;
+        bool preparingExport = false;
+        std::queue<std::function<void()>> pendingSceneExports;
+        bool shuttingDown = false;
         std::string loadingStatus = "Starting...";
         std::function<void(bool)> loadingPump;
         std::function<void()> pendingProjectChange;
@@ -283,6 +286,7 @@ namespace doriax::editor{
         void finishBenchmark();
 
     public:
+        void enqueueSceneExport(std::function<void()> task) override;
         void processMainThreadTasks() override;
         bool isMainThread() const override;
 

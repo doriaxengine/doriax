@@ -1179,6 +1179,14 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     file(GLOB_RECURSE PROJECT_SOURCE ${PROJECT_ROOT_GLOB}/*.cpp)
+    # Limit GCC optimization work on generated factories, including large
+    # bundles. -Og keeps _FORTIFY_SOURCE enabled. Match Generator.cpp.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        file(GLOB factory_sources "${PROJECT_ROOT_GLOB}/scene_*_[0-9]*.cpp" "${PROJECT_ROOT_GLOB}/bundle_*.cpp")
+        if(factory_sources)
+            set_property(SOURCE ${factory_sources} APPEND PROPERTY COMPILE_OPTIONS -Og)
+        endif()
+    endif()
     # @DORIAX_PLUGIN_SOURCES@
 
     # Embed the exported icon into the Windows executable (Explorer, taskbar

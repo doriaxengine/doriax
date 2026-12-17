@@ -1094,8 +1094,11 @@ editor::Exporter::Exporter() {
 }
 
 editor::Exporter::~Exporter() {
-    cancelRequested.store(true);
-    commandRunner.cancel();
+    shutdown();
+}
+
+void editor::Exporter::shutdown() {
+    cancelExport();
     if (exportThread.joinable()) {
         exportThread.join();
     }
@@ -1268,7 +1271,7 @@ void editor::Exporter::runExport() {
         return;
     }
 
-    if (!clearGenerated()) return;
+    setProgress("Checking plugins...", 0.03f);
     if (isCancelled()) { setError("Export cancelled"); return; }
     warnedLinks.clear();
     if (!collectPlugins()) return;
@@ -2178,7 +2181,9 @@ bool editor::Exporter::collectWebArtifacts() {
 }
 
 bool editor::Exporter::clearGenerated() {
-    setProgress("Clearing generated directory...", 0.05f);
+    setProgress("Clearing generated directory...", 0.12f);
+    // Even a failed remove_all can invalidate the standalone project.
+    project->markGeneratedSourcesDirty();
 
     fs::path generatedDir = project->getProjectInternalPath() / "generated";
 
@@ -2200,51 +2205,72 @@ bool editor::Exporter::clearGenerated() {
 }
 
 bool editor::Exporter::loadAndSaveAllScenes() {
-    setProgress("Saving scene sources...", 0.1f);
-
-    std::promise<bool> savePromise;
-    auto saveFuture = savePromise.get_future();
+    setProgress("Preparing scenes...", 0.05f);
     std::string error;
+    auto saveScenes = [this, &error]() {
+        std::vector<uint32_t> temporarilyLoaded;
+        auto& scenes = project->getScenes();
+        auto report = [&](const std::string& step, float value, const std::string& detail = {}) {
+            setProgress(step, value);
+            setDetail(detail);
+            getEditorHost().reportLoadingProgress();
+            if (!isCancelled()) return true;
+            error = "Export cancelled";
+            return false;
+        };
+        size_t loaded = 0, saved = 0, toLoad = 0, toSave = 0;
+        auto reportScene = [&](size_t i, bool saving) {
+            const size_t current = saving ? ++saved : ++loaded;
+            const size_t total = saving ? toSave : toLoad;
+            const std::string step = saving ? "Saving scene " : "Loading scene ";
+            return report(step + std::to_string(current) + " of " + std::to_string(total),
+                          (saving ? 0.12f : 0.05f) + 0.06f * (current - 1) / total,
+                          FileUtils::pathToGenericUtf8(scenes[i].filepath));
+        };
 
-    auto saveScenes = [this, &savePromise, &error]() {
+        bool ok = false;
         try {
-            std::vector<uint32_t> temporarilyLoaded;
-            auto& scenes = project->getScenes();
-
             // Imports done before this export reload into the open scenes first
-            bool ok = project->flushFbxReloads(error);
+            ok = report("Preparing scenes...", 0.05f) && project->flushFbxReloads(error);
 
+            for (const auto& scene : scenes) {
+                if (scene.filepath.empty()) continue;
+                ++toSave;
+                if (!scene.scene) ++toLoad;
+            }
+            temporarilyLoaded.reserve(toLoad);
             // Load all unloaded scenes (opened=false to avoid UI side-effects)
             for (size_t i = 0; ok && i < scenes.size(); i++) {
                 auto& sceneProject = scenes[i];
                 if (sceneProject.filepath.empty() || sceneProject.scene) {
                     continue;
                 }
-                project->loadScene(sceneProject.filepath, false, false, true);
+                if (!reportScene(i, false)) {
+                    ok = false;
+                    break;
+                }
+                if (!project->loadScene(sceneProject.filepath, false, false, true)) {
+                    error = "Failed to load scene " + FileUtils::pathToGenericUtf8(sceneProject.filepath);
+                    ok = false;
+                    break;
+                }
 
                 temporarilyLoaded.push_back(sceneProject.id);
             }
 
             // Every FBX model needs its current import before the sources describe it
+            ok = ok && report("Preparing models and sprite sheets...", 0.11f);
             sceneFbxModels.clear();
             ok = ok && project->prepareFbxModelsForExport(error, sceneFbxModels);
             // and every sprite the frames packed now
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
 
-            project->updateBundleScriptsProperties();
-
-            // Save all scenes to regenerate their .cpp sources
-            for (size_t i = 0; ok && i < scenes.size(); i++) {
-                auto& sceneProject = scenes[i];
-                if (sceneProject.filepath.empty() || !sceneProject.scene) {
-                    continue;
-                }
-                // the scripts as they are now, as Play reads them
-                project->updateAllScriptsProperties(sceneProject.id);
-                if (!project->saveSceneToPath(sceneProject.id, sceneProject.filepath)) {
-                    error = "Failed to save scene \"" + sceneProject.name + "\", see Output for details";
-                    ok = false;
+            if (ok) {
+                ok = report("Preparing scene sources...", 0.12f) && clearGenerated();
+                if (ok) {
+                    project->updateBundleScriptsProperties();
+                    ok = project->saveScenesForExport([&](size_t i) { return reportScene(i, true); }, error);
                 }
             }
 
@@ -2254,10 +2280,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 ok = false;
             }
 
-            // main.cpp also lists scenes never saved, whose sources come a frame later
-            if (ok) {
-                project->updateGeneratedSources();
-            }
+            if (ok) ok = report("Finalizing scene sources...", 0.19f);
 
             // A disabled backend silently drops its components from the generated sources
             auto warnDroppedPhysics = [&](const char* backend, auto usesBackend) {
@@ -2285,30 +2308,31 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 });
             }
 
-            // Unload all scenes that were not loaded before export
-            for (uint32_t sceneId : temporarilyLoaded) {
-                SceneProject* sp = project->getScene(sceneId);
-                if (sp) {
-                    project->deleteSceneProject(sp);
-                }
-            }
-
-            savePromise.set_value(ok);
+        } catch (const std::exception& e) {
+            error = e.what();
+            ok = false;
         } catch (...) {
-            savePromise.set_exception(std::current_exception());
+            error = "Unexpected exception while preparing scenes";
+            ok = false;
         }
+        for (uint32_t sceneId : temporarilyLoaded) {
+            if (auto* scene = project->getScene(sceneId)) project->deleteSceneProject(scene);
+        }
+        return ok;
     };
 
-    // AI and MCP exports already run on the main thread
-    if (editor::getEditorHost().isMainThread()) {
-        saveScenes();
-    } else {
-        editor::getEditorHost().enqueueMainThreadTask(saveScenes);
-    }
-
     try {
-        if (!saveFuture.get()) {
-            setError(error);
+        bool ok;
+        if (getEditorHost().isMainThread()) {
+            ok = saveScenes();
+        } else {
+            auto task = std::make_shared<std::packaged_task<bool()>>(saveScenes);
+            auto result = task->get_future();
+            getEditorHost().enqueueSceneExport([task = std::move(task)] { (*task)(); });
+            ok = result.get();
+        }
+        if (!ok) {
+            if (!error.empty()) setError(error);
             return false;
         }
     } catch (const std::exception& e) {

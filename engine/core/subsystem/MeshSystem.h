@@ -93,7 +93,6 @@ namespace doriax{
         static void decodeGLTFImagesParallel(tinygltf::Model& model, int maxDimension);
         static std::shared_ptr<std::array<TextureData,6>> buildGLTFTextureFaces(tinygltf::Model& model, int textureIndex);
 
-        bool createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera);
         bool createMeshPolygon(MeshPolygonComponent& polygon, MeshComponent& mesh, const Skin2DComponent* skin = NULL, SkinComponent* palette = NULL);
         bool createTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
 
@@ -315,6 +314,7 @@ namespace doriax{
         bool isAsyncModelLoadPending(Entity entity, const std::string& filename) const;
         void cancelAsyncModelLoad(Entity entity, const std::string& filename);
 
+        bool createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera);
         bool createOrUpdateSprite(SpriteComponent& sprite, MeshComponent& mesh);
         // boxes before the first update, for scripts' init()
         void prepareBounds();

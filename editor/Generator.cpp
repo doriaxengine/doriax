@@ -1774,6 +1774,10 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
 
     cmakeContent += "# When building outside the editor, also compile Factory-generated sources\n";
     cmakeContent += "if(NOT DORIAX_EDITOR_PLUGIN)\n";
+    // Match the exported engine's GCC settings for standalone IDE builds.
+    cmakeContent += "    if(FACTORY_SOURCES AND CMAKE_CXX_COMPILER_ID STREQUAL \"GNU\")\n";
+    cmakeContent += "        set_property(SOURCE ${FACTORY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -Og)\n";
+    cmakeContent += "    endif()\n";
     cmakeContent += "    target_sources(" + libName + " PRIVATE ${FACTORY_SOURCES})\n";
     cmakeContent += "endif()\n\n";
     cmakeContent += "# To suppress warnings if not Debug\n";

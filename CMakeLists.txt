@@ -513,6 +513,11 @@ add_subdirectory(${SHADERCOMPILER_ROOT} EXCLUDE_FROM_ALL)
 
 add_subdirectory(libs/nfd)
 add_subdirectory(libs/yaml-cpp)
+# Scene loading and export parse large YAML documents on the UI thread.
+# Keep the parser optimized even while debugging the editor.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    target_compile_options(yaml-cpp PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()
 add_subdirectory(libs/ufbx)
 
 foreach(lib IN ITEMS nfd yaml-cpp ufbx)

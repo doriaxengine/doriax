@@ -6700,7 +6700,9 @@ bool editor::Project::hasStaleShaderKeys(const SceneProject* sceneProject, const
     if (!sceneNode["shaderKeysHash"]) {
         return !sceneNode["shaderKeys"];
     }
-    return sceneNode["shaderKeysHash"].as<std::string>() != hashShaderKeySources(sceneProject, sceneNode);
+    // An empty hash explicitly marks stale keys. Avoid emitting the whole scene to compare it.
+    const auto hash = sceneNode["shaderKeysHash"].as<std::string>();
+    return hash.empty() || hash != hashShaderKeySources(sceneProject, sceneNode);
 }
 
 void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, std::set<ShaderKey>& keys, bool includeRuntimeEntities) const {
@@ -6788,6 +6790,10 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         }
     };
 
+    // The scene file omits generated sprite geometry. Build one untextured
+    // quad with the runtime code, without loading any of the scene's images.
+    std::unique_ptr<MeshComponent> spriteQuad;
+
     // a sky drawn by a shader file is filtered into its lighting as the probes are
     bool capturedSky = false;
     for (Entity entity : shaderEntities) {
@@ -6799,6 +6805,21 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         if (signature.test(scene->getComponentId<MeshComponent>())) {
             const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
             const bool isTerrain = signature.test(scene->getComponentId<TerrainComponent>());
+            if (signature.test(scene->getComponentId<SpriteComponent>()) && mesh.buffer.getSize() == 0) {
+                if (!spriteQuad) {
+                    spriteQuad = std::make_unique<MeshComponent>();
+                    SpriteComponent sprite;
+                    sprite.width = sprite.height = 1;
+                    CameraComponent camera;
+                    meshSystem->createSprite(sprite, *spriteQuad, camera);
+                }
+                spriteQuad->submeshes[0].material = mesh.submeshes[0].material;
+                spriteQuad->receiveLights = mesh.receiveLights;
+                spriteQuad->receiveIBL = mesh.receiveIBL;
+                spriteQuad->receiveShadows = mesh.receiveShadows;
+                spriteQuad->castShadows = mesh.castShadows;
+                insertAuthoredMeshKeys(entity, *spriteQuad, 0, signature);
+            }
             for (unsigned int s = 0; s < mesh.numSubmeshes; ++s) {
                 const Submesh& submesh = mesh.submeshes[s];
                 // the variants it draws with now: a reload keeps them until the new ones have built, and a cube sky loads
@@ -6821,8 +6842,11 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             const UIComponent& ui = scene->getComponent<UIComponent>(entity);
             // a text has its font atlas once it draws
             const TextComponent* text = scene->findComponent<TextComponent>(entity);
-            const uint32_t properties = (ui.loaded || ui.shaderRender) ? ui.shaderProperties : RenderSystem::getUIShaderProperties(text || !ui.texture.empty(), text != nullptr, text && text->richText);
-            insertKeys(ShaderType::UI, properties, effectiveShaderId(ui.shader, ShaderType::UI));
+            const uint16_t shaderId = effectiveShaderId(ui.shader, ShaderType::UI);
+            if (ui.loaded || ui.shaderRender) insertKeys(ShaderType::UI, ui.shaderProperties, shaderId);
+            // A loaded image or text can still be drawing its previous variant.
+            insertKeys(ShaderType::UI, RenderSystem::getUIShaderProperties(text || !ui.texture.empty(),
+                text != nullptr, text && text->richText), shaderId);
         }
 
         if (signature.test(scene->getComponentId<PointsComponent>())) {
@@ -9420,6 +9444,50 @@ bool editor::Project::saveSceneShaderKeys(const SceneProject* sceneProject) {
     return true;
 }
 
+// Only certify scenes whose authored drawables collectSceneShaderKeys covers
+// before the first frame. Keep the warning for models, bundles, generated
+// geometry with unknown attributes and widgets that create extra drawables.
+static bool canDerive2DShaderKeys(const editor::SceneProject& project) {
+    if (project.sceneType != editor::SceneType::SCENE_2D && project.sceneType != editor::SceneType::SCENE_UI) return false;
+    Scene* scene = project.scene;
+    Signature supported;
+    supported.set(scene->getComponentId<Transform>()).set(scene->getComponentId<CameraComponent>())
+        .set(scene->getComponentId<MeshComponent>()).set(scene->getComponentId<SpriteComponent>())
+        .set(scene->getComponentId<ActionComponent>()).set(scene->getComponentId<SpriteAnimationComponent>())
+        .set(scene->getComponentId<KeyframeTracksComponent>()).set(scene->getComponentId<RotateTracksComponent>())
+        .set(scene->getComponentId<TranslateTracksComponent>()).set(scene->getComponentId<ScaleTracksComponent>())
+        .set(scene->getComponentId<UIComponent>()).set(scene->getComponentId<UILayoutComponent>())
+        .set(scene->getComponentId<ImageComponent>()).set(scene->getComponentId<TextComponent>())
+        .set(scene->getComponentId<ProgressbarComponent>()).set(scene->getComponentId<ScriptComponent>())
+        .set(scene->getComponentId<SoundComponent>());
+#ifdef DORIAX_PHYSICS_2D
+    supported.set(scene->getComponentId<Body2DComponent>()).set(scene->getComponentId<Joint2DComponent>());
+#endif
+
+    const std::unordered_set<Entity> listed(project.entities.begin(), project.entities.end());
+    for (Entity entity : scene->getEntityList()) {
+        if (EntityManager::isUserEntity(entity) && !listed.count(entity)) return false;
+    }
+    bool hasDrawable = false;
+    for (Entity entity : project.entities) {
+        if (!scene->isEntityCreated(entity)) return false;
+        const Signature signature = scene->getSignature(entity);
+        if ((signature & ~supported).any()) return false;
+        if (const auto* mesh = scene->findComponent<MeshComponent>(entity)) {
+            if (!signature.test(scene->getComponentId<SpriteComponent>()) || mesh->numSubmeshes > 1 ||
+                mesh->numExternalBuffers != 0 || (mesh->buffer.getSize() && mesh->numSubmeshes != 1)) return false;
+            hasDrawable = true;
+        }
+        if (signature.test(scene->getComponentId<UIComponent>())) hasDrawable = true;
+        if (const auto* bar = scene->findComponent<ProgressbarComponent>(entity)) {
+            if (bar->fill == NULL_ENTITY || !listed.count(bar->fill) ||
+                !scene->findComponent<UIComponent>(bar->fill) || !scene->findComponent<ImageComponent>(bar->fill)) return false;
+        }
+    }
+    // A scene made entirely by scripts still needs keys observed during Play.
+    return hasDrawable;
+}
+
 bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
     // a renamed path changes no key of a scene that was never drawn
     if (sceneProject->temporary) {
@@ -9433,7 +9501,7 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
         keysComplete = !(mesh.loaded && mesh.needReload);
     }
-    return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified);
+    return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
 }
 
 void editor::Project::saveScene(uint32_t sceneId, std::function<void(bool)> callback) {
@@ -9641,7 +9709,52 @@ void editor::Project::ensureStartScene() {
     }
 }
 
-bool editor::Project::writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews) {
+bool editor::Project::saveScenesForExport(const std::function<bool(size_t)>& beforeSave, std::string& error) {
+    error.clear();
+    // A partial batch needs regeneration even when the caller kept the old sources.
+    markGeneratedSourcesDirty();
+    // Every scene contributes to the same main.cpp, script registry and project files.
+    // Configure them once, after the last scene has refreshed its scripts.
+    bool saved = false;
+    try {
+        for (size_t i = 0; i < scenes.size(); ++i) {
+            auto& scene = scenes[i];
+            if (scene.filepath.empty() || !scene.scene) continue;
+            if (!beforeSave(i)) {
+                error = "Export cancelled";
+                break;
+            }
+            updateAllScriptsProperties(scene.id);
+            if (!writeSceneToPath(scene.id, scene.filepath, true, true)) {
+                error = "Failed to save scene " + scene.name + ", see Output for details";
+                break;
+            }
+            saved = true;
+        }
+        if (error.empty()) {
+            // main.cpp also lists scenes that have never been saved.
+            writeSceneSources(true);
+            configureGenerator();
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+    } catch (...) {
+        error = "Unexpected exception while saving scene sources";
+    }
+
+    // A cancellation cannot undo the scene files already committed to disk.
+    if (saved) {
+        ensureStartScene();
+        if (!saveProject()) {
+            if (!error.empty()) error += ". ";
+            error += "Failed to save project";
+        }
+    }
+    if (error.empty()) generatedSourcesDirty.store(false);
+    return error.empty();
+}
+
+bool editor::Project::writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews, bool deferGenerator) {
     SceneProject* sceneProject = getScene(sceneId);
     if (!sceneProject) {
         return false;
@@ -9666,10 +9779,10 @@ bool editor::Project::writeSceneToPath(uint32_t sceneId, const std::filesystem::
     }
 
     writeSceneSource(sceneProject);
-    configureGenerator();
+    if (!deferGenerator) configureGenerator();
 
     // Written on the main thread, where closed scenes can be read
-    if (hasMissingSceneSources()) {
+    if (!deferGenerator && hasMissingSceneSources()) {
         generatedSourcesDirty.store(true);
     }
 
@@ -9756,10 +9869,21 @@ void editor::Project::updateGeneratedSources() {
     }
     generatedSourcesDirty.store(false);
 
-    // nothing to update until a save or play creates the build
     std::error_code ec;
     if (fs::exists(getProjectPath() / "CMakeLists.txt", ec)) {
         writeGeneratedSources();
+        return;
+    }
+
+    // A cancelled first export may have written scene sources before CMakeLists.txt.
+    // Shader and logic graphs also create this directory on fresh checkouts.
+    const auto generated = Generator::getGeneratedPath(getProjectInternalPath());
+    for (fs::directory_iterator it(generated, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        if (path.extension() == ".cpp" && FileUtils::pathToGenericUtf8(path.filename()).rfind("scene_", 0) == 0 && it->is_regular_file(ec)) {
+            writeGeneratedSources();
+            return;
+        }
     }
 }
 

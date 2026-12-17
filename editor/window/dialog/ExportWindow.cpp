@@ -59,6 +59,11 @@ namespace {
 
 void ExportWindow::open(Project* project) {
     m_isOpen = true;
+    m_closeRequested = false;
+    if (m_exporter.isRunning()) {
+        m_step = Step::Progress;
+        return;
+    }
     m_step = Step::ModeSelect;
     if (m_project != project) m_projectSettingsDirty = false;
     m_project = project;
@@ -342,6 +347,13 @@ bool ExportWindow::saveCurrentSettingsToProject(bool saveProjectFile) {
     return true;
 }
 
+bool ExportWindow::dismissProgress() {
+    if (!m_isOpen || m_step != Step::Progress) return false;
+    // CloseCurrentPopup must run inside BeginPopupModal, not in the OS event handler.
+    m_closeRequested = true;
+    return true;
+}
+
 void ExportWindow::show() {
     if (!m_isOpen) return;
 
@@ -360,14 +372,13 @@ void ExportWindow::show() {
                              ImGuiWindowFlags_Modal |
                              ImGuiWindowFlags_AlwaysAutoResize;
 
-    bool popupOpen = ImGui::BeginPopupModal("Export Project##ExportModal", &m_isOpen, flags);
-
+    const bool popupOpen = ImGui::BeginPopupModal("Export Project##ExportModal", &m_isOpen, flags);
+    // ImGui already ends the popup and returns false on a title-bar close.
+    if (!m_isOpen && m_exporter.isRunning()) m_exporter.cancelExport();
     if (popupOpen) {
-        if (!m_isOpen) {
-            // Closed via the title-bar X: kill a still-running export first.
-            if (m_step == Step::Progress && m_exporter.isRunning()) {
-                m_exporter.cancelExport();
-            }
+        if (m_closeRequested) {
+            m_closeRequested = false;
+            m_isOpen = false;
             ImGui::CloseCurrentPopup();
         } else if (m_step == Step::Progress) {
             drawProgress();

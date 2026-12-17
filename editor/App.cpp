@@ -1935,7 +1935,8 @@ void editor::App::show(){
         if (isInitialized) {
             ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_KeepAliveOnly);
         }
-        loadingWindow->show();
+        if (preparingExport) exportWindow.show();
+        else loadingWindow->show();
         return;
     }
 
@@ -2488,14 +2489,45 @@ void editor::App::loadStartupProject() {
 }
 
 bool editor::App::requestProjectChange(std::function<void()> change) {
-    if (projectLoading || pendingProjectChange) return false;
+    if (projectLoading || pendingProjectChange || exportWindow.isRunning()) return false;
     pendingProjectChange = std::move(change);
     requestRedraw();
     return true;
 }
 
+void editor::App::enqueueSceneExport(std::function<void()> task) {
+    if (!task) return;
+    std::function<void()> wake;
+    {
+        std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
+        if (shuttingDown) return;
+        pendingSceneExports.push(std::move(task));
+        wake = wakeCallback;
+    }
+    if (wake) wake();
+}
+
 void editor::App::processProjectChange() {
-    if (projectLoading || !pendingProjectChange) return;
+    if (projectLoading) return;
+    std::function<void()> exportScenes;
+    {
+        std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
+        if (!pendingSceneExports.empty()) {
+            exportScenes = std::move(pendingSceneExports.front());
+            pendingSceneExports.pop();
+        }
+    }
+    if (exportScenes) {
+        // Like opening a project, keep editor tasks and scene views out of the
+        // temporary scenes. The loading pump draws just the export dialog.
+        projectLoading = preparingExport = true;
+        lastLoadingFrame = {};
+        exportScenes();
+        projectLoading = preparingExport = false;
+        requestRedraw();
+        return;
+    }
+    if (!pendingProjectChange || exportWindow.isRunning()) return;
     auto change = std::move(pendingProjectChange);
     pendingProjectChange = nullptr;
     if (project.isAnyScenePlaying()) return;
@@ -2930,7 +2962,7 @@ void editor::App::enqueueMainThreadTask(std::function<void()> task) {
 
 bool editor::App::hasPendingMainThreadTasks() {
     std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
-    return !mainThreadTasks.empty();
+    return !mainThreadTasks.empty() || !pendingSceneExports.empty();
 }
 
 // Counts as activity, so the loop also keeps drawing for the idle delay past the
@@ -2971,6 +3003,13 @@ void editor::App::setWindowFocused(bool focused) {
 }
 
 void editor::App::shutdownBackgroundWork() {
+    {
+        std::lock_guard<std::mutex> lock(mainThreadTaskMutex);
+        shuttingDown = true;
+        // Release the packaged task so the exporter cannot wait past shutdown.
+        pendingSceneExports = {};
+    }
+    exportWindow.shutdown();
     extensions.closeProject();
     loadingPump = nullptr;
     pendingProjectChange = nullptr;
@@ -3024,6 +3063,8 @@ void editor::App::clearSceneWindowState(uint32_t sceneId) {
 }
 
 void editor::App::prepareForProjectSwitch() {
+    // Progress can finish before the worker posts afterExport and resumes FBX imports.
+    exportWindow.shutdown();
     debugAdapterServer->endSession();
     extensions.closeProject();
     // Queued saves are for the old project; each cancel opens the next dialog
@@ -3669,10 +3710,20 @@ void editor::App::saveWindowSettings(int width, int height, bool maximized, floa
 }
 
 void editor::App::exit() {
+    // Native close requests can arrive while idle. Draw any resulting prompt.
+    requestRedraw();
+    // Native close events also arrive while the export pumps its dialog.
+    // Cancel first. A subsequent close follows the normal unsaved-work checks.
+    if (preparingExport || exportWindow.isRunning()) {
+        exportWindow.cancel();
+        return;
+    }
     if (projectLoading) {
         Backend::closeWindow();
         return;
     }
+
+    if (exportWindow.dismissProgress()) return;
 
     // Check if any modal popup is currently open (including ComponentAddDialog, ScriptCreateDialog, etc.)
     ImGuiWindow* modal = ImGui::GetTopMostAndVisiblePopupModal();

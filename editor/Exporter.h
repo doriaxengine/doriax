@@ -214,6 +214,7 @@ namespace doriax::editor {
         bool exportProject(Project* project, const ExportConfig& config);
         bool generateShaders(const ExportConfig& config);
         void cancelExport();
+        void shutdown();
         ExportProgress getProgress() const;
         bool isRunning() const;
 

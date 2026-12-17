@@ -21,6 +21,8 @@ namespace doriax::editor {
         virtual ~EditorHost() = default;
 
         virtual void enqueueMainThreadTask(std::function<void()> task);
+        // Scene preparation can pump the loading UI, so the editor runs it between frames.
+        virtual void enqueueSceneExport(std::function<void()> task) { enqueueMainThreadTask(std::move(task)); }
         virtual void processMainThreadTasks();
         virtual bool isMainThread() const;
 
