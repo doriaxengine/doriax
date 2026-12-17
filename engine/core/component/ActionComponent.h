@@ -38,6 +38,10 @@ namespace doriax{
         // AnimationComponent during crossfades. Runtime-only (not serialized).
         float weight = 1;
 
+        // Speed of the animations that own this action, multiplied down nested ones.
+        // Set by the owning AnimationComponent each update. Runtime-only (not serialized).
+        float parentSpeed = 1;
+
         FunctionSubscribe<void()> onStart;
         FunctionSubscribe<void()> onPause;
         FunctionSubscribe<void()> onStop;

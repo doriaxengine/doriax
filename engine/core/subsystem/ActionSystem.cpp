@@ -305,6 +305,11 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
 
     const bool resume = action.state == ActionState::Paused;
 
+    // on its own it runs at its speed, an owning animation sets this after the start
+    if (action.state == ActionState::Stopped){
+        action.parentSpeed = 1;
+    }
+
     // Reset blend weight to full when an animation starts without a pending fade
     // (a fade-in sets weight/fadeSpeed before triggering start, so preserve those).
     if (signature.test(scene->getComponentId<AnimationComponent>())){
@@ -540,6 +545,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
 
                 iaction->timecount = iaction->phase + timeDiff * iaction->speed;
                 iaction->weight = animcomp->weight;
+                iaction->parentSpeed = action->speed * action->parentSpeed;
 
                 float frameDuration = getFrameDuration(animcomp->actions[i]) / iaction->speed;
                 actionsEnd = std::max(actionsEnd, animcomp->actions[i].startTime + frameDuration);
@@ -654,7 +660,13 @@ void ActionSystem::spriteActionStop(SpriteAnimationComponent& spriteanim){
 }
 
 bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
-    spriteanim.spriteFrameCount += dt * 1000;
+    // a negative speed holds the frame, zero time frames included
+    double step = dt * action.speed * action.parentSpeed;
+    if (step <= 0){
+        return false;
+    }
+
+    spriteanim.spriteFrameCount += step * 1000;
     while (spriteanim.spriteFrameCount >= spriteanim.framesTime[spriteanim.frameTimeIndex]) {
 
         int frameTime = spriteanim.framesTime[spriteanim.frameTimeIndex];
@@ -1280,6 +1292,13 @@ void ActionSystem::particleActionReset(Entity entity){
 }
 
 bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh){
+    // bursts follow timecount, which already runs at this speed
+    dt = std::max(0.0, dt * action.speed * action.parentSpeed);
+    // a negative speed takes it back to the start at most, as in timed actions
+    if (action.timecount < 0){
+        action.timecount = 0;
+    }
+
     SpriteComponent* sprite = scene->findComponent<SpriteComponent>(target);
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
@@ -1296,7 +1315,8 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
         }
     }
 
-    if (particles.emitter){
+    // nothing is born while time stands still
+    if (particles.emitter && dt > 0){
         // Bursts (process all bursts whose scheduled time has been reached)
         while (particles.currentBurst < (int)particles.bursts.size() &&
                particles.bursts[particles.currentBurst].time <= action.timecount){
@@ -1357,6 +1377,13 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
 }
 
 bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points){
+    // bursts follow timecount, which already runs at this speed
+    dt = std::max(0.0, dt * action.speed * action.parentSpeed);
+    // a negative speed takes it back to the start at most, as in timed actions
+    if (action.timecount < 0){
+        action.timecount = 0;
+    }
+
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
@@ -1372,7 +1399,8 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
         }
     }
 
-    if (particles.emitter){
+    // nothing is born while time stands still
+    if (particles.emitter && dt > 0){
         // Bursts (process all bursts whose scheduled time has been reached)
         while (particles.currentBurst < (int)particles.bursts.size() &&
                particles.bursts[particles.currentBurst].time <= action.timecount){
@@ -2146,10 +2174,21 @@ void ActionSystem::updateActionPreview(double dt, Entity entity){
     }
 }
 
+void ActionSystem::setTimeScale(float timeScale){
+    // an infinite scale would never finish a sprite's frames
+    this->timeScale = std::isfinite(timeScale) ? std::max(0.0f, timeScale) : 0.0f;
+}
+
+float ActionSystem::getTimeScale() const{
+    return timeScale;
+}
+
 void ActionSystem::update(double dt){
     if (paused) {
         return;
     }
+
+    dt *= timeScale;
 
     // bones back to the pose under what wrote over them, last writer first
 #ifdef DORIAX_PHYSICS_2D
