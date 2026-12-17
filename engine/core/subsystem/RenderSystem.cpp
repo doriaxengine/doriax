@@ -3146,14 +3146,15 @@ TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureR
 // of the array. Rebuilt only when the set of source files changes.
 RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity entity, TerrainComponent& terrain){
     // The shader reaches all three layers of any bound blend map, so colors come in threes
-    const size_t layerCount = std::min(terrain.surfaceLayers.size(), (size_t)MAX_TERRAIN_LAYERS);
-    const size_t colorSlices = ((layerCount + 2) / 3) * 3;
+    const bool indexed = hasTerrainMaterialIndex(terrain);
+    const size_t layerCount = std::min(terrain.surfaceLayers.size(), (size_t)getTerrainLayerLimit(terrain));
+    const size_t colorSlices = indexed ? layerCount : ((layerCount + 2) / 3) * 3;
 
     // One slice key per array slice: the color slices first, then the normal and packed
     // surface slices of the layers that have them
     std::vector<std::string> sliceKeys(colorSlices);
-    std::array<int, MAX_TERRAIN_LAYERS> normalSlice;
-    std::array<int, MAX_TERRAIN_LAYERS> surfaceSlice;
+    std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
+    std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
     normalSlice.fill(-1);
     surfaceSlice.fill(-1);
 
@@ -3179,7 +3180,8 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         }
     }
 
-    if (!anySource){
+    const bool indexedLibrary = indexed && layerCount > 0;
+    if (!anySource && !indexedLibrary){
         destroyTerrainDetailArray(entity);
         return NULL;
     }
@@ -3288,13 +3290,25 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     }
 
     if (width == 0){
-        remember(true);
-        return NULL;
+        if (!indexedLibrary){
+            remember(true);
+            return NULL;
+        }
+        width = 1;
+        height = 1;
     }
     if (width > MAX_TERRAIN_DETAIL_SIZE || height > MAX_TERRAIN_DETAIL_SIZE){
         Log::warn("Terrain detail maps are capped at %d px, larger sources are downscaled", MAX_TERRAIN_DETAIL_SIZE);
         width = std::min(width, MAX_TERRAIN_DETAIL_SIZE);
         height = std::min(height, MAX_TERRAIN_DETAIL_SIZE);
+    }
+
+    const size_t arrayBytes = (size_t)sliceKeys.size() * (size_t)width * (size_t)height * 4ull;
+    if (width > 512 && arrayBytes > 512ull * 1024ull * 1024ull){
+        Log::warn("Terrain detail array would be %d MB with %d px sources and %d slices; using 512 px",
+                  (int)(arrayBytes / (1024ull * 1024ull)), width, (int)sliceKeys.size());
+        width = 512;
+        height = 512;
     }
 
     for (auto& entry : sources){
@@ -3371,23 +3385,56 @@ void RenderSystem::applyTerrainLayersUniform(ObjectRender& render, int slot, Ent
     auto it = terrainDetailArrays.find(entity);
     const TerrainDetailArray* detail = (it != terrainDetailArrays.end() && !it->second.failed) ? &it->second : NULL;
 
-    static const TerrainSurfaceLayer emptyLayer;
+    const float mapWidth = (float)terrain.materialMap.getWidth();
+    const bool indexed = hasTerrainMaterialIndex(terrain);
 
-    fs_terrain_layers_t layers;
-    for (int i = 0; i < MAX_TERRAIN_LAYERS; i++){
+    fs_terrain_layers_t layers = {};
+    if (!indexed){
+        fillTerrainMaterialUniforms(layers.colorFactor, layers.uvTransform, layers.surface, layers.slices,
+                                    MAX_TERRAIN_LAYERS, terrain, detail);
+    }
+    const size_t materialCount = std::min(terrain.surfaceLayers.size(), (size_t)MAX_TERRAIN_MATERIALS);
+    layers.params = Vector4(indexed ? 1.0f : 0.0f, mapWidth, (float)materialCount, 0.0f);
+
+    render.applyUniformBlock(slot, sizeof(fs_terrain_layers_t), &layers);
+}
+
+void RenderSystem::applyTerrainMaterialsUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain){
+    if (slot == -1 || !hasTerrainMaterialIndex(terrain)){
+        return;
+    }
+
+    auto it = terrainDetailArrays.find(entity);
+    const TerrainDetailArray* detail = (it != terrainDetailArrays.end() && !it->second.failed) ? &it->second : NULL;
+
+    fs_terrain_materials_t materials;
+    fillTerrainMaterialUniforms(materials.colorFactor, materials.uvTransform, materials.surface, materials.slices,
+                                MAX_TERRAIN_MATERIALS, terrain, detail);
+    render.applyUniformBlock(slot, sizeof(fs_terrain_materials_t), &materials);
+}
+
+void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uvTransform, Vector4* surface, Vector4* slices,
+                                               int count, const TerrainComponent& terrain, const TerrainDetailArray* detail) const{
+    static const TerrainSurfaceLayer emptyLayer;
+    const size_t colorDepth = detail ? (size_t)detail->colorSlices : 0;
+    const size_t totalSlices = detail ? detail->sliceKeys.size() : 0;
+
+    for (int i = 0; i < count; i++){
         const bool present = i < (int)terrain.surfaceLayers.size();
         const TerrainSurfaceLayer& layer = present ? terrain.surfaceLayers[i] : emptyLayer;
         const bool pbr = present && layer.pbr;
 
-        layers.colorFactor[i] = Vector4(layer.colorFactor.x, layer.colorFactor.y, layer.colorFactor.z, pbr ? 1.0f : 0.0f);
-        layers.uvTransform[i] = Vector4(layer.uvScale.x, layer.uvScale.y, layer.uvOffset.x, layer.uvOffset.y);
-        layers.surface[i] = Vector4(layer.roughnessFactor, layer.metallicFactor, layer.normalStrength, layer.occlusionStrength);
-        layers.slices[i] = Vector4((float)i,
-                                   detail ? (float)detail->normalSlice[i] : -1.0f,
-                                   detail ? (float)detail->surfaceSlice[i] : -1.0f, 0.0f);
-    }
+        colorFactor[i] = Vector4(layer.colorFactor.x, layer.colorFactor.y, layer.colorFactor.z, pbr ? 1.0f : 0.0f);
+        uvTransform[i] = Vector4(layer.uvScale.x, layer.uvScale.y, layer.uvOffset.x, layer.uvOffset.y);
+        surface[i] = Vector4(layer.roughnessFactor, layer.metallicFactor, layer.normalStrength, layer.occlusionStrength);
 
-    render.applyUniformBlock(slot, sizeof(fs_terrain_layers_t), &layers);
+        const float colorSlice = (present && (size_t)i < colorDepth) ? (float)i : 0.0f;
+        const int normalIndex = detail ? detail->normalSlice[i] : -1;
+        const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
+        const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
+        const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
+        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, 0.0f);
+    }
 }
 
 bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData){
@@ -3421,8 +3468,27 @@ bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain,
     slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINDETAIL);
     render.addTexture(slotTex, ShaderStageType::FRAGMENT, arrayCreated ? detail->render.get() : &emptyArrayWhite);
 
+    if (!terrain.materialMap.empty()){
+        terrain.materialMap.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setMinFilter(TextureFilter::NEAREST);
+        terrain.materialMap.setMagFilter(TextureFilter::NEAREST);
+    }
+    textureRender = terrain.materialMap.getRender(&emptyWhite);
+    slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINMATERIALMAP);
+    if (textureRender){
+        if (!textureRender->isCreated()){
+            return false;
+        }
+        render.addTexture(slotTex, ShaderStageType::FRAGMENT, textureRender);
+    }else{
+        render.addTexture(slotTex, ShaderStageType::FRAGMENT, &emptyWhite);
+    }
+
     // The rest bind black, which weights none of their layers
-    const int coveredMaps = arrayCreated ? detail->colorSlices / 3 : 0;
+    const int coveredMaps = !arrayCreated ? 0
+                          : hasTerrainMaterialIndex(terrain) ? 1
+                          : detail->colorSlices / 3;
     TextureRender* blendSampler = &emptyBlack;    // the first map's, shared by all
     for (int m = 0; m < MAX_TERRAIN_BLENDMAPS; m++){
         const bool covered = m < coveredMaps && m < static_cast<int>(terrain.blendMaps.size());
@@ -4098,6 +4164,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             mesh.submeshes[i].slotVSTerrain = shaderData.getUniformBlockIndex(UniformBlockType::TERRAIN_VS_PARAMS);
             if (sh.terrainSurface){
                 mesh.submeshes[i].slotFSTerrainLayers = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
+                mesh.submeshes[i].slotFSTerrainMaterials = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
             }
 
             if (!loadTerrainTextures(entity, *terrain, mesh.submeshes[i].render, shaderData)){
@@ -4355,6 +4422,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                 // same blend maps and detail array the color pass does
                 if (sh.terrainSurface && mesh.submeshes[i].hasNormal){
                     mesh.submeshes[i].slotFSGBufferTerrainLayers = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
+                    mesh.submeshes[i].slotFSGBufferTerrainMaterials = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
                     if (!loadTerrainTextures(entity, *terrain, gbufferRender, gbufferShaderData)){
                         return false;
                     }
@@ -5793,6 +5861,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 render.applyUniformBlock(mesh.submeshes[i].slotVSTerrain, sizeof(float) * 8, &(terrain->eyePos));
                 applyTerrainLayersUniform(render, mesh.submeshes[i].slotFSTerrainLayers, entity, *terrain);
+                applyTerrainMaterialsUniform(render, mesh.submeshes[i].slotFSTerrainMaterials, entity, *terrain);
             }
 
             //model, normal and mvp matrix
@@ -6298,6 +6367,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
             terrain->eyePos = terrain->views[0].nodesEyePos;
             gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferTerrain, sizeof(float) * 8, &(terrain->eyePos));
             applyTerrainLayersUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainLayers, entity, *terrain);
+            applyTerrainMaterialsUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainMaterials, entity, *terrain);
             instanceCount = terrain->views[0].nodesbuffer[i].getCount();
             gbufferRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
         }
@@ -7344,6 +7414,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
                 for (Texture& blendMap : terrain->blendMaps){
                     blendMap.destroy();
                 }
+                terrain->materialMap.destroy();
                 for (TerrainSurfaceLayer& layer : terrain->surfaceLayers){
                     forEachTerrainLayerTexture(layer, [](Texture& texture){ texture.destroy(); });
                 }
@@ -7394,6 +7465,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSMorphTarget = -1;
         submesh.slotVSTerrain = -1;
         submesh.slotFSTerrainLayers = -1;
+        submesh.slotFSTerrainMaterials = -1;
 
         submesh.slotVSDepthParams = -1;
         submesh.slotVSDepthFade = -1;
@@ -7412,6 +7484,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSGBufferMorphTarget = -1;
         submesh.slotVSGBufferTerrain = -1;
         submesh.slotFSGBufferTerrainLayers = -1;
+        submesh.slotFSGBufferTerrainMaterials = -1;
 
         submesh.paramsVS.clear();
         submesh.paramsFS.clear();

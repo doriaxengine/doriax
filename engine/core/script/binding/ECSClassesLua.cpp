@@ -1251,6 +1251,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("heightMap", &TerrainComponent::heightMap, &TerrainComponent::heightMap)
         .addProperty("blendMaps", &TerrainComponent::blendMaps, &TerrainComponent::blendMaps)
         .addProperty("surfaceLayers", &TerrainComponent::surfaceLayers, &TerrainComponent::surfaceLayers)
+        .addProperty("materialMap", &TerrainComponent::materialMap, &TerrainComponent::materialMap)
+        .addProperty("materialIndexMode", &TerrainComponent::materialIndexMode, &TerrainComponent::materialIndexMode)
         .addProperty("foliageLayers", &TerrainComponent::foliageLayers, &TerrainComponent::foliageLayers)
         .addProperty("foliageDistanceScale", &TerrainComponent::foliageDistanceScale, &TerrainComponent::foliageDistanceScale)
         .addProperty("heightMapLoaded", &TerrainComponent::heightMapLoaded)

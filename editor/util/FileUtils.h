@@ -3,14 +3,17 @@
 
 #pragma once
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -29,6 +32,37 @@ namespace doriax::editor {
 
 class FileUtils {
 public:
+    static bool writeFileAtomically(const std::filesystem::path& target, const std::function<bool(const std::filesystem::path&)>& writer) {
+        namespace fs = std::filesystem;
+        static std::atomic<unsigned long long> sequence{0};
+        fs::path temporary = target;
+        temporary += ".tmp" + std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
+
+        std::error_code ec;
+        fs::create_directories(target.parent_path(), ec);
+        if (!writer(temporary)){
+            fs::remove(temporary, ec);
+            return false;
+        }
+        for (int attempt = 0; attempt < 40; attempt++){
+            ec.clear();
+#ifdef _WIN32
+            if (MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)){
+                return true;
+            }
+            ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+#else
+            fs::rename(temporary, target, ec);
+            if (!ec){
+                return true;
+            }
+#endif
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        fs::remove(temporary, ec);
+        return false;
+    }
+
     static std::filesystem::path getExecutablePath() {
         namespace fs = std::filesystem;
 
