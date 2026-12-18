@@ -197,14 +197,24 @@ static std::vector<std::string> splitList(const std::string& value) {
     return parts;
 }
 
-static bool parseUInt32(const std::string& value, uint32_t& out) {
+static bool parseUInt64(const std::string& value, uint64_t& out) {
     if (value.empty() || value[0] == '+' || value[0] == '-') {
         return false;
     }
 
     char* end = nullptr;
     unsigned long long parsed = std::strtoull(value.c_str(), &end, 0);
-    if (!end || *end != '\0' || parsed > UINT32_MAX) {
+    if (!end || *end != '\0') {
+        return false;
+    }
+
+    out = static_cast<uint64_t>(parsed);
+    return true;
+}
+
+static bool parseUInt32(const std::string& value, uint32_t& out) {
+    uint64_t parsed = 0;
+    if (!parseUInt64(value, parsed) || parsed > UINT32_MAX) {
         return false;
     }
 
@@ -283,7 +293,7 @@ static bool parseShaderSpec(const std::string& spec, ShaderKey& out, std::string
         return false;
     }
 
-    uint32_t properties = 0;
+    uint64_t properties = 0;
     if (!propsPart.empty()) {
         const bool numericMask =
             std::isdigit(static_cast<unsigned char>(propsPart[0])) ||
@@ -291,7 +301,7 @@ static bool parseShaderSpec(const std::string& spec, ShaderKey& out, std::string
             propsPart.rfind("0X", 0) == 0;
 
         if (numericMask) {
-            if (!parseUInt32(propsPart, properties)) {
+            if (!parseUInt64(propsPart, properties)) {
                 error = "Invalid shader property mask: " + propsPart;
                 return false;
             }
@@ -302,7 +312,7 @@ static bool parseShaderSpec(const std::string& spec, ShaderKey& out, std::string
                     error = "Unknown shader property '" + prop + "' for shader type " + typePart;
                     return false;
                 }
-                properties |= (1u << bit);
+                properties |= ((uint64_t)1 << bit);
             }
         }
     }

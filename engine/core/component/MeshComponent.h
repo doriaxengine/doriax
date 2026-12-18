@@ -73,7 +73,7 @@ namespace doriax{
         std::shared_ptr<ShaderRender> depthShader;
         std::shared_ptr<ShaderRender> gbufferShader;
 
-        uint32_t shaderProperties = 0;
+        uint64_t shaderProperties = 0;
         uint32_t depthShaderProperties = 0;
         uint32_t gbufferShaderProperties = 0;
 

@@ -1088,6 +1088,7 @@ void editor::SceneRender::mouseHoverEvent(float x, float y){
 void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> selEntities){
     mouseClicked = true;
     anchorStartArea = Rect(0, 0, 0, 0);
+    mouseRay = camera->screenToRay(x, y);
 
     if (TerrainEditWindow* terrainEditWindow = Backend::getApp().getTerrainEditWindow()){
         if (terrainEditWindow->isEditingScene(scene)){
@@ -1099,7 +1100,6 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
 
     if (TilemapEditWindow* tilemapEditWindow = Backend::getApp().getTilemapEditWindow()){
         if (tilemapEditWindow->isEditingScene(scene)){
-            mouseRay = camera->screenToRay(x, y);
             tilemapEditWindow->beginStroke(scene, mouseRay, false);
             return;
         }

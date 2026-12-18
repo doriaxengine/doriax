@@ -66,7 +66,7 @@ namespace doriax::editor {
             const std::vector<shadercompiler::input_t>& inputs,
             const shadercompiler::args_t& args);
 
-        void addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
+        void addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint64_t prop);
         void addDepthMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
         void addGBufferMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
         void addUIPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
@@ -74,7 +74,7 @@ namespace doriax::editor {
         void addLinesPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
         void addWaterPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop);
 
-        bool setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint32_t properties);
+        bool setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint64_t properties);
         std::string getLangSuffix(shadercompiler::lang_type_t lang, int version, bool es, shadercompiler::platform_t platform);
 
         // Sets entry-point files + defines for the key, and for a shader file the exact
@@ -96,6 +96,7 @@ namespace doriax::editor {
         // graph of files it includes. No directory walk is required.
         static bool isCustomCacheStale(ShaderKey shaderKey, Project* project, const std::filesystem::path& cachePath,
                                        ShaderSourceUse use = ShaderSourceUse::EDITOR);
+        static bool isBuiltinCacheStale(const std::filesystem::path& cachePath);
 
     public:
         ShaderBuilder();

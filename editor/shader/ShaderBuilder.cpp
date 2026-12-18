@@ -32,6 +32,7 @@
 #include <memory>
 #include <sstream>
 #include <unordered_set>
+#include <vector>
 
 #ifdef _WIN32
     #ifndef NOMINMAX
@@ -315,6 +316,26 @@ std::string nameGraphNodes(editor::Project* project, uint16_t customId, const st
 
 std::filesystem::path sourceSignaturePath(const std::filesystem::path& shaderCachePath) {
     return std::filesystem::path(shaderCachePath.string() + ".sources.sha1");
+}
+
+const std::string& builtinShaderSignature() {
+    static const std::string signature = []{
+        std::vector<std::string> keys;
+        keys.reserve(editor::shaderMap.size());
+        for (const auto& entry : editor::shaderMap){
+            keys.push_back(entry.first);
+        }
+        std::sort(keys.begin(), keys.end());
+        std::string input;
+        for (const std::string& key : keys){
+            input += key;
+            input.push_back('\0');
+            input += editor::shaderMap.at(key);
+            input.push_back('\0');
+        }
+        return editor::SHA1::hash(input);
+    }();
+    return signature;
 }
 
 bool readSourceSignature(const std::filesystem::path& path, std::string& signature) {
@@ -1088,7 +1109,7 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
     return shaderData;
 }
 
-void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
+void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint64_t prop) {
     if (prop & (1 << 0))  defs.push_back({"MATERIAL_UNLIT", "1"});            // 'Ult'
     if (prop & (1 << 1))  defs.push_back({"HAS_UV_SET1", "1"});               // 'Uv1'
     if (prop & (1 << 2))  defs.push_back({"HAS_UV_SET2", "1"});               // 'Uv2'
@@ -1120,6 +1141,7 @@ void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompile
     if (prop & (1 << 29)) defs.push_back({"HAS_HOOK_UV1", "1"});               // 'Hu1'
     if (prop & (1 << 30)) defs.push_back({"HAS_HOOK_NORMALS", "1"});           // 'Hnr'
     if (prop & (1u << 31)) defs.push_back({"HAS_HOOK_UV2", "1"});              // 'Hu2'
+    if (prop & ((uint64_t)1 << 32)) defs.push_back({"HAS_TERRAIN_INDEX", "1"}); // 'Tmi'
 }
 
 void editor::ShaderBuilder::addDepthMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
@@ -1160,6 +1182,7 @@ void editor::ShaderBuilder::addGBufferMeshPropertyDefinitions(std::vector<shader
     if (prop & (1 << 15)) defs.push_back({"HAS_UV_SET2", "1"});                   // 'Uv2'
     if (prop & (1 << 16)) defs.push_back({"HAS_TANGENTS", "1"});                  // 'Tan'
     if (prop & (1 << 17)) defs.push_back({"HAS_TEXTURERECT", "1"});               // 'Txr'
+    if (prop & (1 << 18)) defs.push_back({"HAS_TERRAIN_INDEX", "1"});             // 'Tmi'
 }
 
 void editor::ShaderBuilder::addUIPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
@@ -1209,11 +1232,13 @@ ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Projec
         lock.unlock();
         const bool live = isLiveShader(shaderKey);
         std::filesystem::path cachePath = getShaderCachePath(shaderKey, project, live);
-        bool fresh = !isCustom || !isCustomCacheStale(shaderKey, project, cachePath);
+        bool fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath)
+                              : !isBuiltinCacheStale(cachePath);
         // a pass without pin numbers has the plain name
         if (!fresh && live) {
             cachePath = getShaderCachePath(shaderKey, project);
-            fresh = !isCustomCacheStale(shaderKey, project, cachePath);
+            fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath)
+                             : !isBuiltinCacheStale(cachePath);
         }
         if (fresh) {
             ShaderData diskData;
@@ -1300,7 +1325,8 @@ void editor::ShaderBuilder::buildMissingShaders(const std::set<ShaderKey>& shade
     for (const ShaderKey& shaderKey : shaderKeys) {
         const std::filesystem::path cachePath = getShaderCachePath(shaderKey, project);
         const bool isCustom = ShaderPool::getCustomIdFromKey(shaderKey) != 0;
-        const bool fresh = !isCustom || !isCustomCacheStale(shaderKey, project, cachePath, ShaderSourceUse::RUN);
+        const bool fresh = isCustom ? !isCustomCacheStale(shaderKey, project, cachePath, ShaderSourceUse::RUN)
+                                    : !isBuiltinCacheStale(cachePath);
 
         ShaderData diskData;
         if (fresh && ShaderDataSerializer::readFromFile(cachePath.string(), ShaderPool::getStorageKey(shaderKey), diskData)) {
@@ -1329,7 +1355,7 @@ void editor::ShaderBuilder::requestShutdown() {
     pendingBuilds.clear();
 }
 
-bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint32_t properties) {
+bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint64_t properties) {
     if (shaderType == ShaderType::MESH){
         args.vert_file = "mesh.vert";
         args.frag_file = "mesh.frag";
@@ -1337,23 +1363,23 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
     }else if (shaderType == ShaderType::DEPTH){
         args.vert_file = "depth.vert";
         args.frag_file = "depth.frag";
-        addDepthMeshPropertyDefinitions(args.defines, properties);
+        addDepthMeshPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::GBUFFER){
         args.vert_file = "gbuffer.vert";
         args.frag_file = "gbuffer.frag";
-        addGBufferMeshPropertyDefinitions(args.defines, properties);
+        addGBufferMeshPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::UI){
         args.vert_file = "ui.vert";
         args.frag_file = "ui.frag";
-        addUIPropertyDefinitions(args.defines, properties);
+        addUIPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::POINTS){
         args.vert_file = "points.vert";
         args.frag_file = "points.frag";
-        addPointsPropertyDefinitions(args.defines, properties);
+        addPointsPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::LINES){
         args.vert_file = "lines.vert";
         args.frag_file = "lines.frag";
-        addLinesPropertyDefinitions(args.defines, properties);
+        addLinesPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::SKYBOX){
         args.vert_file = "sky.vert";
         args.frag_file = "sky.frag";
@@ -1384,7 +1410,7 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
     }else if (shaderType == ShaderType::WATER){
         args.vert_file = "water.vert";
         args.frag_file = "water.frag";
-        addWaterPropertyDefinitions(args.defines, properties);
+        addWaterPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::UNDERWATER){
         args.vert_file = "fullscreen.vert";
         args.frag_file = "underwater.frag";
@@ -1439,7 +1465,7 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
 
 void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderKey shaderKey, Project* project, ShaderDeclarations& declarations, ShaderSourceUse use, bool fogSky) {
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     if (shaderType == ShaderType::FROXEL){
@@ -1538,7 +1564,7 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     }
 
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     std::vector<shadercompiler::input_t> inputs;
@@ -1660,7 +1686,7 @@ std::filesystem::path editor::ShaderBuilder::getShaderCachePath(ShaderKey shader
     }
 
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
     std::string basename = ShaderPool::getShaderStr(shaderType, properties, customId) +
                            "_" + ShaderPool::getShaderLangStr();
@@ -1700,15 +1726,16 @@ bool editor::ShaderBuilder::saveShaderDataCache(ShaderKey shaderKey, Project* pr
         return false;
 
     const uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
-    if (customId == 0)
-        return true;
-
-    const std::string customShader = ShaderPool::getCustomShaderName(customId);
-    const std::shared_ptr<const CustomSourceSnapshot> sources = resolveCustomSources(project, customShader, use);
-    if (!sources->valid) {
-        if (err)
-            *err = sources->error;
-        return false;
+    std::string signature = builtinShaderSignature();
+    if (customId != 0){
+        const std::string customShader = ShaderPool::getCustomShaderName(customId);
+        const std::shared_ptr<const CustomSourceSnapshot> sources = resolveCustomSources(project, customShader, use);
+        if (!sources->valid) {
+            if (err)
+                *err = sources->error;
+            return false;
+        }
+        signature = sources->signature;
     }
 
     std::ofstream signatureFile(sourceSignaturePath(cachePath), std::ios::binary | std::ios::trunc);
@@ -1717,13 +1744,22 @@ bool editor::ShaderBuilder::saveShaderDataCache(ShaderKey shaderKey, Project* pr
             *err = "Failed to write custom shader source signature.";
         return false;
     }
-    signatureFile << sources->signature << '\n';
+    signatureFile << signature << '\n';
     if (!signatureFile) {
         if (err)
-            *err = "Failed to write custom shader source signature.";
+            *err = "Failed to write shader source signature.";
         return false;
     }
     return true;
+}
+
+bool editor::ShaderBuilder::isBuiltinCacheStale(const std::filesystem::path& cachePath) {
+    std::error_code ec;
+    if (!std::filesystem::exists(cachePath, ec))
+        return true;
+    std::string cachedSignature;
+    return !readSourceSignature(sourceSignaturePath(cachePath), cachedSignature) ||
+           cachedSignature != builtinShaderSignature();
 }
 
 bool editor::ShaderBuilder::isCustomCacheStale(ShaderKey shaderKey, Project* project, const std::filesystem::path& cachePath, ShaderSourceUse use) {
@@ -1746,7 +1782,7 @@ bool editor::ShaderBuilder::isCustomCacheStale(ShaderKey shaderKey, Project* pro
 
 std::string editor::ShaderBuilder::getShaderDisplayName(ShaderKey key) {
     ShaderType type = ShaderPool::getShaderTypeFromKey(key);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(key);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(key);
     uint16_t customId = ShaderPool::getCustomIdFromKey(key);
     std::string shaderStr = ShaderPool::getShaderStr(type, properties, customId);
 
@@ -1906,7 +1942,7 @@ ShaderData& editor::ShaderBuilder::getShaderData(ShaderKey shaderKey) {
 
 ShaderData editor::ShaderBuilder::buildShaderForExport(ShaderKey shaderKey, Project* project, ShaderBackend backend, bool fogSky) {
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     std::vector<shadercompiler::input_t> inputs;

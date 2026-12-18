@@ -844,6 +844,7 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
     visitComponents(registry->getComponentArray<TerrainComponent>(), [&](TerrainComponent& terrain) {
         bool heightMapChanged = visitTexturePaths(terrain.heightMap, transform);
         bool terrainChanged = heightMapChanged;
+        terrainChanged |= visitTexturePaths(terrain.materialMap, transform);
         for (Texture& blendMap : terrain.blendMaps) {
             terrainChanged |= visitTexturePaths(blendMap, transform);
         }
@@ -1065,6 +1066,7 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
 
     visitComponents(registry->getComponentArray<TerrainComponent>(), [&](TerrainComponent& terrain) {
         addTexture(terrain.heightMap, false);
+        addTexture(terrain.materialMap, false);
         for (Texture& blendMap : terrain.blendMaps) {
             addTexture(blendMap, false);
         }
@@ -6732,7 +6734,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 0));
         if (fog->volumetricTemporal) keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 1));
     }
-    auto insertKeys = [&](ShaderType type, uint32_t properties, uint16_t customShaderId) {
+    auto insertKeys = [&](ShaderType type, uint64_t properties, uint16_t customShaderId) {
         auto add = [&](ShaderType pass) {
             keys.insert(ShaderPool::getShaderKey(pass, properties, customShaderId));
             if (customShaderId != 0) keys.insert(ShaderPool::getShaderKey(pass, properties, 0));

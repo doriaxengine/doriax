@@ -74,7 +74,7 @@ YAML::Node editor::Stream::encodeShaderKeys(const std::set<ShaderKey>& shaderKey
             if (shader.empty()) continue;
         }
 
-        const uint32_t properties = ShaderPool::getPropertiesFromKey(key);
+        const uint64_t properties = ShaderPool::getPropertiesFromKey(key);
         YAML::Node entry(YAML::NodeType::Map);
         entry["type"] = ShaderPool::getShaderTypeName(ShaderPool::getShaderTypeFromKey(key), true);
         if (properties) entry["properties"] = properties;
@@ -123,7 +123,7 @@ namespace {
             if (keyNode["shader"]) {
                 customId = ShaderPool::registerCustomShader(keyNode["shader"].as<std::string>());
             }
-            const uint32_t properties = keyNode["properties"] ? keyNode["properties"].as<uint32_t>() : 0;
+            const uint64_t properties = keyNode["properties"] ? keyNode["properties"].as<uint64_t>() : 0;
             shaderKeys.push_back(ShaderPool::normalizeKey(ShaderPool::getShaderKey(shaderType, properties, customId)));
         }
         return shaderKeys;
@@ -6769,6 +6769,12 @@ YAML::Node editor::Stream::encodeTerrainComponent(const TerrainComponent& terrai
         blendMapsNode.push_back(encodeTexture(blendMap));
     }
     node["blendMaps"] = blendMapsNode;
+    if (terrain.materialIndexMode) {
+        node["materialIndexMode"] = true;
+    }
+    if (!terrain.materialMap.empty()) {
+        node["materialMap"] = encodeTexture(terrain.materialMap);
+    }
 
     YAML::Node layersNode;
     for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers) {
@@ -6828,6 +6834,11 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
         }
     }
 
+    terrain.materialIndexMode = false;
+    terrain.materialMap = Texture();
+    if (node["materialIndexMode"]) terrain.materialIndexMode = node["materialIndexMode"].as<bool>();
+    if (node["materialMap"]) terrain.materialMap = decodeTexture(node["materialMap"]);
+
     // Backward compatibility: scenes saved before the terrain took lists named the single
     // blend map and the first three layers, and before a layer was more than its color.
     // Remove this block with support for them.
@@ -6858,8 +6869,8 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
     if (terrain.blendMaps.size() > MAX_TERRAIN_BLENDMAPS) {
         terrain.blendMaps.resize(MAX_TERRAIN_BLENDMAPS);
     }
-    if (terrain.surfaceLayers.size() > MAX_TERRAIN_LAYERS) {
-        terrain.surfaceLayers.resize(MAX_TERRAIN_LAYERS);
+    if (terrain.surfaceLayers.size() > MAX_TERRAIN_MATERIALS) {
+        terrain.surfaceLayers.resize(MAX_TERRAIN_MATERIALS);
     }
     if (node["autoSetRanges"]) terrain.autoSetRanges = node["autoSetRanges"].as<bool>();
     if (node["offset"]) terrain.offset = decodeVector2(node["offset"]);

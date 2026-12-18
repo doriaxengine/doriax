@@ -14,7 +14,8 @@ namespace doriax::editor{
     enum class TerrainMapTarget{
         HeightMap,
         BlendMap,
-        DensityMap
+        DensityMap,
+        MaterialMap
     };
 
     // Names one editable map. "layer" picks the blend map or the foliage layer.

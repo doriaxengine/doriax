@@ -204,7 +204,9 @@ namespace doriax{
         WATERWAKE,           // foam and waves left by moving water exclusions
         BLOOMTEXTURE,        // the bloom level a level spreads over, or the scene under the glow
         SKYCAPTURE,          // a shader sky's last capture, which its hooks read back
-        TEXTICON             // images of a rich text
+        TEXTICON,            // images of a rich text
+        TERRAINMATERIALMAP,
+        TERRAINMATERIALS
     };
 
     enum class TextureType {

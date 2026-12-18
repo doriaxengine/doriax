@@ -939,7 +939,17 @@ namespace doriax{
 		bool loadGBufferTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool terrain);
 		// Every map of every layer is a slice of one array texture, so the whole terrain
 		// costs a single bind slot. Kept here, not on the component, which stays copiable.
+		// Each row of this RGBA32F texture holds one property for all material IDs.
+		struct TerrainMaterialTable{
+			Vector4 colorFactor[MAX_TERRAIN_MATERIALS];
+			Vector4 uvTransform[MAX_TERRAIN_MATERIALS];
+			Vector4 surface[MAX_TERRAIN_MATERIALS];
+			Vector4 slices[MAX_TERRAIN_MATERIALS];
+		};
 		struct TerrainDetailArray{
+			// Factors are per entity even when terrains share the source array.
+			TextureRender materialTexture;
+			std::unique_ptr<TerrainMaterialTable> uploadedMaterials;
 			// shared by the terrains built from the same sources
 			std::shared_ptr<TextureRender> render;
 			// what each slice was built from, in array order
@@ -947,8 +957,8 @@ namespace doriax{
 			// how many leading slices hold layer colors (rounded up to whole blend maps)
 			int colorSlices = 0;
 			// where a layer's normal and packed surface slices landed, -1 when it has none
-			std::array<int, MAX_TERRAIN_LAYERS> normalSlice;
-			std::array<int, MAX_TERRAIN_LAYERS> surfaceSlice;
+			std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
+			std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
 			// one sampler serves every slice, so its settings are part of what the cache holds
 			TextureFilter minFilter = TextureFilter::LINEAR;
 			TextureFilter magFilter = TextureFilter::LINEAR;
@@ -961,6 +971,8 @@ namespace doriax{
 		TerrainDetailArray* getTerrainDetailArray(Entity entity, TerrainComponent& terrain);
 		void destroyTerrainDetailArray(Entity entity);
 		void applyTerrainLayersUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain);
+		void fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uvTransform, Vector4* surface, Vector4* slices,
+		                                 int count, const TerrainComponent& terrain, const TerrainDetailArray* detail) const;
 		bool loadTerrainTextures(Entity entity, TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData);
 		bool loadTerrainHeightTexture(TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData);
 		bool updateTerrainRenderTextures(Entity entity, TerrainComponent& terrain, MeshComponent& mesh);
@@ -1227,6 +1239,7 @@ namespace doriax{
 			bool depthTexture = false;
 			bool instanceFade = false;
 			bool terrainSurface = false;
+			bool terrainIndex = false;
 			bool hookUV1 = false;
 			bool hookNormals = false;
 			bool hookColor3 = false;
@@ -1235,7 +1248,7 @@ namespace doriax{
 			bool hookTangents = false;
 			std::string materialShader;
 			uint16_t shaderFileId = 0;
-			uint32_t properties = 0;
+			uint64_t properties = 0;
 			// used when depthPass and gbuffer are set
 			bool depthPass = false;
 			uint32_t depthProperties = 0;

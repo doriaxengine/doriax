@@ -26,6 +26,11 @@ namespace doriax{
 
         void setBlendMap(unsigned int index, const std::string& path);
 
+        void setMaterialMap(const std::string& path);
+        void setMaterialIndexMode(bool enabled);
+        bool isMaterialIndexMode() const;
+        unsigned int getNumMaterials() const;
+
         // Only the layer color: a PBR layer keeps the rest of its surface
         void setTextureLayer(unsigned int index, const std::string& path);
 

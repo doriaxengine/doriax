@@ -368,6 +368,10 @@ std::pair<int, int> ShaderData::getTextureIndex(TextureShaderType type){
         texstr = "u_blendMap2";
     }else if (type == TextureShaderType::TERRAINDETAIL){
         texstr = "u_terrainDetail";
+    }else if (type == TextureShaderType::TERRAINMATERIALMAP){
+        texstr = "u_terrainMaterialMap";
+    }else if (type == TextureShaderType::TERRAINMATERIALS){
+        texstr = "u_terrainMaterials";
     }else if (type == TextureShaderType::DEPTHTEXTURE){
         texstr = "u_depthTexture";
     }else if (type == TextureShaderType::GTAOTEXTURE){
