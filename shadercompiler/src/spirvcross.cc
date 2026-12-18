@@ -184,10 +184,12 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
         fprintf(stderr, "%s: storage images require a compute stage\n", input.filename.c_str());
         return false;
     }
-    if (input.stage_type == STAGE_COMPUTE && (res.storage_images.size() > MaxStorageImages || !res.separate_images.empty() ||
-            !res.separate_samplers.empty() || res.storage_buffers.size() > MaxStorageBuffers ||
+    if (input.stage_type == STAGE_COMPUTE && (res.storage_images.size() > MaxStorageImages ||
+            res.separate_images.size() != res.separate_samplers.size() || res.separate_images.size() > 1 ||
+            (!res.separate_images.empty() && (!res.storage_buffers.empty() || res.storage_images.empty())) ||
+            res.storage_buffers.size() > MaxStorageBuffers ||
             res.uniform_buffers.size() > MaxUniformBlocks)) {
-        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks, without sampled textures or samplers\n",
+        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks. One shadow sampler is allowed with storage images and no storage buffers\n",
                 input.filename.c_str(), MaxStorageBuffers, MaxStorageImages, MaxUniformBlocks);
         return false;
     }
@@ -220,6 +222,11 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
                 }
             }
         }
+    }
+    if (input.stage_type == STAGE_COMPUTE && !res.separate_images.empty()) {
+        const auto& type = compiler->get_type(res.separate_images.front().type_id);
+        if (type.image.dim != spv::Dim2D || type.image.arrayed || type.image.ms || !type.array.empty() ||
+            !compiler->get_type(res.separate_samplers.front().type_id).array.empty()) return false;
     }
     if (res.sampled_images.size() > 0) {
         fprintf(stderr, "%s: combined image sampler '%s' detected, please use separate textures and samplers\n", input.filename.c_str(), res.sampled_images[0].name.c_str());
@@ -330,7 +337,8 @@ static void fix_bind_slots(spirv_cross::Compiler* compiler, const stage_type_t s
     // D3D11 shares UAV registers between writable buffers and images. Read-only
     // buffers use SRVs. Vulkan places both kinds of resource in set 1.
     uint32_t bufferBinding = base_slot(lang, stage_type, BindingType::STORAGE_BUFFER);
-    uint32_t imageBinding = 0;
+    // Metal uses the same texture indices for sampled and writable images.
+    uint32_t imageBinding = lang && *lang == LANG_MSL ? uint32_t(shader_resources.separate_images.size()) : 0;
     const bool sharedUav = lang && *lang == LANG_HLSL && !shader_resources.storage_images.empty();
     for (const auto& res : shader_resources.storage_buffers) {
         const bool uav = sharedUav && !compiler->get_buffer_block_flags(res.id).get(spv::DecorationNonWritable);

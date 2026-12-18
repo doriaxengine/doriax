@@ -91,6 +91,8 @@ namespace doriax{
         int slotFSReflectionProbe = -1;
         int slotFSLighting2D = -1;
         int slotFSFog = -1;
+        ShaderType colorShaderType = ShaderType::MESH;
+        int slotFSVolume = -1;
         int slotFSMirror = -1;
         int slotVSSprite = -1;
         int slotFSShadows = -1;

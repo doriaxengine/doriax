@@ -8,6 +8,15 @@ uniform u_fs_fog {
     vec4 reflectionPlane; // world-space plane, zero outside planar reflections
 } fog;
 
+#ifdef USE_FROXELS
+    uniform texture3D u_fogVolume;
+    uniform sampler u_fogVolume_smp;
+    uniform u_fs_volume {
+        mat4 viewProjection;
+        vec4 rangeInfo;
+    } volumeFog;
+#endif
+
 #ifdef FOG_SKY
     // the sky behind the fragment, sharper the thicker the fog, so far things fade into what is behind them
     vec3 getFogSky(float thickness){
@@ -75,6 +84,12 @@ vec3 getFogColor(vec3 color, vec3 coverage){
     float fogFactor = 0.0;
     const float LOG2 = 1.442695;
     float fogDist = fog.height.z > 0.5 ? heightFogDistance() : gl_FragCoord.z / gl_FragCoord.w;
+    #ifdef USE_FROXELS
+        if (volumeFog.rangeInfo.y > 0.0 && fog.height.z < 0.5){
+            vec3 ray = v_position - fog.eye.xyz;
+            fogDist = fog.eye.w > 0.5 ? length(ray) : max(dot(ray, fog.forward_skyBlend.xyz) - fog.height.w, 0.0);
+        }
+    #endif
     if (fogType == 0){
         fogFactor = (fogLinearEnd - fogDist)/(fogLinearEnd - fogLinearStart);
     }else if (fogType == 1){
@@ -89,5 +104,21 @@ vec3 getFogColor(vec3 color, vec3 coverage){
             fogColor = mix(fogColor, getFogSky(1.0 - fogFactor), fog.forward_skyBlend.w);
     #endif
 
-    return mix(fogColor * coverage, color, fogFactor);
+    vec3 result = mix(fogColor * coverage, color, fogFactor);
+    #ifdef USE_FROXELS
+        if (volumeFog.rangeInfo.x > 0.0){
+            vec4 clip = volumeFog.viewProjection * vec4(v_position, 1.0);
+            vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+            float depth = dot(v_position - fog.eye.xyz, fog.forward_skyBlend.xyz);
+            if (fog.eye.w < 0.5) depth -= fog.height.w;
+            float z = sqrt(clamp(depth * volumeFog.rangeInfo.x, 0.0, 1.0));
+            float slices = float(textureSize(sampler3D(u_fogVolume, u_fogVolume_smp), 0).z);
+            vec3 coord = vec3(uv, (z * (slices - 1.0) + 0.5) / slices);
+            vec4 light = textureLod(sampler3D(u_fogVolume, u_fogVolume_smp), coord, 0.0);
+            // Extinction is already applied by the analytic fog. Limit leakage at
+            // the first visible slice and hold the final scattering beyond the grid.
+            result += coverage * light.rgb * min(1.0, (1.0 - fogFactor) / max(1.0 - light.a, 0.0001));
+        }
+    #endif
+    return result;
 }

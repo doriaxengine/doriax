@@ -671,6 +671,7 @@ void RenderSystem::destroy(){
 
     emptyTexturesCreated = false;
 
+    destroyFroxels();
     destroyGTAO();
     destroySSR();
     destroyBlit();
@@ -1529,12 +1530,101 @@ void RenderSystem::processLights2D(){
     fs_lighting2d.atlasInfo = Vector4(1.0f / atlasW, 1.0f / (float)MAX_LIGHTS_2D, atlasW, pcfRadius);
 }
 
+namespace {
+    // 4.5 MiB, independent of screen resolution. One 8x8 workgroup per tile.
+    constexpr int fogColumns = 128, fogRows = 72, fogSlices = 64;
+    struct FroxelParams {
+        Matrix4 inverseVP;
+        Vector4 eye, forwardRange, medium, heightPhase, toSun, radiance;
+        Matrix4 lightVP[4];
+        Vector4 atlas[4], splits[4];
+    };
+}
+
+void RenderSystem::destroyFroxels(){
+    froxelTexture.destroyTexture();
+    froxelProgram.destroy();
+    froxelReady = false;
+    froxelFailed = false;
+}
+
+void RenderSystem::updateFroxels(bool enabled){
+    if ((!enabled && !froxelReady && !froxelFailed) || Engine::isAsyncThread()) return;
+    const bool wasReady = froxelReady;
+    if (!enabled){
+        if (froxelReady || froxelFailed) destroyFroxels();
+    }else if (!froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
+        const auto result = ShaderPool::getComputeData(ShaderType::FROXEL);
+        if (result.state == ResourceLoadState::Finished){
+            froxelReady = froxelProgram.create(result.data) &&
+                froxelTexture.createStorageImage3D("Volumetric fog", fogColumns, fogRows, fogSlices, ColorFormat::RGBA16F);
+            if (!froxelReady) froxelProgram.destroy();
+            froxelFailed = !froxelReady;
+        }else if (result.state == ResourceLoadState::Failed){
+            froxelFailed = true;
+        }
+        if (froxelFailed) Log::warn("Volumetric fog unavailable, using analytic fog");
+    }
+    if (wasReady != froxelReady){
+        needReloadMeshes();
+        needReloadWater();
+    }
+}
+
+void RenderSystem::drawFroxels(const CameraComponent& camera){
+    if (!froxelReady || !hasFog || camera.type == CameraType::CAMERA_UI || currentUnderwater) return;
+    auto lights = scene->getComponentArray<LightComponent>();
+    const LightComponent* sun = nullptr;
+    for (size_t index : activeLights){
+        const auto& light = lights->getComponentFromIndex(index);
+        if (light.type == LightType::DIRECTIONAL && light.intensity > 0.0f){
+            sun = &light;
+            break;
+        }
+    }
+    // Keep extinction in world units even when the sun fades to zero.
+    fs_volume.range.y = 1.0f;
+    if (!sun || sun->worldDirection == Vector3::ZERO) return;
+    const float extent = std::min(froxelDistance, camera.farClip - (effectView.perspective ? 0.0f : camera.nearClip));
+    if (extent <= 0.0f) return;
+    FroxelParams params = {};
+    params.inverseVP = camera.viewProjectionMatrix.inverse();
+    if (!params.inverseVP.isValid()) return;
+    params.eye = fs_fog.eye;
+    params.forwardRange = Vector4(effectView.forward.x, effectView.forward.y, effectView.forward.z, extent);
+    params.medium = Vector4(fs_fog.color_type.w, std::max(0.0f, fs_fog.density_start_end.x),
+                            fs_fog.density_start_end.z, fs_fog.density_start_end.w);
+    params.heightPhase = Vector4(fs_fog.height.x, fs_fog.height.z > 0.5f ? fs_fog.height.y : 0.0f, froxelAnisotropy, 0.0f);
+    const Vector3 direction = -sun->worldDirection.normalized();
+    params.toSun = Vector4(direction.x, direction.y, direction.z, 0.0f);
+    params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
+    TextureRender* atlas = &emptyShadowDepth;
+    if (hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
+        atlas = &shadowAtlasFramebuffer.getDepthTexture();
+        for (unsigned int c = 0; c < sun->numShadowCascades && c < 4; ++c){
+            const int slot = sun->shadowMapIndex + c;
+            if (slot >= MAX_SHADOW_ATLAS_SLOTS) break;
+            params.lightVP[c] = fs_shadows.lightViewProjectionMatrix[slot];
+            params.atlas[c] = fs_shadows.atlasRect[slot];
+            params.splits[c] = fs_shadows.bias_texSize_nearFar[slot];
+            params.heightPhase.w += 1.0f;
+        }
+    }
+    if (froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
+                               {{"volume", &froxelTexture}}, atlas)){
+        fs_volume.viewProjection = camera.viewProjectionMatrix;
+        fs_volume.range.x = 1.0f / extent;
+    }
+}
+
 bool RenderSystem::loadAndProcessFog(){
 
     FogComponent* fog = disableFog ? nullptr : scene->findComponentFromIndex<FogComponent>(0);
     hasFog = false;
     if (fog){
         hasFog = true;
+        froxelDistance = fog->volumetricDistance;
+        froxelAnisotropy = std::clamp(fog->volumetricAnisotropy, 0.0f, 0.95f);
 
         int fogTypeI;
         if (fog->type == FogType::LINEAR){
@@ -1557,6 +1647,7 @@ bool RenderSystem::loadAndProcessFog(){
         needReloadMeshes();
     }
 
+    updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f);
     return hasFog;
 }
 
@@ -3779,10 +3870,11 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         const std::string& materialShader = sh.materialShader;
         const uint16_t shaderFileId = sh.shaderFileId;
         mesh.submeshes[i].shaderProperties = sh.properties;
+        mesh.submeshes[i].colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_MESH : ShaderType::MESH;
         const ShaderUniformValues* inheritedUniforms = scene->getInheritedShaderUniforms(ShaderType::MESH, ownShader);
         mesh.submeshes[i].shaderFileId = shaderFileId;
         mesh.submeshes[i].customShaderId = shaderFileId;
-        mesh.submeshes[i].shader = ShaderPool::get(ShaderType::MESH, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId);
+        mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId);
         // the depth shader feeds shadow maps (casters) and the depth pre-pass
         // (SSR uses its own G-buffer shader, built below)
         const bool needPrepass = scene->isDepthPrepassEnabled();
@@ -3837,11 +3929,11 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             // stays set and we retry forever). It is retried after its source changes
             // (invalidateCustomShaders clears the failure and re-flags needReload).
             if (mesh.submeshes[i].customShaderId != 0 &&
-                ShaderPool::isShaderBuildFailed(ShaderType::MESH, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId)){
+                ShaderPool::isShaderBuildFailed(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId)){
                 Log::error("Custom shader '%s' failed to compile; rendering '%s' with the built-in shader",
                            ShaderPool::getCustomShaderName(mesh.submeshes[i].customShaderId).c_str(), scene->getEntityName(entity).c_str());
                 mesh.submeshes[i].customShaderId = 0;
-                mesh.submeshes[i].shader = ShaderPool::get(ShaderType::MESH, mesh.submeshes[i].shaderProperties, 0);
+                mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, 0);
             }
             if (!mesh.submeshes[i].shader->isCreated())
                 return false;
@@ -3864,8 +3956,11 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         mesh.submeshes[i].paramsFS.resolve(shaderData, "u_fs_pbrParams", ShaderStageType::FRAGMENT);
         mesh.submeshes[i].paramsVS.writeObject(mesh.submeshes[i].material.shaderUniforms, inheritedUniforms);
         mesh.submeshes[i].paramsFS.writeObject(mesh.submeshes[i].material.shaderUniforms, inheritedUniforms);
-        if (hasFog){
-            mesh.submeshes[i].slotFSFog = shaderData.getUniformBlockIndex(UniformBlockType::FS_FOG);
+        mesh.submeshes[i].slotFSFog = hasFog ? shaderData.getUniformBlockIndex(UniformBlockType::FS_FOG) : -1;
+        mesh.submeshes[i].slotFSVolume = hasFog ? shaderData.getUniformBlockIndexByName("u_fs_volume") : -1;
+        // Each sprite run owns its bindings, even when it reuses the previous run's uniforms.
+        if (mesh.submeshes[i].slotFSVolume >= 0){
+            render.addTexture(shaderData.getTextureIndexByName("u_fogVolume"), ShaderStageType::FRAGMENT, &froxelTexture);
         }
         if (sh.mirror){
             mesh.submeshes[i].slotFSMirror = shaderData.getUniformBlockIndex(UniformBlockType::FS_MIRROR);
@@ -5008,6 +5103,9 @@ void RenderSystem::applySpriteBatchUniforms(ObjectRender& render, MeshComponent&
     Submesh& submesh = mesh.submeshes[0];
     if (hasFog){
         render.applyUniformBlock(submesh.slotFSFog, sizeof(fs_fog_t), &fs_fog);
+        if (submesh.slotFSVolume >= 0){
+            render.applyUniformBlock(submesh.slotFSVolume, sizeof(fs_volume), &fs_volume);
+        }
     }
 
     if (submesh.hasTextureRect){
@@ -5523,6 +5621,9 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 if (!mesh.submeshes[i].hasIBL)
                     addFogSky(render, mesh.submeshes[i]);
                 render.applyUniformBlock(mesh.submeshes[i].slotFSFog, sizeof(fs_fog_t), &fs_fog);
+                if (mesh.submeshes[i].slotFSVolume >= 0){
+                    render.applyUniformBlock(mesh.submeshes[i].slotFSVolume, sizeof(fs_volume), &fs_volume);
+                }
             }
 
             if (mesh.submeshes[i].slotFSMirror != -1){
@@ -7127,7 +7228,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
             //Destroy shader
             if (submesh.shader){
                 submesh.shader.reset();
-                ShaderPool::remove(ShaderType::MESH, submesh.shaderProperties, submesh.customShaderId);
+                ShaderPool::remove(submesh.colorShaderType, submesh.shaderProperties, submesh.customShaderId);
             }
             // depth shader may have been loaded for shadows and/or the depth pre-pass
             if (submesh.depthShader){
@@ -8584,17 +8685,18 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     render.beginLoad(PrimitiveType::TRIANGLES);
 
     const bool receiveShadows = hasLights && hasShadows && water.receiveShadows;
+    water.colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_WATER : ShaderType::WATER;
     water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction);
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
-    water.shaderRender = ShaderPool::get(ShaderType::WATER, water.shaderProperties, water.customShaderId);
+    water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
     if (!water.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
-        if (water.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::WATER, water.shaderProperties, water.customShaderId)){
+        if (water.customShaderId != 0 && ShaderPool::isShaderBuildFailed(water.colorShaderType, water.shaderProperties, water.customShaderId)){
             Log::error("Custom shader '%s' failed to compile; using the built-in shader", waterShaderSrc.c_str());
             water.customShaderId = 0;
-            water.shaderRender = ShaderPool::get(ShaderType::WATER, water.shaderProperties, 0);
+            water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, 0);
         }
         if (!water.shaderRender->isCreated())
             return false;
@@ -8618,6 +8720,10 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     water.slotFSParams = shaderData.getUniformBlockIndex(UniformBlockType::WATER_FS_PARAMS);
     water.slotFSLighting = shaderData.getUniformBlockIndex(UniformBlockType::FS_LIGHTING);
     water.slotFSFog = hasFog ? shaderData.getUniformBlockIndex(UniformBlockType::FS_FOG) : -1;
+    water.slotFSVolume = hasFog ? shaderData.getUniformBlockIndexByName("u_fs_volume") : -1;
+    if (water.slotFSVolume >= 0){
+        render.addTexture(shaderData.getTextureIndexByName("u_fogVolume"), ShaderStageType::FRAGMENT, &froxelTexture);
+    }
     if (receiveShadows){
         water.slotFSShadows = shaderData.getUniformBlockIndex(UniformBlockType::FS_SHADOWS);
     }
@@ -8910,6 +9016,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     render.applyUniformBlock(water.slotFSLighting, sizeof(fs_lighting_t), &fs_lighting);
     if (water.slotFSFog != -1){
         render.applyUniformBlock(water.slotFSFog, sizeof(fs_fog_t), &fs_fog);
+        if (water.slotFSVolume >= 0){
+            render.applyUniformBlock(water.slotFSVolume, sizeof(fs_volume), &fs_volume);
+        }
     }
     render.applyUniformBlock(water.slotFSShadows, sizeof(fs_shadows_t), &fs_shadows);
     writeParameters(water, scene);
@@ -8929,7 +9038,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
         //Destroy shader
         if (water.shaderRender){
             water.shaderRender.reset();
-            ShaderPool::remove(ShaderType::WATER, water.shaderProperties, water.customShaderId);
+            ShaderPool::remove(water.colorShaderType, water.shaderProperties, water.customShaderId);
         }
         if (water.underwaterShader){
             water.underwaterShader.reset();
@@ -11010,6 +11119,7 @@ void RenderSystem::setEffectView(Entity cameraEntity, const CameraComponent& cam
     fs_fog.forward_skyBlend = Vector4(effectView.forward.x, effectView.forward.y, effectView.forward.z, fs_fog.forward_skyBlend.w);
     fs_fog.height.w = camera.nearClip;
     fs_fog.reflectionPlane = camera.reflectionPlane;
+    fs_volume.range = Vector4(0, 0, 0, 0);
     effectView.viewMatrix = camera.viewMatrix;
     effectView.depthProjection = Vector4(camera.projectionMatrix[2][2], camera.projectionMatrix[2][3],
                                          camera.projectionMatrix[3][2], camera.projectionMatrix[3][3]);
@@ -13170,6 +13280,7 @@ void RenderSystem::draw(){
         const bool fades = underwater && loadUnderwater(*underwater) &&
             !samplesTarget(currentTarget, underwater->shaderTextures, underwater->underwaterShader.get());
         currentUnderwater = fades ? underwater : NULL;
+        if (isMainCamera && froxelReady) drawFroxels(camera);
 
         // the buffer update redirected the frame into, also when its effect was turned off since
         const bool useSceneTarget = isMainCamera && swapchainRedirect && !useSSR && !usePostProcess

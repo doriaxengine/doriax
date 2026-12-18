@@ -243,6 +243,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("heightEnabled", &Fog::getHeightEnabled, &Fog::setHeightEnabled)
         .addProperty("baseHeight", &Fog::getBaseHeight, &Fog::setBaseHeight)
         .addProperty("heightFalloff", &Fog::getHeightFalloff, &Fog::setHeightFalloff)
+        .addProperty("volumetricEnabled", &Fog::getVolumetricEnabled, &Fog::setVolumetricEnabled)
+        .addProperty("volumetricDistance", &Fog::getVolumetricDistance, &Fog::setVolumetricDistance)
+        .addProperty("volumetricAnisotropy", &Fog::getVolumetricAnisotropy, &Fog::setVolumetricAnisotropy)
         .addFunction("getFogComponent", &Fog::getComponent<FogComponent>)
         .endClass();
 

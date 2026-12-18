@@ -5784,7 +5784,8 @@ bool editor::Exporter::writeAppIcon() {
 std::vector<ShaderKey> editor::Exporter::getPairedShaderKeys(ShaderKey key) {
     key = ShaderPool::normalizeKey(key);
     std::vector<ShaderKey> keys;
-    if (ShaderPool::getShaderTypeFromKey(key) == ShaderType::MESH) {
+    const auto type = ShaderPool::getShaderTypeFromKey(key);
+    if (type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) {
         key &= ~(ShaderKey(1) << 28);
         if (ShaderPool::getPropertiesFromKey(key) & (1u << 3)) {
             keys.push_back(key | (ShaderKey(1) << 28));

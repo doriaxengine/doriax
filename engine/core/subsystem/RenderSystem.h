@@ -28,6 +28,7 @@
 #include "render/ObjectRender.h"
 #include "render/CameraRender.h"
 #include "render/BufferRender.h"
+#include "render/ComputeRender.h"
 #include "render/FramebufferRender.h"
 #include "buffer/ExternalBuffer.h"
 #include "ecs/SparseArray.h"
@@ -675,6 +676,19 @@ namespace doriax{
 		fs_lighting2d_t fs_lighting2d;
 		fs_shadows_t fs_shadows;
 		fs_fog_t fs_fog;
+		struct {
+			Matrix4 viewProjection;
+			Vector4 range; // reciprocal axial range, zero outside the main pass
+		} fs_volume;
+		ComputeRender froxelProgram;
+		TextureRender froxelTexture;
+		bool froxelReady = false;
+		bool froxelFailed = false;
+		float froxelDistance = 0.0f;
+		float froxelAnisotropy = 0.0f;
+		void updateFroxels(bool enabled);
+		void drawFroxels(const CameraComponent& camera);
+		void destroyFroxels();
 		// the camera effect functions see in the pass being drawn
 		ShaderEffectView effectView;
 		ShaderParameterTable viewParameters;

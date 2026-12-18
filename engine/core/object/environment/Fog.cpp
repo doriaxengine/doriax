@@ -58,6 +58,18 @@ float Fog::getHeightFalloff() const{
     return getComponent<FogComponent>().heightFalloff;
 }
 
+bool Fog::getVolumetricEnabled() const{
+    return getComponent<FogComponent>().volumetricEnabled;
+}
+
+float Fog::getVolumetricDistance() const{
+    return getComponent<FogComponent>().volumetricDistance;
+}
+
+float Fog::getVolumetricAnisotropy() const{
+    return getComponent<FogComponent>().volumetricAnisotropy;
+}
+
 void Fog::setType(FogType type){
     FogComponent& fog = getComponent<FogComponent>();
     fog.type = type;
@@ -108,4 +120,16 @@ void Fog::setBaseHeight(float baseHeight){
 
 void Fog::setHeightFalloff(float heightFalloff){
     getComponent<FogComponent>().heightFalloff = heightFalloff;
+}
+
+void Fog::setVolumetricEnabled(bool volumetricEnabled){
+    getComponent<FogComponent>().volumetricEnabled = volumetricEnabled;
+}
+
+void Fog::setVolumetricDistance(float volumetricDistance){
+    getComponent<FogComponent>().volumetricDistance = volumetricDistance;
+}
+
+void Fog::setVolumetricAnisotropy(float volumetricAnisotropy){
+    getComponent<FogComponent>().volumetricAnisotropy = volumetricAnisotropy;
 }

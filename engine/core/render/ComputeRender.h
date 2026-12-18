@@ -43,7 +43,8 @@ namespace doriax {
         // Bind buffers and uniforms by GLSL block name and images by GLSL uniform name.
         bool dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
                       const std::vector<Uniforms>& uniforms = {},
-                      const std::vector<Image>& images = {});
+                      const std::vector<Image>& images = {},
+                      TextureRender* shadowAtlas = nullptr);
         void destroy();
 
     private:

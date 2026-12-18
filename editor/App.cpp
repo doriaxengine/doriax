@@ -3501,7 +3501,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v109: no overloaded functions in HLSL.
     // v110: height fog uses world position and an extended fog uniform block.
     // v111: height fog starts at the near plane in orthographic and reflected views.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v111";
+    // v112: fog can sample a directional scattering volume.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v112";
 }
 
 void editor::App::pushTabNotificationStyle(){

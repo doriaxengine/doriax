@@ -542,6 +542,22 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
         if (stage.type == ShaderStageType::COMPUTE) {
             if (shaderData.stages.size() != 1)
                 return ShaderDataSerializerHelper::setErr(err, "Compute shaders require a single stage");
+            if (!stage.textures.empty() || !stage.samplers.empty() || !stage.textureSamplerPairs.empty()) {
+                if (stage.textures.size() != 1 || stage.samplers.size() != 1 || stage.textureSamplerPairs.size() != 1 ||
+                    !stage.storagebuffers.empty() || stage.storageImages.empty())
+                    return ShaderDataSerializerHelper::setErr(err, "Compute sampling requires one shadow atlas and storage images only");
+                const auto& tex = stage.textures.front();
+                const auto& smp = stage.samplers.front();
+                const auto& pair = stage.textureSamplerPairs.front();
+                const bool vulkan = shaderData.lang == ShaderLang::SPIRV;
+                if (tex.set != (vulkan ? 1 : 0) || smp.set != tex.set ||
+                    tex.binding != (vulkan ? 16 : 0) || smp.binding != (vulkan ? 48 : 0))
+                    return ShaderDataSerializerHelper::setErr(err, "Invalid compute shadow atlas binding");
+                if (tex.type != TextureType::TEXTURE_2D || tex.samplerType != TextureSamplerType::DEPTH ||
+                    smp.type != SamplerType::COMPARISON || tex.slot || smp.slot || pair.slot ||
+                    pair.textureName != tex.name || pair.samplerName != smp.name)
+                    return ShaderDataSerializerHelper::setErr(err, "Expected a 2D depth texture and comparison sampler");
+            }
             // Sokol's Metal validator multiplies all three dimensions as signed ints.
             uint32_t threads = 1;
             for (uint32_t count : stage.localSize) {
@@ -568,7 +584,11 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
                     (image.format != ColorFormat::RGBA && image.format != ColorFormat::RGBA16F && image.format != ColorFormat::R32F))
                     return ShaderDataSerializerHelper::setErr(err, "Invalid storage image");
                 const bool vulkan = shaderData.lang == ShaderLang::SPIRV;
-                const uint32_t limit = vulkan ? 128 : shaderData.lang == ShaderLang::HLSL ? kMaxD3D11Uavs : kMaxStorageImages;
+                const uint32_t limit = vulkan ? 128 : shaderData.lang == ShaderLang::HLSL ? kMaxD3D11Uavs :
+                    kMaxStorageImages + (shaderData.lang == ShaderLang::MSL && !stage.textures.empty() ? 1 : 0);
+                if (!stage.textures.empty() && ((shaderData.lang == ShaderLang::MSL && image.binding == 0) ||
+                    (vulkan && (image.binding == uint32_t(stage.textures.front().binding) || image.binding == uint32_t(stage.samplers.front().binding)))))
+                    return ShaderDataSerializerHelper::setErr(err, "Compute texture binding collision");
                 if (image.binding >= limit || image.set != (vulkan ? 1u : 0u))
                     return ShaderDataSerializerHelper::setErr(err, "Invalid storage image binding");
                 for (size_t j = 0; j < i; ++j) {

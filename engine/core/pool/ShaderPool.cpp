@@ -129,6 +129,9 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
         shaderType = ShaderType::BLOOM_UPSAMPLE;
         return true;
     }
+    if (typeToken == "froxel") { shaderType = ShaderType::FROXEL; return true; }
+    if (typeToken == "volmesh") { shaderType = ShaderType::VOLUME_MESH; return true; }
+    if (typeToken == "volwater") { shaderType = ShaderType::VOLUME_WATER; return true; }
     if (typeToken == "tonemap") {
         shaderType = ShaderType::TONEMAP;
         return true;
@@ -448,6 +451,9 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::PROBE_FILTER: return lowerCase ? "probefilter" : "Probe Filter";
         case ShaderType::BLOOM_DOWNSAMPLE: return lowerCase ? "bloomdown" : "Bloom Downsample";
         case ShaderType::BLOOM_UPSAMPLE: return lowerCase ? "bloomup" : "Bloom Upsample";
+        case ShaderType::FROXEL: return lowerCase ? "froxel" : "Volumetric Fog";
+        case ShaderType::VOLUME_MESH: return lowerCase ? "volmesh" : "Mesh with Volumetric Fog";
+        case ShaderType::VOLUME_WATER: return lowerCase ? "volwater" : "Water with Volumetric Fog";
         case ShaderType::TONEMAP: return lowerCase ? "tonemap" : "Tone Mapping";
         default:                 return lowerCase ? "unknown": "Unknown";
     }
@@ -455,7 +461,8 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
 
 int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
     switch (shaderType) {
-        case ShaderType::MESH:   return 32;
+        case ShaderType::VOLUME_MESH:
+        case ShaderType::MESH: return 32;
         case ShaderType::DEPTH:  return 16;
         case ShaderType::GBUFFER: return 18;
         case ShaderType::UI:     return 5;
@@ -469,13 +476,14 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
         case ShaderType::COMPOSITE: return 0;
         case ShaderType::SHADOW2D: return 0;
         case ShaderType::BLIT:   return 0;
-        case ShaderType::WATER:  return 5;
+        case ShaderType::VOLUME_WATER:
+        case ShaderType::WATER: return 5;
         default:                 return 0;
     }
 }
 
 std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bool shortName){
-    if (shaderType == ShaderType::MESH) {
+    if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) {
         switch (bit) {
             case 0:  return shortName ? "Ult" : "Unlit";
             case 1:  return shortName ? "Uv1" : "UV1";
@@ -570,7 +578,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 0: return shortName ? "Vc3" : "Vertex Color 3";
             case 1: return shortName ? "Vc4" : "Vertex Color 4";
         }
-    } else if (shaderType == ShaderType::WATER) {
+    } else if (shaderType == ShaderType::WATER || shaderType == ShaderType::VOLUME_WATER) {
         switch (bit) {
             case 0: return shortName ? "Fog" : "Fog";
             case 1: return shortName ? "Dep" : "Scene Depth";
@@ -654,7 +662,7 @@ bool ShaderPool::loadPrecompiled(ShaderType shaderType, uint32_t properties, uin
 uint32_t ShaderPool::getFallbackProperties(ShaderType shaderType, uint32_t properties, uint16_t customId){
     // optional features, in the order they are given up
     std::vector<int> optionalBits;
-    if (shaderType == ShaderType::MESH){
+    if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH){
         optionalBits = {28, 21, 5, 12, 23, 4, 20, 19, 7, 8, 2, 1}; // Dlo Gao Fsk Fog S2d Shw Mir Ibl Nmp Tan Uv2 Uv1
     }else if (shaderType == ShaderType::DEPTH){
         optionalBits = {15, 9, 7, 0}; // Txr Uv1 Ams Tex
@@ -704,6 +712,13 @@ void ShaderPool::addMissingShader(const std::string& shaderStr) {
     }
 }
 
+ShaderBuildResult ShaderPool::getComputeData(ShaderType type){
+    if (shaderBuilderFn) return shaderBuilderFn(getShaderKey(type, 0));
+    ShaderBuildResult result;
+    result.state = loadPrecompiled(type, 0, 0, result.data) ? ResourceLoadState::Finished : ResourceLoadState::Failed;
+    return result;
+}
+
 std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint32_t properties, uint16_t customId){
     ShaderKey shaderKey = getShaderKey(shaderType, properties, customId);
     auto& shared = getMap()[shaderKey];
@@ -746,7 +761,9 @@ std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint32_t pr
         } else {
             ShaderData tempShaderData;
 
-            if (loadPrecompiled(shaderType, properties, customId, tempShaderData)){
+            if (loadPrecompiled(shaderType, properties, customId, tempShaderData) ||
+                (shaderType == ShaderType::VOLUME_MESH && loadPrecompiled(ShaderType::MESH, properties, customId, tempShaderData)) ||
+                (shaderType == ShaderType::VOLUME_WATER && loadPrecompiled(ShaderType::WATER, properties, customId, tempShaderData))){
                 shared->createShader(tempShaderData);
             } else {
                 // A set exported from stale scene keys can lack this variant
@@ -857,11 +874,11 @@ ShaderKey ShaderPool::normalizeKey(ShaderKey key) {
     uint16_t customId = getCustomIdFromKey(key);
     uint32_t properties = getPropertiesFromKey(key) & getValidPropertyMask(type);
     // Ult with L2d used to take Tan without Nmp
-    if (type == ShaderType::MESH && (properties & 1u) && (properties & (1u << 22)) && !(properties & (1u << 7))){
+    if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (properties & 1u) && (properties & (1u << 22)) && !(properties & (1u << 7))){
         properties &= ~(1u << 8);
     }
     // Fsk takes Fog and no Ibl; older keys had Pcf on its bit
-    if (type == ShaderType::MESH && (!(properties & (1u << 12)) || (properties & (1u << 19)))){
+    if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (!(properties & (1u << 12)) || (properties & (1u << 19)))){
         properties &= ~(1u << 5);
     }
     return getShaderKey(type, properties, customId);

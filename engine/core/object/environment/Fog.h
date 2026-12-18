@@ -25,6 +25,9 @@ namespace doriax{
         bool getHeightEnabled() const;
         float getBaseHeight() const;
         float getHeightFalloff() const;
+        bool getVolumetricEnabled() const;
+        float getVolumetricDistance() const;
+        float getVolumetricAnisotropy() const;
 
         void setType(FogType type);
         void setColor(Vector3 color);
@@ -37,6 +40,9 @@ namespace doriax{
         void setHeightEnabled(bool heightEnabled);
         void setBaseHeight(float baseHeight);
         void setHeightFalloff(float heightFalloff);
+        void setVolumetricEnabled(bool volumetricEnabled);
+        void setVolumetricDistance(float volumetricDistance);
+        void setVolumetricAnisotropy(float volumetricAnisotropy);
     };
 }
 

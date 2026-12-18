@@ -110,6 +110,7 @@ namespace doriax{
         static std::vector<std::string>& getMissingShaders();
 
         static void setShaderBuilder(ShaderBuilderFn fn);
+        static ShaderBuildResult getComputeData(ShaderType type);
 
         static uint32_t getMeshProperties(bool unlit, bool uv1, bool uv2,
 						bool punctual, bool shadows, bool normals, bool normalMap,

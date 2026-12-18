@@ -9577,7 +9577,7 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
     settingsSkyBlend.stepSize = 0.01f;
     settingsSkyBlend.help = "How much the fog takes the color of the sky behind it, so far things fade into the sky. Needs a sky with a cube map or a shader file.";
 
-    beginTable(cpType, getLabelSize("Height Falloff"));
+    beginTable(cpType, getLabelSize("Volume Distance"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsFogType);
     propertyRow(RowPropertyType::Color3L, cpType, "color", "Color", sceneProject, entities);
     propertyRow(RowPropertyType::Float_0_1, cpType, "skyBlend", "Sky Blend", sceneProject, entities, settingsSkyBlend);
@@ -9595,6 +9595,17 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
         RowSettings falloff = settingsDensity;
         falloff.help = "How fast density drops above the base, per world unit. Zero keeps density uniform with world-space distances.";
         propertyRow(RowPropertyType::FloatPositive, cpType, "heightFalloff", "Height Falloff", sceneProject, entities, falloff);
+    }
+    RowSettings volume;
+    volume.help = "Add light scattering from the first active directional light, including its shadows. Requires compute shaders. Applies to the main camera except in UI and underwater views.";
+    propertyRow(RowPropertyType::Bool, cpType, "volumetricEnabled", "Volumetric Fog", sceneProject, entities, volume);
+    if (fog.volumetricEnabled) {
+        RowSettings distance = settingsFloat;
+        distance.help = "Distance along the camera axis covered by the volume. Analytic fog continues beyond it.";
+        propertyRow(RowPropertyType::FloatPositive, cpType, "volumetricDistance", "Volume Distance", sceneProject, entities, distance);
+        RowSettings phase = settingsDensity;
+        phase.help = "Zero scatters equally in all directions. Higher values concentrate light toward the sun. The renderer caps this at 0.95.";
+        propertyRow(RowPropertyType::Float_0_1, cpType, "volumetricAnisotropy", "Anisotropy", sceneProject, entities, phase);
     }
     endTable();
 }

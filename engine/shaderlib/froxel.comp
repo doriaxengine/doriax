@@ -1,0 +1,77 @@
+#version 450
+
+// One invocation integrates a column front to back. Slice zero is the eye
+// (near plane for parallel rays), so filtering never fogs a zero-length ray.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba16f) uniform writeonly image3D volume;
+uniform texture2D u_shadowAtlas;
+uniform samplerShadow u_shadowAtlas_smp;
+layout(std140) uniform Froxels {
+    mat4 inverseVP;
+    vec4 eye;           // perspective flag in w
+    vec4 forwardRange;
+    vec4 medium;        // type, density, start, end
+    vec4 heightPhase;   // base Y, falloff, anisotropy, cascade count
+    vec4 toSun;
+    vec4 radiance;
+    mat4 lightVP[4];
+    vec4 atlas[4];
+    vec4 splits[4];     // bias, resolution, near, far
+} f;
+
+float visibility(vec3 point, float depth){
+    for (int i = 0; i < 4; ++i){
+        if (float(i) >= f.heightPhase.w) break;
+        if (depth < f.splits[i].z || depth > f.splits[i].w) continue;
+        vec4 clip = f.lightVP[i] * vec4(point, 1.0);
+        vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+        if (any(lessThan(p, vec3(0))) || any(greaterThan(p, vec3(1)))) return 1.0;
+        float inset = 0.5 / max(f.splits[i].y, 1.0);
+        vec2 uv = f.atlas[i].xy + clamp(p.xy, inset, 1.0 - inset) * f.atlas[i].zw;
+        #ifndef IS_GLSL
+            uv.y = 1.0 - uv.y;
+        #endif
+        return textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), vec3(uv, p.z - f.splits[i].x), 0.0);
+    }
+    return 1.0;
+}
+
+float transmission(float path){
+    if (f.medium.x < 0.5)
+        return clamp((f.medium.w - path) / max(f.medium.w - f.medium.z, 0.0001), 0.0, 1.0);
+    float opticalDepth = path * f.medium.y;
+    return exp(f.medium.x < 1.5 ? -opticalDepth : -opticalDepth * opticalDepth);
+}
+
+void main(){
+    ivec3 size = imageSize(volume);
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, size.xy))) return;
+    vec2 ndc = (vec2(cell) + 0.5) * (2.0 / vec2(size.xy)) - 1.0;
+    vec4 nearPoint = f.inverseVP * vec4(ndc, -1.0, 1.0);
+    bool perspective = f.eye.w > 0.5;
+    vec3 origin = perspective ? f.eye.xyz : nearPoint.xyz / nearPoint.w;
+    vec3 dir = perspective ? normalize(nearPoint.xyz / nearPoint.w - origin) : f.forwardRange.xyz;
+    float axial = max(dot(dir, f.forwardRange.xyz), 0.0001);
+    float g = f.heightPhase.z;
+    float mu = clamp(dot(dir, f.toSun.xyz), -1.0, 1.0);
+    float phase = (1.0 - g*g) / (12.5663706 * pow(max(1.0 + g*g - 2.0*g*mu, 0.0001), 1.5));
+    float start = dot(origin - f.eye.xyz, f.forwardRange.xyz);
+    float previous = 0.0;
+    float path = 0.0;
+    float trans = 1.0;
+    float scattering = 0.0;
+    imageStore(volume, ivec3(cell, 0), vec4(0.0, 0.0, 0.0, 1.0));
+    for (int z = 1; z < size.z; ++z){
+        float t = float(z) / float(size.z - 1);
+        float distance = t * t * f.forwardRange.w / axial;
+        float mid = (previous + distance) * 0.5;
+        vec3 point = origin + dir * mid;
+        path += (distance - previous) * exp(-f.heightPhase.y * max(point.y - f.heightPhase.x, 0.0));
+        float nextTrans = transmission(path);
+        scattering += (trans - nextTrans) * visibility(point, start + mid * axial);
+        imageStore(volume, ivec3(cell, z), vec4(f.radiance.rgb * phase * scattering, nextTrans));
+        previous = distance;
+        trans = nextTrans;
+    }
+}

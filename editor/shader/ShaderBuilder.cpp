@@ -1276,7 +1276,15 @@ ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Projec
     // Use thread pool instead of std::async
     pendingBuilds[shaderKey] = ThreadPoolManager::getInstance().enqueue(
         [this, shaderKey, project]() {
-            return buildShaderInternal(shaderKey, project, true);
+            // A fallback can compile another variant, but only the requested key owns progress.
+            try {
+                ShaderData data = buildShaderInternal(shaderKey, project, true);
+                ResourceProgress::completeBuild(shaderKey);
+                return data;
+            } catch (...) {
+                ResourceProgress::failBuild(shaderKey);
+                throw;
+            }
         }
     );
 
@@ -1434,6 +1442,15 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
     uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
+    if (shaderType == ShaderType::FROXEL){
+        args.comp_file = "froxel.comp";
+        if (args.lang == shadercompiler::LANG_GLSL) args.version = args.es ? 310 : 430;
+        return;
+    }
+    if (shaderType == ShaderType::VOLUME_MESH || shaderType == ShaderType::VOLUME_WATER){
+        args.defines.push_back({"USE_FROXELS", "1"});
+        shaderType = shaderType == ShaderType::VOLUME_MESH ? ShaderType::MESH : ShaderType::WATER;
+    }
     // Built-in entry-point files + property #defines (the same for shader files).
     if (!setupShaderArgs(args, shaderType, properties)) {
         throw std::runtime_error("Unknown shader type");
@@ -1539,9 +1556,6 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     try {
         setupBuildArgs(args, shaderKey, project, declarations, use, fogSky);
     } catch (const std::exception& e) {
-        if (trackProgress) {
-            ResourceProgress::failBuild(shaderKey);
-        }
         Out::error("Shader %s failed: %s", getShaderDisplayName(shaderKey).c_str(), e.what());
         throw;
     }
@@ -1555,9 +1569,6 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     if (!shadercompiler::load_input(inputs, args)) {
         //printf("Error loading shader input\n");
-        if (trackProgress) {
-            ResourceProgress::failBuild(shaderKey);
-        }
         throw std::runtime_error("Error loading shader input");
     }
 
@@ -1571,9 +1582,6 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     std::vector<shadercompiler::spirv_t> spirvvec;
     spirvvec.resize(inputs.size());
     if (!shadercompiler::compile_to_spirv(spirvvec, inputs, args)) {
-        if (trackProgress) {
-            ResourceProgress::failBuild(shaderKey);
-        }
         Out::error("Shader %s failed to compile:\n%s", getShaderDisplayName(shaderKey).c_str(),
                    compileLog.empty() ? "(no compiler output)" : nameGraphNodes(project, ShaderPool::getCustomIdFromKey(shaderKey), compileLog).c_str());
         throw std::runtime_error("Error compiling to SPIRV");
@@ -1589,9 +1597,6 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     std::vector<shadercompiler::spirvcross_t> spirvcrossvec;
     spirvcrossvec.resize(inputs.size());
     if (!shadercompiler::compile_to_lang(spirvcrossvec, spirvvec, inputs, args)) {
-        if (trackProgress) {
-            ResourceProgress::failBuild(shaderKey);
-        }
         Out::error("Shader %s failed to cross-compile:\n%s", getShaderDisplayName(shaderKey).c_str(),
                    compileLog.empty() ? "(no compiler output)" : compileLog.c_str());
         throw std::runtime_error("Error cross-compiling");
@@ -1613,14 +1618,15 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     const std::string blockError = getShaderDataError(shaderData);
     if (!blockError.empty()) {
-        // the sky's color is left out of the fog where its map does not fit
+        if (shaderType == ShaderType::VOLUME_MESH || shaderType == ShaderType::VOLUME_WATER) {
+            const auto base = shaderType == ShaderType::VOLUME_MESH ? ShaderType::MESH : ShaderType::WATER;
+            Out::warning("Shader %s uses analytic fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
+            return buildShaderInternal(ShaderPool::getShaderKey(base, properties, customId), project, false, use, fogSky);
+        }
         if (removeDefine(args, "USE_FOG_SKY")) {
-            const ShaderData plainFog = buildShaderInternal(shaderKey, project, trackProgress, use, false);
+            const ShaderData plainFog = buildShaderInternal(shaderKey, project, false, use, false);
             Out::warning("Shader %s has no sky color in its fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
             return plainFog;
-        }
-        if (trackProgress) {
-            ResourceProgress::failBuild(shaderKey);
         }
         Out::error("Shader %s failed: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
         throw std::runtime_error(blockError);
@@ -1628,10 +1634,6 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     if (shutdownRequested) {
         throw std::runtime_error("Shutdown requested");
-    }
-    if (trackProgress) {
-        ResourceProgress::updateProgress(shaderKey, 1.0f); // Complete
-        ResourceProgress::completeBuild(shaderKey);
     }
 
     Out::build(
@@ -1941,6 +1943,11 @@ ShaderData editor::ShaderBuilder::buildShaderForExport(ShaderKey shaderKey, Proj
 
     const std::string blockError = getShaderDataError(shaderData);
     if (!blockError.empty()) {
+        if (shaderType == ShaderType::VOLUME_MESH || shaderType == ShaderType::VOLUME_WATER) {
+            const auto base = shaderType == ShaderType::VOLUME_MESH ? ShaderType::MESH : ShaderType::WATER;
+            Out::warning("Shader %s uses analytic fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
+            return buildShaderForExport(ShaderPool::getShaderKey(base, properties, customId), project, backend, fogSky);
+        }
         if (removeDefine(args, "USE_FOG_SKY")) {
             const ShaderData plainFog = buildShaderForExport(shaderKey, project, backend, false);
             Out::warning("Shader %s has no sky color in its fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());

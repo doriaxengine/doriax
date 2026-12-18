@@ -60,7 +60,10 @@ namespace doriax{
         PROBE_FILTER, // reflection probe capture prefiltered into roughness mip levels
         BLOOM_DOWNSAMPLE, // bright parts of the scene color, one half-size level down the bloom chain
         BLOOM_UPSAMPLE,   // one bloom level spread over the next larger, or the glow over the scene
-        TONEMAP           // exposure and a tone curve from the scene color to the screen
+        TONEMAP,          // exposure and a tone curve from the scene color to the screen
+        FROXEL,           // integrate directional scattering into a 3D texture
+        VOLUME_MESH,      // mesh and water keep their existing property bits
+        VOLUME_WATER
     };
 
     enum class AttributeType{

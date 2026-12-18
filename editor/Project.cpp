@@ -6726,11 +6726,18 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
 
     // the runtime falls back to the built-in variant when a custom shader fails to build,
     // so always collect the customId-0 key alongside a custom one
+    const auto* fog = scene->findComponentFromIndex<FogComponent>(0);
+    const bool volumetric = fog && fog->volumetricEnabled;
+    if (volumetric) keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 0));
     auto insertKeys = [&](ShaderType type, uint32_t properties, uint16_t customShaderId) {
-        keys.insert(ShaderPool::getShaderKey(type, properties, customShaderId));
-        if (customShaderId != 0) {
-            keys.insert(ShaderPool::getShaderKey(type, properties, 0));
-        }
+        auto add = [&](ShaderType pass) {
+            keys.insert(ShaderPool::getShaderKey(pass, properties, customShaderId));
+            if (customShaderId != 0) keys.insert(ShaderPool::getShaderKey(pass, properties, 0));
+        };
+        add(type);
+        // Keep the analytic variants for devices without compute.
+        if (volumetric && type == ShaderType::MESH && (properties & (1u << 12))) add(ShaderType::VOLUME_MESH);
+        if (volumetric && type == ShaderType::WATER && (properties & 1u)) add(ShaderType::VOLUME_WATER);
     };
 
     // Foliage entities are created at runtime and kept out of sceneProject->entities, so the
@@ -6937,7 +6944,8 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         const std::set<ShaderKey> sceneKeys = keys;
         for (ShaderKey key : sceneKeys) {
             const bool fogSky = key & (1u << 5);
-            if (ShaderPool::getShaderTypeFromKey(key) == ShaderType::MESH && (fogSky || skys->size() > 0)) {
+            const auto type = ShaderPool::getShaderTypeFromKey(key);
+            if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (fogSky || skys->size() > 0)) {
                 keys.insert(ShaderPool::normalizeKey(key ^ (1u << 5)));
             }
         }

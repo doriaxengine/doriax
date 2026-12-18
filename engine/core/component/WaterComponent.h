@@ -53,6 +53,8 @@ namespace doriax{
         int slotFSParams = -1;
         int slotFSLighting = -1;
         int slotFSFog = -1;
+        ShaderType colorShaderType = ShaderType::WATER;
+        int slotFSVolume = -1;
         int slotFSShadows = -1;
         // values of the shader's declared parameters, by name
         ShaderUniformValues shaderUniforms;

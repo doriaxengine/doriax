@@ -17,6 +17,7 @@ struct ComputeRender::Impl {
     std::vector<ShaderStorageBuffer> buffers;
     std::vector<ShaderUniformBlock> uniforms;
     std::vector<ShaderStorageImage> images;
+    bool shadowAtlas = false;
 
     ~Impl(){
         if (pipeline.id && sg_isvalid()){
@@ -46,7 +47,6 @@ bool ComputeRender::create(const ShaderData& data){
         return false;
     const auto& stage = data.stages.front();
     if (stage.type != ShaderStageType::COMPUTE || (!stage.bytecode.data && stage.source.empty()) ||
-        !stage.textures.empty() || !stage.samplers.empty() || !stage.textureSamplerPairs.empty() ||
         int(stage.storageImages.size()) > sg_query_limits().max_storage_image_bindings_per_stage ||
         int(stage.storagebuffers.size()) > sg_query_limits().max_storage_buffer_bindings_per_stage)
         return false;
@@ -92,6 +92,7 @@ bool ComputeRender::create(const ShaderData& data){
     desc.compute = true;
     next->pipeline = sg_make_pipeline(desc);
     if (sg_query_pipeline_state(next->pipeline) != SG_RESOURCESTATE_VALID) return false;
+    next->shadowAtlas = !stage.textures.empty();
     next->images = stage.storageImages;
     next->buffers = stage.storagebuffers;
     next->uniforms = stage.uniformblocks;
@@ -100,7 +101,7 @@ bool ComputeRender::create(const ShaderData& data){
 }
 
 bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
-                             const std::vector<Uniforms>& uniforms, const std::vector<Image>& images){
+                             const std::vector<Uniforms>& uniforms, const std::vector<Image>& images, TextureRender* shadowAtlas){
     if (!impl || !isSupported() || x <= 0 || y <= 0 || z <= 0 || x > 65535 || y > 65535 || z > 65535 ||
         images.size() != impl->images.size() || buffers.size() != impl->buffers.size() || uniforms.size() != impl->uniforms.size() ||
         sg_query_pipeline_state(impl->pipeline) != SG_RESOURCESTATE_VALID)
@@ -108,6 +109,17 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
 
     // Validate everything before opening a pass. Reflection order can vary by backend.
     sg_bindings bindings = {};
+    if (impl->shadowAtlas != (shadowAtlas != nullptr)) return false;
+    if (shadowAtlas){
+        auto& texture = shadowAtlas->backend;
+        if (!texture.isCreated() || sg_query_image_type(texture.get()) != SG_IMAGETYPE_2D ||
+            !sg_query_pixelformat(sg_query_image_pixelformat(texture.get())).depth ||
+            sg_query_view_state(texture.getView()) != SG_RESOURCESTATE_VALID ||
+            sg_query_sampler_state(texture.getSampler()) != SG_RESOURCESTATE_VALID ||
+            sg_query_sampler_desc(texture.getSampler()).compare == SG_COMPAREFUNC_NEVER) return false;
+        bindings.views[0] = texture.getView();
+        bindings.samplers[0] = texture.getSampler();
+    }
     const SokolTexture* volumes[SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET - SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET] = {};
     for (const auto& block : impl->buffers){
         auto it = std::find_if(buffers.begin(), buffers.end(), [&](const Storage& b){ return b.name == block.name; });
@@ -152,7 +164,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
     pass.compute = true;
     sg_begin_pass(pass);
     sg_apply_pipeline(impl->pipeline);
-    if (!impl->buffers.empty() || !impl->images.empty())
+    if (!impl->buffers.empty() || !impl->images.empty() || impl->shadowAtlas)
         sg_apply_bindings(bindings);
     for (const auto& image : impl->images){
         if (volumes[image.slot]) volumes[image.slot]->bindStorageVolume(image.binding, image.writeonly);
