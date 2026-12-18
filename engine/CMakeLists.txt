@@ -1118,6 +1118,10 @@ if(EMSCRIPTEN AND EMSCRIPTEN_THREAD_SUPPORT)
 	target_compile_options(doriax PRIVATE -pthread)
 endif()
 
+if(WIN32 AND GRAPHIC_BACKEND STREQUAL "glcore" AND NOT DORIAX_HEADLESS)
+    target_link_libraries(doriax PRIVATE opengl32)
+endif()
+
 # Sockets of core/networking
 if(EMSCRIPTEN)
     target_link_libraries(doriax PUBLIC websocket.js)
