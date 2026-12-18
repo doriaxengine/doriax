@@ -380,6 +380,8 @@ namespace {
 
     static const FastPropertyDescriptor kTerrainProperties[] = {
         makeFastProperty<TerrainComponent, Texture, &TerrainComponent::heightMap>("heightMap", PropertyType::Texture, UpdateFlags_Terrain | UpdateFlags_Terrain_Texture | UpdateFlags_Terrain_Foliage),
+        makeFastProperty<TerrainComponent, Texture, &TerrainComponent::materialMap>("materialMap", PropertyType::Texture, UpdateFlags_Terrain_Texture),
+        makeFastProperty<TerrainComponent, bool, &TerrainComponent::materialIndexMode>("materialIndexMode", PropertyType::Bool, UpdateFlags_Terrain_Texture),
         makeFastProperty<TerrainComponent, bool, &TerrainComponent::autoSetRanges>("autoSetRanges", PropertyType::Bool, UpdateFlags_Terrain),
         makeFastProperty<TerrainComponent, Vector2, &TerrainComponent::offset>("offset", PropertyType::Vector2, UpdateFlags_None),
         makeFastProperty<TerrainComponent, float, &TerrainComponent::terrainSize>("terrainSize", PropertyType::Float, UpdateFlags_Terrain | UpdateFlags_Terrain_Foliage),

@@ -74,7 +74,15 @@ namespace doriax{
 		Vector4 uvTransform[MAX_TERRAIN_LAYERS]; // xy = detail tiling scale, zw = offset
 		Vector4 surface[MAX_TERRAIN_LAYERS];     // roughness, metallic, normal strength, occlusion strength
 		Vector4 slices[MAX_TERRAIN_LAYERS];      // color, normal and packed surface slice (-1 = none)
+		Vector4 params;
 	} fs_terrain_layers_t;
+
+	typedef struct fs_terrain_materials_t {
+		Vector4 colorFactor[MAX_TERRAIN_MATERIALS];
+		Vector4 uvTransform[MAX_TERRAIN_MATERIALS];
+		Vector4 surface[MAX_TERRAIN_MATERIALS];
+		Vector4 slices[MAX_TERRAIN_MATERIALS];
+	} fs_terrain_materials_t;
 
 	typedef struct fs_reflection_probe_t {
 		Vector4 position_weight; // xyz = capture position, w = local probe blend weight
@@ -947,8 +955,8 @@ namespace doriax{
 			// how many leading slices hold layer colors (rounded up to whole blend maps)
 			int colorSlices = 0;
 			// where a layer's normal and packed surface slices landed, -1 when it has none
-			std::array<int, MAX_TERRAIN_LAYERS> normalSlice;
-			std::array<int, MAX_TERRAIN_LAYERS> surfaceSlice;
+			std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
+			std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
 			// one sampler serves every slice, so its settings are part of what the cache holds
 			TextureFilter minFilter = TextureFilter::LINEAR;
 			TextureFilter magFilter = TextureFilter::LINEAR;
@@ -961,6 +969,9 @@ namespace doriax{
 		TerrainDetailArray* getTerrainDetailArray(Entity entity, TerrainComponent& terrain);
 		void destroyTerrainDetailArray(Entity entity);
 		void applyTerrainLayersUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain);
+		void applyTerrainMaterialsUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain);
+		void fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uvTransform, Vector4* surface, Vector4* slices,
+		                                 int count, const TerrainComponent& terrain, const TerrainDetailArray* detail) const;
 		bool loadTerrainTextures(Entity entity, TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData);
 		bool loadTerrainHeightTexture(TerrainComponent& terrain, ObjectRender& render, ShaderData& shaderData);
 		bool updateTerrainRenderTextures(Entity entity, TerrainComponent& terrain, MeshComponent& mesh);

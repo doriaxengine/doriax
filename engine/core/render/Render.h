@@ -160,7 +160,8 @@ namespace doriax{
         PROBE_FILTER_FS_PARAMS,
         BLOOM_DOWNSAMPLE_FS_PARAMS,
         BLOOM_UPSAMPLE_FS_PARAMS,
-        TONEMAP_FS_PARAMS
+        TONEMAP_FS_PARAMS,
+        FS_TERRAIN_MATERIALS
     };
 
     enum class StorageBufferType{
@@ -204,7 +205,8 @@ namespace doriax{
         WATERWAKE,           // foam and waves left by moving water exclusions
         BLOOMTEXTURE,        // the bloom level a level spreads over, or the scene under the glow
         SKYCAPTURE,          // a shader sky's last capture, which its hooks read back
-        TEXTICON             // images of a rich text
+        TEXTICON,            // images of a rich text
+        TERRAINMATERIALMAP
     };
 
     enum class TextureType {

@@ -22,6 +22,9 @@ Texture* editor::TerrainMapUtils::findTexture(TerrainComponent& terrain, const T
         }
         return &terrain.blendMaps[ref.layer];
     }
+    if (ref.target == TerrainMapTarget::MaterialMap){
+        return &terrain.materialMap;
+    }
     if (ref.layer < 0 || ref.layer >= static_cast<int>(terrain.foliageLayers.size())){
         return nullptr;
     }
@@ -34,6 +37,9 @@ std::string editor::TerrainMapUtils::getPropertyName(const TerrainMapRef& ref){
     }
     if (ref.target == TerrainMapTarget::BlendMap){
         return "blendMaps[" + std::to_string(ref.layer) + "]";
+    }
+    if (ref.target == TerrainMapTarget::MaterialMap){
+        return "materialMap";
     }
     return "foliageLayers[" + std::to_string(ref.layer) + "].densityMap";
 }
@@ -95,7 +101,7 @@ void editor::TerrainMapUtils::refresh(SceneProject* sceneProject, Entity entity,
         terrain->needUpdateTexture = true;
         // Instances sit on the surface, so a sculpt moves them.
         terrain->needUpdateFoliage = true;
-    }else if (ref.target == TerrainMapTarget::BlendMap){
+    }else if (ref.target == TerrainMapTarget::BlendMap || ref.target == TerrainMapTarget::MaterialMap){
         terrain->needUpdateTexture = true;
     }else{
         terrain->needUpdateFoliage = true;

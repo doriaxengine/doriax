@@ -82,6 +82,10 @@ namespace doriax::editor{
         Entity entity = NULL_ENTITY;
         TerrainMapRef ref;
         TerrainMapSnapshot beforeSnapshot;
+        bool paintsMaterialIds = false;
+        TerrainMapRef materialRef;
+        TerrainMapSnapshot materialBeforeSnapshot;
+        TerrainMapRegion materialDirtyRegion;
         // Brush mode for this stroke (modifiers can override the selected mode)
         TerrainBrushMode effectiveMode = TerrainBrushMode::Raise;
         // Normalized flatten target, sampled from the terrain at stroke start
@@ -166,7 +170,7 @@ namespace doriax::editor{
         int selectedFoliageLayer;
         int selectedTextureLayer;
         // which layers show their settings under the layer row
-        bool expandedLayers[MAX_TERRAIN_LAYERS] = {};
+        bool expandedLayers[MAX_TERRAIN_MATERIALS] = {};
 
         // Placed props are ordinary entities, so the palette is tool state, not component data
         std::string placeAssetPath;
@@ -250,7 +254,7 @@ namespace doriax::editor{
         bool findTerrainHit(Scene* scene, const Ray& ray, Entity& entity, Vector3& localPoint, Vector3& worldPoint, float& localHeight, const ActiveStroke* activeStroke = nullptr) const;
         bool applyBrush(SceneProject* sceneProject, Entity entity, const Vector3& localPoint);
         bool stampBrush(TerrainComponent& terrain, TextureData& data, TerrainMapTarget target, const Vector3& localPoint, float deltaTime);
-        bool addStrokePatchCommand(SceneProject* sceneProject, Texture& texture);
+        Command* makeStrokeCommand(SceneProject* sceneProject, Texture& texture, const TerrainMapRef& ref, const TerrainMapSnapshot& before, const TerrainMapRegion& region);
         std::vector<Vector2> collectPlacedPoints(SceneProject* sceneProject, Entity terrainEntity) const;
         // Instanced placement keeps one host entity per asset under the terrain
         static Entity findInstanceHost(SceneProject* sceneProject, Entity terrainEntity, const std::string& assetPath);
@@ -264,6 +268,7 @@ namespace doriax::editor{
 
         bool createMapForTarget(const TerrainMapRef& ref, int width, int height);
         bool deleteMapForTarget(const TerrainMapRef& ref);
+        void setMaterialIndexMode(SceneProject* sceneProject, bool enabled);
         bool setFoliageLayers(const std::vector<TerrainFoliageLayer>& layers);
         template<typename T> bool setFoliageLayerProperty(const char* field, const T& value);
 

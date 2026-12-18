@@ -844,6 +844,7 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
     visitComponents(registry->getComponentArray<TerrainComponent>(), [&](TerrainComponent& terrain) {
         bool heightMapChanged = visitTexturePaths(terrain.heightMap, transform);
         bool terrainChanged = heightMapChanged;
+        terrainChanged |= visitTexturePaths(terrain.materialMap, transform);
         for (Texture& blendMap : terrain.blendMaps) {
             terrainChanged |= visitTexturePaths(blendMap, transform);
         }
@@ -1065,6 +1066,7 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
 
     visitComponents(registry->getComponentArray<TerrainComponent>(), [&](TerrainComponent& terrain) {
         addTexture(terrain.heightMap, false);
+        addTexture(terrain.materialMap, false);
         for (Texture& blendMap : terrain.blendMaps) {
             addTexture(blendMap, false);
         }

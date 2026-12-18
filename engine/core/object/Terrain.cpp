@@ -73,11 +73,36 @@ void Terrain::setBlendMap(unsigned int index, const std::string& path){
     terrain.needUpdateTexture = true;
 }
 
+void Terrain::setMaterialMap(const std::string& path){
+    TerrainComponent& terrain = getComponent<TerrainComponent>();
+
+    terrain.materialMap.setPath(path);
+
+    terrain.needUpdateTexture = true;
+}
+
+void Terrain::setMaterialIndexMode(bool enabled){
+    TerrainComponent& terrain = getComponent<TerrainComponent>();
+
+    terrain.materialIndexMode = enabled;
+
+    terrain.needUpdateTexture = true;
+}
+
+bool Terrain::isMaterialIndexMode() const{
+    return getComponent<TerrainComponent>().materialIndexMode;
+}
+
+unsigned int Terrain::getNumMaterials() const{
+    return (unsigned int)getComponent<TerrainComponent>().surfaceLayers.size();
+}
+
 void Terrain::setTextureLayer(unsigned int index, const std::string& path){
     TerrainComponent& terrain = getComponent<TerrainComponent>();
 
-    if (index >= MAX_TERRAIN_LAYERS){
-        Log::error("Terrain has no layer %u, the limit is %d", index, MAX_TERRAIN_LAYERS);
+    const int limit = getTerrainLayerLimit(terrain);
+    if (index >= (unsigned int)limit){
+        Log::error("Terrain has no layer %u, the limit is %d", index, limit);
         return;
     }
     if (index >= terrain.surfaceLayers.size()){
@@ -91,8 +116,9 @@ void Terrain::setTextureLayer(unsigned int index, const std::string& path){
 void Terrain::setSurfaceLayer(unsigned int index, const TerrainSurfaceLayer& layer){
     TerrainComponent& terrain = getComponent<TerrainComponent>();
 
-    if (index >= MAX_TERRAIN_LAYERS){
-        Log::error("Terrain has no layer %u, the limit is %d", index, MAX_TERRAIN_LAYERS);
+    const int limit = getTerrainLayerLimit(terrain);
+    if (index >= (unsigned int)limit){
+        Log::error("Terrain has no layer %u, the limit is %d", index, limit);
         return;
     }
     if (index >= terrain.surfaceLayers.size()){
@@ -129,6 +155,10 @@ void Terrain::removeSurfaceLayer(unsigned int index){
 
     if (index >= terrain.surfaceLayers.size()){
         Log::error("Terrain has no layer %u", index);
+        return;
+    }
+    if (terrain.materialIndexMode && index + 1 < terrain.surfaceLayers.size()){
+        Log::error("Terrain materials can only be removed from the end in index mode; the material map stores absolute ids");
         return;
     }
     terrain.surfaceLayers.erase(terrain.surfaceLayers.begin() + index);

@@ -138,8 +138,9 @@ bool editor::ResourcesWindow::writeImageThumbnail(const fs::path& sourcePath, co
         STBIR_RGBA
     );
 
-    fs::create_directories(thumbnailPath.parent_path());
-    const bool written = stbi_write_png(thumbnailPath.string().c_str(), newWidth, newHeight, 4, thumbData.data(), newWidth * 4) != 0;
+    const bool written = FileUtils::writeFileAtomically(thumbnailPath, [&](const fs::path& temporary){
+        return stbi_write_png(temporary.string().c_str(), newWidth, newHeight, 4, thumbData.data(), newWidth * 4) != 0;
+    });
 
     sourceData.releaseImageData();
     return written;
@@ -1094,16 +1095,27 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             // the GPU texture cache stays bounded with large directories
             // (clipped items never draw the image anyway)
             if (file.hasThumbnail && ImGui::IsItemVisible()){
-                int tw = 0;
-                int th = 0;
-                if (ImTextureID thumbTex = getThumbnailTexture(file.thumbnailPath, tw, th)){
-                    if (tw > 0 && th > 0){
-                        float scale = std::min(uiIconSize / static_cast<float>(tw),
-                                               uiIconSize / static_cast<float>(th));
-                        dispW = std::max(1.0f, tw * scale);
-                        dispH = std::max(1.0f, th * scale);
+                std::error_code thumbEc;
+                if (!fs::is_regular_file(file.thumbnailPath, thumbEc) || thumbEc){
+                    evictThumbnailTexture(file.thumbnailPath);
+                    file.hasThumbnail = false;
+                    file.thumbnailPath.clear();
+                    if (file.type == FileType::IMAGE || file.type == FileType::MATERIAL ||
+                        file.type == FileType::MODEL || file.type == FileType::SHEET){
+                        queueThumbnailGeneration(currentPath / file.name, file.type);
                     }
-                    fileIconImage = thumbTex;
+                }else{
+                    int tw = 0;
+                    int th = 0;
+                    if (ImTextureID thumbTex = getThumbnailTexture(file.thumbnailPath, tw, th)){
+                        if (tw > 0 && th > 0){
+                            float scale = std::min(uiIconSize / static_cast<float>(tw),
+                                                   uiIconSize / static_cast<float>(th));
+                            dispW = std::max(1.0f, tw * scale);
+                            dispH = std::max(1.0f, th * scale);
+                        }
+                        fileIconImage = thumbTex;
+                    }
                 }
             }
 
@@ -2853,6 +2865,9 @@ void editor::ResourcesWindow::cleanupThumbnails() {
     // Recursively iterate through the thumbnails directory to handle subdirectories
     for (auto& p : fs::recursive_directory_iterator(thumbsDir)) {
         if (!fs::is_regular_file(p.status())) continue;
+
+        const std::string filename = p.path().filename().string();
+        if (filename.find(".png.tmp") != std::string::npos) continue;
 
         std::string thumbnailPath = p.path().string();
         if (validThumbPaths.find(thumbnailPath) == validThumbPaths.end()) {

@@ -3503,7 +3503,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v111: height fog starts at the near plane in orthographic and reflected views.
     // v112: fog can sample a directional scattering volume.
     // v113: volumetric fog and analytic fallbacks share world-space distances.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v113";
+    // v114: terrain material index mode changes the terrain shader.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v114";
 }
 
 void editor::App::pushTabNotificationStyle(){

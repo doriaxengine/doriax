@@ -96,6 +96,7 @@ namespace doriax::editor {
         // graph of files it includes. No directory walk is required.
         static bool isCustomCacheStale(ShaderKey shaderKey, Project* project, const std::filesystem::path& cachePath,
                                        ShaderSourceUse use = ShaderSourceUse::EDITOR);
+        static bool isBuiltinCacheStale(const std::filesystem::path& cachePath);
 
     public:
         ShaderBuilder();

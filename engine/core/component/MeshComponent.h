@@ -101,6 +101,7 @@ namespace doriax{
         int slotVSMorphTarget = -1;
         int slotVSTerrain = -1;
         int slotFSTerrainLayers = -1;
+        int slotFSTerrainMaterials = -1;
         // the scene its shader file samples
         std::pair<int, int> slotSceneColor = {-1, -1};
         std::pair<int, int> slotSceneDepth = {-1, -1};
@@ -123,6 +124,7 @@ namespace doriax{
         int slotVSGBufferMorphTarget = -1;
         int slotVSGBufferTerrain = -1;
         int slotFSGBufferTerrainLayers = -1;
+        int slotFSGBufferTerrainMaterials = -1;
 
         // declared parameters per pass and stage
         ShaderParameterBlock paramsVS;
