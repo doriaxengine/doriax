@@ -6734,7 +6734,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 0));
         if (fog->volumetricTemporal) keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 1));
     }
-    auto insertKeys = [&](ShaderType type, uint32_t properties, uint16_t customShaderId) {
+    auto insertKeys = [&](ShaderType type, uint64_t properties, uint16_t customShaderId) {
         auto add = [&](ShaderType pass) {
             keys.insert(ShaderPool::getShaderKey(pass, properties, customShaderId));
             if (customShaderId != 0) keys.insert(ShaderPool::getShaderKey(pass, properties, 0));

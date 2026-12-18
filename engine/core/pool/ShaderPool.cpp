@@ -462,10 +462,10 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
 int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
     switch (shaderType) {
         case ShaderType::VOLUME_MESH:
-        case ShaderType::MESH: return 32;
+        case ShaderType::MESH: return 33;
         case ShaderType::FROXEL: return 1;
         case ShaderType::DEPTH:  return 16;
-        case ShaderType::GBUFFER: return 18;
+        case ShaderType::GBUFFER: return 19;
         case ShaderType::UI:     return 5;
         case ShaderType::POINTS: return 4;
         case ShaderType::LINES:  return 2;
@@ -519,6 +519,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 29: return shortName ? "Hu1" : "Hook UV1";
             case 30: return shortName ? "Hnr" : "Hook Normals";
             case 31: return shortName ? "Hu2" : "Hook UV2";
+            case 32: return shortName ? "Tmi" : "Terrain Material Index";
         }
     } else if (shaderType == ShaderType::DEPTH) {
         switch (bit) {
@@ -559,6 +560,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 15: return shortName ? "Uv2" : "UV2";
             case 16: return shortName ? "Tan" : "Tangents";
             case 17: return shortName ? "Txr" : "Texture Rect";
+            case 18: return shortName ? "Tmi" : "Terrain Material Index";
         }
     } else if (shaderType == ShaderType::UI) {
         switch (bit) {
@@ -615,7 +617,7 @@ int ShaderPool::getShaderPropertyBit(ShaderType shaderType, const std::string& n
     return -1;
 }
 
-std::string ShaderPool::getShaderStr(ShaderType shaderType, uint32_t properties, uint16_t customId){
+std::string ShaderPool::getShaderStr(ShaderType shaderType, uint64_t properties, uint16_t customId){
 
     std::string str = getShaderTypeName(shaderType, true);
     std::string propOut;
@@ -630,7 +632,7 @@ std::string ShaderPool::getShaderStr(ShaderType shaderType, uint32_t properties,
 
     int propCount = getShaderPropertyCount(shaderType);
     for (int i = 0; i < propCount; i++) {
-        if (properties & (1u << i))
+        if (properties & ((uint64_t)1 << i))
             propOut += getShaderPropertyName(shaderType, i, true);
     }
 
@@ -643,11 +645,11 @@ std::string ShaderPool::getShaderStr(ShaderType shaderType, uint32_t properties,
     return str;
 }
 
-ShaderKey ShaderPool::getShaderKey(ShaderType shaderType, uint32_t properties, uint16_t customId) {
-    return ((uint64_t)customId << 48) | (((uint64_t)shaderType & 0xFFFF) << 32) | (properties & 0xFFFFFFFF);
+ShaderKey ShaderPool::getShaderKey(ShaderType shaderType, uint64_t properties, uint16_t customId) {
+    return ((uint64_t)customId << 48) | (((properties >> 32) & 0xFF) << 40) | (((uint64_t)shaderType & 0xFF) << 32) | (properties & 0xFFFFFFFF);
 }
 
-bool ShaderPool::loadPrecompiled(ShaderType shaderType, uint32_t properties, uint16_t customId, ShaderData& shaderData){
+bool ShaderPool::loadPrecompiled(ShaderType shaderType, uint64_t properties, uint16_t customId, ShaderData& shaderData){
     std::string shaderStr = getShaderStr(shaderType, properties, customId);
     std::string base64Shd = getBase64Shader(getShaderName(shaderStr));
 
@@ -661,21 +663,21 @@ bool ShaderPool::loadPrecompiled(ShaderType shaderType, uint32_t properties, uin
     return ShaderDataSerializer::readFromFile("shader://"+getShaderFile(shaderStr, ".sdat"), storageKey, shaderData);
 }
 
-uint32_t ShaderPool::getFallbackProperties(ShaderType shaderType, uint32_t properties, uint16_t customId){
+uint64_t ShaderPool::getFallbackProperties(ShaderType shaderType, uint64_t properties, uint16_t customId){
     // optional features, in the order they are given up
     std::vector<int> optionalBits;
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH){
-        optionalBits = {28, 21, 5, 12, 23, 4, 20, 19, 7, 8, 2, 1}; // Dlo Gao Fsk Fog S2d Shw Mir Ibl Nmp Tan Uv2 Uv1
+        optionalBits = {28, 21, 5, 12, 23, 4, 20, 19, 7, 8, 2, 1, 32}; // Dlo Gao Fsk Fog S2d Shw Mir Ibl Nmp Tan Uv2 Uv1 Tmi
     }else if (shaderType == ShaderType::DEPTH){
         optionalBits = {15, 9, 7, 0}; // Txr Uv1 Ams Tex
     }else if (shaderType == ShaderType::GBUFFER){
-        optionalBits = {17, 12, 10, 8, 0}; // Txr Uv1 Occ Mrt Bct
+        optionalBits = {17, 12, 10, 8, 0, 18}; // Txr Uv1 Occ Mrt Bct Tmi
     }
 
-    std::vector<uint32_t> present;
+    std::vector<uint64_t> present;
     for (int bit : optionalBits){
-        if (properties & (1u << bit)){
-            uint32_t mask = 1u << bit;
+        if (properties & ((uint64_t)1 << bit)){
+            uint64_t mask = (uint64_t)1 << bit;
             // the G-buffer occlusion UV set goes with the occlusion texture
             if (shaderType == ShaderType::GBUFFER && bit == 10){
                 mask |= 1u << 11;
@@ -691,7 +693,7 @@ uint32_t ShaderPool::getFallbackProperties(ShaderType shaderType, uint32_t prope
             if (std::bitset<32>(combination).count() != dropped){
                 continue;
             }
-            uint32_t candidate = properties;
+            uint64_t candidate = properties;
             for (size_t i = 0; i < present.size(); i++){
                 if (combination & (1u << i)){
                     candidate &= ~present[i];
@@ -721,7 +723,7 @@ ShaderBuildResult ShaderPool::getComputeData(ShaderType type, uint32_t propertie
     return result;
 }
 
-std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint32_t properties, uint16_t customId){
+std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint64_t properties, uint16_t customId){
     ShaderKey shaderKey = getShaderKey(shaderType, properties, customId);
     auto& shared = getMap()[shaderKey];
 
@@ -770,7 +772,7 @@ std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint32_t pr
             } else {
                 // A set exported from stale scene keys can lack this variant
                 std::string shaderStr = getShaderStr(shaderType, properties, customId);
-                uint32_t fallbackProperties = getFallbackProperties(shaderType, properties, customId);
+                uint64_t fallbackProperties = getFallbackProperties(shaderType, properties, customId);
                 if (fallbackProperties != properties){
                     Log::warn("Shader %s is missing, using %s", shaderStr.c_str(), getShaderStr(shaderType, fallbackProperties, customId).c_str());
                     // kept under the missing key too, so the search runs once
@@ -785,11 +787,11 @@ std::shared_ptr<ShaderRender> ShaderPool::get(ShaderType shaderType, uint32_t pr
     return shared;
 }
 
-bool ShaderPool::isShaderBuildFailed(ShaderType shaderType, uint32_t properties, uint16_t customId){
+bool ShaderPool::isShaderBuildFailed(ShaderType shaderType, uint64_t properties, uint16_t customId){
     return failedShaders().count(getShaderKey(shaderType, properties, customId)) > 0;
 }
 
-void ShaderPool::remove(ShaderType shaderType, uint32_t properties, uint16_t customId){
+void ShaderPool::remove(ShaderType shaderType, uint64_t properties, uint16_t customId){
     ShaderKey shaderKey = getShaderKey(shaderType, properties, customId);
     failedShaders().erase(shaderKey);
     auto& map = getMap();
@@ -843,11 +845,11 @@ void ShaderPool::destroyCustomShaders(){
 }
 
 ShaderType ShaderPool::getShaderTypeFromKey(ShaderKey key) {
-    return (ShaderType)((key >> 32) & 0xFFFF);
+    return (ShaderType)((key >> 32) & 0xFF);
 }
 
-uint32_t ShaderPool::getPropertiesFromKey(ShaderKey key) {
-    return (uint32_t)(key & 0xFFFFFFFF);
+uint64_t ShaderPool::getPropertiesFromKey(ShaderKey key) {
+    return (((key >> 40) & 0xFF) << 32) | (key & 0xFFFFFFFF);
 }
 
 uint16_t ShaderPool::getCustomIdFromKey(ShaderKey key) {
@@ -859,14 +861,14 @@ ShaderKey ShaderPool::getStorageKey(ShaderKey key) {
     return key & 0x0000FFFFFFFFFFFFULL;
 }
 
-uint32_t ShaderPool::getValidPropertyMask(ShaderType shaderType) {
+uint64_t ShaderPool::getValidPropertyMask(ShaderType shaderType) {
     // Derived from the property-name table so a retired bit is excluded
     // automatically: it has no short name ("?").
-    uint32_t mask = 0;
+    uint64_t mask = 0;
     int propCount = getShaderPropertyCount(shaderType);
     for (int i = 0; i < propCount; i++) {
         if (getShaderPropertyName(shaderType, i, true) != "?")
-            mask |= (1u << i);
+            mask |= ((uint64_t)1 << i);
     }
     return mask;
 }
@@ -874,26 +876,34 @@ uint32_t ShaderPool::getValidPropertyMask(ShaderType shaderType) {
 ShaderKey ShaderPool::normalizeKey(ShaderKey key) {
     ShaderType type = getShaderTypeFromKey(key);
     uint16_t customId = getCustomIdFromKey(key);
-    uint32_t properties = getPropertiesFromKey(key) & getValidPropertyMask(type);
+    uint64_t properties = getPropertiesFromKey(key) & getValidPropertyMask(type);
     // Ult with L2d used to take Tan without Nmp
     if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (properties & 1u) && (properties & (1u << 22)) && !(properties & (1u << 7))){
-        properties &= ~(1u << 8);
+        properties &= ~((uint64_t)1 << 8);
     }
     // Fsk takes Fog and no Ibl; older keys had Pcf on its bit
     if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (!(properties & (1u << 12)) || (properties & (1u << 19)))){
-        properties &= ~(1u << 5);
+        properties &= ~((uint64_t)1 << 5);
+    }
+    // Tmi only exists as a branch of Tpb
+    if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && !(properties & (1u << 27))){
+        properties &= ~((uint64_t)1 << 32);
+    }
+    if (type == ShaderType::GBUFFER && !(properties & (1u << 9))){
+        properties &= ~((uint64_t)1 << 18);
     }
     return getShaderKey(type, properties, customId);
 }
 
-uint32_t ShaderPool::getMeshProperties(
+uint64_t ShaderPool::getMeshProperties(
     bool unlit, bool uv1, bool uv2,
     bool punctual, bool shadows, bool normals, bool normalMap,
     bool tangents, bool vertexColorVec3, bool vertexColorVec4, bool textureRect,
     bool fog, bool skinning, bool morphTarget, bool morphNormal, bool morphTangent,
     bool terrain, bool instanced, bool ibl, bool mirror, bool gtao, bool light2d, bool shadows2d,
-    bool alphaMask, bool alphaOpaque, bool instanceFade, bool terrainPBR, bool hookUV1, bool hookNormals, bool hookUV2){
-    uint32_t prop = 0;
+    bool alphaMask, bool alphaOpaque, bool instanceFade, bool terrainPBR, bool hookUV1, bool hookNormals, bool hookUV2,
+    bool terrainIndex){
+    uint64_t prop = 0;
 
     prop |= unlit            ? (1 <<  0) : 0;
     prop |= uv1              ? (1 <<  1) : 0;
@@ -926,6 +936,7 @@ uint32_t ShaderPool::getMeshProperties(
     prop |= hookUV1          ? (1 << 29) : 0;
     prop |= hookNormals      ? (1 << 30) : 0;
     prop |= hookUV2          ? (1u << 31) : 0;
+    prop |= terrainIndex     ? ((uint64_t)1 << 32) : 0;
 
     return prop;
 }
@@ -955,7 +966,7 @@ uint32_t ShaderPool::getDepthMeshProperties(bool texture, bool skinning, bool mo
 }
 
 uint32_t ShaderPool::getGBufferMeshProperties(bool baseColorTexture, bool normals, bool skinning, bool morphTarget, bool morphNormal, bool morphTangent, bool terrain, bool instanced, bool metallicRoughnessTexture, bool terrainPBR, bool occlusionTexture, bool occlusionUV2,
-        bool uv1, bool vertexColorVec3, bool vertexColorVec4, bool uv2, bool tangents, bool textureRect){
+        bool uv1, bool vertexColorVec3, bool vertexColorVec4, bool uv2, bool tangents, bool textureRect, bool terrainIndex){
     uint32_t prop = 0;
 
     prop |= baseColorTexture        ? (1 <<  0) : 0;
@@ -976,6 +987,7 @@ uint32_t ShaderPool::getGBufferMeshProperties(bool baseColorTexture, bool normal
     prop |= uv2                     ? (1 << 15) : 0;
     prop |= tangents                ? (1 << 16) : 0;
     prop |= textureRect             ? (1 << 17) : 0;
+    prop |= terrainIndex            ? (1 << 18) : 0;
 
     return prop;
 }

@@ -73,7 +73,7 @@ namespace doriax{
         std::shared_ptr<ShaderRender> depthShader;
         std::shared_ptr<ShaderRender> gbufferShader;
 
-        uint32_t shaderProperties = 0;
+        uint64_t shaderProperties = 0;
         uint32_t depthShaderProperties = 0;
         uint32_t gbufferShaderProperties = 0;
 
@@ -101,7 +101,6 @@ namespace doriax{
         int slotVSMorphTarget = -1;
         int slotVSTerrain = -1;
         int slotFSTerrainLayers = -1;
-        int slotFSTerrainMaterials = -1;
         // the scene its shader file samples
         std::pair<int, int> slotSceneColor = {-1, -1};
         std::pair<int, int> slotSceneDepth = {-1, -1};
@@ -124,7 +123,6 @@ namespace doriax{
         int slotVSGBufferMorphTarget = -1;
         int slotVSGBufferTerrain = -1;
         int slotFSGBufferTerrainLayers = -1;
-        int slotFSGBufferTerrainMaterials = -1;
 
         // declared parameters per pass and stage
         ShaderParameterBlock paramsVS;

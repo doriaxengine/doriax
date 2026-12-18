@@ -113,7 +113,7 @@ void ExportWindow::populateShaderList() {
             addedKeys.insert(key);
 
             ShaderType type = ShaderPool::getShaderTypeFromKey(key);
-            uint32_t props = ShaderPool::getPropertiesFromKey(key);
+            uint64_t props = ShaderPool::getPropertiesFromKey(key);
             uint16_t customId = ShaderPool::getCustomIdFromKey(key);
 
             ShaderEntry entry;
@@ -1110,9 +1110,9 @@ void ExportWindow::drawAddShaderDialog() {
         ImGui::Spacing();
 
         // Preview
-        uint32_t props = 0;
+        uint64_t props = 0;
         for (int i = 0; i < propCount; i++) {
-            if (m_addShaderProps[i]) props |= (1u << i);
+            if (m_addShaderProps[i]) props |= ((uint64_t)1 << i);
         }
         std::string preview = Exporter::getShaderDisplayName(selectedType, props);
         ImGui::Text("Preview: %s", preview.c_str());

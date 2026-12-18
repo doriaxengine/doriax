@@ -1109,7 +1109,7 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
     return shaderData;
 }
 
-void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
+void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint64_t prop) {
     if (prop & (1 << 0))  defs.push_back({"MATERIAL_UNLIT", "1"});            // 'Ult'
     if (prop & (1 << 1))  defs.push_back({"HAS_UV_SET1", "1"});               // 'Uv1'
     if (prop & (1 << 2))  defs.push_back({"HAS_UV_SET2", "1"});               // 'Uv2'
@@ -1141,6 +1141,7 @@ void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompile
     if (prop & (1 << 29)) defs.push_back({"HAS_HOOK_UV1", "1"});               // 'Hu1'
     if (prop & (1 << 30)) defs.push_back({"HAS_HOOK_NORMALS", "1"});           // 'Hnr'
     if (prop & (1u << 31)) defs.push_back({"HAS_HOOK_UV2", "1"});              // 'Hu2'
+    if (prop & ((uint64_t)1 << 32)) defs.push_back({"HAS_TERRAIN_INDEX", "1"}); // 'Tmi'
 }
 
 void editor::ShaderBuilder::addDepthMeshPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
@@ -1181,6 +1182,7 @@ void editor::ShaderBuilder::addGBufferMeshPropertyDefinitions(std::vector<shader
     if (prop & (1 << 15)) defs.push_back({"HAS_UV_SET2", "1"});                   // 'Uv2'
     if (prop & (1 << 16)) defs.push_back({"HAS_TANGENTS", "1"});                  // 'Tan'
     if (prop & (1 << 17)) defs.push_back({"HAS_TEXTURERECT", "1"});               // 'Txr'
+    if (prop & (1 << 18)) defs.push_back({"HAS_TERRAIN_INDEX", "1"});             // 'Tmi'
 }
 
 void editor::ShaderBuilder::addUIPropertyDefinitions(std::vector<shadercompiler::define_t>& defs, const uint32_t prop) {
@@ -1353,7 +1355,7 @@ void editor::ShaderBuilder::requestShutdown() {
     pendingBuilds.clear();
 }
 
-bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint32_t properties) {
+bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, ShaderType shaderType, uint64_t properties) {
     if (shaderType == ShaderType::MESH){
         args.vert_file = "mesh.vert";
         args.frag_file = "mesh.frag";
@@ -1361,23 +1363,23 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
     }else if (shaderType == ShaderType::DEPTH){
         args.vert_file = "depth.vert";
         args.frag_file = "depth.frag";
-        addDepthMeshPropertyDefinitions(args.defines, properties);
+        addDepthMeshPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::GBUFFER){
         args.vert_file = "gbuffer.vert";
         args.frag_file = "gbuffer.frag";
-        addGBufferMeshPropertyDefinitions(args.defines, properties);
+        addGBufferMeshPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::UI){
         args.vert_file = "ui.vert";
         args.frag_file = "ui.frag";
-        addUIPropertyDefinitions(args.defines, properties);
+        addUIPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::POINTS){
         args.vert_file = "points.vert";
         args.frag_file = "points.frag";
-        addPointsPropertyDefinitions(args.defines, properties);
+        addPointsPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::LINES){
         args.vert_file = "lines.vert";
         args.frag_file = "lines.frag";
-        addLinesPropertyDefinitions(args.defines, properties);
+        addLinesPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::SKYBOX){
         args.vert_file = "sky.vert";
         args.frag_file = "sky.frag";
@@ -1408,7 +1410,7 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
     }else if (shaderType == ShaderType::WATER){
         args.vert_file = "water.vert";
         args.frag_file = "water.frag";
-        addWaterPropertyDefinitions(args.defines, properties);
+        addWaterPropertyDefinitions(args.defines, static_cast<uint32_t>(properties));
     }else if (shaderType == ShaderType::UNDERWATER){
         args.vert_file = "fullscreen.vert";
         args.frag_file = "underwater.frag";
@@ -1430,7 +1432,6 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
 
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::GBUFFER){
         args.defines.push_back({"MAX_TERRAIN_LAYERS", std::to_string(MAX_TERRAIN_LAYERS)});
-        args.defines.push_back({"MAX_TERRAIN_MATERIALS", std::to_string(MAX_TERRAIN_MATERIALS)});
     }
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::WATER){
         args.defines.push_back({"MAX_LIGHTS", std::to_string(MAX_LIGHTS)});
@@ -1464,7 +1465,7 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
 
 void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderKey shaderKey, Project* project, ShaderDeclarations& declarations, ShaderSourceUse use, bool fogSky) {
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     if (shaderType == ShaderType::FROXEL){
@@ -1563,7 +1564,7 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     }
 
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     std::vector<shadercompiler::input_t> inputs;
@@ -1685,7 +1686,7 @@ std::filesystem::path editor::ShaderBuilder::getShaderCachePath(ShaderKey shader
     }
 
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
     std::string basename = ShaderPool::getShaderStr(shaderType, properties, customId) +
                            "_" + ShaderPool::getShaderLangStr();
@@ -1781,7 +1782,7 @@ bool editor::ShaderBuilder::isCustomCacheStale(ShaderKey shaderKey, Project* pro
 
 std::string editor::ShaderBuilder::getShaderDisplayName(ShaderKey key) {
     ShaderType type = ShaderPool::getShaderTypeFromKey(key);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(key);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(key);
     uint16_t customId = ShaderPool::getCustomIdFromKey(key);
     std::string shaderStr = ShaderPool::getShaderStr(type, properties, customId);
 
@@ -1941,7 +1942,7 @@ ShaderData& editor::ShaderBuilder::getShaderData(ShaderKey shaderKey) {
 
 ShaderData editor::ShaderBuilder::buildShaderForExport(ShaderKey shaderKey, Project* project, ShaderBackend backend, bool fogSky) {
     ShaderType shaderType = ShaderPool::getShaderTypeFromKey(shaderKey);
-    uint32_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
+    uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
     std::vector<shadercompiler::input_t> inputs;

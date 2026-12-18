@@ -242,8 +242,9 @@ namespace doriax{
         return terrain.materialIndexMode ? MAX_TERRAIN_MATERIALS : MAX_TERRAIN_LAYERS;
     }
 
+    // Decides the shader variant, so it can't wait for a file-backed map to load
     inline bool hasTerrainMaterialIndex(const TerrainComponent& terrain){
-        return terrain.materialIndexMode && terrain.materialMap.getWidth() > 0;
+        return terrain.materialIndexMode && !terrain.materialMap.empty();
     }
 
 }

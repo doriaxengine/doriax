@@ -3376,6 +3376,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
 void RenderSystem::destroyTerrainDetailArray(Entity entity){
     auto it = terrainDetailArrays.find(entity);
     if (it != terrainDetailArrays.end()){
+        it->second.materialTexture.destroyTexture();
         // the last terrain using it
         if (it->second.render.use_count() == 1){
             it->second.render->destroyTexture();
@@ -3393,32 +3394,11 @@ void RenderSystem::applyTerrainLayersUniform(ObjectRender& render, int slot, Ent
     auto it = terrainDetailArrays.find(entity);
     const TerrainDetailArray* detail = (it != terrainDetailArrays.end() && !it->second.failed) ? &it->second : NULL;
 
-    const float mapWidth = (float)terrain.materialMap.getWidth();
-    const bool indexed = hasTerrainMaterialIndex(terrain);
-
-    fs_terrain_layers_t layers = {};
-    if (!indexed){
-        fillTerrainMaterialUniforms(layers.colorFactor, layers.uvTransform, layers.surface, layers.slices,
-                                    MAX_TERRAIN_LAYERS, terrain, detail);
-    }
-    const size_t materialCount = std::min(terrain.surfaceLayers.size(), (size_t)MAX_TERRAIN_MATERIALS);
-    layers.params = Vector4(indexed ? 1.0f : 0.0f, mapWidth, (float)materialCount, 0.0f);
+    fs_terrain_layers_t layers;
+    fillTerrainMaterialUniforms(layers.colorFactor, layers.uvTransform, layers.surface, layers.slices,
+                                MAX_TERRAIN_LAYERS, terrain, detail);
 
     render.applyUniformBlock(slot, sizeof(fs_terrain_layers_t), &layers);
-}
-
-void RenderSystem::applyTerrainMaterialsUniform(ObjectRender& render, int slot, Entity entity, TerrainComponent& terrain){
-    if (slot == -1 || !hasTerrainMaterialIndex(terrain)){
-        return;
-    }
-
-    auto it = terrainDetailArrays.find(entity);
-    const TerrainDetailArray* detail = (it != terrainDetailArrays.end() && !it->second.failed) ? &it->second : NULL;
-
-    fs_terrain_materials_t materials;
-    fillTerrainMaterialUniforms(materials.colorFactor, materials.uvTransform, materials.surface, materials.slices,
-                                MAX_TERRAIN_MATERIALS, terrain, detail);
-    render.applyUniformBlock(slot, sizeof(fs_terrain_materials_t), &materials);
 }
 
 void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uvTransform, Vector4* surface, Vector4* slices,
@@ -3436,12 +3416,13 @@ void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uv
         uvTransform[i] = Vector4(layer.uvScale.x, layer.uvScale.y, layer.uvOffset.x, layer.uvOffset.y);
         surface[i] = Vector4(layer.roughnessFactor, layer.metallicFactor, layer.normalStrength, layer.occlusionStrength);
 
-        const float colorSlice = (present && (size_t)i < colorDepth) ? (float)i : 0.0f;
+        const float colorSlice = ((size_t)i < colorDepth) ? (float)i : 0.0f;
         const int normalIndex = detail ? detail->normalSlice[i] : -1;
         const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
         const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
         const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
-        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, 0.0f);
+        // w marks an entry the indexed shader may use
+        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, present ? 1.0f : 0.0f);
     }
 }
 
@@ -3469,34 +3450,46 @@ bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain,
         render.addTexture(slotTex, ShaderStageType::VERTEX, &emptyWhite);
     }
 
-    // The array comes first: how deep it came out is what decides which blend maps may
-    // weight anything, and the white fallback is a single slice.
+    // Resolve the map before sizing the array. A file-backed map has no dimensions until loaded.
+    TextureRender* materialMap = &emptyWhite;
+    if (terrain.materialIndexMode && !terrain.materialMap.empty()){
+        terrain.materialMap.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+        terrain.materialMap.setMinFilter(TextureFilter::NEAREST);
+        terrain.materialMap.setMagFilter(TextureFilter::NEAREST);
+        materialMap = terrain.materialMap.getRender(&emptyWhite);
+        if (!materialMap || !materialMap->isCreated()){
+            return false;
+        }
+    }
+
+    // Only enable blend maps covered by the array. The fallback has just one slice.
     TerrainDetailArray* detail = getTerrainDetailArray(entity, terrain);
     const bool arrayCreated = detail && detail->render->isCreated();
     slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINDETAIL);
     render.addTexture(slotTex, ShaderStageType::FRAGMENT, arrayCreated ? detail->render.get() : &emptyArrayWhite);
 
-    if (!terrain.materialMap.empty()){
-        terrain.materialMap.setWrapU(TextureWrap::CLAMP_TO_EDGE);
-        terrain.materialMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
-        terrain.materialMap.setMinFilter(TextureFilter::NEAREST);
-        terrain.materialMap.setMagFilter(TextureFilter::NEAREST);
-    }
-    textureRender = terrain.materialMap.getRender(&emptyWhite);
-    slotTex = shaderData.getTextureIndex(TextureShaderType::TERRAINMATERIALMAP);
-    if (textureRender){
-        if (!textureRender->isCreated()){
-            return false;
+    // Only the indexed variant has these, and the nearest table sampler reads the IDs too
+    const bool indexed = hasTerrainMaterialIndex(terrain);
+    const std::pair<int, int> materialMapSlot = shaderData.getTextureIndex(TextureShaderType::TERRAINMATERIALMAP);
+    if (materialMapSlot.first != -1){
+        TextureRender* table = &emptyWhite;
+        if (indexed && arrayCreated){
+            table = &detail->materialTexture;
+            if (!table->isCreated() && !table->createDynamicTexture("terrain|materials", MAX_TERRAIN_MATERIALS, 4)){
+                return false;
+            }
         }
-        render.addTexture(slotTex, ShaderStageType::FRAGMENT, textureRender);
-    }else{
-        render.addTexture(slotTex, ShaderStageType::FRAGMENT, &emptyWhite);
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::TERRAINMATERIALS), ShaderStageType::FRAGMENT, table);
+        render.addTexture(materialMapSlot, ShaderStageType::FRAGMENT, materialMap, table);
     }
 
-    // The rest bind black, which weights none of their layers
-    const int coveredMaps = !arrayCreated ? 0
-                          : hasTerrainMaterialIndex(terrain) ? 1
-                          : detail->colorSlices / 3;
+    // With no ID map, or before the indexed variant loads, show the base rather than
+    // reading weights as classic channels
+    int coveredMaps = arrayCreated ? detail->colorSlices / 3 : 0;
+    if (terrain.materialIndexMode){
+        coveredMaps = (indexed && arrayCreated && materialMapSlot.first != -1) ? 1 : 0;
+    }
     TextureRender* blendSampler = &emptyBlack;    // the first map's, shared by all
     for (int m = 0; m < MAX_TERRAIN_BLENDMAPS; m++){
         const bool covered = m < coveredMaps && m < static_cast<int>(terrain.blendMaps.size());
@@ -3558,7 +3551,8 @@ bool RenderSystem::updateTerrainRenderTextures(Entity entity, TerrainComponent& 
         }
         if (mesh.submeshes[s].gbufferShader){
             ShaderData& gbufferShaderData = mesh.submeshes[s].gbufferShader.get()->shaderData;
-            const bool painted = mesh.submeshes[s].slotFSGBufferTerrainLayers != -1;
+            // the indexed variant has no layers block, so the bit tells
+            const bool painted = (mesh.submeshes[s].gbufferShaderProperties & (1u << 9)) != 0; // 'Tpb'
             if (painted ? !loadTerrainTextures(entity, terrain, mesh.submeshes[s].gbufferRender, gbufferShaderData)
                         : !loadTerrainHeightTexture(terrain, mesh.submeshes[s].gbufferRender, gbufferShaderData)){
                 texLoaded = false;
@@ -3582,7 +3576,27 @@ void RenderSystem::updateAllTerrainRenderTextures(){
             continue;
         }
 
-        updateTerrainRenderTextures(entity, terrains->getComponentFromIndex(i), *mesh);
+        TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+        if (!updateTerrainRenderTextures(entity, terrain, *mesh) || !hasTerrainMaterialIndex(terrain)){
+            continue;
+        }
+        auto it = terrainDetailArrays.find(entity);
+        if (it == terrainDetailArrays.end() || !it->second.materialTexture.isCreated()){
+            continue;
+        }
+        // Compared each frame: scripts can change factors without invalidating the array.
+        TerrainDetailArray& detail = it->second;
+        TerrainMaterialTable table;
+        static_assert(sizeof(table) == 4 * MAX_TERRAIN_MATERIALS * 4 * sizeof(float));
+        fillTerrainMaterialUniforms(table.colorFactor, table.uvTransform, table.surface, table.slices,
+                                    MAX_TERRAIN_MATERIALS, terrain, &detail);
+        if (!detail.uploadedMaterials || std::memcmp(detail.uploadedMaterials.get(), &table, sizeof(table)) != 0){
+            detail.materialTexture.updateTexture(&table, sizeof(table));
+            if (!detail.uploadedMaterials){
+                detail.uploadedMaterials = std::make_unique<TerrainMaterialTable>();
+            }
+            *detail.uploadedMaterials = table;
+        }
     }
 }
 
@@ -3774,6 +3788,7 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // Painted layers that bring their own surface need the wider terrain path; a
     // terrain of plain color layers keeps the cheaper one it always had.
     sh.terrainSurface = terrain && hasTerrainSurfaceLayers(*terrain);
+    sh.terrainIndex = sh.terrainSurface && hasTerrainMaterialIndex(*terrain);
     sh.useIBL = (shading.ibl || shading.reflectionProbes) && mesh.receiveIBL;
     if ((shading.lights || sh.useIBL) && mesh.receiveLights){
         sh.punctual = shading.lights;
@@ -3843,7 +3858,7 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
                     shading.fog, attributes.skinning, attributes.morphTarget, attributes.morphNormal, attributes.morphTangent,
                     (terrain)?true:false, (instmesh)?true:false, sh.ibl, sh.mirror, sh.gtao, sh.light2d, sh.shadows2d,
                     sh.alphaMask, sh.alphaOpaque, sh.instanceFade, sh.terrainSurface, sh.hookUV1 && !sh.hasTexture1, sh.hookNormals && !sh.hasNormal,
-                    sh.hookUV2 && !sh.hasTexture2);
+                    sh.hookUV2 && !sh.hasTexture2, sh.terrainIndex);
     // 'Fsk': the fog takes the sky's color, from a map the sky's own lighting would bring
     if (shading.fog && shading.fogSky && !sh.ibl){
         sh.properties |= 1u << 5;
@@ -3874,7 +3889,8 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
         attributes.morphTarget, attributes.morphNormal, attributes.morphTangent,
         (terrain)?true:false, (instmesh)?true:false, gbufferHasMRTex, sh.terrainSurface && attributes.normal,
         gbufferHasOcclusionTex, gbufferOcclusionUV2, sh.hookUV1, sh.hookColor3, sh.hookColor4, sh.hookUV2, sh.hookTangents,
-        (gbufferHasBaseColorTex || gbufferHasMRTex || gbufferHasOcclusionTex) && submesh.hasTextureRect && !terrain);
+        (gbufferHasBaseColorTex || gbufferHasMRTex || gbufferHasOcclusionTex) && submesh.hasTextureRect && !terrain,
+        sh.terrainIndex && attributes.normal);
 
     return sh;
 }
@@ -4172,7 +4188,6 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             mesh.submeshes[i].slotVSTerrain = shaderData.getUniformBlockIndex(UniformBlockType::TERRAIN_VS_PARAMS);
             if (sh.terrainSurface){
                 mesh.submeshes[i].slotFSTerrainLayers = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
-                mesh.submeshes[i].slotFSTerrainMaterials = shaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
             }
 
             if (!loadTerrainTextures(entity, *terrain, mesh.submeshes[i].render, shaderData)){
@@ -4430,7 +4445,6 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                 // same blend maps and detail array the color pass does
                 if (sh.terrainSurface && mesh.submeshes[i].hasNormal){
                     mesh.submeshes[i].slotFSGBufferTerrainLayers = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_LAYERS);
-                    mesh.submeshes[i].slotFSGBufferTerrainMaterials = gbufferShaderData.getUniformBlockIndex(UniformBlockType::FS_TERRAIN_MATERIALS);
                     if (!loadTerrainTextures(entity, *terrain, gbufferRender, gbufferShaderData)){
                         return false;
                     }
@@ -5115,8 +5129,8 @@ void RenderSystem::updateTerrainNodesBuffer(TerrainComponent& terrain, int viewI
 
 // unlit quads with vertex colors, nothing else per object
 bool RenderSystem::canBatchSprite(const MeshComponent& mesh) const{
-    constexpr uint32_t required = (1u << 0) | (1u << 10);
-    constexpr uint32_t allowed = required | (1u << 1) | (1u << 5) | (1u << 11) | (1u << 12) | (1u << 24) | (1u << 25) | (1u << 29) | (1u << 30);
+    constexpr uint64_t required = (1u << 0) | (1u << 10);
+    constexpr uint64_t allowed = required | (1u << 1) | (1u << 5) | (1u << 11) | (1u << 12) | (1u << 24) | (1u << 25) | (1u << 29) | (1u << 30);
 
     // shader properties first, they rule out lit meshes
     const Submesh& submesh = mesh.submeshes[0];
@@ -5869,7 +5883,6 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 render.applyUniformBlock(mesh.submeshes[i].slotVSTerrain, sizeof(float) * 8, &(terrain->eyePos));
                 applyTerrainLayersUniform(render, mesh.submeshes[i].slotFSTerrainLayers, entity, *terrain);
-                applyTerrainMaterialsUniform(render, mesh.submeshes[i].slotFSTerrainMaterials, entity, *terrain);
             }
 
             //model, normal and mvp matrix
@@ -6375,7 +6388,6 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
             terrain->eyePos = terrain->views[0].nodesEyePos;
             gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferTerrain, sizeof(float) * 8, &(terrain->eyePos));
             applyTerrainLayersUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainLayers, entity, *terrain);
-            applyTerrainMaterialsUniform(gbufferRender, mesh.submeshes[i].slotFSGBufferTerrainMaterials, entity, *terrain);
             instanceCount = terrain->views[0].nodesbuffer[i].getCount();
             gbufferRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
         }
@@ -7473,7 +7485,6 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSMorphTarget = -1;
         submesh.slotVSTerrain = -1;
         submesh.slotFSTerrainLayers = -1;
-        submesh.slotFSTerrainMaterials = -1;
 
         submesh.slotVSDepthParams = -1;
         submesh.slotVSDepthFade = -1;
@@ -7492,7 +7503,6 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.slotVSGBufferMorphTarget = -1;
         submesh.slotVSGBufferTerrain = -1;
         submesh.slotFSGBufferTerrainLayers = -1;
-        submesh.slotFSGBufferTerrainMaterials = -1;
 
         submesh.paramsVS.clear();
         submesh.paramsFS.clear();
@@ -12729,7 +12739,10 @@ void RenderSystem::update(double dt){
                 // action, and only a reload can swap the terrain variant that reads it
                 if (terrain){
                     const bool shaderTerrainSurface = (mesh.submeshes[s].shaderProperties & (1u << 27)) != 0;
-                    if (shaderTerrainSurface != hasTerrainSurfaceLayers(*terrain)){
+                    const bool shaderTerrainIndex = (mesh.submeshes[s].shaderProperties & ((uint64_t)1 << 32)) != 0; // 'Tmi'
+                    const bool terrainSurface = hasTerrainSurfaceLayers(*terrain);
+                    if (shaderTerrainSurface != terrainSurface ||
+                        shaderTerrainIndex != (terrainSurface && hasTerrainMaterialIndex(*terrain))){
                         mesh.needReload = true;
                     }
                 }

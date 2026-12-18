@@ -27,6 +27,7 @@
 #include "util/TerrainMapUtils.h"
 #include "util/TerrainErosion.h"
 #include "util/TerrainNoise.h"
+#include "util/TerrainPaint.h"
 #include "util/UIUtils.h"
 #include "util/Util.h"
 #include "window/Properties.h"
@@ -214,38 +215,6 @@ void editor::TerrainEditWindow::encodeHeightTexel(unsigned char* pixels, size_t 
 
 unsigned char editor::TerrainEditWindow::clampByte(float value){
     return static_cast<unsigned char>(std::floor(std::max(0.0f, std::min(255.0f, value)) + 0.5f));
-}
-
-static void quantizeIndexWeights(const float* weights, unsigned char* out){
-    const float total = weights[0] + weights[1] + weights[2];
-    if (!(total > 1e-6f)){
-        out[0] = out[1] = out[2] = 85;
-        return;
-    }
-
-    float scaled[3];
-    int channels[3];
-    float fractions[3];
-    int sum = 0;
-    for (int c = 0; c < 3; c++){
-        scaled[c] = std::max(0.0f, weights[c]) / total * 255.0f;
-        channels[c] = static_cast<int>(std::floor(scaled[c]));
-        fractions[c] = scaled[c] - static_cast<float>(channels[c]);
-        sum += channels[c];
-    }
-    for (int left = 255 - sum; left > 0; left--){
-        int best = 0;
-        for (int c = 1; c < 3; c++){
-            if (fractions[c] > fractions[best]){
-                best = c;
-            }
-        }
-        channels[best]++;
-        fractions[best] = -1.0f;
-    }
-    for (int c = 0; c < 3; c++){
-        out[c] = static_cast<unsigned char>(std::clamp(channels[c], 0, 255));
-    }
 }
 
 bool editor::TerrainEditWindow::setFileBackedTextureData(Project* project, Texture& texture, const std::string& relativePath, int width, int height, ColorFormat format, int channels, const std::vector<unsigned char>& pixels){
@@ -649,7 +618,13 @@ std::vector<unsigned char> editor::TerrainEditWindow::makeInitialMapPixels(Terra
             encodeHeightTexel(pixels.data(), i, bytesPerChannel, 0.5f);
         }
     }else if (target == TerrainMapTarget::BlendMap || target == TerrainMapTarget::MaterialMap){
-        // Opaque alpha, no painted channels yet. A density map starts empty and keeps the zeros.
+        // Preserve the first classic blend map's RGB assignments when switching modes.
+        if (target == TerrainMapTarget::MaterialMap){
+            for (size_t i = 0; i < pixels.size(); i += 4){
+                pixels[i + 1] = 1;
+                pixels[i + 2] = 2;
+            }
+        }
         for (size_t i = 3; i < pixels.size(); i += 4){
             pixels[i] = 255;
         }
@@ -702,7 +677,7 @@ bool editor::TerrainEditWindow::ensureEditableMap(Project* project, SceneProject
         return false;
     }
 
-    const bool needsEditableFile = path.empty();
+    const bool needsEditableFile = path.empty() || !isOwnedEditableTexturePath(path, sceneProject->id, entity, ref);
     const bool shouldConvert = loadedFromFile || needsEditableFile || data->getChannels() != channels || data->getColorFormat() != format;
     if (shouldConvert){
         std::vector<unsigned char> pixels = convertTexturePixels(*data, target);
@@ -1739,10 +1714,6 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
                             target == TerrainMapTarget::BlendMap;
     const int paintChannel = (mode == TerrainBrushMode::PaintLayer && !terrain.materialIndexMode) ? (selectedTextureLayer % 3) : -1;
     const unsigned char paintMaterialId = static_cast<unsigned char>(std::clamp(selectedTextureLayer, 0, MAX_TERRAIN_MATERIALS - 1));
-    auto materialTile = [&](int x, int y, int& tileX, int& tileY){
-        tileX = std::clamp(static_cast<int>((static_cast<float>(x) + 0.5f) * materialWidth / width), 0, materialWidth - 1);
-        tileY = std::clamp(static_cast<int>((static_cast<float>(y) + 0.5f) * materialHeight / height), 0, materialHeight - 1);
-    };
 
     // Both ends of the ramp are read the same way, or they disagree by a texel
     Vector2 rampAxis(0.0f, 0.0f);
@@ -1793,10 +1764,6 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
         return brushShape == TerrainBrushShape::Circle ?
             std::sqrt(local.x * local.x + local.y * local.y) : std::max(std::abs(local.x), std::abs(local.y));
     };
-    auto texelInsideBrush = [&](int x, int y){
-        return brushDistance(x, y) <= 1.0f;
-    };
-
     auto brushWeight = [&](int x, int y){
         const float distance = brushDistance(x, y);
         if (distance > 1.0f){
@@ -1844,6 +1811,16 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
         return normalized < paintMinHeight || normalized > paintMaxHeight;
     };
 
+    const bool indexCoverage = terrain.materialIndexMode && target == TerrainMapTarget::BlendMap;
+    const float step = indexCoverage ? std::clamp(brushStrength, 0.0f, 1.0f) : brushStrength * flowRate * deltaTime;
+    auto coverageOf = [&](float falloff){
+        return std::clamp(falloff * step, 0.0f, 1.0f);
+    };
+    constexpr float minCoverage = 0.5f / 255.0f;
+    auto canPaint = [&](int x, int y){
+        return coverageOf(brushWeight(x, y)) >= minCoverage && (!useMask || !maskedOut(x, y));
+    };
+
     auto applyTexel = [&](int x, int y, float weight) -> bool{
         const size_t texelIndex = static_cast<size_t>(y) * width + x;
         if (target == TerrainMapTarget::DensityMap){
@@ -1884,138 +1861,46 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
             }
             stroke.workingPixels[texelIndex] = std::clamp(next, 0.0f, 1.0f);
         }else{
-            if (weight < 0.5f / 255.0f){
-                return false;
-            }
-            const size_t index = texelIndex * 4;
-            int activeChannel = paintChannel;
-            if (indexPaint && materialPixels && materialWidth > 0 && materialHeight > 0 && materialChannels >= 3){
-                int tileX = 0, tileY = 0;
-                materialTile(x, y, tileX, tileY);
-                const size_t tileIndex = (static_cast<size_t>(tileY) * materialWidth + tileX) * static_cast<size_t>(materialChannels);
-
-                int slot = -1;
-                for (int c = 0; c < 3; c++){
-                    if (materialPixels[tileIndex + c] == paintMaterialId){
-                        slot = c;
-                        break;
-                    }
-                }
-                if (slot < 0){
-                    const int firstWX = std::clamp(static_cast<int>(std::floor(static_cast<float>(tileX) * width / materialWidth)), 0, width - 1);
-                    const int lastWX = std::clamp(static_cast<int>(std::ceil(static_cast<float>(tileX + 1) * width / materialWidth)) - 1, firstWX, width - 1);
-                    const int firstWY = std::clamp(static_cast<int>(std::floor(static_cast<float>(tileY) * height / materialHeight)), 0, height - 1);
-                    const int lastWY = std::clamp(static_cast<int>(std::ceil(static_cast<float>(tileY + 1) * height / materialHeight)) - 1, firstWY, height - 1);
-
-                    float least = std::numeric_limits<float>::max();
-                    for (int c = 0; c < 3; c++){
-                        float total = 0.0f;
-                        float outside = 0.0f;
-                        for (int wy = firstWY; wy <= lastWY; wy++){
-                            for (int wx = firstWX; wx <= lastWX; wx++){
-                                const float weight = stroke.workingPixels[(static_cast<size_t>(wy) * width + wx) * 4 + c];
-                                total += weight;
-                                if (!texelInsideBrush(wx, wy)){
-                                    outside += weight;
-                                }
-                            }
-                        }
-                        if (outside > 1e-6f){
-                            continue;
-                        }
-                        if (total < least){
-                            least = total;
-                            slot = c;
-                        }
-                    }
-                    if (slot < 0){
-                        return false;
-                    }
-
-                    materialPixels[tileIndex + slot] = paintMaterialId;
-                    stroke.materialDirtyRegion.merge(tileX, tileY, tileX, tileY);
-
-                    for (int wy = firstWY; wy <= lastWY; wy++){
-                        for (int wx = firstWX; wx <= lastWX; wx++){
-                            const size_t wi = (static_cast<size_t>(wy) * width + wx) * 4;
-                            const float oldWeight = stroke.workingPixels[wi + slot];
-                            if (oldWeight <= 0.0f){
-                                continue;
-                            }
-                            float otherWeight = 0.0f;
-                            for (int c = 0; c < 3; c++){
-                                if (c != slot){
-                                    otherWeight += stroke.workingPixels[wi + c];
-                                }
-                            }
-                            if (otherWeight > 1e-5f){
-                                for (int c = 0; c < 3; c++){
-                                    if (c != slot){
-                                        stroke.workingPixels[wi + c] += oldWeight * stroke.workingPixels[wi + c] / otherWeight;
-                                    }
-                                }
-                            }else{
-                                const float share = oldWeight * 0.5f;
-                                for (int c = 0; c < 3; c++){
-                                    if (c != slot){
-                                        stroke.workingPixels[wi + c] += share;
-                                    }
-                                }
-                            }
-                            stroke.workingPixels[wi + slot] = 0.0f;
-                        }
-                    }
-                }
-                activeChannel = slot;
-            }
-
-            if (indexPaint && activeChannel < 0){
-                return false;
-            }
-
+            // Matches canPaint, which decides whether a slot may be evicted
+            if (indexCoverage && weight < minCoverage) return false;
+            float* weights = stroke.workingPixels.data() + texelIndex * 4;
+            unsigned char* out = pixels + texelIndex * channels;
+            int slot = paintChannel;
             if (indexPaint){
-                const float current = stroke.workingPixels[index + activeChannel];
-                const float painted = current + (1.0f - current) * weight;
-                float otherSum = 0.0f;
-                for (int c = 0; c < 3; c++){
-                    if (c != activeChannel){
-                        otherSum += stroke.workingPixels[index + c];
-                    }
-                }
-                if (otherSum > 1e-5f){
-                    const float scale = (1.0f - painted) / otherSum;
-                    for (int c = 0; c < 3; c++){
-                        if (c != activeChannel){
-                            stroke.workingPixels[index + c] *= scale;
-                        }
-                    }
-                }else{
-                    const float share = (1.0f - painted) * 0.5f;
-                    for (int c = 0; c < 3; c++){
-                        if (c != activeChannel){
-                            stroke.workingPixels[index + c] = share;
+                if (!materialPixels || materialChannels < 3 || materialWidth <= 0 || materialHeight <= 0) return false;
+                const int tx = TerrainPaint::tileAt(x, width, materialWidth);
+                const int ty = TerrainPaint::tileAt(y, height, materialHeight);
+                unsigned char* ids = materialPixels + (ty * materialWidth + tx) * materialChannels;
+                const int x0 = TerrainPaint::tileStart(tx, width, materialWidth);
+                const int y0 = TerrainPaint::tileStart(ty, height, materialHeight);
+                const int x1 = TerrainPaint::tileStart(tx + 1, width, materialWidth);
+                const int y1 = TerrainPaint::tileStart(ty + 1, height, materialHeight);
+                slot = TerrainPaint::chooseSlot(ids, paintMaterialId, stroke.workingPixels.data(), width,
+                                                x0, y0, x1, y1, canPaint);
+                if (slot < 0) return false;
+                if (ids[slot] != paintMaterialId){
+                    ids[slot] = paintMaterialId;
+                    stroke.materialDirtyRegion.merge(tx, ty, tx, ty);
+                    // This stamp paints every texel of the evicted slot, so its weight returns to base.
+                    for (int wy = y0; wy < y1; wy++){
+                        for (int wx = x0; wx < x1; wx++){
+                            stroke.workingPixels[(wy * width + wx) * 4 + slot] = 0.0f;
                         }
                     }
                 }
-                stroke.workingPixels[index + activeChannel] = painted;
+            }
+            if (indexCoverage){
+                TerrainPaint::paint(weights, slot, weight, out);
             }else{
                 for (int c = 0; c < 3; c++){
-                    const float current = stroke.workingPixels[index + c];
-                    const float targetValue = (c == activeChannel) ? 1.0f : ((normalizeBlendPaint || activeChannel < 0) ? 0.0f : current);
-                    stroke.workingPixels[index + c] = current + (targetValue - current) * weight;
+                    const float targetValue = c == slot ? 1.0f : ((normalizeBlendPaint || slot < 0) ? 0.0f : weights[c]);
+                    weights[c] += (targetValue - weights[c]) * weight;
+                    out[c] = clampByte(weights[c] * 255.0f);
                 }
             }
-            stroke.workingPixels[index + 3] = 1.0f;
+            if (channels >= 4) out[3] = 255;
         }
         return true;
-    };
-
-    const bool indexCoverage = terrain.materialIndexMode && target == TerrainMapTarget::BlendMap &&
-                               (mode == TerrainBrushMode::PaintLayer || mode == TerrainBrushMode::PaintBase);
-    const float timedStep = brushStrength * flowRate * deltaTime;
-    const float indexStep = std::clamp(brushStrength, 0.0f, 1.0f);
-    auto coverageOf = [&](float falloff){
-        return std::clamp(indexCoverage ? falloff * indexStep : falloff * timedStep, 0.0f, 1.0f);
     };
 
     bool touched = false;
@@ -2057,7 +1942,8 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
         if (!touched){
             const int x = std::clamp(static_cast<int>(std::lround(centerX)), minX, maxX);
             const int y = std::clamp(static_cast<int>(std::lround(centerY)), minY, maxY);
-            if (!useMask || !maskedOut(x, y)){
+            // A masked or fully occupied tile is not a sub-texel miss.
+            if ((!indexCoverage || brushDistance(x, y) > 1.0f) && (!useMask || !maskedOut(x, y))){
                 const float center = maskAsFalloff ? sampleBrushMask(0.0f, 0.0f) : 1.0f;
                 if (applyTexel(x, y, coverageOf(center))){
                     touched = true;
@@ -2070,44 +1956,12 @@ bool editor::TerrainEditWindow::stampBrush(TerrainComponent& terrain, TextureDat
         return false;
     }
 
-    int writeMinX = minX;
-    int writeMaxX = maxX;
-    int writeMinY = minY;
-    int writeMaxY = maxY;
-    if (writesMaterialIds && materialWidth > 0 && materialHeight > 0){
-        const int firstTileX = std::clamp(static_cast<int>(std::floor(static_cast<float>(minX) * materialWidth / width)), 0, materialWidth - 1);
-        const int lastTileX = std::clamp(static_cast<int>(std::floor(static_cast<float>(maxX) * materialWidth / width)), 0, materialWidth - 1);
-        const int firstTileY = std::clamp(static_cast<int>(std::floor(static_cast<float>(minY) * materialHeight / height)), 0, materialHeight - 1);
-        const int lastTileY = std::clamp(static_cast<int>(std::floor(static_cast<float>(maxY) * materialHeight / height)), 0, materialHeight - 1);
-        writeMinX = std::clamp(static_cast<int>(std::floor(static_cast<float>(firstTileX) * width / materialWidth)), 0, width - 1);
-        writeMaxX = std::clamp(static_cast<int>(std::ceil(static_cast<float>(lastTileX + 1) * width / materialWidth)) - 1, writeMinX, width - 1);
-        writeMinY = std::clamp(static_cast<int>(std::floor(static_cast<float>(firstTileY) * height / materialHeight)), 0, height - 1);
-        writeMaxY = std::clamp(static_cast<int>(std::ceil(static_cast<float>(lastTileY + 1) * height / materialHeight)) - 1, writeMinY, height - 1);
-    }
-    stroke.dirtyRegion.merge(writeMinX, writeMinY, writeMaxX, writeMaxY);
-
-    // Quantize the touched rect from the float working buffer back into the stored
-    // pixel data.
-    for (int y = writeMinY; y <= writeMaxY; y++){
-        for (int x = writeMinX; x <= writeMaxX; x++){
-            const size_t texelIndex = static_cast<size_t>(y) * width + x;
-            if (isScalarTarget(target)){
-                writeHeight(data, x, y, stroke.workingPixels[texelIndex]);
-            }else{
-                const size_t index = texelIndex * static_cast<size_t>(channels);
-                if (indexPaint){
-                    if (!texelInsideBrush(x, y)){
-                        continue;
-                    }
-                    quantizeIndexWeights(stroke.workingPixels.data() + texelIndex * 4, pixels + index);
-                    if (channels >= 4){
-                        pixels[index + 3] = 255;
-                    }
-                }else{
-                    for (int c = 0; c < std::min(channels, 4); c++){
-                        pixels[index + c] = clampByte(stroke.workingPixels[texelIndex * 4 + c] * 255.0f);
-                    }
-                }
+    stroke.dirtyRegion.merge(minX, minY, maxX, maxY);
+    // Paint writes only accepted texels. Scalar brushes can also change neighbours.
+    if (isScalarTarget(target)){
+        for (int y = minY; y <= maxY; y++){
+            for (int x = minX; x <= maxX; x++){
+                writeHeight(data, x, y, stroke.workingPixels[static_cast<size_t>(y) * width + x]);
             }
         }
     }
@@ -2448,23 +2302,25 @@ void editor::TerrainEditWindow::setMaterialIndexMode(SceneProject* sceneProject,
     history->addCommandNoMerge(new PropertyCmd<bool>(project, sceneProject->id, selectedEntity, ComponentType::TerrainComponent, "materialIndexMode", enabled));
 
     if (enabled){
-        int grid = std::clamp(blendMapResolution, 2, 8192);
-        const TerrainMapInfo materialInfo = !terrain.materialMap.empty() ? getTerrainMapInfo(terrain.materialMap) : TerrainMapInfo{};
-        const TerrainMapInfo weightInfo = !terrain.blendMaps.empty() && !terrain.blendMaps[0].empty() ? getTerrainMapInfo(terrain.blendMaps[0]) : TerrainMapInfo{};
-        const bool hasMaterialMap = materialInfo.present && materialInfo.sizeKnown && materialInfo.width > 1;
-        const bool hasWeightMap = weightInfo.present && weightInfo.sizeKnown && weightInfo.width > 1;
-        if (hasMaterialMap){
-            grid = materialInfo.width;
-        }else if (hasWeightMap){
-            grid = weightInfo.width;
+        int columns = std::clamp(blendMapResolution, 2, 8192);
+        int rows = columns;
+        const TerrainMapInfo materialInfo = getTerrainMapInfo(terrain.materialMap);
+        const TerrainMapInfo weightInfo = !terrain.blendMaps.empty() ? getTerrainMapInfo(terrain.blendMaps[0]) : TerrainMapInfo{};
+        if (materialInfo.sizeKnown){
+            columns = materialInfo.width;
+            rows = materialInfo.height;
+        }else if (weightInfo.sizeKnown){
+            columns = weightInfo.width;
+            rows = weightInfo.height;
         }
-        const int weightResolution = std::min(grid * TERRAIN_WEIGHT_SUPERSAMPLE, 8192);
 
-        if (!hasWeightMap){
-            createMapForTarget(TerrainMapRef(TerrainMapTarget::BlendMap, 0), weightResolution, weightResolution);
+        // Unloaded maps can have unknown dimensions. Never replace an assigned file.
+        if (!weightInfo.present){
+            createMapForTarget(TerrainMapRef(TerrainMapTarget::BlendMap, 0), std::min(columns * TERRAIN_WEIGHT_SUPERSAMPLE, 8192),
+                               std::min(rows * TERRAIN_WEIGHT_SUPERSAMPLE, 8192));
         }
-        if (!hasMaterialMap){
-            createMapForTarget(TerrainMapRef(TerrainMapTarget::MaterialMap), grid, grid);
+        if (!materialInfo.present){
+            createMapForTarget(TerrainMapRef(TerrainMapTarget::MaterialMap), columns, rows);
         }
     }
 
@@ -3409,7 +3265,7 @@ void editor::TerrainEditWindow::show(){
                                    !terrain.blendMaps[blendMapIndex].empty();
         const bool materialMapReady = !indexMode || !terrain.materialMap.empty();
         drawTextureLayers(terrain);
-        terrainPropertyRow("Normalize", indexMode ? "Index mode always keeps the three slot weights summing to one: the painted slot takes its coverage and the other two share the remainder."
+        terrainPropertyRow("Normalize", indexMode ? "Index mode fades the other slots and the base in proportion to brush strength."
                                                   : "Fade the other layers sharing this blend map. Layers on the other maps keep their weight.");
         ImGui::BeginDisabled(!blendMapReady || !materialMapReady || indexMode || brushMode == TerrainBrushMode::PaintBase);
         ImGui::Checkbox("##normalize_blend", &normalizeBlendPaint);

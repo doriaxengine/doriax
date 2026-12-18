@@ -5860,7 +5860,7 @@ bool editor::Exporter::buildAndSaveShaders() {
 
     for (const ShaderKey& shaderKey : config.selectedShaderKeys) {
         ShaderType type = ShaderPool::getShaderTypeFromKey(shaderKey);
-        uint32_t props = ShaderPool::getPropertiesFromKey(shaderKey);
+        uint64_t props = ShaderPool::getPropertiesFromKey(shaderKey);
         uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
         std::string shaderStr = ShaderPool::getShaderStr(type, props, customId);
 
@@ -5941,7 +5941,7 @@ bool editor::Exporter::buildAndSaveShaders() {
 
 // Static helpers for UI display
 
-std::string editor::Exporter::getShaderDisplayName(ShaderType type, uint32_t properties, uint16_t customId) {
+std::string editor::Exporter::getShaderDisplayName(ShaderType type, uint64_t properties, uint16_t customId) {
     std::string name = ShaderPool::getShaderTypeName(type);
 
     // Distinguish shader files (same type/props, different source) in the list.
@@ -5954,7 +5954,7 @@ std::string editor::Exporter::getShaderDisplayName(ShaderType type, uint32_t pro
 
     std::string props;
     for (int i = 0; i < propCount; i++) {
-        if (properties & (1u << i)) {
+        if (properties & ((uint64_t)1 << i)) {
             if (!props.empty()) props += ", ";
             props += ShaderPool::getShaderPropertyName(type, i, true);
         }

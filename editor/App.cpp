@@ -3499,12 +3499,12 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v107: snapped ties round unflipped, water snaps too.
     // v108: rich texts.
     // v109: no overloaded functions in HLSL.
-    // v110: height fog uses world position and an extended fog uniform block.
-    // v111: height fog starts at the near plane in orthographic and reflected views.
-    // v112: fog can sample a directional scattering volume.
     // v113: volumetric fog and analytic fallbacks share world-space distances.
     // v114: terrain material index mode changes the terrain shader.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v114";
+    // v115: indexed terrain materials use a floating-point texture on all backends.
+    // v116: indexed terrain materials get their own Tmi variant.
+    // v117: indexed terrain merges material IDs without dynamically indexed arrays.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v117";
 }
 
 void editor::App::pushTabNotificationStyle(){

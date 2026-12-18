@@ -9244,7 +9244,8 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
     if (!terrain.blendMaps.empty()){
         ImGui::SeparatorText(terrain.materialIndexMode ? "Weight Map" : "Blend Maps");
         beginTable(cpType, getLabelSize("Blend Map 1"), "terrain_blendmaps");
-        for (size_t i = 0; i < terrain.blendMaps.size(); i++){
+        const size_t mapCount = terrain.materialIndexMode ? 1 : terrain.blendMaps.size();
+        for (size_t i = 0; i < mapCount; i++){
             const std::string property = "blendMaps[" + std::to_string(i) + "]";
             const std::string label = terrain.materialIndexMode ? "Weight Map" : ("Blend Map " + std::to_string(i + 1));
             propertyRow(RowPropertyType::Texture, cpType, property, label, sceneProject, entities, textureSettings);

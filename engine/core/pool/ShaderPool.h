@@ -27,27 +27,28 @@ namespace doriax{
         static std::string getShaderFile(const std::string& shaderStr, const std::string& extension);
         static std::string getShaderName(const std::string& shaderStr);
 
-        static bool loadPrecompiled(ShaderType shaderType, uint32_t properties, uint16_t customId, ShaderData& shaderData);
-        static uint32_t getFallbackProperties(ShaderType shaderType, uint32_t properties, uint16_t customId);
+        static bool loadPrecompiled(ShaderType shaderType, uint64_t properties, uint16_t customId, ShaderData& shaderData);
+        static uint64_t getFallbackProperties(ShaderType shaderType, uint64_t properties, uint16_t customId);
         static void addMissingShader(const std::string& shaderStr);
 
     public:
         // ShaderKey layout (uint64):
-        //   bits [0..31]  properties bitfield
-        //   bits [32..47] ShaderType
+        //   bits [0..31]  properties bits 0..31
+        //   bits [32..39] ShaderType
+        //   bits [40..47] properties bits 32..39, zero in keys saved before they existed
         //   bits [48..63] customShaderId (0 = built-in). Built-in keys are unchanged
         //                 (customId 0), so old serialized keys remain valid.
-        static ShaderKey getShaderKey(ShaderType shaderType, uint32_t properties, uint16_t customId = 0);
+        static ShaderKey getShaderKey(ShaderType shaderType, uint64_t properties, uint16_t customId = 0);
 
-        static std::shared_ptr<ShaderRender> get(ShaderType shaderType, uint32_t properties, uint16_t customId = 0);
-        static void remove(ShaderType shaderType, uint32_t properties, uint16_t customId = 0);
+        static std::shared_ptr<ShaderRender> get(ShaderType shaderType, uint64_t properties, uint16_t customId = 0);
+        static void remove(ShaderType shaderType, uint64_t properties, uint16_t customId = 0);
 
         // True when the last get() attempt failed, either building the source or creating
         // the backend resource. The pool stops re-invoking the (expensive, error-spamming)
         // builder until the failure is cleared by remove()/destroyCustomShaders().
-        static bool isShaderBuildFailed(ShaderType shaderType, uint32_t properties, uint16_t customId = 0);
+        static bool isShaderBuildFailed(ShaderType shaderType, uint64_t properties, uint16_t customId = 0);
 
-        static std::string getShaderStr(ShaderType shaderType, uint32_t properties, uint16_t customId = 0);
+        static std::string getShaderStr(ShaderType shaderType, uint64_t properties, uint16_t customId = 0);
         static std::string getShaderTypeName(ShaderType shaderType, bool lowerCase = false);
         static bool parseShaderTypeToken(const std::string& typeToken, ShaderType& shaderType);
         static int getShaderPropertyCount(ShaderType shaderType);
@@ -55,7 +56,7 @@ namespace doriax{
         // by short or long name, -1 when unknown
         static int getShaderPropertyBit(ShaderType shaderType, const std::string& name);
         static ShaderType getShaderTypeFromKey(ShaderKey key);
-        static uint32_t getPropertiesFromKey(ShaderKey key);
+        static uint64_t getPropertiesFromKey(ShaderKey key);
         static uint16_t getCustomIdFromKey(ShaderKey key);
 
         // Key used to validate a serialized .sdat/header blob. The customShaderId is a
@@ -68,7 +69,7 @@ namespace doriax{
         // Bitmask of the property positions that currently map to a real variant for
         // this shader type (derived from getShaderPropertyName, so retired bits are
         // excluded). Used to normalize keys.
-        static uint32_t getValidPropertyMask(ShaderType shaderType);
+        static uint64_t getValidPropertyMask(ShaderType shaderType);
 
         // Strips property bits that no longer map to a variant (retired features,
         // bits beyond the current count). Keeps type + customId. Persisted keys from
@@ -112,19 +113,21 @@ namespace doriax{
         static void setShaderBuilder(ShaderBuilderFn fn);
         static ShaderBuildResult getComputeData(ShaderType type, uint32_t properties = 0);
 
-        static uint32_t getMeshProperties(bool unlit, bool uv1, bool uv2,
+        static uint64_t getMeshProperties(bool unlit, bool uv1, bool uv2,
 						bool punctual, bool shadows, bool normals, bool normalMap,
 						bool tangents, bool vertexColorVec3, bool vertexColorVec4, bool textureRect,
                         bool fog, bool skinning, bool morphTarget, bool morphNormal, bool morphTangent,
                         bool terrain, bool instanced, bool ibl, bool mirror, bool gtao = false,
                         bool light2d = false, bool shadows2d = false,
                         bool alphaMask = false, bool alphaOpaque = false, bool instanceFade = false,
-                        bool terrainPBR = false, bool hookUV1 = false, bool hookNormals = false, bool hookUV2 = false);
+                        bool terrainPBR = false, bool hookUV1 = false, bool hookNormals = false, bool hookUV2 = false,
+                        bool terrainIndex = false);
         // uv1, uv2, normals, tangents and colors for shader files
         static uint32_t getDepthMeshProperties(bool texture, bool skinning, bool morphTarget, bool morphNormal, bool morphTangent, bool terrain, bool instanced, bool alphaMask = false, bool instanceFade = false,
                         bool uv1 = false, bool normals = false, bool vertexColorVec3 = false, bool vertexColorVec4 = false, bool uv2 = false, bool tangents = false, bool textureRect = false);
         static uint32_t getGBufferMeshProperties(bool baseColorTexture, bool normals, bool skinning, bool morphTarget, bool morphNormal, bool morphTangent, bool terrain, bool instanced, bool metallicRoughnessTexture, bool terrainPBR = false, bool occlusionTexture = false, bool occlusionUV2 = false,
-                        bool uv1 = false, bool vertexColorVec3 = false, bool vertexColorVec4 = false, bool uv2 = false, bool tangents = false, bool textureRect = false);
+                        bool uv1 = false, bool vertexColorVec3 = false, bool vertexColorVec4 = false, bool uv2 = false, bool tangents = false, bool textureRect = false,
+                        bool terrainIndex = false);
         static uint32_t getUIProperties(bool texture, bool fontAtlasTexture, bool vertexColorVec3, bool vertexColorVec4, bool richText);
         static uint32_t getPointsProperties(bool texture, bool vertexColorVec3, bool vertexColorVec4, bool textureRect);
         static uint32_t getLinesProperties(bool vertexColorVec3, bool vertexColorVec4);

@@ -1,6 +1,8 @@
 uniform texture2D u_blendMap;
-uniform texture2D u_blendMap1;
-uniform texture2D u_blendMap2;
+#ifndef HAS_TERRAIN_INDEX
+    uniform texture2D u_blendMap1;
+    uniform texture2D u_blendMap2;
+#endif
 uniform texture2DArray u_terrainDetail;
 // the blend maps share a sampler
 uniform sampler u_blendMap_smp;
@@ -31,9 +33,14 @@ const float TERRAIN_HEIGHT_CONTRAST = 6.0;
 const int TERRAIN_BLENDMAPS = 3;
 
 #ifdef HAS_TERRAIN_PBR
-    uniform texture2D u_terrainMaterialMap;
-    uniform sampler u_terrainMaterialMap_smp;
-
+    #ifdef HAS_TERRAIN_INDEX
+        // RGB material IDs per tile, and one column of factors per material
+        uniform texture2D u_terrainMaterialMap;
+        #pragma image_sample_type u_terrainMaterials unfilterable_float
+        uniform texture2D u_terrainMaterials;
+        #pragma sampler_type u_terrainMaterials_smp nonfiltering
+        uniform sampler u_terrainMaterials_smp;
+    #else
     // One entry per layer. Every map a layer owns is a slice of the same detail array,
     // so a layer with no map of a kind stores -1 there and falls back to its factors.
     uniform u_fs_terrainLayers {
@@ -41,15 +48,8 @@ const int TERRAIN_BLENDMAPS = 3;
         vec4 uvTransform[MAX_TERRAIN_LAYERS]; //xy scale of the detail tiling, zw offset
         vec4 surface[MAX_TERRAIN_LAYERS];     //roughness, metallic, normal strength, occlusion strength
         vec4 slices[MAX_TERRAIN_LAYERS];      //color, normal and surface slice
-        vec4 params;
     } terrainLayers;
-
-    uniform u_fs_terrainMaterials {
-        vec4 colorFactor[MAX_TERRAIN_MATERIALS];
-        vec4 uvTransform[MAX_TERRAIN_MATERIALS];
-        vec4 surface[MAX_TERRAIN_MATERIALS];
-        vec4 slices[MAX_TERRAIN_MATERIALS];
-    } terrainMaterials;
+    #endif
 
     #ifdef HAS_NORMALS
         in vec3 v_terrainAxisX;
@@ -146,6 +146,7 @@ vec4 getTerrainLayer(float layer){
     return getTerrainSlice(layer, vec2(1.0), vec2(0.0));
 }
 
+#ifndef HAS_TERRAIN_INDEX
 // Detail alpha carries layer height and biases the blend toward the taller layer, so it takes
 // the contact zone. An opaque detail has no height and blends on its map weight alone.
 vec4 getTerrainColor(vec4 color){
@@ -186,6 +187,7 @@ vec4 getTerrainColor(vec4 color){
 
     return result;
 }
+#endif
 
 #ifdef HAS_TERRAIN_PBR
 
@@ -232,78 +234,67 @@ vec4 getTerrainColor(vec4 color){
     }
 #endif
 
-// Everything the painted layers cover, evaluated once and shared by the color pass and
-// the G-buffer. Whatever weight the layers leave unclaimed keeps the values handed in.
-
-int terrainMaterialId(vec3 ids, int slot){
-    return int(ids[slot] * 255.0 + 0.5);
-}
-
-struct TerrainLayerSample{
-    vec4 color;
-    vec3 normal;
-    float roughness;
-    float metallic;
-    float occlusion;
-    float height;
-};
-
-TerrainLayerSample sampleTerrainLayer(float colorSlice, vec2 scale, vec2 offset,
-        float normalSlice, float surfaceSlice, vec4 colorFactor, vec4 surfaceFactors,
-        bool indexed, vec4 baseColor, vec3 baseNormal, float baseRoughness, float baseMetallic){
-    vec4 color = getTerrainSlice(colorSlice, scale, offset);
-    TerrainLayerSample layer;
-    layer.color = vec4(color.rgb, baseColor.a);
-    layer.normal = baseNormal;
-    layer.roughness = baseRoughness;
-    layer.metallic = baseMetallic;
-    layer.occlusion = 1.0;
-    layer.height = indexed ? 1.0 : color.a;
-
-    if (colorFactor.a > 0.5){
-        // sRGB and tinted, with its alpha out of the blend. A color layer beside it
-        // stays raw, as on the cheap path, so old layers keep their look.
-        layer.color = vec4(sRGBToLinear(color.rgb) * colorFactor.rgb, baseColor.a);
-        layer.height = 1.0;
-        layer.roughness = surfaceFactors.x;
-        layer.metallic = surfaceFactors.y;
-
-        if (surfaceSlice >= 0.0){
-            vec4 orm = getTerrainSlice(surfaceSlice, scale, offset);
-            layer.occlusion = mix(1.0, orm.r, surfaceFactors.w);
-            layer.roughness *= orm.g;
-            layer.metallic *= orm.b;
-            layer.height = orm.a;
-        }
-
-        #ifdef HAS_NORMALS
-            if (normalSlice >= 0.0){
-                layer.normal = terrainShadingNormal(getTerrainLayerNormal(normalSlice, scale, offset, surfaceFactors.z));
-            }
-        #endif
-    }else if (indexed){
-        layer.color = vec4(sRGBToLinear(color.rgb) * colorFactor.rgb, baseColor.a);
+#ifdef HAS_TERRAIN_INDEX
+    vec4 getTerrainMaterial(int id, int row){
+        return texelFetch(sampler2D(u_terrainMaterials, u_terrainMaterials_smp), ivec2(id, row), 0);
     }
 
-    return layer;
-}
+    // Indexed colors are always sRGB and tinted, and only a PBR entry's height biases the blend
+    void addTerrainMaterial(int id, float mapWeight, vec3 baseNormal, float baseRoughness, float baseMetallic,
+            inout vec4 sumColor, inout vec3 sumNormal, inout float sumRoughness, inout float sumMetallic,
+            inout float sumOcclusion, inout float total){
+        vec4 colorFactor = getTerrainMaterial(id, 0);
+        vec4 uvTransform = getTerrainMaterial(id, 1);
+        vec4 surface = getTerrainMaterial(id, 2);
+        vec4 slices = getTerrainMaterial(id, 3);
+        vec2 scale = uvTransform.xy;
+        vec2 offset = uvTransform.zw;
 
-void addTerrainSample(TerrainLayerSample layer, float weight,
-        inout vec4 sumColor, inout vec3 sumNormal, inout float sumRoughness,
-        inout float sumMetallic, inout float sumOcclusion, inout float total){
-    float biased = (layer.height >= 1.0) ? weight : weight * pow(layer.height, TERRAIN_HEIGHT_CONTRAST);
-    sumColor += layer.color * biased;
-    sumNormal += layer.normal * biased;
-    sumRoughness += layer.roughness * biased;
-    sumMetallic += layer.metallic * biased;
-    sumOcclusion += layer.occlusion * biased;
-    total += biased;
-}
+        vec4 color = vec4(sRGBToLinear(getTerrainSlice(slices.x, scale, offset).rgb) * colorFactor.rgb, 1.0);
+        float height = 1.0;
+        float roughness = baseRoughness;
+        float metallic = baseMetallic;
+        float occlusion = 1.0;
+        vec3 normal = baseNormal;
 
+        if (colorFactor.a > 0.5){
+            roughness = surface.x;
+            metallic = surface.y;
+            if (slices.z >= 0.0){
+                vec4 orm = getTerrainSlice(slices.z, scale, offset);
+                occlusion = mix(1.0, orm.r, surface.w);
+                roughness *= orm.g;
+                metallic *= orm.b;
+                height = orm.a;
+            }
+            #ifdef HAS_NORMALS
+                if (slices.y >= 0.0){
+                    normal = terrainShadingNormal(getTerrainLayerNormal(slices.y, scale, offset, surface.z));
+                }
+            #endif
+        }
+
+        float weight = mapWeight * pow(height, TERRAIN_HEIGHT_CONTRAST);
+        sumColor += color * weight;
+        sumNormal += normal * weight;
+        sumRoughness += roughness * weight;
+        sumMetallic += metallic * weight;
+        sumOcclusion += occlusion * weight;
+        total += weight;
+    }
+#endif
+
+// Everything the painted layers cover, evaluated once and shared by the color pass and
+// the G-buffer. Whatever weight the layers leave unclaimed keeps the values handed in.
 TerrainSurface getTerrainSurface(vec4 baseColor, vec3 baseNormal, float baseRoughness, float baseMetallic){
     setupTerrainDetail();
 
-    bool indexed = terrainLayers.params.x > 0.5;
+#ifndef HAS_TERRAIN_INDEX
+    vec3 blend[TERRAIN_BLENDMAPS];
+    blend[0] = texture(sampler2D(u_blendMap, u_blendMap_smp), v_terrainTextureCoords).rgb;
+    blend[1] = texture(sampler2D(u_blendMap1, u_blendMap_smp), v_terrainTextureCoords).rgb;
+    blend[2] = texture(sampler2D(u_blendMap2, u_blendMap_smp), v_terrainTextureCoords).rgb;
+#endif
 
     float weightBase = 1.0;
     vec4 sumColor = vec4(0.0);
@@ -313,78 +304,122 @@ TerrainSurface getTerrainSurface(vec4 baseColor, vec3 baseNormal, float baseRoug
     float sumOcclusion = 0.0;
     float total = 0.0;
 
-    if (indexed){
-        int count = int(terrainLayers.params.z);
-        int sizei = max(int(terrainLayers.params.y), 1);
-        vec2 weightSize = vec2(textureSize(sampler2D(u_blendMap, u_blendMap_smp), 0));
-        vec2 superSample = max(weightSize / float(sizei), vec2(1.0));
-        vec2 weightTexel = v_terrainTextureCoords * weightSize - 0.5;
-        vec2 tilePoint = v_terrainTextureCoords * float(sizei) - 0.5;
-        ivec2 baseTile = ivec2(floor(tilePoint));
-        vec2 frac = tilePoint - vec2(baseTile);
+#ifdef HAS_TERRAIN_INDEX
+    ivec2 grid = textureSize(sampler2D(u_terrainMaterialMap, u_terrainMaterials_smp), 0);
+    int materials = textureSize(sampler2D(u_terrainMaterials, u_terrainMaterials_smp), 0).x;
+    vec2 weightSize = vec2(textureSize(sampler2D(u_blendMap, u_blendMap_smp), 0));
+    vec2 superSample = weightSize / vec2(grid);
+    vec2 weightTexel = v_terrainTextureCoords * weightSize - 0.5;
+    vec2 tilePoint = v_terrainTextureCoords * vec2(grid) - 0.5;
+    ivec2 baseTile = ivec2(floor(tilePoint));
+    vec2 tileBlend = tilePoint - vec2(baseTile);
 
-        for (int t = 0; t < 4; t++){
-            int tx = t & 1;
-            int ty = t >> 1;
-            float kernel = ((tx == 0) ? (1.0 - frac.x) : frac.x) * ((ty == 0) ? (1.0 - frac.y) : frac.y);
-            if (kernel <= 0.0){
-                continue;
-            }
-            ivec2 tile = clamp(baseTile + ivec2(tx, ty), ivec2(0), ivec2(sizei - 1));
-            vec3 tileIds = texelFetch(sampler2D(u_terrainMaterialMap, u_terrainMaterialMap_smp), tile, 0).rgb;
-
-            vec2 blockMin = vec2(tile) * superSample;
-            vec2 blockMax = blockMin + superSample - 1.0;
+    // The three slots of the four tiles around the fragment, weighted bilinearly
+    vec3 tileIds[4];
+    vec3 tileWeights[4];
+    for (int t = 0; t < 4; t++){
+        ivec2 corner = ivec2(t & 1, t >> 1);
+        vec2 axis = mix(1.0 - tileBlend, tileBlend, vec2(corner));
+        ivec2 tile = clamp(baseTile + corner, ivec2(0), grid - 1);
+        // Weights are read inside the tile's own block, as the editor assigns texel centres
+        vec2 blockMin = ceil(vec2(tile) * superSample - 0.5);
+        vec2 blockMax = ceil(vec2(tile + 1) * superSample - 0.5) - 1.0;
+        tileIds[t] = vec3(0.0);
+        tileWeights[t] = vec3(0.0);
+        if (axis.x * axis.y > 0.0 && all(greaterThanEqual(blockMax, blockMin))){
             vec2 weightUV = (clamp(weightTexel, blockMin, blockMax) + 0.5) / weightSize;
-            vec3 tileWeights = textureLod(sampler2D(u_blendMap, u_blendMap_smp), weightUV, 0.0).rgb;
-
-            for (int c = 0; c < 3; c++){
-                float mapWeight = tileWeights[c] * kernel;
-                if (mapWeight <= 0.0){
-                    continue;
-                }
-                int id = terrainMaterialId(tileIds, c);
-                if (id >= count){
-                    continue;
-                }
-                weightBase -= mapWeight;
-
-                vec2 scale = terrainMaterials.uvTransform[id].xy;
-                vec2 offset = terrainMaterials.uvTransform[id].zw;
-                TerrainLayerSample layer = sampleTerrainLayer(
-                    terrainMaterials.slices[id].x, scale, offset,
-                    terrainMaterials.slices[id].y, terrainMaterials.slices[id].z,
-                    terrainMaterials.colorFactor[id], terrainMaterials.surface[id],
-                    true, baseColor, baseNormal, baseRoughness, baseMetallic);
-                addTerrainSample(layer, mapWeight, sumColor, sumNormal, sumRoughness, sumMetallic, sumOcclusion, total);
-            }
-        }
-    }else{
-        vec3 blend[TERRAIN_BLENDMAPS];
-        blend[0] = texture(sampler2D(u_blendMap, u_blendMap_smp), v_terrainTextureCoords).rgb;
-        blend[1] = texture(sampler2D(u_blendMap1, u_blendMap_smp), v_terrainTextureCoords).rgb;
-        blend[2] = texture(sampler2D(u_blendMap2, u_blendMap_smp), v_terrainTextureCoords).rgb;
-
-        for (int m = 0; m < TERRAIN_BLENDMAPS; m++){
-            for (int c = 0; c < 3; c++){
-                int index = m * 3 + c;
-                float mapWeight = blend[m][c];
-                weightBase -= mapWeight;
-                if (mapWeight <= 0.0){
-                    continue;
-                }
-
-                vec2 scale = terrainLayers.uvTransform[index].xy;
-                vec2 offset = terrainLayers.uvTransform[index].zw;
-                TerrainLayerSample layer = sampleTerrainLayer(
-                    terrainLayers.slices[index].x, scale, offset,
-                    terrainLayers.slices[index].y, terrainLayers.slices[index].z,
-                    terrainLayers.colorFactor[index], terrainLayers.surface[index],
-                    false, baseColor, baseNormal, baseRoughness, baseMetallic);
-                addTerrainSample(layer, mapWeight, sumColor, sumNormal, sumRoughness, sumMetallic, sumOcclusion, total);
-            }
+            tileIds[t] = texelFetch(sampler2D(u_terrainMaterialMap, u_terrainMaterials_smp), tile, 0).rgb;
+            tileWeights[t] = textureLod(sampler2D(u_blendMap, u_blendMap_smp), weightUV, 0.0).rgb * (axis.x * axis.y);
         }
     }
+
+    // Neighbouring tiles usually share IDs, so each ID is sampled once with the weight of every
+    // slot holding it. The slots are only indexed in the small inner loops, which unroll into registers.
+    for (int n = 0; n < 12; n++){
+        float best = 0.0;
+        float bestId = 0.0;
+        for (int t = 0; t < 4; t++){
+            for (int c = 0; c < 3; c++){
+                if (tileWeights[t][c] > best){
+                    best = tileWeights[t][c];
+                    bestId = tileIds[t][c];
+                }
+            }
+        }
+        if (best <= 0.0){
+            break;
+        }
+
+        float weight = 0.0;
+        for (int t = 0; t < 4; t++){
+            vec3 same = vec3(equal(tileIds[t], vec3(bestId)));
+            weight += dot(same, tileWeights[t]);
+            tileWeights[t] *= 1.0 - same;
+        }
+
+        // IDs with no entry leave their weight to the base
+        int id = int(bestId * 255.0 + 0.5);
+        if (id < materials && getTerrainMaterial(id, 3).w > 0.5){
+            weightBase -= weight;
+            addTerrainMaterial(id, weight, baseNormal, baseRoughness, baseMetallic,
+                               sumColor, sumNormal, sumRoughness, sumMetallic, sumOcclusion, total);
+        }
+    }
+#else
+    for (int m = 0; m < TERRAIN_BLENDMAPS; m++){
+        for (int c = 0; c < 3; c++){
+            int index = m * 3 + c;
+            float mapWeight = blend[m][c];
+            weightBase -= mapWeight;
+            if (mapWeight <= 0.0){
+                continue;
+            }
+
+            vec2 scale = terrainLayers.uvTransform[index].xy;
+            vec2 offset = terrainLayers.uvTransform[index].zw;
+
+            vec4 color = getTerrainSlice(terrainLayers.slices[index].x, scale, offset);
+            float height = color.a;
+            float roughness = baseRoughness;
+            float metallic = baseMetallic;
+            float occlusion = 1.0;
+            vec3 normal = baseNormal;
+
+            if (terrainLayers.colorFactor[index].a > 0.5){
+                // sRGB and tinted, with its alpha out of the blend. A color layer beside it
+                // stays raw, as on the cheap path, so old layers keep their look.
+                color = vec4(sRGBToLinear(color.rgb) * terrainLayers.colorFactor[index].rgb, baseColor.a);
+                height = 1.0;
+                roughness = terrainLayers.surface[index].x;
+                metallic = terrainLayers.surface[index].y;
+
+                float surfaceSlice = terrainLayers.slices[index].z;
+                if (surfaceSlice >= 0.0){
+                    vec4 orm = getTerrainSlice(surfaceSlice, scale, offset);
+                    occlusion = mix(1.0, orm.r, terrainLayers.surface[index].w);
+                    roughness *= orm.g;
+                    metallic *= orm.b;
+                    height = orm.a;
+                }
+
+                #ifdef HAS_NORMALS
+                    float normalSlice = terrainLayers.slices[index].y;
+                    if (normalSlice >= 0.0){
+                        normal = terrainShadingNormal(getTerrainLayerNormal(normalSlice, scale, offset, terrainLayers.surface[index].z));
+                    }
+                #endif
+            }
+
+            float weight = mapWeight * pow(height, TERRAIN_HEIGHT_CONTRAST);
+            sumColor += color * weight;
+            sumNormal += normal * weight;
+            sumRoughness += roughness * weight;
+            sumMetallic += metallic * weight;
+            sumOcclusion += occlusion * weight;
+            total += weight;
+        }
+    }
+#endif
 
     weightBase = max(weightBase, 0.0);
     sumColor += baseColor * weightBase;

@@ -74,7 +74,7 @@ YAML::Node editor::Stream::encodeShaderKeys(const std::set<ShaderKey>& shaderKey
             if (shader.empty()) continue;
         }
 
-        const uint32_t properties = ShaderPool::getPropertiesFromKey(key);
+        const uint64_t properties = ShaderPool::getPropertiesFromKey(key);
         YAML::Node entry(YAML::NodeType::Map);
         entry["type"] = ShaderPool::getShaderTypeName(ShaderPool::getShaderTypeFromKey(key), true);
         if (properties) entry["properties"] = properties;
@@ -123,7 +123,7 @@ namespace {
             if (keyNode["shader"]) {
                 customId = ShaderPool::registerCustomShader(keyNode["shader"].as<std::string>());
             }
-            const uint32_t properties = keyNode["properties"] ? keyNode["properties"].as<uint32_t>() : 0;
+            const uint64_t properties = keyNode["properties"] ? keyNode["properties"].as<uint64_t>() : 0;
             shaderKeys.push_back(ShaderPool::normalizeKey(ShaderPool::getShaderKey(shaderType, properties, customId)));
         }
         return shaderKeys;

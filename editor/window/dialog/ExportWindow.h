@@ -45,7 +45,7 @@ namespace doriax::editor {
         struct ShaderEntry {
             ShaderKey key;
             ShaderType type;
-            uint32_t properties;
+            uint64_t properties;
             std::string displayName;
             bool fromScene = false;
         };
@@ -57,7 +57,7 @@ namespace doriax::editor {
         // Add Shader dialog state
         bool m_addShaderOpen = false;
         int m_addShaderTypeIndex = 0;
-        bool m_addShaderProps[32] = {};
+        bool m_addShaderProps[64] = {};
 
         // Graphic backend selection (Source Code mode only)
         struct BackendEntry {

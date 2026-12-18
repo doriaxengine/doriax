@@ -5816,7 +5816,7 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
                 error = "Unknown shader type in '" + spec + "'.";
                 return false;
             }
-            uint32_t properties = 0;
+            uint64_t properties = 0;
             if (separator != std::string::npos) {
                 const std::string mask = builtIn.substr(separator + 1);
                 if (!mask.empty() && !std::isdigit(static_cast<unsigned char>(mask[0]))) {
@@ -5828,7 +5828,7 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
                             error = "Unknown property '" + name + "' in '" + spec + "'.";
                             return false;
                         }
-                        properties |= (1u << bit);
+                        properties |= ((uint64_t)1 << bit);
                     }
                 } else {
                     size_t used = 0;
@@ -5838,11 +5838,11 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
                     } catch (...) {
                         used = 0;
                     }
-                    if (mask.empty() || used != mask.size() || value > 0xFFFFFFFFull) {
+                    if (mask.empty() || used != mask.size()) {
                         error = "Invalid property mask in '" + spec + "'.";
                         return false;
                     }
-                    properties = static_cast<uint32_t>(value);
+                    properties = static_cast<uint64_t>(value);
                 }
             }
             uint16_t customId = 0;
@@ -5908,7 +5908,7 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
         Json list = Json::array();
         for (ShaderKey key : keys) {
             std::string spec = ShaderPool::getShaderTypeName(ShaderPool::getShaderTypeFromKey(key), true);
-            const uint32_t properties = ShaderPool::getPropertiesFromKey(key);
+            const uint64_t properties = ShaderPool::getPropertiesFromKey(key);
             if (properties) spec += ":" + std::to_string(properties);
             const uint16_t customId = ShaderPool::getCustomIdFromKey(key);
             if (customId) spec += "@" + ShaderPool::getCustomShaderName(customId);
