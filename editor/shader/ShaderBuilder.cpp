@@ -1444,6 +1444,7 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
 
     if (shaderType == ShaderType::FROXEL){
         args.comp_file = "froxel.comp";
+        if (properties & 1u) args.defines.push_back({"TEMPORAL_FOG", "1"});
         if (args.lang == shadercompiler::LANG_GLSL) args.version = args.es ? 310 : 430;
         return;
     }

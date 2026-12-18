@@ -1541,7 +1541,41 @@ namespace {
     };
 }
 
+void RenderSystem::destroyFroxelHistory(){
+    auto& history = froxelHistory;
+    for (auto& texture : history.visibility) texture.destroyTexture();
+    history.program.destroy();
+    history.ready = history.failed = false;
+    history.frame = 0;
+}
+
+void RenderSystem::updateFroxelHistory(bool enabled){
+    auto& history = froxelHistory;
+    if (!enabled){
+        if (history.ready || history.failed) destroyFroxelHistory();
+        return;
+    }
+    if (history.ready || history.failed) return;
+    if (!TextureRender::supportsStorageImage(ColorFormat::RGBA)){
+        history.failed = true;
+        Log::warn("RGBA storage images unavailable, using single-frame volumetric fog");
+        return;
+    }
+    const auto result = ShaderPool::getComputeData(ShaderType::FROXEL, 1);
+    if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
+    if (result.state == ResourceLoadState::Finished && history.program.create(result.data) &&
+        history.visibility[0].createStorageImage3D("Fog visibility A", fogColumns, fogRows, fogSlices, ColorFormat::RGBA) &&
+        history.visibility[1].createStorageImage3D("Fog visibility B", fogColumns, fogRows, fogSlices, ColorFormat::RGBA)){
+        history.ready = true;
+        return;
+    }
+    destroyFroxelHistory();
+    history.failed = true;
+    Log::warn("Temporal fog unavailable, using single-frame volumetric fog");
+}
+
 void RenderSystem::destroyFroxels(){
+    destroyFroxelHistory();
     froxelTexture.destroyTexture();
     froxelProgram.destroy();
     froxelReady = false;
@@ -1571,14 +1605,16 @@ void RenderSystem::updateFroxels(bool enabled){
     }
 }
 
-void RenderSystem::drawFroxels(const CameraComponent& camera){
+void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camera){
     if (!froxelReady || !hasFog || camera.type == CameraType::CAMERA_UI || currentUnderwater) return;
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent* sun = nullptr;
+    Entity sunEntity = NULL_ENTITY;
     for (size_t index : activeLights){
         const auto& light = lights->getComponentFromIndex(index);
         if (light.type == LightType::DIRECTIONAL && light.intensity > 0.0f){
             sun = &light;
+            sunEntity = lights->getEntity(index);
             break;
         }
     }
@@ -1610,8 +1646,59 @@ void RenderSystem::drawFroxels(const CameraComponent& camera){
             params.heightPhase.w += 1.0f;
         }
     }
-    if (froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
-                               {{"volume", &froxelTexture}}, atlas)){
+    auto& history = froxelHistory;
+    bool submitted = false;
+    if (history.ready && params.heightPhase.w > 0.0f){
+        // Cuts and skipped passes invalidate history. Medium, phase and light color
+        // are evaluated from this frame's parameters, never accumulated.
+        const bool reuse = history.frame && history.lastDraw + 1 == froxelDraw &&
+            history.camera == cameraEntity && history.sun == sunEntity &&
+            history.projection == camera.projectionMatrix && history.extent == extent &&
+            history.cascades == params.heightPhase.w && history.direction.dotProduct(direction) > 0.9999f &&
+            history.forward.dotProduct(effectView.forward) > 0.9f &&
+            history.eye.distance(effectView.eye) < extent * 0.1f;
+        if (!reuse) history.frame = 0;
+        struct {
+            Matrix4 previousVP;
+            Vector4 depthPlane, jitter;
+        } temporal = {};
+        if (reuse){
+            temporal.previousVP = history.viewProjection;
+            const Vector3 axis = history.forward / extent;
+            const float nearOffset = effectView.perspective ? 0.0f : camera.nearClip / extent;
+            temporal.depthPlane = Vector4(axis.x, axis.y, axis.z, -history.eye.dotProduct(axis) - nearOffset);
+            // Eight stratified sub-cell offsets with zero mean over a cycle.
+            const unsigned int i = (history.frame - 1) % 8;
+            auto offset = [](unsigned int v){ return (float(v % 8) - 3.5f) / 8.0f; };
+            const bool stationary = history.viewProjection == camera.viewProjectionMatrix;
+            temporal.jitter = Vector4(0.7f * offset(3*i), 0.7f * offset(5*i + 2), offset(7*i + 4),
+                                      stationary ? 2.0f : 1.0f);
+        }
+        const unsigned int write = history.frame % 2;
+        submitted = history.program.dispatch(fogColumns / 8, fogRows / 8, 1, {},
+            {{"Froxels", &params, sizeof(params)}, {"History", &temporal, sizeof(temporal)}},
+            {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}},
+            atlas, &history.visibility[1 - write]);
+        if (submitted){
+            ++history.frame;
+            history.lastDraw = froxelDraw;
+            history.camera = cameraEntity;
+            history.sun = sunEntity;
+            history.viewProjection = camera.viewProjectionMatrix;
+            history.projection = camera.projectionMatrix;
+            history.forward = effectView.forward;
+            history.eye = effectView.eye;
+            history.direction = direction;
+            history.extent = extent;
+            history.cascades = params.heightPhase.w;
+        }
+    }
+    if (!submitted){
+        history.frame = 0;
+        submitted = froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
+                                           {{"volume", &froxelTexture}}, atlas);
+    }
+    if (submitted){
         fs_volume.viewProjection = camera.viewProjectionMatrix;
         fs_volume.range.x = 1.0f / extent;
     }
@@ -1648,6 +1735,7 @@ bool RenderSystem::loadAndProcessFog(){
     }
 
     updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f);
+    if (!Engine::isAsyncThread()) updateFroxelHistory(froxelReady && fog && fog->volumetricTemporal);
     return hasFog;
 }
 
@@ -12847,6 +12935,7 @@ void RenderSystem::update(double dt){
 }
 
 void RenderSystem::draw(){
+    ++froxelDraw;
     prepareSpriteBatchBuffers();
 
     // sokol takes one image update per frame
@@ -13280,7 +13369,7 @@ void RenderSystem::draw(){
         const bool fades = underwater && loadUnderwater(*underwater) &&
             !samplesTarget(currentTarget, underwater->shaderTextures, underwater->underwaterShader.get());
         currentUnderwater = fades ? underwater : NULL;
-        if (isMainCamera && froxelReady) drawFroxels(camera);
+        if (isMainCamera && froxelReady) drawFroxels(cameraEntity, camera);
 
         // the buffer update redirected the frame into, also when its effect was turned off since
         const bool useSceneTarget = isMainCamera && swapchainRedirect && !useSSR && !usePostProcess

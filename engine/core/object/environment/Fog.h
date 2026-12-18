@@ -26,6 +26,7 @@ namespace doriax{
         float getBaseHeight() const;
         float getHeightFalloff() const;
         bool getVolumetricEnabled() const;
+        bool getVolumetricTemporal() const;
         float getVolumetricDistance() const;
         float getVolumetricAnisotropy() const;
 
@@ -41,6 +42,7 @@ namespace doriax{
         void setBaseHeight(float baseHeight);
         void setHeightFalloff(float heightFalloff);
         void setVolumetricEnabled(bool volumetricEnabled);
+        void setVolumetricTemporal(bool volumetricTemporal);
         void setVolumetricDistance(float volumetricDistance);
         void setVolumetricAnisotropy(float volumetricAnisotropy);
     };

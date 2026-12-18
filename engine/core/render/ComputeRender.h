@@ -44,7 +44,8 @@ namespace doriax {
         bool dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
                       const std::vector<Uniforms>& uniforms = {},
                       const std::vector<Image>& images = {},
-                      TextureRender* shadowAtlas = nullptr);
+                      TextureRender* shadowAtlas = nullptr,
+                      TextureRender* sampledVolume = nullptr);
         void destroy();
 
     private:

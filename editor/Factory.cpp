@@ -1610,6 +1610,7 @@ std::string editor::Factory::createFogComponent(int indentSpaces, EntityRegistry
     code << ind << "fog.baseHeight = " << formatFloat(fog.baseHeight) << ";\n";
     code << ind << "fog.heightFalloff = " << formatFloat(fog.heightFalloff) << ";\n";
     code << ind << "fog.volumetricEnabled = " << formatBool(fog.volumetricEnabled) << ";\n";
+    code << ind << "fog.volumetricTemporal = " << formatBool(fog.volumetricTemporal) << ";\n";
     code << ind << "fog.volumetricDistance = " << formatFloat(fog.volumetricDistance) << ";\n";
     code << ind << "fog.volumetricAnisotropy = " << formatFloat(fog.volumetricAnisotropy) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "FogComponent", "fog", assignExisting);

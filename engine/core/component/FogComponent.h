@@ -25,6 +25,7 @@ namespace doriax{
 		float baseHeight = 0.0f; // world Y at the reference density
 		float heightFalloff = 0.1f; // exponential decay per world unit above the base
 		bool volumetricEnabled = false;
+		bool volumetricTemporal = true;
 		float volumetricDistance = 100.0f;
 		float volumetricAnisotropy = 0.5f;
     };

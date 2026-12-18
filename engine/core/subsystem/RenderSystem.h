@@ -687,7 +687,25 @@ namespace doriax{
 		float froxelDistance = 0.0f;
 		float froxelAnisotropy = 0.0f;
 		void updateFroxels(bool enabled);
-		void drawFroxels(const CameraComponent& camera);
+		// The integrated texture stays bound to materials. Only local light visibility alternates.
+		struct FroxelHistory {
+			ComputeRender program;
+			TextureRender visibility[2];
+			bool ready = false;
+			bool failed = false;
+			unsigned int frame = 0;
+			unsigned int lastDraw = 0;
+			Entity camera = NULL_ENTITY;
+			Entity sun = NULL_ENTITY;
+			Matrix4 viewProjection, projection;
+			Vector3 eye, forward, direction;
+			float extent = 0.0f;
+			float cascades = 0.0f;
+		} froxelHistory;
+		unsigned int froxelDraw = 0;
+		void updateFroxelHistory(bool enabled);
+		void destroyFroxelHistory();
+		void drawFroxels(Entity cameraEntity, const CameraComponent& camera);
 		void destroyFroxels();
 		// the camera effect functions see in the pass being drawn
 		ShaderEffectView effectView;

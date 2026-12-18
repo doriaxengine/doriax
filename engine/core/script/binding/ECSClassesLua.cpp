@@ -1022,6 +1022,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("baseHeight", &FogComponent::baseHeight, &FogComponent::baseHeight)
         .addProperty("heightFalloff", &FogComponent::heightFalloff, &FogComponent::heightFalloff)
         .addProperty("volumetricEnabled", &FogComponent::volumetricEnabled, &FogComponent::volumetricEnabled)
+        .addProperty("volumetricTemporal", &FogComponent::volumetricTemporal, &FogComponent::volumetricTemporal)
         .addProperty("volumetricDistance", &FogComponent::volumetricDistance, &FogComponent::volumetricDistance)
         .addProperty("volumetricAnisotropy", &FogComponent::volumetricAnisotropy, &FogComponent::volumetricAnisotropy)
         .endClass();

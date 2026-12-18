@@ -185,11 +185,11 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
         return false;
     }
     if (input.stage_type == STAGE_COMPUTE && (res.storage_images.size() > MaxStorageImages ||
-            res.separate_images.size() != res.separate_samplers.size() || res.separate_images.size() > 1 ||
+            res.separate_images.size() != res.separate_samplers.size() || res.separate_images.size() > 2 ||
             (!res.separate_images.empty() && (!res.storage_buffers.empty() || res.storage_images.empty())) ||
             res.storage_buffers.size() > MaxStorageBuffers ||
             res.uniform_buffers.size() > MaxUniformBlocks)) {
-        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks. One shadow sampler is allowed with storage images and no storage buffers\n",
+        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks. One shadow atlas and one sampled volume are allowed with storage images and no storage buffers\n",
                 input.filename.c_str(), MaxStorageBuffers, MaxStorageImages, MaxUniformBlocks);
         return false;
     }
@@ -223,10 +223,15 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
             }
         }
     }
-    if (input.stage_type == STAGE_COMPUTE && !res.separate_images.empty()) {
-        const auto& type = compiler->get_type(res.separate_images.front().type_id);
-        if (type.image.dim != spv::Dim2D || type.image.arrayed || type.image.ms || !type.array.empty() ||
-            !compiler->get_type(res.separate_samplers.front().type_id).array.empty()) return false;
+    if (input.stage_type == STAGE_COMPUTE) {
+        for (const auto& image : res.separate_images) {
+            const auto& type = compiler->get_type(image.type_id);
+            if ((type.image.dim != spv::Dim2D && type.image.dim != spv::Dim3D) ||
+                type.image.arrayed || type.image.ms || !type.array.empty()) return false;
+        }
+        for (const auto& sampler : res.separate_samplers) {
+            if (!compiler->get_type(sampler.type_id).array.empty()) return false;
+        }
     }
     if (res.sampled_images.size() > 0) {
         fprintf(stderr, "%s: combined image sampler '%s' detected, please use separate textures and samplers\n", input.filename.c_str(), res.sampled_images[0].name.c_str());

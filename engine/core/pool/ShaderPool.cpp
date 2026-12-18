@@ -463,6 +463,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
     switch (shaderType) {
         case ShaderType::VOLUME_MESH:
         case ShaderType::MESH: return 32;
+        case ShaderType::FROXEL: return 1;
         case ShaderType::DEPTH:  return 16;
         case ShaderType::GBUFFER: return 18;
         case ShaderType::UI:     return 5;
@@ -483,6 +484,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
 }
 
 std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bool shortName){
+    if (shaderType == ShaderType::FROXEL && bit == 0) return shortName ? "Tmp" : "Temporal Reprojection";
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) {
         switch (bit) {
             case 0:  return shortName ? "Ult" : "Unlit";
@@ -712,10 +714,10 @@ void ShaderPool::addMissingShader(const std::string& shaderStr) {
     }
 }
 
-ShaderBuildResult ShaderPool::getComputeData(ShaderType type){
-    if (shaderBuilderFn) return shaderBuilderFn(getShaderKey(type, 0));
+ShaderBuildResult ShaderPool::getComputeData(ShaderType type, uint32_t properties){
+    if (shaderBuilderFn) return shaderBuilderFn(getShaderKey(type, properties));
     ShaderBuildResult result;
-    result.state = loadPrecompiled(type, 0, 0, result.data) ? ResourceLoadState::Finished : ResourceLoadState::Failed;
+    result.state = loadPrecompiled(type, properties, 0, result.data) ? ResourceLoadState::Finished : ResourceLoadState::Failed;
     return result;
 }
 

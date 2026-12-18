@@ -6,6 +6,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform writeonly image3D volume;
 uniform texture2D u_shadowAtlas;
 uniform samplerShadow u_shadowAtlas_smp;
+#ifdef TEMPORAL_FOG
+layout(rgba8) uniform writeonly image3D nextVisibility;
+uniform texture3D previousVisibility;
+uniform sampler previousVisibility_smp;
+#endif
 layout(std140) uniform Froxels {
     mat4 inverseVP;
     vec4 eye;           // perspective flag in w
@@ -18,6 +23,58 @@ layout(std140) uniform Froxels {
     vec4 atlas[4];
     vec4 splits[4];     // bias, resolution, near, far
 } f;
+
+#ifdef TEMPORAL_FOG
+layout(std140) uniform History {
+    mat4 previousVP;
+    vec4 depthPlane; // dot(plane, world) is normalized axial depth
+    vec4 jitter;     // sub-cell offset in xyz, w = 0 reset, 1 reproject, 2 stationary
+} history;
+
+// Reproject the centre of the segment. Only visibility persists, so changes to
+// density, phase and radiance affect the entire ray immediately.
+float accumulate(ivec3 cell, vec3 size, vec3 point, float centre, float current){
+    vec4 value = vec4(centre, 0.0, centre, 0.0);
+    bool stationary = history.jitter.w > 1.5;
+    bool valid = history.jitter.w > 0.0;
+    vec3 uvw = (vec3(cell) + 0.5) / size;
+    if (valid && !stationary){
+        vec4 world = vec4(point, 1.0);
+        vec4 clip = history.previousVP * world;
+        float depth = dot(history.depthPlane, world);
+        valid = clip.w > 0.0 && depth > 0.0 && depth <= 1.0 &&
+                all(lessThanEqual(abs(clip.xy), vec2(clip.w)));
+        if (valid){
+            // Slice z stores the midpoint of the quadratic boundaries z-1 and z.
+            float n = size.z - 1.0;
+            float slice = 0.5 + sqrt(max(depth * n * n - 0.25, 0.0));
+            uvw = vec3(clip.xy / clip.w * 0.5 + 0.5, (clamp(slice, 1.0, n) + 0.5) / size.z);
+        }
+    }
+    if (valid){
+        vec4 old = textureLod(sampler3D(previousVisibility, previousVisibility_smp), uvw, 0.0);
+        // B stores an unjittered reference to detect a moving shadow independently
+        // of the sample pattern. Reproject only R while the camera moves.
+        float change = abs(centre - old.b);
+        if (stationary && change < 0.02){
+            // G accumulates a full cycle of eight samples. Once converged, publish
+            // only complete cycles, so the result cannot pulse with the jitter.
+            float age = floor(old.a * 16.0 + 0.5);
+            float count = mod(age, 8.0) + 1.0;
+            float average = mix(old.g, current, 1.0 / count);
+            float result = old.r;
+            if (count == 8.0) result = mix(centre, average, 0.8);
+            else if (age < 8.0) result = mix(old.r, current, 1.0 / (count + 2.0));
+            value = vec4(result, average, centre, (age == 15.0 ? 8.0 : age + 1.0) / 16.0);
+        }else{
+            float weight = 0.85 * (1.0 - smoothstep(0.1, 0.6, change));
+            value.r = mix(mix(centre, current, 0.5), old.r, weight);
+        }
+    }
+    imageStore(nextVisibility, cell, value);
+    return value.r;
+}
+#endif
 
 float visibility(vec3 point, float depth){
     for (int i = 0; i < 4; ++i){
@@ -57,6 +114,15 @@ void main(){
     float mu = clamp(dot(dir, f.toSun.xyz), -1.0, 1.0);
     float phase = (1.0 - g*g) / (12.5663706 * pow(max(1.0 + g*g - 2.0*g*mu, 0.0001), 1.5));
     float start = dot(origin - f.eye.xyz, f.forwardRange.xyz);
+    #ifdef TEMPORAL_FOG
+        vec2 offset = history.jitter.xy * (2.0 / vec2(size.xy));
+        vec4 sampleNear = f.inverseVP * vec4(ndc + offset, -1.0, 1.0);
+        vec3 delta = sampleNear.xyz / sampleNear.w - nearPoint.xyz / nearPoint.w;
+        vec3 sampleOrigin = perspective ? origin : origin + delta;
+        vec3 sampleDir = perspective ? normalize(sampleNear.xyz / sampleNear.w - origin) : dir;
+        sampleDir *= axial / max(dot(sampleDir, f.forwardRange.xyz), 0.0001);
+        imageStore(nextVisibility, ivec3(cell, 0), vec4(0.0));
+    #endif
     float previous = 0.0;
     float path = 0.0;
     float trans = 1.0;
@@ -69,7 +135,16 @@ void main(){
         vec3 point = origin + dir * mid;
         path += (distance - previous) * exp(-f.heightPhase.y * max(point.y - f.heightPhase.x, 0.0));
         float nextTrans = transmission(path);
-        scattering += (trans - nextTrans) * visibility(point, start + mid * axial);
+        float lit = visibility(point, start + mid * axial);
+        #ifdef TEMPORAL_FOG
+            float shifted = lit;
+            if (history.jitter.w > 0.0){
+                float sampleDistance = mid + history.jitter.z * (distance - previous) * ((z & 1) == 0 ? 1.0 : -1.0);
+                shifted = visibility(sampleOrigin + sampleDir * sampleDistance, start + sampleDistance * axial);
+            }
+            lit = accumulate(ivec3(cell, z), vec3(size), point, lit, shifted);
+        #endif
+        scattering += (trans - nextTrans) * lit;
         imageStore(volume, ivec3(cell, z), vec4(f.radiance.rgb * phase * scattering, nextTrans));
         previous = distance;
         trans = nextTrans;

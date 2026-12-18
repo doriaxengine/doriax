@@ -62,6 +62,10 @@ bool Fog::getVolumetricEnabled() const{
     return getComponent<FogComponent>().volumetricEnabled;
 }
 
+bool Fog::getVolumetricTemporal() const{
+    return getComponent<FogComponent>().volumetricTemporal;
+}
+
 float Fog::getVolumetricDistance() const{
     return getComponent<FogComponent>().volumetricDistance;
 }
@@ -124,6 +128,10 @@ void Fog::setHeightFalloff(float heightFalloff){
 
 void Fog::setVolumetricEnabled(bool volumetricEnabled){
     getComponent<FogComponent>().volumetricEnabled = volumetricEnabled;
+}
+
+void Fog::setVolumetricTemporal(bool volumetricTemporal){
+    getComponent<FogComponent>().volumetricTemporal = volumetricTemporal;
 }
 
 void Fog::setVolumetricDistance(float volumetricDistance){

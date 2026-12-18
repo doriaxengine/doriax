@@ -7225,6 +7225,7 @@ YAML::Node editor::Stream::encodeFogComponent(const FogComponent& fog) {
     node["baseHeight"] = fog.baseHeight;
     node["heightFalloff"] = fog.heightFalloff;
     node["volumetricEnabled"] = fog.volumetricEnabled;
+    node["volumetricTemporal"] = fog.volumetricTemporal;
     node["volumetricDistance"] = fog.volumetricDistance;
     node["volumetricAnisotropy"] = fog.volumetricAnisotropy;
 
@@ -7248,6 +7249,7 @@ FogComponent editor::Stream::decodeFogComponent(const YAML::Node& node, const Fo
     if (node["baseHeight"]) fog.baseHeight = node["baseHeight"].as<float>();
     if (node["heightFalloff"]) fog.heightFalloff = node["heightFalloff"].as<float>();
     if (node["volumetricEnabled"]) fog.volumetricEnabled = node["volumetricEnabled"].as<bool>();
+    if (node["volumetricTemporal"]) fog.volumetricTemporal = node["volumetricTemporal"].as<bool>();
     if (node["volumetricDistance"]) fog.volumetricDistance = node["volumetricDistance"].as<float>();
     if (node["volumetricAnisotropy"]) fog.volumetricAnisotropy = node["volumetricAnisotropy"].as<float>();
 

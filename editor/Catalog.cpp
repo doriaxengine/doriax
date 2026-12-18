@@ -529,6 +529,7 @@ namespace {
         makeFastProperty<FogComponent, float, &FogComponent::baseHeight>("baseHeight", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::heightFalloff>("heightFalloff", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, bool, &FogComponent::volumetricEnabled>("volumetricEnabled", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<FogComponent, bool, &FogComponent::volumetricTemporal>("volumetricTemporal", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricDistance>("volumetricDistance", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricAnisotropy>("volumetricAnisotropy", PropertyType::Float, UpdateFlags_None),
     };
