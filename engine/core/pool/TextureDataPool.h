@@ -40,6 +40,7 @@ namespace doriax{
         std::array<std::string, 6> paths;
         size_t numFaces = 1;
         bool fixAlphaBorder = false;
+        bool heightMap = false;
     };
 
     class DORIAX_API TextureDataPool{
@@ -59,7 +60,7 @@ namespace doriax{
         // with cacheMutex held
         static void addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
-        static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool trackProgress);
+        static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool trackProgress);
         static std::string getTextureDisplayName(const std::string& path);
         static std::string validateTextureFaces(std::array<TextureData,6>& data, size_t numFaces);
 
@@ -70,7 +71,7 @@ namespace doriax{
         // textures to the pool). No-op if the id is already cached with pixels. Main-thread only.
         static void put(const std::string& id, std::shared_ptr<std::array<TextureData,6>> data);
 
-        static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false);
+        static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false, bool heightMap = false);
         static std::map<std::string, TextureFiles> getFiles();
         // null when the id was not read from files or they fail now
         static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);

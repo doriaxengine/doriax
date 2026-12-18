@@ -189,7 +189,7 @@ bool TextureData::operator != ( const TextureData& v ) const{
     );
 }
 
-bool TextureData::loadTexture(Data* filedata) {
+bool TextureData::loadTexture(Data* filedata, bool heightMap) {
     filedata->seek(0);
 
     if (dataOwned && data)
@@ -206,24 +206,25 @@ bool TextureData::loadTexture(Data* filedata) {
     //----- Start std_image read texture
     stbi_info_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels);
 
-    //Renders (not GL) only support 8bpp and 32bpp
-    int desired_channels = 1;
-    color_format = ColorFormat::RED;
-
-    if (channels != 1){
-        desired_channels = 4;
-        color_format = ColorFormat::RGBA;
-    }
-
-    // Single-channel 16-bit images (e.g. terrain heightmaps) are kept at full precision
-    // as RED16. Multi-channel images are still downconverted to 8-bit RGBA.
-    const bool is16Bit = desired_channels == 1 &&
+    const bool is16Bit = (channels == 1 || heightMap) &&
                          stbi_is_16_bit_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length());
-
+    const int desired_channels = (channels == 1 || is16Bit) ? 1 : 4;
     if (is16Bit){
         color_format = ColorFormat::RED16;
-        data = stbi_load_16_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels, desired_channels);
+        // Terrain samples .r. Asking stb for grayscale would mix RGB into luminance.
+        stbi_us* pixels = stbi_load_16_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels, 0);
+        if (pixels && channels > 1){
+            const size_t count = static_cast<size_t>(width) * height;
+            for (size_t i = 0; i < count; ++i){
+                pixels[i] = pixels[i * channels];
+            }
+            if (void* compact = std::realloc(pixels, count * sizeof(stbi_us))){
+                pixels = static_cast<stbi_us*>(compact);
+            }
+        }
+        data = pixels;
     }else{
+        color_format = desired_channels == 1 ? ColorFormat::RED : ColorFormat::RGBA;
         data = stbi_load_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels, desired_channels);
     }
 
@@ -316,6 +317,14 @@ bool TextureData::loadSvgTexture(Data* filedata) {
 }
 
 bool TextureData::loadTextureFromFile(const char* filename) {
+    return loadFile(filename, false);
+}
+
+bool TextureData::loadHeightMapFromFile(const char* filename) {
+    return loadFile(filename, true);
+}
+
+bool TextureData::loadFile(const char* filename, bool heightMap) {
     // A texture path may carry a rasterization scale as "<path>?svgScale=<value>".
     // Split it off here: load from the clean path, and let an embedded scale
     // override the current svgScale setting.
@@ -342,7 +351,7 @@ bool TextureData::loadTextureFromFile(const char* filename) {
             releaseImageData();
         result = loadSvgTexture(&filedata);
     } else {
-        result = loadTexture(&filedata);
+        result = loadTexture(&filedata, heightMap);
     }
 
     if (!result){

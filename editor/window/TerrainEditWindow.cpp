@@ -55,7 +55,12 @@ using namespace doriax;
 using namespace doriax::editor;
 
 
-bool editor::TerrainEditWindow::loadTerrainTextureDataFromPath(Project* project, const std::string& path, TextureData& data){
+static bool hasLoadedHeightMap(TerrainComponent& terrain){
+    Texture* heightMap = TerrainMapUtils::findTexture(terrain, TerrainMapTarget::HeightMap);
+    return TerrainMapUtils::hasLoadedData(*heightMap);
+}
+
+bool editor::TerrainEditWindow::loadTerrainTextureDataFromPath(Project* project, const std::string& path, TextureData& data, bool heightMap){
     if (path.empty()){
         return false;
     }
@@ -66,7 +71,9 @@ bool editor::TerrainEditWindow::loadTerrainTextureDataFromPath(Project* project,
     // must observe it.
     TerrainMapFileWriter::get().flushPath(texturePath.string());
 
-    if (!data.loadTextureFromFile(texturePath.string().c_str())){
+    const bool loaded = heightMap ? data.loadHeightMapFromFile(texturePath.string().c_str())
+                                  : data.loadTextureFromFile(texturePath.string().c_str());
+    if (!loaded){
         return false;
     }
 
@@ -247,7 +254,7 @@ bool editor::TerrainEditWindow::setFileBackedTextureData(Project* project, Textu
 
     std::array<TextureData, 6> arr;
     arr[0] = seed;
-    auto poolEntry = TextureDataPool::get(relativePath, arr);
+    auto poolEntry = TextureDataPool::get(texture.getId(), arr);
 
     bool seedAccepted = poolEntry && poolEntry->at(0).getData() == raw;
     if (!seedAccepted){
@@ -387,7 +394,7 @@ TerrainMapSnapshot editor::TerrainEditWindow::captureSnapshot(Project* project, 
         snapshot.pixels = copyTexturePixels(data);
     }else if (!snapshot.path.empty()){
         TextureData fileData;
-        if (loadTerrainTextureDataFromPath(project, snapshot.path, fileData)){
+        if (loadTerrainTextureDataFromPath(project, snapshot.path, fileData, texture.isHeightMapMode())){
             snapshot.width = fileData.getWidth();
             snapshot.height = fileData.getHeight();
             snapshot.channels = fileData.getChannels();
@@ -670,7 +677,7 @@ bool editor::TerrainEditWindow::ensureEditableMap(Project* project, SceneProject
 
     if (TerrainMapUtils::hasLoadedData(texture)){
         data = &texture.getData();
-    }else if (!path.empty() && loadTerrainTextureDataFromPath(project, path, fileData)){
+    }else if (!path.empty() && loadTerrainTextureDataFromPath(project, path, fileData, target == TerrainMapTarget::HeightMap)){
         data = &fileData;
         loadedFromFile = true;
     }else{
@@ -766,7 +773,7 @@ bool editor::TerrainEditWindow::raycastTerrainStrokeSurface(const Ray& localRay,
     int currentChannels = 0;
     int currentBytesPerChannel = 1;
 
-    if (!terrain.heightMap.empty() && TerrainMapUtils::hasLoadedData(terrain.heightMap)){
+    if (hasLoadedHeightMap(terrain)){
         TextureData& heightData = terrain.heightMap.getData();
         currentPixels = static_cast<const unsigned char*>(heightData.getData());
         currentWidth = heightData.getWidth();
@@ -927,7 +934,7 @@ void editor::TerrainEditWindow::captureStrokeHeightReference(TerrainComponent& t
     stroke.heightReferenceChannels = 0;
     stroke.heightReferenceBytesPerChannel = 1;
 
-    if (terrain.heightMap.empty() || !TerrainMapUtils::hasLoadedData(terrain.heightMap)){
+    if (!hasLoadedHeightMap(terrain)){
         return;
     }
 
@@ -3846,7 +3853,7 @@ bool editor::TerrainEditWindow::updateCursor(Scene* scene, const Ray& ray, Terra
     // topology (including edits still in progress).
     const unsigned char* heightPixels = nullptr;
     int mapWidth = 0, mapHeight = 0, mapChannels = 0, mapBytesPerChannel = 1;
-    if (!terrain.heightMap.empty() && !terrain.heightMap.isFramebuffer() && TerrainMapUtils::hasLoadedData(terrain.heightMap)){
+    if (hasLoadedHeightMap(terrain)){
         TextureData& heightData = terrain.heightMap.getData();
         heightPixels = static_cast<const unsigned char*>(heightData.getData());
         mapWidth = heightData.getWidth();

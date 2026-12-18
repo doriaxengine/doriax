@@ -6818,6 +6818,8 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
     }
 
     if (node["heightMap"]) terrain.heightMap = decodeTexture(node["heightMap"]);
+    // The slot determines the decode mode, including in scenes saved before RED16 imports.
+    terrain.heightMap.setHeightMapMode(true);
     // Cleared like the other lists below: decoding over a loaded terrain (a stop, a bundle
     // reload) must replace what it has, not append to it.
     terrain.blendMaps.clear();
@@ -6903,6 +6905,18 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
             }
             terrain.foliageLayers.push_back(decodeTerrainFoliageLayer(node["foliageLayers"][i]));
         }
+    }
+
+    // Keep the live tree, CPU pixels and render handles on an unchanged round trip.
+    // The catalog reads the properties through its mutable reflection API.
+    if (oldTerrain && oldTerrain->heightMapLoaded &&
+        !Catalog::getChangedUpdateFlags(ComponentType::TerrainComponent, const_cast<TerrainComponent*>(oldTerrain), &terrain)) {
+        terrain.heightMap = oldTerrain->heightMap;
+        terrain.materialMap = oldTerrain->materialMap;
+        terrain.blendMaps = oldTerrain->blendMaps;
+        terrain.surfaceLayers = oldTerrain->surfaceLayers;
+        terrain.foliageLayers = oldTerrain->foliageLayers;
+        return terrain;
     }
 
     terrain.needUpdateTerrain = true;

@@ -93,7 +93,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::strin
 	return shared;
 }
 
-TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder) {
+TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap) {
     auto& shared = getMap()[id];
 
     TextureLoadResult result;
@@ -156,7 +156,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         }
 
         // Start new async build
-        files[id] = {paths, numFaces, fixAlphaBorder};
+        files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
         std::string textureName = getTextureDisplayName(paths[0].empty() ? id : paths[0]);
         uint64_t buildId = std::hash<std::string>{}(id);
 
@@ -164,18 +164,18 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
 
         // Use thread pool instead of std::async
         pendingBuilds[id] = ThreadPoolManager::getInstance().enqueue(
-            [id, paths, numFaces, fixAlphaBorder, buildId]() {
-                return loadTextureInternal(id, paths, numFaces, fixAlphaBorder, true);
+            [id, paths, numFaces, fixAlphaBorder, heightMap, buildId]() {
+                return loadTextureInternal(id, paths, numFaces, fixAlphaBorder, heightMap, true);
             }
         );
 
     } else {
         // Synchronous loading remains the same
         try {
-            shared = loadTextureInternal(id, paths, numFaces, fixAlphaBorder, false);
+            shared = loadTextureInternal(id, paths, numFaces, fixAlphaBorder, heightMap, false);
             {
                 std::lock_guard<std::mutex> lock(cacheMutex);
-                files[id] = {paths, numFaces, fixAlphaBorder};
+                files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
                 addFileCopy(id, shared);
             }
 
@@ -211,7 +211,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
     }
 
     try {
-        return loadTextureInternal(id, source.paths, source.numFaces, source.fixAlphaBorder, false);
+        return loadTextureInternal(id, source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, false);
     } catch (const std::exception&) {
         // logged where it failed
         return nullptr;
@@ -250,7 +250,7 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     return changed || !found;
 }
 
-std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool trackProgress) {
+std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool trackProgress) {
     uint64_t buildId = std::hash<std::string>{}(id);
 
     if (trackProgress) {
@@ -315,7 +315,8 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
             throw std::runtime_error("Texture is missing texture for face " + std::to_string(f));
         }
 
-        bool success = data[f].loadTextureFromFile(paths[f].c_str());
+        bool success = heightMap ? data[f].loadHeightMapFromFile(paths[f].c_str())
+                                 : data[f].loadTextureFromFile(paths[f].c_str());
         if (!success) {
             if (trackProgress) {
                 ResourceProgress::failBuild(std::hash<std::string>{}(id));

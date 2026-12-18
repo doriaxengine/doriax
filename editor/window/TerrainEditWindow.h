@@ -222,7 +222,7 @@ namespace doriax::editor{
         unsigned char clampByte(float value);
         bool setFileBackedTextureData(Project* project, Texture& texture, const std::string& relativePath, int width, int height, ColorFormat format, int channels, const std::vector<unsigned char>& pixels);
         bool isOwnedEditableTexturePath(const std::string& path, uint32_t sceneId, Entity entity, const TerrainMapRef& ref);
-        bool loadTerrainTextureDataFromPath(Project* project, const std::string& path, TextureData& data);
+        bool loadTerrainTextureDataFromPath(Project* project, const std::string& path, TextureData& data, bool heightMap = false);
         TerrainMapInfo getTerrainMapInfo(Texture& texture);
         std::vector<unsigned char> copyTexturePixels(TextureData& data);
         std::vector<unsigned char> convertTexturePixels(TextureData& data, TerrainMapTarget target);

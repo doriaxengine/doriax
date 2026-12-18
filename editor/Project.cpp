@@ -867,6 +867,7 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
         if (heightMapChanged) {
             terrain.heightMapLoaded = false;
             terrain.needUpdateTerrain = true;
+            terrain.needUpdateFoliage = true;
         }
 
         if (terrainChanged) {
@@ -1065,7 +1066,14 @@ SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* regis
     });
 
     visitComponents(registry->getComponentArray<TerrainComponent>(), [&](TerrainComponent& terrain) {
-        addTexture(terrain.heightMap, false);
+        // Match the terrain renderer before deduplicating against ordinary color textures.
+        if (!terrain.heightMap.isFramebuffer() && !terrain.heightMap.getPath().empty()) {
+            Texture heightMap = terrain.heightMap;
+            heightMap.setHeightMapMode(true);
+            heightMap.setWrapU(TextureWrap::CLAMP_TO_EDGE);
+            heightMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
+            addTexture(heightMap, false);
+        }
         addTexture(terrain.materialMap, false);
         for (Texture& blendMap : terrain.blendMaps) {
             addTexture(blendMap, false);
@@ -3884,14 +3892,17 @@ void editor::Project::applySpriteSheets(const std::map<std::string, SpriteSheetI
     syncSheetSprites();
 }
 
-// the pools keep a file with and without the alpha border fix
+// Invalidate every decode of this file. TexturePool also covers its sampler variants.
 static void invalidateTextureFile(const std::string& path) {
-    Texture kept(path);
-    Texture fixed(path);
-    fixed.setAlphaBorder(TextureAlphaBorder::FIX);
-    for (const std::string& id : {kept.getId(), fixed.getId()}) {
-        TextureDataPool::invalidate(id);
-        TexturePool::invalidate(id);
+    for (bool heightMap : {false, true}) {
+        for (TextureAlphaBorder border : {TextureAlphaBorder::AUTO, TextureAlphaBorder::FIX}) {
+            Texture texture;
+            texture.setHeightMapMode(heightMap);
+            texture.setAlphaBorder(border);
+            texture.setPath(path);
+            TextureDataPool::invalidate(texture.getId());
+            TexturePool::invalidate(texture.getId());
+        }
     }
 }
 

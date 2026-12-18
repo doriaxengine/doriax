@@ -113,6 +113,7 @@ bool setFileBackedHeightTexture(Project* project, Texture& texture, const std::s
         return false;
     }
 
+    texture.setHeightMapMode(true);
     texture.setPath(relativePath);
     texture.setReleaseDataAfterLoad(false);
 
@@ -128,7 +129,7 @@ bool setFileBackedHeightTexture(Project* project, Texture& texture, const std::s
 
     std::array<TextureData, 6> arr;
     arr[0] = seed;
-    auto poolEntry = TextureDataPool::get(relativePath, arr);
+    auto poolEntry = TextureDataPool::get(texture.getId(), arr);
     const bool seedAccepted = poolEntry && poolEntry->at(0).getData() == raw;
     if (!seedAccepted) {
         std::free(raw);

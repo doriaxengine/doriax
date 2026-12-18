@@ -4583,6 +4583,18 @@ uint64_t editor::Catalog::getChangedUpdateFlags(ComponentType compType, void* ol
                           static_cast<EntityReference*>(oldProp.ref)->sceneId != static_cast<EntityReference*>(newProp.ref)->sceneId;
                 break;
             case PropertyType::Custom:
+                // Terrain enumerates each element below its container. The container
+                // itself only needs to catch added or removed elements.
+                if (compType == ComponentType::TerrainComponent) {
+                    const auto& before = *static_cast<TerrainComponent*>(oldComp);
+                    const auto& after = *static_cast<TerrainComponent*>(newComp);
+                    if (name == "ranges") changed = before.ranges.size() != after.ranges.size();
+                    else if (name == "blendMaps") changed = before.blendMaps.size() != after.blendMaps.size();
+                    else if (name == "surfaceLayers") changed = before.surfaceLayers.size() != after.surfaceLayers.size();
+                    else if (name == "foliageLayers") changed = before.foliageLayers.size() != after.foliageLayers.size();
+                    else changed = true;
+                    break;
+                }
                 // Conservative: assume changed for complex types
                 changed = true;
                 break;

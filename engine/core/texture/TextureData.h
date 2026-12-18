@@ -36,6 +36,7 @@ namespace doriax {
         int getNearestPowerOfTwo(int size);
         static bool looksLikeSvg(Data* filedata);
         bool loadSvgTexture(Data* filedata);
+        bool loadFile(const char* filename, bool heightMap);
 
     public:
 
@@ -50,7 +51,8 @@ namespace doriax {
         virtual ~TextureData();
         void copy(const TextureData& v);
         
-        bool loadTexture(Data* filedata);
+        bool loadTexture(Data* filedata, bool heightMap = false);
+        bool loadHeightMapFromFile(const char* filename);
         bool loadTextureFromFile(const char* filename);
         bool loadTextureFromMemory(unsigned char* data, unsigned int dataLength);
 

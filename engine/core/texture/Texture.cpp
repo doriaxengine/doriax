@@ -141,6 +141,7 @@ Texture::Texture(const Texture& rhs){
     svgScale = rhs.svgScale;
     alphaBorder = rhs.alphaBorder;
     alphaBorderAuto = rhs.alphaBorderAuto;
+    heightMap = rhs.heightMap;
 }
 
 Texture& Texture::operator=(const Texture& rhs){
@@ -164,6 +165,7 @@ Texture& Texture::operator=(const Texture& rhs){
         svgScale = rhs.svgScale;
         alphaBorder = rhs.alphaBorder;
         alphaBorderAuto = rhs.alphaBorderAuto;
+        heightMap = rhs.heightMap;
     }
 
     return *this;
@@ -190,6 +192,7 @@ Texture::Texture(Texture&& rhs) noexcept{
     svgScale = rhs.svgScale;
     alphaBorder = rhs.alphaBorder;
     alphaBorderAuto = rhs.alphaBorderAuto;
+    heightMap = rhs.heightMap;
 }
 
 Texture& Texture::operator=(Texture&& rhs) noexcept{
@@ -214,6 +217,7 @@ Texture& Texture::operator=(Texture&& rhs) noexcept{
         svgScale = rhs.svgScale;
         alphaBorder = rhs.alphaBorder;
         alphaBorderAuto = rhs.alphaBorderAuto;
+        heightMap = rhs.heightMap;
     }
 
     return *this;
@@ -267,6 +271,19 @@ bool Texture::operator != ( const Texture& rhs ) const{
 
 Texture::~Texture(){
 
+}
+
+void Texture::setHeightMapMode(bool enabled){
+    if (heightMap == enabled){
+        return;
+    }
+    heightMap = enabled;
+    if (loadFromPath && type == TextureType::TEXTURE_2D){
+        destroy();
+        id = buildPathTextureId();
+        needLoad = true;
+        render = TexturePool::get(getRenderId());
+    }
 }
 
 void Texture::setPath(const std::string& path){
@@ -462,6 +479,9 @@ std::string Texture::buildPathTextureId() const {
     if (isAlphaBorderFixed() && !pathId.empty()) {
         pathId += "|alphaborder";
     }
+    if (heightMap && !pathId.empty()){
+        pathId += "|heightmap";
+    }
     return pathId;
 }
 
@@ -557,7 +577,7 @@ TextureLoadResult Texture::load() {
                 ? TextureData::buildSvgScalePath(paths[f], svgScale)
                 : paths[f];
         }
-        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed());
+        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1);
         if (result && result.data) {
             data = result.data;
             needLoad = false;

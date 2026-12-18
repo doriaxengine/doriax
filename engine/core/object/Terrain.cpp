@@ -30,7 +30,9 @@ bool Terrain::createTerrain(){
 void Terrain::setHeightMap(const std::string& path){
     TerrainComponent& terrain = getComponent<TerrainComponent>();
 
+    terrain.heightMap.setHeightMapMode(true);
     terrain.heightMap.setPath(path);
+    terrain.needUpdateTerrain = true;
 
     terrain.needUpdateTexture = true;
 }

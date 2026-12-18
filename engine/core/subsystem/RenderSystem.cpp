@@ -3439,6 +3439,7 @@ bool RenderSystem::loadTerrainTextures(Entity entity, TerrainComponent& terrain,
         blendMap.setWrapV(TextureWrap::CLAMP_TO_EDGE);
     }
 
+    terrain.heightMap.setHeightMapMode(true);
     textureRender = terrain.heightMap.getRender(&emptyWhite);
     slotTex = shaderData.getTextureIndex(TextureShaderType::HEIGHTMAP);
     if (textureRender){
@@ -3516,6 +3517,7 @@ bool RenderSystem::loadTerrainHeightTexture(TerrainComponent& terrain, ObjectRen
         return true;
     }
 
+    terrain.heightMap.setHeightMapMode(true);
     TextureRender* textureRender = terrain.heightMap.getRender(&emptyWhite);
     if (!textureRender || !textureRender->isCreated()){
         return false;

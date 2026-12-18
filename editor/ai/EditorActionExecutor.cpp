@@ -4566,6 +4566,7 @@ ActionResult EditorActionExecutor::setTerrainTextures(const Json& arguments) {
 
     Texture heightMap;
     if (readTexture("heightmap_path", heightMap)) {
+        heightMap.setHeightMapMode(true);
         multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, ComponentType::TerrainComponent,
                                           "heightMap", heightMap, terrainChanged(true));
     }

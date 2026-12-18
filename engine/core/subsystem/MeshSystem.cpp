@@ -3166,6 +3166,7 @@ bool MeshSystem::raycastTerrainSurface(const Ray& ray, TerrainComponent& terrain
     int bytesPerChannel = 1;
 
     if (!terrain.heightMap.empty() && !terrain.heightMap.isFramebuffer()){
+        terrain.heightMap.setHeightMapMode(true);
         terrain.heightMap.setReleaseDataAfterLoad(false);
         TextureLoadResult result = terrain.heightMap.load();
         if (result.state == ResourceLoadState::Finished && result.data && terrain.heightMap.getData().getData()){
@@ -3470,6 +3471,7 @@ void MeshSystem::resetTerrainToUnbuilt(TerrainComponent& terrain, MeshComponent&
 bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
     // Check heightmap loading state BEFORE clearing buffers to avoid leaving
     // the mesh with empty data when the heightmap is still loading.
+    terrain.heightMap.setHeightMapMode(true);
     terrain.heightMap.setReleaseDataAfterLoad(false);
 
     if (!terrain.heightMap.empty()){

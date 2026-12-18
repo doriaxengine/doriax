@@ -53,6 +53,7 @@ namespace doriax{
             TextureAlphaBorder alphaBorder;
             // what AUTO means here, set by the system that draws the texture
             bool alphaBorderAuto;
+            bool heightMap = false;
 
             void reloadAlphaBorder(bool wasFixed);
             void takePooledRender();
@@ -64,6 +65,9 @@ namespace doriax{
             Texture(Framebuffer* framebuffer);
             Texture(TextureWrap wrapU, TextureWrap wrapV);
 
+            // Keep the red channel of 16-bit terrain sources at full precision.
+            void setHeightMapMode(bool enabled);
+            bool isHeightMapMode() const { return heightMap; }
             void setPath(const std::string& path);
             void setData(const std::string& id, TextureData data);
             void setId(const std::string& id);

@@ -14,6 +14,7 @@ using namespace doriax::editor;
 
 Texture* editor::TerrainMapUtils::findTexture(TerrainComponent& terrain, const TerrainMapRef& ref){
     if (ref.target == TerrainMapTarget::HeightMap){
+        terrain.heightMap.setHeightMapMode(true);
         return &terrain.heightMap;
     }
     if (ref.target == TerrainMapTarget::BlendMap){

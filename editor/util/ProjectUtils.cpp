@@ -181,6 +181,9 @@ bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, Compon
 Texture editor::ProjectUtils::slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path) {
     // no path clears the slot, keeping its clamp
     Texture texture = path.empty() ? Texture() : Texture(path);
+    if (component == ComponentType::TerrainComponent && property == "heightMap") {
+        texture.setHeightMapMode(true);
+    }
     if (isEdgeClampedSlot(scene, entity, component, property)) {
         texture.setWrapU(TextureWrap::CLAMP_TO_EDGE);
         texture.setWrapV(TextureWrap::CLAMP_TO_EDGE);
