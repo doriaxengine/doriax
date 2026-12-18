@@ -1549,13 +1549,9 @@ void RenderSystem::destroyFroxelHistory(){
     history.frame = 0;
 }
 
-void RenderSystem::updateFroxelHistory(bool enabled){
+void RenderSystem::ensureFroxelHistory(){
     auto& history = froxelHistory;
-    if (!enabled){
-        if (history.ready || history.failed) destroyFroxelHistory();
-        return;
-    }
-    if (history.ready || history.failed) return;
+    if (history.ready || history.failed || Engine::isAsyncThread()) return;
     if (!TextureRender::supportsStorageImage(ColorFormat::RGBA)){
         history.failed = true;
         Log::warn("RGBA storage images unavailable, using single-frame volumetric fog");
@@ -1607,6 +1603,10 @@ void RenderSystem::updateFroxels(bool enabled){
 
 void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camera){
     if (!froxelReady || !hasFog || camera.type == CameraType::CAMERA_UI || currentUnderwater) return;
+    // All materials in this view use world distances, including analytic fallbacks
+    // and frames where no directional light contributes to the volume.
+    fs_fog.height.z = 1.0f;
+    if (!hasLights) return;
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent* sun = nullptr;
     Entity sunEntity = NULL_ENTITY;
@@ -1618,8 +1618,6 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
             break;
         }
     }
-    // Keep extinction in world units even when the sun fades to zero.
-    fs_volume.range.y = 1.0f;
     if (!sun || sun->worldDirection == Vector3::ZERO) return;
     const float extent = std::min(froxelDistance, camera.farClip - (effectView.perspective ? 0.0f : camera.nearClip));
     if (extent <= 0.0f) return;
@@ -1630,7 +1628,7 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     params.forwardRange = Vector4(effectView.forward.x, effectView.forward.y, effectView.forward.z, extent);
     params.medium = Vector4(fs_fog.color_type.w, std::max(0.0f, fs_fog.density_start_end.x),
                             fs_fog.density_start_end.z, fs_fog.density_start_end.w);
-    params.heightPhase = Vector4(fs_fog.height.x, fs_fog.height.z > 0.5f ? fs_fog.height.y : 0.0f, froxelAnisotropy, 0.0f);
+    params.heightPhase = Vector4(fs_fog.height.x, fs_fog.height.y, froxelAnisotropy, 0.0f);
     const Vector3 direction = -sun->worldDirection.normalized();
     params.toSun = Vector4(direction.x, direction.y, direction.z, 0.0f);
     params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
@@ -1648,7 +1646,9 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     }
     auto& history = froxelHistory;
     bool submitted = false;
-    if (history.ready && params.heightPhase.w > 0.0f){
+    const bool temporalShadows = froxelTemporal && params.heightPhase.w > 0.0f;
+    if (temporalShadows) ensureFroxelHistory();
+    if (temporalShadows && history.ready){
         // Cuts and skipped passes invalidate history. Medium, phase and light color
         // are evaluated from this frame's parameters, never accumulated.
         const bool reuse = history.frame && history.lastDraw + 1 == froxelDraw &&
@@ -1679,9 +1679,11 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
             {{"Froxels", &params, sizeof(params)}, {"History", &temporal, sizeof(temporal)}},
             {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}},
             atlas, &history.visibility[1 - write]);
+        // A failed attempt still needs the textures for retry. Only a successful
+        // dispatch leaves a nonzero frame that can be reprojected.
+        history.lastDraw = froxelDraw;
         if (submitted){
             ++history.frame;
-            history.lastDraw = froxelDraw;
             history.camera = cameraEntity;
             history.sun = sunEntity;
             history.viewProjection = camera.viewProjectionMatrix;
@@ -1708,6 +1710,8 @@ bool RenderSystem::loadAndProcessFog(){
 
     FogComponent* fog = disableFog ? nullptr : scene->findComponentFromIndex<FogComponent>(0);
     hasFog = false;
+    heightFogEnabled = fog && fog->heightEnabled;
+    froxelTemporal = fog && fog->volumetricTemporal;
     if (fog){
         hasFog = true;
         froxelDistance = fog->volumetricDistance;
@@ -1724,7 +1728,7 @@ bool RenderSystem::loadAndProcessFog(){
 
         fs_fog.color_type = Vector4(fog->color.x, fog->color.y, fog->color.z, fogTypeI);
         fs_fog.density_start_end = Vector4(fog->density, 0.0, fog->linearStart, fog->linearEnd);
-        fs_fog.height = Vector4(fog->baseHeight, std::max(0.0f, fog->heightFalloff), fog->heightEnabled ? 1.0f : 0.0f, 0.0f);
+        fs_fog.height = Vector4(fog->baseHeight, heightFogEnabled ? std::max(0.0f, fog->heightFalloff) : 0.0f, 0.0f, 0.0f);
     }
 
     // taking the sky's color is a variant of the meshes the sky does not light, kept once taken
@@ -1735,7 +1739,11 @@ bool RenderSystem::loadAndProcessFog(){
     }
 
     updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f);
-    if (!Engine::isAsyncThread()) updateFroxelHistory(froxelReady && fog && fog->volumetricTemporal);
+    // Keep the textures across brief gaps in shadow coverage, then reclaim them.
+    constexpr unsigned int historyIdleFrames = 60;
+    if (!Engine::isAsyncThread() && (froxelHistory.ready || froxelHistory.failed) &&
+            (!froxelTemporal || (froxelHistory.ready && froxelDraw - froxelHistory.lastDraw >= historyIdleFrames)))
+        destroyFroxelHistory();
     return hasFog;
 }
 
@@ -11205,6 +11213,7 @@ void RenderSystem::setEffectView(Entity cameraEntity, const CameraComponent& cam
     // the fog looks toward the sky as the pass does
     fs_fog.eye = Vector4(effectView.eye.x, effectView.eye.y, effectView.eye.z, effectView.perspective ? 1.0f : 0.0f);
     fs_fog.forward_skyBlend = Vector4(effectView.forward.x, effectView.forward.y, effectView.forward.z, fs_fog.forward_skyBlend.w);
+    fs_fog.height.z = heightFogEnabled ? 1.0f : 0.0f;
     fs_fog.height.w = camera.nearClip;
     fs_fog.reflectionPlane = camera.reflectionPlane;
     fs_volume.range = Vector4(0, 0, 0, 0);
