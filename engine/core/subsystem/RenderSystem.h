@@ -112,7 +112,7 @@ namespace doriax{
 		Vector4 eye;              // of the pass; w = 1 for a perspective one
 		Vector4 forward_skyBlend; // where the pass looks, and how much the fog takes the sky's color
 		Vector4 skyEnvironment;   // the sky's tint and rotation, as its lighting maps are read
-		Vector4 height;           // base Y, falloff, enabled, orthographic near distance
+		Vector4 height;           // base Y, effective falloff, use world distance, orthographic near distance
 		Vector4 reflectionPlane;  // world-space oblique near plane, zero for ordinary views
 	} fs_fog_t;
 
@@ -684,6 +684,7 @@ namespace doriax{
 		fs_lighting2d_t fs_lighting2d;
 		fs_shadows_t fs_shadows;
 		fs_fog_t fs_fog;
+		bool heightFogEnabled = false;
 		struct {
 			Matrix4 viewProjection;
 			Vector4 range; // reciprocal axial range, zero outside the main pass
@@ -692,6 +693,7 @@ namespace doriax{
 		TextureRender froxelTexture;
 		bool froxelReady = false;
 		bool froxelFailed = false;
+		bool froxelTemporal = false;
 		float froxelDistance = 0.0f;
 		float froxelAnisotropy = 0.0f;
 		void updateFroxels(bool enabled);
@@ -711,7 +713,7 @@ namespace doriax{
 			float cascades = 0.0f;
 		} froxelHistory;
 		unsigned int froxelDraw = 0;
-		void updateFroxelHistory(bool enabled);
+		void ensureFroxelHistory();
 		void destroyFroxelHistory();
 		void drawFroxels(Entity cameraEntity, const CameraComponent& camera);
 		void destroyFroxels();

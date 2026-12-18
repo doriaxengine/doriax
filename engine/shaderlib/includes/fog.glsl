@@ -4,7 +4,7 @@ uniform u_fs_fog {
     vec4 eye;              // of the pass; w = 1 for a perspective one
     vec4 forward_skyBlend; // where the pass looks, and how much the fog takes the sky's color
     vec4 skyEnvironment;   // the sky's tint, and its rotation in w (radians)
-    vec4 height;          // base Y, falloff, enabled, orthographic near distance
+    vec4 height;          // base Y, effective falloff, use world distance, orthographic near distance
     vec4 reflectionPlane; // world-space plane, zero outside planar reflections
 } fog;
 
@@ -52,7 +52,7 @@ float fogHeightWeight(float startY, float endY){
     return mix(1.0, mean, high / (high - low));
 }
 
-float heightFogDistance(){
+float worldFogDistance(){
     vec3 ray = v_position - fog.eye.xyz;
     if (fog.eye.w < 0.5){
         // Parallel rays start on the near plane, even when it is behind the eye.
@@ -83,13 +83,7 @@ vec3 getFogColor(vec3 color, vec3 coverage){
 
     float fogFactor = 0.0;
     const float LOG2 = 1.442695;
-    float fogDist = fog.height.z > 0.5 ? heightFogDistance() : gl_FragCoord.z / gl_FragCoord.w;
-    #ifdef USE_FROXELS
-        if (volumeFog.rangeInfo.y > 0.0 && fog.height.z < 0.5){
-            vec3 ray = v_position - fog.eye.xyz;
-            fogDist = fog.eye.w > 0.5 ? length(ray) : max(dot(ray, fog.forward_skyBlend.xyz) - fog.height.w, 0.0);
-        }
-    #endif
+    float fogDist = fog.height.z > 0.5 ? worldFogDistance() : gl_FragCoord.z / gl_FragCoord.w;
     if (fogType == 0){
         fogFactor = (fogLinearEnd - fogDist)/(fogLinearEnd - fogLinearStart);
     }else if (fogType == 1){

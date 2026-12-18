@@ -204,6 +204,10 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
         }
     }
     for (const spirv_cross::Resource& ub_res: res.uniform_buffers) {
+        if (!compiler->get_type(ub_res.type_id).array.empty()) {
+            fprintf(stderr, "%s: arrays of uniform blocks are not supported ('%s')\n", input.filename.c_str(), ub_res.name.c_str());
+            return false;
+        }
         const spirv_cross::SPIRType& ub_type = compiler->get_type(ub_res.base_type_id);
         for (int m_index = 0; m_index < (int)ub_type.member_types.size(); m_index++) {
             const spirv_cross::SPIRType& m_type = compiler->get_type(ub_type.member_types[m_index]);
@@ -221,6 +225,12 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
                     return false;
                 }
             }
+        }
+    }
+    for (const auto& buffer : res.storage_buffers) {
+        if (!compiler->get_type(buffer.type_id).array.empty()) {
+            fprintf(stderr, "%s: arrays of storage buffers are not supported ('%s')\n", input.filename.c_str(), buffer.name.c_str());
+            return false;
         }
     }
     if (input.stage_type == STAGE_COMPUTE) {

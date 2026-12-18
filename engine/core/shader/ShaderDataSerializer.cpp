@@ -625,6 +625,13 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
         for (const ShaderUniformBlock& block : stage.uniformblocks) {
             if (block.uniforms.size() > kMaxUniforms)
                 return ShaderDataSerializerHelper::setErr(err, "Too many members in " + block.name + " (limit " + std::to_string(kMaxUniforms) + ")");
+            if (shaderData.lang == ShaderLang::GLSL && !block.flattened) {
+                for (const auto& uniform : block.uniforms) {
+                    if (uniform.type == ShaderUniformType::MAT3)
+                        return ShaderDataSerializerHelper::setErr(err, "OpenGL and GLES require mat3 '" + uniform.name +
+                            "' in a float-only uniform block. Move it out of the mixed block '" + block.name + "'");
+                }
+            }
         }
     }
     return true;
