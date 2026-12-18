@@ -1076,8 +1076,10 @@ ShaderData editor::ShaderBuilder::convertToShaderData(
             st.binding = tex.binding;
             st.slot = texCount++;
             st.type = mapTextureType(tex.type);
-            st.samplerType = hasAnnotation(args, "image_sample_type", tex.name, "unfilterable_float")
-                ? TextureSamplerType::UNFILTERABLE_FLOAT : mapSamplerType(tex.sampler_type);
+            st.samplerType = mapSamplerType(tex.sampler_type);
+            if (st.samplerType == TextureSamplerType::FLOAT &&
+                hasAnnotation(args, "image_sample_type", tex.name, "unfilterable_float"))
+                st.samplerType = TextureSamplerType::UNFILTERABLE_FLOAT;
             stage.textures.push_back(st);
         }
 
@@ -2016,9 +2018,12 @@ ShaderData editor::ShaderBuilder::buildComputeShader(const std::filesystem::path
     std::vector<shadercompiler::input_t> inputs;
     std::vector<shadercompiler::spirv_t> spirv(1);
     std::vector<shadercompiler::spirvcross_t> output(1);
-    if (!shadercompiler::load_input(inputs, args) || !shadercompiler::compile_to_spirv(spirv, inputs, args) ||
+    if (!shadercompiler::load_input(inputs, args) || !shadercompiler::compile_to_spirv(spirv, inputs, args, &args.fileBuffers) ||
             !shadercompiler::compile_to_lang(output, spirv, inputs, args))
         throw std::runtime_error("Cannot compile compute shader " + args.comp_file);
+
+    // Reflect sampling pragmas from the main file alongside the includes read by glslang.
+    args.fileBuffers.emplace(args.comp_file, std::move(inputs.front().source));
 
     ShaderData data = convertToShaderData(output, inputs, args);
     const auto error = getShaderDataError(data);

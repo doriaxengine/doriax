@@ -544,9 +544,8 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
             if (shaderData.stages.size() != 1)
                 return ShaderDataSerializerHelper::setErr(err, "Compute shaders require a single stage");
             if (sampled || !stage.samplers.empty() || !stage.textureSamplerPairs.empty()) {
-                if (sampled > 2 || stage.samplers.size() != sampled || stage.textureSamplerPairs.size() != sampled ||
-                    !stage.storagebuffers.empty() || stage.storageImages.empty())
-                    return ShaderDataSerializerHelper::setErr(err, "Compute sampling requires storage images and no storage buffers");
+                if (sampled > 16 || stage.samplers.size() != sampled || stage.textureSamplerPairs.size() != sampled)
+                    return ShaderDataSerializerHelper::setErr(err, "Compute supports up to 16 sampled textures with one sampler each");
                 const bool vulkan = shaderData.lang == ShaderLang::SPIRV;
                 for (size_t i = 0; i < sampled; ++i) {
                     const auto& tex = stage.textures[i];
@@ -555,11 +554,21 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
                     if (tex.set != (vulkan ? 1 : 0) || smp.set != tex.set ||
                         tex.binding != (vulkan ? 16 : 0) + int(i) || smp.binding != (vulkan ? 48 : 0) + int(i) ||
                         tex.slot != i || smp.slot != i || pair.slot != i || tex.name.empty() || smp.name.empty() ||
-                        (i && (tex.name == stage.textures[0].name || smp.name == stage.samplers[0].name ||
-                               tex.type == stage.textures[0].type || smp.type == stage.samplers[0].type ||
-                               pair.textureName == stage.textureSamplerPairs[0].textureName ||
-                               pair.samplerName == stage.textureSamplerPairs[0].samplerName)))
+                        pair.name.empty() || (tex.type != TextureType::TEXTURE_2D && tex.type != TextureType::TEXTURE_3D))
                         return ShaderDataSerializerHelper::setErr(err, "Invalid compute texture binding");
+                    if (tex.samplerType == TextureSamplerType::UINT || tex.samplerType == TextureSamplerType::SINT)
+                        return ShaderDataSerializerHelper::setErr(err, "Integer compute textures are unsupported: " + tex.name);
+                    for (size_t j = 0; j < i; ++j) {
+                        const auto& other = stage.textureSamplerPairs[j];
+                        if (tex.name == stage.textures[j].name)
+                            return ShaderDataSerializerHelper::setErr(err, "Duplicate compute texture name: " + tex.name);
+                        if (smp.name == stage.samplers[j].name)
+                            return ShaderDataSerializerHelper::setErr(err, "Duplicate compute sampler name: " + smp.name);
+                        if (pair.name == other.name)
+                            return ShaderDataSerializerHelper::setErr(err, "Duplicate compute texture-sampler pair: " + pair.name);
+                        if (pair.textureName == other.textureName || pair.samplerName == other.samplerName)
+                            return ShaderDataSerializerHelper::setErr(err, "Each compute texture needs a distinct sampler");
+                    }
                     const auto texture = std::find_if(stage.textures.begin(), stage.textures.end(),
                         [&](const ShaderTexture& t){ return t.name == pair.textureName; });
                     const auto sampler = std::find_if(stage.samplers.begin(), stage.samplers.end(),
@@ -567,9 +576,16 @@ bool ShaderDataSerializer::validate(const ShaderData& shaderData, std::string* e
                     if (texture == stage.textures.end() || sampler == stage.samplers.end() ||
                         !((texture->type == TextureType::TEXTURE_2D && texture->samplerType == TextureSamplerType::DEPTH &&
                            sampler->type == SamplerType::COMPARISON) ||
-                          (texture->type == TextureType::TEXTURE_3D && texture->samplerType == TextureSamplerType::FLOAT &&
-                           sampler->type == SamplerType::FILTERING)))
-                        return ShaderDataSerializerHelper::setErr(err, "Expected a shadow atlas or a filterable 3D texture");
+                          (texture->samplerType == TextureSamplerType::FLOAT &&
+                           (sampler->type == SamplerType::FILTERING || sampler->type == SamplerType::NONFILTERING)) ||
+                          (texture->samplerType == TextureSamplerType::UNFILTERABLE_FLOAT && sampler->type == SamplerType::NONFILTERING)))
+                        return ShaderDataSerializerHelper::setErr(err, "Invalid compute texture and sampler types for " + pair.textureName);
+                }
+                for (const auto& buffer : stage.storagebuffers) {
+                    if ((vulkan && ((buffer.binding >= 16 && buffer.binding < 16 + int(sampled)) ||
+                                    (buffer.binding >= 48 && buffer.binding < 48 + int(sampled)))) ||
+                        (shaderData.lang == ShaderLang::HLSL && buffer.readonly && buffer.binding < int(sampled)))
+                        return ShaderDataSerializerHelper::setErr(err, "Storage buffer and sampled texture binding collision");
                 }
             }
             // Sokol's Metal validator multiplies all three dimensions as signed ints.

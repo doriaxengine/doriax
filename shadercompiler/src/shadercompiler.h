@@ -353,7 +353,8 @@ namespace shadercompiler{
     // The functions of a source, its globals under ""; false when it does not parse
     bool parse_functions(std::map<std::string, function_t>& functions, std::string& log, const input_t& input, const args_t& args);
 
-    bool compile_to_spirv(std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args);
+    bool compile_to_spirv(std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args,
+                          std::unordered_map<std::string, std::string>* includedSources = nullptr);
 
     bool compile_to_lang(std::vector<spirvcross_t>& spirvcrossvec, const std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args);
 }

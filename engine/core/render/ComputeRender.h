@@ -41,11 +41,11 @@ namespace doriax {
         bool load(const std::string& path);
         // Counts are workgroups, not individual threads.
         // Bind buffers and uniforms by GLSL block name and images by GLSL uniform name.
+        // Each sampled texture supplies its own sampler. Bind by texture name.
         bool dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
                       const std::vector<Uniforms>& uniforms = {},
                       const std::vector<Image>& images = {},
-                      TextureRender* shadowAtlas = nullptr,
-                      TextureRender* sampledVolume = nullptr);
+                      const std::vector<Image>& textures = {});
         void destroy();
 
     private:

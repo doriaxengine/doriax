@@ -1678,7 +1678,7 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
         submitted = history.program.dispatch(fogColumns / 8, fogRows / 8, 1, {},
             {{"Froxels", &params, sizeof(params)}, {"History", &temporal, sizeof(temporal)}},
             {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}},
-            atlas, &history.visibility[1 - write]);
+            {{"u_shadowAtlas", atlas}, {"previousVisibility", &history.visibility[1 - write]}});
         // A failed attempt still needs the textures for retry. Only a successful
         // dispatch leaves a nonzero frame that can be reprojected.
         history.lastDraw = froxelDraw;
@@ -1698,7 +1698,7 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     if (!submitted){
         history.frame = 0;
         submitted = froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
-                                           {{"volume", &froxelTexture}}, atlas);
+                                           {{"volume", &froxelTexture}}, {{"u_shadowAtlas", atlas}});
     }
     if (submitted){
         fs_volume.viewProjection = camera.viewProjectionMatrix;

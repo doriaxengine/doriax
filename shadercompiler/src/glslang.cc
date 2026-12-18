@@ -29,12 +29,15 @@ using namespace shadercompiler;
 class FileIncluder : public glslang::TShader::Includer {
 private:
     std::vector<std::string> localDirectories;
+    std::unordered_map<std::string, std::string>* includedSources;
+    size_t searchPaths = 0;
     std::set<std::string> includedFiles;
 
     IncludeResult* newIncludeResult(const std::string& path, std::ifstream& file, int length) const {
         char* content = new char [length];
         file.seekg(0, file.beg);
         file.read(content, length);
+        if (includedSources) includedSources->try_emplace(path, content, length);
         return new IncludeResult(path, content, length, content);
     }
 
@@ -44,13 +47,15 @@ private:
     }
 
 public:
+    explicit FileIncluder(std::unordered_map<std::string, std::string>* sources) : includedSources(sources) {}
+
     virtual IncludeResult* includeLocal(const char* headerName, 
                                         const char* includerName, 
                                         size_t inclusionDepth) override {
         
-        localDirectories.resize((int)inclusionDepth + (int)localDirectories.size());
-        if (inclusionDepth == 1)
-            localDirectories.back() = getDirectory(includerName);
+        // Retain only the search paths and the current chain of parent files.
+        localDirectories.resize(searchPaths + inclusionDepth);
+        localDirectories.back() = getDirectory(includerName);
 
         for (auto it = localDirectories.rbegin(); it != localDirectories.rend(); ++it) {
             std::string path = *it + '/' + headerName;
@@ -83,6 +88,7 @@ public:
 
     void addLocalDirectory(const std::string& dir) {
         localDirectories.push_back(dir);
+        searchPaths = localDirectories.size();
     }
 
     virtual std::set<std::string> getIncludedFiles() {
@@ -533,7 +539,8 @@ bool shadercompiler::parse_functions(std::map<std::string, function_t>& function
     return parsed;
 }
 
-bool shadercompiler::compile_to_spirv(std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args){
+bool shadercompiler::compile_to_spirv(std::vector<spirv_t>& spirvvec, const std::vector<input_t>& inputs, const args_t& args,
+                                      std::unordered_map<std::string, std::string>* includedSources){
     glslang::InitializeProcess();
 
     std::list<glslang::TShader*> shaders;
@@ -542,7 +549,7 @@ bool shadercompiler::compile_to_spirv(std::vector<spirv_t>& spirvvec, const std:
     if (args.useBuffers) {
         includer = std::make_unique<BufferIncluder>(args.fileBuffers);
     } else {
-        includer = std::make_unique<FileIncluder>();
+        includer = std::make_unique<FileIncluder>(includedSources);
         if (!args.include_dir.empty())
             static_cast<FileIncluder*>(includer.get())->addLocalDirectory(args.include_dir);
     }

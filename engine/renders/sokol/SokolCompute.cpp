@@ -17,8 +17,11 @@ struct ComputeRender::Impl {
     std::vector<ShaderStorageBuffer> buffers;
     std::vector<ShaderUniformBlock> uniforms;
     std::vector<ShaderStorageImage> images;
-    int shadowView = -1, shadowSampler = -1;
-    int volumeView = -1, volumeSampler = -1;
+    struct Sample {
+        ShaderTexture texture;
+        ShaderSampler sampler;
+    };
+    std::vector<Sample> samples;
 
     ~Impl(){
         if (pipeline.id && sg_isvalid()){
@@ -48,6 +51,7 @@ bool ComputeRender::create(const ShaderData& data){
         return false;
     const auto& stage = data.stages.front();
     if (stage.type != ShaderStageType::COMPUTE || (!stage.bytecode.data && stage.source.empty()) ||
+        int(stage.textures.size()) > sg_query_limits().max_texture_bindings_per_stage ||
         int(stage.storageImages.size()) > sg_query_limits().max_storage_image_bindings_per_stage ||
         int(stage.storagebuffers.size()) > sg_query_limits().max_storage_buffer_bindings_per_stage)
         return false;
@@ -93,13 +97,13 @@ bool ComputeRender::create(const ShaderData& data){
     desc.compute = true;
     next->pipeline = sg_make_pipeline(desc);
     if (sg_query_pipeline_state(next->pipeline) != SG_RESOURCESTATE_VALID) return false;
-    for (const auto& texture : stage.textures){
-        if (texture.type == TextureType::TEXTURE_3D) next->volumeView = texture.slot;
-        else next->shadowView = texture.slot;
-    }
-    for (const auto& sampler : stage.samplers){
-        if (sampler.type == SamplerType::COMPARISON) next->shadowSampler = sampler.slot;
-        else next->volumeSampler = sampler.slot;
+    // Reflection lists can have different orders. The validated pairs connect them by name.
+    for (const auto& pair : stage.textureSamplerPairs){
+        auto texture = std::find_if(stage.textures.begin(), stage.textures.end(),
+            [&](const ShaderTexture& t){ return t.name == pair.textureName; });
+        auto sampler = std::find_if(stage.samplers.begin(), stage.samplers.end(),
+            [&](const ShaderSampler& s){ return s.name == pair.samplerName; });
+        next->samples.push_back({*texture, *sampler});
     }
     next->images = stage.storageImages;
     next->buffers = stage.storagebuffers;
@@ -110,35 +114,34 @@ bool ComputeRender::create(const ShaderData& data){
 
 bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& buffers,
                              const std::vector<Uniforms>& uniforms, const std::vector<Image>& images,
-                             TextureRender* shadowAtlas, TextureRender* sampledVolume){
+                             const std::vector<Image>& textures){
     if (!impl || !isSupported() || x <= 0 || y <= 0 || z <= 0 || x > 65535 || y > 65535 || z > 65535 ||
-        images.size() != impl->images.size() || buffers.size() != impl->buffers.size() || uniforms.size() != impl->uniforms.size() ||
+        textures.size() != impl->samples.size() || images.size() != impl->images.size() ||
+        buffers.size() != impl->buffers.size() || uniforms.size() != impl->uniforms.size() ||
         sg_query_pipeline_state(impl->pipeline) != SG_RESOURCESTATE_VALID)
         return false;
 
     // Validate everything before opening a pass. Reflection order can vary by backend.
     sg_bindings bindings = {};
-    if ((impl->shadowView >= 0) != (shadowAtlas != nullptr) ||
-        (impl->volumeView >= 0) != (sampledVolume != nullptr)) return false;
-    if (shadowAtlas){
-        auto& texture = shadowAtlas->backend;
-        if (!texture.isCreated() || sg_query_image_type(texture.get()) != SG_IMAGETYPE_2D ||
-            !sg_query_pixelformat(sg_query_image_pixelformat(texture.get())).depth ||
+    for (const auto& sample : impl->samples){
+        auto it = std::find_if(textures.begin(), textures.end(),
+            [&](const Image& input){ return input.name == sample.texture.name; });
+        if (it == textures.end() || !it->texture || !it->texture->isCreated()) return false;
+        auto& texture = it->texture->backend;
+        const auto type = sample.texture.type == TextureType::TEXTURE_3D ? SG_IMAGETYPE_3D : SG_IMAGETYPE_2D;
+        if (sg_query_image_type(texture.get()) != type || sg_query_image_sample_count(texture.get()) != 1 ||
             sg_query_view_state(texture.getView()) != SG_RESOURCESTATE_VALID ||
-            sg_query_sampler_state(texture.getSampler()) != SG_RESOURCESTATE_VALID ||
-            sg_query_sampler_desc(texture.getSampler()).compare == SG_COMPAREFUNC_NEVER) return false;
-        bindings.views[impl->shadowView] = texture.getView();
-        bindings.samplers[impl->shadowSampler] = texture.getSampler();
-    }
-    if (sampledVolume){
-        auto& texture = sampledVolume->backend;
-        if (!texture.isCreated() || sg_query_image_type(texture.get()) != SG_IMAGETYPE_3D ||
-            !sg_query_pixelformat(sg_query_image_pixelformat(texture.get())).filter ||
-            sg_query_view_state(texture.getView()) != SG_RESOURCESTATE_VALID ||
-            sg_query_sampler_state(texture.getSampler()) != SG_RESOURCESTATE_VALID ||
-            sg_query_sampler_desc(texture.getSampler()).compare != SG_COMPAREFUNC_NEVER) return false;
-        bindings.views[impl->volumeView] = texture.getView();
-        bindings.samplers[impl->volumeSampler] = texture.getSampler();
+            sg_query_sampler_state(texture.getSampler()) != SG_RESOURCESTATE_VALID) return false;
+        const auto format = sg_query_pixelformat(sg_query_image_pixelformat(texture.get()));
+        const auto sampler = sg_query_sampler_desc(texture.getSampler());
+        if ((sampler.compare != SG_COMPAREFUNC_NEVER) != (sample.sampler.type == SamplerType::COMPARISON) ||
+            (sample.texture.samplerType == TextureSamplerType::DEPTH && !format.depth) ||
+            (sample.texture.samplerType == TextureSamplerType::FLOAT && !format.filter) ||
+            (sample.sampler.type == SamplerType::NONFILTERING &&
+             (sampler.min_filter == SG_FILTER_LINEAR || sampler.mag_filter == SG_FILTER_LINEAR ||
+              sampler.mipmap_filter == SG_FILTER_LINEAR))) return false;
+        bindings.views[sample.texture.slot] = texture.getView();
+        bindings.samplers[sample.sampler.slot] = texture.getSampler();
     }
     const SokolTexture* volumes[SOKOL_STORAGEBUFFER_VIEW_SLOT_OFFSET - SOKOL_STORAGEIMAGE_VIEW_SLOT_OFFSET] = {};
     for (const auto& block : impl->buffers){
@@ -160,9 +163,11 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
     for (const auto& image : impl->images){
         auto it = std::find_if(images.begin(), images.end(), [&](const Image& i){ return i.name == image.name; });
         if (it == images.end() || !it->texture || !it->texture->isCreated() ||
-            (sampledVolume && sampledVolume->backend.get().id == it->texture->backend.get().id) ||
             it->texture->getColorFormat() != image.format)
             return false;
+        for (const auto& input : textures){
+            if (input.texture->backend.get().id == it->texture->backend.get().id) return false;
+        }
         const auto type = image.type == TextureType::TEXTURE_3D ? SG_IMAGETYPE_3D : SG_IMAGETYPE_2D;
         if (sg_query_image_type(it->texture->backend.get()) != type) return false;
         const sg_view view = it->texture->backend.getStorageView();
@@ -185,7 +190,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
     pass.compute = true;
     sg_begin_pass(pass);
     sg_apply_pipeline(impl->pipeline);
-    if (!impl->buffers.empty() || !impl->images.empty() || shadowAtlas || sampledVolume)
+    if (!impl->buffers.empty() || !impl->images.empty() || !textures.empty())
         sg_apply_bindings(bindings);
     for (const auto& image : impl->images){
         if (volumes[image.slot]) volumes[image.slot]->bindStorageVolume(image.binding, image.writeonly);

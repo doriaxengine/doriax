@@ -185,12 +185,11 @@ static bool validate_uniform_blocks_and_separate_image_samplers(const spirv_cros
         return false;
     }
     if (input.stage_type == STAGE_COMPUTE && (res.storage_images.size() > MaxStorageImages ||
-            res.separate_images.size() != res.separate_samplers.size() || res.separate_images.size() > 2 ||
-            (!res.separate_images.empty() && (!res.storage_buffers.empty() || res.storage_images.empty())) ||
+            res.separate_images.size() != res.separate_samplers.size() || res.separate_images.size() > MaxImages ||
             res.storage_buffers.size() > MaxStorageBuffers ||
             res.uniform_buffers.size() > MaxUniformBlocks)) {
-        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks. One shadow atlas and one sampled volume are allowed with storage images and no storage buffers\n",
-                input.filename.c_str(), MaxStorageBuffers, MaxStorageImages, MaxUniformBlocks);
+        fprintf(stderr, "%s: compute supports up to %d storage buffers, %d storage images and %d uniform blocks. Use up to %d sampled textures with one sampler each\n",
+                input.filename.c_str(), MaxStorageBuffers, MaxStorageImages, MaxUniformBlocks, MaxImages);
         return false;
     }
     for (const auto& image : res.storage_images) {
@@ -354,7 +353,8 @@ static void fix_bind_slots(spirv_cross::Compiler* compiler, const stage_type_t s
     uint32_t bufferBinding = base_slot(lang, stage_type, BindingType::STORAGE_BUFFER);
     // Metal uses the same texture indices for sampled and writable images.
     uint32_t imageBinding = lang && *lang == LANG_MSL ? uint32_t(shader_resources.separate_images.size()) : 0;
-    const bool sharedUav = lang && *lang == LANG_HLSL && !shader_resources.storage_images.empty();
+    const bool sharedUav = lang && *lang == LANG_HLSL && stage_type == STAGE_COMPUTE;
+    if (sharedUav) bufferBinding = uint32_t(shader_resources.separate_images.size());
     for (const auto& res : shader_resources.storage_buffers) {
         const bool uav = sharedUav && !compiler->get_buffer_block_flags(res.id).get(spv::DecorationNonWritable);
         compiler->set_decoration(res.id, spv::DecorationDescriptorSet, descriptor_set(lang, BindingType::STORAGE_BUFFER));
