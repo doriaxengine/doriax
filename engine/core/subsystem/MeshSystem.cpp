@@ -3523,8 +3523,6 @@ bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
     createPlaneNodeSubmesh(1, terrain, mesh, 1, 1, terrain.resolution/2, terrain.resolution/2);
     mesh.submeshes[1].generated = true;
 
-    updateTerrainAutoRanges(terrain);
-
     float rootNodeSize = terrain.terrainSize / terrain.rootGridSize;
 
     if (terrain.autoSetRanges){
@@ -4195,26 +4193,24 @@ void MeshSystem::updateTerrainAutoRanges(TerrainComponent& terrain){
 
     CameraComponent& camera = scene->getComponent<CameraComponent>(scene->getRenderCamera());
 
-    // Each level doubles the node size, so its range doubles too and every level keeps
-    // the same detail on screen. Halving the far clip down instead leaves every range
-    // wider than a terrain smaller than that far clip, drawing all of it at leaf level.
-    float leafNodeSize = terrain.terrainSize / (terrain.rootGridSize * (1 << (terrain.levels - 1)));
-    float firstLevel = leafNodeSize * 2;
+    // Target 64 grid segments at the handoff. The two-node minimum preserves
+    // the range at resolution 32 and above. Near a patch corner, adjacent
+    // levels can still morph at the same time.
+    const float leafNodeSize = terrain.terrainSize / (terrain.rootGridSize * (1 << (terrain.levels - 1)));
+    const float firstLevel = leafNodeSize * std::max(2.0f, 64.0f / terrain.resolution);
     // the coarsest level still has to reach as far as the camera sees, or the terrain
     // disappears once it is farther away than the ranges its own size gives
     float lastLevel = std::max(camera.farClip, firstLevel * (1 << (terrain.levels - 1)));
 
-    if (terrain.ranges.size() == static_cast<size_t>(terrain.levels) && terrain.ranges.front() == firstLevel && terrain.ranges.back() == lastLevel){
-        return;
-    }
-
-    terrain.ranges.clear();
+    // A single level only has the visibility range. Refresh intermediate
+    // ranges too when switching back from manually edited distances.
     terrain.ranges.resize(terrain.levels);
-    terrain.ranges[0] = firstLevel;
-    for (int i = 1; i < terrain.levels - 1; i++) {
-        terrain.ranges[i] = terrain.ranges[i - 1] * 2;
+    float range = firstLevel;
+    for (int i = 0; i < terrain.levels - 1; ++i) {
+        terrain.ranges[i] = range;
+        range *= 2.0f;
     }
-    terrain.ranges[terrain.levels - 1] = lastLevel;
+    terrain.ranges.back() = lastLevel;
 }
 
 // a grid of quads, so a cloth has vertices to bend at
@@ -6833,6 +6829,8 @@ bool MeshSystem::createOrUpdateTerrain(TerrainComponent& terrain, MeshComponent&
         }
     }
 
+    // The initial build must mark the heightmap loaded before computing ranges.
+    updateTerrainAutoRanges(terrain);
     return true;
 }
 
@@ -7150,7 +7148,6 @@ void MeshSystem::update(double dt){
             Transform& transform = scene->getComponent<Transform>(entity);
 
             createOrUpdateTerrain(terrain, mesh, transform);
-            updateTerrainAutoRanges(terrain);
         }
     }
 

@@ -3490,21 +3490,14 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 }
 
 std::filesystem::path editor::App::getUserShaderCacheDir(){
-    // Bump on any shader source change: the .sdat cache is keyed by shaderType and
-    // properties, not by source. Older entries are in git history.
-    // v103: tone mapping fetches by texel and drops broken pixels.
-    // v104: and keeps alpha in 0..1.
-    // v105: vertices snap to pixels.
-    // v106: the blit takes a source rect.
-    // v107: snapped ties round unflipped, water snaps too.
-    // v108: rich texts.
-    // v109: no overloaded functions in HLSL.
-    // v113: volumetric fog and analytic fallbacks share world-space distances.
+    // Bump on shader source changes. Generated builds read .sdat files directly
+    // without the editor's source signature check. Keep the latest five entries.
     // v114: terrain material index mode changes the terrain shader.
     // v115: indexed terrain materials use a floating-point texture on all backends.
     // v116: indexed terrain materials get their own Tmi variant.
     // v117: indexed terrain merges material IDs without dynamically indexed arrays.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v117";
+    // v118: terrain blends toward coarse triangles and zero range disables morphing.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v118";
 }
 
 void editor::App::pushTabNotificationStyle(){

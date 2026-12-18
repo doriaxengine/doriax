@@ -10980,7 +10980,9 @@ static void appendTerrainNode(InterleavedBuffer& buffer, const TerrainNode& node
 }
 
 bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex){
-    terrainNode.currentRange = terrain.ranges[lodLevel];
+    // The root range only controls visibility. There is no coarser surface
+    // to morph into, including for half-resolution children drawn in its place.
+    terrainNode.currentRange = lodLevel == terrain.levels - 1 ? 0.0f : terrain.ranges[lodLevel];
 
     AABB box = getTerrainNodeAABB(transform, terrainNode);
 
