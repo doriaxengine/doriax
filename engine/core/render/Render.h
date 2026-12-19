@@ -65,7 +65,8 @@ namespace doriax{
         VOLUME_MESH,      // mesh and water keep their existing property bits
         VOLUME_WATER,
         WATER_WAKE,
-        GTAO_BLUR_COMPUTE
+        GTAO_BLUR_COMPUTE,
+        SSR_BLUR_COMPUTE
     };
 
     enum class AttributeType{

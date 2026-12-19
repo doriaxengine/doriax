@@ -1,0 +1,59 @@
+#version 450
+
+#include "includes/ssr_blur.glsl"
+
+layout(local_size_x = 16, local_size_y = 8) in;
+#ifdef SSR_HDR
+layout(rgba16f) uniform writeonly image2D blurredSSR;
+#else
+layout(rgba8) uniform writeonly image2D blurredSSR;
+#endif
+
+shared uint reach;
+shared uint occupied;
+
+void main(){
+    ivec2 size = imageSize(blurredSSR);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    bool inside = all(lessThan(pixel, size));
+    vec2 uv = (vec2(pixel) + 0.5) * blur.params.xy;
+    float radius = inside ? reflectionRadius(uv) : 0.0;
+    if (gl_LocalInvocationIndex == 0u){
+        reach = 0u;
+        occupied = 0u;
+    }
+    barrier();
+    if (radius >= 0.25) atomicMax(reach, uint(ceil(radius)));
+    barrier();
+
+    // Include every texel that bilinear sampling can reach, even outside the tile.
+    // A uniformly sharp tile only needs one lookup per pixel.
+    if (reach > 0u){
+        ivec2 group = ivec2(gl_WorkGroupSize.xy);
+        ivec2 origin = ivec2(gl_WorkGroupID.xy) * group;
+        ivec2 start = max(origin - int(reach), ivec2(0)) + ivec2(gl_LocalInvocationID.xy);
+        ivec2 end = min(origin + group + int(reach), size);
+        bool hit = false;
+        for (int y = start.y; y < end.y && !hit; y += group.y){
+            for (int x = start.x; x < end.x; x += group.x){
+                if (texelFetch(sampler2D(u_ssrTexture, u_ssr_smp), ivec2(x,y), 0).a > 0.0){
+                    hit = true;
+                    break;
+                }
+            }
+        }
+        if (hit) atomicOr(occupied, 1u);
+    }
+    barrier();
+    if (!inside) return;
+    vec4 color = vec4(0.0);
+    if (reach == 0u || occupied != 0u){
+        color = blurReflection(uv, radius);
+        // Match the fragment pass's SRC_ALPHA blend over a transparent target.
+        #ifndef SSR_HDR
+            color = clamp(color, 0.0, 1.0);
+        #endif
+        color.rgb *= color.a;
+    }
+    imageStore(blurredSSR, pixel, color);
+}

@@ -266,6 +266,7 @@ static bool parseShaderTypeName(const std::string& value, ShaderType& out) {
     if (token == "probefilter")                 { out = ShaderType::PROBE_FILTER; return true; }
     if (token == "bloomdown")                   { out = ShaderType::BLOOM_DOWNSAMPLE; return true; }
     if (token == "bloomup")                     { out = ShaderType::BLOOM_UPSAMPLE; return true; }
+    if (token == "ssrblurcompute")              { out = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (token == "gtaoblurcompute")             { out = ShaderType::GTAO_BLUR_COMPUTE; return true; }
     if (token == "waterwake")                   { out = ShaderType::WATER_WAKE; return true; }
     if (token == "froxel")                      { out = ShaderType::FROXEL; return true; }

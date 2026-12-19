@@ -6927,6 +6927,9 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     if (scene->isSSREnabled()) {
         keys.insert(ShaderPool::getShaderKey(ShaderType::SSR, 0));
         keys.insert(ShaderPool::getShaderKey(ShaderType::SSR_BLUR, 0));
+        // HDR can change at runtime and depends on the device's render targets.
+        keys.insert(ShaderPool::getShaderKey(ShaderType::SSR_BLUR_COMPUTE, 0));
+        keys.insert(ShaderPool::getShaderKey(ShaderType::SSR_BLUR_COMPUTE, 1));
         keys.insert(ShaderPool::getShaderKey(ShaderType::COMPOSITE, 0));
     }
 

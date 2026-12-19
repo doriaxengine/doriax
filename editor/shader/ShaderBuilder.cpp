@@ -1470,6 +1470,10 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
     uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
+    if (shaderType == ShaderType::SSR_BLUR_COMPUTE){
+        args.comp_file = "ssr_blur.comp";
+        if (properties & 1u) args.defines.push_back({"SSR_HDR", "1"});
+    }
     if (shaderType == ShaderType::GTAO_BLUR_COMPUTE) args.comp_file = "gtao_blur.comp";
     if (shaderType == ShaderType::WATER_WAKE) args.comp_file = "waterwake.comp";
     if (shaderType == ShaderType::FROXEL) args.comp_file = "froxel.comp";

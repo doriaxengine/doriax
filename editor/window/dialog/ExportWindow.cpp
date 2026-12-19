@@ -1053,7 +1053,7 @@ void ExportWindow::drawAddShaderDialog() {
             ShaderType::POINTS, ShaderType::LINES, ShaderType::MESH, ShaderType::SKYBOX,
             ShaderType::DEPTH, ShaderType::GBUFFER, ShaderType::UI,
             ShaderType::GTAO, ShaderType::GTAO_BLUR,
-            ShaderType::SSR, ShaderType::SSR_BLUR, ShaderType::COMPOSITE,
+            ShaderType::SSR, ShaderType::SSR_BLUR, ShaderType::SSR_BLUR_COMPUTE, ShaderType::COMPOSITE,
             ShaderType::SHADOW2D, ShaderType::BLIT, ShaderType::POSTPROCESS,
             ShaderType::WATER, ShaderType::UNDERWATER, ShaderType::PROBE_FILTER,
             ShaderType::BLOOM_DOWNSAMPLE, ShaderType::BLOOM_UPSAMPLE, ShaderType::TONEMAP,

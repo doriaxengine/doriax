@@ -766,7 +766,11 @@ namespace doriax{
 		Framebuffer gbufferFramebuffer;    // MRT: color[0] packed depth, color[1] view-space normal/roughness/metallic, color[2] albedo/IBL source, color[3] occlusion
 		Framebuffer sceneColorFramebuffer; // offscreen opaque scene color (top-left)
 		Framebuffer ssrFramebuffer;        // reflection color + mask (logical orientation)
-		Framebuffer ssrBlurFramebuffer;    // glossy-blurred reflection
+		Framebuffer ssrBlurFramebuffer;    // glossy blur fragment fallback
+		ComputeRender ssrBlurCompute;
+		TextureRender ssrBlurImage;
+		bool ssrComputeReady = false;
+		bool ssrComputeFailed = false;
 		CameraRender gbufferPassRender;    // drives the MRT G-buffer geometry pass
 		CameraRender ssrPassRender;        // drives the offscreen ssr + composite passes
 		ObjectRender ssrRender;            // fullscreen ssr.frag draw
@@ -1093,6 +1097,7 @@ namespace doriax{
 		void destroySSR();
 		bool ensureSceneColorFramebuffer(unsigned int width, unsigned int height);
 		bool ensureSSRFramebuffers(unsigned int width, unsigned int height);
+		bool computeSSRBlur();
 		void renderDepthPrePass(CameraComponent& camera); // shared depth for GTAO/SSR
 		// G-buffer geometry pass for SSR: MRT packed depth + view-space normal/roughness/metallic
 		bool ensureGBufferFramebuffer(unsigned int width, unsigned int height);

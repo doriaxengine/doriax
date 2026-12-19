@@ -3498,7 +3498,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v117: indexed terrain merges material IDs without dynamically indexed arrays.
     // v118: terrain blends toward coarse triangles and zero range disables morphing.
     // v119: water can sample camera-relative wake maps.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v119";
+    // v120: SSR blur preserves sharp reflections at partial coverage.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v120";
 }
 
 void editor::App::pushTabNotificationStyle(){

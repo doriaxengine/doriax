@@ -6606,6 +6606,9 @@ void RenderSystem::destroySSR(){
     sceneColorFramebuffer.destroy();
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
+    ssrBlurImage.destroyTexture();
+    ssrBlurCompute.destroy();
+    ssrComputeReady = ssrComputeFailed = false;
 
     ssrWidth = 0;
     ssrHeight = 0;
@@ -6652,12 +6655,17 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
 
     // float with HDR, so bright reflections reach the tone curve
     const ColorFormat format = getSceneColorFormat();
-    if (ssrFramebuffer.isCreated() && ssrBlurFramebuffer.isCreated() && ssrWidth == width && ssrHeight == height &&
+    if (ssrFramebuffer.isCreated() && ssrWidth == width && ssrHeight == height &&
             ssrFramebuffer.getColorFormat() == format)
         return true;
 
+    if (ssrFramebuffer.getColorFormat() != format){
+        ssrBlurCompute.destroy();
+        ssrComputeReady = ssrComputeFailed = false;
+    }
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
+    ssrBlurImage.destroyTexture();
 
     // reflection color + mask
     ssrFramebuffer.setColorAttachments(1, &format);
@@ -6677,12 +6685,48 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
     ssrBlurFramebuffer.setMagFilter(TextureFilter::LINEAR);
     ssrBlurFramebuffer.setWrapU(TextureWrap::CLAMP_TO_EDGE);
     ssrBlurFramebuffer.setWrapV(TextureWrap::CLAMP_TO_EDGE);
-    ssrBlurFramebuffer.create();
 
     ssrWidth = width;
     ssrHeight = height;
 
-    return ssrFramebuffer.isCreated() && ssrBlurFramebuffer.isCreated();
+    return ssrFramebuffer.isCreated();
+}
+
+bool RenderSystem::computeSSRBlur(){
+    // Bound the tile search even if a script sets a blur outside the editor range.
+    if (ssrComputeFailed || scene->getSSRBlur() > 1.0f) return false;
+    const ColorFormat format = ssrFramebuffer.getColorFormat();
+    if (!ssrComputeReady){
+        if (!TextureRender::supportsStorageImage(format)){
+            ssrComputeFailed = true;
+            return false;
+        }
+        const auto result = ShaderPool::getComputeData(ShaderType::SSR_BLUR_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
+        if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
+            return false;
+        if (result.state != ResourceLoadState::Finished || !ssrBlurCompute.create(result.data)){
+            ssrComputeFailed = true;
+            return false;
+        }
+        ssrComputeReady = true;
+    }
+
+    if ((ssrBlurImage.isCreated() || ssrBlurImage.createStorageImage("SSR blur", ssrWidth, ssrHeight, format)) &&
+        ssrBlurCompute.dispatch((ssrWidth + 15) / 16, (ssrHeight + 7) / 8, 1, {},
+            {{"u_fs_ssrBlurParams", &fs_ssr_blur, sizeof(fs_ssr_blur)}},
+            {{"blurredSSR", &ssrBlurImage}},
+            {{"u_ssrTexture", &ssrFramebuffer.getRender().getColorTexture()},
+             {"u_gbufferTexture", &gbufferFramebuffer.getRender().getColorAttachmentTexture(1)}})){
+        if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
+        return true;
+    }
+
+    Log::warn("SSR compute blur failed, using fragment blur");
+    ssrBlurImage.destroyTexture();
+    ssrBlurCompute.destroy();
+    ssrComputeReady = false;
+    ssrComputeFailed = true;
+    return false;
 }
 
 void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destination){
@@ -6728,18 +6772,28 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
         // per-pixel by the G-buffer roughness. w = flip (gbuffer is in depth space).
         fs_ssr_blur.params = Vector4(1.0f / (float)w, 1.0f / (float)h, blurRadius, flipGL);
 
-        ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
-        ssrPassRender.startRenderPass(&ssrBlurFramebuffer.getRender());
-        if (ssrBlurRender.beginDraw(PIP_RTT)){
-            ShaderData& bd = ssrBlurShader.get()->shaderData;
-            ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &ssrFramebuffer.getRender().getColorTexture());
-            ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
-            ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur);
-            ssrBlurRender.draw(0, 3, 1);
-        }
-        ssrPassRender.endRenderPass();
+        if (computeSSRBlur()){
+            reflectionTexture = &ssrBlurImage;
+        }else{
+            if (!ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.create();
+            if (ssrBlurFramebuffer.isCreated()){
+                ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
+                ssrPassRender.startRenderPass(&ssrBlurFramebuffer.getRender());
+                if (ssrBlurRender.beginDraw(PIP_RTT)){
+                    ShaderData& bd = ssrBlurShader.get()->shaderData;
+                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &ssrFramebuffer.getRender().getColorTexture());
+                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
+                    ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur);
+                    ssrBlurRender.draw(0, 3, 1);
+                }
+                ssrPassRender.endRenderPass();
 
-        reflectionTexture = &ssrBlurFramebuffer.getRender().getColorTexture();
+                reflectionTexture = &ssrBlurFramebuffer.getRender().getColorTexture();
+            }
+        }
+    }else{
+        if (ssrBlurImage.isCreated()) ssrBlurImage.destroyTexture();
+        if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
     }
 
     // --- 3. composite pass: energy-conserving SSR-over-IBL -> real destination ---
