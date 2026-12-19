@@ -66,7 +66,8 @@ namespace doriax{
         VOLUME_WATER,
         WATER_WAKE,
         GTAO_BLUR_COMPUTE,
-        SSR_BLUR_COMPUTE
+        SSR_BLUR_COMPUTE,
+        BLOOM_DOWNSAMPLE_COMPUTE
     };
 
     enum class AttributeType{

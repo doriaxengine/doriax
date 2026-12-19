@@ -6935,6 +6935,8 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
 
     // scripts can turn bloom and tone mapping on at any time
     keys.insert(ShaderPool::getShaderKey(ShaderType::BLOOM_DOWNSAMPLE, 0));
+    keys.insert(ShaderPool::getShaderKey(ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, 0));
+    keys.insert(ShaderPool::getShaderKey(ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, 1));
     keys.insert(ShaderPool::getShaderKey(ShaderType::BLOOM_UPSAMPLE, 0));
     keys.insert(ShaderPool::getShaderKey(ShaderType::TONEMAP, 0));
 

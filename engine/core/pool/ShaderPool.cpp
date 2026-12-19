@@ -121,6 +121,7 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
         shaderType = ShaderType::PROBE_FILTER;
         return true;
     }
+    if (typeToken == "bloomdowncompute") { shaderType = ShaderType::BLOOM_DOWNSAMPLE_COMPUTE; return true; }
     if (typeToken == "bloomdown") {
         shaderType = ShaderType::BLOOM_DOWNSAMPLE;
         return true;
@@ -454,6 +455,7 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::WATER:  return lowerCase ? "water"  : "Water";
         case ShaderType::UNDERWATER: return lowerCase ? "underwater" : "Underwater";
         case ShaderType::PROBE_FILTER: return lowerCase ? "probefilter" : "Probe Filter";
+        case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE: return lowerCase ? "bloomdowncompute" : "Bloom Downsample (Compute)";
         case ShaderType::BLOOM_DOWNSAMPLE: return lowerCase ? "bloomdown" : "Bloom Downsample";
         case ShaderType::BLOOM_UPSAMPLE: return lowerCase ? "bloomup" : "Bloom Upsample";
         case ShaderType::WATER_WAKE: return lowerCase ? "waterwake" : "Water Wake";
@@ -469,6 +471,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
     switch (shaderType) {
         case ShaderType::VOLUME_MESH:
         case ShaderType::MESH: return 33;
+        case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE:
         case ShaderType::SSR_BLUR_COMPUTE:
         case ShaderType::FROXEL: return 1;
         case ShaderType::DEPTH:  return 16;
@@ -491,7 +494,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
 }
 
 std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bool shortName){
-    if (shaderType == ShaderType::SSR_BLUR_COMPUTE && bit == 0) return shortName ? "Hdr" : "HDR";
+    if ((shaderType == ShaderType::SSR_BLUR_COMPUTE || shaderType == ShaderType::BLOOM_DOWNSAMPLE_COMPUTE) && bit == 0) return shortName ? "Hdr" : "HDR";
     if (shaderType == ShaderType::FROXEL && bit == 0) return shortName ? "Tmp" : "Temporal Reprojection";
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) {
         switch (bit) {

@@ -7296,6 +7296,8 @@ void RenderSystem::destroyBloom(){
     }
 
     destroyBloomFramebuffers();
+    bloomDownCompute.destroy();
+    bloomComputeReady = bloomComputeFailed = false;
 
     bloomDownSlotParams = -1;
     bloomUpSlotParams = -1;
@@ -7310,6 +7312,10 @@ bool RenderSystem::ensureBloomFramebuffers(unsigned int width, unsigned int heig
     if (bloomLevels > 0 && bloomWidth == width && bloomHeight == height && bloomDownFramebuffer[0].getColorFormat() == format)
         return true;
 
+    if (bloomDownFramebuffer[0].getColorFormat() != format){
+        bloomDownCompute.destroy();
+        bloomComputeReady = bloomComputeFailed = false;
+    }
     destroyBloomFramebuffers();
 
     // halving down to a level about 8 pixels high keeps the glow the same share of any view
@@ -7318,7 +7324,7 @@ bool RenderSystem::ensureBloomFramebuffers(unsigned int width, unsigned int heig
     while (levels < BLOOM_MAX_LEVELS && (shortSide >> (levels + 1)) >= 8)
         levels++;
 
-    auto createLevel = [&format](Framebuffer& framebuffer, unsigned int levelWidth, unsigned int levelHeight){
+    auto configureLevel = [&format](Framebuffer& framebuffer, unsigned int levelWidth, unsigned int levelHeight){
         framebuffer.setColorAttachments(1, &format);
         framebuffer.setWidth(levelWidth);
         framebuffer.setHeight(levelHeight);
@@ -7326,18 +7332,20 @@ bool RenderSystem::ensureBloomFramebuffers(unsigned int width, unsigned int heig
         framebuffer.setMagFilter(TextureFilter::LINEAR);
         framebuffer.setWrapU(TextureWrap::CLAMP_TO_EDGE);
         framebuffer.setWrapV(TextureWrap::CLAMP_TO_EDGE);
-        framebuffer.create();
-        return framebuffer.isCreated();
     };
 
     for (int i = 0; i < levels; i++){
         const unsigned int levelWidth = std::max(1u, width >> (i + 1));
         const unsigned int levelHeight = std::max(1u, height >> (i + 1));
-        // the way back up has no target at the smallest level
-        if (!createLevel(bloomDownFramebuffer[i], levelWidth, levelHeight) ||
-                (i + 1 < levels && !createLevel(bloomUpFramebuffer[i], levelWidth, levelHeight))){
-            destroyBloomFramebuffers();
-            return false;
+        // Allocate the downsample target only once we know which pass writes it.
+        configureLevel(bloomDownFramebuffer[i], levelWidth, levelHeight);
+        if (i + 1 < levels){
+            configureLevel(bloomUpFramebuffer[i], levelWidth, levelHeight);
+            bloomUpFramebuffer[i].create();
+            if (!bloomUpFramebuffer[i].isCreated()){
+                destroyBloomFramebuffers();
+                return false;
+            }
         }
     }
 
@@ -7350,12 +7358,28 @@ bool RenderSystem::ensureBloomFramebuffers(unsigned int width, unsigned int heig
 
 void RenderSystem::destroyBloomFramebuffers(){
     for (int i = 0; i < BLOOM_MAX_LEVELS; i++){
+        bloomDownImages[i].destroyTexture();
         bloomDownFramebuffer[i].destroy();
         bloomUpFramebuffer[i].destroy();
     }
     bloomLevels = 0;
     bloomWidth = 0;
     bloomHeight = 0;
+}
+
+bool RenderSystem::prepareBloomCompute(ColorFormat format){
+    if (bloomComputeReady) return true;
+    if (bloomComputeFailed) return false;
+    if (!TextureRender::supportsStorageImage(format)){
+        bloomComputeFailed = true;
+        return false;
+    }
+    const auto result = ShaderPool::getComputeData(ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
+    if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
+        return false;
+    bloomComputeReady = result.state == ResourceLoadState::Finished && bloomDownCompute.create(result.data);
+    bloomComputeFailed = !bloomComputeReady;
+    return bloomComputeReady;
 }
 
 void RenderSystem::renderBloom(TextureRender* source, FramebufferRender* destination){
@@ -7367,23 +7391,60 @@ void RenderSystem::renderBloom(TextureRender* source, FramebufferRender* destina
     const std::pair<int, int> upSource = upData.getTextureIndex(TextureShaderType::SCENECOLORTEXTURE);
     const std::pair<int, int> upBase = upData.getTextureIndex(TextureShaderType::BLOOMTEXTURE);
 
-    // down the chain, each level half the size of the one before
+    TextureRender* downLevels[BLOOM_MAX_LEVELS];
     TextureRender* input = source;
-    Vector2 texel(1.0f / (float)bloomWidth, 1.0f / (float)bloomHeight);
+    unsigned int width = bloomWidth, height = bloomHeight;
+    const ColorFormat format = bloomDownFramebuffer[0].getColorFormat();
+    // Amortize the graphics/compute switch over the large reductions at the head
+    // of the chain. Once a level needs the fragment pass, stay on graphics.
+    constexpr uint64_t minScenePixels = 1920u * 1080u;
+    constexpr uint64_t minSourcePixels = 256u * 256u;
+    bool compute = uint64_t(width) * height >= minScenePixels;
     for (int i = 0; i < bloomLevels; i++){
-        fs_bloom_down.params = Vector4(texel.x, texel.y, i == 0 ? 1.0f : 0.0f, 0.0f);
+        fs_bloom_down.params = Vector4(1.0f / width, 1.0f / height, i == 0 ? 1.0f : 0.0f, 0.0f);
         fs_bloom_down.threshold = Vector4(threshold, knee, 0.0f, 0.0f);
-        startFullscreenPass(bloomPassRender, &bloomDownFramebuffer[i].getRender());
+
+        // Odd dimensions shift the sampling grid, so adjacent taps no longer coincide.
+        compute = compute && width % 2 == 0 && height % 2 == 0 && uint64_t(width) * height >= minSourcePixels;
+        if (compute && i == 0) compute = prepareBloomCompute(format);
+        Framebuffer& target = bloomDownFramebuffer[i];
+        TextureRender& image = bloomDownImages[i];
+        width = target.getWidth();
+        height = target.getHeight();
+        if (compute){
+            if ((image.isCreated() || image.createStorageImage("Bloom downsample", width, height, format)) &&
+                bloomDownCompute.dispatch((width + 7) / 8, (height + 7) / 8, 1, {},
+                    {{"u_fs_bloomDownParams", &fs_bloom_down, sizeof(fs_bloom_down)}},
+                    {{"bloomLevel", &image}}, {{"u_sceneColorTexture", input}})){
+                if (target.isCreated()) target.destroy();
+                input = downLevels[i] = &image;
+                continue;
+            }
+            Log::warn("Bloom compute downsample failed, using fragment filter");
+            bloomDownCompute.destroy();
+            compute = bloomComputeReady = false;
+            bloomComputeFailed = true;
+        }
+
+        if (image.isCreated()) image.destroyTexture();
+        if (!target.isCreated()){
+            target.create();
+            if (!target.isCreated()){
+                renderBlit(source, destination, nullptr);
+                return;
+            }
+        }
+        startFullscreenPass(bloomPassRender, &target.getRender());
         if (bloomDownRender.beginDraw(PIP_RTT_NOBLEND)){
             bloomDownRender.addTexture(downSource, ShaderStageType::FRAGMENT, input);
             bloomDownRender.applyUniformBlock(bloomDownSlotParams, sizeof(fs_bloom_down_t), &fs_bloom_down);
             bloomDownRender.draw(0, 3, 1);
         }
         bloomPassRender.endRenderPass();
-        input = &bloomDownFramebuffer[i].getRender().getColorTexture();
-        texel = Vector2(1.0f / (float)bloomDownFramebuffer[i].getWidth(), 1.0f / (float)bloomDownFramebuffer[i].getHeight());
+        input = downLevels[i] = &target.getRender().getColorTexture();
     }
 
+    Vector2 texel(1.0f / width, 1.0f / height);
     // back up, each level spreading the smaller one over its own
     const float spread = std::clamp(scene->getBloomRadius(), 0.0f, 1.0f);
     for (int i = bloomLevels - 2; i >= 0; i--){
@@ -7391,7 +7452,7 @@ void RenderSystem::renderBloom(TextureRender* source, FramebufferRender* destina
         startFullscreenPass(bloomPassRender, &bloomUpFramebuffer[i].getRender());
         if (bloomUpRender.beginDraw(PIP_RTT_NOBLEND)){
             bloomUpRender.addTexture(upSource, ShaderStageType::FRAGMENT, input);
-            bloomUpRender.addTexture(upBase, ShaderStageType::FRAGMENT, &bloomDownFramebuffer[i].getRender().getColorTexture());
+            bloomUpRender.addTexture(upBase, ShaderStageType::FRAGMENT, downLevels[i]);
             bloomUpRender.applyUniformBlock(bloomUpSlotParams, sizeof(fs_bloom_up_t), &fs_bloom_up);
             bloomUpRender.draw(0, 3, 1);
         }

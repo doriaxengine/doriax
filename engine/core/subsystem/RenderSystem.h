@@ -840,6 +840,10 @@ namespace doriax{
 		unsigned int bloomWidth;               // size of the scene color it reads
 		unsigned int bloomHeight;
 		Framebuffer bloomDownFramebuffer[BLOOM_MAX_LEVELS];
+		TextureRender bloomDownImages[BLOOM_MAX_LEVELS];
+		ComputeRender bloomDownCompute;
+		bool bloomComputeReady = false;
+		bool bloomComputeFailed = false;
 		Framebuffer bloomUpFramebuffer[BLOOM_MAX_LEVELS]; // the last level has none
 		CameraRender bloomPassRender;
 		ObjectRender bloomDownRender;
@@ -1135,6 +1139,7 @@ namespace doriax{
 		void loadBloom();
 		void destroyBloom();
 		bool ensureBloomFramebuffers(unsigned int width, unsigned int height);
+		bool prepareBloomCompute(ColorFormat format);
 		void destroyBloomFramebuffers();
 		// source with its glow added, into destination
 		void renderBloom(TextureRender* source, FramebufferRender* destination);

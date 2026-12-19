@@ -1,0 +1,41 @@
+#version 450
+
+#include "includes/bloom_down.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+#ifdef BLOOM_HDR
+layout(rgba16f) uniform writeonly image2D bloomLevel;
+#else
+layout(rgba8) uniform writeonly image2D bloomLevel;
+#endif
+
+// For exact 2:1 reductions, adjacent outputs share both grids of bilinear reads.
+// The nine outer taps use odd source coordinates, the four inner taps use even ones.
+shared vec3 outerGrid[100];
+shared vec3 innerGrid[81];
+
+void main(){
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 16;
+    int lane = int(gl_LocalInvocationIndex);
+    for (int i = lane; i < 100; i += 64){
+        ivec2 p = origin + 2 * ivec2(i % 10, i / 10) - 1;
+        outerGrid[i] = readSource(vec2(p) * bloom.params.xy);
+    }
+    for (int i = lane; i < 81; i += 64){
+        ivec2 p = origin + 2 * ivec2(i % 9, i / 9);
+        innerGrid[i] = readSource(vec2(p) * bloom.params.xy);
+    }
+    barrier();
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, imageSize(bloomLevel)))) return;
+
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    int a = local.y * 10 + local.x;
+    int j = local.y * 9 + local.x;
+    vec4 color = filterBloom(
+        outerGrid[a],      outerGrid[a + 1],  outerGrid[a + 2],
+        outerGrid[a + 10], outerGrid[a + 11], outerGrid[a + 12],
+        outerGrid[a + 20], outerGrid[a + 21], outerGrid[a + 22],
+        innerGrid[j], innerGrid[j + 1], innerGrid[j + 9], innerGrid[j + 10]);
+    imageStore(bloomLevel, pixel, color);
+}

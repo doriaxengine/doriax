@@ -1470,6 +1470,10 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
     uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
+    if (shaderType == ShaderType::BLOOM_DOWNSAMPLE_COMPUTE){
+        args.comp_file = "bloom_down.comp";
+        if (properties & 1u) args.defines.push_back({"BLOOM_HDR", "1"});
+    }
     if (shaderType == ShaderType::SSR_BLUR_COMPUTE){
         args.comp_file = "ssr_blur.comp";
         if (properties & 1u) args.defines.push_back({"SSR_HDR", "1"});
