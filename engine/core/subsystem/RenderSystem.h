@@ -1186,6 +1186,9 @@ namespace doriax{
 		ComputeRender pointProgram;
 		bool pointReady = false;
 		bool pointFailed = false;
+		ComputeRender pointSortProgram;
+		bool pointSortReady = false;
+		bool pointSortFailed = false;
 		void preparePointMotion();
 		struct WakeCompute;
 		std::unordered_map<Entity, std::shared_ptr<WakeCompute>> wakeMaps;

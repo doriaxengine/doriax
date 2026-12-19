@@ -675,6 +675,8 @@ void RenderSystem::destroy(){
     pointComputes.clear();
     pointProgram.destroy();
     pointReady = pointFailed = false;
+    pointSortProgram.destroy();
+    pointSortReady = pointSortFailed = false;
     wakeMaps.clear();
     wakeProgram.destroy();
     wakeReady = wakeFailed = false;
@@ -7988,6 +7990,8 @@ uint32_t RenderSystem::getPointsShaderProperties(const PointsComponent& points){
 // resends the five seed vectors when a slot is born or the buffer is recreated.
 struct RenderSystem::PointCompute {
     BufferRender commands, seeds, vertices;
+    BufferRender keys, sorted;
+    unsigned int sortCapacity = 0;
     std::vector<Vector4> data;
     unsigned int capacity = 0;
     unsigned int commandBytes = 0;
@@ -7996,15 +8000,56 @@ struct RenderSystem::PointCompute {
         commands.destroyBuffer();
         seeds.destroyBuffer();
         vertices.destroyBuffer();
+        keys.destroyBuffer();
+        sorted.destroyBuffer();
     }
 
-    bool submit(ComputeRender& program, PointsComponent& points, const Transform& transform){
+    bool sort(ComputeRender& program, unsigned int active, const Matrix4& model, const Vector3& direction){
+        // Each dispatch compares disjoint pairs. Complete the last eight
+        // strides of each bitonic merge in workgroup memory.
+        constexpr unsigned int tile = 256;
+        unsigned int padded = tile;
+        while (padded < active) padded *= 2;
+        if (padded > sortCapacity){
+            keys.destroyBuffer();
+            sorted.destroyBuffer();
+            if (!keys.createBuffer(padded * 2 * sizeof(float), nullptr, BufferType::STORAGE_BUFFER, BufferUsage::IMMUTABLE) ||
+                !sorted.createBuffer(padded * sizeof(PointRenderData), nullptr, BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::IMMUTABLE))
+                return false;
+            sortCapacity = padded;
+        }
+        struct {
+            Vector4 params;
+            Vector4 direction;
+            Matrix4 model;
+        } uniforms = {Vector4(float(active), 0, 0, float(padded)), Vector4(direction, 0), model};
+        const std::vector<ComputeRender::Storage> buffers = {{"Source", &vertices}, {"Keys", &keys}, {"Sorted", &sorted}};
+        const std::vector<ComputeRender::Uniforms> blocks = {{"Sort", &uniforms, sizeof(uniforms)}};
+        for (unsigned int span = tile; span <= padded; span *= 2){
+            uniforms.params.y = float(span);
+            for (unsigned int stride = span / 2; stride >= tile; stride /= 2){
+                uniforms.params.z = float(stride);
+                if (!program.dispatch(padded / tile, 1, 1, buffers, blocks)) return false;
+            }
+            uniforms.params.z = 0;
+            if (!program.dispatch(padded / tile, 1, 1, buffers, blocks)) return false;
+        }
+        return true;
+    }
+
+    bool submit(ComputeRender& program, PointsComponent& points, const Transform& transform,
+                ComputeRender* sorter, const Vector3& direction, bool waterBounds){
         static_assert(sizeof(PointRenderData) == 13 * sizeof(float));
         const unsigned int count = std::min(points.maxPoints, (unsigned int)points.points.size());
         data.clear();
+        // The water pass classifies the whole transparent batch by its local bounds.
+        if (waterBounds) points.aabb.setNull();
         for (unsigned int i = 0; i < count; ++i){
-            if (points.points[i].visible)
-                data.emplace_back(float(i), points.motions[i].elapsed, 0.0f, 0.0f);
+            if (!points.points[i].visible) continue;
+            const auto& motion = points.motions[i];
+            data.emplace_back(float(i), motion.elapsed, 0.0f, 0.0f);
+            if (waterBounds)
+                points.aabb.merge(points.motionToLocal * (motion.origin + motion.displacement()));
         }
         const unsigned int active = (unsigned int)data.size();
         if (!active){
@@ -8053,7 +8098,8 @@ struct RenderSystem::PointCompute {
         if (!program.dispatch((active + 63) / 64, 1, 1,
                 {{"Commands", &commands}, {"Seeds", &seeds}, {"Vertices", &vertices}},
                 {{"Motion", &params, sizeof(params)}})) return false;
-        points.render.replaceVertexBuffer(points.buffer.getRender(), &vertices);
+        if (sorter && !sort(*sorter, active, transform.modelMatrix, direction)) return false;
+        points.render.replaceVertexBuffer(points.buffer.getRender(), sorter ? &sorted : &vertices);
         points.numVisible = active;
         points.needUpdateBuffer = false;
         return true;
@@ -8062,6 +8108,24 @@ struct RenderSystem::PointCompute {
 
 void RenderSystem::preparePointMotion(){
     auto all = scene->getComponentArray<PointsComponent>();
+    if (!all->size()) return;
+    const Entity camera = scene->getRenderCamera();
+    auto* view = scene->findComponent<CameraComponent>(camera);
+    auto* eye = scene->findComponent<Transform>(camera);
+    if (!view || !eye) return;
+
+    auto ensureProgram = [](ComputeRender& program, bool& ready, bool& failed, uint64_t properties){
+        if (ready || failed) return;
+        if (!ComputeRender::isSupported()){
+            failed = true;
+            return;
+        }
+        auto result = ShaderPool::getComputeData(ShaderType::POINT_PARTICLES, properties);
+        if (result.state == ResourceLoadState::Finished)
+            ready = program.create(result.data);
+        failed = !ready && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
+    };
+
     for (int i = 0; i < all->size(); ++i){
         auto& points = all->getComponentFromIndex(i);
         if (!points.needMotionDispatch || !points.loaded) continue;
@@ -8070,34 +8134,30 @@ void RenderSystem::preparePointMotion(){
         if (!transform) continue;
         points.needMotionDispatch = false;
         points.gpuMotionActive = false;
-        if (!pointReady && !pointFailed){
-            if (!ComputeRender::isSupported()){
-                pointFailed = true;
-            }else{
-                auto result = ShaderPool::getComputeData(ShaderType::POINT_PARTICLES);
-                if (result.state == ResourceLoadState::Finished)
-                    pointReady = pointProgram.create(result.data);
-                pointFailed = !pointReady && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
-            }
-        }
-        if (pointReady){
+        const bool sort = points.transparent && sortsByDistance(*view);
+        ensureProgram(pointProgram, pointReady, pointFailed, 0);
+        if (sort && !pointFailed)
+            ensureProgram(pointSortProgram, pointSortReady, pointSortFailed, 1);
+        if (pointReady && (!sort || pointSortReady)){
             auto& state = pointComputes[entity];
             if (!state) state = std::make_shared<PointCompute>();
-            if (state->submit(pointProgram, points, *transform)){
+            const Vector3 direction = sort ? (eye->worldPosition - view->worldTarget).normalize() : Vector3();
+            const bool waterBounds = points.transparent && scene->getComponentArray<WaterComponent>()->size() > 0;
+            if (state->submit(pointProgram, points, *transform, sort ? &pointSortProgram : nullptr, direction, waterBounds)){
                 points.gpuMotionActive = points.numVisible > 0;
                 continue;
             }
-            points.render.replaceVertexBuffer(points.buffer.getRender(), points.buffer.getRender());
-            pointComputes.erase(entity);
             points.motionFailed = true;
             Log::warn("Point particle compute failed, using CPU motion");
         }
-        if (pointFailed) points.motionFailed = true;
-        const Entity camera = scene->getRenderCamera();
-        auto* view = scene->findComponent<CameraComponent>(camera);
-        auto* eye = scene->findComponent<Transform>(camera);
-        if (view && eye) updatePoints(points, *transform, *view, *eye);
-        if (!points.motionFailed || !view || !eye) points.needUpdate = true;
+        // A camera mode change may require a shader that is still compiling.
+        // Restore the CPU buffer before uploading this frame's sorted points.
+        if (pointComputes.erase(entity))
+            points.render.replaceVertexBuffer(points.buffer.getRender(), points.buffer.getRender());
+        if (pointFailed || (sort && pointSortFailed)) points.motionFailed = true;
+        updatePoints(points, *transform, *view, *eye);
+        if (sort) sortPoints(points, *transform, *view, *eye);
+        if (!points.motionFailed) points.needUpdate = true;
     }
 }
 
@@ -13359,14 +13419,14 @@ void RenderSystem::update(double dt){
                 loadPoints(entity, points, pipelines);
             }
 
-            bool sortTransparentPoints = points.transparent && batchSort;
-
-            if (batchSortChanged){
+            const bool sortTransparentPoints = points.transparent && batchSort;
+            const bool resort = sortTransparentPoints && (mainCamera.needUpdate || transform.needUpdate);
+            if (batchSortChanged || (resort && !points.motions.empty())){
                 points.needUpdate = true;
             }
 
             if (points.needUpdate){
-                points.needMotionDispatch = !points.transparent && !points.motions.empty() &&
+                points.needMotionDispatch = !points.motions.empty() &&
                     points.motions.size() == points.points.size() && !points.motionFailed;
                 if (!points.needMotionDispatch){
                     points.gpuMotionActive = false;
@@ -13376,10 +13436,9 @@ void RenderSystem::update(double dt){
                 }
             }
 
-            // Sort/upload transparent points once here for the main camera: the buffer is
-            // shared by every camera and sokol only allows one sg_update_buffer per frame
-            // (VALIDATE_UPDATEBUF_ONCE), so every other camera reuses this order.
-            if (sortTransparentPoints && (points.needUpdate || mainCamera.needUpdate || transform.needUpdate)){
+            // CPU points share one upload across cameras. Compute points are
+            // sorted in preparePointMotion before any camera draws.
+            if (!points.needMotionDispatch && sortTransparentPoints && (points.needUpdate || resort)){
                 sortPoints(points, transform, mainCamera, mainCameraTransform);
             }
 
@@ -14413,7 +14472,7 @@ void RenderSystem::draw(){
                 // Per-camera sorting is intentionally NOT done here: the points buffer is
                 // shared across all cameras and sokol only allows one sg_update_buffer per
                 // buffer per frame (VALIDATE_UPDATEBUF_ONCE). Every camera reuses the main
-                // camera's ordering computed in update().
+                // camera's ordering prepared before the first pass.
                 if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, points.texture) && !samplesTarget(currentTarget, points.shaderTextures, points.shaderRender.get())){
                     if (!points.transparent){
                         drawPoints(points, transform, camera, cameraTransform, colorPip);

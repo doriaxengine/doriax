@@ -1432,10 +1432,10 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
-    // Constant acceleration has a closed form. Keep arbitrary easing, gradients
-    // and depth sorting on the CPU, where their intermediate values are available.
+    // Constant acceleration has a closed form. Keep arbitrary easing and gradients
+    // on the CPU, where their intermediate values are available.
     auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
-    const bool useMotion = particles.gpuEnabled && !points.transparent &&
+    const bool useMotion = particles.gpuEnabled &&
         (!isParticleWorldSpace(particles, targetTransform) || particles.cachedTargetModelInv.isValid()) &&
         !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.empty() &&
         inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&

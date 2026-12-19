@@ -1,0 +1,83 @@
+#version 450
+
+// A workgroup owns a tile of 256 keys. Only comparisons crossing tile
+// boundaries need a separate dispatch. Move the packed vertices just once.
+layout(local_size_x = 128) in;
+layout(std430) readonly buffer Source { float data[]; } src;
+layout(std430) buffer Keys { vec2 data[]; } keys;
+layout(std430) writeonly buffer Sorted { float data[]; } dst;
+layout(std140) uniform Sort {
+    vec4 params; // visible count, sequence length, global stride (0 for tile), padded count
+    vec4 direction;
+    mat4 model;
+} sorting;
+
+shared vec2 tile[256];
+
+vec2 makeKey(uint i){
+    if (i >= uint(sorting.params.x)) return vec2(0.0, sorting.params.x);
+    uint base = 13u * i;
+    vec3 p = vec3(src.data[base], src.data[base+1u], src.data[base+2u]);
+    vec4 world = sorting.model * vec4(p, 1.0);
+    return vec2(dot(world.xyz / world.w, sorting.direction.xyz), float(i));
+}
+
+// Padding follows every live point. Break depth ties in emission slot order.
+bool afterKey(vec2 a, vec2 b){
+    float count = sorting.params.x;
+    if (a.y == count || b.y == count) return a.y > b.y;
+    return a.x > b.x || (a.x == b.x && a.y > b.y);
+}
+
+void storePoint(uint i, vec2 key){
+    if (i >= uint(sorting.params.x)) return;
+    for (uint k = 0u; k < 13u; ++k)
+        dst.data[i * 13u + k] = src.data[uint(key.y) * 13u + k];
+}
+
+void main(){
+    uint lane = gl_LocalInvocationID.x;
+    uint start = gl_WorkGroupID.x * 256u;
+    uint span = uint(sorting.params.y);
+    uint stride = uint(sorting.params.z);
+    if (stride != 0u){
+        uint pairIndex = gl_GlobalInvocationID.x;
+        uint i = 2u * pairIndex - (pairIndex & (stride - 1u));
+        vec2 a = keys.data[i];
+        vec2 b = keys.data[i + stride];
+        if (afterKey(a, b) == ((i & span) == 0u)){
+            keys.data[i] = b;
+            keys.data[i + stride] = a;
+        }
+    }else{
+        uint i = start + lane;
+        if (span == 256u){
+            tile[lane] = makeKey(i);
+            tile[lane + 128u] = makeKey(i + 128u);
+        }else{
+            tile[lane] = keys.data[i];
+            tile[lane + 128u] = keys.data[i + 128u];
+        }
+        barrier();
+        // Build alternating ascending/descending tiles, or finish a larger merge.
+        for (uint size = span == 256u ? 2u : span; size <= span; size *= 2u){
+            for (uint stepSize = min(128u, size / 2u); stepSize > 0u; stepSize /= 2u){
+                uint j = 2u * lane - (lane & (stepSize - 1u));
+                vec2 a = tile[j];
+                vec2 b = tile[j + stepSize];
+                if (afterKey(a, b) == (((start + j) & size) == 0u)){
+                    tile[j] = b;
+                    tile[j + stepSize] = a;
+                }
+                barrier();
+            }
+        }
+        if (span == uint(sorting.params.w)){
+            storePoint(i, tile[lane]);
+            storePoint(i + 128u, tile[lane + 128u]);
+        }else{
+            keys.data[i] = tile[lane];
+            keys.data[i + 128u] = tile[lane + 128u];
+        }
+    }
+}
