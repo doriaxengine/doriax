@@ -64,7 +64,8 @@ namespace doriax{
         FROXEL,           // integrate directional scattering into a 3D texture
         VOLUME_MESH,      // mesh and water keep their existing property bits
         VOLUME_WATER,
-        WATER_WAKE
+        WATER_WAKE,
+        GTAO_BLUR_COMPUTE
     };
 
     enum class AttributeType{

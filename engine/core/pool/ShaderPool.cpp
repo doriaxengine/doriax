@@ -129,6 +129,7 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
         shaderType = ShaderType::BLOOM_UPSAMPLE;
         return true;
     }
+    if (typeToken == "gtaoblurcompute") { shaderType = ShaderType::GTAO_BLUR_COMPUTE; return true; }
     if (typeToken == "waterwake") { shaderType = ShaderType::WATER_WAKE; return true; }
     if (typeToken == "froxel") { shaderType = ShaderType::FROXEL; return true; }
     if (typeToken == "volmesh") { shaderType = ShaderType::VOLUME_MESH; return true; }
@@ -440,6 +441,7 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::POINTS: return lowerCase ? "points" : "Points";
         case ShaderType::LINES:  return lowerCase ? "lines"  : "Lines";
         case ShaderType::GTAO:   return lowerCase ? "gtao"   : "GTAO";
+        case ShaderType::GTAO_BLUR_COMPUTE: return lowerCase ? "gtaoblurcompute" : "GTAO Blur (Compute)";
         case ShaderType::GTAO_BLUR: return lowerCase ? "gtaoblur" : "GTAO Blur";
         case ShaderType::SSR:    return lowerCase ? "ssr"    : "SSR";
         case ShaderType::SSR_BLUR: return lowerCase ? "ssrblur" : "SSR Blur";

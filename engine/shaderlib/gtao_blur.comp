@@ -1,0 +1,40 @@
+#version 450
+
+#include "includes/gtao_blur.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba8) uniform writeonly image2D blurredAO;
+
+// The 4x4 kernel spans -2 through +1, so 8x8 outputs share 11x11 inputs.
+shared vec2 tile[121];
+
+void main(){
+    ivec2 size = imageSize(blurredAO);
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8;
+    ivec2 last = size - 1;
+    for (int i = int(gl_LocalInvocationIndex); i < 121; i += 64){
+        ivec2 p = clamp(origin + ivec2(i % 11, i / 11) - 2, ivec2(0), last);
+        float ao = texelFetch(sampler2D(u_gtaoTexture, u_gtao_smp), p, 0).r;
+        tile[i] = vec2(ao, viewDepth(p, last));
+    }
+    // Even threads outside a partial edge group must finish loading the tile.
+    barrier();
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) return;
+
+    int index = int(gl_LocalInvocationID.y) * 11 + int(gl_LocalInvocationID.x);
+    float center = tile[index + 24].y;
+    float tolerance = 0.05 * abs(center) + 0.01;
+    float result = 0.0;
+    float weight = 0.0;
+    for (int x = 0; x < 4; ++x){
+        for (int y = 0; y < 4; ++y){
+            vec2 tap = tile[index + y * 11 + x];
+            float w = max(1.0 - abs(tap.y - center) / tolerance, 0.0);
+            result += tap.x * w;
+            weight += w;
+        }
+    }
+    float visibility = clamp(result / weight * AO_TERM_SCALE, 1e-5, 1.0);
+    imageStore(blurredAO, pixel, vec4(vec3(pow(visibility, blurParams.texelSize.z)), 1.0));
+}

@@ -6082,6 +6082,9 @@ void RenderSystem::destroyGTAO(){
         ShaderPool::remove(ShaderType::GTAO_BLUR, 0);
     }
 
+    gtaoBlurCompute.destroy();
+    gtaoComputeReady = gtaoComputeFailed = false;
+    gtaoBlurImage.destroyTexture();
     depthPrePassFramebuffer.destroy();
     gtaoFramebuffer.destroy();
     gtaoBlurFramebuffer.destroy();
@@ -6126,11 +6129,12 @@ bool RenderSystem::ensureGTAOFramebuffers(unsigned int width, unsigned int heigh
         height = std::max(height / 2, 1u);
     }
 
-    if (gtaoFramebuffer.isCreated() && gtaoBlurFramebuffer.isCreated() && gtaoWidth == width && gtaoHeight == height)
+    if (gtaoFramebuffer.isCreated() && gtaoWidth == width && gtaoHeight == height)
         return true;
 
     gtaoFramebuffer.destroy();
     gtaoBlurFramebuffer.destroy();
+    gtaoBlurImage.destroyTexture();
 
     gtaoFramebuffer.setWidth(width);
     gtaoFramebuffer.setHeight(height);
@@ -6147,12 +6151,47 @@ bool RenderSystem::ensureGTAOFramebuffers(unsigned int width, unsigned int heigh
     gtaoBlurFramebuffer.setMagFilter(TextureFilter::LINEAR);
     gtaoBlurFramebuffer.setWrapU(TextureWrap::CLAMP_TO_EDGE);
     gtaoBlurFramebuffer.setWrapV(TextureWrap::CLAMP_TO_EDGE);
-    gtaoBlurFramebuffer.create();
 
     gtaoWidth = width;
     gtaoHeight = height;
 
-    return gtaoFramebuffer.isCreated() && gtaoBlurFramebuffer.isCreated();
+    return gtaoFramebuffer.isCreated();
+}
+
+bool RenderSystem::computeGTAOBlur(TextureRender* depthTexture){
+    if (gtaoComputeFailed) return false;
+    if (!gtaoComputeReady){
+        if (!TextureRender::supportsStorageImage(ColorFormat::RGBA)){
+            gtaoComputeFailed = true;
+            return false;
+        }
+        const auto result = ShaderPool::getComputeData(ShaderType::GTAO_BLUR_COMPUTE);
+        if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
+            return false;
+        if (result.state != ResourceLoadState::Finished || !gtaoBlurCompute.create(result.data)){
+            gtaoComputeFailed = true;
+            return false;
+        }
+        gtaoComputeReady = true;
+    }
+
+    if ((gtaoBlurImage.isCreated() || gtaoBlurImage.createStorageImage("GTAO blur", gtaoWidth, gtaoHeight, ColorFormat::RGBA)) &&
+        gtaoBlurCompute.dispatch((gtaoWidth + 7) / 8, (gtaoHeight + 7) / 8, 1, {},
+            {{"u_fs_gtaoBlurParams", &fs_gtao_blur, sizeof(fs_gtao_blur)}},
+            {{"blurredAO", &gtaoBlurImage}},
+            {{"u_gtaoTexture", &gtaoFramebuffer.getRender().getColorTexture()}, {"u_depthTexture", depthTexture}})){
+        // The fragment path may have run while the compute shader was building.
+        if (gtaoBlurFramebuffer.isCreated()) gtaoBlurFramebuffer.destroy();
+        currentGTAOTexture = &gtaoBlurImage;
+        return true;
+    }
+
+    Log::warn("GTAO compute blur failed, using fragment blur");
+    gtaoBlurImage.destroyTexture();
+    gtaoBlurCompute.destroy();
+    gtaoComputeReady = false;
+    gtaoComputeFailed = true;
+    return false;
 }
 
 void RenderSystem::renderGTAO(CameraComponent& camera, TextureRender* sharedDepth){
@@ -6218,6 +6257,11 @@ void RenderSystem::renderGTAO(CameraComponent& camera, TextureRender* sharedDept
     fs_gtao_blur.texelSize = Vector4(1.0f / (float)gtaoWidth, 1.0f / (float)gtaoHeight, std::max(scene->getGTAOIntensity(), 0.0f), 0.0f);
     fs_gtao_blur.depthParams = fs_gtao.depthParams;
     fs_gtao_blur.screen = fs_gtao.screen;
+    if (computeGTAOBlur(depthTexture)) return;
+    if (!gtaoBlurFramebuffer.isCreated()){
+        gtaoBlurFramebuffer.create();
+        if (!gtaoBlurFramebuffer.isCreated()) return;
+    }
 
     prePassRender.setClearColor(Vector4(1.0, 1.0, 1.0, 1.0));
     prePassRender.startRenderPass(&gtaoBlurFramebuffer.getRender());
@@ -13618,6 +13662,7 @@ void RenderSystem::draw(){
             // switched off, so its buffers go
             gtaoFramebuffer.destroy();
             gtaoBlurFramebuffer.destroy();
+            gtaoBlurImage.destroyTexture();
             gtaoWidth = 0;
             gtaoHeight = 0;
         }

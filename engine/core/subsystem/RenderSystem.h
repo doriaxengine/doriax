@@ -721,7 +721,11 @@ namespace doriax{
 		unsigned int gtaoHeight;
 		Framebuffer depthPrePassFramebuffer; // color = packed depth, depth = z-test
 		Framebuffer gtaoFramebuffer;      // raw AO, half size when the scene asks
-		Framebuffer gtaoBlurFramebuffer;  // blurred AO (sampled by meshes)
+		Framebuffer gtaoBlurFramebuffer;  // fragment fallback
+		ComputeRender gtaoBlurCompute;
+		TextureRender gtaoBlurImage;
+		bool gtaoComputeReady = false;
+		bool gtaoComputeFailed = false;
 		CameraRender prePassRender;      // drives the depth pre-pass and GTAO passes
 		ObjectRender gtaoRender;          // fullscreen gtao.frag draw
 		ObjectRender gtaoBlurRender;      // fullscreen gtao_blur.frag draw
@@ -1077,6 +1081,7 @@ namespace doriax{
 		// GTAO
 		void loadGTAO();
 		void destroyGTAO();
+		bool computeGTAOBlur(TextureRender* depthTexture);
 		bool ensureDepthPrePassFramebuffer(unsigned int width, unsigned int height);
 		bool ensureGTAOFramebuffers(unsigned int width, unsigned int height);
 		// sharedDepth != null reuses an existing packed-depth texture (the SSR G-buffer),

@@ -6917,6 +6917,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     if (scene->isGTAOEnabled()) {
         keys.insert(ShaderPool::getShaderKey(ShaderType::GTAO, 0));
         keys.insert(ShaderPool::getShaderKey(ShaderType::GTAO_BLUR, 0));
+        keys.insert(ShaderPool::getShaderKey(ShaderType::GTAO_BLUR_COMPUTE, 0));
     }
 
     if (hasReflectionProbes || capturedSky) {
