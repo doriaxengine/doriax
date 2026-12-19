@@ -673,6 +673,9 @@ void RenderSystem::destroy(){
     emptyTexturesCreated = false;
 
     destroyFroxels();
+    meshParticleBuffers.clear();
+    meshParticleProgram.destroy();
+    meshParticleReady = meshParticleFailed = false;
     pointComputes.clear();
     pointProgram.destroy();
     pointReady = pointFailed = false;
@@ -4879,6 +4882,71 @@ std::vector<RenderSystem::ShadowSlot> RenderSystem::collectShadowSlots(){
     return slots;
 }
 
+struct RenderSystem::MeshParticleBuffers {
+    BufferRender particles, indices, vertices;
+    unsigned int particleCapacity = 0, drawCapacity = 0;
+
+    ~MeshParticleBuffers(){
+        particles.destroyBuffer();
+        indices.destroyBuffer();
+        vertices.destroyBuffer();
+    }
+};
+
+bool RenderSystem::submitMeshParticles(Entity entity, InstancedMeshComponent& instmesh){
+    static_assert(sizeof(InstanceRenderData) == 6 * sizeof(Vector4));
+    const unsigned int count = (unsigned int)instmesh.renderInstances.size();
+    const unsigned int draws = (unsigned int)meshParticleDraws.size();
+    // Only the main and shadow slices need output space. A wider view
+    // can exceed this budget temporarily, without disabling future draws.
+    constexpr unsigned int maxDraws = 128u * 1024u * 1024u / sizeof(InstanceRenderData);
+    if (!count || count > 1000000 || !draws || draws > maxDraws) return false;
+    if (!meshParticleReady && !meshParticleFailed){
+        if (!ComputeRender::isSupported()){
+            meshParticleFailed = true;
+        }else{
+            auto result = ShaderPool::getComputeData(ShaderType::MESH_PARTICLES);
+            if (result.state == ResourceLoadState::Finished)
+                meshParticleReady = meshParticleProgram.create(result.data);
+            meshParticleFailed = !meshParticleReady && result.state != ResourceLoadState::Loading &&
+                result.state != ResourceLoadState::NotStarted;
+        }
+    }
+    if (!meshParticleReady){
+        instmesh.motionFailed = meshParticleFailed;
+        if (!meshParticleFailed) instmesh.needUpdateInstances = true; // retry on the next update
+        return false;
+    }
+
+    // Allocation and dispatch failures select CPU rendering until restart.
+    instmesh.motionFailed = true;
+    auto& state = meshParticleBuffers[entity];
+    if (!state) state = std::make_shared<MeshParticleBuffers>();
+    auto& buffers = *state;
+    if (buffers.particleCapacity < count){
+        buffers.particles.destroyBuffer();
+        buffers.particleCapacity = std::min(1000000u, count + count / 2);
+        if (!buffers.particles.createBuffer(buffers.particleCapacity * sizeof(InstanceRenderData), nullptr,
+            BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::STREAM)) return false;
+    }
+    if (buffers.drawCapacity < draws){
+        buffers.indices.destroyBuffer();
+        buffers.vertices.destroyBuffer();
+        buffers.drawCapacity = std::min(maxDraws, draws + draws / 2);
+        if (!buffers.indices.createBuffer(buffers.drawCapacity * sizeof(unsigned int), nullptr,
+            BufferType::STORAGE_BUFFER, BufferUsage::STREAM) ||
+            !buffers.vertices.createBuffer(buffers.drawCapacity * sizeof(InstanceRenderData), nullptr,
+            BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::IMMUTABLE)) return false;
+    }
+    buffers.particles.updateBuffer(count * sizeof(InstanceRenderData), instmesh.renderInstances.data());
+    buffers.indices.updateBuffer(draws * sizeof(unsigned int), meshParticleDraws.data());
+    const Vector4 params(float(draws), 0, 0, 0);
+    instmesh.motionFailed = !meshParticleProgram.dispatch((draws + 63) / 64, 1, 1,
+        {{"Particles", &buffers.particles}, {"Indices", &buffers.indices}, {"Instances", &buffers.vertices}},
+        {{"Draw", &params, sizeof(params)}});
+    return !instmesh.motionFailed;
+}
+
 // culled slice of every instanced mesh for the main camera and each shadow slot;
 // runs when a list or a camera changed, so a still frame uploads nothing
 void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& mainCameraTransform){
@@ -4903,11 +4971,18 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             continue;
         }
 
+        const Entity entity = instmeshes->getEntity(i);
+        const bool compute = instmesh.motionOwner != NULL_ENTITY && !instmesh.motionFailed && instmesh.numVisible > 0;
+        const bool wasActive = instmesh.gpuInstanceSource == entity;
+        instmesh.gpuInstanceSource = NULL_ENTITY;
+        meshParticleDraws.clear();
+        auto* indices = compute ? &meshParticleDraws : nullptr;
+
         // the main camera keeps the order where it is the layering: blended batches and 2D
         bool keepOrder = mesh->transparent || !sortsByDistance(mainCamera);
         const Vector3& eye = mainCameraTransform.worldPosition;
         buildInstanceView(0, instmesh, *mesh, *transform, mainCamera.farClip, mainCamera.frustumPlanes, mainLodView,
-            eye, eye, Vector3::ZERO, keepOrder);
+            eye, eye, Vector3::ZERO, keepOrder, indices);
 
         for (const ShadowSlot& shadow : shadowSlots){
             if (!mesh->castShadows){
@@ -4918,7 +4993,31 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             LodView lodView = shadowLodView(*shadow.light, shadow.cameraIndex, shadow.slot);
             Vector3 direction = (shadow.light->type == LightType::DIRECTIONAL) ? shadow.light->worldDirection : Vector3::ZERO;
             buildInstanceView(1 + shadow.slot, instmesh, *mesh, *transform, lightCamera.nearFar.y, lightCamera.frustumPlanes, lodView,
-                eye, lodView.origin, direction, false);
+                eye, lodView.origin, direction, false, indices);
+        }
+
+        if (compute && submitMeshParticles(entity, instmesh)){
+            instmesh.gpuInstanceSource = entity;
+            instmesh.needUpdateBuffer = false;
+            continue;
+        }
+
+        if (wasActive) instmesh.needUpdateBuffer = true;
+        if ((!compute || instmesh.motionFailed) && !meshParticleBuffers.empty())
+            meshParticleBuffers.erase(entity);
+        if (compute){
+            // Reuse the visibility and LOD decisions even on a CPU frame.
+            auto appendSlice = [&](unsigned int viewIndex){
+                auto& range = instmesh.views[viewIndex];
+                auto& data = instanceViews[viewIndex].data;
+                const unsigned int start = range.offset;
+                range.offset = (unsigned int)data.size();
+                const unsigned int end = start + range.count();
+                for (unsigned int j = start; j < end; ++j)
+                    data.push_back(instmesh.renderInstances[meshParticleDraws[j]]);
+            };
+            appendSlice(0);
+            for (const ShadowSlot& shadow : shadowSlots) appendSlice(1 + shadow.slot);
         }
     }
 
@@ -4929,7 +5028,7 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
 
 // instances inside the frustum and the cull distance from the eye, nearest first (along
 // direction when given), grouped by level
-void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder){
+void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices){
     struct Candidate{
         unsigned int index;
         unsigned int lod;
@@ -4975,9 +5074,12 @@ void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& inst
     });
 
     InstanceView& view = instanceViews[viewIndex];
-    range.offset = (unsigned int)view.data.size();
+    range.offset = drawIndices ? (unsigned int)drawIndices->size() : (unsigned int)view.data.size();
     for (const Candidate& candidate : candidates){
-        view.data.push_back(instmesh.renderInstances[candidate.index]);
+        if (drawIndices)
+            drawIndices->push_back(candidate.index);
+        else
+            view.data.push_back(instmesh.renderInstances[candidate.index]);
         range.lodCount[candidate.lod]++;
     }
 }
@@ -5005,6 +5107,10 @@ bool RenderSystem::selectMeshDraw(MeshComponent& mesh, Transform& transform, Ins
 // the slice of a view buffer, or the whole component buffer, starting at instance first
 void RenderSystem::bindInstances(ObjectRender& render, InstancedMeshComponent& instmesh, int instanceView, unsigned int first){
     BufferRender* buffer = (instanceView >= 0) ? instanceViews[instanceView].buffer.getRender() : instmesh.buffer.getRender();
+    if (instmesh.gpuInstanceSource != NULL_ENTITY){
+        auto& state = *meshParticleBuffers.at(instmesh.gpuInstanceSource);
+        buffer = instanceView >= 0 ? &state.vertices : &state.particles;
+    }
     render.replaceVertexBuffer(instmesh.buffer.getRender(), buffer, (size_t)first * instmesh.buffer.getStride());
 }
 
@@ -7557,6 +7663,11 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
     unsettleSprite(entity);
     InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
     TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
+    meshParticleBuffers.erase(entity);
+    if (instmesh && instmesh->gpuInstanceSource != NULL_ENTITY){
+        instmesh->gpuInstanceSource = NULL_ENTITY;
+        instmesh->needUpdateInstances = true;
+    }
     const bool preserveAssets = mesh.needReload && !clearAssets;
     // a reload keeps its place among the scene readers until it loads again
     if (!preserveAssets){
@@ -14712,6 +14823,8 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 }
 
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
+    if (componentId == scene->getComponentId<InstancedMeshComponent>())
+        meshParticleBuffers.erase(entity);
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<Transform>()) {
         // an entity gone, its id may be reused by one that is not it;

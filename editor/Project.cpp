@@ -6790,6 +6790,18 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     RenderSystem::SceneShading loadingShading = authoredShading;
     loadingShading.ibl = false;
 
+    // Particle actions create the target's instance component at start, after export.
+    std::unordered_set<Entity> particleMeshes;
+    for (Entity id : shaderEntities){
+        if (!scene->isEntityCreated(id) || !scene->findComponent<ParticlesComponent>(id)) continue;
+        const auto* action = scene->findComponent<ActionComponent>(id);
+        if (action && action->target != NULL_ENTITY && scene->findComponent<MeshComponent>(action->target))
+            particleMeshes.insert(action->target);
+    }
+    if (!particleMeshes.empty())
+        keys.insert(ShaderPool::getShaderKey(ShaderType::MESH_PARTICLES, 0));
+
+    const InstancedMeshComponent particleInstances;
     // the variants loadMesh takes from the scene as authored
     auto insertAuthoredMeshKeys = [&](Entity entity, const MeshComponent& mesh, unsigned int s, Signature signature) {
         const TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
@@ -6809,8 +6821,11 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             }
         };
         insertFor(authoredShading);
-        if (cubeSkyLoads) {
-            insertFor(loadingShading);
+        if (cubeSkyLoads) insertFor(loadingShading);
+        if (!terrain && !instmesh && particleMeshes.count(entity)){
+            instmesh = &particleInstances;
+            insertFor(authoredShading);
+            if (cubeSkyLoads) insertFor(loadingShading);
         }
     };
 

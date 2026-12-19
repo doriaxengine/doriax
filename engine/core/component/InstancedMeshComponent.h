@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "math/Rect.h"
+#include "ecs/Entity.h"
 
 #include <vector>
 
@@ -97,6 +98,11 @@ namespace doriax{
 
         bool instancedBillboard = false;
         bool instancedCylindricalBillboard = false;
+
+        // Particle action requesting compute and target with a valid draw buffer.
+        Entity motionOwner = NULL_ENTITY;
+        Entity gpuInstanceSource = NULL_ENTITY;
+        bool motionFailed = false;
 
         bool needUpdateBuffer = false;
         bool needUpdateInstances = true;

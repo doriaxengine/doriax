@@ -269,6 +269,7 @@ static bool parseShaderTypeName(const std::string& value, ShaderType& out) {
     if (token == "bloomup")                     { out = ShaderType::BLOOM_UPSAMPLE; return true; }
     if (token == "ssrblurcompute")              { out = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (token == "gtaoblurcompute")             { out = ShaderType::GTAO_BLUR_COMPUTE; return true; }
+    if (token == "meshparticles")              { out = ShaderType::MESH_PARTICLES; return true; }
     if (token == "pointparticles")             { out = ShaderType::POINT_PARTICLES; return true; }
     if (token == "waterwake")                   { out = ShaderType::WATER_WAKE; return true; }
     if (token == "froxel")                      { out = ShaderType::FROXEL; return true; }

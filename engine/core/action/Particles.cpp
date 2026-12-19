@@ -52,7 +52,9 @@ bool Particles::isGPUActive() const{
     const Entity target = getTarget();
     if (target == NULL_ENTITY) return false;
     const auto* points = scene->findComponent<PointsComponent>(target);
-    return points && points->motionOwner == getEntity() && points->gpuMotionActive;
+    if (points && points->motionOwner == getEntity() && points->gpuMotionActive) return true;
+    const auto* instances = scene->findComponent<InstancedMeshComponent>(target);
+    return instances && instances->motionOwner == getEntity() && instances->gpuInstanceSource == target;
 }
 
 void Particles::setRate(int rate){

@@ -1333,6 +1333,9 @@ void ActionSystem::particleActionStart(ParticlesComponent& particles, InstancedM
     // Creating particles
     particles.particles.clear();
     instmesh.instances.clear();
+    instmesh.motionOwner = NULL_ENTITY;
+    instmesh.motionFailed = false;
+    instmesh.gpuInstanceSource = NULL_ENTITY;
     for (int i = 0; i < particles.maxParticles; i++){
         particles.particles.push_back({});
         particles.particles.back().life = 0;
@@ -1435,6 +1438,8 @@ void ActionSystem::particleActionReset(Entity entity){
         for (InstanceData& instance : instmesh->instances) {
             instance.visible = false;
         }
+        instmesh->motionOwner = NULL_ENTITY;
+        instmesh->gpuInstanceSource = NULL_ENTITY;
         instmesh->renderInstances.clear();
         instmesh->numVisible = 0;
         instmesh->needUpdateInstances = true;
@@ -1452,6 +1457,13 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     SpriteComponent* sprite = scene->findComponent<SpriteComponent>(target);
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
+
+    const Entity owner = particles.gpuEnabled && !instmesh.motionFailed &&
+        particles.particles.size() <= 1000000 ? entity : NULL_ENTITY;
+    if (instmesh.motionOwner != owner){
+        instmesh.motionOwner = owner;
+        instmesh.needUpdateInstances = true;
+    }
 
     bool existParticles = false;
     for(int i=0; i<particles.particles.size(); i++){
