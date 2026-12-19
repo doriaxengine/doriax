@@ -1,0 +1,45 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+// One command per visible point, then five vec4s per new or recycled slot.
+// Each invocation owns one distinct slot and one packed PointRenderData vertex.
+layout(std430) readonly buffer Commands { vec4 data[]; } commands;
+layout(std430) buffer Seeds { vec4 data[]; } seeds;
+layout(std430) writeonly buffer Vertices { float data[]; } vertices;
+layout(std140) uniform Motion { vec4 params; } motion; // count, world scale
+
+void main(){
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= uint(motion.params.x)) return;
+    vec4 command = commands.data[index];
+    uint slot = uint(command.x) * 5u;
+    if (command.z > 0.0){
+        uint offset = uint(command.z);
+        for (uint i = 0u; i < 5u; ++i)
+            seeds.data[slot + i] = commands.data[offset + i];
+    }
+
+    vec4 start = seeds.data[slot];
+    vec4 velocity = seeds.data[slot + 1u];
+    vec3 acceleration = seeds.data[slot + 2u].xyz;
+    vec4 color = seeds.data[slot + 3u];
+    vec4 rect = seeds.data[slot + 4u];
+    float t = command.y;
+    vec3 p = start.xyz + (velocity.xyz + acceleration * (0.5 * t)) * t;
+
+    uint base = index * 13u;
+    vertices.data[base] = p.x;
+    vertices.data[base + 1u] = p.y;
+    vertices.data[base + 2u] = p.z;
+    vertices.data[base + 3u] = color.x;
+    vertices.data[base + 4u] = color.y;
+    vertices.data[base + 5u] = color.z;
+    vertices.data[base + 6u] = color.w;
+    vertices.data[base + 7u] = start.w * motion.params.y;
+    vertices.data[base + 8u] = velocity.w;
+    vertices.data[base + 9u] = rect.x;
+    vertices.data[base + 10u] = rect.y;
+    vertices.data[base + 11u] = rect.z;
+    vertices.data[base + 12u] = rect.w;
+}

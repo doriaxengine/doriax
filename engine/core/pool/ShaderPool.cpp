@@ -132,6 +132,7 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
     }
     if (typeToken == "ssrblurcompute") { shaderType = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (typeToken == "gtaoblurcompute") { shaderType = ShaderType::GTAO_BLUR_COMPUTE; return true; }
+    if (typeToken == "pointparticles") { shaderType = ShaderType::POINT_PARTICLES; return true; }
     if (typeToken == "waterwake") { shaderType = ShaderType::WATER_WAKE; return true; }
     if (typeToken == "froxel") { shaderType = ShaderType::FROXEL; return true; }
     if (typeToken == "volmesh") { shaderType = ShaderType::VOLUME_MESH; return true; }
@@ -458,6 +459,7 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE: return lowerCase ? "bloomdowncompute" : "Bloom Downsample (Compute)";
         case ShaderType::BLOOM_DOWNSAMPLE: return lowerCase ? "bloomdown" : "Bloom Downsample";
         case ShaderType::BLOOM_UPSAMPLE: return lowerCase ? "bloomup" : "Bloom Upsample";
+        case ShaderType::POINT_PARTICLES: return lowerCase ? "pointparticles" : "Point Particles";
         case ShaderType::WATER_WAKE: return lowerCase ? "waterwake" : "Water Wake";
         case ShaderType::FROXEL: return lowerCase ? "froxel" : "Volumetric Fog";
         case ShaderType::VOLUME_MESH: return lowerCase ? "volmesh" : "Mesh with Volumetric Fog";

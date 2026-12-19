@@ -1181,6 +1181,12 @@ namespace doriax{
 		bool loadUnderwater(WaterComponent& water);
 		void updateWaterExclusions();
 		void setWaterExclusionParams(const WaterComponent& water, const Vector3& eye, fs_water_t& params);
+		struct PointCompute;
+		std::unordered_map<Entity, std::shared_ptr<PointCompute>> pointComputes;
+		ComputeRender pointProgram;
+		bool pointReady = false;
+		bool pointFailed = false;
+		void preparePointMotion();
 		struct WakeCompute;
 		std::unordered_map<Entity, std::shared_ptr<WakeCompute>> wakeMaps;
 		ComputeRender wakeProgram;

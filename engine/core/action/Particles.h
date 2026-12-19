@@ -32,6 +32,11 @@ namespace doriax{
         void setLocalSpace(bool localSpace);
         bool isLocalSpace() const;
 
+        void setGPUEnabled(bool enabled);
+        bool isGPUEnabled() const;
+        // True when the current vertices for this action came from compute.
+        bool isGPUActive() const;
+
         void setMaxPerUpdate(int maxPerUpdate);
         int getMaxPerUpdate() const;
 

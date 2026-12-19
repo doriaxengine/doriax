@@ -35,6 +35,18 @@ namespace doriax{
         Rect textureRect;
     };
 
+    // Motion since the last CPU update, retained for a seamless fallback.
+    struct PointMotion{
+        Vector3 velocity;
+        Vector3 acceleration;
+        float elapsed = 0;
+        bool dirty = true;
+
+        Vector3 displacement() const{
+            return (velocity + acceleration * (0.5f * elapsed)) * elapsed;
+        }
+    };
+
     struct DORIAX_API PointsComponent{
         bool loaded = false;
         bool loadCalled = false;
@@ -42,6 +54,11 @@ namespace doriax{
         ExternalBuffer buffer;
 
         std::vector<PointData> points;
+        std::vector<PointMotion> motions;
+        Entity motionOwner = NULL_ENTITY;
+        bool gpuMotionActive = false;
+        bool motionFailed = false;
+        bool needMotionDispatch = false;
         std::vector<PointRenderData> renderPoints; //must be sorted
 
         unsigned int numFramesRect = 0;

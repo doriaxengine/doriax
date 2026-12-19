@@ -779,6 +779,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("emitter", &ParticlesComponent::emitter, &ParticlesComponent::emitter)
         .addProperty("loop", &ParticlesComponent::loop, &ParticlesComponent::loop)
         .addProperty("localSpace", &ParticlesComponent::localSpace, &ParticlesComponent::localSpace)
+        .addProperty("gpuEnabled", &ParticlesComponent::gpuEnabled, &ParticlesComponent::gpuEnabled)
         .addProperty("rate", &ParticlesComponent::rate, &ParticlesComponent::rate)
         .addProperty("maxPerUpdate", &ParticlesComponent::maxPerUpdate, &ParticlesComponent::maxPerUpdate)
         .addProperty("bursts", &ParticlesComponent::bursts, &ParticlesComponent::bursts)

@@ -156,6 +156,8 @@ void LuaBinding::registerActionClasses(lua_State *L){
         .addProperty("emitter", &Particles::isEmitter, &Particles::setEmitter)
         .addProperty("loop", &Particles::isLoop, &Particles::setLoop)
         .addProperty("localSpace", &Particles::isLocalSpace, &Particles::setLocalSpace)
+        .addProperty("gpuEnabled", &Particles::isGPUEnabled, &Particles::setGPUEnabled)
+        .addProperty("gpuActive", &Particles::isGPUActive)
         .addProperty("emitterShape", &Particles::getPositionInitializerShape, &Particles::setPositionInitializerShape)
         .addFunction("setLifeInitializer", 
             luabridge::overload<float>(&Particles::setLifeInitializer),

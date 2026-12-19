@@ -29,7 +29,8 @@ namespace doriax{
     enum class BufferType{
         VERTEX_BUFFER,
         INDEX_BUFFER,
-        STORAGE_BUFFER
+        STORAGE_BUFFER,
+        VERTEX_STORAGE_BUFFER
     };
 
     enum class BufferUsage{ //see sokol_gfx.h for details
@@ -67,7 +68,8 @@ namespace doriax{
         WATER_WAKE,
         GTAO_BLUR_COMPUTE,
         SSR_BLUR_COMPUTE,
-        BLOOM_DOWNSAMPLE_COMPUTE
+        BLOOM_DOWNSAMPLE_COMPUTE,
+        POINT_PARTICLES
     };
 
     enum class AttributeType{

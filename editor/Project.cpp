@@ -6877,6 +6877,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             const PointsComponent& pts = scene->getComponent<PointsComponent>(entity);
             const uint32_t properties = (pts.loaded || pts.shaderRender) ? pts.shaderProperties : RenderSystem::getPointsShaderProperties(pts);
             insertKeys(ShaderType::POINTS, properties, effectiveShaderId(pts.shader, ShaderType::POINTS));
+            keys.insert(ShaderPool::getShaderKey(ShaderType::POINT_PARTICLES, 0));
         }
 
         // lines and the sky have one variant, known before they are drawn

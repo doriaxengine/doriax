@@ -243,6 +243,7 @@ namespace doriax{
 
         bool loop = true;
         bool localSpace = false;
+        bool gpuEnabled = false; // runtime opt-in for point motion
 
         int rate = 5; //per second
         int maxPerUpdate = 100;

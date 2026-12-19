@@ -49,9 +49,12 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         vbuf_desc.size = (size_t)size;
     }
 
-    // TODO: Multi-purpose buffer objects
-    // https://floooh.github.io/2025/05/19/sokol-gfx-compute-ms2.html
-    if (type == BufferType::VERTEX_BUFFER){
+    if (type == BufferType::VERTEX_STORAGE_BUFFER){
+        const auto features = sg_query_features();
+        if (!features.compute || features.separate_buffer_types) return false;
+        vbuf_desc.usage.vertex_buffer = true;
+        vbuf_desc.usage.storage_buffer = true;
+    } else if (type == BufferType::VERTEX_BUFFER){
         vbuf_desc.usage.vertex_buffer = true;
     } else if (type == BufferType::INDEX_BUFFER){
         vbuf_desc.usage.index_buffer = true;
@@ -79,7 +82,7 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         buffer = sg_make_buffer(vbuf_desc);
     }
 
-    if (type == BufferType::STORAGE_BUFFER && buffer.id != SG_INVALID_ID){
+    if (vbuf_desc.usage.storage_buffer && buffer.id != SG_INVALID_ID){
         sg_view_desc view_desc = {0};
         view_desc.storage_buffer.buffer = buffer;
 

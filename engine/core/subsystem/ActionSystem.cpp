@@ -979,6 +979,10 @@ void ActionSystem::applyParticleInitializers(size_t idx, ParticlesComponent& par
     ParticleRotationInitializer& rotInit = particles.rotationInitializer;
     points.points[idx].rotation = Angle::defaultToRad(getQuaternionInitializerValue(rotInit.minRotation, rotInit.maxRotation, rotInit.shortestPath).getRoll());
 
+    if (!points.motions.empty()){
+        const auto& particle = particles.particles[idx];
+        points.motions[idx] = {particle.velocity, particle.acceleration};
+    }
     syncParticlePoint(idx, particles, points, targetTransform);
 
     // scale initializer is not applicable to points
@@ -1190,6 +1194,15 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
         return;
     }
 
+    if (!points.motions.empty()){
+        // Only the age and visibility are needed for emission and recycling.
+        points.motions[idx].elapsed += dt;
+        particles.particles[idx].time += dt;
+        points.points[idx].visible = true;
+        points.needUpdate = true;
+        return;
+    }
+
     applyParticleModifiers(idx, particles, points, targetTransform);
 
     Vector3 velocity = particles.particles[idx].velocity;
@@ -1250,6 +1263,10 @@ void ActionSystem::particleActionStart(ParticlesComponent& particles, PointsComp
     // Creating particles
     particles.particles.clear();
     points.points.clear();
+    points.motions.clear();
+    points.motionOwner = NULL_ENTITY;
+    points.gpuMotionActive = false;
+    points.motionFailed = false;
     for (int i = 0; i < particles.maxParticles; i++){
         particles.particles.push_back({});
         particles.particles.back().life = 0;
@@ -1300,6 +1317,9 @@ void ActionSystem::particleActionReset(Entity entity){
 
     if (PointsComponent* points = scene->findComponent<PointsComponent>(action->target)) {
         points->points.clear();
+        points->motions.clear();
+        points->motionOwner = NULL_ENTITY;
+        points->gpuMotionActive = false;
         points->renderPoints.clear();
         points->numVisible = 0;
         points->needUpdate = true;
@@ -1411,6 +1431,38 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
 
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
+
+    // Constant acceleration has a closed form. Keep arbitrary easing, gradients
+    // and depth sorting on the CPU, where their intermediate values are available.
+    auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
+    const bool useMotion = particles.gpuEnabled && particles.localSpace && !points.transparent &&
+        !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.empty() &&
+        inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&
+        inactive(particles.accelerationModifier) && inactive(particles.colorModifier) &&
+        inactive(particles.alphaModifier) && inactive(particles.sizeModifier) &&
+        inactive(particles.spriteModifier) && inactive(particles.rotationModifier);
+    if (useMotion && points.motions.empty()){
+        points.motionOwner = entity;
+        points.motions.resize(particles.particles.size());
+        for (size_t i = 0; i < points.motions.size(); ++i){
+            auto& particle = particles.particles[i];
+            points.motions[i] = {particle.velocity, particle.acceleration};
+        }
+        points.needUpdate = true;
+    }else if (!useMotion && !points.motions.empty()){
+        // Resume from the same trajectory without reading back the GPU buffer.
+        for (size_t i = 0; i < points.motions.size(); ++i){
+            const auto& motion = points.motions[i];
+            auto& particle = particles.particles[i];
+            particle.position += motion.displacement();
+            particle.velocity += motion.acceleration * motion.elapsed;
+            syncParticlePoint(i, particles, points, targetTransform);
+        }
+        points.motions.clear();
+        points.motionOwner = NULL_ENTITY;
+        points.gpuMotionActive = false;
+        points.needUpdate = true;
+    }
 
     bool existParticles = false;
     for(int i=0; i<particles.particles.size(); i++){

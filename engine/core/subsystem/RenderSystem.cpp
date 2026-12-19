@@ -672,6 +672,9 @@ void RenderSystem::destroy(){
     emptyTexturesCreated = false;
 
     destroyFroxels();
+    pointComputes.clear();
+    pointProgram.destroy();
+    pointReady = pointFailed = false;
     wakeMaps.clear();
     wakeProgram.destroy();
     wakeReady = wakeFailed = false;
@@ -7981,6 +7984,120 @@ uint32_t RenderSystem::getPointsShaderProperties(const PointsComponent& points){
     return ShaderPool::getPointsProperties(hasTexture, false, true, hasTexture && points.hasTextureRect);
 }
 
+// Cache birth attributes by slot. The CPU sends active slot/age pairs and only
+// resends the five seed vectors when a slot is born or the buffer is recreated.
+struct RenderSystem::PointCompute {
+    BufferRender commands, seeds, vertices;
+    std::vector<Vector4> data;
+    unsigned int capacity = 0;
+    unsigned int commandBytes = 0;
+
+    ~PointCompute(){
+        commands.destroyBuffer();
+        seeds.destroyBuffer();
+        vertices.destroyBuffer();
+    }
+
+    bool submit(ComputeRender& program, PointsComponent& points, const Transform& transform){
+        static_assert(sizeof(PointRenderData) == 13 * sizeof(float));
+        const unsigned int count = std::min(points.maxPoints, (unsigned int)points.points.size());
+        data.clear();
+        for (unsigned int i = 0; i < count; ++i){
+            if (points.points[i].visible)
+                data.emplace_back(float(i), points.motions[i].elapsed, 0.0f, 0.0f);
+        }
+        const unsigned int active = (unsigned int)data.size();
+        if (!active){
+            points.numVisible = 0;
+            points.needUpdateBuffer = false;
+            return true;
+        }
+        if (count > capacity){
+            seeds.destroyBuffer();
+            vertices.destroyBuffer();
+            if (!seeds.createBuffer(count * 5 * sizeof(Vector4), nullptr, BufferType::STORAGE_BUFFER, BufferUsage::IMMUTABLE) ||
+                !vertices.createBuffer(count * sizeof(PointRenderData), nullptr, BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::IMMUTABLE))
+                return false;
+            capacity = count;
+            for (auto& motion : points.motions) motion.dirty = true;
+        }
+
+        for (unsigned int i = 0; i < active; ++i){
+            unsigned int slot = (unsigned int)data[i].x;
+            auto& motion = points.motions[slot];
+            if (!motion.dirty) continue;
+            auto& point = points.points[slot];
+            data[i].z = float(data.size());
+            data.emplace_back(point.position.x, point.position.y, point.position.z, point.size);
+            data.emplace_back(motion.velocity.x, motion.velocity.y, motion.velocity.z, point.rotation);
+            data.emplace_back(motion.acceleration.x, motion.acceleration.y, motion.acceleration.z, 0.0f);
+            data.push_back(point.color);
+            data.push_back(point.textureRect.getVector());
+            motion.dirty = false;
+        }
+        const unsigned int bytes = (unsigned int)(data.size() * sizeof(Vector4));
+        if (bytes > commandBytes){
+            commands.destroyBuffer();
+            // Avoid reallocating for each small increase in the birth rate.
+            const unsigned int maxBytes = capacity * 6u * sizeof(Vector4);
+            commandBytes = std::min(maxBytes, std::max(bytes, std::max(commandBytes * 2u, capacity * 16u)));
+            if (!commands.createBuffer(commandBytes, nullptr, BufferType::STORAGE_BUFFER, BufferUsage::STREAM))
+                return false;
+        }
+        commands.updateBuffer(bytes, data.data());
+        const auto& scale = transform.worldScale;
+        const Vector4 params(float(active), std::max(scale.x, std::max(scale.y, scale.z)), 0, 0);
+        if (!program.dispatch((active + 63) / 64, 1, 1,
+                {{"Commands", &commands}, {"Seeds", &seeds}, {"Vertices", &vertices}},
+                {{"Motion", &params, sizeof(params)}})) return false;
+        points.render.replaceVertexBuffer(points.buffer.getRender(), &vertices);
+        points.numVisible = active;
+        points.needUpdateBuffer = false;
+        return true;
+    }
+};
+
+void RenderSystem::preparePointMotion(){
+    auto all = scene->getComponentArray<PointsComponent>();
+    for (int i = 0; i < all->size(); ++i){
+        auto& points = all->getComponentFromIndex(i);
+        if (!points.needMotionDispatch || !points.loaded) continue;
+        const Entity entity = all->getEntity(i);
+        auto* transform = scene->findComponent<Transform>(entity);
+        if (!transform) continue;
+        points.needMotionDispatch = false;
+        points.gpuMotionActive = false;
+        if (!pointReady && !pointFailed){
+            if (!ComputeRender::isSupported()){
+                pointFailed = true;
+            }else{
+                auto result = ShaderPool::getComputeData(ShaderType::POINT_PARTICLES);
+                if (result.state == ResourceLoadState::Finished)
+                    pointReady = pointProgram.create(result.data);
+                pointFailed = !pointReady && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
+            }
+        }
+        if (pointReady){
+            auto& state = pointComputes[entity];
+            if (!state) state = std::make_shared<PointCompute>();
+            if (state->submit(pointProgram, points, *transform)){
+                points.gpuMotionActive = points.numVisible > 0;
+                continue;
+            }
+            points.render.replaceVertexBuffer(points.buffer.getRender(), points.buffer.getRender());
+            pointComputes.erase(entity);
+            points.motionFailed = true;
+            Log::warn("Point particle compute failed, using CPU motion");
+        }
+        if (pointFailed) points.motionFailed = true;
+        const Entity camera = scene->getRenderCamera();
+        auto* view = scene->findComponent<CameraComponent>(camera);
+        auto* eye = scene->findComponent<Transform>(camera);
+        if (view && eye) updatePoints(points, *transform, *view, *eye);
+        if (!points.motionFailed || !view || !eye) points.needUpdate = true;
+    }
+}
+
 bool RenderSystem::loadPoints(Entity entity, PointsComponent& points, uint16_t pipelines){
 
     if (!Engine::isViewLoaded()) 
@@ -8238,6 +8355,10 @@ bool RenderSystem::drawPoints(PointsComponent& points, Transform& transform, Cam
 }
 
 void RenderSystem::destroyPoints(Entity entity, PointsComponent& points){
+    pointComputes.erase(entity);
+    points.gpuMotionActive = false;
+    points.needMotionDispatch = false;
+    points.needUpdate = true;
     if (!points.loaded)
         return;
 
@@ -11256,6 +11377,7 @@ void RenderSystem::updatePoints(PointsComponent& points, Transform& transform, C
         if (points.points[i].visible){
             PointRenderData& renderPoint = points.renderPoints[points.numVisible];
             renderPoint.position = points.points[i].position;
+            if (i < points.motions.size()) renderPoint.position += points.motions[i].displacement();
             renderPoint.color = points.points[i].color;
             renderPoint.size = points.points[i].size * worldScale;
             renderPoint.rotation = points.points[i].rotation;
@@ -13237,7 +13359,14 @@ void RenderSystem::update(double dt){
             }
 
             if (points.needUpdate){
-                updatePoints(points, transform, mainCamera, mainCameraTransform);
+                points.needMotionDispatch = !points.transparent && !points.motions.empty() &&
+                    points.motions.size() == points.points.size() && !points.motionFailed;
+                if (!points.needMotionDispatch){
+                    points.gpuMotionActive = false;
+                    if (pointComputes.erase(entity))
+                        points.render.replaceVertexBuffer(points.buffer.getRender(), points.buffer.getRender());
+                    updatePoints(points, transform, mainCamera, mainCameraTransform);
+                }
             }
 
             // Sort/upload transparent points once here for the main camera: the buffer is
@@ -13392,6 +13521,7 @@ void RenderSystem::update(double dt){
 void RenderSystem::draw(){
     ++froxelDraw;
     prepareSpriteBatchBuffers();
+    preparePointMotion();
 
     // sokol takes one image update per frame
     auto wakeWaters = scene->getComponentArray<WaterComponent>();
