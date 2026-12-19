@@ -1166,6 +1166,13 @@ namespace doriax{
 		bool loadUnderwater(WaterComponent& water);
 		void updateWaterExclusions();
 		void setWaterExclusionParams(const WaterComponent& water, const Vector3& eye, fs_water_t& params);
+		struct WakeCompute;
+		std::unordered_map<Entity, std::shared_ptr<WakeCompute>> wakeMaps;
+		ComputeRender wakeProgram;
+		bool wakeReady = false;
+		bool wakeFailed = false;
+		bool prepareWakeCompute();
+		void releaseWakeMap(Entity entity);
 		void updateWaterWakes(double dt, const CameraComponent& camera, const Transform& cameraTransform);
 		// the fullscreen fade of the scene copy, in the pass already started
 		void drawUnderwater(WaterComponent& water, CameraComponent& camera, Transform& cameraTransform);

@@ -672,6 +672,9 @@ void RenderSystem::destroy(){
     emptyTexturesCreated = false;
 
     destroyFroxels();
+    wakeMaps.clear();
+    wakeProgram.destroy();
+    wakeReady = wakeFailed = false;
     destroyGTAO();
     destroySSR();
     destroyBlit();
@@ -8495,12 +8498,23 @@ namespace {
     }
 
     // A wake map keeps each world texel at its position modulo the size
+    struct WakeStamp{
+        Vector4 line, params;
+        int minX, minZ, maxX, maxZ;
+
+        bool overlaps(int x, int z) const{
+            return maxX >= x && minX < x + WATER_WAKE_MAP_SIZE &&
+                   maxZ >= z && minZ < z + WATER_WAKE_MAP_SIZE;
+        }
+    };
+
     struct WakeGrid{
         float* values;
         int size;
         int originX;
         int originZ;
         float texel;
+        std::vector<WakeStamp>* stamps = nullptr;
     };
 
     int wrapWakeTexel(int texel, int size){
@@ -8523,6 +8537,12 @@ namespace {
         const int maxX = std::min((int)std::floor((std::max(a.x, b.x) + radius) * inv), grid.originX + grid.size - 1);
         const int minZ = std::max((int)std::floor((std::min(a.y, b.y) - radius) * inv), grid.originZ);
         const int maxZ = std::min((int)std::floor((std::max(a.y, b.y) + radius) * inv), grid.originZ + grid.size - 1);
+        if (minX > maxX || minZ > maxZ) return;
+        if (grid.stamps){
+            grid.stamps->push_back({Vector4(a.x, a.y, b.x, b.y), Vector4(radius, strengthA, strengthB, crest ? 1.0f : 0.0f),
+                                    minX, minZ, maxX, maxZ});
+            return;
+        }
         const Vector2 ab = b - a;
         const float lengthSquared = ab.squaredLength();
         for (int z = minZ; z <= maxZ; z++){
@@ -8710,6 +8730,7 @@ namespace {
         water.wakeWaves.clear();
         water.wakeTexels.clear();
         water.wakeActive = false;
+        water.wakeNeedUpload = false;
     }
 
     void resetWaterWake(WaterExclusionComponent& exclusion){
@@ -8719,6 +8740,128 @@ namespace {
         exclusion.wakeSternValid = false;
         exclusion.wakeWater = NULL_ENTITY;
     }
+}
+
+// One dispatch per draw, even when several simulation steps precede it.
+struct RenderSystem::WakeCompute {
+    TextureRender maps[2];
+    int current = 0;
+    int originX = 0, originZ = 0;
+    bool valid = false, advanced = false;
+    float decay = 1.0f, foamBound = 0.0f;
+    std::vector<WakeStamp> stamps;
+    std::vector<Vector4> data;
+    std::vector<uint32_t> indices;
+    static constexpr int tiles = (WATER_WAKE_MAP_SIZE + 15) / 16;
+    std::array<std::vector<uint32_t>, tiles * tiles> bins;
+
+    struct Stream {
+        BufferRender buffer;
+        unsigned int capacity = 0;
+
+        bool upload(const void* source, size_t bytes){
+            if (bytes > (1u << 31)) return false;
+            if (bytes > capacity){
+                buffer.destroyBuffer();
+                capacity = std::max(4096u, capacity);
+                while (capacity < bytes) capacity *= 2;
+                if (!buffer.createBuffer(capacity, nullptr, BufferType::STORAGE_BUFFER, BufferUsage::STREAM))
+                    return false;
+            }
+            buffer.updateBuffer((unsigned int)bytes, source);
+            return true;
+        }
+    } shapes, lists;
+
+    ~WakeCompute(){
+        for (auto& map : maps) map.destroyTexture();
+        shapes.buffer.destroyBuffer();
+        lists.buffer.destroyBuffer();
+    }
+
+    void advance(float factor, int x, int z){
+        advanced = true;
+        decay *= factor;
+        foamBound *= factor;
+        // A minimized window can keep updating indefinitely without a draw.
+        // Limit only carried foam so the current step still covers every hull.
+        constexpr size_t maxPendingFoam = 2048;
+        stamps.erase(std::remove_if(stamps.begin(), stamps.end(), [=](const WakeStamp& stamp){
+            return stamp.params.w > 0.5f || !stamp.overlaps(x, z) ||
+                   std::max(stamp.params.y, stamp.params.z) * factor <= 0.002f;
+        }), stamps.end());
+        if (stamps.size() > maxPendingFoam)
+            stamps.erase(stamps.begin(), stamps.end() - maxPendingFoam);
+        for (auto& stamp : stamps){
+            stamp.params.y *= factor;
+            stamp.params.z *= factor;
+        }
+    }
+
+    bool submit(ComputeRender& program, const WaterComponent& water){
+        constexpr int size = WATER_WAKE_MAP_SIZE;
+        for (auto& map : maps){
+            if (!map.isCreated() && !map.createStorageImage("Water wake", size, size, ColorFormat::RGBA16F))
+                return false;
+        }
+        const int x = water.wakeOrigin[0], z = water.wakeOrigin[1];
+        const float texel = water.wakeTexelSize;
+        for (auto& bin : bins) bin.clear();
+        data.clear();
+        for (const auto& stamp : stamps){
+            if (!stamp.overlaps(x, z)) continue;
+            for (int row = std::max(0, stamp.minZ - z) / 16; row < tiles && row * 16 <= stamp.maxZ - z; ++row){
+                for (int col = std::max(0, stamp.minX - x) / 16; col < tiles && col * 16 <= stamp.maxX - x; ++col)
+                    bins[row * tiles + col].push_back((uint32_t)data.size());
+            }
+            data.push_back(stamp.line);
+            data.push_back(stamp.params);
+        }
+        // Prefix offsets followed by each tile's variable-length list of stamp indices.
+        indices.resize(bins.size() + 1);
+        for (size_t i = 0; i < bins.size(); ++i){
+            indices[i] = (uint32_t)indices.size();
+            indices.insert(indices.end(), bins[i].begin(), bins[i].end());
+        }
+        indices[bins.size()] = (uint32_t)indices.size();
+        if (data.empty()) data.emplace_back();
+        if (!shapes.upload(data.data(), data.size() * sizeof(Vector4)) ||
+            !lists.upload(indices.data(), indices.size() * sizeof(uint32_t))) return false;
+
+        const Vector4 params[] = {
+            Vector4(x * texel, z * texel, texel, decay),
+            Vector4(float(x - originX), float(z - originZ), valid ? 1.0f : 0.0f, advanced ? 0.0f : 1.0f)
+        };
+        if (!program.dispatch((size + 7) / 8, (size + 7) / 8, 1,
+                {{"Stamps", &shapes.buffer}, {"Tiles", &lists.buffer}}, {{"Wake", params, sizeof(params)}},
+                {{"nextWake", &maps[1 - current]}}, {{"previousWake", &maps[current]}})) return false;
+        current = 1 - current;
+        originX = x;
+        originZ = z;
+        valid = true;
+        advanced = false;
+        stamps.clear();
+        decay = 1.0f;
+        return true;
+    }
+};
+
+bool RenderSystem::prepareWakeCompute(){
+    if (wakeFailed || Engine::isAsyncThread()) return false;
+    if (wakeReady) return true;
+    if (!TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
+        wakeFailed = true;
+        return false;
+    }
+    const auto result = ShaderPool::getComputeData(ShaderType::WATER_WAKE);
+    if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return false;
+    wakeReady = result.state == ResourceLoadState::Finished && wakeProgram.create(result.data);
+    wakeFailed = !wakeReady;
+    return wakeReady;
+}
+
+void RenderSystem::releaseWakeMap(Entity entity){
+    wakeMaps.erase(entity);
 }
 
 // the surface offset over the world point (x, z), from the grid point the waves move onto it
@@ -9141,8 +9284,11 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
 
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATEREXCLUSION), ShaderStageType::FRAGMENT,
             (waterExclusionMapLayers > 0) ? &waterExclusionMaps : &emptyArrayWhite);
-    const bool wake = water.wakeActive && water.wakeTexture.isCreated();
-    render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERWAKE), ShaderStageType::FRAGMENT, wake ? &water.wakeTexture : &emptyBlack);
+    const auto map = wakeMaps.find(entity);
+    WakeCompute* gpu = map == wakeMaps.end() ? nullptr : map->second.get();
+    TextureRender* wakeTexture = gpu ? &gpu->maps[gpu->current] : &water.wakeTexture;
+    const bool wake = water.wakeActive && wakeTexture->isCreated();
+    render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERWAKE), ShaderStageType::FRAGMENT, wake ? wakeTexture : &emptyBlack);
 
     WaterWave waves[WATER_WAVE_COUNT];
     getWaterWaves(water, waves);
@@ -9189,7 +9335,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         const float texel = water.wakeTexelSize;
         fsParams.wakeArea = Vector4((float)water.wakeOrigin[0] * texel, (float)water.wakeOrigin[1] * texel, 1.0f / ((float)WATER_WAKE_MAP_SIZE * texel), 1.0f);
         // a full wave is 0.4 high, its slope taken over two texels
-        fsParams.wakeParams = Vector4(0.4f / (2.0f * texel), 1.0f / (float)WATER_WAKE_MAP_SIZE, 0.0f, 0.0f);
+        fsParams.wakeParams = Vector4(0.4f / (2.0f * texel), 1.0f / (float)WATER_WAKE_MAP_SIZE, gpu ? 1.0f : 0.0f, 0.0f);
     }
 
     render.applyUniformBlock(water.slotVSParams, sizeof(vs_water_t), &vsParams);
@@ -9236,6 +9382,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
         }
     }
 
+    releaseWakeMap(entity);
     destroyWaterWake(water);
 
     //Destroy render
@@ -9520,9 +9667,10 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
         for (int i = 0; i < exclusions->size() && !crossed; i++){
             crossed = exclusions->getComponentFromIndex(i).wakeWater == waterEntity;
         }
-        if (!crossed && !water.wakeActive)
+        if (!water.wakeActive && (!crossed || !stamps))
             continue;
         if (!water.loaded || !Engine::isViewLoaded()){
+            releaseWakeMap(waterEntity);
             destroyWaterWake(water);
             continue;
         }
@@ -9530,26 +9678,6 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
         const int size = WATER_WAKE_MAP_SIZE;
         const size_t count = (size_t)size * size;
         const float texel = std::max(water.wakeArea, 1.0f) / (float)size;
-        bool upload = running;
-        if (water.wakeFoam.size() != count || water.wakeTexelSize != texel){
-            water.wakeFoam.assign(count, 0.0f);
-            water.wakeWaves.assign(count, 0.0f);
-            water.wakeTexels.assign(count * 4, 0);
-            water.wakeTexelSize = texel;
-            water.wakeEmpty = false;
-            upload = true;
-        }
-        if (!water.wakeTexture.isCreated()){
-            if (!water.wakeTexture.createDynamicTexture("water|wake", size, size, ColorFormat::RGBA, TextureFilter::LINEAR, TextureWrap::REPEAT))
-                continue;
-            water.wakeEmpty = false;
-            upload = true;
-        }
-        if (water.wakeEmpty && !stamps){
-            water.wakeActive = crossed;
-            continue;
-        }
-
         // around what the camera looks at, never far from the eye
         const Vector3& eye = cameraTransform.worldPosition;
         Vector2 focus(camera.worldTarget.x - eye.x, camera.worldTarget.z - eye.z);
@@ -9559,11 +9687,46 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
         }
         const int originX = (int)std::floor((eye.x + focus.x) / texel) - size / 2;
         const int originZ = (int)std::floor((eye.z + focus.y) / texel) - size / 2;
-        if (originX != water.wakeOrigin[0] || originZ != water.wakeOrigin[1]){
-            moveWakeMap(water, originX, originZ);
-            upload = true;
-        }
+        bool upload = running;
+        WakeCompute* gpu = nullptr;
+        const bool compute = prepareWakeCompute();
+        if (compute){
+            auto map = wakeMaps.find(waterEntity);
+            if (map != wakeMaps.end() && water.wakeTexelSize == texel){
+                gpu = map->second.get();
+            }else if (map != wakeMaps.end() || water.wakeTexture.isCreated()){
+                releaseWakeMap(waterEntity);
+                destroyWaterWake(water);
+            }
+            if (originX != water.wakeOrigin[0] || originZ != water.wakeOrigin[1]) upload = true;
+            water.wakeOrigin[0] = originX;
+            water.wakeOrigin[1] = originZ;
+        }else{
+            if (water.wakeFoam.size() != count || water.wakeTexelSize != texel){
+                water.wakeFoam.assign(count, 0.0f);
+                water.wakeWaves.assign(count, 0.0f);
+                water.wakeTexels.assign(count * 4, 0);
+                water.wakeTexelSize = texel;
+                water.wakeEmpty = false;
+                upload = true;
+            }
+            if (!water.wakeTexture.isCreated()){
+                if (!water.wakeTexture.createDynamicTexture("water|wake", size, size, ColorFormat::RGBA, TextureFilter::LINEAR, TextureWrap::REPEAT))
+                    continue;
+                water.wakeEmpty = false;
+                upload = true;
+            }
+            if (water.wakeEmpty && !stamps){
+                water.wakeActive = crossed;
+                continue;
+            }
 
+            if (originX != water.wakeOrigin[0] || originZ != water.wakeOrigin[1]){
+                moveWakeMap(water, originX, originZ);
+                upload = true;
+            }
+
+        }
         if (!upload)
             continue;
 
@@ -9571,13 +9734,20 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
             const float fade = std::max(water.wakeFade, 0.1f);
             // an eighth is left after the fade time, which shows as scattered foam
             const float decay = std::exp(-2.0f * step / fade);
-            for (float& value : water.wakeFoam){
-                value = (value > 0.002f) ? value * decay : 0.0f;
+            std::vector<WakeStamp> firstStamps;
+            std::vector<WakeStamp>* pending = nullptr;
+            if (compute){
+                if (gpu) gpu->advance(decay, originX, originZ);
+                pending = gpu ? &gpu->stamps : &firstStamps;
+            }else{
+                for (float& value : water.wakeFoam){
+                    value = (value > 0.002f) ? value * decay : 0.0f;
+                }
+                std::fill(water.wakeWaves.begin(), water.wakeWaves.end(), 0.0f);
             }
-            std::fill(water.wakeWaves.begin(), water.wakeWaves.end(), 0.0f);
 
-            WakeGrid foam{water.wakeFoam.data(), size, originX, originZ, texel};
-            WakeGrid waves{water.wakeWaves.data(), size, originX, originZ, texel};
+            WakeGrid foam{water.wakeFoam.data(), size, originX, originZ, texel, pending};
+            WakeGrid waves{water.wakeWaves.data(), size, originX, originZ, texel, pending};
             for (int i = 0; i < exclusions->size(); i++){
                 WaterExclusionComponent& exclusion = exclusions->getComponentFromIndex(i);
                 Transform* transform = scene->findComponent<Transform>(exclusions->getEntity(i));
@@ -9586,8 +9756,34 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
                     stampWaterWake(foam, waves, exclusion, *transform, waterEntity, exclusion.wakeWater == waterEntity, fade, step);
                 }
             }
+            // A stationary hull can retain history long after its last visible crest.
+            if (compute && !gpu && !firstStamps.empty()){
+                auto& map = wakeMaps[waterEntity];
+                map = std::make_shared<WakeCompute>();
+                gpu = map.get();
+                gpu->stamps = std::move(firstStamps);
+                water.wakeTexelSize = texel;
+            }
         }
 
+        if (compute && !gpu) continue;
+
+        if (gpu){
+            // Bound remaining foam without reading the texture back to the CPU.
+            float waves = 0.0f;
+            for (const auto& stamp : gpu->stamps){
+                float& bound = stamp.params.w > 0.5f ? waves : gpu->foamBound;
+                bound = std::max(bound, std::max(stamp.params.y, stamp.params.z));
+            }
+            water.wakeActive = !running || (crossed && !gpu->stamps.empty()) || std::max(waves, gpu->foamBound) > 0.004f;
+            if (!water.wakeActive){
+                releaseWakeMap(waterEntity);
+                water.wakeNeedUpload = false;
+            }else{
+                water.wakeNeedUpload = true;
+            }
+            continue;
+        }
         float strongest = 0.0f;
         for (size_t t = 0; t < count; t++){
             strongest = std::max(strongest, std::max(water.wakeFoam[t], water.wakeWaves[t]));
@@ -9602,6 +9798,7 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
 }
 
 void RenderSystem::clearWaterWakes(){
+    wakeMaps.clear();
     auto waters = scene->getComponentArray<WaterComponent>();
     for (int i = 0; i < waters->size(); i++){
         destroyWaterWake(waters->getComponentFromIndex(i));
@@ -13041,7 +13238,15 @@ void RenderSystem::draw(){
     auto wakeWaters = scene->getComponentArray<WaterComponent>();
     for (int i = 0; i < wakeWaters->size(); i++){
         WaterComponent& water = wakeWaters->getComponentFromIndex(i);
-        if (water.wakeNeedUpload && water.wakeTexture.isCreated()){
+        if (!water.wakeNeedUpload) continue;
+        auto map = wakeMaps.find(wakeWaters->getEntity(i));
+        if (map != wakeMaps.end()){
+            if (!map->second->submit(wakeProgram, water)){
+                Log::warn("Water wake compute failed, using CPU wakes");
+                wakeFailed = true;
+                wakeMaps.clear();
+            }
+        }else if (water.wakeTexture.isCreated()){
             water.wakeTexture.updateTexture(water.wakeTexels.data(), water.wakeTexels.size());
         }
         water.wakeNeedUpload = false;

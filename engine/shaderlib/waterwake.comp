@@ -1,0 +1,46 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Each tile lists only the capsules that overlap its 16 x 16 texels.
+layout(std430) readonly buffer Stamps { vec4 data[]; } stamps;
+layout(std430) readonly buffer Tiles { uint offsets[]; } tiles;
+layout(std140) uniform Wake {
+    vec4 area;    // world corner, world units per texel, foam decay
+    vec4 history; // offset into previous map in texels, valid, preserve waves
+} wake;
+uniform texture2D previousWake;
+uniform sampler previousWake_smp;
+layout(rgba16f) uniform writeonly image2D nextWake;
+
+void main(){
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(nextWake);
+    if (any(greaterThanEqual(pixel, size))) return;
+    ivec2 old = pixel + ivec2(wake.history.xy);
+    vec2 value = vec2(0.0);
+    if (wake.history.z > 0.5 && all(greaterThanEqual(old, ivec2(0))) && all(lessThan(old, size))){
+        vec4 last = texelFetch(sampler2D(previousWake, previousWake_smp), old, 0);
+        value.x = last.b > 0.002 ? last.b * wake.area.w : 0.0;
+        value.y = last.g * wake.history.w;
+    }
+
+    vec2 p = wake.area.xy + (vec2(pixel) + 0.5) * wake.area.z;
+    int tile = (pixel.y / 16) * ((size.x + 15) / 16) + pixel.x / 16;
+    uint end = tiles.offsets[tile + 1];
+    for (uint i = tiles.offsets[tile]; i < end; ++i){
+        uint index = tiles.offsets[i];
+        vec4 line = stamps.data[index];
+        vec4 params = stamps.data[index + 1u];
+        vec2 ab = line.zw - line.xy;
+        float t = clamp(dot(p - line.xy, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        float d = length(p - (line.xy + ab * t)) / params.x;
+        if (d >= 1.0) continue;
+        float strength = mix(params.y, params.z, t);
+        if (params.w > 0.5)
+            value.y = max(value.y, strength * (0.5 + 0.5 * cos(3.14159265 * d)));
+        else
+            value.x = max(value.x, strength * (1.0 - smoothstep(0.45, 1.0, d)));
+    }
+    // Keep unsaturated foam in blue so strong wakes decay like the CPU map.
+    imageStore(nextWake, pixel, vec4(min(value, vec2(1.0)), value.x, 0.0));
+}

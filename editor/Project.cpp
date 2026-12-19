@@ -6904,6 +6904,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
                     sceneShadows = sceneShadows || lights->getComponentFromIndex(i).shadows;
                 }
             }
+            keys.insert(ShaderPool::getShaderKey(ShaderType::WATER_WAKE, 0));
             insertKeys(ShaderType::WATER, ShaderPool::getWaterProperties(sceneFog, water.depthEffects, water.planarReflection,
                 sceneShadows && water.receiveShadows, water.refraction),
                 effectiveShaderId(water.shader, ShaderType::WATER));

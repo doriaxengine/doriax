@@ -3497,7 +3497,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v116: indexed terrain materials get their own Tmi variant.
     // v117: indexed terrain merges material IDs without dynamically indexed arrays.
     // v118: terrain blends toward coarse triangles and zero range disables morphing.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v118";
+    // v119: water can sample camera-relative wake maps.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v119";
 }
 
 void editor::App::pushTabNotificationStyle(){

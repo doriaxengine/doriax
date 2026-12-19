@@ -1470,9 +1470,9 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
     uint64_t properties = ShaderPool::getPropertiesFromKey(shaderKey);
     uint16_t customId = ShaderPool::getCustomIdFromKey(shaderKey);
 
-    if (shaderType == ShaderType::FROXEL){
-        args.comp_file = "froxel.comp";
-        if (properties & 1u) args.defines.push_back({"TEMPORAL_FOG", "1"});
+    if (shaderType == ShaderType::WATER_WAKE || shaderType == ShaderType::FROXEL){
+        args.comp_file = shaderType == ShaderType::WATER_WAKE ? "waterwake.comp" : "froxel.comp";
+        if (shaderType == ShaderType::FROXEL && (properties & 1u)) args.defines.push_back({"TEMPORAL_FOG", "1"});
         if (args.lang == shadercompiler::LANG_GLSL) args.version = args.es ? 310 : 430;
         return;
     }

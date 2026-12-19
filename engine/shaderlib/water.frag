@@ -345,7 +345,8 @@ vec2 getWake(vec2 worldXZ, out vec2 slope){
     if (inside <= 0.0)
         return vec2(0.0);
 
-    vec2 uv = worldXZ * water.wakeArea.z;
+    // The compute map follows the camera. The CPU map wraps at world texel zero.
+    vec2 uv = water.wakeParams.z > 0.5 ? local : worldXZ * water.wakeArea.z;
     vec2 texel = vec2(water.wakeParams.y, 0.0);
     float dx = sampleWake(uv + texel.xy).g - sampleWake(uv - texel.xy).g;
     float dz = sampleWake(uv + texel.yx).g - sampleWake(uv - texel.yx).g;

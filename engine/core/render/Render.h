@@ -63,7 +63,8 @@ namespace doriax{
         TONEMAP,          // exposure and a tone curve from the scene color to the screen
         FROXEL,           // integrate directional scattering into a 3D texture
         VOLUME_MESH,      // mesh and water keep their existing property bits
-        VOLUME_WATER
+        VOLUME_WATER,
+        WATER_WAKE
     };
 
     enum class AttributeType{
