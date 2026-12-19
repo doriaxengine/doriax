@@ -981,7 +981,7 @@ void ActionSystem::applyParticleInitializers(size_t idx, ParticlesComponent& par
 
     if (!points.motions.empty()){
         const auto& particle = particles.particles[idx];
-        points.motions[idx] = {particle.velocity, particle.acceleration};
+        points.motions[idx] = {particle.position, particle.velocity, particle.acceleration};
     }
     syncParticlePoint(idx, particles, points, targetTransform);
 
@@ -1435,18 +1435,23 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     // Constant acceleration has a closed form. Keep arbitrary easing, gradients
     // and depth sorting on the CPU, where their intermediate values are available.
     auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
-    const bool useMotion = particles.gpuEnabled && particles.localSpace && !points.transparent &&
+    const bool useMotion = particles.gpuEnabled && !points.transparent &&
+        (!isParticleWorldSpace(particles, targetTransform) || particles.cachedTargetModelInv.isValid()) &&
         !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.empty() &&
         inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&
         inactive(particles.accelerationModifier) && inactive(particles.colorModifier) &&
         inactive(particles.alphaModifier) && inactive(particles.sizeModifier) &&
         inactive(particles.spriteModifier) && inactive(particles.rotationModifier);
+    if (useMotion){
+        // Match syncParticlePoint even if the emitter moves between update and draw.
+        points.motionToLocal = isParticleWorldSpace(particles, targetTransform) ? particles.cachedTargetModelInv : Matrix4();
+    }
     if (useMotion && points.motions.empty()){
         points.motionOwner = entity;
         points.motions.resize(particles.particles.size());
         for (size_t i = 0; i < points.motions.size(); ++i){
             auto& particle = particles.particles[i];
-            points.motions[i] = {particle.velocity, particle.acceleration};
+            points.motions[i] = {particle.position, particle.velocity, particle.acceleration};
         }
         points.needUpdate = true;
     }else if (!useMotion && !points.motions.empty()){

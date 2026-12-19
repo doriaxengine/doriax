@@ -13,6 +13,7 @@
 #include "shader/ShaderParameters.h"
 #include "shader/ShaderTextures.h"
 #include "math/AABB.h"
+#include "math/Matrix4.h"
 #include "Engine.h"
 #include <string>
 
@@ -37,6 +38,7 @@ namespace doriax{
 
     // Motion since the last CPU update, retained for a seamless fallback.
     struct PointMotion{
+        Vector3 origin;
         Vector3 velocity;
         Vector3 acceleration;
         float elapsed = 0;
@@ -55,6 +57,7 @@ namespace doriax{
 
         std::vector<PointData> points;
         std::vector<PointMotion> motions;
+        Matrix4 motionToLocal; // simulation space to point vertices at the last action update
         Entity motionOwner = NULL_ENTITY;
         bool gpuMotionActive = false;
         bool motionFailed = false;

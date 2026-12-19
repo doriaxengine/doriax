@@ -3492,14 +3492,12 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on shader source changes. Generated builds read .sdat files directly
     // without the editor's source signature check. Keep the latest five entries.
-    // v114: terrain material index mode changes the terrain shader.
-    // v115: indexed terrain materials use a floating-point texture on all backends.
-    // v116: indexed terrain materials get their own Tmi variant.
     // v117: indexed terrain merges material IDs without dynamically indexed arrays.
     // v118: terrain blends toward coarse triangles and zero range disables morphing.
     // v119: water can sample camera-relative wake maps.
     // v120: SSR blur preserves sharp reflections at partial coverage.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v120";
+    // v121: point particle motion transforms simulation positions into local space.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v121";
 }
 
 void editor::App::pushTabNotificationStyle(){

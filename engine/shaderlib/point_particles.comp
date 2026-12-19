@@ -7,7 +7,10 @@ layout(local_size_x = 64) in;
 layout(std430) readonly buffer Commands { vec4 data[]; } commands;
 layout(std430) buffer Seeds { vec4 data[]; } seeds;
 layout(std430) writeonly buffer Vertices { float data[]; } vertices;
-layout(std140) uniform Motion { vec4 params; } motion; // count, world scale
+layout(std140) uniform Motion {
+    vec4 params; // count, world scale
+    mat4 toLocal;
+} motion;
 
 void main(){
     uint index = gl_GlobalInvocationID.x;
@@ -27,6 +30,9 @@ void main(){
     vec4 rect = seeds.data[slot + 4u];
     float t = command.y;
     vec3 p = start.xyz + (velocity.xyz + acceleration * (0.5 * t)) * t;
+
+    vec4 localPos = motion.toLocal * vec4(p, 1.0);
+    p = localPos.xyz / localPos.w;
 
     uint base = index * 13u;
     vertices.data[base] = p.x;

@@ -8028,7 +8028,7 @@ struct RenderSystem::PointCompute {
             if (!motion.dirty) continue;
             auto& point = points.points[slot];
             data[i].z = float(data.size());
-            data.emplace_back(point.position.x, point.position.y, point.position.z, point.size);
+            data.emplace_back(motion.origin.x, motion.origin.y, motion.origin.z, point.size);
             data.emplace_back(motion.velocity.x, motion.velocity.y, motion.velocity.z, point.rotation);
             data.emplace_back(motion.acceleration.x, motion.acceleration.y, motion.acceleration.z, 0.0f);
             data.push_back(point.color);
@@ -8046,7 +8046,10 @@ struct RenderSystem::PointCompute {
         }
         commands.updateBuffer(bytes, data.data());
         const auto& scale = transform.worldScale;
-        const Vector4 params(float(active), std::max(scale.x, std::max(scale.y, scale.z)), 0, 0);
+        struct {
+            Vector4 params;
+            Matrix4 toLocal;
+        } params = {Vector4(float(active), std::max(scale.x, std::max(scale.y, scale.z)), 0, 0), points.motionToLocal};
         if (!program.dispatch((active + 63) / 64, 1, 1,
                 {{"Commands", &commands}, {"Seeds", &seeds}, {"Vertices", &vertices}},
                 {{"Motion", &params, sizeof(params)}})) return false;
@@ -11376,8 +11379,12 @@ void RenderSystem::updatePoints(PointsComponent& points, Transform& transform, C
     for (int i = 0; i < pointsSize; i++){
         if (points.points[i].visible){
             PointRenderData& renderPoint = points.renderPoints[points.numVisible];
-            renderPoint.position = points.points[i].position;
-            if (i < points.motions.size()) renderPoint.position += points.motions[i].displacement();
+            if (i < points.motions.size()){
+                const auto& motion = points.motions[i];
+                renderPoint.position = points.motionToLocal * (motion.origin + motion.displacement());
+            }else{
+                renderPoint.position = points.points[i].position;
+            }
             renderPoint.color = points.points[i].color;
             renderPoint.size = points.points[i].size * worldScale;
             renderPoint.rotation = points.points[i].rotation;
