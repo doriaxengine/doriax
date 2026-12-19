@@ -9723,6 +9723,8 @@ YAML::Node editor::Stream::encodeParticlesComponent(const ParticlesComponent& pa
     rotMod["toRotation"] = encodeQuaternion(particles.rotationModifier.toRotation);
     rotMod["function"] = encodeEase(particles.rotationModifier.function);
     rotMod["shortestPath"] = particles.rotationModifier.shortestPath;
+    if (particles.rotationModifier.pointAngles)
+        rotMod["pointAngles"] = encodeVector2(*particles.rotationModifier.pointAngles);
     node["rotationModifier"] = rotMod;
 
     YAML::Node scaleInit;
@@ -9899,6 +9901,8 @@ ParticlesComponent editor::Stream::decodeParticlesComponent(const YAML::Node& no
         if (n["toRotation"]) particles.rotationModifier.toRotation = decodeQuaternion(n["toRotation"]);
         if (n["function"]) particles.rotationModifier.function = decodeEase(n["function"], oldParticles ? &oldParticles->rotationModifier.function : nullptr);
         if (n["shortestPath"]) particles.rotationModifier.shortestPath = n["shortestPath"].as<bool>();
+        if (n["pointAngles"]) particles.rotationModifier.pointAngles = decodeVector2(n["pointAngles"]);
+        else if (n["fromRotation"] || n["toRotation"]) particles.rotationModifier.pointAngles.reset();
     }
     if (node["scaleInitializer"]) {
         const YAML::Node& n = node["scaleInitializer"];

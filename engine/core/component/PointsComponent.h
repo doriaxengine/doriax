@@ -15,9 +15,12 @@
 #include "shader/ShaderTextures.h"
 #include "math/AABB.h"
 #include "math/Matrix4.h"
+#include "math/Quaternion.h"
+#include "math/Vector2.h"
 #include "ecs/Entity.h"
 #include "Engine.h"
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace doriax{
@@ -46,6 +49,9 @@ namespace doriax{
         ParticleColorGradient gradient;
         Vector3 fromColor, toColor;
         Vector4 alphaSize;
+        Quaternion fromRotation, toRotation;
+        std::optional<Vector2> pointAngles;
+        std::vector<Vector4> frames; // ordered UV rectangles, including repeated frames
         bool srgb = false;
         bool enabled = false;
     };
@@ -57,7 +63,8 @@ namespace doriax{
         Vector3 acceleration;
         float elapsed = 0;
         bool dirty = true;
-        Vector3 weights = Vector3(-1.0f); // colour, alpha, size. Negative keeps the seed.
+        Vector4 weights = Vector4(-1.0f); // colour, alpha, size, rotation. Negative keeps the seed.
+        float spriteWeight = -1.0f;
     };
 
     struct DORIAX_API PointsComponent{

@@ -244,7 +244,15 @@ static Vector3 sampleParticleColorGradient(const ParticleColorGradient& gradient
     return color;
 }
 
-void ActionSystem::applyPointAppearance(const PointAppearance& style, const Vector3& weights, Vector4& color, float& size){
+static float pointRoll(float weight, const Quaternion& from, const Quaternion& to, bool shortestPath,
+                       const std::optional<Vector2>& angles){
+    if (angles && !shortestPath)
+        return angles->x + (angles->y - angles->x) * weight;
+    return Angle::defaultToRad(Quaternion::slerp(weight, from, to, shortestPath).getRoll());
+}
+
+void ActionSystem::applyPointAppearance(const PointAppearance& style, const PointMotion& motion, Vector4& color, float& size, float& rotation, Rect& rect){
+    const auto& weights = motion.weights;
     if (weights.x >= 0){
         if (!style.gradient.stops.empty()){
             color = sampleParticleColorGradient(style.gradient, weights.x, 1.0f);
@@ -255,6 +263,19 @@ void ActionSystem::applyPointAppearance(const PointAppearance& style, const Vect
     }
     if (weights.y >= 0) color.w = style.alphaSize.x + (style.alphaSize.y - style.alphaSize.x) * weights.y;
     if (weights.z >= 0) size = style.alphaSize.z + (style.alphaSize.w - style.alphaSize.z) * weights.z;
+    if (weights.w >= 0){
+        rotation = pointRoll(weights.w, style.fromRotation, style.toRotation, false, style.pointAngles);
+    }
+    if (motion.spriteWeight >= 0){
+        const size_t count = style.frames.size();
+        rect = count ? Rect(style.frames[std::min(size_t(count * motion.spriteWeight), count - 1)]) : Rect(0,0,1,1);
+    }
+}
+
+static Rect pointFrame(PointsComponent& points, int id){
+    if (points.framesRect.validIndex(id) && (unsigned int)id < points.numFramesRect)
+        return points.framesRect[id].rect;
+    return Rect(0,0,1,1);
 }
 
 static void updatePointAppearance(PointsComponent& points, const ParticlesComponent& particles, bool useMotion){
@@ -263,19 +284,35 @@ static void updatePointAppearance(PointsComponent& points, const ParticlesCompon
     const auto& color = particles.colorModifier;
     const auto& alpha = particles.alphaModifier;
     const auto& size = particles.sizeModifier;
+    const auto& rotation = particles.rotationModifier;
+    const auto& sprite = particles.spriteModifier;
+    const bool animate = sprite.fromTime != sprite.toTime;
     const bool enabled = useMotion && (!gradient.stops.empty() || color.fromTime != color.toTime ||
-        alpha.fromTime != alpha.toTime || size.fromTime != size.toTime);
+        alpha.fromTime != alpha.toTime || size.fromTime != size.toTime || animate || rotation.fromTime != rotation.toTime);
+    if (!style.enabled && !enabled) return;
+
+    // Resolve the shortest path once per emitter, as in Quaternion::slerp.
+    const auto angles = rotation.shortestPath ? std::nullopt : rotation.pointAngles;
+    Quaternion toRotation = rotation.toRotation;
+    if (rotation.shortestPath && rotation.fromRotation.dot(toRotation) < 0)
+        toRotation = -toRotation;
+    const size_t frameCount = animate ? sprite.frames.size() : 0;
+    bool sameFrames = style.frames.size() == frameCount;
+    for (size_t i = 0; sameFrames && i < frameCount; ++i)
+        sameFrames = style.frames[i] == pointFrame(points, sprite.frames[i]).getVector();
     const Vector4 ranges(alpha.fromAlpha, alpha.toAlpha, size.fromSize, size.toSize);
-    if (style.enabled == enabled && (!enabled || (style.fromColor == color.fromColor &&
+    if (style.enabled && enabled && sameFrames && style.fromRotation == rotation.fromRotation &&
+        style.toRotation == toRotation && style.pointAngles == angles && style.fromColor == color.fromColor &&
         style.toColor == color.toColor && style.srgb == color.useSRGB &&
-        style.alphaSize == ranges && style.gradient == gradient))) return;
+        style.alphaSize == ranges && style.gradient == gradient) return;
 
     if (style.enabled){
         for (size_t i = 0; i < points.motions.size(); ++i){
             auto& motion = points.motions[i];
             auto& point = points.points[i];
-            ActionSystem::applyPointAppearance(style, motion.weights, point.color, point.size);
-            motion.weights = Vector3(-1.0f);
+            ActionSystem::applyPointAppearance(style, motion, point.color, point.size, point.rotation, point.textureRect);
+            motion.weights = Vector4(-1.0f);
+            motion.spriteWeight = -1.0f;
             motion.dirty = true;
         }
     }
@@ -286,6 +323,14 @@ static void updatePointAppearance(PointsComponent& points, const ParticlesCompon
         style.toColor = color.toColor;
         style.srgb = color.useSRGB;
         style.alphaSize = ranges;
+        style.fromRotation = rotation.fromRotation;
+        style.toRotation = toRotation;
+        style.pointAngles = angles;
+        if (!sameFrames){
+            style.frames.resize(frameCount);
+            for (size_t i = 0; i < frameCount; ++i)
+                style.frames[i] = pointFrame(points, sprite.frames[i]).getVector();
+        }
     }
 }
 
@@ -1081,9 +1126,7 @@ Rect ActionSystem::getSpriteModifierValue(float& value, std::vector<int>& frames
         size_t frameIndex = std::min(static_cast<size_t>(frames.size() * value), frames.size() - 1);
         int id = frames[frameIndex];
 
-        if (points.framesRect.validIndex(id) && (unsigned int)id < points.numFramesRect){
-            return points.framesRect[id].rect;
-        }
+        return pointFrame(points, id);
     }
 
     return Rect(0,0,1,1);
@@ -1194,7 +1237,7 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
 
     ParticleRotationModifier& rotMod = particles.rotationModifier;
     if (getParticleModifierValue(particleTime, rotMod.fromTime, rotMod.toTime, rotMod.function, value)){
-        points.points[idx].rotation = Angle::defaultToRad(getQuaternionModifierValue(value, rotMod.fromRotation, rotMod.toRotation, rotMod.shortestPath).getRoll());
+        points.points[idx].rotation = pointRoll(value, rotMod.fromRotation, rotMod.toRotation, rotMod.shortestPath, rotMod.pointAngles);
     }
 
     // scale modifier is not applicable to points
@@ -1255,6 +1298,8 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
                 motion.weights.x = std::clamp(time / life, 0.0f, 1.0f);
             sample(particles.alphaModifier, motion.weights.y);
             sample(particles.sizeModifier, motion.weights.z);
+            sample(particles.spriteModifier, motion.spriteWeight);
+            sample(particles.rotationModifier, motion.weights.w);
         }
         motion.elapsed += dt;
         particles.particles[idx].time += dt;
@@ -1492,6 +1537,18 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
+    // A direct component edit can replace the quaternions after a scalar
+    // setter. Check once per emitter, allowing for serialized float rounding.
+    auto& rotation = particles.rotationModifier;
+    if (rotation.pointAngles){
+        auto matches = [](const Quaternion& q, float angle){
+            return q.x == 0 && q.y == 0 && std::abs(q.z - std::sin(angle * 0.5f)) < 1e-5f &&
+                std::abs(q.w - std::cos(angle * 0.5f)) < 1e-5f;
+        };
+        if (!matches(rotation.fromRotation, rotation.pointAngles->x) || !matches(rotation.toRotation, rotation.pointAngles->y))
+            rotation.pointAngles.reset();
+    }
+
     // Motion is ballistic. Visual modifiers can use CPU easing callbacks
     // without changing the trajectory.
     auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
@@ -1499,8 +1556,8 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
         (!isParticleWorldSpace(particles, targetTransform) || particles.cachedTargetModelInv.isValid()) &&
         !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.size() <= PointAppearance::maxStops &&
         inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&
-        inactive(particles.accelerationModifier) && inactive(particles.spriteModifier) &&
-        inactive(particles.rotationModifier);
+        inactive(particles.accelerationModifier) &&
+        (inactive(particles.spriteModifier) || particles.spriteModifier.frames.size() <= 1000000);
     updatePointAppearance(points, particles, useMotion);
     if (useMotion){
         // Match syncParticlePoint even if the emitter moves between update and draw.

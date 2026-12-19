@@ -3917,6 +3917,8 @@ std::string editor::Factory::createParticlesComponent(int indentSpaces, EntityRe
     code << ind << "particles.rotationModifier.fromRotation = " << formatQuaternion(p.rotationModifier.fromRotation) << ";\n";
     code << ind << "particles.rotationModifier.toRotation = " << formatQuaternion(p.rotationModifier.toRotation) << ";\n";
     code << ind << "particles.rotationModifier.function = " << formatEase(p.rotationModifier.function) << ";\n";
+    if (p.rotationModifier.pointAngles)
+        code << ind << "particles.rotationModifier.pointAngles = " << formatVector2(*p.rotationModifier.pointAngles) << ";\n";
     code << ind << "particles.rotationModifier.shortestPath = " << formatBool(p.rotationModifier.shortestPath) << ";\n";
 
     code << ind << "particles.scaleInitializer.minScale = " << formatVector3(p.scaleInitializer.minScale) << ";\n";

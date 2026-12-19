@@ -8048,7 +8048,7 @@ struct RenderSystem::PointCompute {
         for (unsigned int i = 0; i < count; ++i){
             if (!points.points[i].visible) continue;
             const auto& motion = points.motions[i];
-            data.emplace_back(float(i), motion.elapsed, 0.0f, 0.0f);
+            data.emplace_back(float(i), motion.elapsed, 0.0f, motion.spriteWeight);
             if (waterBounds)
                 points.aabb.merge(points.motionToLocal * (motion.origin + ActionSystem::pointDisplacement(motion)));
         }
@@ -8069,13 +8069,28 @@ struct RenderSystem::PointCompute {
         }
 
         const auto& style = points.appearance;
+        const auto& from = style.fromRotation;
+        const auto& to = style.toRotation;
+        const float dot = style.pointAngles ? 1.0f : from.dot(to);
+        // Near antipodal endpoints, division by sin(theta) magnifies small
+        // GPU differences. Send the engine's roll in place of the weight.
+        const bool cpuRoll = dot < -0.9999f;
+        const float theta = cpuRoll ? -1.0f : (dot < 1.0f ? std::acos(dot) : 0.0f);
+        if (style.enabled){
+            // One vec4 per visible slot, regardless of the number of modifiers.
+            for (unsigned int i = 0; i < active; ++i){
+                const unsigned int slot = (unsigned int)data[i].x;
+                auto weights = points.motions[slot].weights;
+                if (cpuRoll){
+                    weights.w = weights.w < 0 ? points.points[slot].rotation :
+                        Angle::defaultToRad(Quaternion::slerp(weights.w, from, to, false).getRoll());
+                }
+                data.push_back(weights);
+            }
+        }
         for (unsigned int i = 0; i < active; ++i){
             unsigned int slot = (unsigned int)data[i].x;
             auto& motion = points.motions[slot];
-            if (style.enabled){
-                data[i].w = float(data.size());
-                data.emplace_back(motion.weights, 0.0f);
-            }
             if (!motion.dirty) continue;
             auto& point = points.points[slot];
             data[i].z = float(data.size());
@@ -8087,15 +8102,17 @@ struct RenderSystem::PointCompute {
             motion.dirty = false;
         }
         const float firstStop = float(data.size());
+        const unsigned int frameCount = style.enabled ? (unsigned int)style.frames.size() : 0;
         if (style.enabled){
             for (const auto& stop : style.gradient.stops)
                 data.emplace_back(stop.color, std::clamp(stop.time, 0.0f, 1.0f));
+            data.insert(data.end(), style.frames.begin(), style.frames.end());
         }
         const unsigned int bytes = (unsigned int)(data.size() * sizeof(Vector4));
         if (bytes > commandBytes){
             commands.destroyBuffer();
             // Avoid reallocating for each small increase in the birth rate.
-            const unsigned int maxBytes = (capacity * 7u + PointAppearance::maxStops) * sizeof(Vector4);
+            const unsigned int maxBytes = (capacity * 7u + PointAppearance::maxStops + frameCount) * sizeof(Vector4);
             commandBytes = std::min(maxBytes, std::max(bytes, std::max(commandBytes * 2u, capacity * 16u)));
             if (!commands.createBuffer(commandBytes, nullptr, BufferType::STORAGE_BUFFER, BufferUsage::STREAM))
                 return false;
@@ -8106,11 +8123,15 @@ struct RenderSystem::PointCompute {
             Vector4 params;
             Matrix4 toLocal;
             Vector4 fromColor, toColor, alphaSize;
+            Vector4 fromRotation, toRotation, animation, pointAngles;
         } params = {
-            Vector4(float(active), std::max(scale.x, std::max(scale.y, scale.z)), firstStop, float(data.size()) - firstStop),
+            Vector4(float(active), std::max(scale.x, std::max(scale.y, scale.z)), firstStop, float(style.gradient.stops.size())),
             points.motionToLocal,
             Vector4(style.fromColor, (style.gradient.stops.empty() ? style.srgb : style.gradient.useSRGB) ? 1.0f : 0.0f),
-            Vector4(style.toColor, 0.0f), style.alphaSize
+            Vector4(style.toColor, 0.0f), style.alphaSize,
+            Vector4(from.x, from.y, from.z, from.w), Vector4(to.x, to.y, to.z, to.w),
+            Vector4(style.enabled ? 1.0f : 0.0f, float(frameCount), theta, std::sin(theta)),
+            style.pointAngles ? Vector4(*style.pointAngles, 1.0f, 0.0f) : Vector4()
         };
         if (!program.dispatch((active + 63) / 64, 1, 1,
                 {{"Commands", &commands}, {"Seeds", &seeds}, {"Vertices", &vertices}},
@@ -11464,11 +11485,12 @@ void RenderSystem::updatePoints(PointsComponent& points, Transform& transform, C
             }
             renderPoint.color = points.points[i].color;
             renderPoint.size = points.points[i].size;
-            if (i < points.motions.size() && points.appearance.enabled)
-                ActionSystem::applyPointAppearance(points.appearance, points.motions[i].weights, renderPoint.color, renderPoint.size);
-            renderPoint.size *= worldScale;
             renderPoint.rotation = points.points[i].rotation;
             renderPoint.textureRect = points.points[i].textureRect;
+            if (i < points.motions.size() && points.appearance.enabled)
+                ActionSystem::applyPointAppearance(points.appearance, points.motions[i], renderPoint.color,
+                    renderPoint.size, renderPoint.rotation, renderPoint.textureRect);
+            renderPoint.size *= worldScale;
             points.aabb.merge(renderPoint.position);
             points.numVisible++;
         }

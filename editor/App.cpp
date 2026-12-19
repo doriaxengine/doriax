@@ -3492,12 +3492,12 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on shader source changes. Generated builds read .sdat files directly
     // without the editor's source signature check. Keep the latest five entries.
-    // v118: terrain blends toward coarse triangles and zero range disables morphing.
-    // v119: water can sample camera-relative wake maps.
     // v120: SSR blur preserves sharp reflections at partial coverage.
     // v121: point particle motion transforms simulation positions into local space.
     // v122: point motion evaluates colour gradients and visual modifiers.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v122";
+    // v123: point motion interpolates rotation and selects sprite frames.
+    // v124: scalar point rotations preserve full turns.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v124";
 }
 
 void editor::App::pushTabNotificationStyle(){

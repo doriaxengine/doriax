@@ -187,7 +187,7 @@ namespace doriax{
 		static Vector3 pointDisplacement(const PointMotion& motion){
 			return (motion.velocity + motion.acceleration * (0.5f * motion.elapsed)) * motion.elapsed;
 		}
-		static void applyPointAppearance(const PointAppearance& style, const Vector3& weights, Vector4& color, float& size);
+		static void applyPointAppearance(const PointAppearance& style, const PointMotion& motion, Vector4& color, float& size, float& rotation, Rect& rect);
 
 		// 1 is real time, 0 stops time without pausing callbacks
 		void setTimeScale(float timeScale);

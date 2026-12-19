@@ -13,7 +13,9 @@
 #include "buffer/ExternalBuffer.h"
 #include "math/Matrix4.h"
 #include "math/Quaternion.h"
+#include "math/Vector2.h"
 
+#include <optional>
 #include <vector>
 
 namespace doriax{
@@ -176,6 +178,8 @@ namespace doriax{
         Ease function;
 
         bool shortestPath = false;
+        // Scalar point rotations preserve signed turns that the quaternions lose.
+        std::optional<Vector2> pointAngles; // from/to in radians
     };
 
     struct ParticleScaleInitializer{

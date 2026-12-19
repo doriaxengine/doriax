@@ -4,6 +4,7 @@
 #include "Particles.h"
 
 #include "subsystem/ActionSystem.h"
+#include "util/Angle.h"
 
 using namespace doriax;
 
@@ -487,7 +488,8 @@ void Particles::setRotationModifier(float fromTime, float toTime, float fromRota
     partAnim.rotationModifier.fromTime = fromTime;
     partAnim.rotationModifier.toTime = toTime;
     partAnim.rotationModifier.fromRotation = Quaternion(0, 0, fromRotation);
-    partAnim.rotationModifier.toRotation = Quaternion(0, 0, toRotation);;
+    partAnim.rotationModifier.toRotation = Quaternion(0, 0, toRotation);
+    partAnim.rotationModifier.pointAngles = Vector2(Angle::defaultToRad(fromRotation), Angle::defaultToRad(toRotation));
     partAnim.rotationModifier.function = function;
 }
 
@@ -502,6 +504,7 @@ void Particles::setRotationModifier(float fromTime, float toTime, Quaternion fro
     partAnim.rotationModifier.toTime = toTime;
     partAnim.rotationModifier.fromRotation = fromRotation;
     partAnim.rotationModifier.toRotation = toRotation;
+    partAnim.rotationModifier.pointAngles.reset();
     partAnim.rotationModifier.function = function;
 }
 

@@ -3,7 +3,7 @@
 layout(local_size_x = 64) in;
 
 // Visible commands, optional interpolation weights, five seed vectors per
-// new or recycled slot, then the gradient stops shared by the emitter.
+// new or recycled slot, then gradient stops and sprite rectangles.
 // Each invocation owns one distinct slot and one packed PointRenderData vertex.
 layout(std430) readonly buffer Commands { vec4 data[]; } commands;
 layout(std430) buffer Seeds { vec4 data[]; } seeds;
@@ -14,6 +14,9 @@ layout(std140) uniform Motion {
     vec4 fromColor; // w selects sRGB
     vec4 toColor;
     vec4 alphaSize; // alpha endpoints, then size endpoints
+    vec4 fromRotation, toRotation; // xyzw, shortest-path sign already applied
+    vec4 animation; // has weights, sprite frame count, slerp angle, sin(angle)
+    vec4 pointAngles; // unwrapped from/to radians, enabled, unused
 } motion;
 
 // Match the CPU sampler even for coincident or unsorted stops.
@@ -29,6 +32,18 @@ vec3 sampleGradient(float t){
     if (lo.w < 0.0) return hi.xyz;
     if (hi.w > 1.0 || hi.w == lo.w) return lo.xyz;
     return lo.xyz + (hi.xyz - lo.xyz) * ((t - lo.w) / (hi.w - lo.w));
+}
+
+float sampleRoll(float t){
+    if (motion.pointAngles.z > 0.0)
+        return motion.pointAngles.x + (motion.pointAngles.y - motion.pointAngles.x) * t;
+    vec2 blend = vec2(1.0 - t, t);
+    if (motion.animation.z > 0.0)
+        blend = sin(blend * motion.animation.z) / motion.animation.w;
+    vec4 q = motion.fromRotation * blend.x + motion.toRotation * blend.y;
+    float y = 2.0 * (q.x * q.y + q.z * q.w);
+    float x = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
+    return x == 0.0 && y == 0.0 ? 0.0 : atan(y, x);
 }
 
 void main(){
@@ -47,8 +62,8 @@ void main(){
     vec3 acceleration = seeds.data[slot + 2u].xyz;
     vec4 color = seeds.data[slot + 3u];
     vec4 rect = seeds.data[slot + 4u];
-    if (command.w > 0.0){
-        vec3 weights = commands.data[uint(command.w)].xyz;
+    if (motion.animation.x > 0.0){
+        vec4 weights = commands.data[uint(motion.params.x) + index];
         if (weights.x >= 0.0){
             if (motion.params.w > 0.0)
                 color.rgb = sampleGradient(weights.x);
@@ -60,6 +75,17 @@ void main(){
         vec4 rangeValues = motion.alphaSize;
         if (weights.y >= 0.0) color.a = rangeValues.x + (rangeValues.y - rangeValues.x) * weights.y;
         if (weights.z >= 0.0) start.w = rangeValues.z + (rangeValues.w - rangeValues.z) * weights.z;
+        if (motion.animation.z < 0.0) velocity.w = weights.w; // CPU roll near opposite quaternions
+        else if (weights.w >= 0.0) velocity.w = sampleRoll(weights.w);
+        if (command.w >= 0.0){
+            uint count = uint(motion.animation.y);
+            if (count > 0u){
+                uint frame = min(uint(command.w * motion.animation.y), count - 1u);
+                rect = commands.data[uint(motion.params.z + motion.params.w) + frame];
+            }else{
+                rect = vec4(0.0, 0.0, 1.0, 1.0);
+            }
+        }
     }
 
     float t = command.y;
