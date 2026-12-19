@@ -4,6 +4,7 @@
 #ifndef POINTS_COMPONENT_H
 #define POINTS_COMPONENT_H
 
+#include "util/ParticleColorGradient.h"
 #include "util/SpriteFrameData.h"
 #include "util/HybridArray.h"
 #include "buffer/ExternalBuffer.h"
@@ -14,8 +15,10 @@
 #include "shader/ShaderTextures.h"
 #include "math/AABB.h"
 #include "math/Matrix4.h"
+#include "ecs/Entity.h"
 #include "Engine.h"
 #include <string>
+#include <vector>
 
 namespace doriax{
 
@@ -36,6 +39,17 @@ namespace doriax{
         Rect textureRect;
     };
 
+    // Shared by all slots. Keep the previous endpoints so changing a modifier
+    // or returning to CPU simulation can resolve the last sample without readback.
+    struct PointAppearance{
+        static constexpr unsigned int maxStops = 64;
+        ParticleColorGradient gradient;
+        Vector3 fromColor, toColor;
+        Vector4 alphaSize;
+        bool srgb = false;
+        bool enabled = false;
+    };
+
     // Motion since the last CPU update, retained for a seamless fallback.
     struct PointMotion{
         Vector3 origin;
@@ -43,10 +57,7 @@ namespace doriax{
         Vector3 acceleration;
         float elapsed = 0;
         bool dirty = true;
-
-        Vector3 displacement() const{
-            return (velocity + acceleration * (0.5f * elapsed)) * elapsed;
-        }
+        Vector3 weights = Vector3(-1.0f); // colour, alpha, size. Negative keeps the seed.
     };
 
     struct DORIAX_API PointsComponent{
@@ -57,6 +68,7 @@ namespace doriax{
 
         std::vector<PointData> points;
         std::vector<PointMotion> motions;
+        PointAppearance appearance;
         Matrix4 motionToLocal; // simulation space to point vertices at the last action update
         Entity motionOwner = NULL_ENTITY;
         bool gpuMotionActive = false;

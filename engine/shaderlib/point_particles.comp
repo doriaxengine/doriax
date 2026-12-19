@@ -2,15 +2,34 @@
 
 layout(local_size_x = 64) in;
 
-// One command per visible point, then five vec4s per new or recycled slot.
+// Visible commands, optional interpolation weights, five seed vectors per
+// new or recycled slot, then the gradient stops shared by the emitter.
 // Each invocation owns one distinct slot and one packed PointRenderData vertex.
 layout(std430) readonly buffer Commands { vec4 data[]; } commands;
 layout(std430) buffer Seeds { vec4 data[]; } seeds;
 layout(std430) writeonly buffer Vertices { float data[]; } vertices;
 layout(std140) uniform Motion {
-    vec4 params; // count, world scale
+    vec4 params; // count, world scale, first gradient stop, stop count
     mat4 toLocal;
+    vec4 fromColor; // w selects sRGB
+    vec4 toColor;
+    vec4 alphaSize; // alpha endpoints, then size endpoints
 } motion;
+
+// Match the CPU sampler even for coincident or unsorted stops.
+vec3 sampleGradient(float t){
+    uint first = uint(motion.params.z);
+    vec4 lo = vec4(0.0, 0.0, 0.0, -1.0);
+    vec4 hi = vec4(0.0, 0.0, 0.0, 2.0);
+    for (uint i = 0u; i < uint(motion.params.w); ++i){
+        vec4 stop = commands.data[first + i];
+        if (stop.w <= t && stop.w >= lo.w) lo = stop;
+        if (stop.w >= t && stop.w <= hi.w) hi = stop;
+    }
+    if (lo.w < 0.0) return hi.xyz;
+    if (hi.w > 1.0 || hi.w == lo.w) return lo.xyz;
+    return lo.xyz + (hi.xyz - lo.xyz) * ((t - lo.w) / (hi.w - lo.w));
+}
 
 void main(){
     uint index = gl_GlobalInvocationID.x;
@@ -28,6 +47,21 @@ void main(){
     vec3 acceleration = seeds.data[slot + 2u].xyz;
     vec4 color = seeds.data[slot + 3u];
     vec4 rect = seeds.data[slot + 4u];
+    if (command.w > 0.0){
+        vec3 weights = commands.data[uint(command.w)].xyz;
+        if (weights.x >= 0.0){
+            if (motion.params.w > 0.0)
+                color.rgb = sampleGradient(weights.x);
+            else
+                color.rgb = motion.fromColor.rgb + (motion.toColor.rgb - motion.fromColor.rgb) * weights.x;
+            if (motion.fromColor.w > 0.0)
+                color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(2.2));
+        }
+        vec4 rangeValues = motion.alphaSize;
+        if (weights.y >= 0.0) color.a = rangeValues.x + (rangeValues.y - rangeValues.x) * weights.y;
+        if (weights.z >= 0.0) start.w = rangeValues.z + (rangeValues.w - rangeValues.z) * weights.z;
+    }
+
     float t = command.y;
     vec3 p = start.xyz + (velocity.xyz + acceleration * (0.5 * t)) * t;
 

@@ -16,6 +16,7 @@
 #include "texture/IBLEnvironment.h"
 #include "util/Angle.h"
 #include "util/Color.h"
+#include "subsystem/ActionSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/TextLayout.h"
 #include "buffer/ExternalBuffer.h"
@@ -8049,7 +8050,7 @@ struct RenderSystem::PointCompute {
             const auto& motion = points.motions[i];
             data.emplace_back(float(i), motion.elapsed, 0.0f, 0.0f);
             if (waterBounds)
-                points.aabb.merge(points.motionToLocal * (motion.origin + motion.displacement()));
+                points.aabb.merge(points.motionToLocal * (motion.origin + ActionSystem::pointDisplacement(motion)));
         }
         const unsigned int active = (unsigned int)data.size();
         if (!active){
@@ -8067,9 +8068,14 @@ struct RenderSystem::PointCompute {
             for (auto& motion : points.motions) motion.dirty = true;
         }
 
+        const auto& style = points.appearance;
         for (unsigned int i = 0; i < active; ++i){
             unsigned int slot = (unsigned int)data[i].x;
             auto& motion = points.motions[slot];
+            if (style.enabled){
+                data[i].w = float(data.size());
+                data.emplace_back(motion.weights, 0.0f);
+            }
             if (!motion.dirty) continue;
             auto& point = points.points[slot];
             data[i].z = float(data.size());
@@ -8080,11 +8086,16 @@ struct RenderSystem::PointCompute {
             data.push_back(point.textureRect.getVector());
             motion.dirty = false;
         }
+        const float firstStop = float(data.size());
+        if (style.enabled){
+            for (const auto& stop : style.gradient.stops)
+                data.emplace_back(stop.color, std::clamp(stop.time, 0.0f, 1.0f));
+        }
         const unsigned int bytes = (unsigned int)(data.size() * sizeof(Vector4));
         if (bytes > commandBytes){
             commands.destroyBuffer();
             // Avoid reallocating for each small increase in the birth rate.
-            const unsigned int maxBytes = capacity * 6u * sizeof(Vector4);
+            const unsigned int maxBytes = (capacity * 7u + PointAppearance::maxStops) * sizeof(Vector4);
             commandBytes = std::min(maxBytes, std::max(bytes, std::max(commandBytes * 2u, capacity * 16u)));
             if (!commands.createBuffer(commandBytes, nullptr, BufferType::STORAGE_BUFFER, BufferUsage::STREAM))
                 return false;
@@ -8094,7 +8105,13 @@ struct RenderSystem::PointCompute {
         struct {
             Vector4 params;
             Matrix4 toLocal;
-        } params = {Vector4(float(active), std::max(scale.x, std::max(scale.y, scale.z)), 0, 0), points.motionToLocal};
+            Vector4 fromColor, toColor, alphaSize;
+        } params = {
+            Vector4(float(active), std::max(scale.x, std::max(scale.y, scale.z)), firstStop, float(data.size()) - firstStop),
+            points.motionToLocal,
+            Vector4(style.fromColor, (style.gradient.stops.empty() ? style.srgb : style.gradient.useSRGB) ? 1.0f : 0.0f),
+            Vector4(style.toColor, 0.0f), style.alphaSize
+        };
         if (!program.dispatch((active + 63) / 64, 1, 1,
                 {{"Commands", &commands}, {"Seeds", &seeds}, {"Vertices", &vertices}},
                 {{"Motion", &params, sizeof(params)}})) return false;
@@ -11441,12 +11458,15 @@ void RenderSystem::updatePoints(PointsComponent& points, Transform& transform, C
             PointRenderData& renderPoint = points.renderPoints[points.numVisible];
             if (i < points.motions.size()){
                 const auto& motion = points.motions[i];
-                renderPoint.position = points.motionToLocal * (motion.origin + motion.displacement());
+                renderPoint.position = points.motionToLocal * (motion.origin + ActionSystem::pointDisplacement(motion));
             }else{
                 renderPoint.position = points.points[i].position;
             }
             renderPoint.color = points.points[i].color;
-            renderPoint.size = points.points[i].size * worldScale;
+            renderPoint.size = points.points[i].size;
+            if (i < points.motions.size() && points.appearance.enabled)
+                ActionSystem::applyPointAppearance(points.appearance, points.motions[i].weights, renderPoint.color, renderPoint.size);
+            renderPoint.size *= worldScale;
             renderPoint.rotation = points.points[i].rotation;
             renderPoint.textureRect = points.points[i].textureRect;
             points.aabb.merge(renderPoint.position);

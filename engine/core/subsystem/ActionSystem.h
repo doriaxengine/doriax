@@ -122,7 +122,6 @@ namespace doriax{
 		int sampleBurstCount(ParticleBurst& burst);
 		void sortParticleBursts(ParticlesComponent& particles);
 		void sortParticleColorGradient(ParticlesComponent& particles);
-		Vector3 sampleParticleColorGradient(const ParticleColorGradient& gradient, float time, float life);
 		float getParticleCycleDuration(ParticlesComponent& particles);
 		Vector3 getParticleSimulationPosition(ParticlesComponent& particles, Transform* targetTransform, Vector3 position);
 		Vector3 getParticleSimulationDirection(ParticlesComponent& particles, Transform* targetTransform, Vector3 direction);
@@ -183,6 +182,12 @@ namespace doriax{
 		void actionStop(Entity entity);
 		void actionPause(Entity entity);
 		void particleActionReset(Entity entity);
+
+		// Reconstruct the current point without reading back the compute buffer.
+		static Vector3 pointDisplacement(const PointMotion& motion){
+			return (motion.velocity + motion.acceleration * (0.5f * motion.elapsed)) * motion.elapsed;
+		}
+		static void applyPointAppearance(const PointAppearance& style, const Vector3& weights, Vector4& color, float& size);
 
 		// 1 is real time, 0 stops time without pausing callbacks
 		void setTimeScale(float timeScale);

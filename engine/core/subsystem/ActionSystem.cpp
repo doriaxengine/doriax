@@ -200,7 +200,7 @@ void ActionSystem::sortParticleColorGradient(ParticlesComponent& particles){
     particles.colorGradient.normalize();
 }
 
-Vector3 ActionSystem::sampleParticleColorGradient(const ParticleColorGradient& gradient, float time, float life){
+static Vector3 sampleParticleColorGradient(const ParticleColorGradient& gradient, float time, float life){
     const std::vector<ParticleColorGradientStop>& stops = gradient.stops;
     if (stops.empty()){
         return Vector3(1,1,1);
@@ -242,6 +242,51 @@ Vector3 ActionSystem::sampleParticleColorGradient(const ParticleColorGradient& g
     }
     if (gradient.useSRGB) color = Color::sRGBToLinear(color);
     return color;
+}
+
+void ActionSystem::applyPointAppearance(const PointAppearance& style, const Vector3& weights, Vector4& color, float& size){
+    if (weights.x >= 0){
+        if (!style.gradient.stops.empty()){
+            color = sampleParticleColorGradient(style.gradient, weights.x, 1.0f);
+        }else{
+            color = style.fromColor + (style.toColor - style.fromColor) * weights.x;
+            if (style.srgb) color = Color::sRGBToLinear(color);
+        }
+    }
+    if (weights.y >= 0) color.w = style.alphaSize.x + (style.alphaSize.y - style.alphaSize.x) * weights.y;
+    if (weights.z >= 0) size = style.alphaSize.z + (style.alphaSize.w - style.alphaSize.z) * weights.z;
+}
+
+static void updatePointAppearance(PointsComponent& points, const ParticlesComponent& particles, bool useMotion){
+    auto& style = points.appearance;
+    const auto& gradient = particles.colorGradient;
+    const auto& color = particles.colorModifier;
+    const auto& alpha = particles.alphaModifier;
+    const auto& size = particles.sizeModifier;
+    const bool enabled = useMotion && (!gradient.stops.empty() || color.fromTime != color.toTime ||
+        alpha.fromTime != alpha.toTime || size.fromTime != size.toTime);
+    const Vector4 ranges(alpha.fromAlpha, alpha.toAlpha, size.fromSize, size.toSize);
+    if (style.enabled == enabled && (!enabled || (style.fromColor == color.fromColor &&
+        style.toColor == color.toColor && style.srgb == color.useSRGB &&
+        style.alphaSize == ranges && style.gradient == gradient))) return;
+
+    if (style.enabled){
+        for (size_t i = 0; i < points.motions.size(); ++i){
+            auto& motion = points.motions[i];
+            auto& point = points.points[i];
+            ActionSystem::applyPointAppearance(style, motion.weights, point.color, point.size);
+            motion.weights = Vector3(-1.0f);
+            motion.dirty = true;
+        }
+    }
+    style.enabled = enabled;
+    if (enabled){
+        style.gradient = gradient;
+        style.fromColor = color.fromColor;
+        style.toColor = color.toColor;
+        style.srgb = color.useSRGB;
+        style.alphaSize = ranges;
+    }
 }
 
 float ActionSystem::getParticleCycleDuration(ParticlesComponent& particles){
@@ -1195,8 +1240,23 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
     }
 
     if (!points.motions.empty()){
-        // Only the age and visibility are needed for emission and recycling.
-        points.motions[idx].elapsed += dt;
+        // Sample before advancing, just like applyParticleModifiers. Keep the
+        // last accepted weight outside the window and across skipped draws.
+        auto& motion = points.motions[idx];
+        if (points.appearance.enabled){
+            auto sample = [&](auto& modifier, float& weight){
+                float value;
+                if (getParticleModifierValue(time, modifier.fromTime, modifier.toTime, modifier.function, value))
+                    weight = value;
+            };
+            if (points.appearance.gradient.stops.empty())
+                sample(particles.colorModifier, motion.weights.x);
+            else
+                motion.weights.x = std::clamp(time / life, 0.0f, 1.0f);
+            sample(particles.alphaModifier, motion.weights.y);
+            sample(particles.sizeModifier, motion.weights.z);
+        }
+        motion.elapsed += dt;
         particles.particles[idx].time += dt;
         points.points[idx].visible = true;
         points.needUpdate = true;
@@ -1432,16 +1492,16 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
-    // Constant acceleration has a closed form. Keep arbitrary easing and gradients
-    // on the CPU, where their intermediate values are available.
+    // Motion is ballistic. Visual modifiers can use CPU easing callbacks
+    // without changing the trajectory.
     auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
     const bool useMotion = particles.gpuEnabled &&
         (!isParticleWorldSpace(particles, targetTransform) || particles.cachedTargetModelInv.isValid()) &&
-        !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.empty() &&
+        !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.size() <= PointAppearance::maxStops &&
         inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&
-        inactive(particles.accelerationModifier) && inactive(particles.colorModifier) &&
-        inactive(particles.alphaModifier) && inactive(particles.sizeModifier) &&
-        inactive(particles.spriteModifier) && inactive(particles.rotationModifier);
+        inactive(particles.accelerationModifier) && inactive(particles.spriteModifier) &&
+        inactive(particles.rotationModifier);
+    updatePointAppearance(points, particles, useMotion);
     if (useMotion){
         // Match syncParticlePoint even if the emitter moves between update and draw.
         points.motionToLocal = isParticleWorldSpace(particles, targetTransform) ? particles.cachedTargetModelInv : Matrix4();
@@ -1459,7 +1519,7 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
         for (size_t i = 0; i < points.motions.size(); ++i){
             const auto& motion = points.motions[i];
             auto& particle = particles.particles[i];
-            particle.position += motion.displacement();
+            particle.position += pointDisplacement(motion);
             particle.velocity += motion.acceleration * motion.elapsed;
             syncParticlePoint(i, particles, points, targetTransform);
         }

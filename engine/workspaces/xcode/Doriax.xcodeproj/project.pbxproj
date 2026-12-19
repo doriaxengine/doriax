@@ -531,6 +531,7 @@
 		71451BEB270CA2C900712643 /* Sprite.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71451BE7270CA2C900712643 /* Sprite.cpp */; };
 		71451BEC270CA2C900712643 /* Sprite.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71451BE7270CA2C900712643 /* Sprite.cpp */; };
 		71451BF0270CA2C900712643 /* Sprite.h in Headers */ = {isa = PBXBuildFile; fileRef = 71451BEA270CA2C900712643 /* Sprite.h */; };
+		D1A7EC1E47604494BB0B512D /* ParticleColorGradient.h in Headers */ = {isa = PBXBuildFile; fileRef = D1A7EC1E47604494BB0B512C /* ParticleColorGradient.h */; };
 		71451BF4270CA3EA00712643 /* SpriteFrameData.h in Headers */ = {isa = PBXBuildFile; fileRef = 71451BF2270CA3EA00712643 /* SpriteFrameData.h */; };
 		714741FB2B029F7D00C891FF /* TextureDataPool.h in Headers */ = {isa = PBXBuildFile; fileRef = 714741F92B029F7D00C891FF /* TextureDataPool.h */; };
 		714741FC2B029F7D00C891FF /* TextureDataPool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 714741FA2B029F7D00C891FF /* TextureDataPool.cpp */; };
@@ -2143,6 +2144,7 @@
 		71451BD0270CA17F00712643 /* TimedAction.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TimedAction.h; sourceTree = "<group>"; };
 		71451BE7270CA2C900712643 /* Sprite.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Sprite.cpp; sourceTree = "<group>"; };
 		71451BEA270CA2C900712643 /* Sprite.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Sprite.h; sourceTree = "<group>"; };
+		D1A7EC1E47604494BB0B512C /* ParticleColorGradient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ParticleColorGradient.h; sourceTree = "<group>"; };
 		71451BF2270CA3EA00712643 /* SpriteFrameData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SpriteFrameData.h; sourceTree = "<group>"; };
 		714741F92B029F7D00C891FF /* TextureDataPool.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TextureDataPool.h; sourceTree = "<group>"; };
 		714741FA2B029F7D00C891FF /* TextureDataPool.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = TextureDataPool.cpp; sourceTree = "<group>"; };
@@ -4314,6 +4316,7 @@
 				7105CAA62AD61BD5007C91BA /* JoltPhysicsAux.h */,
 				A60A6CF0AC4A017B2C68251C /* RichText.h */,
 				C0BDB190DE3EAD61934E1D4D /* RichText.cpp */,
+				D1A7EC1E47604494BB0B512C /* ParticleColorGradient.h */,
 				71451BF2270CA3EA00712643 /* SpriteFrameData.h */,
 				71ABBD27277A3210001CE3AF /* STBText.h */,
 				71ABBD26277A3210001CE3AF /* STBText.cpp */,
@@ -6193,6 +6196,7 @@
 				71E54515284D5BE000C68FAB /* AnimationComponent.h in Headers */,
 				71ABBD2C277A3210001CE3AF /* DefaultFont.h in Headers */,
 				71ABBD14277A3166001CE3AF /* AlphaActionComponent.h in Headers */,
+				D1A7EC1E47604494BB0B512D /* ParticleColorGradient.h in Headers */,
 				71451BF4270CA3EA00712643 /* SpriteFrameData.h in Headers */,
 				7170A3CC2818A87E0003E965 /* ModelComponent.h in Headers */,
 				17FB42772FDDA782002F919C /* IBLEnvironment.h in Headers */,
