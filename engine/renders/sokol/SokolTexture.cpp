@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "SokolTexture.h"
+#include "SokolBuffer.h"
+
+static constexpr int maxMipLevels = 16;
 #include "Log.h"
 #include "SokolCmdQueue.h"
 #include "SokolObject.h"
@@ -222,7 +225,7 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
     {
         int w = desc.width;
         int h = desc.height;
-        for (int level = 1; level < SG_MAX_MIPMAPS; ++level) {
+        for (int level = 1; level < maxMipLevels; ++level) {
             if (w == 1 && h == 1)
                 break;
 
@@ -239,14 +242,16 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
         }
     }
 
-    unsigned char *big_target = (unsigned char *)malloc(total_size);
-    unsigned char *target = big_target;
+    unsigned char *big_target = (unsigned char *)malloc(desc.data.size + total_size);
+    if (!big_target) return nullptr;
+    memcpy(big_target, desc.data.ptr, desc.data.size);
+    unsigned char *target = big_target + desc.data.size;
 
-    const unsigned char* source = (const unsigned char*)desc.data.mip_levels[0].ptr;
+    const unsigned char* source = (const unsigned char*)desc.data.ptr;
     int source_width = desc.width;
     int source_height = desc.height;
 
-    for (int level = 1; level < SG_MAX_MIPMAPS; ++level) {
+    for (int level = 1; level < maxMipLevels; ++level) {
         if (!source)
             break;
 
@@ -292,9 +297,6 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
             }
         }
 
-        desc.data.mip_levels[level].ptr = target;
-        desc.data.mip_levels[level].size = level_size;
-
         source = target;
         target += level_size;
         source_width = target_width;
@@ -304,13 +306,14 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
             desc.num_mipmaps = level + 1;
     }
 
+    desc.data = {big_target, size_t(target - big_target)};
     return big_target;
 }
 
 // R32F where float textures filter, else R16F, which always does
 static void* unorm16ToFloat(sg_image_desc* desc){
-    const uint16_t* source = (const uint16_t*)desc->data.mip_levels[0].ptr;
-    const size_t count = desc->data.mip_levels[0].size / sizeof(uint16_t);
+    const uint16_t* source = (const uint16_t*)desc->data.ptr;
+    const size_t count = desc->data.size / sizeof(uint16_t);
 
     if (sg_query_pixelformat(SG_PIXELFORMAT_R32F).filter){
         float* target = (float*)malloc(count * sizeof(float));
@@ -318,7 +321,7 @@ static void* unorm16ToFloat(sg_image_desc* desc){
             target[i] = source[i] / 65535.0f;
         }
         desc->pixel_format = SG_PIXELFORMAT_R32F;
-        desc->data.mip_levels[0] = {target, count * sizeof(float)};
+        desc->data = {target, count * sizeof(float)};
         return target;
     }
 
@@ -327,7 +330,7 @@ static void* unorm16ToFloat(sg_image_desc* desc){
         target[i] = meshopt_quantizeHalf(source[i] / 65535.0f);
     }
     desc->pixel_format = SG_PIXELFORMAT_R16F;
-    desc->data.mip_levels[0] = {target, count * sizeof(uint16_t)};
+    desc->data = {target, count * sizeof(uint16_t)};
     return target;
 }
 
@@ -410,11 +413,11 @@ void SokolTexture::makeTexture(
             memcpy(combined + offset, data[f], size[f]);
             offset += size[f];
         }
-        image_desc.data.mip_levels[0].ptr = combined;
-        image_desc.data.mip_levels[0].size = total_size;
+        image_desc.data.ptr = combined;
+        image_desc.data.size = total_size;
     }else{
-        image_desc.data.mip_levels[0].ptr = data[0];
-        image_desc.data.mip_levels[0].size = size[0];
+        image_desc.data.ptr = data[0];
+        image_desc.data.size = size[0];
     }
 
     // sokol has no unorm16 textures on GLES3 and WebGL
@@ -476,7 +479,7 @@ bool SokolTexture::canRemake(){
 
 bool SokolTexture::createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap){
     sg_image_desc imageDesc = {};
-    imageDesc.usage.stream_update = true;
+    imageDesc.usage.copy_dst = true;
     imageDesc.width = width;
     imageDesc.height = height;
     imageDesc.pixel_format = pixelFormat;
@@ -522,12 +525,11 @@ void SokolTexture::updateTexture(const void* data, size_t size){
     if (storageView.id || image.id == SG_INVALID_ID || !data || size == 0)
         return;
 
-    sg_image_data imageData = {};
-    imageData.mip_levels[0] = {data, size};
+    sg_range imageData = {data, size};
     if (Engine::isAsyncThread()){
         SokolCmdQueue::add_command_update_image(image, imageData);
     }else{
-        sg_update_image(image, imageData);
+        SokolBuffer::upload(image, imageData);
         SokolObject::resetAppliedState();
     }
 }
@@ -547,7 +549,7 @@ bool SokolTexture::createTextureCubeWithMips(
         return false;
     }
 
-    if (numMipmaps > SG_MAX_MIPMAPS){
+    if (numMipmaps > maxMipLevels){
         Log::error("Cubemap %s has more mipmaps than supported", label.c_str());
         return false;
     }
@@ -561,9 +563,15 @@ bool SokolTexture::createTextureCubeWithMips(
     image_desc.num_mipmaps = numMipmaps;
     image_desc.label = label.c_str();
 
+    size_t bytes = 0;
+    for (int level = 0; level < numMipmaps; level++) bytes += size[level];
+    auto* levels = static_cast<unsigned char*>(malloc(bytes));
+    if (!levels) return false;
+    image_desc.data = {levels, bytes};
+    size_t offset = 0;
     for (int level = 0; level < numMipmaps; level++){
-        image_desc.data.mip_levels[level].ptr = data[level];
-        image_desc.data.mip_levels[level].size = size[level];
+        memcpy(levels + offset, data[level], size[level]);
+        offset += size[level];
     }
 
     sg_sampler_desc sampler_desc = {0};
@@ -582,6 +590,7 @@ bool SokolTexture::createTextureCubeWithMips(
         sampler = sg_make_sampler(sampler_desc);
     }
 
+    SystemRender::scheduleCleanup(cleanupMipmapTexture, levels);
     createTextureView(label.c_str());
 
     if (image.id != SG_INVALID_ID && sampler.id != SG_INVALID_ID && view.id != SG_INVALID_ID)

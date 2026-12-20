@@ -697,10 +697,6 @@ void RenderSystem::destroy(){
         view.data.clear();
         view.capacity = 0;
     }
-    spriteBatch.vertexBuffer.destroyBuffer();
-    spriteBatch.indexBuffer.destroyBuffer();
-    spriteBatch.vertexCapacity = 0;
-    spriteBatch.indexCapacity = 0;
     instanceViewsDirty = true;
     shadowAtlasFramebuffer.destroyFramebuffer();
     shadowAtlasSlotResolution = 0;
@@ -5147,11 +5143,75 @@ void RenderSystem::drawSubmeshGeometry(ObjectRender& render, MeshComponent& mesh
     }
 }
 
+// Persistent uploads use staging copies, which must precede the render pass.
+void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camera, Transform* eye){
+    auto terrains = scene->getComponentArray<TerrainComponent>();
+    for (size_t i = 0; i < terrains->size(); ++i){
+        auto& terrain = terrains->getComponentFromIndex(i);
+        const Entity entity = terrains->getEntity(i);
+        auto* mesh = scene->findComponent<MeshComponent>(entity);
+        if (!mesh || !mesh->loaded) continue;
+        if (terrainView){
+            auto* transform = scene->findComponent<Transform>(entity);
+            if (!transform || !isVisibleTo(*transform, *camera)) continue;
+            updateTerrain(terrain, *transform, *camera, *eye, terrainView);
+        }
+        updateTerrainNodesBuffer(terrain, terrainView);
+    }
+    if (terrainView) return;
+
+    auto meshes = scene->getComponentArray<MeshComponent>();
+    for (size_t i = 0; i < meshes->size(); ++i){
+        auto& mesh = meshes->getComponentFromIndex(i);
+        if (mesh.loaded) updateMeshBuffers(mesh);
+    }
+
+    auto uiArray = scene->getComponentArray<UIComponent>();
+    for (size_t i = 0; i < uiArray->size(); ++i){
+        auto& ui = uiArray->getComponentFromIndex(i);
+        if (!ui.loaded) continue;
+        if (ui.needUpdateBuffer){
+            ui.buffer.getRender()->updateBuffer(ui.buffer.getSize(), ui.buffer.getData());
+
+            if (ui.indices.getCount() > 0){
+                ui.indices.getRender()->updateBuffer(ui.indices.getSize(), ui.indices.getData());
+                ui.vertexCount = ui.indices.getCount();
+            }else{
+                ui.vertexCount = ui.buffer.getCount();
+            }
+
+            ui.needUpdateBuffer = false;
+        }
+    }
+    auto pointsArray = scene->getComponentArray<PointsComponent>();
+    for (size_t i = 0; i < pointsArray->size(); ++i){
+        auto& points = pointsArray->getComponentFromIndex(i);
+        if (!points.loaded) continue;
+        if (points.needUpdateBuffer){
+            // setData here because component can change order and lose reference
+            points.buffer.setData((unsigned char*)points.renderPoints.data(), sizeof(PointRenderData)*points.numVisible);
+            points.buffer.getRender()->updateBuffer(points.buffer.getSize(), points.buffer.getData());
+            points.needUpdateBuffer = false;
+        }
+    }
+    auto linesArray = scene->getComponentArray<LinesComponent>();
+    for (size_t i = 0; i < linesArray->size(); ++i){
+        auto& lines = linesArray->getComponentFromIndex(i);
+        if (!lines.loaded) continue;
+        const size_t linesSize = std::min<size_t>(lines.lines.size(), lines.maxLines);
+        if (lines.needUpdateBuffer){
+            // setData here because component can change order and lose reference
+            lines.buffer.setData((unsigned char*)lines.lines.data(), sizeof(LineData)*linesSize);
+            lines.buffer.getRender()->updateBuffer(lines.buffer.getSize(), lines.buffer.getData());
+            lines.needUpdateBuffer = false;
+        }
+    }
+}
+
 // Uploads the dirty CPU-side buffers of a mesh, before the first pass of the frame
 // that draws it. Every pass needs this, not only the color one that comes last: a
 // rebuilt tilemap reorders its indices, so a shadow or G-buffer pass drawing chunk
-// ranges would slice the previous upload with the new offsets. Sokol allows a single
-// update per buffer per frame, which the flag already guarantees.
+// ranges would slice the previous upload with the new offsets.
 void RenderSystem::updateMeshBuffers(MeshComponent& mesh){
     if (!mesh.needUpdateBuffer)
         return;
@@ -5429,14 +5489,9 @@ void RenderSystem::applySpriteBatchUniforms(ObjectRender& render, MeshComponent&
 bool RenderSystem::drawSpriteBatch(){
     const size_t vertexBytes = spriteBatch.vertices.size();
     const size_t indexBytes = spriteBatch.indices.size() * sizeof(uint16_t);
-    spriteBatch.vertexDemand += vertexBytes;
-    spriteBatch.indexDemand += indexBytes;
-
-    if (!spriteBatch.vertexBuffer.isCreated() || !spriteBatch.indexBuffer.isCreated())
-        return false;
-    const int vertexOffset = spriteBatch.vertexBuffer.appendBuffer(vertexBytes, spriteBatch.vertices.data());
-    const int indexOffset = spriteBatch.indexBuffer.appendBuffer(indexBytes, spriteBatch.indices.data());
-    if (vertexOffset < 0 || indexOffset < 0)
+    auto vertexBuffer = BufferRender::transient(BufferType::VERTEX_BUFFER, vertexBytes, spriteBatch.vertices.data());
+    auto indexBuffer = BufferRender::transient(BufferType::INDEX_BUFFER, indexBytes, spriteBatch.indices.data());
+    if (!vertexBuffer.isCreated() || !indexBuffer.isCreated())
         return false;
 
     MeshComponent& mesh = *spriteBatch.items[0].mesh;
@@ -5448,8 +5503,8 @@ bool RenderSystem::drawSpriteBatch(){
     applySpriteBatchUniforms(render, mesh);
     addFogSky(render, mesh.submeshes[0]);
 
-    render.replaceVertexBuffer(mesh.buffer.getRender(), &spriteBatch.vertexBuffer, vertexOffset);
-    render.setIndexBuffer(&spriteBatch.indexBuffer, indexOffset);
+    render.replaceVertexBuffer(mesh.buffer.getRender(), &vertexBuffer, 0);
+    render.setIndexBuffer(&indexBuffer, 0);
     render.draw(0, (unsigned int)spriteBatch.indices.size(), 1);
     render.replaceVertexBuffer(mesh.buffer.getRender(), mesh.buffer.getRender());
     render.resetIndexBuffer();
@@ -5738,18 +5793,9 @@ void RenderSystem::flushSpriteSegment(){
 
     const size_t vertexBytes = spriteSegment.vertices.size();
     const size_t indexBytes = spriteSegment.indices.size() * sizeof(uint16_t);
-    spriteBatch.vertexDemand += vertexBytes;
-    spriteBatch.indexDemand += indexBytes;
-
-    int vertexOffset = -1;
-    int indexOffset = -1;
-    if (spriteBatch.vertexBuffer.isCreated() && spriteBatch.indexBuffer.isCreated()){
-        vertexOffset = spriteBatch.vertexBuffer.appendBuffer(vertexBytes, spriteSegment.vertices.data());
-        indexOffset = spriteBatch.indexBuffer.appendBuffer(indexBytes, spriteSegment.indices.data());
-    }
-
-    if (vertexOffset < 0 || indexOffset < 0){
-        // the buffers grow for the next frame, until then the sprites draw from their meshes
+    auto vertexBuffer = BufferRender::transient(BufferType::VERTEX_BUFFER, vertexBytes, spriteSegment.vertices.data());
+    auto indexBuffer = BufferRender::transient(BufferType::INDEX_BUFFER, indexBytes, spriteSegment.indices.data());
+    if (!vertexBuffer.isCreated() || !indexBuffer.isCreated()){
         auto transforms = scene->getComponentArray<Transform>();
         const bool active = spriteBatch.active;
         spriteBatch.active = false;
@@ -5779,8 +5825,8 @@ void RenderSystem::flushSpriteSegment(){
             // textures are each sprite's own, whatever pipeline it shares
             addFogSky(render, mesh.submeshes[0]);
 
-            render.replaceVertexBuffer(mesh.buffer.getRender(), &spriteBatch.vertexBuffer, vertexOffset + run.vertexStart);
-            render.setIndexBuffer(&spriteBatch.indexBuffer, indexOffset + run.indexStart * sizeof(uint16_t));
+            render.replaceVertexBuffer(mesh.buffer.getRender(), &vertexBuffer, run.vertexStart);
+            render.setIndexBuffer(&indexBuffer, run.indexStart * sizeof(uint16_t));
             render.draw(0, run.indexCount, 1);
             render.replaceVertexBuffer(mesh.buffer.getRender(), mesh.buffer.getRender());
             render.resetIndexBuffer();
@@ -5791,24 +5837,6 @@ void RenderSystem::flushSpriteSegment(){
     spriteSegment.indices.clear();
     spriteSegment.runs.clear();
     spriteSegment.sprites.clear();
-}
-
-// sized from the last frame before any batch of this one uses the buffers
-void RenderSystem::prepareSpriteBatchBuffers(){
-    auto prepare = [](BufferRender& buffer, size_t& capacity, size_t& demand, BufferType type){
-        if (buffer.isCreated() && demand <= capacity){
-            demand = 0;
-            return;
-        }
-        buffer.destroyBuffer();
-        capacity = std::max(capacity, demand + demand / 2);
-        demand = 0;
-        if (capacity > 0){
-            buffer.createBuffer((unsigned int)capacity, nullptr, type, BufferUsage::STREAM);
-        }
-    };
-    prepare(spriteBatch.vertexBuffer, spriteBatch.vertexCapacity, spriteBatch.vertexDemand, BufferType::VERTEX_BUFFER);
-    prepare(spriteBatch.indexBuffer, spriteBatch.indexCapacity, spriteBatch.indexDemand, BufferType::INDEX_BUFFER);
 }
 
 bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap, int terrainView, int instanceView, const LodView* lodView){
@@ -5836,12 +5864,8 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
         }
         unsigned int instanceCount = draw.instanceCount;
 
-        updateMeshBuffers(mesh);
         writeParameters(mesh, scene);
 
-        if (terrain){
-            updateTerrainNodesBuffer(*terrain, terrainView);
-        }
 
         for (int i = 0; i < mesh.numSubmeshes; i++){
             // an indexed submesh without indices has nothing to draw (a tilemap rect
@@ -6040,13 +6064,8 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
         }
         unsigned int instanceCount = draw.instanceCount;
 
-        updateMeshBuffers(mesh);
         writeParameters(mesh, scene);
 
-        // the depth pass renders the main camera's selection (view 0)
-        if (terrain){
-            updateTerrainNodesBuffer(*terrain, 0);
-        }
 
         for (int i = 0; i < mesh.numSubmeshes; i++){
             if (mesh.submeshes[i].vertexCount == 0){
@@ -6473,13 +6492,8 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
     }
     unsigned int instanceCount = draw.instanceCount;
 
-    updateMeshBuffers(mesh);
     writeParameters(mesh, scene);
 
-    // the G-buffer pass renders the main camera's selection (view 0)
-    if (terrain){
-        updateTerrainNodesBuffer(*terrain, 0);
-    }
 
     for (int i = 0; i < mesh.numSubmeshes; i++){
         // the G-buffer shader/render only exist when SSR was enabled at load time; a
@@ -8023,18 +8037,6 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
                 return true;
         }
 
-        if (ui.needUpdateBuffer){
-            ui.buffer.getRender()->updateBuffer(ui.buffer.getSize(), ui.buffer.getData());
-
-            if (ui.indices.getCount() > 0){
-                ui.indices.getRender()->updateBuffer(ui.indices.getSize(), ui.indices.getData());
-                ui.vertexCount = ui.indices.getCount();
-            }else{
-                ui.vertexCount = ui.buffer.getCount();
-            }
-
-            ui.needUpdateBuffer = false;
-        }
 
         ObjectRender& render = ui.render;
 
@@ -8547,12 +8549,6 @@ bool RenderSystem::drawPoints(PointsComponent& points, Transform& transform, Cam
                 return true;
         }
 
-        if (points.needUpdateBuffer){
-            // setData here because component can change order and lose reference
-            points.buffer.setData((unsigned char*)(&points.renderPoints[0]), sizeof(PointRenderData)*points.numVisible);
-            points.buffer.getRender()->updateBuffer(points.buffer.getSize(), points.buffer.getData());
-            points.needUpdateBuffer = false;
-        }
 
         ObjectRender& render = points.render;
 
@@ -8613,12 +8609,7 @@ bool RenderSystem::drawLines(LinesComponent& lines, Transform& transform, Transf
     if (lines.loaded && lines.lines.size() > 0){
         size_t linesSize = (lines.lines.size() < lines.maxLines)? lines.lines.size() : lines.maxLines;
 
-        if (lines.needUpdateBuffer){
-            // setData here because component can change order and lose reference
-            lines.buffer.setData((unsigned char*)(&lines.lines[0]), sizeof(LineData)*linesSize);
-            lines.buffer.getRender()->updateBuffer(lines.buffer.getSize(), lines.buffer.getData());
-            lines.needUpdateBuffer = false;
-        }
+
 
         if (ShaderTextures::isFramebufferOutdated(lines.shaderTextures) &&
                 !loadShaderTextures(lines.shaderTextures, lines.shaderRender.get()->shaderData, lines.render))
@@ -13371,9 +13362,7 @@ void RenderSystem::update(double dt){
                 // billboards face the camera, so like a transparent sort they follow it every move
                 const bool followsCamera = sortTransparentInstances || instmesh->instancedBillboard;
                 if (instancesNeedUpdate || ((mainCamera.needUpdate || transform.needUpdate) && followsCamera)){
-                    // The instance buffer is shared by every camera and sokol allows one
-                    // sg_update_buffer per frame (VALIDATE_UPDATEBUF_ONCE), so the main camera
-                    // fixes the batch order and every other camera reuses it.
+                    // All cameras reuse the main camera's instance order.
                     if (instmesh->instancedBillboard){
                         updateInstancedMesh(*instmesh, mesh, transform, mainCamera);
                     }
@@ -13745,7 +13734,6 @@ void RenderSystem::update(double dt){
 
 void RenderSystem::draw(){
     ++froxelDraw;
-    prepareSpriteBatchBuffers();
     preparePointMotion();
 
     // sokol takes one image update per frame
@@ -13781,6 +13769,7 @@ void RenderSystem::draw(){
             buildInstanceViews(*mainCamera, *mainCameraTransform);
         }
     }
+    updateGeometryBuffers();
     updateInstanceBuffers();
     updateSkinBuffers();
 
@@ -13943,9 +13932,7 @@ void RenderSystem::draw(){
         bool drawSegments = occluder2DLoaded && occluder2DVertexCount > 0;
 
         if (drawSegments && occluder2DNeedUpdateBuffer){
-            // occluders are world-space and can move every frame: re-upload the merged
-            // segment buffer (built in update(), at most once per frame — sokol allows
-            // a single sg_update_buffer per buffer and frame)
+            // The first draw consumes the world-space segments prepared in update().
             occluder2DBuffer.setData((unsigned char*)occluder2DSegments.data(), occluder2DSegments.size() * sizeof(float));
             occluder2DBuffer.getRender()->updateBuffer(occluder2DBuffer.getSize(), occluder2DBuffer.getData());
             occluder2DNeedUpdateBuffer = false;
@@ -14057,6 +14044,7 @@ void RenderSystem::draw(){
         if (!isMainCamera){
             terrainViewCounter++;
             terrainView = (terrainViewCounter < MAX_TERRAIN_VIEWS) ? terrainViewCounter : 0;
+            if (terrainView) updateGeometryBuffers(terrainView, &camera, &cameraTransform);
         }
 
         depthPrePassRendered = false;
@@ -14354,9 +14342,6 @@ void RenderSystem::draw(){
 
                 InstancedMeshComponent* instmesh = findComponent<InstancedMeshComponent>(scene, entity, signature);
                 TerrainComponent* terrain = findComponent<TerrainComponent>(scene, entity, signature);
-                if (terrain && terrainView != 0){
-                    updateTerrain(*terrain, transform, camera, cameraTransform, terrainView);
-                }
                 TilemapComponent* tilemap = findComponent<TilemapComponent>(scene, entity, signature);
 
                 if (!mesh.transparent && !mesh.readsSceneColor && !mesh.readsSceneDepth){
@@ -14586,23 +14571,11 @@ void RenderSystem::draw(){
 
                 if (isVisibleTo(transform, camera)){
 
-                    // Per-camera transparent-instance sorting is intentionally NOT done
-                    // here: the instance buffer is shared across all cameras and sokol
-                    // only allows one sg_update_buffer per buffer per frame
-                    // (VALIDATE_UPDATEBUF_ONCE). Re-sorting per camera re-flags
-                    // needUpdateBuffer and uploads the buffer again, which panics the
-                    // validation layer when a render-to-texture camera is present. Every
-                    // camera reuses the main camera's ordering computed in update().
+                    // All cameras reuse the instance order uploaded before the first pass.
                     InstancedMeshComponent* instmesh = findComponent<InstancedMeshComponent>(scene, entity, signature);
 
-                    // Per-view CDLOD: the main camera's selection (view 0) is done in
-                    // update(); each render-to-texture camera (mirror/RTT) selects its
-                    // own node cut here into its own buffer, so the reflection shows
-                    // complete, correctly-tessellated terrain.
+                    // Each camera's terrain cut is uploaded before its first pass.
                     TerrainComponent* terrain = findComponent<TerrainComponent>(scene, entity, signature);
-                    if (terrain && terrainView != 0){
-                        updateTerrain(*terrain, transform, camera, cameraTransform, terrainView);
-                    }
 
                     // chunk bounds are view-independent, so every camera reuses the
                     // ones refreshed in update()
@@ -14628,10 +14601,7 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
                 PointsComponent& points = scene->getComponent<PointsComponent>(entity);
 
-                // Per-camera sorting is intentionally NOT done here: the points buffer is
-                // shared across all cameras and sokol only allows one sg_update_buffer per
-                // buffer per frame (VALIDATE_UPDATEBUF_ONCE). Every camera reuses the main
-                // camera's ordering prepared before the first pass.
+                // All cameras reuse the main camera's point order.
                 if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, points.texture) && !samplesTarget(currentTarget, points.shaderTextures, points.shaderRender.get())){
                     if (!points.transparent){
                         drawPoints(points, transform, camera, cameraTransform, colorPip);

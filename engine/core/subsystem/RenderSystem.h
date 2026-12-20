@@ -519,13 +519,6 @@ namespace doriax{
 			SpriteLayout layout; // of the first sprite, shared by the others
 			std::vector<unsigned char> vertices;
 			std::vector<uint16_t> indices;
-			BufferRender vertexBuffer;
-			BufferRender indexBuffer;
-			// bytes of the GPU buffers and bytes this frame asked for
-			size_t vertexCapacity = 0;
-			size_t indexCapacity = 0;
-			size_t vertexDemand = 0;
-			size_t indexDemand = 0;
 			// planes of this pass, numbered so settled sprites know when their culling still holds
 			Plane frustumPlanes[6];
 			float farClip = 0;
@@ -665,7 +658,7 @@ namespace doriax{
 		int shadow2DSlotParams;
 		unsigned int occluder2DBufferCapacity; // in vertices
 		unsigned int occluder2DVertexCount;    // vertices built this frame
-		// sokol allows one sg_update_buffer per buffer per frame, but the same scene
+		// The same scene
 		// can be drawn twice in a frame (e.g. open as a tab AND layered as a child
 		// scene), so the upload is flagged in update() and consumed by the first draw
 		bool occluder2DNeedUpdateBuffer;
@@ -1011,7 +1004,7 @@ namespace doriax{
 		bool drawSpriteBatch();
 		void flushSpriteItems();
 		void flushSpriteBatch();
-		void prepareSpriteBatchBuffers();
+		void updateGeometryBuffers(int terrainView = 0, CameraComponent* camera = nullptr, Transform* eye = nullptr);
 		void settleSprite(Entity entity, Signature signature, MeshComponent& mesh, const Transform& transform);
 		// drawn from the vertices its soft body writes, not by its skin
 		bool isSoftBodyMesh(Entity entity);

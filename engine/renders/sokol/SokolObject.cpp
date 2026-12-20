@@ -60,6 +60,10 @@ namespace {
         return *twins;
     }
 
+    // Doriax uses 16 slots across the two stages of a graphics shader.
+    static_assert(SG_MAX_VERTEXBUFFER_BINDSLOTS == 16 && SG_MAX_UNIFORMBLOCK_BINDSLOTS == 16 &&
+                  SG_MAX_SAMPLER_BINDSLOTS == 16, "Restore Doriax binding limits after updating Sokol");
+
     // a sokol update that changes the descriptor has to update the key below
     static_assert(sizeof(void*) != 8 || sizeof(sg_pipeline_desc) == 808, "sg_pipeline_desc changed");
 

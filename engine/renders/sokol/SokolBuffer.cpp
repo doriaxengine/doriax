@@ -9,6 +9,8 @@
 #include "SokolResourceCache.h"
 #include "pool/MeshLodPool.h"
 #include <tuple>
+#include <map>
+#include <vector>
 
 using namespace doriax;
 
@@ -62,13 +64,7 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         vbuf_desc.usage.storage_buffer = true;
     }
 
-    if (usage == BufferUsage::IMMUTABLE){
-        vbuf_desc.usage.immutable = true;
-    }else if (usage == BufferUsage::DYNAMIC){
-        vbuf_desc.usage.dynamic_update = true;
-    }else if (usage == BufferUsage::STREAM){
-        vbuf_desc.usage.stream_update = true;
-    }
+    vbuf_desc.usage.copy_dst = usage != BufferUsage::IMMUTABLE;
 
     if (Engine::isAsyncThread()){
         buffer = SokolCmdQueue::add_command_make_buffer(vbuf_desc);
@@ -93,11 +89,6 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         }
     }
 
-    // cannot two updates in same draw loop
-    //if (usage != BufferUsage::IMMUTABLE){
-    //    updateBuffer(size, data);
-    //}
-
     if (buffer.id != SG_INVALID_ID)
         return true;
 
@@ -110,17 +101,84 @@ void SokolBuffer::updateBuffer(unsigned int size, const void* data){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_update_buffer(buffer, {data, (size_t)size});
         }else{
-            sg_update_buffer(buffer, {data, (size_t)size});
+            upload(buffer, {data, (size_t)size});
             SokolObject::resetAppliedState();
         }
     }
 }
 
-int SokolBuffer::appendBuffer(unsigned int size, const void* data){
-    if (buffer.id == SG_INVALID_ID || Engine::isAsyncThread() || sg_query_buffer_will_overflow(buffer, size))
-        return -1;
-    SokolObject::resetAppliedState();
-    return sg_append_buffer(buffer, {data, (size_t)size});
+namespace {
+    // Sokol seals a transient buffer on first use. Pool one per upload,
+    // reusing it after commit and retiring unused pages after a quiet frame.
+    struct UploadPool {
+        std::vector<sg_buffer> pages;
+        size_t used = 0;
+    };
+    std::map<std::tuple<size_t, bool, bool>, UploadPool> uploads;
+
+    sg_buffer writePage(sg_range data, bool staging, bool index){
+        size_t capacity = 256;
+        while (capacity < data.size) capacity *= 2;
+        auto& pool = uploads[{capacity, staging, index}];
+        if (pool.used == pool.pages.size()){
+            sg_buffer_desc desc = {};
+            desc.size = capacity;
+            desc.usage.write_transient = true;
+            if (staging){
+                desc.usage.copy_src = true;
+                desc.usage.staging_buffer = !index;
+                desc.usage.staging_index_buffer = index;
+            }else{
+                desc.usage.vertex_buffer = !index;
+                desc.usage.index_buffer = index;
+            }
+            auto page = sg_make_buffer(desc);
+            if (sg_query_buffer_state(page) != SG_RESOURCESTATE_VALID){
+                sg_destroy_buffer(page);
+                return {};
+            }
+            pool.pages.push_back(page);
+        }
+        sg_write_buffer_desc write = {};
+        write.src.data = data;
+        write.dst.buffer = pool.pages[pool.used++];
+        sg_write_buffer_transient(write);
+        SokolObject::resetAppliedState();
+        return write.dst.buffer;
+    }
+}
+
+void SokolBuffer::finishUploads(){
+    for (auto& entry : uploads){
+        auto& pool = entry.second;
+        while (pool.pages.size() > pool.used){
+            sg_destroy_buffer(pool.pages.back());
+            pool.pages.pop_back();
+        }
+        pool.used = 0;
+    }
+}
+
+SokolBuffer SokolBuffer::transient(BufferType type, unsigned int size, const void* data){
+    SokolBuffer result;
+    if (data && size && !Engine::isAsyncThread())
+        result.buffer = writePage({data, size}, false, type == BufferType::INDEX_BUFFER);
+    return result;
+}
+
+void SokolBuffer::upload(sg_buffer buffer, sg_range data){
+    sg_copy_buffer_to_buffer_desc copy = {};
+    copy.src.buffer = writePage(data, true, sg_query_features().separate_buffer_types && sg_query_buffer_usage(buffer).index_buffer);
+    copy.dst.buffer = buffer;
+    copy.size = data.size;
+    if (copy.src.buffer.id) sg_copy_buffer_to_buffer(copy);
+}
+
+void SokolBuffer::upload(sg_image image, sg_range data){
+    sg_copy_buffer_to_image_desc copy = {};
+    copy.src.buffer = writePage(data, true, false);
+    copy.dst.image = image;
+    if (copy.src.buffer.id) sg_copy_buffer_to_image(copy);
 }
 
 void SokolBuffer::destroyBuffer(){
@@ -156,6 +214,7 @@ BufferUsage SokolBuffer::getCreatedUsage() const{
 }
 
 void SokolBuffer::clearSharedBuffers(){
+    uploads.clear();
     getSharedBuffers().clear();
 }
 

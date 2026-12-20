@@ -30,8 +30,10 @@ void BufferRender::updateBuffer(unsigned int size, const void* data){
     backend.updateBuffer(size, data);
 }
 
-int BufferRender::appendBuffer(unsigned int size, const void* data){
-    return backend.appendBuffer(size, data);
+BufferRender BufferRender::transient(BufferType type, unsigned int size, const void* data){
+    BufferRender result;
+    result.backend = SokolBuffer::transient(type, size, data);
+    return result;
 }
 
 void BufferRender::destroyBuffer(){

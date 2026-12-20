@@ -47,7 +47,6 @@ namespace doriax {
 				DESTROY_PIPELINE,
 				DESTROY_VIEW,
 				UPDATE_BUFFER,
-				APPEND_BUFFER,
 				UPDATE_IMAGE,
 
 				BEGIN_PASS,
@@ -148,16 +147,11 @@ namespace doriax {
 				sg_range data;
 			} update_buffer;
 			
-			struct
-			{
-				sg_buffer buffer;
-				sg_range data;
-			} append_buffer;
 			
 			struct
 			{
 				sg_image image;
-				sg_image_data data;
+				sg_range data;
 			} update_image;
 			
 			struct
@@ -258,8 +252,7 @@ namespace doriax {
 		static void add_command_destroy_view(sg_view view);
 		
 		static void add_command_update_buffer(sg_buffer buffer, const sg_range& data);
-		static void add_command_append_buffer(sg_buffer buffer, const sg_range& data);
-		static void add_command_update_image(sg_image image, const sg_image_data& data);
+		static void add_command_update_image(sg_image image, const sg_range& data);
 		
 		static void add_command_begin_pass(const sg_pass& pass);
 		static void add_command_apply_viewport(int x, int y, int width, int height, bool origin_top_left);

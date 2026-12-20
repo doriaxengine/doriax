@@ -109,6 +109,7 @@ void SokolSystem::executeQueue(){
 
 void SokolSystem::commit(){
     sg_commit();
+    SokolBuffer::finishUploads();
 }
 
 void SokolSystem::shutdown(){

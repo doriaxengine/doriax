@@ -10,6 +10,7 @@
 #include <cassert>
 
 #include "SokolCmdQueue.h"
+#include "SokolBuffer.h"
 
 using namespace doriax;
 
@@ -137,13 +138,10 @@ void SokolCmdQueue::execute_commands(bool resource_only)
 				sg_uninit_view(command.destroy_view.view);
 				break;
 			case SokolRenderCommand::TYPE::UPDATE_BUFFER:
-				sg_update_buffer(command.update_buffer.buffer, command.update_buffer.data);
-				break;
-			case SokolRenderCommand::TYPE::APPEND_BUFFER:
-				sg_append_buffer(command.append_buffer.buffer, command.append_buffer.data);
+				SokolBuffer::upload(command.update_buffer.buffer, command.update_buffer.data);
 				break;
 			case SokolRenderCommand::TYPE::UPDATE_IMAGE:
-				sg_update_image(command.update_image.image, command.update_image.data);
+				SokolBuffer::upload(command.update_image.image, command.update_image.data);
 				break;
 			case SokolRenderCommand::TYPE::BEGIN_PASS:
 				sg_begin_pass(command.begin_pass.pass);
@@ -486,19 +484,7 @@ void SokolCmdQueue::add_command_update_buffer(sg_buffer buffer, const sg_range& 
 
 // ----------------------------------------------------------------------------------------------------
 
-void SokolCmdQueue::add_command_append_buffer(sg_buffer buffer, const sg_range& data)
-{
-	// add command
-	SokolRenderCommand& command = m_commands[m_pending_commands_index].emplace_back(SokolRenderCommand::TYPE::APPEND_BUFFER);
-
-	// copy args
-	command.append_buffer.buffer = buffer;
-	command.append_buffer.data = data;
-}
-
-// ----------------------------------------------------------------------------------------------------
-
-void SokolCmdQueue::add_command_update_image(sg_image image, const sg_image_data& data)
+void SokolCmdQueue::add_command_update_image(sg_image image, const sg_range& data)
 {
 	// add command
 	SokolRenderCommand& command = m_commands[m_pending_commands_index].emplace_back(SokolRenderCommand::TYPE::UPDATE_IMAGE);

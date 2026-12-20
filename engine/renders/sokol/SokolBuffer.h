@@ -24,8 +24,11 @@ namespace doriax{
 
         bool createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage);
         void updateBuffer(unsigned int size, const void* data);
-        // byte offset of the appended data, or -1 when it does not fit this frame
-        int appendBuffer(unsigned int size, const void* data);
+        // Borrowed for one frame. The upload pool owns the buffer.
+        static SokolBuffer transient(BufferType type, unsigned int size, const void* data);
+        static void upload(sg_buffer buffer, sg_range data);
+        static void upload(sg_image image, sg_range data);
+        static void finishUploads();
         void destroyBuffer();
         bool isCreated();
         BufferUsage getCreatedUsage() const;
