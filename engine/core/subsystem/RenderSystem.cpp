@@ -675,6 +675,12 @@ void RenderSystem::destroy(){
     destroyFroxels();
     instanceComputes.clear();
     skinCaches.clear();
+    clusterProgram.destroy();
+    clusterMask.destroyTexture();
+    clusterData.destroyTexture();
+    previousClusterLights.clear();
+    clusterReady = clusterFailed = clustersActive = false;
+    clusterLights.params = Vector4(0.f);
     skinningProgram.destroy();
     skinningReady = skinningFailed = false;
     hiZProgram.destroy();
@@ -3886,6 +3892,8 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // 'Dlo': without the point/spot paths
     if (sh.punctual && shading.onlyDirectionalLights){
         sh.properties |= 1u << 28;
+    }else if (sh.punctual && !sh.shaderFileId && scene->isClusteredLighting()){
+        sh.properties |= 1ull << 33;
     }
 
     // the depth shader feeds shadow maps (casters) and the depth pre-pass
@@ -4070,6 +4078,12 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         const std::string& materialShader = sh.materialShader;
         const uint16_t shaderFileId = sh.shaderFileId;
         mesh.submeshes[i].shaderProperties = sh.properties;
+        // An async loader cannot query device features. The clustered
+        // shader still renders the standard light slots with a zero count.
+        if ((sh.properties & (1ull << 33)) && !Engine::isAsyncThread() &&
+            !TextureRender::supportsStorageImage(ColorFormat::RGBA)){
+            mesh.submeshes[i].shaderProperties &= ~(1ull << 33);
+        }
         mesh.submeshes[i].colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_MESH : ShaderType::MESH;
         const ShaderUniformValues* inheritedUniforms = scene->getInheritedShaderUniforms(ShaderType::MESH, ownShader);
         mesh.submeshes[i].shaderFileId = shaderFileId;
@@ -4167,6 +4181,11 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         }
         if ((hasLights || sh.useIBL) && mesh.receiveLights){
             mesh.submeshes[i].slotFSLighting = shaderData.getUniformBlockIndex(UniformBlockType::FS_LIGHTING);
+            mesh.submeshes[i].slotFSClusters = shaderData.getUniformBlockIndexByName("u_fs_clusters");
+            if (mesh.submeshes[i].slotFSClusters >= 0){
+                mesh.submeshes[i].clusterTextureSlot = shaderData.getTextureIndexByName("u_clusterMask");
+                mesh.submeshes[i].clusterDataSlot = shaderData.getTextureIndexByName("u_clusterData");
+            }
             if (sh.ibl){
                 mesh.submeshes[i].slotFSReflectionProbe = shaderData.getUniformBlockIndex(UniformBlockType::FS_REFLECTION_PROBE);
             }
@@ -6463,6 +6482,13 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
                 ShaderData& lightingShaderData = mesh.submeshes[i].shader.get()->shaderData;
                 loadSpotMaskTexture(lightingShaderData, render);
                 render.applyUniformBlock(mesh.submeshes[i].slotFSLighting, sizeof(fs_lighting_t), &fs_lighting);
+                if (mesh.submeshes[i].slotFSClusters >= 0){
+                    render.addTexture(mesh.submeshes[i].clusterTextureSlot, ShaderStageType::FRAGMENT,
+                                      clusterLights.params.w > 0 ? &clusterMask : &emptyWhite);
+                    render.addTexture(mesh.submeshes[i].clusterDataSlot, ShaderStageType::FRAGMENT,
+                                      clusterLights.params.w > 0 ? &clusterData : &emptyWhite);
+                    render.applyUniformBlock(mesh.submeshes[i].slotFSClusters, offsetof(ClusterLights, table), &clusterLights);
+                }
                 if (hasShadows && (mesh.submeshes[i].shaderProperties & (1u << 4))){
                     render.applyUniformBlock(mesh.submeshes[i].slotFSShadows, mesh.submeshes[i].sizeFSShadows, &fs_shadows);
                 }
@@ -14242,7 +14268,90 @@ void RenderSystem::update(double dt){
     }
 }
 
+bool RenderSystem::isClusteredLightingActive() const{
+    return clustersActive;
+}
+
+void RenderSystem::prepareClusters(CameraComponent& camera, const Vector3& eye){
+    if (!hasLights || clusterFailed || camera.type == CameraType::CAMERA_UI ||
+        !ComputeRender::isSupported() || !TextureRender::supportsStorageImage(ColorFormat::RGBA) ||
+        !camera.viewProjectionMatrix.isValid()) return;
+
+    auto lights = scene->getComponentArray<LightComponent>();
+    if (lights->size() <= activeLights.size()) return;
+
+    // Keep the regular slots (including their shadow maps and spot masks) intact.
+    std::vector<std::pair<float, size_t>> candidates;
+    for (size_t i = 0; i < lights->size(); ++i){
+        if (std::binary_search(activeLights.begin(), activeLights.end(), i)) continue;
+        const auto& light = lights->getComponentFromIndex(i);
+        if (light.type == LightType::DIRECTIONAL || light.intensity <= 0 || light.range <= 0 ||
+            !std::isfinite(light.range) || (light.type == LightType::SPOT && !light.spotMask.empty())) continue;
+        auto transform = scene->findComponent<Transform>(lights->getEntity(i));
+        if (!transform || !isInsideCamera(camera, transform->worldPosition, light.range)) continue;
+        float score = eye.squaredDistance(transform->worldPosition);
+        // Match the 10% distance preference of the standard slots. Component
+        // indices can change when lights are removed, so remember entity IDs.
+        if (std::binary_search(previousClusterLights.begin(), previousClusterLights.end(), lights->getEntity(i)))
+            score *= 0.81f;
+        candidates.emplace_back(score, i);
+    }
+    if (candidates.empty()) return;
+
+    const bool perspective = camera.type == CameraType::CAMERA_PERSPECTIVE;
+    const float nearClip = perspective ? std::max(camera.nearClip, 0.001f) : camera.nearClip;
+    const float farClip = camera.farClip == 0 ? nearClip + 1000.f : camera.farClip;
+    if (farClip <= nearClip) return;
+
+    if (!clusterReady){
+        auto result = ShaderPool::getComputeData(ShaderType::CLUSTER_LIGHTS);
+        if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
+        clusterReady = result.state == ResourceLoadState::Finished && clusterProgram.create(result.data) &&
+            clusterMask.createStorageImage("Cluster lights", 16, 9 * 16, ColorFormat::RGBA) &&
+            clusterData.createDynamicTexture("Cluster light data", 32, 3) && clusterData.isCreated();
+        clusterFailed = !clusterReady;
+        if (!clusterReady) return;
+    }
+
+    const size_t count = std::min<size_t>(32, candidates.size());
+    std::partial_sort(candidates.begin(), candidates.begin() + count, candidates.end());
+    previousClusterLights.clear();
+    for (size_t j = 0; j < count; ++j){
+        const size_t index = candidates[j].second;
+        previousClusterLights.push_back(lights->getEntity(index));
+        const auto& light = lights->getComponentFromIndex(index);
+        const auto& pos = scene->findComponent<Transform>(lights->getEntity(index))->worldPosition;
+        clusterLights.table.positionRange[j] = Vector4(pos, light.range);
+        clusterLights.table.radianceOuter[j] = Vector4(light.color * light.intensity, light.type == LightType::SPOT ? light.outerConeCos : -2.f);
+        clusterLights.table.directionInner[j] = Vector4(light.worldDirection, light.innerConeCos);
+    }
+
+    std::sort(previousClusterLights.begin(), previousClusterLights.end());
+    // Share the three RGBA32F rows across all lit draws in this view.
+    clusterData.updateTexture(&clusterLights.table, sizeof(clusterLights.table));
+
+    // Use the same world-to-clip rows in both stages, independent of framebuffer origin.
+    auto row = [](const Matrix4& matrix, int i){
+        return Vector4(matrix[0][i], matrix[1][i], matrix[2][i], matrix[3][i]);
+    };
+    clusterLights.clipX = row(camera.viewProjectionMatrix, 0);
+    clusterLights.clipY = row(camera.viewProjectionMatrix, 1);
+    clusterLights.clipW = row(camera.viewProjectionMatrix, 3);
+    clusterLights.depth = row(camera.viewMatrix, 2) * -1.f;
+    const float scale = 16.f / (perspective ? std::log2(farClip / nearClip) : farClip - nearClip);
+    clusterLights.params = Vector4(nearClip, scale, perspective ? 1.f : 0.f, float(count));
+    // Only the prefix through positionRange is needed for sphere tests.
+    clustersActive = clusterProgram.dispatch(2, 3, 4, {},
+        {{"u_fs_clusters", &clusterLights, offsetof(ClusterLights, table) + sizeof(clusterLights.table.positionRange)}}, {{"masks", &clusterMask}});
+    if (!clustersActive){
+        clusterLights.params.w = 0;
+        clusterFailed = true;
+    }
+}
+
 void RenderSystem::draw(){
+    clustersActive = false;
+    clusterLights.params = Vector4(0.f);
     for (auto& entry : instanceComputes){
         auto& buffers = *entry.second;
         buffers.occluded = false;
@@ -14656,6 +14765,10 @@ void RenderSystem::draw(){
                     currentSceneDepthTexture = &depthPrePassFramebuffer.getRender().getColorTexture();
                 }
             }
+        }
+        clusterLights.params.w = 0;
+        if (isMainCamera && scene->isClusteredLighting()){
+            prepareClusters(camera, cameraTransform.worldPosition);
         }
         if (isMainCamera && (useSSR || depthPrePassRendered)){
             // Both sources store packed depth in color attachment zero. Hi-Z
@@ -15254,6 +15367,8 @@ void RenderSystem::draw(){
         }
 
     }
+    clusterLights.params.w = 0;
+    if (!clustersActive) previousClusterLights.clear();
     fs_lighting = mainLighting;
     pixelSnap = Vector4();
     currentTarget = NULL;

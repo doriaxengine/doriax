@@ -5787,7 +5787,9 @@ std::vector<ShaderKey> editor::Exporter::getPairedShaderKeys(ShaderKey key) {
     const auto type = ShaderPool::getShaderTypeFromKey(key);
     if (type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) {
         key &= ~(ShaderKey(1) << 28);
-        if (ShaderPool::getPropertiesFromKey(key) & (1u << 3)) {
+        const auto properties = ShaderPool::getPropertiesFromKey(key);
+        // Clustered lighting only exists on the local-light path.
+        if ((properties & (1u << 3)) && !(properties & (1ull << 33))) {
             keys.push_back(key | (ShaderKey(1) << 28));
         }
     }

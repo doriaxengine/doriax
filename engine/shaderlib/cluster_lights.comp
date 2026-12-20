@@ -1,0 +1,34 @@
+#version 450
+#define CLUSTER_BUILD 1
+#include "includes/clusters.glsl"
+
+layout(local_size_x = 8, local_size_y = 3, local_size_z = 4) in;
+layout(rgba8) uniform writeonly image2D masks;
+
+vec4 normalizedPlane(vec4 plane) {
+    return plane / max(length(plane.xyz), 1e-8);
+}
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    vec2 stepSize = 2.0 / vec2(16, 9);
+    vec2 lo = vec2(cell.xy) * stepSize - 1.0;
+    vec2 hi = lo + stepSize;
+    vec4 left = normalizedPlane(clusters.clipX - lo.x * clusters.clipW);
+    vec4 right = normalizedPlane(hi.x * clusters.clipW - clusters.clipX);
+    vec4 bottom = normalizedPlane(clusters.clipY - lo.y * clusters.clipW);
+    vec4 top = normalizedPlane(hi.y * clusters.clipW - clusters.clipY);
+
+    uint bits = 0u;
+    for (int i = 0; i < int(clusters.params.w); ++i) {
+        vec4 p = vec4(clusters.positionRange[i].xyz, 1.0);
+        float radius = clusters.positionRange[i].w + 0.0001;
+        float depth = dot(clusters.depth, p);
+        if (clusterSlice(depth - radius) > cell.z || clusterSlice(depth + radius) < cell.z) continue;
+        if (dot(left, p) < -radius || dot(right, p) < -radius ||
+            dot(bottom, p) < -radius || dot(top, p) < -radius) continue;
+        bits |= 1u << uint(i);
+    }
+    uvec4 bytes = uvec4(bits, bits >> 8u, bits >> 16u, bits >> 24u) & uvec4(255u);
+    imageStore(masks, ivec2(cell.x, cell.y + 9 * cell.z), vec4(bytes) / 255.0);
+}

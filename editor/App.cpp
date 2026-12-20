@@ -3506,12 +3506,12 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on shader source changes. Generated builds read .sdat files directly
     // without the editor's source signature check. Keep the latest five entries.
-    // v122: point motion evaluates colour gradients and visual modifiers.
     // v123: point motion interpolates rotation and selects sprite frames.
     // v124: scalar point rotations preserve full turns.
     // v125: mesh particle draws reuse the full instance records.
     // v126: vertex shaders can reuse deformed vertices.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v126";
+    // v127: clustered lighting shares light data across mesh draws.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v127";
 }
 
 void editor::App::pushTabNotificationStyle(){

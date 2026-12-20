@@ -329,6 +329,11 @@ namespace doriax::editor{
                     return scene->getLightState();
                 }
             }
+            else if (propertyName == "clustered_lighting") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    return scene->isClusteredLighting();
+                }
+            }
             else if (propertyName == "compute_skinning") {
                 if constexpr (std::is_same_v<T, bool>) {
                     return scene->isComputeSkinning();
@@ -599,6 +604,9 @@ namespace doriax::editor{
             else if (propertyName == "light_state") {
                 if constexpr (std::is_same_v<T, LightState>) return d.lightState;
             }
+            else if (propertyName == "clustered_lighting") {
+                if constexpr (std::is_same_v<T, bool>) return d.clusteredLighting;
+            }
             else if (propertyName == "compute_skinning") {
                 if constexpr (std::is_same_v<T, bool>) return d.computeSkinning;
             }
@@ -789,6 +797,11 @@ namespace doriax::editor{
             else if (propertyName == "light_state") {
                 if constexpr (std::is_same_v<T, LightState>) {
                     scene->setLightState(value);
+                }
+            }
+            else if (propertyName == "clustered_lighting") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    scene->setClusteredLighting(value);
                 }
             }
             else if (propertyName == "compute_skinning") {

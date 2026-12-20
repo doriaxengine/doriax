@@ -240,6 +240,21 @@ ShadowQuality Scene::getShadowQuality() const{
     return settings.shadowQuality;
 }
 
+void Scene::setClusteredLighting(bool enabled){
+    if (settings.clusteredLighting != enabled){
+        settings.clusteredLighting = enabled;
+        getSystem<RenderSystem>()->needReloadMeshes();
+    }
+}
+
+bool Scene::isClusteredLighting() const{
+    return settings.clusteredLighting;
+}
+
+bool Scene::isClusteredLightingActive(){
+    return settings.clusteredLighting && getSystem<RenderSystem>()->isClusteredLightingActive();
+}
+
 void Scene::setComputeSkinning(bool enabled){
     settings.computeSkinning = enabled;
 }

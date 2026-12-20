@@ -146,6 +146,10 @@ namespace doriax{
         void setShadowQuality(ShadowQuality quality);
         ShadowQuality getShadowQuality() const;
 
+        void setClusteredLighting(bool enabled);
+        bool isClusteredLighting() const;
+        bool isClusteredLightingActive();
+
         void setComputeSkinning(bool enabled);
         bool isComputeSkinning() const;
 

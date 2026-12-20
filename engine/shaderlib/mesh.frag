@@ -370,6 +370,11 @@ const float M_PI = 3.141592653589793;
     #endif
 #endif
 
+#if defined(USE_CLUSTERS) && defined(USE_PUNCTUAL) && !defined(DIRECTIONAL_LIGHTS_ONLY) && !defined(MATERIAL_UNLIT)
+    #define HAS_CLUSTERS
+    #include "includes/clusters.glsl"
+#endif
+
 void main() {
     loadShaderParameters();
     #ifdef USE_FRAGMENT_HOOKS
@@ -550,11 +555,27 @@ void main() {
 
         // Apply light sources
         #ifdef USE_PUNCTUAL
+            #ifdef HAS_CLUSTERS
+            uint pending = clusterBits(v_position);
+            for (int i = 0; i < MAX_LIGHTS + 32; ++i){
+                Light light;
+                if (i >= MAX_LIGHTS){
+                    if (pending == 0u) break;
+                    bool present = (pending & 1u) != 0u;
+                    pending >>= 1u;
+                    if (!present) continue;
+                    int j = i - MAX_LIGHTS;
+                    vec4 pos = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 0), 0);
+                    vec4 rad = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 1), 0);
+                    vec4 dir = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 2), 0);
+                    light = Light(rad.w < -1.0 ? LightType_Point : LightType_Spot,
+                        dir.xyz, rad.xyz, pos.xyz, pos.w, 1.0, dir.w, rad.w, vec3(0), 0.0, false, -1, 0);
+                }else{
+                    light = Light(
+            #else
             for (int i = 0; i < MAX_LIGHTS; ++i){
-
-                //Cannot be in function to avoid GLES2 index errors
-                //TODO: check this again, removed GLES2 support
                 Light light = Light(
+            #endif
                     #ifdef DIRECTIONAL_LIGHTS_ONLY
                     LightType_Directional, // constant: the point and spot paths compile out
                     #else
@@ -572,7 +593,10 @@ void main() {
                     (lighting.inCone_ouCone_shadows_cascades[i].z < 0.0)?false:true,
                     int(lighting.inCone_ouCone_shadows_cascades[i].z),
                     int(lighting.inCone_ouCone_shadows_cascades[i].w)
-                ); 
+                );
+                #ifdef HAS_CLUSTERS
+                }
+                #endif
 
                 if (light.intensity > 0.0){
 

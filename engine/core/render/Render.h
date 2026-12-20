@@ -74,7 +74,8 @@ namespace doriax{
         MESH_PARTICLES,
         SKINNING_COMPUTE,
         HIZ,
-        MESH_OCCLUSION
+        MESH_OCCLUSION,
+        CLUSTER_LIGHTS
     };
 
     enum class AttributeType{

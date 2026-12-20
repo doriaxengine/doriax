@@ -1143,6 +1143,7 @@ void editor::ShaderBuilder::addMeshPropertyDefinitions(std::vector<shadercompile
     if (prop & (1 << 29)) defs.push_back({"HAS_HOOK_UV1", "1"});               // 'Hu1'
     if (prop & (1 << 30)) defs.push_back({"HAS_HOOK_NORMALS", "1"});           // 'Hnr'
     if (prop & (1u << 31)) defs.push_back({"HAS_HOOK_UV2", "1"});              // 'Hu2'
+    if (prop & (1ull << 33)) defs.push_back({"USE_CLUSTERS", "1"}); // Clu
     if (prop & ((uint64_t)1 << 32)) defs.push_back({"HAS_TERRAIN_INDEX", "1"}); // 'Tmi'
 }
 
@@ -1479,6 +1480,7 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
         if (properties & 1u) args.defines.push_back({"SSR_HDR", "1"});
     }
     if (shaderType == ShaderType::GTAO_BLUR_COMPUTE) args.comp_file = "gtao_blur.comp";
+    if (shaderType == ShaderType::CLUSTER_LIGHTS) args.comp_file = "cluster_lights.comp";
     if (shaderType == ShaderType::HIZ) args.comp_file = "hiz.comp";
     if (shaderType == ShaderType::MESH_OCCLUSION){
         args.comp_file = "mesh_cull.comp";
@@ -1665,6 +1667,10 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     const std::string blockError = getShaderDataError(shaderData);
     if (!blockError.empty()) {
+        if ((shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) && (properties & (1ull << 33))) {
+            Out::warning("Shader %s uses standard lighting: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
+            return buildShaderInternal(ShaderPool::getShaderKey(shaderType, properties & ~(1ull << 33), customId), project, false, use, fogSky);
+        }
         if (shaderType == ShaderType::VOLUME_MESH || shaderType == ShaderType::VOLUME_WATER) {
             const auto base = shaderType == ShaderType::VOLUME_MESH ? ShaderType::MESH : ShaderType::WATER;
             Out::warning("Shader %s uses analytic fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
@@ -2000,6 +2006,10 @@ ShaderData editor::ShaderBuilder::buildShaderForExport(ShaderKey shaderKey, Proj
 
     const std::string blockError = getShaderDataError(shaderData);
     if (!blockError.empty()) {
+        if ((shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) && (properties & (1ull << 33))) {
+            Out::warning("Shader %s uses standard lighting: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());
+            return buildShaderForExport(ShaderPool::getShaderKey(shaderType, properties & ~(1ull << 33), customId), project, backend, fogSky);
+        }
         if (shaderType == ShaderType::VOLUME_MESH || shaderType == ShaderType::VOLUME_WATER) {
             const auto base = shaderType == ShaderType::VOLUME_MESH ? ShaderType::MESH : ShaderType::WATER;
             Out::warning("Shader %s uses analytic fog: %s", getShaderDisplayName(shaderKey).c_str(), blockError.c_str());

@@ -1188,6 +1188,17 @@ namespace doriax{
 		std::vector<unsigned int> meshParticleDraws;
 		struct SkinCache;
 		std::unordered_map<Entity, std::shared_ptr<SkinCache>> skinCaches;
+		struct ClusterLights {
+			Vector4 clipX, clipY, clipW, depth, params;
+			struct {
+				Vector4 positionRange[32], radianceOuter[32], directionInner[32];
+			} table;
+		} clusterLights;
+		ComputeRender clusterProgram;
+		TextureRender clusterMask, clusterData;
+		std::vector<Entity> previousClusterLights;
+		bool clusterReady = false, clusterFailed = false, clustersActive = false;
+		void prepareClusters(CameraComponent& camera, const Vector3& eye);
 		ComputeRender skinningProgram;
 		bool skinningReady = false;
 		bool skinningFailed = false;
@@ -1235,6 +1246,7 @@ namespace doriax{
 	public:
 		bool isGPUCullingActive(Entity entity) const;
 		bool isOcclusionCullingActive(Entity entity) const;
+		bool isClusteredLightingActive() const;
 
 		// What the shaders of the meshes depend on in the scene
 		struct SceneShading{

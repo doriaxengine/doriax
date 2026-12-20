@@ -16592,10 +16592,15 @@ void editor::Properties::show(){
                     ImGui::EndTable();
                 }
 
-                ImGui::SeparatorText("Skinning");
-                if (ImGui::BeginTable("scene_skinning_settings_table", 2, tableFlags)) {
-                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Compute Skinning"));
+                ImGui::SeparatorText("Advanced Settings");
+
+                if (ImGui::BeginTable("scene_advanced_settings_table", 2, tableFlags)) {
+                    const float labelWidth = std::max(getLabelSize("Clustered Lighting"), getLabelSize("Compute Skinning"));
+                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, labelWidth);
                     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+
+                    drawScenePropertyRow<bool>(sceneProject, "clustered_lighting", "Clustered Lighting", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "Use compute to add up to 32 more finite-range point and spot lights to lit meshes in the main camera. Extra lights have no shadows or masks.");
                     drawScenePropertyRow<bool>(sceneProject, "compute_skinning", "Compute Skinning", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "Reuse deformed vertices across passes on supported GPUs. Uses extra memory per vertex. Other meshes keep vertex shader skinning.");
                     ImGui::EndTable();

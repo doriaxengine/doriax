@@ -269,6 +269,7 @@ static bool parseShaderTypeName(const std::string& value, ShaderType& out) {
     if (token == "bloomup")                     { out = ShaderType::BLOOM_UPSAMPLE; return true; }
     if (token == "ssrblurcompute")              { out = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (token == "gtaoblurcompute")             { out = ShaderType::GTAO_BLUR_COMPUTE; return true; }
+    if (token == "clusterlights")             { out = ShaderType::CLUSTER_LIGHTS; return true; }
     if (token == "hiz")                       { out = ShaderType::HIZ; return true; }
     if (token == "meshocclusion")             { out = ShaderType::MESH_OCCLUSION; return true; }
     if (token == "skinning")                   { out = ShaderType::SKINNING_COMPUTE; return true; }

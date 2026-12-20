@@ -6753,8 +6753,18 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 0));
         if (fog->volumetricTemporal) keys.insert(ShaderPool::getShaderKey(ShaderType::FROXEL, 1));
     }
+    if (scene->isClusteredLighting())
+        keys.insert(ShaderPool::getShaderKey(ShaderType::CLUSTER_LIGHTS, 0));
     auto insertKeys = [&](ShaderType type, uint64_t properties, uint16_t customShaderId) {
         auto add = [&](ShaderType pass) {
+            // Export the local-light variant even if the authored lights are
+            // all directional. Scripts can add point lights after loading.
+            if ((pass == ShaderType::MESH || pass == ShaderType::VOLUME_MESH) && !customShaderId &&
+                scene->isClusteredLighting() && (properties & (1u << 3))){
+                properties &= ~(1ull << 33);
+                const auto clustered = (properties & ~(1ull << 28)) | (1ull << 33);
+                keys.insert(ShaderPool::getShaderKey(pass, clustered));
+            }
             keys.insert(ShaderPool::getShaderKey(pass, properties, customShaderId));
             if (customShaderId != 0) keys.insert(ShaderPool::getShaderKey(pass, properties, 0));
         };

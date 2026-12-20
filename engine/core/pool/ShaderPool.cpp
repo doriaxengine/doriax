@@ -132,6 +132,7 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
     }
     if (typeToken == "ssrblurcompute") { shaderType = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (typeToken == "gtaoblurcompute") { shaderType = ShaderType::GTAO_BLUR_COMPUTE; return true; }
+    if (typeToken == "clusterlights") { shaderType = ShaderType::CLUSTER_LIGHTS; return true; }
     if (typeToken == "hiz") { shaderType = ShaderType::HIZ; return true; }
     if (typeToken == "meshocclusion") { shaderType = ShaderType::MESH_OCCLUSION; return true; }
     if (typeToken == "skinning") { shaderType = ShaderType::SKINNING_COMPUTE; return true; }
@@ -463,6 +464,7 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE: return lowerCase ? "bloomdowncompute" : "Bloom Downsample (Compute)";
         case ShaderType::BLOOM_DOWNSAMPLE: return lowerCase ? "bloomdown" : "Bloom Downsample";
         case ShaderType::BLOOM_UPSAMPLE: return lowerCase ? "bloomup" : "Bloom Upsample";
+        case ShaderType::CLUSTER_LIGHTS: return lowerCase ? "clusterlights" : "Cluster Lights";
         case ShaderType::HIZ: return lowerCase ? "hiz" : "Hierarchical Depth";
         case ShaderType::MESH_OCCLUSION: return lowerCase ? "meshocclusion" : "Instance Occlusion";
         case ShaderType::SKINNING_COMPUTE: return lowerCase ? "skinning" : "Compute Skinning";
@@ -480,7 +482,7 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
 int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
     switch (shaderType) {
         case ShaderType::VOLUME_MESH:
-        case ShaderType::MESH: return 33;
+        case ShaderType::MESH: return 34;
         case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE:
         case ShaderType::SSR_BLUR_COMPUTE:
         case ShaderType::MESH_PARTICLES:
@@ -545,6 +547,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 30: return shortName ? "Hnr" : "Hook Normals";
             case 31: return shortName ? "Hu2" : "Hook UV2";
             case 32: return shortName ? "Tmi" : "Terrain Material Index";
+            case 33: return shortName ? "Clu" : "Clustered Lighting";
         }
     } else if (shaderType == ShaderType::DEPTH) {
         switch (bit) {
@@ -692,7 +695,7 @@ uint64_t ShaderPool::getFallbackProperties(ShaderType shaderType, uint64_t prope
     // optional features, in the order they are given up
     std::vector<int> optionalBits;
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH){
-        optionalBits = {28, 21, 5, 12, 23, 4, 20, 19, 7, 8, 2, 1, 32}; // Dlo Gao Fsk Fog S2d Shw Mir Ibl Nmp Tan Uv2 Uv1 Tmi
+        optionalBits = {33, 28, 21, 5, 12, 23, 4, 20, 19, 7, 8, 2, 1, 32}; // Clu Dlo Gao Fsk Fog S2d Shw Mir Ibl Nmp Tan Uv2 Uv1 Tmi
     }else if (shaderType == ShaderType::DEPTH){
         optionalBits = {15, 9, 7, 0}; // Txr Uv1 Ams Tex
     }else if (shaderType == ShaderType::GBUFFER){
@@ -909,6 +912,10 @@ ShaderKey ShaderPool::normalizeKey(ShaderKey key) {
     // Fsk takes Fog and no Ibl; older keys had Pcf on its bit
     if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && (!(properties & (1u << 12)) || (properties & (1u << 19)))){
         properties &= ~((uint64_t)1 << 5);
+    }
+    if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) &&
+        (!(properties & (1u << 3)) || (properties & ((1u << 28) | 1u)))){
+        properties &= ~(1ull << 33);
     }
     // Tmi only exists as a branch of Tpb
     if ((type == ShaderType::MESH || type == ShaderType::VOLUME_MESH) && !(properties & (1u << 27))){

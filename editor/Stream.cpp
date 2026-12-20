@@ -3288,6 +3288,7 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
 
     sceneNode["backgroundColor"] = encodeVector4(scene->getBackgroundColor());
     sceneNode["shadowQuality"] = shadowQualityToString(scene->getShadowQuality());
+    sceneNode["clusteredLighting"] = scene->isClusteredLighting();
     sceneNode["computeSkinning"] = scene->isComputeSkinning();
     sceneNode["meshLodEnabled"] = scene->isMeshLodEnabled();
     sceneNode["meshLodThreshold"] = scene->getMeshLodThreshold();
@@ -3378,6 +3379,9 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
 
     if (node["shadowQuality"]) {
         scene->setShadowQuality(stringToShadowQuality(node["shadowQuality"].as<std::string>()));
+    }
+    if (node["clusteredLighting"]) {
+        scene->setClusteredLighting(node["clusteredLighting"].as<bool>());
     }
     if (node["computeSkinning"]) {
         scene->setComputeSkinning(node["computeSkinning"].as<bool>());

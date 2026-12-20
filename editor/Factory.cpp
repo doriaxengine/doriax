@@ -3399,6 +3399,7 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     out << "\n";
     out << ind2 << "scene->setBackgroundColor(" << formatVector4(scene->getBackgroundColor()) << ");\n";
     out << ind2 << "scene->setShadowQuality(" << formatShadowQuality(scene->getShadowQuality()) << ");\n";
+    out << ind2 << "scene->setClusteredLighting(" << formatBool(scene->isClusteredLighting()) << ");\n";
     out << ind2 << "scene->setComputeSkinning(" << formatBool(scene->isComputeSkinning()) << ");\n";
     out << ind2 << "scene->setMeshLodEnabled(" << formatBool(scene->isMeshLodEnabled()) << ");\n";
     out << ind2 << "scene->setMeshLodThreshold(" << formatFloat(scene->getMeshLodThreshold()) << ");\n";

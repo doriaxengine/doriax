@@ -88,6 +88,9 @@ namespace doriax{
         int slotFSTexCoordSets = -1;
         int slotVSFade = -1;
         int slotFSLighting = -1;
+        int slotFSClusters = -1;
+        std::pair<int, int> clusterTextureSlot = {-1, -1};
+        std::pair<int, int> clusterDataSlot = {-1, -1};
         int slotFSReflectionProbe = -1;
         int slotFSLighting2D = -1;
         int slotFSFog = -1;
