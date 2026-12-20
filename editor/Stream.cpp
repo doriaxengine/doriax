@@ -1117,6 +1117,18 @@ static std::string shadowQualityToString(ShadowQuality quality) {
     return "low";
 }
 
+static const char* filterPathToString(FilterPath path) {
+    if (path == FilterPath::COMPUTE) return "compute";
+    if (path == FilterPath::FRAGMENT) return "fragment";
+    return "auto";
+}
+
+static FilterPath stringToFilterPath(const std::string& path) {
+    if (path == "compute") return FilterPath::COMPUTE;
+    if (path == "fragment") return FilterPath::FRAGMENT;
+    return FilterPath::AUTO;
+}
+
 static std::string toneMappingToString(ToneMapping toneMapping) {
     switch (toneMapping) {
         case ToneMapping::REINHARD: return "reinhard";
@@ -3303,6 +3315,8 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
     sceneNode["bloomRadius"] = scene->getBloomRadius();
     sceneNode["hdrEnabled"] = scene->isHDREnabled();
     sceneNode["exposure"] = scene->getExposure();
+    sceneNode["gtaoFilterPath"] = filterPathToString(scene->getGTAOFilterPath());
+    sceneNode["bloomFilterPath"] = filterPathToString(scene->getBloomFilterPath());
     sceneNode["toneMapping"] = toneMappingToString(scene->getToneMapping());
     sceneNode["gravity2D"] = encodeVector2(scene->getGravity2D());
     sceneNode["gravity3D"] = encodeVector3(scene->getGravity3D());
@@ -3465,6 +3479,8 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     if (node["exposure"]) {
         scene->setExposure(node["exposure"].as<float>());
     }
+    scene->setGTAOFilterPath(stringToFilterPath(node["gtaoFilterPath"].as<std::string>("auto")));
+    scene->setBloomFilterPath(stringToFilterPath(node["bloomFilterPath"].as<std::string>("auto")));
     if (node["toneMapping"]) {
         scene->setToneMapping(stringToToneMapping(node["toneMapping"].as<std::string>()));
     }

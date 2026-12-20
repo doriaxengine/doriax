@@ -11,6 +11,11 @@
 #include "Engine.h"
 #include "Log.h"
 
+#if defined(SOKOL_GLCORE) && defined(__linux__)
+#include <GL/gl.h>
+#include <cstring>
+#endif
+
 // Render thread
 // 
 // execute_commands() in render loop
@@ -64,6 +69,12 @@ void sokol_log(const char* tag,                // e.g. 'sg'
 }
 
 
+static bool fragmentBloomAndGTAO = false;
+
+bool SokolSystem::preferFragmentBloomAndGTAO(){
+    return fragmentBloomAndGTAO;
+}
+
 void SokolSystem::setup(){
     /* setup sokol_gfx */
     sg_desc desc = {0};
@@ -77,6 +88,13 @@ void SokolSystem::setup(){
     desc.logger.func = sokol_log;
 
     sg_setup(&desc);
+
+#if defined(SOKOL_GLCORE) && defined(__linux__)
+    // Frame batches were faster with fragment filters on Mesa Arrow Lake GL.
+    // The same hardware favored compute for SSR and on Vulkan.
+    const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    fragmentBloomAndGTAO = renderer && std::strstr(renderer, "Mesa Intel(R) Graphics (ARL)");
+#endif
 
     SokolCmdQueue::start();
 }

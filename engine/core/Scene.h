@@ -263,6 +263,12 @@ namespace doriax{
         void setExposure(float exposure);
         float getExposure() const;
 
+        void setGTAOFilterPath(FilterPath path);
+        FilterPath getGTAOFilterPath() const;
+
+        void setBloomFilterPath(FilterPath path);
+        FilterPath getBloomFilterPath() const;
+
         void setToneMapping(ToneMapping toneMapping);
         ToneMapping getToneMapping() const;
 

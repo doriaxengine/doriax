@@ -787,6 +787,12 @@ void editor::Properties::drawScenePropertyRow(SceneProject* sceneProject, const 
                     value = static_cast<ShadowQuality>(currentItem);
                 }
             }
+            if constexpr (std::is_same_v<T, FilterPath>) {
+                const char* names[] = { "Auto", "Fragment", "Compute" };
+                int currentItem = static_cast<int>(value);
+                changed = ImGui::Combo(("##" + propertyName).c_str(), &currentItem, names, IM_ARRAYSIZE(names));
+                if (changed) value = static_cast<FilterPath>(currentItem);
+            }
             if constexpr (std::is_same_v<T, ToneMapping>) {
                 const char* curveNames[] = { "None", "Reinhard", "ACES", "AgX" };
                 int currentItem = static_cast<int>(value);
@@ -16621,6 +16627,8 @@ void editor::Properties::show(){
                         drawScenePropertyRow<float>(sceneProject, "gtao_intensity", "Intensity", ScenePropertyInputType::SliderFloat, -1.0f, 0.1f, 4.0f);
                         drawScenePropertyRow<float>(sceneProject, "gtao_thin_occluders", "Thin Occluders", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 2.0f,
                             "How soon occluders far in front of a surface stop counting. 0 treats them as solid, which suits dense grass; around 1 keeps chair legs and railings from casting dark halos.");
+                        drawScenePropertyRow<FilterPath>(sceneProject, "gtao_filter_path", "Filter Path", ScenePropertyInputType::Combo, -1.0f, 0.0f, 1.0f,
+                            "Select the shader for depth-aware blur. Auto follows the device profile. Compute falls back to Fragment when unavailable.");
                         drawScenePropertyRow<bool>(sceneProject, "gtao_half_resolution", "Half Resolution", ScenePropertyInputType::Checkbox);
                         drawScenePropertyRow<bool>(sceneProject, "gtao_debug", "Debug View", ScenePropertyInputType::Checkbox);
                     }
@@ -16745,6 +16753,8 @@ void editor::Properties::show(){
                         "A glow around the bright parts of the image, added before the post-process passes.");
 
                     if (doriax::editor::Catalog::getSceneProperty<bool>(sceneProject->scene, "bloom_enabled")) {
+                        drawScenePropertyRow<FilterPath>(sceneProject, "bloom_filter_path", "Filter Path", ScenePropertyInputType::Combo, -1.0f, 0.0f, 1.0f,
+                            "Select the shader for downsampling. Auto follows the device profile. Compute falls back to Fragment when unavailable.");
                         drawScenePropertyRow<float>(sceneProject, "bloom_threshold", "Threshold", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 2.0f,
                             "Brightness where the glow starts, linear: 1 is white.");
                         drawScenePropertyRow<float>(sceneProject, "bloom_knee", "Knee", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 1.0f,

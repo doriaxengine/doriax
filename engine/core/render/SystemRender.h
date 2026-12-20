@@ -11,6 +11,7 @@ namespace doriax{
     class DORIAX_API SystemRender{
     public:
         static void setup();
+        static bool preferFragmentBloomAndGTAO();
         static void commitQueue();
         static void executeQueue();
         static void commit();

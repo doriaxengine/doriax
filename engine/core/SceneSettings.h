@@ -21,6 +21,12 @@ namespace doriax{
         AUTO
     };
 
+    enum class FilterPath {
+        AUTO,
+        FRAGMENT,
+        COMPUTE
+    };
+
     // curve from the scene brightness to the screen
     enum class ToneMapping {
         NONE,     // clips at white
@@ -116,6 +122,8 @@ namespace doriax{
         // float scene color, then exposure and a tone curve before the post-process passes
         bool hdrEnabled = false;
         float exposure = 1.0f;
+        FilterPath gtaoFilterPath = FilterPath::AUTO;
+        FilterPath bloomFilterPath = FilterPath::AUTO;
         ToneMapping toneMapping = ToneMapping::NONE;
 
         // Initial physics gravity. The live value is owned by PhysicsSystem (it must be pushed

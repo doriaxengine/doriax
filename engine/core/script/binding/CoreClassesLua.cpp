@@ -732,6 +732,13 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("FilterPath")
+        .addVariable("AUTO", FilterPath::AUTO)
+        .addVariable("FRAGMENT", FilterPath::FRAGMENT)
+        .addVariable("COMPUTE", FilterPath::COMPUTE)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .beginNamespace("ToneMapping")
         .addVariable("NONE", ToneMapping::NONE)
         .addVariable("REINHARD", ToneMapping::REINHARD)
@@ -1456,6 +1463,8 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addProperty("bloomRadius", &Scene::getBloomRadius, &Scene::setBloomRadius)
         .addProperty("hdrEnabled", &Scene::isHDREnabled, &Scene::setHDREnabled)
         .addProperty("exposure", &Scene::getExposure, &Scene::setExposure)
+        .addProperty("gtaoFilterPath", &Scene::getGTAOFilterPath, &Scene::setGTAOFilterPath)
+        .addProperty("bloomFilterPath", &Scene::getBloomFilterPath, &Scene::setBloomFilterPath)
         .addProperty("toneMapping", &Scene::getToneMapping, &Scene::setToneMapping)
         .addProperty("fixedResolutionEnabled", &Scene::isFixedResolutionEnabled, &Scene::setFixedResolutionEnabled)
         .addProperty("fixedResolutionWidth", &Scene::getFixedResolutionWidth, &Scene::setFixedResolutionWidth)

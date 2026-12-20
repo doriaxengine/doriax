@@ -11,6 +11,7 @@ namespace doriax{
 
     public:
         static void setup();
+        static bool preferFragmentBloomAndGTAO();
         static void commitQueue();
         static void executeQueue();
         static void commit();

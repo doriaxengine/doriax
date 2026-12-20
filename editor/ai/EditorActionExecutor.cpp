@@ -2343,6 +2343,8 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["bloom_radius"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "bloom_radius")}};
     props["hdr_enabled"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "hdr_enabled")}};
     props["exposure"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "exposure")}};
+    props["gtao_filter_path"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<FilterPath>(scene, "gtao_filter_path"))}};
+    props["bloom_filter_path"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<FilterPath>(scene, "bloom_filter_path"))}};
     props["tone_mapping"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<ToneMapping>(scene, "tone_mapping"))}};
     props["fixed_resolution_enabled"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_enabled")}};
     props["fixed_resolution_width"] = {{"type", "int"}, {"value", Catalog::getSceneProperty<int>(scene, "fixed_resolution_width")}};
@@ -4066,6 +4068,11 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
         }
         cmd = new ScenePropertyCmd<LightState>(project, sceneId, property,
                                                static_cast<LightState>(arguments["int_value"].get<int>()));
+    } else if (property == "gtao_filter_path" || property == "bloom_filter_path") {
+        if (!arguments.contains("int_value") || !arguments["int_value"].is_number_integer() ||
+            arguments["int_value"] < 0 || arguments["int_value"] > 2)
+            return failResult("Filter path requires int_value 0 (auto), 1 (fragment) or 2 (compute).");
+        cmd = new ScenePropertyCmd<FilterPath>(project, sceneId, property, static_cast<FilterPath>(arguments["int_value"].get<int>()));
     } else if (property == "tone_mapping") {
         if (!arguments.contains("int_value") || !arguments["int_value"].is_number_integer()) {
             return failResult("tone_mapping requires int_value (0=none, 1=reinhard, 2=aces, 3=agx).");

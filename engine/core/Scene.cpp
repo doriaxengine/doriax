@@ -577,6 +577,22 @@ float Scene::getExposure() const{
     return settings.exposure;
 }
 
+void Scene::setGTAOFilterPath(FilterPath path){
+    settings.gtaoFilterPath = path;
+}
+
+FilterPath Scene::getGTAOFilterPath() const{
+    return settings.gtaoFilterPath;
+}
+
+void Scene::setBloomFilterPath(FilterPath path){
+    settings.bloomFilterPath = path;
+}
+
+FilterPath Scene::getBloomFilterPath() const{
+    return settings.bloomFilterPath;
+}
+
 void Scene::setToneMapping(ToneMapping toneMapping){
     settings.toneMapping = toneMapping;
 }

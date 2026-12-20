@@ -12,6 +12,10 @@ void SystemRender::setup(){
     SokolSystem::setup();
 }
 
+bool SystemRender::preferFragmentBloomAndGTAO(){
+    return SokolSystem::preferFragmentBloomAndGTAO();
+}
+
 void SystemRender::commitQueue(){
     SokolSystem::commitQueue();
 }

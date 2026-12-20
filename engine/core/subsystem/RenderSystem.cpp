@@ -6369,7 +6369,10 @@ void RenderSystem::renderGTAO(CameraComponent& camera, TextureRender* sharedDept
     fs_gtao_blur.texelSize = Vector4(1.0f / (float)gtaoWidth, 1.0f / (float)gtaoHeight, std::max(scene->getGTAOIntensity(), 0.0f), 0.0f);
     fs_gtao_blur.depthParams = fs_gtao.depthParams;
     fs_gtao_blur.screen = fs_gtao.screen;
-    if (computeGTAOBlur(depthTexture)) return;
+    const FilterPath path = scene->getGTAOFilterPath();
+    if ((path == FilterPath::COMPUTE || (path == FilterPath::AUTO && !SystemRender::preferFragmentBloomAndGTAO())) &&
+        computeGTAOBlur(depthTexture)) return;
+    if (gtaoBlurImage.isCreated()) gtaoBlurImage.destroyTexture();
     if (!gtaoBlurFramebuffer.isCreated()){
         gtaoBlurFramebuffer.create();
         if (!gtaoBlurFramebuffer.isCreated()) return;
@@ -7511,13 +7514,16 @@ void RenderSystem::renderBloom(TextureRender* source, FramebufferRender* destina
     // of the chain. Once a level needs the fragment pass, stay on graphics.
     constexpr uint64_t minScenePixels = 1920u * 1080u;
     constexpr uint64_t minSourcePixels = 256u * 256u;
-    bool compute = uint64_t(width) * height >= minScenePixels;
+    const FilterPath path = scene->getBloomFilterPath();
+    bool compute = path == FilterPath::COMPUTE || (path == FilterPath::AUTO &&
+        uint64_t(width) * height >= minScenePixels && !SystemRender::preferFragmentBloomAndGTAO());
     for (int i = 0; i < bloomLevels; i++){
         fs_bloom_down.params = Vector4(1.0f / width, 1.0f / height, i == 0 ? 1.0f : 0.0f, 0.0f);
         fs_bloom_down.threshold = Vector4(threshold, knee, 0.0f, 0.0f);
 
         // Odd dimensions shift the sampling grid, so adjacent taps no longer coincide.
-        compute = compute && width % 2 == 0 && height % 2 == 0 && uint64_t(width) * height >= minSourcePixels;
+        compute = compute && width % 2 == 0 && height % 2 == 0 &&
+            (path == FilterPath::COMPUTE || uint64_t(width) * height >= minSourcePixels);
         if (compute && i == 0) compute = prepareBloomCompute(format);
         Framebuffer& target = bloomDownFramebuffer[i];
         TextureRender& image = bloomDownImages[i];

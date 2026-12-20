@@ -261,6 +261,7 @@ namespace doriax::editor{
                 if constexpr (std::is_same_v<T, int>) return 0;
                 if constexpr (std::is_same_v<T, LightState>) return LightState::AUTO;
                 if constexpr (std::is_same_v<T, ShadowQuality>) return ShadowQuality::LOW;
+                if constexpr (std::is_same_v<T, FilterPath>) return FilterPath::AUTO;
                 if constexpr (std::is_same_v<T, ToneMapping>) return ToneMapping::NONE;
                 if constexpr (std::is_same_v<T, TextureFilter>) return TextureFilter::NEAREST;
                 if constexpr (std::is_same_v<T, std::string>) return std::string();
@@ -443,6 +444,12 @@ namespace doriax::editor{
                     return scene->getExposure();
                 }
             }
+            else if (propertyName == "gtao_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) return scene->getGTAOFilterPath();
+            }
+            else if (propertyName == "bloom_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) return scene->getBloomFilterPath();
+            }
             else if (propertyName == "tone_mapping") {
                 if constexpr (std::is_same_v<T, ToneMapping>) {
                     return scene->getToneMapping();
@@ -532,6 +539,7 @@ namespace doriax::editor{
             if constexpr (std::is_same_v<T, int>) return 0;
             if constexpr (std::is_same_v<T, LightState>) return LightState::AUTO;
                 if constexpr (std::is_same_v<T, ShadowQuality>) return ShadowQuality::LOW;
+                if constexpr (std::is_same_v<T, FilterPath>) return FilterPath::AUTO;
                 if constexpr (std::is_same_v<T, ToneMapping>) return ToneMapping::NONE;
             if constexpr (std::is_same_v<T, TextureFilter>) return TextureFilter::NEAREST;
             if constexpr (std::is_same_v<T, std::string>) return std::string();
@@ -654,6 +662,12 @@ namespace doriax::editor{
             }
             else if (propertyName == "exposure") {
                 if constexpr (std::is_same_v<T, float>) return d.exposure;
+            }
+            else if (propertyName == "gtao_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) return d.gtaoFilterPath;
+            }
+            else if (propertyName == "bloom_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) return d.bloomFilterPath;
             }
             else if (propertyName == "tone_mapping") {
                 if constexpr (std::is_same_v<T, ToneMapping>) return d.toneMapping;
@@ -883,6 +897,12 @@ namespace doriax::editor{
                 if constexpr (std::is_same_v<T, float>) {
                     scene->setExposure(value);
                 }
+            }
+            else if (propertyName == "gtao_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) scene->setGTAOFilterPath(value);
+            }
+            else if (propertyName == "bloom_filter_path") {
+                if constexpr (std::is_same_v<T, FilterPath>) scene->setBloomFilterPath(value);
             }
             else if (propertyName == "tone_mapping") {
                 if constexpr (std::is_same_v<T, ToneMapping>) {

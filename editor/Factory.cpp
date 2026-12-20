@@ -374,6 +374,12 @@ std::string editor::Factory::formatLightState(LightState state) {
     }
 }
 
+static const char* formatFilterPath(FilterPath path) {
+    if (path == FilterPath::COMPUTE) return "FilterPath::COMPUTE";
+    if (path == FilterPath::FRAGMENT) return "FilterPath::FRAGMENT";
+    return "FilterPath::AUTO";
+}
+
 std::string editor::Factory::formatToneMapping(ToneMapping toneMapping) {
     switch (toneMapping) {
         case ToneMapping::REINHARD: return "ToneMapping::REINHARD";
@@ -3426,6 +3432,8 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     out << ind2 << "scene->setBloomRadius(" << formatFloat(scene->getBloomRadius()) << ");\n";
     out << ind2 << "scene->setHDREnabled(" << formatBool(scene->isHDREnabled()) << ");\n";
     out << ind2 << "scene->setExposure(" << formatFloat(scene->getExposure()) << ");\n";
+    out << ind2 << "scene->setGTAOFilterPath(" << formatFilterPath(scene->getGTAOFilterPath()) << ");\n";
+    out << ind2 << "scene->setBloomFilterPath(" << formatFilterPath(scene->getBloomFilterPath()) << ");\n";
     out << ind2 << "scene->setToneMapping(" << formatToneMapping(scene->getToneMapping()) << ");\n";
     out << ind2 << "scene->setFixedResolutionSize(" << formatUInt(scene->getFixedResolutionWidth()) << ", " << formatUInt(scene->getFixedResolutionHeight()) << ");\n";
     out << ind2 << "scene->setFixedResolutionFilter(" << formatTextureFilter(scene->getFixedResolutionFilter()) << ");\n";
