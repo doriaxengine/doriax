@@ -30,7 +30,8 @@ namespace doriax{
         VERTEX_BUFFER,
         INDEX_BUFFER,
         STORAGE_BUFFER,
-        VERTEX_STORAGE_BUFFER
+        VERTEX_STORAGE_BUFFER,
+        INDIRECT_STORAGE_BUFFER
     };
 
     enum class BufferUsage{ //see sokol_gfx.h for details

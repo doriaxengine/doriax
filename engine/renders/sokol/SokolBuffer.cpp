@@ -51,7 +51,11 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         vbuf_desc.size = (size_t)size;
     }
 
-    if (type == BufferType::VERTEX_STORAGE_BUFFER){
+    if (type == BufferType::INDIRECT_STORAGE_BUFFER){
+        if (!sg_query_features().compute || usage != BufferUsage::IMMUTABLE || size % 4) return false;
+        vbuf_desc.usage.indirect_buffer = true;
+        vbuf_desc.usage.storage_buffer = true;
+    } else if (type == BufferType::VERTEX_STORAGE_BUFFER){
         const auto features = sg_query_features();
         if (!features.compute || features.separate_buffer_types) return false;
         vbuf_desc.usage.vertex_buffer = true;
@@ -64,7 +68,8 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
         vbuf_desc.usage.storage_buffer = true;
     }
 
-    vbuf_desc.usage.copy_dst = usage != BufferUsage::IMMUTABLE;
+    // Reset the draw arguments by copy before compute writes the instance counts.
+    vbuf_desc.usage.copy_dst = usage != BufferUsage::IMMUTABLE || type == BufferType::INDIRECT_STORAGE_BUFFER;
 
     if (Engine::isAsyncThread()){
         buffer = SokolCmdQueue::add_command_make_buffer(vbuf_desc);

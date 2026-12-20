@@ -477,6 +477,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
         case ShaderType::MESH: return 33;
         case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE:
         case ShaderType::SSR_BLUR_COMPUTE:
+        case ShaderType::MESH_PARTICLES:
         case ShaderType::POINT_PARTICLES:
         case ShaderType::FROXEL: return 1;
         case ShaderType::DEPTH:  return 16;
@@ -500,6 +501,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
 
 std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bool shortName){
     if ((shaderType == ShaderType::SSR_BLUR_COMPUTE || shaderType == ShaderType::BLOOM_DOWNSAMPLE_COMPUTE) && bit == 0) return shortName ? "Hdr" : "HDR";
+    if (shaderType == ShaderType::MESH_PARTICLES && bit == 0) return shortName ? "Cull" : "Indirect Culling";
     if (shaderType == ShaderType::POINT_PARTICLES && bit == 0) return shortName ? "Sort" : "Depth Sort";
     if (shaderType == ShaderType::FROXEL && bit == 0) return shortName ? "Tmp" : "Temporal Reprojection";
     if (shaderType == ShaderType::MESH || shaderType == ShaderType::VOLUME_MESH) {

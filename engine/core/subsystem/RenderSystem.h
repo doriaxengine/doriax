@@ -1186,6 +1186,11 @@ namespace doriax{
 		struct MeshParticleBuffers;
 		std::unordered_map<Entity, std::shared_ptr<MeshParticleBuffers>> meshParticleBuffers;
 		std::vector<unsigned int> meshParticleDraws;
+		ComputeRender meshCullProgram;
+		bool meshCullReady = false;
+		bool meshCullFailed = false;
+		bool cullMeshParticles(Entity entity, InstancedMeshComponent& instances, MeshComponent& mesh,
+			Transform& transform, CameraComponent& camera, const Vector3& eye, const std::vector<ShadowSlot>& shadows);
 		ComputeRender meshParticleProgram;
 		bool meshParticleReady = false;
 		bool meshParticleFailed = false;

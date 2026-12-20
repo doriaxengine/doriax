@@ -6798,8 +6798,10 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         if (action && action->target != NULL_ENTITY && scene->findComponent<MeshComponent>(action->target))
             particleMeshes.insert(action->target);
     }
-    if (!particleMeshes.empty())
+    if (!particleMeshes.empty()){
         keys.insert(ShaderPool::getShaderKey(ShaderType::MESH_PARTICLES, 0));
+        keys.insert(ShaderPool::getShaderKey(ShaderType::MESH_PARTICLES, 1));
+    }
 
     const InstancedMeshComponent particleInstances;
     // the variants loadMesh takes from the scene as authored

@@ -760,8 +760,7 @@ void SokolObject::applyUniformBlock(int slot, unsigned int count, void* data){
     }
 }
 
-void SokolObject::draw(unsigned int baseElement, unsigned int vertexCount, unsigned int instanceCount){
-    //SokolCmdQueue::add_command_apply_bindings(bind);
+void SokolObject::applyBindings(){
     if (!bindingsApplied || std::memcmp(&appliedBindings, &bind, sizeof(sg_bindings)) != 0){
         // set before the call, as in beginDraw; bindings not ready make sokol skip draws until
         // the next sg_apply_pipeline
@@ -773,7 +772,20 @@ void SokolObject::draw(unsigned int baseElement, unsigned int vertexCount, unsig
         }
         sg_apply_bindings(bind);
     }
-    //SokolCmdQueue::add_command_draw(0, vertexCount, 1);
+}
+
+bool SokolObject::supportsIndirectDraw() const{
+    auto features = sg_query_features();
+    return features.compute && (bind.index_buffer_offset == 0 || features.draw_indirect_index_buffer_offset);
+}
+
+void SokolObject::drawIndirect(BufferRender& commands, unsigned int byteOffset){
+    applyBindings();
+    sg_draw_indirect(commands.backend.get(), byteOffset);
+}
+
+void SokolObject::draw(unsigned int baseElement, unsigned int vertexCount, unsigned int instanceCount){
+    applyBindings();
     sg_draw(baseElement, vertexCount, instanceCount);
 }
 

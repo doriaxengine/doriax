@@ -101,6 +101,16 @@ void ObjectRender::draw(unsigned int baseElement, unsigned int vertexCount, unsi
     Engine::addDrawStats(instanceCount, triangles * (instanceCount > 0 ? instanceCount : 1));
 }
 
+bool ObjectRender::supportsIndirectDraw() const{
+    return backend.supportsIndirectDraw();
+}
+
+void ObjectRender::drawIndirect(BufferRender& commands, unsigned int byteOffset){
+    backend.drawIndirect(commands, byteOffset);
+    // The actual instance and triangle counts stay on the GPU.
+    Engine::addDrawStats(0, 0);
+}
+
 void ObjectRender::destroy(){
     backend.destroy();
 

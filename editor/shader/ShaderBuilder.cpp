@@ -1479,7 +1479,7 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
         if (properties & 1u) args.defines.push_back({"SSR_HDR", "1"});
     }
     if (shaderType == ShaderType::GTAO_BLUR_COMPUTE) args.comp_file = "gtao_blur.comp";
-    if (shaderType == ShaderType::MESH_PARTICLES) args.comp_file = "mesh_particles.comp";
+    if (shaderType == ShaderType::MESH_PARTICLES) args.comp_file = (properties & 1u) ? "mesh_cull.comp" : "mesh_particles.comp";
     if (shaderType == ShaderType::POINT_PARTICLES) args.comp_file = (properties & 1u) ? "point_sort.comp" : "point_particles.comp";
     if (shaderType == ShaderType::WATER_WAKE) args.comp_file = "waterwake.comp";
     if (shaderType == ShaderType::FROXEL) args.comp_file = "froxel.comp";

@@ -1,0 +1,52 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+layout(std430) readonly buffer Particles { vec4 data[]; } particles;
+// InstanceBounds is packed as five floats, without std430 vec3 padding.
+layout(std430) readonly buffer Bounds { float data[]; } bounds;
+layout(std430) writeonly buffer Instances { vec4 data[]; } instances;
+layout(std430) buffer Commands { uint data[]; } commands;
+
+layout(std140) uniform Cull {
+    mat4 model;
+    vec4 planes[6];
+    vec4 eyeLimit;
+    vec4 originScale;
+    vec4 lod;
+    vec4 errors;
+    vec4 batch;
+} view;
+
+void main(){
+    uint i = gl_GlobalInvocationID.x;
+    uint count = uint(view.batch.x);
+    if (i >= count) return;
+
+    uint src = i * 5u;
+    vec4 center = view.model * vec4(bounds.data[src], bounds.data[src+1u], bounds.data[src+2u], 1.0);
+    float radius = bounds.data[src+3u] * view.originScale.w;
+    if (view.batch.w > 0.0){
+        for (int p = 0; p < 6; ++p)
+            if (dot(view.planes[p], center) < -(radius + view.lod.w)) return;
+        if (view.eyeLimit.w > 0.0 && distance(center.xyz, view.eyeLimit.xyz) - radius > view.eyeLimit.w) return;
+    }
+
+    float d = max(distance(center.xyz, view.originScale.xyz) - radius, 0.0);
+    float allowed = view.lod.x * (view.lod.y * d + view.lod.z);
+    float scale = bounds.data[src+4u] * view.originScale.w;
+    uint level = 0u;
+    if (view.batch.y > 1.0 && view.errors.y * scale <= allowed){
+        level = 1u;
+        if (view.batch.y > 2.0 && view.errors.z * scale <= allowed){
+            level = 2u;
+            if (view.batch.y > 3.0 && view.errors.w * scale <= allowed) level = 3u;
+        }
+    }
+    // Each view and level owns a disjoint range with room for the entire batch.
+    uint command = uint(view.batch.z) + level;
+    uint slot = atomicAdd(commands.data[5u * command + 1u], 1u);
+    uint dst = (command * count + slot) * 6u;
+    for (uint j = 0u; j < 6u; ++j)
+        instances.data[dst + j] = particles.data[i * 6u + j];
+}

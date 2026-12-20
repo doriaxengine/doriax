@@ -56,6 +56,8 @@ namespace doriax {
         // baseElement skips that many elements of the bound index (or vertex) range,
         // used to draw a single sub-range of a submesh, like one tilemap chunk
         void draw(unsigned int baseElement, unsigned int vertexCount, unsigned int instanceCount);
+        bool supportsIndirectDraw() const;
+        void drawIndirect(BufferRender& commands, unsigned int byteOffset);
 
         void destroy();
     };

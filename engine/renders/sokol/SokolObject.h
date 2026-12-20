@@ -44,6 +44,7 @@ namespace doriax{
 
     private:
 
+        void applyBindings();
         sg_bindings bind;
         sg_buffer loadIndexBuffer;
         size_t loadIndexOffset;
@@ -110,6 +111,8 @@ namespace doriax{
         bool beginDraw(PipelineType pipType);
         void applyUniformBlock(int slot, unsigned int count, void* data);
         void draw(unsigned int baseElement, unsigned int vertexCount, unsigned int instanceCount);
+        bool supportsIndirectDraw() const;
+        void drawIndirect(BufferRender& commands, unsigned int byteOffset);
 
         void destroy();
 
