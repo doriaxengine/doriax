@@ -113,10 +113,16 @@ void SokolBuffer::updateBuffer(unsigned int size, const void* data){
 }
 
 namespace {
-    // Sokol seals a transient buffer on first use. Pool one per upload,
-    // reusing it after commit and retiring unused pages after a quiet frame.
+    // A commit allows reuse, but several scene and swapchain commits can
+    // belong to one editor frame. Age each page independently of its siblings.
+    constexpr uint64_t idleCommits = 60;
+    uint64_t uploadCommit = 0;
+    struct UploadPage {
+        sg_buffer buffer;
+        uint64_t lastUse;
+    };
     struct UploadPool {
-        std::vector<sg_buffer> pages;
+        std::vector<UploadPage> pages;
         size_t used = 0;
     };
     std::map<std::tuple<size_t, bool, bool>, UploadPool> uploads;
@@ -172,11 +178,13 @@ namespace {
                 sg_destroy_buffer(page);
                 return {};
             }
-            pool.pages.push_back(page);
+            pool.pages.push_back({page, uploadCommit});
         }
         sg_write_buffer_desc write = {};
         write.src.data = data;
-        write.dst.buffer = pool.pages[pool.used++];
+        auto& page = pool.pages[pool.used++];
+        page.lastUse = uploadCommit;
+        write.dst.buffer = page.buffer;
         sg_write_buffer_transient(write);
         SokolObject::resetAppliedState();
         return write.dst.buffer;
@@ -191,12 +199,14 @@ void SokolBuffer::finishUploads(){
 #endif
     for (auto& entry : uploads){
         auto& pool = entry.second;
-        while (pool.pages.size() > pool.used){
-            sg_destroy_buffer(pool.pages.back());
+        // Pages are always consumed from the front, so the oldest are last.
+        while (!pool.pages.empty() && uploadCommit - pool.pages.back().lastUse >= idleCommits){
+            sg_destroy_buffer(pool.pages.back().buffer);
             pool.pages.pop_back();
         }
         pool.used = 0;
     }
+    ++uploadCommit;
 }
 
 SokolBuffer SokolBuffer::transient(BufferType type, unsigned int size, const void* data){
@@ -258,6 +268,7 @@ void SokolBuffer::clearSharedBuffers(){
     overflowPages.clear();
     transientBytes = 0;
 #endif
+    uploadCommit = 0;
     uploads.clear();
     getSharedBuffers().clear();
 }
