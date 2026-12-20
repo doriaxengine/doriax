@@ -3,6 +3,7 @@
 
 #include "NativePlugins.h"
 
+#include "EditorVersion.h"
 #include "FileUtils.h"
 #include "yaml-cpp/yaml.h"
 
@@ -93,6 +94,17 @@ namespace {
         if (value.empty() || value.front() == '.' || value.back() == '.' || value.find("..") != std::string::npos) return false;
         return isPlain(value, ".") && std::count(value.begin(), value.end(), '.') <= 2
             && std::all_of(value.begin(), value.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.'; });
+    }
+
+    // 1.2.0 as numbers, the missing ones as zero
+    std::vector<long> versionNumbers(const std::string& value) {
+        std::vector<long> numbers(3, 0);
+        size_t index = 0;
+        for (char c : value) {
+            if (c == '.') index++;
+            else if (index < numbers.size() && numbers[index] < 100000000) numbers[index] = numbers[index] * 10 + (c - '0');
+        }
+        return numbers;
     }
 
     // Inside its folder: relative, without ..
@@ -326,6 +338,17 @@ namespace {
                     return plugin;
                 }
             }
+            if (root["minDoriax"]) {
+                const std::string minDoriax = scalar(root["minDoriax"]);
+                if (!isVersion(minDoriax)) {
+                    reader.fail("minDoriax must be like 0.9 or 1.2.0");
+                    return plugin;
+                }
+                if (!editor::NativePlugins::meetsMinVersion(DORIAX_EDITOR_VERSION, minDoriax)) {
+                    reader.fail("asks for Doriax " + minDoriax + " or later, and this is " DORIAX_EDITOR_VERSION);
+                    return plugin;
+                }
+            }
             const std::string miscased = findMiscasedPartDir(dir);
             if (!miscased.empty()) {
                 reader.fail("the " + miscased + " folder must be named " + toLower(miscased));
@@ -519,6 +542,13 @@ std::string editor::NativePlugins::getHostPlatform() {
 bool editor::NativePlugins::isNameValid(const std::string& name) {
     return !name.empty() && name.size() <= 64 && std::isalpha(static_cast<unsigned char>(name[0]))
         && isIdentifier(name, 0, name.size());
+}
+
+// Only a release like v0.9.1 is compared; development builds run every plugin
+bool editor::NativePlugins::meetsMinVersion(const std::string& editorVersion, const std::string& minVersion) {
+    const std::string release = (!editorVersion.empty() && editorVersion[0] == 'v') ? editorVersion.substr(1) : editorVersion;
+    if (!isVersion(release) || !isVersion(minVersion)) return true;
+    return versionNumbers(release) >= versionNumbers(minVersion);
 }
 
 bool editor::NativePlugins::isDescriptor(const fs::path& path) {

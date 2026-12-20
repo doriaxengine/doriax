@@ -108,6 +108,7 @@ namespace doriax::editor {
         static bool isPartDir(const std::filesystem::path& path);
 
         static bool isNameValid(const std::string& name);
+        static bool meetsMinVersion(const std::string& editorVersion, const std::string& minVersion);
 
         static std::string getPreprocessorCondition(const std::set<std::string>& platforms);
         static std::string getCMakeCondition(const std::set<std::string>& platforms);
