@@ -222,7 +222,8 @@ namespace doriax{
 
         bool loop = true;
         bool localSpace = false;
-        bool gpuEnabled = false; // runtime opt-in for particle motion
+        bool gpuEnabled = false; // runtime opt-in for compute
+        int gpuMinParticles = -1; // automatic threshold, zero requests compute at any count
 
         int rate = 5; //per second
         int maxPerUpdate = 100;

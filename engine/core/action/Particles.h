@@ -34,6 +34,9 @@ namespace doriax{
 
         void setGPUEnabled(bool enabled);
         bool isGPUEnabled() const;
+        // -1 selects the automatic threshold. Zero bypasses the count check.
+        void setGPUMinParticles(int count);
+        int getGPUMinParticles() const;
         // True when the current vertices for this action came from compute.
         bool isGPUActive() const;
 

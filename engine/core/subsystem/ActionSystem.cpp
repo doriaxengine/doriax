@@ -1333,6 +1333,7 @@ void ActionSystem::particleActionStart(ParticlesComponent& particles, InstancedM
     // Creating particles
     particles.particles.clear();
     instmesh.instances.clear();
+    instmesh.numVisible = 0;
     instmesh.motionOwner = NULL_ENTITY;
     instmesh.motionFailed = false;
     instmesh.gpuInstanceSource = NULL_ENTITY;
@@ -1371,6 +1372,7 @@ void ActionSystem::particleActionStart(ParticlesComponent& particles, PointsComp
     // Creating particles
     particles.particles.clear();
     points.points.clear();
+    points.numVisible = 0;
     points.motions.clear();
     points.motionOwner = NULL_ENTITY;
     points.gpuMotionActive = false;
@@ -1446,6 +1448,16 @@ void ActionSystem::particleActionReset(Entity entity){
     }
 }
 
+// The last render list counts live particles without scanning the pool again.
+static bool useParticleCompute(const ParticlesComponent& particles, unsigned int visible,
+                               unsigned int threshold, bool running){
+    if (!particles.gpuEnabled || particles.particles.size() > 1000000) return false;
+    if (particles.gpuMinParticles >= 0)
+        return visible >= static_cast<unsigned int>(particles.gpuMinParticles);
+    // Keep automatic emitters on compute through small changes in population.
+    return visible >= (running ? threshold * 3 / 4 : threshold);
+}
+
 bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh){
     // bursts follow timecount, which already runs at this speed
     dt = std::max(0.0, dt * action.speed * action.parentSpeed);
@@ -1458,8 +1470,9 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     Transform* targetTransform = scene->findComponent<Transform>(target);
     updateParticleTargetCache(particles, targetTransform);
 
-    const Entity owner = particles.gpuEnabled && !instmesh.motionFailed &&
-        particles.particles.size() <= 1000000 ? entity : NULL_ENTITY;
+    const bool useCompute = !instmesh.motionFailed &&
+        useParticleCompute(particles, instmesh.numVisible, 10000, instmesh.motionOwner == entity);
+    const Entity owner = useCompute ? entity : NULL_ENTITY;
     if (instmesh.motionOwner != owner){
         instmesh.motionOwner = owner;
         instmesh.needUpdateInstances = true;
@@ -1564,9 +1577,11 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     // Motion is ballistic. Visual modifiers can use CPU easing callbacks
     // without changing the trajectory.
     auto inactive = [](const auto& modifier){ return modifier.fromTime == modifier.toTime; };
-    const bool useMotion = particles.gpuEnabled &&
+    // Opaque Vulkan points only showed a consistent gain at the larger batch size.
+    const unsigned int threshold = !points.transparent && Engine::getGraphicBackend() == GraphicBackend::VULKAN ? 10000u : 4096u;
+    const bool useMotion = useParticleCompute(particles, points.numVisible, threshold, !points.motions.empty()) &&
         (!isParticleWorldSpace(particles, targetTransform) || particles.cachedTargetModelInv.isValid()) &&
-        !points.motionFailed && particles.particles.size() <= 1000000 && particles.colorGradient.stops.size() <= PointAppearance::maxStops &&
+        !points.motionFailed && particles.colorGradient.stops.size() <= PointAppearance::maxStops &&
         inactive(particles.positionModifier) && inactive(particles.velocityModifier) &&
         inactive(particles.accelerationModifier) &&
         (inactive(particles.spriteModifier) || particles.spriteModifier.frames.size() <= 1000000);

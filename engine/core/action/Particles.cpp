@@ -48,6 +48,14 @@ bool Particles::isGPUEnabled() const{
     return getComponent<ParticlesComponent>().gpuEnabled;
 }
 
+void Particles::setGPUMinParticles(int count){
+    getComponent<ParticlesComponent>().gpuMinParticles = count < 0 ? -1 : count;
+}
+
+int Particles::getGPUMinParticles() const{
+    return getComponent<ParticlesComponent>().gpuMinParticles;
+}
+
 bool Particles::isGPUActive() const{
     const Entity target = getTarget();
     if (target == NULL_ENTITY) return false;
