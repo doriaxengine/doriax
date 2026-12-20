@@ -6824,8 +6824,13 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             attributes.normal = true;
         }
         const InstancedMeshComponent* instmesh = terrain ? nullptr : scene->findComponent<InstancedMeshComponent>(entity);
-        if (instmesh && instmesh->gpuCulling)
+        if (instmesh && instmesh->gpuCulling){
             keys.insert(ShaderPool::getShaderKey(ShaderType::MESH_PARTICLES, 1));
+            if (instmesh->occlusionCulling){
+                keys.insert(ShaderPool::getShaderKey(ShaderType::HIZ, 0));
+                keys.insert(ShaderPool::getShaderKey(ShaderType::MESH_OCCLUSION, 0));
+            }
+        }
         auto insertFor = [&](const RenderSystem::SceneShading& sceneShading) {
             const RenderSystem::SubmeshShading shading = renderSystem->getSubmeshShading(entity, mesh, s, attributes, sceneShading, instmesh, terrain);
             insertKeys(ShaderType::MESH, shading.properties, shading.shaderFileId);

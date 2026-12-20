@@ -1191,6 +1191,11 @@ namespace doriax{
 		ComputeRender skinningProgram;
 		bool skinningReady = false;
 		bool skinningFailed = false;
+		ComputeRender hiZProgram, occlusionProgram;
+		TextureRender hiZTexture;
+		unsigned int hiZWidth = 0, hiZHeight = 0;
+		bool hiZReady = false, occlusionReady = false, hiZFailed = false;
+		void cullOccludedInstances(CameraComponent& camera, TextureRender* depth, unsigned int width, unsigned int height);
 		ComputeRender meshCullProgram;
 		bool meshCullReady = false;
 		bool meshCullFailed = false;
@@ -1229,6 +1234,7 @@ namespace doriax{
 
 	public:
 		bool isGPUCullingActive(Entity entity) const;
+		bool isOcclusionCullingActive(Entity entity) const;
 
 		// What the shaders of the meshes depend on in the scene
 		struct SceneShading{

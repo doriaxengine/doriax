@@ -132,6 +132,8 @@ bool ShaderPool::parseShaderTypeToken(const std::string& typeToken, ShaderType& 
     }
     if (typeToken == "ssrblurcompute") { shaderType = ShaderType::SSR_BLUR_COMPUTE; return true; }
     if (typeToken == "gtaoblurcompute") { shaderType = ShaderType::GTAO_BLUR_COMPUTE; return true; }
+    if (typeToken == "hiz") { shaderType = ShaderType::HIZ; return true; }
+    if (typeToken == "meshocclusion") { shaderType = ShaderType::MESH_OCCLUSION; return true; }
     if (typeToken == "skinning") { shaderType = ShaderType::SKINNING_COMPUTE; return true; }
     if (typeToken == "meshparticles") { shaderType = ShaderType::MESH_PARTICLES; return true; }
     if (typeToken == "pointparticles") { shaderType = ShaderType::POINT_PARTICLES; return true; }
@@ -461,6 +463,8 @@ std::string ShaderPool::getShaderTypeName(ShaderType shaderType, bool lowerCase)
         case ShaderType::BLOOM_DOWNSAMPLE_COMPUTE: return lowerCase ? "bloomdowncompute" : "Bloom Downsample (Compute)";
         case ShaderType::BLOOM_DOWNSAMPLE: return lowerCase ? "bloomdown" : "Bloom Downsample";
         case ShaderType::BLOOM_UPSAMPLE: return lowerCase ? "bloomup" : "Bloom Upsample";
+        case ShaderType::HIZ: return lowerCase ? "hiz" : "Hierarchical Depth";
+        case ShaderType::MESH_OCCLUSION: return lowerCase ? "meshocclusion" : "Instance Occlusion";
         case ShaderType::SKINNING_COMPUTE: return lowerCase ? "skinning" : "Compute Skinning";
         case ShaderType::MESH_PARTICLES: return lowerCase ? "meshparticles" : "Mesh Particles";
         case ShaderType::POINT_PARTICLES: return lowerCase ? "pointparticles" : "Point Particles";

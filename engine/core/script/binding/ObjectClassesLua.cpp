@@ -705,7 +705,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("fadeEnd", &Mesh::getFadeEnd, &Mesh::setFadeEnd)
         .addProperty("cullDistance", &Mesh::getCullDistance, &Mesh::setCullDistance)
         .addProperty("gpuCulling", &Mesh::isGPUCulling, &Mesh::setGPUCulling)
+        .addProperty("occlusionCulling", &Mesh::isOcclusionCulling, &Mesh::setOcclusionCulling)
         .addProperty("gpuCullingActive", &Mesh::isGPUCullingActive)
+        .addProperty("occlusionCullingActive", &Mesh::isOcclusionCullingActive)
         .addProperty("cullInstances", &Mesh::isCullInstances, &Mesh::setCullInstances)
         .addFunction("addInstance",
             luabridge::overload<InstanceData>(&Mesh::addInstance),

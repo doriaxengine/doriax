@@ -889,6 +889,22 @@ bool Mesh::isGPUCullingActive() const{
     return hasInstancedMesh() && scene->getSystem<RenderSystem>()->isGPUCullingActive(entity);
 }
 
+void Mesh::setOcclusionCulling(bool enabled){
+    if (hasInstancedMesh()){
+        getComponent<InstancedMeshComponent>().occlusionCulling = enabled;
+    }else{
+        Log::error("There is no instanced mesh component in this mesh");
+    }
+}
+
+bool Mesh::isOcclusionCulling() const{
+    return hasInstancedMesh() && getComponent<InstancedMeshComponent>().occlusionCulling;
+}
+
+bool Mesh::isOcclusionCullingActive() const{
+    return hasInstancedMesh() && scene->getSystem<RenderSystem>()->isOcclusionCullingActive(entity);
+}
+
 void Mesh::addInstance(InstanceData instance){
     createInstancedMesh();
 

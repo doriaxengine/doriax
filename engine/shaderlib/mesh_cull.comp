@@ -18,6 +18,58 @@ layout(std140) uniform Cull {
     vec4 batch;
 } view;
 
+#ifdef USE_HIZ
+#pragma image_sample_type u_hierarchy unfilterable_float
+uniform texture2D u_hierarchy;
+#pragma sampler_type u_hierarchy_smp nonfiltering
+uniform sampler u_hierarchy_smp;
+layout(std140) uniform Occlusion {
+    mat4 vp;
+    vec4 rowLengths;
+    vec4 viewport; // width, height, depth UV orientation, parent row
+} depthView;
+
+bool occluded(vec4 center, float radius){
+    // Enclose the transformed sphere by independent clip-space intervals.
+    // Near-plane crossings and large footprints stay visible.
+    vec4 clip = depthView.vp * center;
+    vec4 extent = depthView.rowLengths * radius;
+    vec4 lo = clip - extent;
+    vec4 hi = clip + extent;
+    if (lo.w <= 0.0 || lo.z <= -lo.w) return false;
+    vec2 lower = min(lo.xy / lo.w, lo.xy / hi.w);
+    vec2 upper = max(hi.xy / lo.w, hi.xy / hi.w);
+    // Bound the variation of z/w directly. Treating z and w as independent
+    // loses most of the usable precision under perspective projection.
+    float ndc = clip.z / clip.w;
+    vec3 gradient = (vec4(0.0, 0.0, 1.0, -ndc) * depthView.vp).xyz;
+    float slope = max(length(gradient), length(gradient * mat3(view.model)) / view.originScale.w);
+    float nearest = (ndc - radius * slope / lo.w) * 0.5 + 0.5;
+    if (depthView.viewport.z < 0.0){
+        float y = lower.y;
+        lower.y = -upper.y;
+        upper.y = -y;
+    }
+    vec2 size = depthView.viewport.xy;
+    ivec2 first = ivec2(max(floor((lower.xy * 0.5 + 0.5) * size) - 1.0, vec2(0.0)));
+    ivec2 last = ivec2(min(ceil((upper * 0.5 + 0.5) * size), size - 1.0));
+    if (any(greaterThan(first, last))) return false;
+    bool coarse = any(greaterThanEqual(last / 4 - first / 4, ivec2(4)));
+    int scale = coarse ? 32 : 4;
+    first /= scale;
+    last /= scale;
+    if (any(greaterThanEqual(last - first, ivec2(4)))) return false;
+    int offset = coarse ? int(depthView.viewport.w) : 0;
+    for (int y = first.y; y <= last.y; ++y){
+        for (int x = first.x; x <= last.x; ++x){
+            float z = texelFetch(sampler2D(u_hierarchy, u_hierarchy_smp), ivec2(x, y + offset), 0).r;
+            if (!(nearest > z + 0.00001)) return false;
+        }
+    }
+    return true;
+}
+#endif
+
 void main(){
     uint i = gl_GlobalInvocationID.x;
     uint count = uint(view.batch.x);
@@ -32,6 +84,9 @@ void main(){
         if (view.eyeLimit.w > 0.0 && distance(center.xyz, view.eyeLimit.xyz) - radius > view.eyeLimit.w) return;
     }
 
+#ifdef USE_HIZ
+    if (occluded(center, radius + view.lod.w)) return;
+#endif
     float d = max(distance(center.xyz, view.originScale.xyz) - radius, 0.0);
     float allowed = view.lod.x * (view.lod.y * d + view.lod.z);
     float scale = bounds.data[src+4u] * view.originScale.w;

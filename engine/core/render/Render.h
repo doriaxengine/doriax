@@ -72,7 +72,9 @@ namespace doriax{
         BLOOM_DOWNSAMPLE_COMPUTE,
         POINT_PARTICLES,
         MESH_PARTICLES,
-        SKINNING_COMPUTE
+        SKINNING_COMPUTE,
+        HIZ,
+        MESH_OCCLUSION
     };
 
     enum class AttributeType{

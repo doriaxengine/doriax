@@ -1,0 +1,38 @@
+#version 450
+#include "includes/depth_util.glsl"
+
+// One workgroup produces 64 fine tiles and their 32x32 parent. Both levels
+// share one image so no cross-workgroup synchronization is needed.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform texture2D u_depth;
+uniform sampler u_depth_smp;
+layout(r32f) uniform writeonly image2D hierarchy;
+shared float maxima[64];
+
+void main(){
+    ivec2 size = textureSize(sampler2D(u_depth, u_depth_smp), 0);
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    float farthest = 0.0;
+    for (int y = 0; y < 4; ++y){
+        for (int x = 0; x < 4; ++x){
+            ivec2 p = tile * 4 + ivec2(x, y);
+            if (all(lessThan(p, size))){
+                float z = decodeDepth(texelFetch(sampler2D(u_depth, u_depth_smp), p, 0));
+                // Packed depth wraps at the far plane. Never use zero as an occluder.
+                farthest = max(farthest, z > 0.0 ? z : 1.0);
+            }
+        }
+    }
+    imageStore(hierarchy, tile, vec4(farthest));
+    uint i = gl_LocalInvocationIndex;
+    maxima[i] = farthest;
+    barrier();
+    for (uint stride = 32u; stride > 0u; stride >>= 1u){
+        if (i < stride) maxima[i] = max(maxima[i], maxima[i + stride]);
+        barrier();
+    }
+    if (i == 0u){
+        ivec2 parent = ivec2(gl_WorkGroupID.xy) + ivec2(0, (size.y + 31) / 32 * 8);
+        imageStore(hierarchy, parent, vec4(maxima[0]));
+    }
+}

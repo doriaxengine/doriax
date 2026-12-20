@@ -1479,6 +1479,11 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
         if (properties & 1u) args.defines.push_back({"SSR_HDR", "1"});
     }
     if (shaderType == ShaderType::GTAO_BLUR_COMPUTE) args.comp_file = "gtao_blur.comp";
+    if (shaderType == ShaderType::HIZ) args.comp_file = "hiz.comp";
+    if (shaderType == ShaderType::MESH_OCCLUSION){
+        args.comp_file = "mesh_cull.comp";
+        args.defines.push_back({"USE_HIZ", "1"});
+    }
     if (shaderType == ShaderType::SKINNING_COMPUTE) args.comp_file = "skinning.comp";
     if (shaderType == ShaderType::MESH_PARTICLES) args.comp_file = (properties & 1u) ? "mesh_cull.comp" : "mesh_particles.comp";
     if (shaderType == ShaderType::POINT_PARTICLES) args.comp_file = (properties & 1u) ? "point_sort.comp" : "point_particles.comp";

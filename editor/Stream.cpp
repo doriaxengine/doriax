@@ -9954,6 +9954,7 @@ YAML::Node editor::Stream::encodeInstancedMeshComponent(const InstancedMeshCompo
 
     node["maxInstances"] = instmesh.maxInstances;
     node["gpuCulling"] = instmesh.gpuCulling;
+    node["occlusionCulling"] = instmesh.occlusionCulling;
     node["cullInstances"] = instmesh.cullInstances;
     node["distanceFade"] = instmesh.distanceFade;
     node["cullDistance"] = instmesh.cullDistance;
@@ -9986,6 +9987,7 @@ InstancedMeshComponent editor::Stream::decodeInstancedMeshComponent(const YAML::
 
     if (node["maxInstances"]) instmesh.maxInstances = node["maxInstances"].as<unsigned int>();
     if (node["gpuCulling"]) instmesh.gpuCulling = node["gpuCulling"].as<bool>();
+    if (node["occlusionCulling"]) instmesh.occlusionCulling = node["occlusionCulling"].as<bool>();
     if (node["cullInstances"]) instmesh.cullInstances = node["cullInstances"].as<bool>();
     if (node["distanceFade"]) instmesh.distanceFade = node["distanceFade"].as<bool>();
     instmesh.cullDistance = std::max(0.0f, decodeFinite(node["cullDistance"], instmesh.cullDistance));

@@ -3951,6 +3951,7 @@ std::string editor::Factory::createInstancedMeshComponent(int indentSpaces, Enti
     code << ind << "InstancedMeshComponent instmesh;\n";
     code << ind << "instmesh.maxInstances = " << formatUInt(p.maxInstances) << ";\n";
     code << ind << "instmesh.gpuCulling = " << formatBool(p.gpuCulling) << ";\n";
+    code << ind << "instmesh.occlusionCulling = " << formatBool(p.occlusionCulling) << ";\n";
     code << ind << "instmesh.cullInstances = " << formatBool(p.cullInstances) << ";\n";
     code << ind << "instmesh.distanceFade = " << formatBool(p.distanceFade) << ";\n";
     code << ind << "instmesh.cullDistance = " << formatFloat(p.cullDistance) << ";\n";

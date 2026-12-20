@@ -10603,6 +10603,9 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
     RowSettings gpuSettings;
     gpuSettings.help = "Use compute shaders and indirect draws for opaque, single-submesh batches. Requires Cull Instances. Other batches keep CPU culling.";
     propertyRow(RowPropertyType::Bool, cpType, "gpuCulling", "GPU Culling", sceneProject, entities, gpuSettings);
+    RowSettings occlusionSettings;
+    occlusionSettings.help = "Skip hidden instances in the main color pass. Requires GPU Culling and depth from GTAO, SSR or water. Uses additional GPU memory.";
+    propertyRow(RowPropertyType::Bool, cpType, "occlusionCulling", "Occlusion Culling", sceneProject, entities, occlusionSettings);
     RowSettings distanceSettings = settingsUInt;
     distanceSettings.help = "Drop instances farther than this from the main camera, in world units. Zero means unlimited. A hard cut, so hide it with fog. Requires Cull Instances.";
     propertyRow(RowPropertyType::FloatPositive, cpType, "cullDistance", "Cull Distance", sceneProject, entities, distanceSettings);

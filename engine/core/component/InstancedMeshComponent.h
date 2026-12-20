@@ -78,6 +78,7 @@ namespace doriax{
         InstanceViewRange views[1 + MAX_SHADOW_ATLAS_SLOTS];
         InstanceViewSettings viewSettings; // the views were built with these
         bool gpuCulling = false; // request indirect draws for opaque instance batches
+        bool occlusionCulling = false; // use current-frame depth when available
         bool cullInstances = true; // off for shaders that move instances away from their bounds
 
         // world-space distance from the main camera past which instances are dropped from

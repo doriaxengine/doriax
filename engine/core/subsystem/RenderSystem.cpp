@@ -677,6 +677,11 @@ void RenderSystem::destroy(){
     skinCaches.clear();
     skinningProgram.destroy();
     skinningReady = skinningFailed = false;
+    hiZProgram.destroy();
+    occlusionProgram.destroy();
+    hiZTexture.destroyTexture();
+    hiZReady = occlusionReady = hiZFailed = false;
+    hiZWidth = hiZHeight = 0;
     meshCullProgram.destroy();
     meshCullReady = meshCullFailed = false;
     meshParticleProgram.destroy();
@@ -4894,19 +4899,45 @@ struct RenderSystem::InstanceComputeBuffers {
     };
     static constexpr unsigned int maxDraws = 128u * 1024u * 1024u / sizeof(InstanceRenderData);
     static constexpr unsigned int maxCommands = (1 + MAX_SHADOW_ATLAS_SLOTS) * MAX_MESH_LODS;
+    struct Cull {
+        Matrix4 model;
+        Vector4 planes[6], eyeLimit, originScale, lod, errors, batch;
+    } mainCull;
+    static_assert(sizeof(Cull) == 15 * sizeof(Vector4));
+    static bool grow(BufferRender& buffer, unsigned int& capacity, unsigned int needed,
+                     unsigned int limit, unsigned int stride, BufferType type, BufferUsage usage){
+        if (needed > limit) return false;
+        if (capacity >= needed && buffer.isCreated()) return true;
+        buffer.destroyBuffer();
+        capacity = std::min(limit, (needed + needed / 2 + 3u) & ~3u);
+        return buffer.createBuffer(capacity * stride, nullptr, type, usage) && buffer.isCreated();
+    }
+
+    struct Color {
+        BufferRender vertices, commands;
+        unsigned int capacity = 0;
+        bool failed = false;
+        bool reserve(unsigned int draws, unsigned int limit){
+            failed = !grow(vertices, capacity, draws, limit, sizeof(InstanceRenderData),
+                           BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::IMMUTABLE) ||
+                (!commands.isCreated() && (!commands.createBuffer(MAX_MESH_LODS * sizeof(Command), nullptr,
+                    BufferType::INDIRECT_STORAGE_BUFFER, BufferUsage::IMMUTABLE) || !commands.isCreated()));
+            return !failed;
+        }
+        ~Color(){
+            vertices.destroyBuffer();
+            commands.destroyBuffer();
+        }
+    };
+    std::unique_ptr<Color> color;
+    Command args[MAX_MESH_LODS] = {};
+    bool occluded = false;
     BufferRender source, inputs, vertices, commands;
     unsigned int sourceCapacity = 0, inputBytes = 0, drawCapacity = 0;
     Slice slices[1 + MAX_SHADOW_ATLAS_SLOTS] = {};
     bool indirect = false;
 
     bool reserve(unsigned int count, unsigned int bytes, unsigned int draws){
-        auto grow = [](BufferRender& buffer, unsigned int& capacity, unsigned int needed,
-                       unsigned int limit, unsigned int stride, BufferType type, BufferUsage usage){
-            if (capacity >= needed && buffer.isCreated()) return true;
-            buffer.destroyBuffer();
-            capacity = std::min(limit, (needed + needed / 2 + 3u) & ~3u);
-            return buffer.createBuffer(capacity * stride, nullptr, type, usage) && buffer.isCreated();
-        };
         return grow(source, sourceCapacity, count, 1000000, sizeof(InstanceRenderData),
                     BufferType::VERTEX_STORAGE_BUFFER, BufferUsage::STREAM) &&
                grow(inputs, inputBytes, bytes, 1000000 * sizeof(InstanceBounds), 1,
@@ -4928,6 +4959,93 @@ bool RenderSystem::isGPUCullingActive(Entity entity) const{
     if (it == instanceComputes.end() || !it->second->indirect) return false;
     auto* instances = scene->findComponent<InstancedMeshComponent>(entity);
     return instances && instances->gpuInstanceSource == entity;
+}
+
+bool RenderSystem::isOcclusionCullingActive(Entity entity) const{
+    auto it = instanceComputes.find(entity);
+    return it != instanceComputes.end() && it->second->occluded && isGPUCullingActive(entity);
+}
+
+void RenderSystem::cullOccludedInstances(CameraComponent& camera, TextureRender* depth, unsigned int width, unsigned int height){
+    if (!depth || !width || !height || !camera.depthTest || camera.snapVerticesToPixel ||
+        snapsTransforms(camera) || hiZFailed || instanceComputes.empty() || !camera.viewProjectionMatrix.isValid()) return;
+
+    const unsigned int groupsX = (width + 31) / 32, groupsY = (height + 31) / 32;
+    struct Occlusion {
+        Matrix4 vp;
+        Vector4 rowLengths, viewport;
+    } params;
+    params.vp = camera.viewProjectionMatrix;
+    Vector4 viewLengths;
+    for (int i = 0; i < 4; ++i)
+        viewLengths[i] = Vector3(params.vp[0][i], params.vp[1][i], params.vp[2][i]).length();
+    params.viewport = Vector4(float(width), float(height), Engine::isOpenGL() ? 1.f : -1.f, float(groupsY * 8));
+
+    auto load = [&](ComputeRender& program, bool& ready, ShaderType type){
+        if (ready) return true;
+        auto result = ShaderPool::getComputeData(type);
+        if (result.state == ResourceLoadState::Finished) ready = program.create(result.data);
+        hiZFailed = !ready && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
+        return ready;
+    };
+
+    bool built = false;
+    for (auto& entry : instanceComputes){
+        const Entity entity = entry.first;
+        auto& buffers = *entry.second;
+        if (!buffers.indirect) continue;
+        auto* instances = scene->findComponent<InstancedMeshComponent>(entity);
+        if (!instances || !instances->occlusionCulling || !instances->gpuCulling || instances->gpuInstanceSource != entity) continue;
+        const auto* transform = scene->findComponent<Transform>(entity);
+        const auto* mesh = scene->findComponent<MeshComponent>(entity);
+        if (!transform || !isVisibleTo(*transform, camera) || transform->billboard ||
+            !mesh || !mesh->loaded || mesh->needReload || mesh->transparent || mesh->numSubmeshes != 1 ||
+            mesh->verticesAABB.isNull() || mesh->verticesAABB.isInfinite() ||
+            instances->distanceFade || !instances->cullInstances || !instances->numVisible) continue;
+        const auto& sub = mesh->submeshes[0];
+        if (sub.hasSkinning || sub.hasMorphTarget || sub.shaderFileId || sub.primitiveType != PrimitiveType::TRIANGLES)
+            continue;
+        const unsigned int count = instances->numVisible;
+        const unsigned int levels = buffers.slices[0].levels;
+        const unsigned int draws = count * levels;
+        const float scale = buffers.mainCull.originScale.w;
+        if (!levels || !(scale > 0) || buffers.drawCapacity + draws > InstanceComputeBuffers::maxDraws) continue;
+        if (buffers.color && buffers.color->failed) continue;
+        if (!built){
+            if (!TextureRender::supportsStorageImage(ColorFormat::R32F) ||
+                !load(hiZProgram, hiZReady, ShaderType::HIZ) ||
+                !load(occlusionProgram, occlusionReady, ShaderType::MESH_OCCLUSION)) return;
+            if (hiZWidth != groupsX || hiZHeight != groupsY){
+                hiZTexture.destroyTexture();
+                hiZWidth = groupsX;
+                hiZHeight = groupsY;
+            }
+            if ((!hiZTexture.isCreated() && !hiZTexture.createStorageImage("Hi-Z", groupsX * 8, groupsY * 9, ColorFormat::R32F)) ||
+                !hiZProgram.dispatch(groupsX, groupsY, 1, {}, {}, {{"hierarchy", &hiZTexture}}, {{"u_depth", depth}})){
+                hiZFailed = true;
+                return;
+            }
+            built = true;
+        }
+
+        // Keep the original commands and vertices intact for depth, shadows
+        // and the next frame, even when the frustum itself does not change.
+        if (!buffers.color) buffers.color = std::make_unique<InstanceComputeBuffers::Color>();
+        auto& color = *buffers.color;
+        if (!color.reserve(draws, InstanceComputeBuffers::maxDraws - buffers.drawCapacity)) continue;
+        // Rotated children of non-uniformly scaled parents can be sheared.
+        // Bound their actual linear transform as well as any world-space offset.
+        const Matrix4 mvp = params.vp * buffers.mainCull.model;
+        for (int i = 0; i < 4; ++i)
+            params.rowLengths[i] = std::max(viewLengths[i], Vector3(mvp[0][i], mvp[1][i], mvp[2][i]).length() / scale);
+        color.commands.updateBuffer(levels * sizeof(buffers.args[0]), buffers.args);
+        buffers.occluded = occlusionProgram.dispatch((count + 63) / 64, 1, 1,
+            {{"Particles", &buffers.source}, {"Bounds", &buffers.inputs},
+             {"Instances", &color.vertices}, {"Commands", &color.commands}},
+            {{"Cull", &buffers.mainCull, sizeof(buffers.mainCull)}, {"Occlusion", &params, sizeof(params)}},
+            {}, {{"u_hierarchy", &hiZTexture}});
+        color.failed = !buffers.occluded;
+    }
 }
 
 bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& instances, MeshComponent& mesh,
@@ -4979,6 +5097,8 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
             nullptr, BufferType::INDIRECT_STORAGE_BUFFER, BufferUsage::IMMUTABLE) || !buffers.commands.isCreated()))
         return false;
 
+    if (buffers.color && buffers.drawCapacity + buffers.color->capacity > Buffers::maxDraws)
+        buffers.color.reset();
     // Reset every counter before dispatch. The other fields are shared by all views.
     Buffers::Command args[Buffers::maxCommands] = {};
     for (unsigned int i = 0; i < views * levels; ++i){
@@ -4986,17 +5106,14 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
         args[i].elements = level ? lod->levels[level].indexCount : sub.vertexCount;
         args[i].first = level ? lod->levels[level].indexBase : 0;
     }
+    std::copy_n(args, levels, buffers.args);
     buffers.commands.updateBuffer(views * levels * sizeof(args[0]), args);
     if (upload){
         buffers.source.updateBuffer(count * sizeof(InstanceRenderData), instances.renderInstances.data());
         buffers.inputs.updateBuffer(bytes, instances.renderBounds.data());
     }
 
-    struct Cull {
-        Matrix4 model;
-        Vector4 planes[6], eyeLimit, originScale, lod, errors, batch;
-    } params;
-    static_assert(sizeof(Cull) == 15 * sizeof(Vector4));
+    Buffers::Cull params;
     params.model = transform.modelMatrix;
     params.eyeLimit = Vector4(eye, std::isfinite(instances.cullDistance) ? instances.cullDistance : 0);
     const auto& scale = transform.worldScale;
@@ -5013,6 +5130,7 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
         params.lod = Vector4(view.threshold / std::max(mesh.lodBias, 0.001f), view.perUnit, view.constant, instances.viewSettings.offsetReach);
         const unsigned int active = view.enabled ? levels : 1;
         params.batch = Vector4(float(count), float(active), float(command), instances.cullInstances ? 1.f : 0.f);
+        if (index == 0) buffers.mainCull = params;
         buffers.slices[index] = {command, active};
         command += levels;
         return meshCullProgram.dispatch((count + 63) / 64, 1, 1,
@@ -5262,11 +5380,16 @@ void RenderSystem::drawSubmeshGeometry(ObjectRender& render, MeshComponent& mesh
         auto& buffers = *instanceComputes.at(instmesh->gpuInstanceSource);
         if (buffers.indirect){
             const auto& slice = buffers.slices[instanceView];
+            const bool useColor = buffers.occluded && instanceView == 0 && &render == &submesh.render;
             for (unsigned int level = 0; level < slice.levels; ++level){
                 const unsigned int command = slice.command + level;
-                bindInstances(render, *instmesh, instanceView, command * instmesh->numVisible);
+                if (useColor)
+                    render.replaceVertexBuffer(instmesh->buffer.getRender(), &buffers.color->vertices,
+                        size_t(command) * instmesh->numVisible * instmesh->buffer.getStride());
+                else
+                    bindInstances(render, *instmesh, instanceView, command * instmesh->numVisible);
                 if (level) render.setIndexBuffer(submesh.lodIndices.getRender());
-                render.drawIndirect(buffers.commands, command * sizeof(InstanceComputeBuffers::Command));
+                render.drawIndirect(useColor ? buffers.color->commands : buffers.commands, command * sizeof(InstanceComputeBuffers::Command));
                 if (level) render.resetIndexBuffer();
             }
             return;
@@ -14120,6 +14243,15 @@ void RenderSystem::update(double dt){
 }
 
 void RenderSystem::draw(){
+    for (auto& entry : instanceComputes){
+        auto& buffers = *entry.second;
+        buffers.occluded = false;
+        if (buffers.color){
+            const auto* instances = scene->findComponent<InstancedMeshComponent>(entry.first);
+            if (!instances || !instances->occlusionCulling || !instances->gpuCulling ||
+                (buffers.color->failed && instances->needUpdateBuffer)) buffers.color.reset();
+        }
+    }
     ++froxelDraw;
     preparePointMotion();
 
@@ -14524,6 +14656,13 @@ void RenderSystem::draw(){
                     currentSceneDepthTexture = &depthPrePassFramebuffer.getRender().getColorTexture();
                 }
             }
+        }
+        if (isMainCamera && (useSSR || depthPrePassRendered)){
+            // Both sources store packed depth in color attachment zero. Hi-Z
+            // tiles and projected bounds use its resolution, even when scaled.
+            Framebuffer& source = useSSR ? gbufferFramebuffer : depthPrePassFramebuffer;
+            cullOccludedInstances(camera, &source.getRender().getColorAttachmentTexture(0),
+                                  source.getWidth(), source.getHeight());
         }
         // the SSR G-buffer has the depth, or nothing reads it
         if (isMainCamera && depthPrePassFramebuffer.isCreated() && (useSSR || (!scene->isGTAOEnabled() && !hasWaterDepth))){

@@ -173,6 +173,9 @@ namespace doriax{
         void setGPUCulling(bool enabled);
         bool isGPUCulling() const;
         bool isGPUCullingActive() const;
+        void setOcclusionCulling(bool enabled);
+        bool isOcclusionCulling() const;
+        bool isOcclusionCullingActive() const;
         void setCullDistance(float distance);
         float getCullDistance() const;
 
