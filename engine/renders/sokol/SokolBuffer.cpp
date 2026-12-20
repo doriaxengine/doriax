@@ -121,7 +121,37 @@ namespace {
     };
     std::map<std::tuple<size_t, bool, bool>, UploadPool> uploads;
 
+#if defined(SOKOL_VULKAN)
+    size_t transientBytes = 0;
+    std::vector<sg_buffer> overflowPages;
+
+    // Vulkan drops writes beyond the per-frame transient staging limit.
+    // Initial data uses Sokol's chunked copy path, which handles large batches.
+    sg_buffer writeOverflowPage(sg_range data, bool staging, bool index){
+        sg_buffer_desc desc = {};
+        desc.usage.vertex_buffer = !index;
+        desc.usage.index_buffer = index;
+        desc.usage.copy_src = staging;
+        desc.data = data;
+        auto page = sg_make_buffer(desc);
+        if (sg_query_buffer_state(page) != SG_RESOURCESTATE_VALID){
+            sg_destroy_buffer(page);
+            return {};
+        }
+        overflowPages.push_back(page);
+        SokolObject::resetAppliedState();
+        return page;
+    }
+#endif
+
     sg_buffer writePage(sg_range data, bool staging, bool index){
+#if defined(SOKOL_VULKAN)
+        // Sokol aligns each transient buffer write to 16 bytes.
+        const size_t aligned = (data.size + 15) & ~size_t(15);
+        if (transientBytes + aligned > size_t(sg_query_desc().vulkan.transient_staging_buffer_size))
+            return writeOverflowPage(data, staging, index);
+        transientBytes += aligned;
+#endif
         size_t capacity = 256;
         while (capacity < data.size) capacity *= 2;
         auto& pool = uploads[{capacity, staging, index}];
@@ -154,6 +184,11 @@ namespace {
 }
 
 void SokolBuffer::finishUploads(){
+#if defined(SOKOL_VULKAN)
+    for (auto page : overflowPages) sg_destroy_buffer(page);
+    overflowPages.clear();
+    transientBytes = 0;
+#endif
     for (auto& entry : uploads){
         auto& pool = entry.second;
         while (pool.pages.size() > pool.used){
@@ -219,6 +254,10 @@ BufferUsage SokolBuffer::getCreatedUsage() const{
 }
 
 void SokolBuffer::clearSharedBuffers(){
+#if defined(SOKOL_VULKAN)
+    overflowPages.clear();
+    transientBytes = 0;
+#endif
     uploads.clear();
     getSharedBuffers().clear();
 }
