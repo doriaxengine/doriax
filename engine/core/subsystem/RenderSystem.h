@@ -1186,6 +1186,11 @@ namespace doriax{
 		struct InstanceComputeBuffers;
 		std::unordered_map<Entity, std::shared_ptr<InstanceComputeBuffers>> instanceComputes;
 		std::vector<unsigned int> meshParticleDraws;
+		struct SkinCache;
+		std::unordered_map<Entity, std::shared_ptr<SkinCache>> skinCaches;
+		ComputeRender skinningProgram;
+		bool skinningReady = false;
+		bool skinningFailed = false;
 		ComputeRender meshCullProgram;
 		bool meshCullReady = false;
 		bool meshCullFailed = false;

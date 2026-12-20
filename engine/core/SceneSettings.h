@@ -74,6 +74,8 @@ namespace doriax{
         Vector4 backgroundColor = Vector4(0.0, 0.0, 0.0, 1.0); // sRGB
         ShadowQuality shadowQuality = ShadowQuality::LOW;
 
+        bool computeSkinning = false;
+
         // off builds no levels at all; a detail level is drawn once its error projects below this many pixels
         bool meshLodEnabled = false;
         float meshLodThreshold = 1.0f;

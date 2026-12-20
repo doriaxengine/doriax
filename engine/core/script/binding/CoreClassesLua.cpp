@@ -1447,6 +1447,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addProperty("ssaoHalfResolution", &Scene::isGTAOHalfResolution, &Scene::setGTAOHalfResolution) // deprecated
         .addProperty("ssaoDebug", &Scene::isGTAODebug, &Scene::setGTAODebug) // deprecated
         .addProperty("ssaoBias", [] (Scene*) -> float { return 0.0f; }, [] (Scene*, float) {}) // deprecated
+        .addProperty("computeSkinning", &Scene::isComputeSkinning, &Scene::setComputeSkinning)
         .addProperty("meshLodEnabled", &Scene::isMeshLodEnabled, &Scene::setMeshLodEnabled)
         .addProperty("meshLodThreshold", &Scene::getMeshLodThreshold, &Scene::setMeshLodThreshold)
         .addProperty("depthPrepassEnabled", &Scene::isDepthPrepassEnabled, &Scene::setDepthPrepassEnabled)

@@ -152,6 +152,7 @@ namespace doriax{
         bool hasVertexColor4 = false;
         bool hasTextureRect = false;
         bool hasSkinning = false;
+        unsigned int cachedSkinVertices = 0;
         bool hasMorphTarget = false;
         bool hasMorphNormal = false;
         bool hasMorphTangent = false;

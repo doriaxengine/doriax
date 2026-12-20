@@ -9,12 +9,12 @@
         uniform sampler u_bones_smp;
     #else
         readonly buffer sbo_skinning {
-            mat4 bonesMatrix[];
+            vec4 skinData[];
         };
     #endif
 
     uniform u_vs_skinning {
-        vec4 normAdjust; // joint scale, weight scale
+        vec4 normAdjust; // joint scale, weight scale, cached vertex count
     };
 #endif
 
@@ -27,7 +27,8 @@ mat4 getBoneMatrix(int index){
             texelFetch(sampler2D(u_bonesTexture, u_bones_smp), ivec2(2, index), 0),
             texelFetch(sampler2D(u_bonesTexture, u_bones_smp), ivec2(3, index), 0));
     #else
-        return bonesMatrix[index];
+        int base = index * 4;
+        return mat4(skinData[base], skinData[base + 1], skinData[base + 2], skinData[base + 3]);
     #endif
 }
 #endif
@@ -35,6 +36,9 @@ mat4 getBoneMatrix(int index){
 mat4 getBoneTransform(){
     mat4 boneTransform = mat4(0.0);
     #ifdef HAS_SKINNING
+        #ifndef SKINNING_TEXTURE
+            if (normAdjust.z > 0.5) return boneTransform;
+        #endif
         boneTransform += getBoneMatrix(int(a_boneIds[0] * normAdjust.x)) * (a_boneWeights[0] * normAdjust.y);
         boneTransform += getBoneMatrix(int(a_boneIds[1] * normAdjust.x)) * (a_boneWeights[1] * normAdjust.y);
         boneTransform += getBoneMatrix(int(a_boneIds[2] * normAdjust.x)) * (a_boneWeights[2] * normAdjust.y);
@@ -46,6 +50,9 @@ mat4 getBoneTransform(){
 
 vec3 getSkinPosition(vec3 pos, mat4 boneTransform){
     #ifdef HAS_SKINNING
+        #ifndef SKINNING_TEXTURE
+            if (normAdjust.z > 0.5) return skinData[gl_VertexIndex].xyz;
+        #endif
         vec4 skinVertex = vec4(pos, 1.0);
         skinVertex = boneTransform * skinVertex;
         pos = vec3(skinVertex) / skinVertex.w;
@@ -56,6 +63,9 @@ vec3 getSkinPosition(vec3 pos, mat4 boneTransform){
 
 vec3 getSkinNormal(vec3 normal, mat4 boneTransform){
     #ifdef HAS_SKINNING
+        #ifndef SKINNING_TEXTURE
+            if (normAdjust.z > 0.5) return skinData[int(normAdjust.z) + gl_VertexIndex].xyz;
+        #endif
         // direction: no translation (callers normalize)
         normal = mat3(boneTransform) * normal;
     #endif
@@ -65,6 +75,9 @@ vec3 getSkinNormal(vec3 normal, mat4 boneTransform){
 
 vec3 getSkinTangent(vec3 tangent, mat4 boneTransform){
     #ifdef HAS_SKINNING
+        #ifndef SKINNING_TEXTURE
+            if (normAdjust.z > 0.5) return skinData[2 * int(normAdjust.z) + gl_VertexIndex].xyz;
+        #endif
         tangent = mat3(boneTransform) * tangent;
     #endif
 

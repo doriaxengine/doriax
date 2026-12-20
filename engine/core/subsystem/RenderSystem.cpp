@@ -118,7 +118,7 @@ namespace {
         Vector4 normAdjust(
             submesh.hasSkinningNormalization ? submesh.normAdjustJoint : mesh.normAdjustJoint,
             submesh.hasSkinningNormalization ? submesh.normAdjustWeight : mesh.normAdjustWeight,
-            0.0f, 0.0f);
+            float(submesh.cachedSkinVertices), 0.0f);
         render.applyUniformBlock(slot, sizeof(normAdjust), &normAdjust);
     }
 
@@ -674,6 +674,9 @@ void RenderSystem::destroy(){
 
     destroyFroxels();
     instanceComputes.clear();
+    skinCaches.clear();
+    skinningProgram.destroy();
+    skinningReady = skinningFailed = false;
     meshCullProgram.destroy();
     meshCullReady = meshCullFailed = false;
     meshParticleProgram.destroy();
@@ -3912,8 +3915,9 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
     if (!Engine::isViewLoaded()) 
         return false;
 
-    // Mesh::load can reload a settled sprite
+    // Mesh::load can reload a settled sprite or replace joint attributes.
     unsettleSprite(entity);
+    skinCaches.erase(entity);
 
     if (terrain && !terrain->heightMapLoaded)
         return false;
@@ -4048,6 +4052,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         mesh.submeshes[i].hasVertexColor3 = attributes.vertexColor3;
         mesh.submeshes[i].hasVertexColor4 = attributes.vertexColor4;
         mesh.submeshes[i].hasSkinning = attributes.skinning;
+        mesh.submeshes[i].cachedSkinVertices = 0;
         mesh.submeshes[i].hasMorphTarget = attributes.morphTarget;
         mesh.submeshes[i].hasMorphNormal = attributes.morphNormal;
         mesh.submeshes[i].hasMorphTangent = attributes.morphTangent;
@@ -5425,27 +5430,245 @@ void RenderSystem::updateInstanceBuffers(){
     }
 }
 
-// Once per frame, before any pass, as with the instance buffers.
+struct RenderSystem::SkinCache {
+    struct Part {
+        std::vector<unsigned> submeshes;
+        BufferRender bindPose, deformed;
+        unsigned int count = 0, streams = 0;
+        bool failed = false;
+
+        ~Part(){
+            bindPose.destroyBuffer();
+            deformed.destroyBuffer();
+        }
+
+        bool prepare(MeshComponent& mesh, Submesh& sub, size_t paletteSize){
+            struct Input {
+                Buffer* buffer = nullptr;
+                Attribute* attr = nullptr;
+                float scale = 1;
+            };
+            auto input = [&](AttributeType type, float scale = 1.0f){
+                Input result;
+                auto it = sub.attributes.find(type);
+                if (it != sub.attributes.end()){
+                    result.attr = &it->second;
+                    const auto& name = result.attr->getBufferName();
+                    if (name == "vertices") result.buffer = &mesh.buffer;
+                    for (unsigned i = 0; i < mesh.numExternalBuffers; ++i)
+                        if (mesh.eBuffers[i].getName() == name) result.buffer = &mesh.eBuffers[i];
+                }else{
+                    result.buffer = &mesh.buffer;
+                    result.attr = mesh.buffer.getAttribute(type);
+                }
+                if (!result.buffer || !result.buffer->getData() || result.buffer->getUsage() != BufferUsage::IMMUTABLE ||
+                    !result.attr || result.attr->getPerInstance()) return Input{};
+                // Reproduce the normalized vertex fetch before the shader's adjustment.
+                auto format = result.attr->getDataType();
+                if (type != AttributeType::BONEIDS && type != AttributeType::BONEWEIGHTS)
+                    return format == AttributeDataType::FLOAT && result.attr->getElements() >= 3 ? result : Input{};
+                if (result.attr->getElements() != 4) return Input{};
+                if (format == AttributeDataType::UNSIGNED_SHORT) scale /= 65535.f;
+                else if (format == AttributeDataType::UNSIGNED_BYTE && result.attr->getNormalized()) scale /= 255.f;
+                else if (format != AttributeDataType::FLOAT) return Input{};
+                result.scale = scale;
+                return result;
+            };
+            auto ids = input(AttributeType::BONEIDS, sub.hasSkinningNormalization ? sub.normAdjustJoint : mesh.normAdjustJoint);
+            auto weights = input(AttributeType::BONEWEIGHTS, sub.hasSkinningNormalization ? sub.normAdjustWeight : mesh.normAdjustWeight);
+            if (!ids.attr || !weights.attr) return false;
+            count = ids.attr->getCount();
+            if (!count || count > 1000000 || count != weights.attr->getCount()) return false;
+
+            Input attributes[] = { input(AttributeType::POSITION), input(AttributeType::NORMAL), input(AttributeType::TANGENT) };
+            streams = 1 + sub.hasNormal + sub.hasTangent;
+            for (unsigned k = 0; k < streams; ++k)
+                if (!attributes[k].attr || attributes[k].attr->getCount() != count) return false;
+
+            // The first two streams are the indices and weights. The remaining
+            // streams have the same layout as the compute output.
+            std::vector<Vector4> data((2 + streams) * count);
+            for (unsigned i = 0; i < count; ++i){
+                for (unsigned j = 0; j < 4; ++j){
+                    float index, weight;
+                    if (!MeshSystem::readAttributeElement(ids.buffer, *ids.attr, i, j, index) ||
+                        !MeshSystem::readAttributeElement(weights.buffer, *weights.attr, i, j, weight)) return false;
+                    index *= ids.scale;
+                    if (!(index >= 0 && index < paletteSize)) return false;
+                    data[i][j] = index;
+                    data[count + i][j] = weight * weights.scale;
+                }
+                for (unsigned k = 0; k < streams; ++k){
+                    auto& attribute = attributes[k];
+                    auto& value = data[(2 + k) * count + i];
+                    for (unsigned j = 0; j < 3; ++j)
+                        if (!MeshSystem::readAttributeElement(attribute.buffer, *attribute.attr, i, j, value[j])) return false;
+                    value.w = k == 0 ? 1.f : 0.f;
+                }
+            }
+            return bindPose.createBuffer(data.size() * sizeof(Vector4), data.data(), BufferType::STORAGE_BUFFER, BufferUsage::IMMUTABLE)
+                && bindPose.isCreated()
+                && deformed.createBuffer(count * streams * sizeof(Vector4), nullptr, BufferType::STORAGE_BUFFER, BufferUsage::IMMUTABLE)
+                && deformed.isCreated();
+        }
+    };
+
+    // Material and index ranges can differ while the vertex streams are identical.
+    static bool sameSource(const Submesh& a, const Submesh& b){
+        if (a.hasNormal != b.hasNormal || a.hasTangent != b.hasTangent ||
+            a.hasSkinningNormalization != b.hasSkinningNormalization) return false;
+        if (a.hasSkinningNormalization &&
+            (a.normAdjustJoint != b.normAdjustJoint || a.normAdjustWeight != b.normAdjustWeight)) return false;
+        for (auto type : {AttributeType::POSITION, AttributeType::NORMAL, AttributeType::TANGENT,
+                          AttributeType::BONEIDS, AttributeType::BONEWEIGHTS}){
+            auto ai = a.attributes.find(type), bi = b.attributes.find(type);
+            if (ai == a.attributes.end() && bi == b.attributes.end()) continue; // both use mesh.buffer
+            if (ai == a.attributes.end() || bi == b.attributes.end()) return false;
+            const auto& x = ai->second;
+            const auto& y = bi->second;
+            if (x.getBufferName() != y.getBufferName() || x.getOffset() != y.getOffset() ||
+                x.getCount() != y.getCount() || x.getElements() != y.getElements() ||
+                x.getDataType() != y.getDataType() || x.getNormalized() != y.getNormalized() ||
+                x.getPerInstance() != y.getPerInstance()) return false;
+        }
+        return true;
+    }
+
+    std::vector<Part> parts;
+    bool dirty = true;
+
+    explicit SkinCache(const MeshComponent& mesh){
+        for (unsigned s = 0; s < mesh.numSubmeshes; ++s){
+            const auto& sub = mesh.submeshes[s];
+            // Morph targets can change independently of the bone palette.
+            if (!sub.hasSkinning || sub.hasMorphTarget || sub.hasMorphNormal || sub.hasMorphTangent ||
+                (sub.hasTangent && !sub.hasNormal)) continue;
+            auto it = std::find_if(parts.begin(), parts.end(), [&](const Part& part){
+                return sameSource(mesh.submeshes[part.submeshes.front()], sub);
+            });
+            if (it == parts.end()) parts.emplace_back().submeshes.push_back(s);
+            else it->submeshes.push_back(s);
+        }
+    }
+};
+
+// The deformed vertex streams and the original palette share a vertex-stage slot.
+static void bindSkinData(Submesh& sub, BufferRender& buffer, unsigned int cachedCount){
+    auto bind = [&](ObjectRender& render, const std::shared_ptr<ShaderRender>& shader){
+        if (shader){
+            int slot = shader->shaderData.getStorageBufferIndex(StorageBufferType::VS_SKINNING);
+            if (slot >= 0) render.addStorageBuffer(slot, ShaderStageType::VERTEX, &buffer);
+        }
+    };
+    bind(sub.render, sub.shader);
+    bind(sub.depthRender, sub.depthShader);
+    bind(sub.gbufferRender, sub.gbufferShader);
+    sub.cachedSkinVertices = cachedCount;
+}
+
 void RenderSystem::updateSkinBuffers(){
     auto skins = scene->getComponentArray<SkinComponent>();
+    const bool enabled = scene->isComputeSkinning() && !skinningFailed && ComputeRender::isSupported();
+    bool requested = false;
+    const Entity mainCamera = scene->getRenderCamera();
+    auto needsSkin = [&](Entity entity, const MeshComponent& mesh){
+        const auto* transform = scene->findComponent<Transform>(entity);
+        if (!transform || !transform->visibleInHierarchy) return false;
+        const bool cull = cullsBatch(mesh, scene->findComponent<InstancedMeshComponent>(entity));
+        auto cameras = scene->getComponentArray<CameraComponent>();
+        for (size_t c = 0; c < cameras->size(); ++c){
+            auto& camera = cameras->getComponentFromIndex(c);
+            if (!camera.renderToTexture && cameras->getEntity(c) != mainCamera) continue;
+            if (isVisibleTo(*transform, camera) && (!cull || isInsideCamera(camera, mesh.worldAABB)))
+                return true;
+        }
+
+        // Off-screen objects may still cast shadows into a camera's view.
+        if (!hasShadows || !mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
+        auto lights = scene->getComponentArray<LightComponent>();
+        for (size_t l = 0; l < lights->size(); ++l){
+            const auto& light = lights->getComponentFromIndex(l);
+            if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
+            const bool point = light.type == LightType::POINT;
+            if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
+            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? light.numShadowCascades : 1);
+            for (int c = 0; c < views; ++c){
+                if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
+                const auto& view = light.cameras[c];
+                if (!cull || isInsideCamera(view.nearFar.y, view.frustumPlanes, mesh.worldAABB)) return true;
+            }
+        }
+        return false;
+    };
 
     for (int i = 0; i < skins->size(); i++){
         SkinComponent& skin = skins->getComponentFromIndex(i);
+        const bool changed = skin.needUpdateBones;
+        if (changed){
+            const unsigned int size = static_cast<unsigned int>(skin.bonesMatrix.size() * sizeof(Matrix4));
+            const Matrix4* bones = std::as_const(skin.bonesMatrix).data();
+            if (skin.bonesBuffer.isCreated()) skin.bonesBuffer.updateBuffer(size, bones);
+            if (skin.bonesTexture.isCreated()) skin.bonesTexture.updateTexture(bones, size);
+            skin.needUpdateBones = false;
+        }
 
-        if (!skin.needUpdateBones)
+        if (!skin.bonesBuffer.isCreated()) continue;
+        const Entity entity = skins->getEntity(i);
+        if (!enabled && skinCaches.empty()) continue;
+        auto* mesh = scene->findComponent<MeshComponent>(entity);
+        if (!mesh || !mesh->loaded || mesh->needReload) continue;
+        auto existing = skinCaches.find(entity);
+        if (enabled && existing != skinCaches.end() && !changed && !existing->second->dirty) continue;
+        if (!enabled || !needsSkin(entity, *mesh)){
+            if (existing == skinCaches.end()) continue;
+            // Leave the current palette bound for any other pass (e.g. a probe).
+            // A pose changed while culled must catch up even if animation stops.
+            auto& cache = *existing->second;
+            if (!cache.dirty){
+                for (unsigned s = 0; s < mesh->numSubmeshes; ++s)
+                    if (mesh->submeshes[s].cachedSkinVertices) bindSkinData(mesh->submeshes[s], skin.bonesBuffer, 0);
+                cache.dirty = true;
+            }
+            if (!enabled) skinCaches.erase(existing);
             continue;
+        }
 
-        const unsigned int size = static_cast<unsigned int>(
-            skin.bonesMatrix.size() * sizeof(Matrix4));
-        // read only: the const data() keeps the reached mark
-        const Matrix4* bones = std::as_const(skin.bonesMatrix).data();
-        if (skin.bonesBuffer.isCreated())
-            skin.bonesBuffer.updateBuffer(size, bones);
-        if (skin.bonesTexture.isCreated())
-            skin.bonesTexture.updateTexture(bones, size);
-        skin.needUpdateBones = false;
+        if (!skinningReady && !requested){
+            requested = true;
+            auto result = ShaderPool::getComputeData(ShaderType::SKINNING_COMPUTE);
+            if (result.state == ResourceLoadState::Finished)
+                skinningReady = skinningProgram.create(result.data);
+            skinningFailed = !skinningReady && result.state != ResourceLoadState::Loading &&
+                result.state != ResourceLoadState::NotStarted;
+        }
+        if (!skinningReady) continue;
+        auto& cache = skinCaches[entity];
+        if (!cache) cache = std::make_shared<SkinCache>(*mesh);
+        cache->dirty = false;
+        for (auto& part : cache->parts){
+            auto& sub = mesh->submeshes[part.submeshes.front()];
+            if (part.failed) continue;
+            if (!part.count && !part.prepare(*mesh, sub, skin.bonesMatrix.size())){
+                part.failed = true;
+            }else{
+                Vector4 params(float(part.count), float(part.streams), 0, 0);
+                part.failed = !skinningProgram.dispatch((part.count + 63) / 64, 1, 1,
+                    {{"BindPose", &part.bindPose}, {"Bones", &skin.bonesBuffer}, {"Deformed", &part.deformed}},
+                    {{"Skin", &params, sizeof(params)}});
+            }
+            for (auto index : part.submeshes){
+                auto& target = mesh->submeshes[index];
+                if (part.failed && target.cachedSkinVertices) bindSkinData(target, skin.bonesBuffer, 0);
+                if (!part.failed && !target.cachedSkinVertices) bindSkinData(target, part.deformed, part.count);
+            }
+            if (part.failed){
+                part.bindPose.destroyBuffer();
+                part.deformed.destroyBuffer();
+            }
+        }
     }
 }
+
 
 // Uploads a terrain view's CDLOD node selection, before the first pass of the frame
 // that draws it — the same rule as updateMeshBuffers. The depth and G-buffer passes
@@ -7842,6 +8065,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
     unsettleSprite(entity);
     InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
     TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
+    skinCaches.erase(entity);
     instanceComputes.erase(entity);
     if (instmesh && instmesh->gpuInstanceSource != NULL_ENTITY){
         instmesh->gpuInstanceSource = NULL_ENTITY;
@@ -14962,6 +15186,8 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 }
 
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
+    if (componentId == scene->getComponentId<SkinComponent>())
+        skinCaches.erase(entity);
     if (componentId == scene->getComponentId<InstancedMeshComponent>())
         instanceComputes.erase(entity);
     unsettleSprite(entity);

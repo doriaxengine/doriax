@@ -3288,6 +3288,7 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
 
     sceneNode["backgroundColor"] = encodeVector4(scene->getBackgroundColor());
     sceneNode["shadowQuality"] = shadowQualityToString(scene->getShadowQuality());
+    sceneNode["computeSkinning"] = scene->isComputeSkinning();
     sceneNode["meshLodEnabled"] = scene->isMeshLodEnabled();
     sceneNode["meshLodThreshold"] = scene->getMeshLodThreshold();
     sceneNode["depthPrepassEnabled"] = scene->isDepthPrepassEnabled();
@@ -3377,6 +3378,9 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
 
     if (node["shadowQuality"]) {
         scene->setShadowQuality(stringToShadowQuality(node["shadowQuality"].as<std::string>()));
+    }
+    if (node["computeSkinning"]) {
+        scene->setComputeSkinning(node["computeSkinning"].as<bool>());
     }
     if (node["meshLodEnabled"]) {
         scene->setMeshLodEnabled(node["meshLodEnabled"].as<bool>());

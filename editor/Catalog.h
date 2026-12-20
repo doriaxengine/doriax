@@ -329,6 +329,11 @@ namespace doriax::editor{
                     return scene->getLightState();
                 }
             }
+            else if (propertyName == "compute_skinning") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    return scene->isComputeSkinning();
+                }
+            }
             else if (propertyName == "mesh_lod_enabled") {
                 if constexpr (std::is_same_v<T, bool>) {
                     return scene->isMeshLodEnabled();
@@ -594,6 +599,9 @@ namespace doriax::editor{
             else if (propertyName == "light_state") {
                 if constexpr (std::is_same_v<T, LightState>) return d.lightState;
             }
+            else if (propertyName == "compute_skinning") {
+                if constexpr (std::is_same_v<T, bool>) return d.computeSkinning;
+            }
             else if (propertyName == "mesh_lod_enabled") {
                 if constexpr (std::is_same_v<T, bool>) return d.meshLodEnabled;
             }
@@ -781,6 +789,11 @@ namespace doriax::editor{
             else if (propertyName == "light_state") {
                 if constexpr (std::is_same_v<T, LightState>) {
                     scene->setLightState(value);
+                }
+            }
+            else if (propertyName == "compute_skinning") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    scene->setComputeSkinning(value);
                 }
             }
             else if (propertyName == "mesh_lod_enabled") {

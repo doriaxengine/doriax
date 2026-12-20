@@ -2320,6 +2320,7 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
         shaderParameters[parameter.first] = vector4Json(parameter.second);
     }
     props["shader_parameters"] = {{"type", "map"}, {"value", shaderParameters}};
+    props["compute_skinning"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "compute_skinning")}};
     props["mesh_lod_enabled"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "mesh_lod_enabled")}};
     props["mesh_lod_threshold"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "mesh_lod_threshold")}};
     props["depth_prepass_enabled"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "depth_prepass_enabled")}};
@@ -4027,7 +4028,7 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
             return failResult(property + " requires vector3_value.");
         }
         cmd = new ScenePropertyCmd<Vector3>(project, sceneId, property, value);
-    } else if (property == "gtao_enabled" || property == "mesh_lod_enabled" || property == "depth_prepass_enabled" ||
+    } else if (property == "gtao_enabled" || property == "compute_skinning" || property == "mesh_lod_enabled" || property == "depth_prepass_enabled" ||
                property == "gtao_half_resolution" || property == "gtao_debug" || property == "ssr_enabled" ||
                property == "fixed_resolution_enabled" || property == "fixed_resolution_integer_scale" ||
                property == "fixed_resolution_smooth_scroll" || property == "bloom_enabled" || property == "hdr_enabled") {

@@ -71,7 +71,8 @@ namespace doriax{
         SSR_BLUR_COMPUTE,
         BLOOM_DOWNSAMPLE_COMPUTE,
         POINT_PARTICLES,
-        MESH_PARTICLES
+        MESH_PARTICLES,
+        SKINNING_COMPUTE
     };
 
     enum class AttributeType{

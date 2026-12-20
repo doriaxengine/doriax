@@ -16589,6 +16589,15 @@ void editor::Properties::show(){
                     ImGui::EndTable();
                 }
 
+                ImGui::SeparatorText("Skinning");
+                if (ImGui::BeginTable("scene_skinning_settings_table", 2, tableFlags)) {
+                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Compute Skinning"));
+                    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+                    drawScenePropertyRow<bool>(sceneProject, "compute_skinning", "Compute Skinning", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                        "Reuse deformed vertices across passes on supported GPUs. Uses extra memory per vertex. Other meshes keep vertex shader skinning.");
+                    ImGui::EndTable();
+                }
+
                 ImGui::SeparatorText("Mesh Detail (LOD)");
 
                 if (ImGui::BeginTable("scene_lod_settings_table", 2, tableFlags)) {

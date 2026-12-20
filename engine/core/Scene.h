@@ -146,6 +146,9 @@ namespace doriax{
         void setShadowQuality(ShadowQuality quality);
         ShadowQuality getShadowQuality() const;
 
+        void setComputeSkinning(bool enabled);
+        bool isComputeSkinning() const;
+
         void setMeshLodEnabled(bool enabled);
         bool isMeshLodEnabled() const;
 

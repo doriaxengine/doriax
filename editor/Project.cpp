@@ -6798,6 +6798,9 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
     RenderSystem::SceneShading loadingShading = authoredShading;
     loadingShading.ibl = false;
 
+    if (scene->isComputeSkinning())
+        keys.insert(ShaderPool::getShaderKey(ShaderType::SKINNING_COMPUTE, 0));
+
     // Particle actions create the target's instance component at start, after export.
     std::unordered_set<Entity> particleMeshes;
     for (Entity id : shaderEntities){

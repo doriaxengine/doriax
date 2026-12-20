@@ -326,6 +326,7 @@ namespace doriax{
         bool createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
         bool createOrUpdateModel(Entity entity, ModelComponent& model);
 
+        static bool readAttributeElement(Buffer* buffer, const Attribute& attribute, unsigned int index, unsigned int element, float& out);
         void calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin = nullptr);
 
         void load() override;

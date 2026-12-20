@@ -2967,7 +2967,7 @@ TextureWrap MeshSystem::convertWrap(int wrap){
 
 // Bone ids and weights arrive as bytes, shorts or floats and the typed Buffer getters each
 // assume a fixed element size. Normalization is undone in the shader, not here.
-static bool readAttributeElement(Buffer* buffer, const Attribute& attribute, unsigned int index, unsigned int element, float& out){
+bool MeshSystem::readAttributeElement(Buffer* buffer, const Attribute& attribute, unsigned int index, unsigned int element, float& out){
     AttributeDataType dataType = attribute.getDataType();
 
     size_t typeSize = 4;

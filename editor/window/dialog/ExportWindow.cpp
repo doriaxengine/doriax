@@ -1057,7 +1057,7 @@ void ExportWindow::drawAddShaderDialog() {
             ShaderType::SHADOW2D, ShaderType::BLIT, ShaderType::POSTPROCESS,
             ShaderType::WATER, ShaderType::UNDERWATER, ShaderType::PROBE_FILTER,
             ShaderType::BLOOM_DOWNSAMPLE, ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, ShaderType::BLOOM_UPSAMPLE, ShaderType::TONEMAP,
-            ShaderType::GTAO_BLUR_COMPUTE, ShaderType::POINT_PARTICLES, ShaderType::MESH_PARTICLES, ShaderType::WATER_WAKE, ShaderType::FROXEL, ShaderType::VOLUME_MESH, ShaderType::VOLUME_WATER
+            ShaderType::GTAO_BLUR_COMPUTE, ShaderType::POINT_PARTICLES, ShaderType::MESH_PARTICLES, ShaderType::SKINNING_COMPUTE, ShaderType::WATER_WAKE, ShaderType::FROXEL, ShaderType::VOLUME_MESH, ShaderType::VOLUME_WATER
         };
         constexpr int typeCount = (int)(sizeof(typeValues) / sizeof(typeValues[0]));
         std::vector<std::string> typeNameStrs;

@@ -1,0 +1,30 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+layout(std430) readonly buffer BindPose { vec4 data[]; } pose;
+layout(std430) readonly buffer Bones { mat4 data[]; } bones;
+layout(std430) writeonly buffer Deformed { vec4 data[]; } vertices;
+layout(std140) uniform Skin {
+    vec4 params; // vertex count, stream count
+} skin;
+
+void main(){
+    uint i = gl_GlobalInvocationID.x;
+    uint count = uint(skin.params.x);
+    if (i >= count) return;
+    ivec4 joints = ivec4(pose.data[i]);
+    vec4 weights = pose.data[count + i];
+    mat4 blended = bones.data[joints.x] * weights.x;
+    blended += bones.data[joints.y] * weights.y;
+    blended += bones.data[joints.z] * weights.z;
+    blended += bones.data[joints.w] * weights.w;
+
+    // Keep positions contiguous so depth and shadow passes only fetch one vec4.
+    vec4 position = blended * pose.data[2u * count + i];
+    vertices.data[i] = vec4(position.xyz / position.w, 1.0);
+    if (skin.params.y > 1.0)
+        vertices.data[count + i] = vec4(mat3(blended) * pose.data[3u * count + i].xyz, 0.0);
+    if (skin.params.y > 2.0)
+        vertices.data[2u * count + i] = vec4(mat3(blended) * pose.data[4u * count + i].xyz, 0.0);
+}

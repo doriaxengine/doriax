@@ -240,6 +240,14 @@ ShadowQuality Scene::getShadowQuality() const{
     return settings.shadowQuality;
 }
 
+void Scene::setComputeSkinning(bool enabled){
+    settings.computeSkinning = enabled;
+}
+
+bool Scene::isComputeSkinning() const{
+    return settings.computeSkinning;
+}
+
 void Scene::setMeshLodEnabled(bool enabled){
     settings.meshLodEnabled = enabled;
 }
