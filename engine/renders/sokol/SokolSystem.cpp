@@ -84,13 +84,17 @@ void SokolSystem::setup(){
     desc.view_pool_size = 4096; //default: 256 (texture, storage-buffer and attachment views)
     desc.pipeline_pool_size = 16384; //default: 64 (up to 12 per object, and each foliage chunk is an object)
     desc.shader_pool_size = 1024; //default: 64 (one per ShaderType+properties variant)
+#if defined(SOKOL_VULKAN)
+    // Sokol allocates this budget separately for each in-flight frame.
+    desc.vulkan.transient_staging_buffer_size = Engine::getVulkanUploadBudgetMiB() * 1024 * 1024;
+#endif
     desc.environment = System::instance().getSokolEnvironment();
     desc.logger.func = sokol_log;
 
     sg_setup(&desc);
 
 #if defined(SOKOL_GLCORE) && defined(__linux__)
-    // Frame batches were faster with fragment filters on Mesa Arrow Lake GL.
+    // Limit the preference to the measured renderer, excluding Arc-branded devices.
     // The same hardware favored compute for SSR and on Vulkan.
     const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     fragmentBloomAndGTAO = renderer && std::strstr(renderer, "Mesa Intel(R) Graphics (ARL)");

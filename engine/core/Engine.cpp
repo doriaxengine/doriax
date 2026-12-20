@@ -84,6 +84,7 @@ Vector2 Engine::integerRenderSize;
 Scaling Engine::scalingMode = Scaling::FITWIDTH;
 TextureStrategy Engine::textureStrategy = TextureStrategy::NONE;
 int Engine::maxAnisotropy = 4;
+int Engine::vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
 
 bool Engine::callMouseInTouchEvent = false;
 bool Engine::callTouchInMouseEvent = false;
@@ -489,6 +490,18 @@ void Engine::setMaxAnisotropy(int maxAnisotropy){
 
 int Engine::getMaxAnisotropy(){
     return maxAnisotropy;
+}
+
+void Engine::setVulkanUploadBudgetMiB(int mib){
+    if (viewLoaded){
+        Log::warn("Set the Vulkan upload budget before graphics initialization");
+        return;
+    }
+    vulkanUploadBudgetMiB = std::clamp(mib, minVulkanUploadBudgetMiB, maxVulkanUploadBudgetMiB);
+}
+
+int Engine::getVulkanUploadBudgetMiB(){
+    return vulkanUploadBudgetMiB;
 }
 
 void Engine::setCallMouseInTouchEvent(bool callMouseInTouchEvent){

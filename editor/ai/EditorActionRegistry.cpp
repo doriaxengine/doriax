@@ -1358,6 +1358,7 @@ std::vector<ToolDefinition> listTools() {
                 {"canvas_height", integerSchema("Canvas height in points")},
                 {"scaling_mode", stringSchema("fitwidth, fitheight, letterbox, crop, stretch, or native")},
                 {"texture_strategy", stringSchema("none or resize. resize scales non-power-of-two textures to a power of two; fit is a deprecated name of resize. The editor applies it when the project is reopened")},
+                {"vulkan_upload_budget_mib", integerSchema("Vulkan staging budget per in-flight frame, 16 to 256 MiB. Defaults to 32. Requires editor restart.")},
                 {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain maps are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
                 {"text_styles", {
                     {"type", "array"},
@@ -2227,6 +2228,11 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
             if (arguments.contains(key) && (!arguments[key].is_number_integer() || arguments[key].get<int>() <= 0)) {
                 return fail(std::string("set_project_settings ") + key + " must be a positive integer.");
             }
+        }
+        if (arguments.contains("vulkan_upload_budget_mib")) {
+            const auto& budget = arguments["vulkan_upload_budget_mib"];
+            if (!budget.is_number_integer() || budget.get<int64_t>() < 16 || budget.get<int64_t>() > 256)
+                return fail("set_project_settings vulkan_upload_budget_mib must be an integer from 16 to 256.");
         }
         if (arguments.contains("max_anisotropy") && (!arguments["max_anisotropy"].is_number_integer() || arguments["max_anisotropy"].get<int64_t>() < 1 || arguments["max_anisotropy"].get<int64_t>() > 16)) {
             return fail("set_project_settings max_anisotropy must be an integer from 1 to 16.");

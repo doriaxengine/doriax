@@ -260,6 +260,7 @@ namespace doriax {
         static Scaling scalingMode;
         static TextureStrategy textureStrategy;
         static int maxAnisotropy;
+        static int vulkanUploadBudgetMiB;
         
         static bool callMouseInTouchEvent;
         static bool callTouchInMouseEvent;
@@ -399,6 +400,13 @@ namespace doriax {
         // samples of anisotropic filters, 1 is off; read when a texture loads
         static void setMaxAnisotropy(int maxAnisotropy);
         static int getMaxAnisotropy();
+
+        // Per in-flight frame. Configure before the graphics device is initialized.
+        static constexpr int defaultVulkanUploadBudgetMiB = 32;
+        static constexpr int minVulkanUploadBudgetMiB = 16;
+        static constexpr int maxVulkanUploadBudgetMiB = 256;
+        static void setVulkanUploadBudgetMiB(int mib);
+        static int getVulkanUploadBudgetMiB();
         
         static void setCallMouseInTouchEvent(bool callMouseInTouchEvent);
         static bool isCallMouseInTouchEvent();

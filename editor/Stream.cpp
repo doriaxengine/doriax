@@ -2084,6 +2084,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     root["scalingMode"] = scalingModeToString(project->getScalingMode());
     root["textureStrategy"] = textureStrategyToString(project->getTextureStrategy());
     root["maxAnisotropy"] = project->getMaxAnisotropy();
+    root["vulkanUploadBudgetMiB"] = project->getVulkanUploadBudgetMiB();
     for (const auto& [name, tags] : project->getTextStyles()) {
         root["textStyles"][name] = tags;
     }
@@ -2429,6 +2430,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         project->setTextureStrategy(stringToTextureStrategy(node["textureStrategy"].as<std::string>()));
     }
 
+    project->setVulkanUploadBudgetMiB(node["vulkanUploadBudgetMiB"].as<int>(Engine::defaultVulkanUploadBudgetMiB));
     if (node["maxAnisotropy"]) {
         project->setMaxAnisotropy(node["maxAnisotropy"].as<unsigned int>());
     }

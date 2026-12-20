@@ -2282,7 +2282,7 @@ std::vector<unsigned char> editor::SplashSettings::loadLogo(const fs::path& proj
     return png;
 }
 
-void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& scenes, std::string libName, const std::vector<SceneScriptSource>& scriptFiles, const std::vector<editor::BundleSceneInfo>& bundles, const fs::path& projectPath, const fs::path& projectInternalPath, const fs::path& assetsPath, const fs::path& luaPath, const std::vector<fs::path>& scriptDirs, int cxxStandard, Scaling scalingMode, TextureStrategy textureStrategy, unsigned int maxAnisotropy, unsigned int canvasWidth, unsigned int canvasHeight, bool vsyncEnabled, const WindowSettings& windowSettings, const LoadingSettings& loadingSettings, const std::vector<std::string>& logicScripts){
+void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& scenes, std::string libName, const std::vector<SceneScriptSource>& scriptFiles, const std::vector<editor::BundleSceneInfo>& bundles, const fs::path& projectPath, const fs::path& projectInternalPath, const fs::path& assetsPath, const fs::path& luaPath, const std::vector<fs::path>& scriptDirs, int cxxStandard, Scaling scalingMode, TextureStrategy textureStrategy, unsigned int maxAnisotropy, unsigned int canvasWidth, unsigned int canvasHeight, bool vsyncEnabled, const WindowSettings& windowSettings, const LoadingSettings& loadingSettings, const std::vector<std::string>& logicScripts, int vulkanUploadBudgetMiB){
     const fs::path generatedPath = getGeneratedPath(projectInternalPath);
     targetName = libName;
 
@@ -2494,6 +2494,10 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     // Plugins come before main.lua and init(), which may look for them
     mainContent += "// Before main.lua and init(), which may look for plugins\n";
     mainContent += "static void addPlugins() {\n";
+    // Apply the export setting before main.lua, which may override it.
+    mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
+    mainContent += "    Engine::setVulkanUploadBudgetMiB(" + std::to_string(vulkanUploadBudgetMiB) + ");\n";
+    mainContent += "#endif\n";
     mainContent += "    initPlugins();\n";
     // exports copy lua parts into the Lua folder; the editor sets its own
     if (!luaPluginDirs.empty()) {

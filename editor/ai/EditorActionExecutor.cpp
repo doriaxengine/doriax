@@ -8190,6 +8190,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
 
     if (hasScaling) project->setScalingMode(scaling);
     if (hasStrategy) project->setTextureStrategy(textureStrategy);
+    if (arguments.contains("vulkan_upload_budget_mib")) project->setVulkanUploadBudgetMiB(arguments["vulkan_upload_budget_mib"].get<int>());
     if (arguments.contains("max_anisotropy")) project->setMaxAnisotropy(arguments["max_anisotropy"].get<unsigned int>());
     if (arguments.contains("text_styles")) {
         std::map<std::string, std::string> textStyles;
@@ -8230,6 +8231,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         {"canvas", {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}}},
         {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
         {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
+        {"vulkan_upload_budget_mib", project->getVulkanUploadBudgetMiB()},
         {"max_anisotropy", project->getMaxAnisotropy()},
         {"text_styles", project->getTextStyles()},
         {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},

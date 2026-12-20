@@ -20,6 +20,7 @@
 #include "util/CrashHandler.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
+#include "util/TextEncoding.h"
 #include "util/ProjectUtils.h"
 #include "util/SystemFonts.h"
 #include "util/Util.h"
@@ -2489,8 +2490,28 @@ void editor::App::engineInit(int argc, char** argv) {
     Engine::setAsyncLoading(true);
 }
 
+fs::path editor::App::startupProjectDirectory() const {
+    fs::path path = benchmarkEnabled ? benchmarkProject : instanceEnabled ? instanceProject : startupProject;
+    if (path.empty() && !benchmarkEnabled && !instanceEnabled)
+        path = AppSettings::getLastProjectPath();
+    return path.filename() == "project.yaml" ? path.parent_path() : path;
+}
+
 void editor::App::engineViewLoaded(){
     reportLoadingProgress("Initializing graphics...");
+    // The full project is loaded after sg_setup, too late to size the staging buffers.
+    if (Engine::getGraphicBackend() == GraphicBackend::VULKAN){
+        const auto dir = startupProjectDirectory();
+        std::error_code ec;
+        if (!dir.empty() && fs::is_regular_file(dir / "project.yaml", ec)){
+            try {
+                const auto root = TextEncoding::loadYamlFile(dir / "project.yaml");
+                Engine::setVulkanUploadBudgetMiB(root["vulkanUploadBudgetMiB"].as<int>(Engine::defaultVulkanUploadBudgetMiB));
+            } catch (const std::exception& e) {
+                Out::warning("Could not read Vulkan upload budget: %s", e.what());
+            }
+        }
+    }
     Engine::systemViewLoaded();
 }
 
@@ -2504,9 +2525,7 @@ void editor::App::loadStartupProject() {
         if (exitRequested)
             return;
 
-        fs::path projectPath = benchmarkProject;
-        if (fs::is_regular_file(projectPath) && projectPath.filename() == "project.yaml")
-            projectPath = projectPath.parent_path();
+        const auto projectPath = startupProjectDirectory();
 
         if (!project.loadProject(projectPath, false)) {
             failBenchmark("failed to load project '" + benchmarkProject.string() + "'");
@@ -2534,9 +2553,7 @@ void editor::App::loadStartupProject() {
         if (exitRequested)
             return;
 
-        fs::path projectPath = instanceProject;
-        if (fs::is_regular_file(projectPath) && projectPath.filename() == "project.yaml")
-            projectPath = projectPath.parent_path();
+        const auto projectPath = startupProjectDirectory();
 
         if (!project.loadProject(projectPath, false) || !selectStartupScene(instanceScene, instanceSceneId)) {
             std::cerr << "play: failed to open the scene of '" << instanceProject.string() << "'\n";
@@ -2549,10 +2566,7 @@ void editor::App::loadStartupProject() {
         return;
     }
 
-    std::filesystem::path lastProjectPath = AppSettings::getLastProjectPath();
-    if (!startupProject.empty()) {
-        lastProjectPath = startupProject.filename() == "project.yaml" ? startupProject.parent_path() : startupProject;
-    }
+    const auto lastProjectPath = startupProjectDirectory();
 
     if (!lastProjectPath.empty() && std::filesystem::exists(lastProjectPath)) {
         if (project.loadProject(lastProjectPath)) {

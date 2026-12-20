@@ -865,6 +865,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_scalingModeIndex = findScalingIndex(project->getScalingMode());
     m_textureStrategyIndex = findTextureStrategyIndex(project->getTextureStrategy());
     m_anisotropyIndex = findAnisotropyIndex(project->getMaxAnisotropy());
+    m_vulkanUploadBudgetMiB = project->getVulkanUploadBudgetMiB();
     m_textStyles.assign(project->getTextStyles().begin(), project->getTextStyles().end());
     m_vsyncEnabled = project->isVSyncEnabled();
     m_windowModeIndex = findWindowModeIndex(project->getWindowMode());
@@ -1292,6 +1293,12 @@ void ProjectSettingsWindow::drawCanvasSettings() {
 
         drawComboSetting("Texture Strategy", "##TextureStrategy", textureStrategyNames, textureStrategyCount, m_textureStrategyIndex, findTextureStrategyIndex(Project::defaultTextureStrategy),
             "Only very old GPUs need power-of-two textures. Resize blurs the edges of atlas tiles. The editor applies a change when the project is reopened.");
+
+        drawIntSetting("Vulkan Upload Budget (MiB)", "##VulkanUploadBudget", m_vulkanUploadBudgetMiB,
+            Engine::defaultVulkanUploadBudgetMiB, Engine::minVulkanUploadBudgetMiB,
+            "16 to 256 MiB per in-flight frame. Vulkan reserves twice this amount. Raise it for heavy uploads "
+            "such as large particle systems. Restart the editor with this project to apply changes.");
+        m_vulkanUploadBudgetMiB = std::min(m_vulkanUploadBudgetMiB, Engine::maxVulkanUploadBudgetMiB);
 
         drawComboSetting("Anisotropic Filtering", "##AnisotropicFiltering", anisotropyNames, anisotropyCount, m_anisotropyIndex, findAnisotropyIndex(Project::defaultMaxAnisotropy),
             "Samples taken by textures with the Linear Mipmap Anisotropic filter, as terrain maps are by default. More keeps surfaces sharp at low angles and costs GPU time. The editor applies a change when the project is reopened.");
@@ -2265,6 +2272,7 @@ bool ProjectSettingsWindow::applySettings() {
     m_project->setCanvasSize(m_canvasWidth, m_canvasHeight);
     m_project->setScalingMode(scalingModeValues[m_scalingModeIndex]);
     m_project->setTextureStrategy(textureStrategyValues[m_textureStrategyIndex]);
+    m_project->setVulkanUploadBudgetMiB(m_vulkanUploadBudgetMiB);
     m_project->setMaxAnisotropy(anisotropyValues[m_anisotropyIndex]);
 
     std::map<std::string, std::string> textStyles;

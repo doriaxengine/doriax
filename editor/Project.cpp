@@ -4747,6 +4747,14 @@ TextureStrategy editor::Project::getTextureStrategy() const{
     return textureStrategy;
 }
 
+void editor::Project::setVulkanUploadBudgetMiB(int mib){
+    vulkanUploadBudgetMiB = std::clamp(mib, Engine::minVulkanUploadBudgetMiB, Engine::maxVulkanUploadBudgetMiB);
+}
+
+int editor::Project::getVulkanUploadBudgetMiB() const{
+    return vulkanUploadBudgetMiB;
+}
+
 void editor::Project::setMaxAnisotropy(unsigned int maxAnisotropy){
     this->maxAnisotropy = std::clamp(maxAnisotropy, 1u, 16u);
 }
@@ -8424,6 +8432,7 @@ void editor::Project::resetConfigs() {
     scalingMode = defaultScalingMode;
     textureStrategy = defaultTextureStrategy;
     maxAnisotropy = defaultMaxAnisotropy;
+    vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
     appliedMaxAnisotropy = defaultMaxAnisotropy;
     textStyles.clear();
     vsyncEnabled = defaultVSyncEnabled;
@@ -10073,7 +10082,7 @@ void editor::Project::configureGenerator() {
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
     generator.setPlugins(collectEnabledPlugins(false));
     generator.setTextStyles(textStyles);
-    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
+    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
 }
 
 void editor::Project::updateGeneratedSources() {
@@ -13928,7 +13937,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
         generator.setPlugins(playPlugins);
         generator.setTextStyles(textStyles);
-        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts());
+        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
         }

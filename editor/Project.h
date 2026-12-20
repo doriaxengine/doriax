@@ -361,6 +361,7 @@ namespace doriax::editor{
         Scaling scalingMode;
         TextureStrategy textureStrategy;
         unsigned int maxAnisotropy;
+        int vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
         unsigned int appliedMaxAnisotropy; // used until the project is reopened
         std::map<std::string, std::string> textStyles;
         bool vsyncEnabled;
@@ -761,6 +762,8 @@ namespace doriax::editor{
 
         void setMaxAnisotropy(unsigned int maxAnisotropy);
         unsigned int getMaxAnisotropy() const;
+        void setVulkanUploadBudgetMiB(int mib);
+        int getVulkanUploadBudgetMiB() const;
 
         // name and tags of the [style] tag, see TextStyles
         void setTextStyles(const std::map<std::string, std::string>& textStyles);

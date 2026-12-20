@@ -141,6 +141,7 @@ namespace doriax::editor{
         std::filesystem::path benchmarkProject;
         // from --project, instead of the last one
         std::filesystem::path startupProject;
+        std::filesystem::path startupProjectDirectory() const;
         std::string benchmarkScene;
         std::string benchmarkName;
         std::filesystem::path benchmarkOut;

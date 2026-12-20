@@ -129,11 +129,18 @@ namespace {
 
 #if defined(SOKOL_VULKAN)
     size_t transientBytes = 0;
+    bool overflowReported = false;
     std::vector<sg_buffer> overflowPages;
 
     // Vulkan drops writes beyond the per-frame transient staging limit.
     // Initial data uses Sokol's chunked copy path, which handles large batches.
     sg_buffer writeOverflowPage(sg_range data, bool staging, bool index){
+        if (!overflowReported){
+            Log::warn("Vulkan uploads exceeded %d MiB. Extra uploads may stall the graphics queue. "
+                      "Increase Vulkan Upload Budget in Project Settings if this happens regularly.",
+                      Engine::getVulkanUploadBudgetMiB());
+            overflowReported = true;
+        }
         sg_buffer_desc desc = {};
         desc.usage.vertex_buffer = !index;
         desc.usage.index_buffer = index;
@@ -267,6 +274,7 @@ void SokolBuffer::clearSharedBuffers(){
 #if defined(SOKOL_VULKAN)
     overflowPages.clear();
     transientBytes = 0;
+    overflowReported = false;
 #endif
     uploadCommit = 0;
     uploads.clear();

@@ -800,6 +800,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("integerScaleRenderSize", &Engine::getIntegerScaleRenderSize)
         .addStaticProperty("scalingMode", &Engine::getScalingMode, &Engine::setScalingMode)
         .addStaticProperty("textureStrategy", &Engine::getTextureStrategy, &Engine::setTextureStrategy)
+        .addStaticProperty("vulkanUploadBudgetMiB", &Engine::getVulkanUploadBudgetMiB, &Engine::setVulkanUploadBudgetMiB)
         .addStaticProperty("maxAnisotropy", &Engine::getMaxAnisotropy, &Engine::setMaxAnisotropy)
         .addStaticProperty("callMouseInTouchEvent", &Engine::isCallMouseInTouchEvent, &Engine::setCallMouseInTouchEvent)
         .addStaticProperty("callTouchInMouseEvent", &Engine::isCallTouchInMouseEvent, &Engine::setCallTouchInMouseEvent)
