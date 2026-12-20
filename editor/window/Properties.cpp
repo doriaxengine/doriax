@@ -10600,6 +10600,9 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
     RowSettings cullSettings;
     cullSettings.help = "Skip instances outside the camera and shadow views. Turn off for shaders that move instances away from their bounds.";
     propertyRow(RowPropertyType::Bool, cpType, "cullInstances", "Cull Instances", sceneProject, entities, cullSettings);
+    RowSettings gpuSettings;
+    gpuSettings.help = "Use compute shaders and indirect draws for opaque, single-submesh batches. Requires Cull Instances. Other batches keep CPU culling.";
+    propertyRow(RowPropertyType::Bool, cpType, "gpuCulling", "GPU Culling", sceneProject, entities, gpuSettings);
     RowSettings distanceSettings = settingsUInt;
     distanceSettings.help = "Drop instances farther than this from the main camera, in world units. Zero means unlimited. A hard cut, so hide it with fog. Requires Cull Instances.";
     propertyRow(RowPropertyType::FloatPositive, cpType, "cullDistance", "Cull Distance", sceneProject, entities, distanceSettings);

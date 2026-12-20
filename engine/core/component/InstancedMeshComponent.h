@@ -53,10 +53,13 @@ namespace doriax{
         bool lodEnabled = true;
         float lodBias = 1;
         float cullDistance = 0;
+        bool gpuCulling = false;
+        bool transparent = false;
         float offsetReach = 0; // vertex offsets reach past the spheres, in world units
 
         bool operator!=(const InstanceViewSettings& o) const{
-            return cull != o.cull || castShadows != o.castShadows || lodEnabled != o.lodEnabled ||
+            return gpuCulling != o.gpuCulling || transparent != o.transparent || cull != o.cull ||
+                   castShadows != o.castShadows || lodEnabled != o.lodEnabled ||
                    lodBias != o.lodBias || cullDistance != o.cullDistance || offsetReach != o.offsetReach;
         }
     };
@@ -74,6 +77,7 @@ namespace doriax{
         // culled slices: [0] main camera, [1 + s] shadow atlas slot s; other cameras draw them all
         InstanceViewRange views[1 + MAX_SHADOW_ATLAS_SLOTS];
         InstanceViewSettings viewSettings; // the views were built with these
+        bool gpuCulling = false; // request indirect draws for opaque instance batches
         bool cullInstances = true; // off for shaders that move instances away from their bounds
 
         // world-space distance from the main camera past which instances are dropped from
@@ -99,10 +103,11 @@ namespace doriax{
         bool instancedBillboard = false;
         bool instancedCylindricalBillboard = false;
 
-        // Particle action requesting compute and target with a valid draw buffer.
+        // Particle action requesting compute, and the entity owning active GPU draw buffers.
         Entity motionOwner = NULL_ENTITY;
         Entity gpuInstanceSource = NULL_ENTITY;
         bool motionFailed = false;
+        bool gpuCullingFailed = false; // retry after an instance or view settings change
 
         bool needUpdateBuffer = false;
         bool needUpdateInstances = true;

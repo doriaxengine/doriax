@@ -873,6 +873,22 @@ bool Mesh::isCullInstances() const{
     return false;
 }
 
+void Mesh::setGPUCulling(bool enabled){
+    if (hasInstancedMesh()){
+        getComponent<InstancedMeshComponent>().gpuCulling = enabled;
+    }else{
+        Log::error("There is no instanced mesh component in this mesh");
+    }
+}
+
+bool Mesh::isGPUCulling() const{
+    return hasInstancedMesh() && getComponent<InstancedMeshComponent>().gpuCulling;
+}
+
+bool Mesh::isGPUCullingActive() const{
+    return hasInstancedMesh() && scene->getSystem<RenderSystem>()->isGPUCullingActive(entity);
+}
+
 void Mesh::addInstance(InstanceData instance){
     createInstancedMesh();
 

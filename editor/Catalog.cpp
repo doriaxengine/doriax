@@ -1978,6 +1978,7 @@ namespace {
         // distanceFade picks the shader variant, so changing it needs the reload that
         // fadeStart and fadeEnd, which are plain uniforms, do not.
         if (propertyName == "distanceFade") return {PropertyType::Bool, UpdateFlags_Mesh_Reload, &def.distanceFade, &comp->distanceFade};
+        if (propertyName == "gpuCulling") return {PropertyType::Bool, UpdateFlags_Instanced_Mesh, &def.gpuCulling, &comp->gpuCulling};
         if (propertyName == "cullInstances") return {PropertyType::Bool, UpdateFlags_Instanced_Mesh, &def.cullInstances, &comp->cullInstances};
         if (propertyName == "fadeStart") return {PropertyType::Float, UpdateFlags_None, &def.fadeStart, &comp->fadeStart};
         if (propertyName == "cullDistance") return {PropertyType::Float, UpdateFlags_None, &def.cullDistance, &comp->cullDistance};
@@ -2035,6 +2036,7 @@ namespace {
         InstancedMeshComponent& def = getDefaultComponent<InstancedMeshComponent>();
         ps["maxInstances"] = {PropertyType::UInt, UpdateFlags_Mesh_Reload, &def.maxInstances, comp ? &comp->maxInstances : nullptr};
         ps["distanceFade"] = {PropertyType::Bool, UpdateFlags_Mesh_Reload, &def.distanceFade, comp ? &comp->distanceFade : nullptr};
+        ps["gpuCulling"] = {PropertyType::Bool, UpdateFlags_Instanced_Mesh, &def.gpuCulling, comp ? &comp->gpuCulling : nullptr};
         ps["cullInstances"] = {PropertyType::Bool, UpdateFlags_Instanced_Mesh, &def.cullInstances, comp ? &comp->cullInstances : nullptr};
         ps["fadeStart"] = {PropertyType::Float, UpdateFlags_None, &def.fadeStart, comp ? &comp->fadeStart : nullptr};
         ps["cullDistance"] = {PropertyType::Float, UpdateFlags_None, &def.cullDistance, comp ? &comp->cullDistance : nullptr};

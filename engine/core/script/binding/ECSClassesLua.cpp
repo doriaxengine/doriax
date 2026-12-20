@@ -1075,6 +1075,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         // buffer size, set with Mesh.maxInstances
         .addProperty("maxInstances", &InstancedMeshComponent::maxInstances)
         .addProperty("numVisible", &InstancedMeshComponent::numVisible)
+        .addProperty("gpuCulling", &InstancedMeshComponent::gpuCulling, &InstancedMeshComponent::gpuCulling)
         .addProperty("cullInstances", &InstancedMeshComponent::cullInstances, &InstancedMeshComponent::cullInstances)
         .addProperty("cullDistance", &InstancedMeshComponent::cullDistance, &InstancedMeshComponent::cullDistance)
         .addProperty("distanceFade", &InstancedMeshComponent::distanceFade, &InstancedMeshComponent::distanceFade)

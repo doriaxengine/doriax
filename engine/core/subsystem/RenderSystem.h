@@ -1183,13 +1183,13 @@ namespace doriax{
 		bool pointSortReady = false;
 		bool pointSortFailed = false;
 		void preparePointMotion();
-		struct MeshParticleBuffers;
-		std::unordered_map<Entity, std::shared_ptr<MeshParticleBuffers>> meshParticleBuffers;
+		struct InstanceComputeBuffers;
+		std::unordered_map<Entity, std::shared_ptr<InstanceComputeBuffers>> instanceComputes;
 		std::vector<unsigned int> meshParticleDraws;
 		ComputeRender meshCullProgram;
 		bool meshCullReady = false;
 		bool meshCullFailed = false;
-		bool cullMeshParticles(Entity entity, InstancedMeshComponent& instances, MeshComponent& mesh,
+		bool cullInstancesGPU(Entity entity, InstancedMeshComponent& instances, MeshComponent& mesh,
 			Transform& transform, CameraComponent& camera, const Vector3& eye, const std::vector<ShadowSlot>& shadows);
 		ComputeRender meshParticleProgram;
 		bool meshParticleReady = false;
@@ -1223,6 +1223,7 @@ namespace doriax{
 		void sortInstancedMesh(InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& camTransform);
 
 	public:
+		bool isGPUCullingActive(Entity entity) const;
 
 		// What the shaders of the meshes depend on in the scene
 		struct SceneShading{

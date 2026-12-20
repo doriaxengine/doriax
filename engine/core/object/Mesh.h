@@ -170,6 +170,9 @@ namespace doriax{
 
         void setCullInstances(bool cullInstances);
         bool isCullInstances() const;
+        void setGPUCulling(bool enabled);
+        bool isGPUCulling() const;
+        bool isGPUCullingActive() const;
         void setCullDistance(float distance);
         float getCullDistance() const;
 
