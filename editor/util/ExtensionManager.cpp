@@ -50,6 +50,28 @@ namespace {
         return items.back();
     }
 
+    // null when no item made this menu yet
+    std::vector<editor::PlatformMenuItem>* findMenu(std::vector<editor::PlatformMenuItem>& items, std::string path) {
+        std::vector<editor::PlatformMenuItem>* found = &items;
+        while (!path.empty()) {
+            const size_t slash = path.find('/');
+            const std::string label = path.substr(0, slash);
+            path = (slash == std::string::npos) ? "" : path.substr(slash + 1);
+            const auto menu = std::find_if(found->begin(), found->end(), [&label](const editor::PlatformMenuItem& item) {
+                return item.type == editor::PlatformMenuItemType::Submenu && item.label == label;
+            });
+            if (menu == found->end()) return nullptr;
+            found = &menu->children;
+        }
+        return found;
+    }
+
+    // separators that no item follows
+    void trimSeparators(std::vector<editor::PlatformMenuItem>& items) {
+        while (!items.empty() && items.back().type == editor::PlatformMenuItemType::Separator) items.pop_back();
+        for (auto& item : items) trimSeparators(item.children);
+    }
+
 #ifndef _WIN32
     // Ctrl+C or a stop while a command line export waits
     volatile sig_atomic_t waitInterrupted = 0;
@@ -615,7 +637,9 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId,
         menu.children.push_back(command("Run Editor Extensions...", "trust", false));
         bool items = false;
         for (const auto& extension : extensions) {
-            if (!extension->menuItems.empty()) items = true;
+            for (const EditorExtension::MenuItem& item : extension->menuItems) {
+                if (!item.separator) items = true;
+            }
         }
         if (items) {
             PlatformMenuItem separator;
@@ -627,6 +651,16 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId,
     for (size_t e = 0; e < extensions.size(); e++) {
         const EditorExtension& extension = *extensions[e];
         for (size_t i = 0; i < extension.menuItems.size(); i++) {
+            if (extension.menuItems[i].separator) {
+                // never first in a menu, nor after another
+                std::vector<PlatformMenuItem>* items = findMenu(menu.children, extension.menuItems[i].path);
+                if (items && !items->empty() && items->back().type != PlatformMenuItemType::Separator) {
+                    PlatformMenuItem separator;
+                    separator.type = PlatformMenuItemType::Separator;
+                    items->push_back(separator);
+                }
+                continue;
+            }
             std::vector<PlatformMenuItem>* items = &menu.children;
             std::string path = extension.menuItems[i].path;
             size_t slash;
@@ -636,12 +670,14 @@ editor::PlatformMenuItem editor::ExtensionManager::buildMenu(uint32_t commandId,
             }
             const std::string& full = extension.menuItems[i].path;
             const std::string label = pluginLabel(extensions, extension.getPlugin(), path, [&full](const EditorExtension& other) {
-                return std::any_of(other.menuItems.begin(), other.menuItems.end(), [&full](const auto& o) { return o.path == full; });
+                return std::any_of(other.menuItems.begin(), other.menuItems.end(), [&full](const auto& o) { return !o.separator && o.path == full; });
             });
             items->push_back(command(label, "item\n" + extension.getPlugin() + "\n" + std::to_string(before(e, false) + i), false));
             if (keys) items->back().shortcut = extension.menuItems[i].shortcut.getText();
         }
     }
+
+    trimSeparators(menu.children);
 
     bool windows = false;
     for (const auto& extension : extensions) {
@@ -690,7 +726,7 @@ void editor::ExtensionManager::runCommand(const std::string& payload) {
         if (kind == "item") {
             // a copy: the item can add others
             const std::function<void()> run = extension->menuItems[index].run;
-            run();
+            if (run) run();
         } else if (kind == "window") {
             extension->windows[index].open = !extension->windows[index].open;
         }
@@ -732,7 +768,7 @@ std::string editor::ExtensionManager::findShortcut(const EditorExtension::Shortc
     const std::string text = shortcut.getText();
     const auto owner = [&text](const EditorExtension& extension) -> std::string {
         for (const EditorExtension::MenuItem& item : extension.menuItems) {
-            if (item.shortcut.getText() == text) return "\"" + item.path + "\" of plugin " + extension.getPlugin();
+            if (!item.separator && item.shortcut.getText() == text) return "\"" + item.path + "\" of plugin " + extension.getPlugin();
         }
         return "";
     };

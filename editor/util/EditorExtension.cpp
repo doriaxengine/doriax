@@ -204,6 +204,20 @@ std::string editor::EditorExtension::addMenuItem(const std::string& path, std::f
     return "";
 }
 
+std::string editor::EditorExtension::addMenuSeparator(const std::string& path) {
+    if (manager.isDrawing()) return "Editor.addMenuSeparator can't run while a window draws";
+    // "Group/" and "Group" are the same menu; "" is the Plugins menu
+    std::string menu = path;
+    if (!menu.empty() && menu.back() == '/') menu.pop_back();
+    if (!menu.empty() && !isMenuPath(menu)) {
+        return "Editor.addMenuSeparator(\"" + path + "\"): every part of the path needs a name";
+    }
+    MenuItem item{menu, nullptr, {}};
+    item.separator = true;
+    menuItems.push_back(std::move(item));
+    return "";
+}
+
 std::string editor::EditorExtension::addWindow(const std::string& title, std::function<void()> draw, bool open) {
     if (manager.isDrawing()) return "Editor.addWindow can't run while a window draws";
     if (title.empty()) return "Editor.addWindow: the title is empty";

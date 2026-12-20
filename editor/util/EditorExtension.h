@@ -34,6 +34,7 @@ namespace doriax::editor {
             std::string path; // "Group/Item"
             std::function<void()> run;
             Shortcut shortcut;
+            bool separator = false; // a line in the menu of path; no run
         };
 
         struct Window {
@@ -169,6 +170,7 @@ namespace doriax::editor {
 
         void log(LogLevel level, const std::string& text);
         std::string addMenuItem(const std::string& path, std::function<void()> run, const std::string& shortcut = "");
+        std::string addMenuSeparator(const std::string& path);
         std::string addWindow(const std::string& title, std::function<void()> draw, bool open);
         bool setWindowOpen(const std::string& title, bool open);
         std::string on(const std::string& event, std::function<std::string(const std::vector<std::string>&)> run);

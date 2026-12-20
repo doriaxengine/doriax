@@ -595,6 +595,12 @@ namespace doriax_editor {
             detail::check(detail::api()->addMenuItemShortcut(detail::api()->host, path.c_str(), shortcut.c_str(), detail::callback, detail::keep(std::move(run))));
         }
 
+        // A line after the items the menu of path has so far, as "My Tools";
+        // "" is the Plugins menu
+        inline void addMenuSeparator(const std::string& path = "") {
+            detail::check(detail::api()->addMenuSeparator(detail::api()->host, path.c_str()));
+        }
+
         // A dockable window; draw runs every frame it shows, with UI functions
         inline void addWindow(const std::string& title, std::function<void()> draw, bool open = false) {
             detail::check(detail::api()->addWindow(detail::api()->host, title.c_str(), detail::callback, detail::keep(std::move(draw)), open ? 1 : 0));

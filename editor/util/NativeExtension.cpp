@@ -136,6 +136,11 @@ namespace {
         }, orEmpty(shortcut)));
     }
 
+    const char* apiAddMenuSeparator(void* host, const char* path) {
+        editor::NativeExtension* extension = self(host);
+        return extension->answer(extension->addMenuSeparator(orEmpty(path)));
+    }
+
     const char* apiAddMenuItem(void* host, const char* path, DoriaxEditorCallback run, void* user) {
         return apiAddMenuItemShortcut(host, path, nullptr, run, user);
     }
@@ -575,6 +580,7 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.stopPlay = apiStopPlay;
     api.addScriptType = apiAddScriptType;
     api.scriptOutputPath = apiScriptOutputPath;
+    api.addMenuSeparator = apiAddMenuSeparator;
 }
 
 editor::NativeExtension::~NativeExtension() {

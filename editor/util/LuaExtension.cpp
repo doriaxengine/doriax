@@ -122,6 +122,15 @@ namespace {
         return raise(L, failed);
     }
 
+    int luaAddMenuSeparator(lua_State* L) {
+        const char* path = luaL_optstring(L, 1, "");
+        bool failed = false;
+        {
+            failed = pushError(L, getExtension(L)->addMenuSeparator(path));
+        }
+        return raise(L, failed);
+    }
+
     int luaAddWindow(lua_State* L) {
         const char* title = luaL_checkstring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -1075,6 +1084,7 @@ namespace {
 
     const luaL_Reg editorFunctions[] = {
         {"addMenuItem", luaAddMenuItem},
+        {"addMenuSeparator", luaAddMenuSeparator},
         {"addWindow", luaAddWindow},
         {"on", luaOn},
         {"addGizmo", luaAddGizmo},

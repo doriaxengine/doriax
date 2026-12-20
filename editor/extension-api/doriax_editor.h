@@ -248,6 +248,9 @@ typedef struct DoriaxEditorApi {
     const char* (*addScriptType)(void* host, const DoriaxEditorScriptType* type);
     /* Where the Lua of script types goes, as their paths in the Lua folder */
     const char* (*scriptOutputPath)(void* host);
+    /* A line after the items the menu of path has so far, as "My Tools";
+     * "" is the Plugins menu. Returns NULL, or why not */
+    const char* (*addMenuSeparator)(void* host, const char* path);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and
