@@ -23,6 +23,7 @@ namespace doriax{
         void checkBody(const Body2DComponent& body) const;
         bool refuseBodyChange() const;
         bool deferShapeChange(Body2DComponent& body) const;
+        void applyShapesWind(int shapeIndex, Vector2 velocity, float drag, float lift, bool wake);
 
     public:
         Body2D(Scene* scene, Entity entity);
@@ -179,6 +180,21 @@ namespace doriax{
         void applyLinearImpulse(const Vector2& impulse, const Vector2& point, bool wake);
         void applyLinearImpulseToCenter(const Vector2& impulse, bool wake);
         void applyAngularImpulse(float impulse, bool wake);
+
+        // points/s for the next step, adds to the scene wind (see setAffectedByWind)
+        void applyWind(Vector2 velocity, float drag, float lift, bool wake);
+        void applyWind(size_t shapeIndex, Vector2 velocity, float drag, float lift, bool wake);
+
+        // how the scene wind blows on this body, see Scene::setWind2DEnabled
+        void setAffectedByWind(bool affectedByWind);
+        void setWindDrag(float windDrag);
+        void setWindLift(float windLift);
+        void setWindWake(bool windWake);
+
+        bool isAffectedByWind() const;
+        float getWindDrag() const;
+        float getWindLift() const;
+        bool isWindWake() const;
     };
 }
 

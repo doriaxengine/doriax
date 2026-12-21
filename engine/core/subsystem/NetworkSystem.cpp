@@ -11,6 +11,7 @@
 #include "networking/Network.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "object/physics/Body2D.h"
+#include "component/Character2DComponent.h"
 #endif
 #ifdef DORIAX_PHYSICS_3D
 #include "object/physics/Body3D.h"
@@ -213,6 +214,16 @@ void NetworkSystem::setFollowing(Replica& replica, bool following){
             body.setAngularVelocity(0);
         }
         replica.dynamic = following;
+    }
+
+    Character2DComponent* character2D = scene->findComponent<Character2DComponent>(replica.entity);
+    if (character2D && (following ? !character2D->kinematic : replica.simulated)){
+        character2D->kinematic = following;
+        replica.simulated = following;
+        // what it was told to do does not come back with the simulation
+        character2D->moveVelocity = Vector2::ZERO;
+        character2D->needJump = false;
+        character2D->velocity = b2Vec2_zero;
     }
 #endif
 #ifdef DORIAX_PHYSICS_3D

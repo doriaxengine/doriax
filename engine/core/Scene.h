@@ -338,6 +338,13 @@ namespace doriax{
         void setGravity3D(Vector3 gravity);
         void setGravity3D(float x, float y, float z);
 
+        // each fixed step blows on the Body2D affected by wind, points per second
+        void setWind2DEnabled(bool enabled);
+        bool isWind2DEnabled() const;
+        void setWind2DVelocity(Vector2 velocity);
+        void setWind2DVelocity(float x, float y);
+        Vector2 getWind2DVelocity() const;
+
         void setDefaultMeshShader(const std::string& path);
         const std::string& getDefaultMeshShader() const;
 

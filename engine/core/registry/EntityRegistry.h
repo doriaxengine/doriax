@@ -68,6 +68,7 @@
 #include "component/Joint2DComponent.h"
 #include "component/Body3DComponent.h"
 #include "component/Joint3DComponent.h"
+#include "component/Character2DComponent.h"
 #include "component/Character3DComponent.h"
 #include "component/SoftBody3DComponent.h"
 #include "component/Ragdoll3DComponent.h"

@@ -15,6 +15,7 @@
 #include "component/Body2DComponent.h"
 #include "component/Joint2DComponent.h"
 #include "component/Ragdoll2DComponent.h"
+#include "component/Character2DComponent.h"
 #include "object/physics/Contact2D.h"
 #include "object/physics/Manifold2D.h"
 #include "box2d/box2d.h"
@@ -121,6 +122,16 @@ namespace doriax{
 
 #ifdef DORIAX_PHYSICS_2D
 		void ensureWorld2D();
+		// the scene wind on bodies affected by it, right before the step
+		void applySceneWind2D();
+		// opposite the scene gravity, +Y without one
+		b2Vec2 getCharacter2DUp() const;
+		// in meters at the entity scale, false when it cannot be moved
+		bool getCharacter2DCapsule(Entity entity, Character2DComponent& character, b2Capsule& capsule);
+		// what holds it up; wasOnGround keeps a ground it moves away from, sampleVelocity reads its body's
+		void findCharacter2DGround(Entity entity, Character2DComponent& character, bool wasOnGround, bool sampleVelocity = false);
+		void updateCharacter2D(Entity entity, Character2DComponent& character, float stepTime);
+		void updateTransformFromCharacter2D(Entity entity, Character2DComponent& character, float alpha);
 		void updateBody2DPosition(Signature signature, Entity entity, Body2DComponent& body, float stepTime = 0.0f);
 		bool loadJoint2D(Entity entity, Joint2DComponent& joint);
 		bool syncBody2DShapes(Entity entity, Body2DComponent& body);
@@ -201,6 +212,9 @@ namespace doriax{
 		// pushes shapes facing the position, impulsePerLength is per metre of their outline
 		void explode2D(Vector2 position, float radius, float falloff, float impulsePerLength);
 		void explode2D(Vector2 position, float radius, float falloff, float impulsePerLength, uint16_t maskBits);
+
+		// wind in m/s for the next step, on one shape or all with shapeIndex -1; false if not finite
+		bool applyWind2D(const Body2DComponent& body, int shapeIndex, b2Vec2 wind, float drag, float lift, bool wake);
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
@@ -249,6 +263,8 @@ namespace doriax{
 #ifdef DORIAX_PHYSICS_2D
 		void createBody2D(Entity entity);
 		void removeBody2D(Entity entity);
+		void createCharacter2D(Entity entity);
+		void removeCharacter2D(Entity entity);
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
@@ -269,6 +285,15 @@ namespace doriax{
 		bool loadBody2D(Entity entity);
 		void loadAndPlaceBody2D(Entity entity);
 		void destroyBody2D(Body2DComponent& body);
+
+		// starts from its Transform and finds its ground
+		bool loadCharacter2D(Entity entity);
+		// teleports and finds its ground again at once
+		void setCharacter2DPosition(Entity entity, Character2DComponent& character, Vector2 position);
+		// with checkFit, false when the new capsule does not fit
+		bool setCharacter2DShape(Entity entity, Character2DComponent& character, float height, float radius, bool checkFit);
+		// points/s, one launched off the ground leaves it
+		void setCharacter2DVelocity(Character2DComponent& character, Vector2 velocity);
 
 		void createRagdoll2D(Entity entity);
 		void removeRagdoll2D(Entity entity);

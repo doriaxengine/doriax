@@ -1064,6 +1064,7 @@ endif()
 if(DORIAX_PHYSICS_2D)
     list(APPEND DORIAX_SRCS
         core/object/physics/Body2D.cpp
+        core/object/physics/Character2D.cpp
         core/object/physics/Contact2D.cpp
         core/object/physics/Joint2D.cpp
         core/object/physics/Manifold2D.cpp

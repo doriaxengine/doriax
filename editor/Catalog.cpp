@@ -764,6 +764,18 @@ namespace {
         makeFastProperty<Character3DComponent, uint16_t, &Character3DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
     };
 
+    // read again each step, nothing to rebuild
+    static const FastPropertyDescriptor kCharacter2DProperties[] = {
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::height>("height", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::radius>("radius", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::maxSlopeAngle>("maxSlopeAngle", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::stepDown>("stepDown", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::gravityFactor>("gravityFactor", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, float, &Character2DComponent::airControl>("airControl", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, uint16_t, &Character2DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_None),
+        makeFastProperty<Character2DComponent, uint16_t, &Character2DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
+    };
+
     static const FastPropertyDescriptor kSoftBody3DProperties[] = {
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::mass>("mass", PropertyType::Float, UpdateFlags_SoftBody3D),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::stiffness>("stiffness", PropertyType::Float, UpdateFlags_SoftBody3D),
@@ -1158,6 +1170,18 @@ namespace {
 
         if (propertyName == "type") {
             return {PropertyType::Enum, UpdateFlags_Body2D, (void*)&defaultBody2D.type, (void*)&comp->type};
+        }
+        if (propertyName == "affectedByWind") {
+            return {PropertyType::Bool, UpdateFlags_None, (void*)&defaultBody2D.affectedByWind, (void*)&comp->affectedByWind};
+        }
+        if (propertyName == "windDrag") {
+            return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody2D.windDrag, (void*)&comp->windDrag};
+        }
+        if (propertyName == "windLift") {
+            return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody2D.windLift, (void*)&comp->windLift};
+        }
+        if (propertyName == "windWake") {
+            return {PropertyType::Bool, UpdateFlags_None, (void*)&defaultBody2D.windWake, (void*)&comp->windWake};
         }
         if (propertyName == "numShapes") {
             return {PropertyType::UInt, UpdateFlags_Body2D, (void*)&defaultBody2D.numShapes, (void*)&comp->numShapes};
@@ -2231,6 +2255,10 @@ namespace {
         return resolveDirectProperties(static_cast<Character3DComponent*>(comp), propertyName, kCharacter3DProperties);
     }
 
+    PropertyData resolveCharacter2DPropertyFast(void* comp, const std::string& propertyName) {
+        return resolveDirectProperties(static_cast<Character2DComponent*>(comp), propertyName, kCharacter2DProperties);
+    }
+
     PropertyData resolveSoftBody3DPropertyFast(void* comp, const std::string& propertyName) {
         return resolveDirectProperties(static_cast<SoftBody3DComponent*>(comp), propertyName, kSoftBody3DProperties);
     }
@@ -2986,6 +3014,10 @@ namespace {
         enumerateFromDescriptors(comp, ps, kCharacter3DProperties);
     }
 
+    void enumerateCharacter2DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(comp, ps, kCharacter2DProperties);
+    }
+
     void enumerateSoftBody3DProperties(void* comp, std::map<std::string, PropertyData>& ps) {
         enumerateFromDescriptors(comp, ps, kSoftBody3DProperties);
     }
@@ -3079,6 +3111,10 @@ namespace {
         Body2DComponent& def = getDefaultComponent<Body2DComponent>();
 
         ps["type"] = {PropertyType::Enum, UpdateFlags_Body2D, (void*)&def.type, compRef ? (void*)&comp->type : nullptr};
+        ps["affectedByWind"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.affectedByWind, compRef ? (void*)&comp->affectedByWind : nullptr};
+        ps["windDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windDrag, compRef ? (void*)&comp->windDrag : nullptr};
+        ps["windLift"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windLift, compRef ? (void*)&comp->windLift : nullptr};
+        ps["windWake"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.windWake, compRef ? (void*)&comp->windWake : nullptr};
         ps["numShapes"] = {PropertyType::UInt, UpdateFlags_Body2D, (void*)&def.numShapes, compRef ? (void*)&comp->numShapes : nullptr};
 
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
@@ -3739,6 +3775,7 @@ namespace {
         {ComponentType::Joint2DComponent, &findComponentPtr<Joint2DComponent>, &resolveJoint2DPropertyFast, &enumerateJoint2DProperties},
         {ComponentType::Joint3DComponent, &findComponentPtr<Joint3DComponent>, &resolveJoint3DPropertyFast, &enumerateJoint3DProperties},
         {ComponentType::Character3DComponent, &findComponentPtr<Character3DComponent>, &resolveCharacter3DPropertyFast, &enumerateCharacter3DProperties},
+        {ComponentType::Character2DComponent, &findComponentPtr<Character2DComponent>, &resolveCharacter2DPropertyFast, &enumerateCharacter2DProperties},
         {ComponentType::SoftBody3DComponent, &findComponentPtr<SoftBody3DComponent>, &resolveSoftBody3DPropertyFast, &enumerateSoftBody3DProperties},
         {ComponentType::Ragdoll3DComponent, &findComponentPtr<Ragdoll3DComponent>, &resolveRagdoll3DPropertyFast, &enumerateRagdoll3DProperties},
         {ComponentType::Bone2DComponent, &findComponentPtr<Bone2DComponent>, &resolveBone2DPropertyFast, &enumerateBone2DProperties},
@@ -3886,6 +3923,8 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "Joint3DComponent";
     }else if(component == ComponentType::Character3DComponent){
         name = "Character3DComponent";
+    }else if(component == ComponentType::Character2DComponent){
+        name = "Character2DComponent";
     }else if(component == ComponentType::SoftBody3DComponent){
         name = "SoftBody3DComponent";
     }else if(component == ComponentType::Ragdoll3DComponent){
@@ -4039,6 +4078,8 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<Joint3DComponent>();
         case ComponentType::Character3DComponent:
             return registry->getComponentId<Character3DComponent>();
+        case ComponentType::Character2DComponent:
+            return registry->getComponentId<Character2DComponent>();
         case ComponentType::SoftBody3DComponent:
             return registry->getComponentId<SoftBody3DComponent>();
         case ComponentType::Ragdoll3DComponent:
@@ -4169,6 +4210,8 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::Joint3DComponent;
     }else if(normalizedName == "character3d"){
         return ComponentType::Character3DComponent;
+    }else if(normalizedName == "character2d"){
+        return ComponentType::Character2DComponent;
     }else if(normalizedName == "softbody3d"){
         return ComponentType::SoftBody3DComponent;
     }else if(normalizedName == "ragdoll3d"){
@@ -4373,6 +4416,9 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Character3DComponent>(entity)){
         ret.push_back(ComponentType::Character3DComponent);
+    }
+    if (registry->findComponent<Character2DComponent>(entity)){
+        ret.push_back(ComponentType::Character2DComponent);
     }
     if (registry->findComponent<SoftBody3DComponent>(entity)){
         ret.push_back(ComponentType::SoftBody3DComponent);
@@ -5249,6 +5295,11 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
         case ComponentType::Character3DComponent:
             decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeCharacter3DComponent,
                 Stream::encodeCharacter3DComponent(sourceRegistry->getComponent<Character3DComponent>(sourceEntity)));
+            break;
+
+        case ComponentType::Character2DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeCharacter2DComponent,
+                Stream::encodeCharacter2DComponent(sourceRegistry->getComponent<Character2DComponent>(sourceEntity)));
             break;
 
         case ComponentType::SoftBody3DComponent:

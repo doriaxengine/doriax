@@ -298,6 +298,15 @@ void Object::removeBody2D(){
     scene->getSystem<PhysicsSystem>()->removeBody2D(entity);
 }
 
+Character2D Object::getCharacter2D(){
+    scene->getSystem<PhysicsSystem>()->createCharacter2D(entity);
+    return Character2D(scene, entity);
+}
+
+void Object::removeCharacter2D(){
+    scene->getSystem<PhysicsSystem>()->removeCharacter2D(entity);
+}
+
 Ragdoll2D Object::getRagdoll2D(){
     scene->getSystem<PhysicsSystem>()->createRagdoll2D(entity);
     return Ragdoll2D(scene, entity);

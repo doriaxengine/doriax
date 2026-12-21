@@ -1579,6 +1579,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<Character3DComponent>(entity, Stream::decodeCharacter3DComponent(componentNode));
             }
             break;
+        case ComponentType::Character2DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Character2DComponent>(entity, {});
+            }else{
+                registry->addComponent<Character2DComponent>(entity, Stream::decodeCharacter2DComponent(componentNode));
+            }
+            break;
         case ComponentType::SoftBody3DComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<SoftBody3DComponent>(entity, {});
@@ -2209,6 +2216,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeCharacter3DComponent(registry->getComponent<Character3DComponent>(entity));
             }
             registry->removeComponent<Character3DComponent>(entity);
+            break;
+        case ComponentType::Character2DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeCharacter2DComponent(registry->getComponent<Character2DComponent>(entity));
+            }
+            registry->removeComponent<Character2DComponent>(entity);
             break;
         case ComponentType::SoftBody3DComponent:
             if (encodeComponent){
@@ -2933,6 +2946,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<ReflectionProbeComponent>())) return objectClass("ReflectionProbe");
     if (signature.test(scene->getComponentId<WaterExclusionComponent>())) return objectClass("WaterExclusion");
     if (signature.test(scene->getComponentId<Body2DComponent>()))      return handleClass("Body2D");
+    if (signature.test(scene->getComponentId<Character2DComponent>())) return handleClass("Character2D");
     if (signature.test(scene->getComponentId<Body3DComponent>()))      return handleClass("Body3D");
     if (signature.test(scene->getComponentId<Character3DComponent>())) return handleClass("Character3D");
     if (signature.test(scene->getComponentId<SoftBody3DComponent>())) return handleClass("SoftBody3D");

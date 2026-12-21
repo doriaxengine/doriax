@@ -17,6 +17,7 @@ namespace doriax::editor{
         Lines* gridLines;
         std::map<Entity, Lines*> containerLines;
         std::map<Entity, Lines*> bodyLines;
+        std::map<Entity, Lines*> characterLines;
         std::map<Entity, Lines*> jointLines;
         std::map<Entity, Lines*> light2DLines;
         std::map<Entity, Lines*> occluder2DLines;
@@ -50,6 +51,7 @@ namespace doriax::editor{
         void applyZoomProjection();
         void updateGridLines();
         bool instanciateBodyLines(Entity entity);
+        bool instanciateCharacterLines(Entity entity);
         bool instanciateJointLines(Entity entity);
         bool instanciateLight2DLines(Entity entity);
         bool instanciateOccluder2DLines(Entity entity);
@@ -58,6 +60,7 @@ namespace doriax::editor{
         template<typename LineSink>
         void addPointHandle(LineSink* linesObj, const Vector3& worldPoint, float halfSize, const Vector4& color);
         void createOrUpdateBodyLines(Entity entity, const Transform& transform, const Body2DComponent& body, bool visible, bool highlighted);
+        void createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character2DComponent& character, bool visible, bool highlighted);
         void createOrUpdateJointLines(Entity entity, const Joint2DComponent& joint, bool visible, bool highlighted);
         void createOrUpdateLight2DLines(Entity entity, const Transform& transform, const Light2DComponent& light, bool visible, bool highlighted);
         void createOrUpdateOccluder2DLines(Entity entity, const Transform& transform, const Occluder2DComponent& occluder, bool visible, bool highlighted);

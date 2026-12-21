@@ -9703,7 +9703,8 @@ static bool canDerive2DShaderKeys(const editor::SceneProject& project) {
         .set(scene->getComponentId<ProgressbarComponent>()).set(scene->getComponentId<ScriptComponent>())
         .set(scene->getComponentId<SoundComponent>());
 #ifdef DORIAX_PHYSICS_2D
-    supported.set(scene->getComponentId<Body2DComponent>()).set(scene->getComponentId<Joint2DComponent>());
+    supported.set(scene->getComponentId<Body2DComponent>()).set(scene->getComponentId<Joint2DComponent>())
+        .set(scene->getComponentId<Character2DComponent>());
 #endif
 
     const std::unordered_set<Entity> listed(project.entities.begin(), project.entities.end());

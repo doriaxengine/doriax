@@ -3324,6 +3324,10 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
     sceneNode["toneMapping"] = toneMappingToString(scene->getToneMapping());
     sceneNode["gravity2D"] = encodeVector2(scene->getGravity2D());
     sceneNode["gravity3D"] = encodeVector3(scene->getGravity3D());
+    if (scene->isWind2DEnabled())
+        sceneNode["wind2DEnabled"] = true;
+    if (scene->getWind2DVelocity() != Vector2(0.0f, 0.0f))
+        sceneNode["wind2DVelocity"] = encodeVector2(scene->getWind2DVelocity());
     if (!scene->getShaderParameterDefaults().empty())
         sceneNode["shaderParameters"] = encodeShaderUniforms(scene->getShaderParameterDefaults());
     sceneNode["fixedResolutionEnabled"] = scene->isFixedResolutionEnabled();
@@ -3498,6 +3502,8 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     // absent key restores the engine default so decoding into a reused scene (play restore) is exact
     scene->setGravity2D(node["gravity2D"] ? decodeVector2(node["gravity2D"]) : Vector2(0.0f, -9.81f));
     scene->setGravity3D(node["gravity3D"] ? decodeVector3(node["gravity3D"]) : Vector3(0.0f, -9.81f, 0.0f));
+    scene->setWind2DEnabled(node["wind2DEnabled"].as<bool>(false));
+    scene->setWind2DVelocity(node["wind2DVelocity"] ? decodeVector2(node["wind2DVelocity"]) : Vector2(0.0f, 0.0f));
     // runtime values a Play session set go with the restore
     scene->setShaderParameterDefaults(decodeShaderUniforms(node["shaderParameters"]));
     scene->resetRuntimeShaderParameters();
@@ -4739,6 +4745,10 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Character3DComponent, true)] = encodeCharacter3DComponent(registry->getComponent<Character3DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<Character2DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Character2DComponent, true)] = encodeCharacter2DComponent(registry->getComponent<Character2DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<SoftBody3DComponent>())) {
         compNode[Catalog::getComponentName(ComponentType::SoftBody3DComponent, true)] = encodeSoftBody3DComponent(registry->getComponent<SoftBody3DComponent>(entity));
     }
@@ -5377,6 +5387,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Character3DComponent, existing, &character);
             registry->getComponent<Character3DComponent>(entity) = character;
             Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Character2DComponent, true);
+    if (compNode[compName]) {
+        Character2DComponent* existing = registry->findComponent<Character2DComponent>(entity);
+        Character2DComponent character = decodeCharacter2DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Character2DComponent>())){
+            registry->addComponent<Character2DComponent>(entity, character);
+        }else{
+            registry->getComponent<Character2DComponent>(entity) = character;
         }
     }
 
@@ -8014,6 +8035,10 @@ YAML::Node editor::Stream::encodeBody2DComponent(const Body2DComponent& body) {
     YAML::Node node;
 
     node["type"] = bodyTypeToString(body.type);
+    node["affectedByWind"] = body.affectedByWind;
+    node["windDrag"] = body.windDrag;
+    node["windLift"] = body.windLift;
+    node["windWake"] = body.windWake;
     node["numShapes"] = static_cast<unsigned int>(body.numShapes);
 
     YAML::Node shapesNode;
@@ -8061,6 +8086,10 @@ Body2DComponent editor::Stream::decodeBody2DComponent(const YAML::Node& node, co
     }
 
     if (node["type"]) body.type = stringToBodyType(node["type"].as<std::string>());
+    if (node["affectedByWind"]) body.affectedByWind = node["affectedByWind"].as<bool>();
+    if (node["windDrag"]) body.windDrag = node["windDrag"].as<float>();
+    if (node["windLift"]) body.windLift = node["windLift"].as<float>();
+    if (node["windWake"]) body.windWake = node["windWake"].as<bool>();
     if (node["numShapes"]) body.numShapes = node["numShapes"].as<unsigned int>();
 
     if (node["shapes"]) {
@@ -8534,8 +8563,60 @@ Character3DComponent editor::Stream::decodeCharacter3DComponent(const YAML::Node
     // a restored scene starts it again, standing still, even one that failed to build
     if (oldCharacter) {
         character.needReloadCharacter = true;
+        // set at runtime only, by a script or the network
+        character.kinematic = false;
         character.moveVelocity = Vector3::ZERO;
         character.needJump = false;
+    }
+
+    return character;
+}
+
+// ==============================
+// Character2DComponent encode/decode
+// ==============================
+
+YAML::Node editor::Stream::encodeCharacter2DComponent(const Character2DComponent& character) {
+    YAML::Node node;
+
+    node["height"] = character.height;
+    node["radius"] = character.radius;
+    node["maxSlopeAngle"] = character.maxSlopeAngle;
+    node["stepDown"] = character.stepDown;
+    node["gravityFactor"] = character.gravityFactor;
+    node["airControl"] = character.airControl;
+    if (character.categoryBits != 1)
+        node["categoryBits"] = character.categoryBits;
+    if (character.maskBits != 0xFFFF)
+        node["maskBits"] = character.maskBits;
+
+    return node;
+}
+
+Character2DComponent editor::Stream::decodeCharacter2DComponent(const YAML::Node& node, const Character2DComponent* oldCharacter) {
+    Character2DComponent character;
+
+    if (oldCharacter) {
+        character = *oldCharacter;
+    }
+
+    if (node["height"]) character.height = node["height"].as<float>();
+    if (node["radius"]) character.radius = node["radius"].as<float>();
+    if (node["maxSlopeAngle"]) character.maxSlopeAngle = node["maxSlopeAngle"].as<float>();
+    if (node["stepDown"]) character.stepDown = node["stepDown"].as<float>();
+    if (node["gravityFactor"]) character.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["airControl"]) character.airControl = node["airControl"].as<float>();
+    character.categoryBits = node["categoryBits"] ? node["categoryBits"].as<uint16_t>() : 1;
+    character.maskBits = node["maskBits"] ? node["maskBits"].as<uint16_t>() : 0xFFFF;
+
+    // a restored scene starts it again from its Transform, standing still
+    if (oldCharacter) {
+        character.loaded = false;
+        // set at runtime only, by a script or the network
+        character.kinematic = false;
+        character.moveVelocity = Vector2::ZERO;
+        character.needJump = false;
+        character.loggedInvalid = false;
     }
 
     return character;

@@ -1413,6 +1413,11 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("setGravity3D",
             luabridge::overload<Vector3>(&Scene::setGravity3D),
             luabridge::overload<float, float, float>(&Scene::setGravity3D))
+        .addProperty("wind2DEnabled", &Scene::isWind2DEnabled, &Scene::setWind2DEnabled)
+        .addProperty("wind2DVelocity", &Scene::getWind2DVelocity, (void (Scene::*)(Vector2))&Scene::setWind2DVelocity)
+        .addFunction("setWind2DVelocity",
+            luabridge::overload<Vector2>(&Scene::setWind2DVelocity),
+            luabridge::overload<float, float>(&Scene::setWind2DVelocity))
         .addFunction("setShaderParameter",
             luabridge::overload<const std::string&, const std::string&, const Vector4&>(&Scene::setShaderParameter),
             luabridge::overload<const std::string&, const std::string&, const Vector3&>(&Scene::setShaderParameter),

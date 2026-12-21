@@ -509,6 +509,11 @@ bool editor::CreateEntityCmd::execute(){
         scene->addComponent<Transform>(entity, {});
         scene->addComponent<Character3DComponent>(entity, {});
 
+    }else if (type == EntityCreationType::CHARACTER2D){
+
+        scene->addComponent<Transform>(entity, {});
+        scene->addComponent<Character2DComponent>(entity, {});
+
     }else if (type == EntityCreationType::CLOTH3D){
 
         // a 2 m sheet seen from both sides, hanging from one edge

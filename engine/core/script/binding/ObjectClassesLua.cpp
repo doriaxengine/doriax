@@ -46,6 +46,7 @@
 #include "Sound.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "Body2D.h"
+#include "Character2D.h"
 #include "Joint2D.h"
 #include "Contact2D.h"
 #include "Manifold2D.h"
@@ -174,6 +175,13 @@ void LuaBinding::registerObjectClasses(lua_State *L){
 #endif
 
 #ifdef DORIAX_PHYSICS_2D
+    luabridge::getGlobalNamespace(L)
+        .beginNamespace("Character2DGroundState")
+        .addVariable("ON_GROUND", Character2DGroundState::ON_GROUND)
+        .addVariable("ON_STEEP_GROUND", Character2DGroundState::ON_STEEP_GROUND)
+        .addVariable("IN_AIR", Character2DGroundState::IN_AIR)
+        .endNamespace();
+
     luabridge::getGlobalNamespace(L)
         .beginNamespace("Ragdoll2DMode")
         .addVariable("KINEMATIC", Ragdoll2DMode::KINEMATIC)
@@ -326,6 +334,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
 #ifdef DORIAX_PHYSICS_2D
         .addFunction("getBody2D", &Object::getBody2D)
         .addFunction("removeBody2D", &Object::removeBody2D)
+        .addFunction("getCharacter2D", &Object::getCharacter2D)
+        .addFunction("removeCharacter2D", &Object::removeCharacter2D)
         .addFunction("getRagdoll2D", &Object::getRagdoll2D)
         .addFunction("removeRagdoll2D", &Object::removeRagdoll2D)
 #endif
@@ -1661,7 +1671,43 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("applyLinearImpulse", &Body2D::applyLinearImpulse)
         .addFunction("applyLinearImpulseToCenter", &Body2D::applyLinearImpulseToCenter)
         .addFunction("applyAngularImpulse", &Body2D::applyAngularImpulse)
+        .addFunction("applyWind",
+            luabridge::overload<Vector2, float, float, bool>(&Body2D::applyWind),
+            luabridge::overload<size_t, Vector2, float, float, bool>(&Body2D::applyWind))
+        .addProperty("affectedByWind", &Body2D::isAffectedByWind, &Body2D::setAffectedByWind)
+        .addProperty("windDrag", &Body2D::getWindDrag, &Body2D::setWindDrag)
+        .addProperty("windLift", &Body2D::getWindLift, &Body2D::setWindLift)
+        .addProperty("windWake", &Body2D::isWindWake, &Body2D::setWindWake)
         .addFunction("getBody2DComponent", &Body2D::getComponent<Body2DComponent>)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<Character2D, EntityHandle>("Character2D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addProperty("pointsToMeterScale", &Character2D::getPointsToMeterScale)
+        .addFunction("load", &Character2D::load)
+        .addProperty("moveVelocity", &Character2D::getMoveVelocity, &Character2D::setMoveVelocity)
+        .addFunction("jump", &Character2D::jump)
+        .addProperty("linearVelocity", &Character2D::getLinearVelocity, &Character2D::setLinearVelocity)
+        .addProperty("position", &Character2D::getPosition, &Character2D::setPosition)
+        .addFunction("getGroundState", &Character2D::getGroundState)
+        .addFunction("isOnGround", &Character2D::isOnGround)
+        .addFunction("isSupported", &Character2D::isSupported)
+        .addFunction("getGroundNormal", &Character2D::getGroundNormal)
+        .addFunction("getGroundVelocity", &Character2D::getGroundVelocity)
+        .addFunction("getGroundEntity", &Character2D::getGroundEntity)
+        .addFunction("setShape", &Character2D::setShape)
+        .addFunction("getHeight", &Character2D::getHeight)
+        .addFunction("getRadius", &Character2D::getRadius)
+        .addProperty("maxSlopeAngle", &Character2D::getMaxSlopeAngle, &Character2D::setMaxSlopeAngle)
+        .addProperty("stepDown", &Character2D::getStepDown, &Character2D::setStepDown)
+        .addProperty("gravityFactor", &Character2D::getGravityFactor, &Character2D::setGravityFactor)
+        .addProperty("airControl", &Character2D::getAirControl, &Character2D::setAirControl)
+        .addProperty("kinematic", &Character2D::isKinematic, &Character2D::setKinematic)
+        .addFunction("setBitsFilter", &Character2D::setBitsFilter)
+        .addProperty("categoryBitsFilter", &Character2D::getCategoryBitsFilter, &Character2D::setCategoryBitsFilter)
+        .addProperty("maskBitsFilter", &Character2D::getMaskBitsFilter, &Character2D::setMaskBitsFilter)
+        .addFunction("getCharacter2DComponent", [] (Character2D* self) -> Character2DComponent& { return self->getComponent<Character2DComponent>(); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

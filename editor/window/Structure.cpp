@@ -580,6 +580,10 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Body3D", EntityCreationType::BODY3D, parent, addToBundle));
             openParent = parent;
         }
+        if (ImGui::MenuItem(ICON_FA_PERSON_WALKING"  Character 2D")){
+            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Character2D", EntityCreationType::CHARACTER2D, parent, addToBundle));
+            openParent = parent;
+        }
         if (ImGui::MenuItem(ICON_FA_PERSON_WALKING"  Character 3D")){
             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Character3D", EntityCreationType::CHARACTER3D, parent, addToBundle));
             openParent = parent;
@@ -913,7 +917,7 @@ std::string editor::Structure::getObjectIcon(Signature signature, Scene* scene){
         return ICON_FA_FILE_AUDIO;
     }else if (signature.test(scene->getComponentId<Body2DComponent>()) || signature.test(scene->getComponentId<Body3DComponent>())){
         return ICON_FA_WEIGHT_HANGING;
-    }else if (signature.test(scene->getComponentId<Character3DComponent>())){
+    }else if (signature.test(scene->getComponentId<Character3DComponent>()) || signature.test(scene->getComponentId<Character2DComponent>())){
         return ICON_FA_PERSON_WALKING;
     }else if (signature.test(scene->getComponentId<Transform>())){
         return ICON_FA_SITEMAP;
@@ -1791,7 +1795,9 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                     if (bodyType == ComponentType::Body3DComponent) {
                         hasBody = signature.test(selectedScene->scene->getComponentId<Body3DComponent>());
                     } else {
-                        hasBody = signature.test(selectedScene->scene->getComponentId<Body2DComponent>());
+                        // a 2D character has no body of its own
+                        hasBody = signature.test(selectedScene->scene->getComponentId<Body2DComponent>())
+                            || signature.test(selectedScene->scene->getComponentId<Character2DComponent>());
                     }
 
                     if (ImGui::MenuItem(ICON_FA_DUMBBELL "  Add Physics Body", nullptr, false, !node.isLocked && !hasBody)) {
@@ -1815,6 +1821,14 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                             && !signature.test(selectedScene->scene->getComponentId<Ragdoll3DComponent>());
                         if (ImGui::MenuItem(ICON_FA_PERSON_FALLING "  Add 3D Ragdoll", nullptr, false, !node.isLocked && canAddRagdoll)) {
                             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Ragdoll3DComponent));
+                        }
+                    }
+
+                    if (selectedScene->sceneType == SceneType::SCENE_2D) {
+                        bool canAddCharacter = !signature.test(selectedScene->scene->getComponentId<Character2DComponent>())
+                            && !signature.test(selectedScene->scene->getComponentId<Body2DComponent>());
+                        if (ImGui::MenuItem(ICON_FA_PERSON_WALKING "  Add 2D Character", nullptr, false, !node.isLocked && canAddCharacter)) {
+                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Character2DComponent));
                         }
                     }
 

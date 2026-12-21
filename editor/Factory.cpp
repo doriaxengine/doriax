@@ -2076,6 +2076,10 @@ std::string editor::Factory::createBody2DComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "Body2DComponent body2d;\n";
     code << ind << "body2d.type = " << formatBodyType(body.type) << ";\n";
+    code << ind << "body2d.affectedByWind = " << formatBool(body.affectedByWind) << ";\n";
+    code << ind << "body2d.windDrag = " << formatFloat(body.windDrag) << ";\n";
+    code << ind << "body2d.windLift = " << formatFloat(body.windLift) << ";\n";
+    code << ind << "body2d.windWake = " << formatBool(body.windWake) << ";\n";
     code << ind << "body2d.needReloadBody = " << formatBool(body.needReloadBody) << ";\n";
     code << ind << "body2d.needUpdateShapes = " << formatBool(body.needUpdateShapes) << ";\n";
     code << ind << "body2d.newBody = " << formatBool(body.newBody) << ";\n";
@@ -2292,6 +2296,26 @@ std::string editor::Factory::createCharacter3DComponent(int indentSpaces, Entity
     if (character.maskBits != 0xFFFF)
         code << ind << "character3d.maskBits = " << formatUInt(character.maskBits) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "Character3DComponent", "character3d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createCharacter2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting) {
+    if (!scene->findComponent<Character2DComponent>(entity)) return "";
+    Character2DComponent& character = scene->getComponent<Character2DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Character2DComponent character2d;\n";
+    code << ind << "character2d.height = " << formatFloat(character.height) << ";\n";
+    code << ind << "character2d.radius = " << formatFloat(character.radius) << ";\n";
+    code << ind << "character2d.maxSlopeAngle = " << formatFloat(character.maxSlopeAngle) << ";\n";
+    code << ind << "character2d.stepDown = " << formatFloat(character.stepDown) << ";\n";
+    code << ind << "character2d.gravityFactor = " << formatFloat(character.gravityFactor) << ";\n";
+    code << ind << "character2d.airControl = " << formatFloat(character.airControl) << ";\n";
+    if (character.categoryBits != 1)
+        code << ind << "character2d.categoryBits = " << formatUInt(character.categoryBits) << ";\n";
+    if (character.maskBits != 0xFFFF)
+        code << ind << "character2d.maskBits = " << formatUInt(character.maskBits) << ";\n";
+    addComponentCode(code, ind, sceneName, entityName, entity, "Character2DComponent", "character2d", assignExisting);
     return code.str();
 }
 
@@ -2899,6 +2923,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::Joint2DComponent: return guardPhysicsCode(createJoint2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_2D");
         case ComponentType::Joint3DComponent: return guardPhysicsCode(createJoint3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_3D");
         case ComponentType::Character3DComponent: return guardPhysicsCode(createCharacter3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::Character2DComponent: return guardPhysicsCode(createCharacter2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
         case ComponentType::SoftBody3DComponent: return guardPhysicsCode(createSoftBody3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::Ragdoll3DComponent: return guardPhysicsCode(createRagdoll3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::Bone2DComponent: return createBone2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting);
@@ -3413,6 +3438,10 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
     out << ind2 << "scene->setShadow2DQuality(" << formatShadowQuality(scene->getShadow2DQuality()) << ");\n";
     out << ind2 << "scene->setGravity2D(" << formatVector2(scene->getGravity2D()) << ");\n";
     out << ind2 << "scene->setGravity3D(" << formatVector3(scene->getGravity3D()) << ");\n";
+    if (scene->isWind2DEnabled())
+        out << ind2 << "scene->setWind2DEnabled(true);\n";
+    if (scene->getWind2DVelocity() != Vector2(0.0f, 0.0f))
+        out << ind2 << "scene->setWind2DVelocity(" << formatVector2(scene->getWind2DVelocity()) << ");\n";
     if (!scene->getShaderParameterDefaults().empty())
         out << ind2 << "scene->setShaderParameterDefaults(" << formatShaderUniforms(scene->getShaderParameterDefaults()) << ");\n";
     out << ind2 << "scene->setLightState(" << formatLightState(scene->getLightState()) << ");\n";

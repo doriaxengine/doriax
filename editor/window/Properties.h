@@ -412,6 +412,7 @@ namespace doriax::editor{
         void drawJoint2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawJoint3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawCharacter3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
+        void drawCharacter2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSoftBody3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawRagdoll3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawBone2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);

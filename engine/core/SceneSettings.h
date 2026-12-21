@@ -134,6 +134,10 @@ namespace doriax{
         Vector2 gravity2D = Vector2(0.0f, -9.81f);
         Vector3 gravity3D = Vector3(0.0f, -9.81f, 0.0f);
 
+        // air pushing every Body2D affected by wind, in points per second
+        bool wind2DEnabled = false;
+        Vector2 wind2DVelocity = Vector2(0.0f, 0.0f);
+
         // fixed game resolution: when enabled and this scene is the Engine main scene, the main
         // camera renders into an offscreen framebuffer of this size, upscaled to the view rect
         // by RenderSystem

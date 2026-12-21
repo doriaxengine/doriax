@@ -79,6 +79,11 @@ void editor::SceneRender2D::clearEntityOverlays(){
     }
     bodyLines.clear();
 
+    for (auto& pair : characterLines) {
+        delete pair.second;
+    }
+    characterLines.clear();
+
     for (auto& pair : jointLines) {
         delete pair.second;
     }
@@ -131,6 +136,18 @@ bool editor::SceneRender2D::instanciateBodyLines(Entity entity){
         ScopedDefaultEntityPool sys(*scene, EntityPool::System);
         bodyLines[entity] = new Lines(scene);
         bodyLines[entity]->setLayers(EDITOR_LAYER);
+
+        return true;
+    }
+
+    return false;
+}
+
+bool editor::SceneRender2D::instanciateCharacterLines(Entity entity){
+    if (characterLines.find(entity) == characterLines.end()){
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        characterLines[entity] = new Lines(scene);
+        characterLines[entity]->setLayers(EDITOR_LAYER);
 
         return true;
     }
@@ -422,6 +439,67 @@ void editor::SceneRender2D::createOrUpdatePolygonPointLines(Entity entity, const
                        overlayPx(pointSelected ? 6.0f : 4.0f) * zoom,
                        pointSelected ? selectedHandleColor : handleColor);
     }
+}
+
+// the capsule PhysicsSystem moves, upright against gravity however the entity turns
+void editor::SceneRender2D::createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character2DComponent& character, bool visible, bool highlighted){
+    Lines* linesObj = characterLines[entity];
+
+    linesObj->clearLines();
+    linesObj->setVisible(transform.visibleInHierarchy && visible);
+
+    if (!transform.visibleInHierarchy || !visible){
+        return;
+    }
+
+    const float scale = transform.worldScale.x;
+    const bool uniform = scale > 0.0f && std::fabs(scale - transform.worldScale.y) <= 1.0e-4f * scale;
+    const float radius = character.radius * std::fabs(scale);
+    const float height = character.height * std::fabs(scale);
+    if (!(radius > 0.0f) || !(height > 0.0f)){
+        return;
+    }
+
+    const float alpha = highlighted ? 1.0f : 0.35f;
+    // red when physics will not move it
+    const bool blocked = !uniform || scene->findComponent<Body2DComponent>(entity);
+    const Vector4 color = blocked ? Vector4(0.95f, 0.3f, 0.3f, alpha) : Vector4(0.45f, 0.95f, 0.35f, alpha);
+
+    Vector2 up(0.0f, 1.0f);
+    const Vector2 gravity = scene->getGravity2D();
+    if (gravity.length() > 0.0f){
+        up = -gravity / gravity.length();
+    }
+    const Vector2 right(up.y, -up.x);
+    const Vector2 feet(transform.worldPosition.x, transform.worldPosition.y);
+    const float z = transform.worldPosition.z;
+
+    auto toWorld = [&](const Vector2& point){
+        return Vector3(point.x, point.y, z);
+    };
+
+    auto addArc = [&](const Vector2& center, float startAngle, float endAngle, int segments){
+        for (int i = 0; i < segments; i++){
+            float a0 = startAngle + (endAngle - startAngle) * (float)i / (float)segments;
+            float a1 = startAngle + (endAngle - startAngle) * (float)(i + 1) / (float)segments;
+            Vector2 p0 = center + Vector2(std::cos(a0), std::sin(a0)) * radius;
+            Vector2 p1 = center + Vector2(std::cos(a1), std::sin(a1)) * radius;
+            linesObj->addLine(toWorld(p0), toWorld(p1), color);
+        }
+    };
+
+    const Vector2 bottom = feet + up * radius;
+    const Vector2 top = feet + up * std::max(height - radius, radius);
+    linesObj->addLine(toWorld(bottom + right * radius), toWorld(top + right * radius), color);
+    linesObj->addLine(toWorld(bottom - right * radius), toWorld(top - right * radius), color);
+
+    const float upAngle = std::atan2(up.y, up.x);
+    addArc(top, upAngle - 0.5f * M_PI, upAngle + 0.5f * M_PI, 12);
+    addArc(bottom, upAngle + 0.5f * M_PI, upAngle + 1.5f * M_PI, 12);
+
+    // the feet, its origin
+    linesObj->addLine(toWorld(feet - right * (radius * 0.6f)), toWorld(feet + right * (radius * 0.6f)), color);
+    linesObj->addLine(toWorld(feet), toWorld(feet + up * (radius * 0.5f)), color);
 }
 
 void editor::SceneRender2D::createOrUpdateBodyLines(Entity entity, const Transform& transform, const Body2DComponent& body, bool visible, bool highlighted){
@@ -1035,6 +1113,7 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
 
     std::set<Entity> currentContainers;
     std::set<Entity> currentBodies;
+    std::set<Entity> currentCharacters;
     std::set<Entity> currentJoints;
     std::set<Entity> currentLights2D;
     std::set<Entity> currentOccluders2D;
@@ -1115,6 +1194,18 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
             bool isVisible = displaySettings.showAllBodies || highlighted;
 
             createOrUpdateBodyLines(entity, transform, body, isVisible, highlighted);
+        }
+
+        if (signature.test(scene->getComponentId<Character2DComponent>()) && signature.test(scene->getComponentId<Transform>())){
+            currentCharacters.insert(entity);
+            instanciateCharacterLines(entity);
+            Character2DComponent& character = scene->getComponent<Character2DComponent>(entity);
+            Transform& transform = scene->getComponent<Transform>(entity);
+
+            bool highlighted = isDescendantSelected(entity);
+            bool isVisible = displaySettings.showAllBodies || highlighted;
+
+            createOrUpdateCharacterLines(entity, transform, character, isVisible, highlighted);
         }
 
         if (signature.test(scene->getComponentId<Light2DComponent>()) && signature.test(scene->getComponentId<Transform>())){
@@ -1337,6 +1428,16 @@ void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<
             itBody = bodyLines.erase(itBody);
         } else {
             ++itBody;
+        }
+    }
+
+    auto itCharacter = characterLines.begin();
+    while (itCharacter != characterLines.end()) {
+        if (currentCharacters.find(itCharacter->first) == currentCharacters.end()) {
+            delete itCharacter->second;
+            itCharacter = characterLines.erase(itCharacter);
+        } else {
+            ++itCharacter;
         }
     }
 

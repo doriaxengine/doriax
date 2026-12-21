@@ -2198,9 +2198,16 @@ void editor::Properties::handleComponentMenu(SceneProject* sceneProject, std::ve
 }
 
 bool editor::Properties::canAddComponent(SceneProject* sceneProject, Entity entity, ComponentType cpType) {
-    // Check if entity already has this component
     std::vector<ComponentType> existingComponents = Catalog::findComponents(sceneProject->scene, entity);
-    return std::find(existingComponents.begin(), existingComponents.end(), cpType) == existingComponents.end();
+    auto has = [&](ComponentType type){
+        return std::find(existingComponents.begin(), existingComponents.end(), type) != existingComponents.end();
+    };
+    // both would move the same Transform
+    if ((cpType == ComponentType::Body2DComponent && has(ComponentType::Character2DComponent)) ||
+        (cpType == ComponentType::Character2DComponent && has(ComponentType::Body2DComponent))) {
+        return false;
+    }
+    return !has(cpType);
 }
 
 Texture editor::Properties::getMaterialPreview(const Material& material, const std::string id, bool receiveIBL){
@@ -11713,6 +11720,32 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
     endTable();
 
+    ImGui::SeparatorText("Wind");
+    beginTable(cpType, getLabelSize("Affected by Wind"), "body2d_wind");
+    RowSettings affectedSettings;
+    affectedSettings.help = "Feels the scene wind, turned on in the scene Physics settings. Only dynamic bodies move.";
+    RowSettings windDragSettings;
+    windDragSettings.stepSize = 0.01f;
+    windDragSettings.help = "How much its own velocity counts against the air. 1 is a body moving through air, 0 feels the wind as if it stood still.";
+    RowSettings windLiftSettings;
+    windLiftSettings.stepSize = 0.01f;
+    windLiftSettings.help = "Push across the wind on capsule and polygon sides, like a sail. Circles get none.";
+    RowSettings windWakeSettings;
+    windWakeSettings.help = "Wakes the body when it sleeps. Off, a resting body stays still until something else wakes it.";
+    propertyRow(RowPropertyType::Bool, cpType, "affectedByWind", "Affected by Wind", sceneProject, entities, affectedSettings);
+    // any selected body that feels it can be tuned
+    bool anyWind = false;
+    for (Entity entity : entities){
+        Body2DComponent* selected = sceneProject->scene->findComponent<Body2DComponent>(entity);
+        anyWind |= selected && selected->affectedByWind;
+    }
+    if (anyWind) {
+        propertyRow(RowPropertyType::Float, cpType, "windDrag", "Drag", sceneProject, entities, windDragSettings);
+        propertyRow(RowPropertyType::Float, cpType, "windLift", "Lift", sceneProject, entities, windLiftSettings);
+        propertyRow(RowPropertyType::Bool, cpType, "windWake", "Wake", sceneProject, entities, windWakeSettings);
+    }
+    endTable();
+
     ImGui::SeparatorText("Shapes");
     ImGui::Text("Shapes: %zu", body.numShapes);
 
@@ -12963,6 +12996,74 @@ void editor::Properties::drawCharacter3DComponent(ComponentType cpType, ScenePro
     beginTable(cpType, getLabelSize("Category"), "character3d_collision");
     layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
     layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The categories it collides with, if their mask includes its category too. A team that leaves its own category out passes through its members.");
+    endTable();
+}
+
+void editor::Properties::drawCharacter2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    bool hasBody = false;
+    bool unevenScale = false;
+    bool rotated = false;
+    for (Entity entity : entities){
+        hasBody |= sceneProject->scene->findComponent<Body2DComponent>(entity) != nullptr;
+        if (Transform* transform = sceneProject->scene->findComponent<Transform>(entity)){
+            const Vector3 scale = transform->worldScale;
+            unevenScale |= !(scale.x > 0.0f) || std::fabs(scale.x - scale.y) > 1.0e-4f * scale.x;
+            rotated |= std::fabs(transform->worldRotation.getRoll()) > 1.0e-4f;
+        }
+    }
+    auto warning = [](const char* text){
+        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::WarningText);
+        ImGui::TextWrapped("%s %s", ICON_FA_TRIANGLE_EXCLAMATION, text);
+        ImGui::PopStyleColor();
+    };
+    if (hasBody){
+        warning("A Body2D on the same entity moves it instead, keep only one of them.");
+    }
+    if (unevenScale){
+        warning("Does not move with a different or negative scale on X and Y. Flip or stretch a child entity, like its sprite, instead.");
+    }
+    if (rotated){
+        ImGui::TextWrapped("%s The capsule always stands up against gravity, turning the entity only turns what it draws.", ICON_FA_CIRCLE_INFO);
+    }
+
+    RowSettings settingsSize;
+    settingsSize.stepSize = 1.0f;
+    settingsSize.format = "%.1f";
+
+    RowSettings settingsHeight = settingsSize;
+    settingsHeight.help = "Capsule standing on the entity origin, caps included, in points.";
+
+    RowSettings settingsRadius = settingsSize;
+    settingsRadius.help = "Of the capsule caps, in points.";
+
+    RowSettings settingsSlope;
+    settingsSlope.stepSize = 1.0f;
+    settingsSlope.format = "%.1f";
+    settingsSlope.floatMax = 90.0f;
+    settingsSlope.help = "Steepest ramp it walks up, it slides down steeper ones.";
+
+    RowSettings settingsStepDown = settingsSize;
+    settingsStepDown.help = "How far down it keeps to the ground walking down ramps and off small ledges, in points. 0 lets it fly off.";
+
+    RowSettings settingsValue;
+    settingsValue.stepSize = 0.01f;
+
+    RowSettings settingsAirControl;
+    settingsAirControl.help = "1 steers in the air as on the ground, 0 keeps its momentum.";
+
+    beginTable(cpType, getLabelSize("Gravity Factor"));
+    propertyRow(RowPropertyType::FloatPositive, cpType, "height", "Height", sceneProject, entities, settingsHeight);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "radius", "Radius", sceneProject, entities, settingsRadius);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "maxSlopeAngle", "Max Slope", sceneProject, entities, settingsSlope);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "stepDown", "Step Down", sceneProject, entities, settingsStepDown);
+    propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsValue);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "airControl", "Air Control", sceneProject, entities, settingsAirControl);
+    endTable();
+
+    ImGui::SeparatorText("Collision");
+    beginTable(cpType, getLabelSize("Category"), "character2d_collision");
+    layerMaskRow(cpType, "categoryBits", "Category", sceneProject, entities, 1, "What it is. Two collide only when each one's category is in the other's mask.");
+    layerMaskRow(cpType, "maskBits", "Mask", sceneProject, entities, 0xFFFF, "The bodies it stands on and bumps into. Sensors never block it and it sends them no events.");
     endTable();
 }
 
@@ -16374,6 +16475,8 @@ void editor::Properties::show(){
                     drawJoint3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Character3DComponent){
                     drawCharacter3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Character2DComponent){
+                    drawCharacter2DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::SoftBody3DComponent){
                     drawSoftBody3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Ragdoll3DComponent){
@@ -16712,7 +16815,8 @@ void editor::Properties::show(){
                 ImGui::SeparatorText("Physics");
 
                 if (ImGui::BeginTable("scene_physics_table", 2, tableFlags)) {
-                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize("Gravity"));
+                    const char* longestLabel = (sceneProject->sceneType == SceneType::SCENE_3D) ? "Gravity" : "Wind Velocity";
+                    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize(longestLabel));
                     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
                     if (sceneProject->sceneType == SceneType::SCENE_3D) {
@@ -16721,6 +16825,13 @@ void editor::Properties::show(){
                     } else {
                         drawScenePropertyRow<Vector2>(sceneProject, "physics_gravity_2d", "Gravity", ScenePropertyInputType::DragFloat, -1.0f, 0.0f, 1.0f,
                             "Gravity applied to 2D physics bodies (meters/s^2).");
+                        drawScenePropertyRow<bool>(sceneProject, "physics_wind_2d_enabled", "Wind Enabled", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                            "Blows on the 2D bodies marked Affected by Wind, every fixed step.\n"
+                            "Still air (zero velocity) slows the bodies that move through it.");
+                        if (doriax::editor::Catalog::getSceneProperty<bool>(sceneProject->scene, "physics_wind_2d_enabled")) {
+                            drawScenePropertyRow<Vector2>(sceneProject, "physics_wind_2d_velocity", "Wind Velocity", ScenePropertyInputType::DragFloat, -1.0f, 0.0f, 1.0f,
+                                "Air velocity in points/s, divided by the points per meter scale.");
+                        }
                     }
 
                     ImGui::EndTable();

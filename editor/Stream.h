@@ -419,6 +419,9 @@ namespace doriax::editor {
         static YAML::Node encodeCharacter3DComponent(const Character3DComponent& character);
         static Character3DComponent decodeCharacter3DComponent(const YAML::Node& node, const Character3DComponent* oldCharacter = nullptr);
 
+        static YAML::Node encodeCharacter2DComponent(const Character2DComponent& character);
+        static Character2DComponent decodeCharacter2DComponent(const YAML::Node& node, const Character2DComponent* oldCharacter = nullptr);
+
         static YAML::Node encodeSoftBody3DComponent(const SoftBody3DComponent& softBody);
         static SoftBody3DComponent decodeSoftBody3DComponent(const YAML::Node& node, const SoftBody3DComponent* oldSoftBody = nullptr);
 

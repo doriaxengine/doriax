@@ -10,6 +10,7 @@
 		17145B362FF7FC3B00543CB7 /* Light2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 17145B342FF7FC3B00543CB7 /* Light2DComponent.h */; };
 		26FACDB1F06BF12FF889F0E4 /* Skin2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = AB6A38A6D1BED0ED5942DBA9 /* Skin2DComponent.h */; };
 		668E0695C737FAE2DC25EC26 /* Ragdoll2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = AE15DDE7FC9D738F2AB2D5AF /* Ragdoll2DComponent.h */; };
+		60632A8A0F029ED933C27217 /* Character2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 5E89E07D4BC5B35B415760B0 /* Character2DComponent.h */; };
 		6EC00106B5E40F3A534E640D /* IK2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 75D88063CF7CD237536B7659 /* IK2DComponent.h */; };
 		E963275E8128793FFA788BC3 /* IK3DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = B6F31A7E5366A363DCD73AC8 /* IK3DComponent.h */; };
 		4CCDA81A68A9DF16E007E1A9 /* Bone2DComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C2C844CA0B139646D10940 /* Bone2DComponent.h */; };
@@ -1196,10 +1197,13 @@
 		71E8248E2A9C23A600C8E6F2 /* Joint2D.h in Headers */ = {isa = PBXBuildFile; fileRef = 71E824892A9C23A600C8E6F2 /* Joint2D.h */; };
 		71E8248F2A9C23A600C8E6F2 /* Body2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71E8248A2A9C23A600C8E6F2 /* Body2D.cpp */; };
 		6C5330431D3216652DB666BB /* Ragdoll2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6CBB02D12679A658D99A1746 /* Ragdoll2D.cpp */; };
+		4E35939E799FD1EB19FE22F5 /* Character2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 239C97B050975F875F273774 /* Character2D.cpp */; };
 		71E824902A9C23A600C8E6F2 /* Body2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71E8248A2A9C23A600C8E6F2 /* Body2D.cpp */; };
 		B64BE54BD5F9CE968A5F5AC8 /* Ragdoll2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6CBB02D12679A658D99A1746 /* Ragdoll2D.cpp */; };
+		3E27B346C126D8A7FD0D0BA9 /* Character2D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 239C97B050975F875F273774 /* Character2D.cpp */; };
 		71E824912A9C23A600C8E6F2 /* Body2D.h in Headers */ = {isa = PBXBuildFile; fileRef = 71E8248B2A9C23A600C8E6F2 /* Body2D.h */; };
 		8961F50AB4885019EEBB8DDB /* Ragdoll2D.h in Headers */ = {isa = PBXBuildFile; fileRef = A63B1E5F42B273A3D2259972 /* Ragdoll2D.h */; };
+		894D373F0A24D73A1622892F /* Character2D.h in Headers */ = {isa = PBXBuildFile; fileRef = 018F261481B86A4E0E7E3393 /* Character2D.h */; };
 		71E824942A9C242B00C8E6F2 /* PhysicsSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71E824922A9C242B00C8E6F2 /* PhysicsSystem.cpp */; };
 		71E824952A9C242B00C8E6F2 /* PhysicsSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71E824922A9C242B00C8E6F2 /* PhysicsSystem.cpp */; };
 		71E824962A9C242B00C8E6F2 /* PhysicsSystem.h in Headers */ = {isa = PBXBuildFile; fileRef = 71E824932A9C242B00C8E6F2 /* PhysicsSystem.h */; };
@@ -1548,6 +1552,7 @@
 		17145B342FF7FC3B00543CB7 /* Light2DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Light2DComponent.h; sourceTree = "<group>"; };
 		AB6A38A6D1BED0ED5942DBA9 /* Skin2DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Skin2DComponent.h; sourceTree = "<group>"; };
 		AE15DDE7FC9D738F2AB2D5AF /* Ragdoll2DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Ragdoll2DComponent.h; sourceTree = "<group>"; };
+		5E89E07D4BC5B35B415760B0 /* Character2DComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Character2DComponent.h; sourceTree = "<group>"; };
 		75D88063CF7CD237536B7659 /* IK2DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IK2DComponent.h; sourceTree = "<group>"; };
 		B6F31A7E5366A363DCD73AC8 /* IK3DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IK3DComponent.h; sourceTree = "<group>"; };
 		20C2C844CA0B139646D10940 /* Bone2DComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bone2DComponent.h; sourceTree = "<group>"; };
@@ -3110,8 +3115,10 @@
 		71E824892A9C23A600C8E6F2 /* Joint2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Joint2D.h; sourceTree = "<group>"; };
 		71E8248A2A9C23A600C8E6F2 /* Body2D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Body2D.cpp; sourceTree = "<group>"; };
 		6CBB02D12679A658D99A1746 /* Ragdoll2D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Ragdoll2D.cpp; sourceTree = "<group>"; };
+		239C97B050975F875F273774 /* Character2D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Character2D.cpp; sourceTree = "<group>"; };
 		71E8248B2A9C23A600C8E6F2 /* Body2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Body2D.h; sourceTree = "<group>"; };
 		A63B1E5F42B273A3D2259972 /* Ragdoll2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Ragdoll2D.h; sourceTree = "<group>"; };
+		018F261481B86A4E0E7E3393 /* Character2D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Character2D.h; sourceTree = "<group>"; };
 		71E824922A9C242B00C8E6F2 /* PhysicsSystem.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PhysicsSystem.cpp; sourceTree = "<group>"; };
 		71E824932A9C242B00C8E6F2 /* PhysicsSystem.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PhysicsSystem.h; sourceTree = "<group>"; };
 		71EA6DA12AE20B8C00CA9A75 /* Contact3D.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Contact3D.h; sourceTree = "<group>"; };
@@ -4400,6 +4407,7 @@
 				17145B342FF7FC3B00543CB7 /* Light2DComponent.h */,
 				AB6A38A6D1BED0ED5942DBA9 /* Skin2DComponent.h */,
 				AE15DDE7FC9D738F2AB2D5AF /* Ragdoll2DComponent.h */,
+				5E89E07D4BC5B35B415760B0 /* Character2DComponent.h */,
 				75D88063CF7CD237536B7659 /* IK2DComponent.h */,
 				B6F31A7E5366A363DCD73AC8 /* IK3DComponent.h */,
 				20C2C844CA0B139646D10940 /* Bone2DComponent.h */,
@@ -5887,8 +5895,10 @@
 			children = (
 				71E8248A2A9C23A600C8E6F2 /* Body2D.cpp */,
 				6CBB02D12679A658D99A1746 /* Ragdoll2D.cpp */,
+				239C97B050975F875F273774 /* Character2D.cpp */,
 				71E8248B2A9C23A600C8E6F2 /* Body2D.h */,
 				A63B1E5F42B273A3D2259972 /* Ragdoll2D.h */,
+				018F261481B86A4E0E7E3393 /* Character2D.h */,
 				7105CAB02AD61CB6007C91BA /* Body3D.cpp */,
 				7105CAAF2AD61CB5007C91BA /* Body3D.h */,
 				BD9C66B3AD3C2D6D1A3D1FA7 /* Character3D.cpp */,
@@ -6154,6 +6164,7 @@
 				1721303C2FB012BD00390DC2 /* SoundPool.h in Headers */,
 				71E824912A9C23A600C8E6F2 /* Body2D.h in Headers */,
 				8961F50AB4885019EEBB8DDB /* Ragdoll2D.h in Headers */,
+				894D373F0A24D73A1622892F /* Character2D.h in Headers */,
 				718FDDFA2837CA9A00AF314C /* hlsl5.h in Headers */,
 				7170A3D82818A8A30003E965 /* Fog.h in Headers */,
 				71BE624525B1DB9E006D6E02 /* TexturePool.h in Headers */,
@@ -6225,6 +6236,7 @@
 				17145B362FF7FC3B00543CB7 /* Light2DComponent.h in Headers */,
 				26FACDB1F06BF12FF889F0E4 /* Skin2DComponent.h in Headers */,
 				668E0695C737FAE2DC25EC26 /* Ragdoll2DComponent.h in Headers */,
+				60632A8A0F029ED933C27217 /* Character2DComponent.h in Headers */,
 				6EC00106B5E40F3A534E640D /* IK2DComponent.h in Headers */,
 				E963275E8128793FFA788BC3 /* IK3DComponent.h in Headers */,
 				4CCDA81A68A9DF16E007E1A9 /* Bone2DComponent.h in Headers */,
@@ -7669,6 +7681,7 @@
 				71C005D2D2E7A0100C91BA00 /* MeshLodPool.cpp in Sources */,
 				71E824902A9C23A600C8E6F2 /* Body2D.cpp in Sources */,
 				B64BE54BD5F9CE968A5F5AC8 /* Ragdoll2D.cpp in Sources */,
+				3E27B346C126D8A7FD0D0BA9 /* Character2D.cpp in Sources */,
 				71AD5E702E9F2B86004951AB /* ScriptBase.cpp in Sources */,
 				71E5450A284D5BB700C68FAB /* RotateTracks.cpp in Sources */,
 				71C33FBD2A315918007A5822 /* Model.cpp in Sources */,
@@ -7890,6 +7903,7 @@
 				71C005E2D2E7A0100C91BA00 /* MeshLodPool.cpp in Sources */,
 				71E8248F2A9C23A600C8E6F2 /* Body2D.cpp in Sources */,
 				6C5330431D3216652DB666BB /* Ragdoll2D.cpp in Sources */,
+				4E35939E799FD1EB19FE22F5 /* Character2D.cpp in Sources */,
 				71AD5E732E9F2B86004951AB /* ScriptBase.cpp in Sources */,
 				71E54509284D5BB700C68FAB /* RotateTracks.cpp in Sources */,
 				71C33FBC2A315918007A5822 /* Model.cpp in Sources */,

@@ -1302,3 +1302,76 @@ void Body2D::applyAngularImpulse(float impulse, bool wake){
     b2Body_ApplyAngularImpulse(body.body, impulse, wake);
 }
 
+void Body2D::applyWind(Vector2 velocity, float drag, float lift, bool wake){
+    applyShapesWind(-1, velocity, drag, lift, wake);
+}
+
+void Body2D::applyWind(size_t shapeIndex, Vector2 velocity, float drag, float lift, bool wake){
+    Body2DComponent& body = getComponent<Body2DComponent>();
+
+    if (shapeIndex >= body.numShapes){
+        Log::error("Cannot find shape %zu of body", shapeIndex);
+        return;
+    }
+    applyShapesWind((int)shapeIndex, velocity, drag, lift, wake);
+}
+
+void Body2D::applyShapesWind(int shapeIndex, Vector2 velocity, float drag, float lift, bool wake){
+    if (refuseBodyChange()) return;
+
+    Body2DComponent& body = getComponent<Body2DComponent>();
+    std::shared_ptr<PhysicsSystem> physics = scene->getSystem<PhysicsSystem>();
+
+    // shapes added this frame are built now, so they feel the next step
+    if (b2Body_IsValid(body.body) && (body.needReloadBody || body.needUpdateShapes)){
+        physics->loadBody2D(entity);
+    }
+    checkBody(body);
+
+    float pointsToMeterScale = getPointsToMeterScale();
+    b2Vec2 wind = {velocity.x / pointsToMeterScale, velocity.y / pointsToMeterScale};
+    if (!physics->applyWind2D(body, shapeIndex, wind, drag, lift, wake)){
+        Log::error("Wind velocity, drag and lift must be finite");
+    }
+}
+
+void Body2D::setAffectedByWind(bool affectedByWind){
+    getComponent<Body2DComponent>().affectedByWind = affectedByWind;
+}
+
+void Body2D::setWindDrag(float windDrag){
+    if (!std::isfinite(windDrag)){
+        Log::error("Wind drag must be finite");
+        return;
+    }
+    getComponent<Body2DComponent>().windDrag = windDrag;
+}
+
+void Body2D::setWindLift(float windLift){
+    if (!std::isfinite(windLift)){
+        Log::error("Wind lift must be finite");
+        return;
+    }
+    getComponent<Body2DComponent>().windLift = windLift;
+}
+
+void Body2D::setWindWake(bool windWake){
+    getComponent<Body2DComponent>().windWake = windWake;
+}
+
+bool Body2D::isAffectedByWind() const{
+    return getComponent<Body2DComponent>().affectedByWind;
+}
+
+float Body2D::getWindDrag() const{
+    return getComponent<Body2DComponent>().windDrag;
+}
+
+float Body2D::getWindLift() const{
+    return getComponent<Body2DComponent>().windLift;
+}
+
+bool Body2D::isWindWake() const{
+    return getComponent<Body2DComponent>().windWake;
+}
+

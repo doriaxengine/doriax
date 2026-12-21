@@ -2297,7 +2297,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             if (!project->isPhysics2DEnabled()) {
                 warnDroppedPhysics("2D", [](Scene* scene) {
                     return scene->getComponentArray<Body2DComponent>()->size() > 0 || scene->getComponentArray<Joint2DComponent>()->size() > 0
-                        || scene->getComponentArray<Ragdoll2DComponent>()->size() > 0;
+                        || scene->getComponentArray<Ragdoll2DComponent>()->size() > 0 || scene->getComponentArray<Character2DComponent>()->size() > 0;
                 });
             }
             if (!project->isPhysics3DEnabled()) {
@@ -4726,7 +4726,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
     if (!project->isPhysics2DEnabled()) {
         removeProjectLinesContaining("DORIAX_PHYSICS_2D,");
         excludedPhysicsSources.insert(excludedPhysicsSources.end(), {
-            "Body2D.cpp", "Contact2D.cpp", "Joint2D.cpp", "Manifold2D.cpp", "Ragdoll2D.cpp"
+            "Body2D.cpp", "Character2D.cpp", "Contact2D.cpp", "Joint2D.cpp", "Manifold2D.cpp", "Ragdoll2D.cpp"
         });
         if (!unlinkBackend("box2d")) return false;
     }

@@ -18,6 +18,7 @@
 #include "manager/BundleManager.h"
 #include "object/EntityHandle.h"
 #include "util/Color.h"
+#include <cmath>
 
 using namespace doriax;
 
@@ -803,6 +804,30 @@ void Scene::setGravity3D(Vector3 gravity){
 
 void Scene::setGravity3D(float x, float y, float z){
     getSystem<PhysicsSystem>()->setGravity3D(x, y, z);
+}
+
+void Scene::setWind2DEnabled(bool enabled){
+    settings.wind2DEnabled = enabled;
+}
+
+bool Scene::isWind2DEnabled() const{
+    return settings.wind2DEnabled;
+}
+
+void Scene::setWind2DVelocity(Vector2 velocity){
+    if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y)){
+        Log::error("Wind 2D velocity must be finite");
+        return;
+    }
+    settings.wind2DVelocity = velocity;
+}
+
+void Scene::setWind2DVelocity(float x, float y){
+    setWind2DVelocity(Vector2(x, y));
+}
+
+Vector2 Scene::getWind2DVelocity() const{
+    return settings.wind2DVelocity;
 }
 
 void Scene::setDefaultMeshShader(const std::string& path){

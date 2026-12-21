@@ -46,6 +46,7 @@
 #include "component/Bone2DComponent.h"
 #include "component/ButtonComponent.h"
 #include "component/CameraComponent.h"
+#include "component/Character2DComponent.h"
 #include "component/Character3DComponent.h"
 #include "component/ColorActionComponent.h"
 #include "component/FogComponent.h"
@@ -150,6 +151,7 @@
 #include "object/Points.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "object/physics/Body2D.h"
+#include "object/physics/Character2D.h"
 #include "object/physics/Contact2D.h"
 #include "object/physics/Joint2D.h"
 #include "object/physics/Manifold2D.h"

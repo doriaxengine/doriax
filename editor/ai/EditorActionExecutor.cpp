@@ -866,6 +866,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"body2d", EntityCreationType::BODY2D},
         {"body3d", EntityCreationType::BODY3D},
         {"character3d", EntityCreationType::CHARACTER3D},
+        {"character2d", EntityCreationType::CHARACTER2D},
         {"cloth3d", EntityCreationType::CLOTH3D},
         {"sky", EntityCreationType::SKY},
         {"fog", EntityCreationType::FOG},
@@ -1214,7 +1215,7 @@ std::string doriaxCppScriptGuide(bool cppSubclass, const std::string& parentClas
               << "For mesh/cube color on a Mesh entity, prefer cpp_subclass extending Mesh (or Shape), not ScriptBase.";
     }
     guide << " Continuous Body2D/Body3D forces or torques MUST run in onFixedUpdate, since each physics world accumulates force calls until its next fixed step and applying them in onUpdate or onPostUpdate is render-frame-rate-dependent; velocity control and physics-driving input polling belong there too. Do not multiply forces or torques by Engine::getDeltatime(); the physics engine integrates them over the fixed step. "
-          << "Bodies and characters are drawn interpolated between fixed steps, so a camera or anything else following one reads Object::getWorldPosition(), not the getPosition() of Body2D, Body3D or Character3D, which move once per step. "
+          << "Bodies and characters are drawn interpolated between fixed steps, so a camera or anything else following one reads Object::getWorldPosition(), not the getPosition() of Body2D, Body3D, Character2D or Character3D, which move once per step. "
           << "A dynamic body's mass comes from its shape and density, not from an authored number, and 3D and 2D differ: 3D mass is volume * density with default density 1000 (kg/m3), so a radius-1 sphere is about 4189 kg and needs roughly 4189 N per 1 m/s2, while 2D mass is area * density with default density 1 (2D sizes are points scaled by pointsToMeterScale2D, 64 by default). Compute forces as mass * desired acceleration using getMass() instead of guessing a magnitude, and if the motion needs an implausible force, lower the shape density or shrink the shape rather than inflating the force (Body3D::setMass writes only the live body and is lost on reload). "
           << "Use ONLY C++ symbols (types, methods, macros, enums, overloads) that exist in the Doriax engine source; if it is not in the source it does not exist, so never invent it or borrow it from another engine. For exact signatures, overloads, enum values, and macros, grep the real headers with search_engine_source and read them with read_engine_source (e.g. core/Input.h, core/math/Quaternion.h) instead of guessing from search_engine_api, which uses Lua-style names and omits C++ overloads. Watch the common trap: keyboard key codes in C++ are D_KEY_* macros from \"Input.h\" (Input::KEY_* is Lua-only), so look up the exact macro and any constructor overloads (e.g. Quaternion) in source before using them. "
           << "Verified entity-control recipe: on an Object wrapper (Object obj(getScene(), getEntity()), or directly on this in a cpp_subclass) read obj.getPosition()/obj.getRotation() and write obj.setPosition(x, y, z)/obj.setRotation(q). Object has NO getForward()/getDirection(); get a facing vector by rotating a basis vector with the rotation, e.g. Vector3 forward = obj.getRotation() * Vector3(0, 0, -1) (Quaternion also has xAxis()/yAxis()/zAxis()). Build an axis-angle rotation with the ANGLE FIRST: Quaternion(float angle, const Vector3& axis), e.g. Quaternion(speed * Engine::getDeltatime(), Vector3(0, 1, 0)) -- never Quaternion(axis, angle). "
@@ -2314,6 +2315,8 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["shadows_quality"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<ShadowQuality>(scene, "shadows_quality"))}};
     props["shadows_2d_quality"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<ShadowQuality>(scene, "shadows_2d_quality"))}};
     props["physics_gravity_2d"] = {{"type", "vector2"}, {"value", vector2Json(Catalog::getSceneProperty<Vector2>(scene, "physics_gravity_2d"))}};
+    props["physics_wind_2d_enabled"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "physics_wind_2d_enabled")}};
+    props["physics_wind_2d_velocity"] = {{"type", "vector2"}, {"value", vector2Json(Catalog::getSceneProperty<Vector2>(scene, "physics_wind_2d_velocity"))}};
     props["physics_gravity_3d"] = {{"type", "vector3"}, {"value", vector3Json(Catalog::getSceneProperty<Vector3>(scene, "physics_gravity_3d"))}};
     Json shaderParameters = Json::object();
     for (const auto& parameter : scene->getShaderParameterDefaults()) {
@@ -3236,6 +3239,10 @@ ActionResult EditorActionExecutor::addComponent(const Json& arguments) {
     if (hasComponent(sceneProject->scene, entity, component)) {
         return failResult("Entity already has component.");
     }
+    if ((component == ComponentType::Body2DComponent && hasComponent(sceneProject->scene, entity, ComponentType::Character2DComponent)) ||
+        (component == ComponentType::Character2DComponent && hasComponent(sceneProject->scene, entity, ComponentType::Body2DComponent))) {
+        return failResult("An entity cannot have both a Body2DComponent and a Character2DComponent, they would move the same Transform. Put the other one on a separate entity.");
+    }
     CommandHandle::get(sceneId)->addCommandNoMerge(new AddComponentCmd(project, sceneId, entity, component));
     return okResult("Added component through the command history.");
 }
@@ -3642,6 +3649,9 @@ ActionResult EditorActionExecutor::addBody2DShape(const Json& arguments) {
 
     Entity entity = resolveEntity(sceneProject, arguments);
     if (entity == NULL_ENTITY) return failResult("Entity not found.");
+    if (sceneProject->scene->findComponent<Character2DComponent>(entity)) {
+        return failResult("This entity has a Character2DComponent, its capsule (height and radius) is its only shape. Add bodies to other entities.");
+    }
 
     const std::string shapeName = lower(arguments.value("shape_type", ""));
     Shape2D shape;
@@ -4012,10 +4022,10 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
             return failResult(property + " requires vector3_value.");
         }
         cmd = new ScenePropertyCmd<Vector3>(project, sceneId, property, value);
-    } else if (property == "physics_gravity_2d") {
+    } else if (property == "physics_gravity_2d" || property == "physics_wind_2d_velocity") {
         Vector2 value = Catalog::getSceneProperty<Vector2>(sceneProject->scene, property);
         if (!parseVector2(arguments.value("vector2_value", Json::object()), value)) {
-            return failResult("physics_gravity_2d requires vector2_value.");
+            return failResult(property + " requires vector2_value.");
         }
         cmd = new ScenePropertyCmd<Vector2>(project, sceneId, property, value);
     } else if (property.rfind("shader_parameter:", 0) == 0) {
@@ -4032,7 +4042,8 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
     } else if (property == "gtao_enabled" || property == "clustered_lighting" || property == "compute_skinning" || property == "mesh_lod_enabled" || property == "depth_prepass_enabled" ||
                property == "gtao_half_resolution" || property == "gtao_debug" || property == "ssr_enabled" ||
                property == "fixed_resolution_enabled" || property == "fixed_resolution_integer_scale" ||
-               property == "fixed_resolution_smooth_scroll" || property == "bloom_enabled" || property == "hdr_enabled") {
+               property == "fixed_resolution_smooth_scroll" || property == "bloom_enabled" || property == "hdr_enabled" ||
+               property == "physics_wind_2d_enabled") {
         if (!arguments.contains("bool_value") || !arguments["bool_value"].is_boolean()) {
             return failResult(property + " requires bool_value.");
         }

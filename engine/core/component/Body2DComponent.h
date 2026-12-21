@@ -81,6 +81,12 @@ namespace doriax{
         bool needUpdateShapes = true;
 
         BodyType type = BodyType::STATIC;
+        // pushed by the scene wind each step when the scene has it on
+        bool affectedByWind = false;
+        float windDrag = 1.0f;
+        float windLift = 0.0f;
+        bool windWake = false;
+
         bool newBody = true;
         Vector2 loadedScale = Vector2::UNIT_SCALE;
         // kinematic, moving to its Transform with a velocity

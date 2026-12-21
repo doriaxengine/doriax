@@ -16,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <cfloat>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -1216,6 +1217,50 @@ void PhysicsSystem::explode2D(Vector2 position, float radius, float falloff, flo
 
     b2World_Explode(world2D, &explosionDef);
 }
+
+bool PhysicsSystem::applyWind2D(const Body2DComponent& body, int shapeIndex, b2Vec2 wind, float drag, float lift, bool wake){
+    if (!b2IsValidVec2(wind) || !b2IsValidFloat(drag) || !b2IsValidFloat(lift)){
+        return false;
+    }
+    // Box2D asserts on a disabled body, and the world is locked while stepping
+    if (steppingWorld2D || !b2Body_IsValid(body.body) || !b2Body_IsEnabled(body.body)){
+        return true;
+    }
+    if (b2Body_GetType(body.body) != b2_dynamicBody || (!wake && !b2Body_IsAwake(body.body))){
+        return true;
+    }
+
+    size_t first = (shapeIndex < 0) ? 0 : (size_t)shapeIndex;
+    size_t last = (shapeIndex < 0) ? body.numShapes : std::min(first + 1, body.numShapes);
+    for (size_t i = first; i < last; i++){
+        const Shape2D& shape = body.shapes[i];
+        // sensors feel no air, Box2D skips segments and chains itself
+        auto blow = [&](b2ShapeId shapeId){
+            if (b2Shape_IsValid(shapeId) && !b2Shape_IsSensor(shapeId)){
+                b2Shape_ApplyWind(shapeId, wind, drag, lift, wake);
+            }
+        };
+        blow(shape.shape);
+        for (b2ShapeId tileShape : shape.tileShapes){
+            blow(tileShape);
+        }
+    }
+
+    return true;
+}
+
+void PhysicsSystem::applySceneWind2D(){
+    Vector2 velocity = scene->getWind2DVelocity();
+    b2Vec2 wind = {velocity.x / pointsToMeterScale2D, velocity.y / pointsToMeterScale2D};
+
+    auto bodies2d = scene->getComponentArray<Body2DComponent>();
+    for (size_t i = 0; i < bodies2d->size(); i++){
+        const Body2DComponent& body = bodies2d->getComponentFromIndex(i);
+        if (body.affectedByWind){
+            applyWind2D(body, -1, wind, body.windDrag, body.windLift, body.windWake);
+        }
+    }
+}
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
@@ -2396,6 +2441,11 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
 void PhysicsSystem::createBody2D(Entity entity){
     Signature signature = scene->getSignature(entity);
 
+    // both would move the same Transform
+    if (signature.test(scene->getComponentId<Character2DComponent>())){
+        Log::error("Cannot add a Body2D to entity %u, it has a Character2D", entity);
+        return;
+    }
     if (!signature.test(scene->getComponentId<Body2DComponent>())){
         scene->addComponent<Body2DComponent>(entity);
         //loadBody2D(entity);
@@ -2409,6 +2459,556 @@ void PhysicsSystem::removeBody2D(Entity entity){
         destroyBody2D(scene->getComponent<Body2DComponent>(entity));
         scene->removeComponent<Body2DComponent>(entity);
     }
+}
+
+void PhysicsSystem::createCharacter2D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (signature.test(scene->getComponentId<Body2DComponent>())){
+        Log::error("Cannot add a Character2D to entity %u, it has a Body2D", entity);
+        return;
+    }
+    if (!signature.test(scene->getComponentId<Character2DComponent>())){
+        scene->addComponent<Character2DComponent>(entity);
+    }
+}
+
+void PhysicsSystem::removeCharacter2D(Entity entity){
+    Signature signature = scene->getSignature(entity);
+
+    if (signature.test(scene->getComponentId<Character2DComponent>())){
+        scene->removeComponent<Character2DComponent>(entity);
+    }
+}
+
+namespace{
+    // Box2D's B2_LINEAR_SLOP, a contact may sink this far
+    const float CHARACTER_SLOP_2D = 0.005f;
+    const int MAX_CHARACTER_PLANES_2D = 16;
+    const int MAX_CHARACTER_ITERATIONS_2D = 8;
+
+    struct CharacterPlanes2D{
+        // room for a wall before each plane
+        b2CollisionPlane planes[2 * MAX_CHARACTER_PLANES_2D];
+        b2ShapeId shapes[2 * MAX_CHARACTER_PLANES_2D];
+        bool wall[2 * MAX_CHARACTER_PLANES_2D];
+        // dynamic bodies push with a limit, so static ground always wins
+        bool soft[2 * MAX_CHARACTER_PLANES_2D];
+        // their speed towards the character, m/s
+        float approach[2 * MAX_CHARACTER_PLANES_2D];
+        int count = 0;
+    };
+
+    // sensors never hold it, a full list keeps the deepest
+    bool addCharacterPlane2D(b2ShapeId shapeId, const b2PlaneResult* result, void* context){
+        if (b2Shape_IsSensor(shapeId)){
+            return true;
+        }
+        CharacterPlanes2D* planes = static_cast<CharacterPlanes2D*>(context);
+        int slot = planes->count;
+        if (slot == MAX_CHARACTER_PLANES_2D){
+            slot = 0;
+            for (int i = 1; i < planes->count; i++){
+                if (planes->planes[i].plane.offset < planes->planes[slot].plane.offset){
+                    slot = i;
+                }
+            }
+            if (result->plane.offset <= planes->planes[slot].plane.offset){
+                return true;
+            }
+        }else{
+            planes->count++;
+        }
+        planes->planes[slot] = {result->plane, FLT_MAX, 0.0f, true};
+        planes->shapes[slot] = shapeId;
+        planes->wall[slot] = false;
+        b2BodyId body = b2Shape_GetBody(shapeId);
+        planes->soft[slot] = b2Body_GetType(body) == b2_dynamicBody;
+        planes->approach[slot] = 0.0f;
+        if (planes->soft[slot]){
+            // Box2D 3.2 leaves the point in the body frame, check again on an update
+            b2Vec2 velocity = b2Body_GetLocalPointVelocity(body, result->point);
+            planes->approach[slot] = std::max(b2Dot(velocity, result->plane.normal), 0.0f);
+        }
+        return true;
+    }
+
+    // with walls, a steep slope gets one before it, so it is never climbed
+    void collideCharacter2D(b2WorldId world, b2Vec2 position, const b2Capsule& capsule, b2QueryFilter filter, b2Vec2 up, float maxSlopeCos, bool walls, CharacterPlanes2D& planes){
+        planes.count = 0;
+        b2World_CollideMover(world, position, &capsule, filter, addCharacterPlane2D, &planes);
+        if (!walls){
+            return;
+        }
+
+        int count = planes.count;
+        for (int i = 0; i < count; i++){
+            float d = b2Dot(planes.planes[i].plane.normal, up);
+            if (d > 1.0e-3f && d < maxSlopeCos){
+                planes.count++;
+            }
+        }
+        // back to front, each plane lands at or after where it was
+        int out = planes.count;
+        for (int i = count - 1; i >= 0; i--){
+            const b2CollisionPlane plane = planes.planes[i];
+            const b2ShapeId shape = planes.shapes[i];
+            const bool soft = planes.soft[i];
+            const float approach = planes.approach[i];
+            out--;
+            planes.planes[out] = plane;
+            planes.shapes[out] = shape;
+            planes.wall[out] = false;
+            planes.soft[out] = soft;
+            planes.approach[out] = approach;
+            float d = b2Dot(plane.plane.normal, up);
+            if (d > 1.0e-3f && d < maxSlopeCos){
+                out--;
+                b2Vec2 across = b2Normalize(b2MulSub(plane.plane.normal, d, up));
+                // only blocks, never pushes out
+                planes.planes[out] = {{across, CHARACTER_SLOP_2D}, FLT_MAX, 0.0f, true};
+                planes.shapes[out] = shape;
+                planes.wall[out] = true;
+                planes.soft[out] = soft;
+                planes.approach[out] = 0.0f;
+            }
+        }
+    }
+
+    struct CharacterHit2D{
+        float fraction = 1.0f;
+        b2Vec2 normal = b2Vec2_zero;
+        bool hit = false;
+    };
+
+    // the closest solid hit, one it starts inside is left to the planes
+    float castCharacter2D(b2ShapeId shapeId, b2Pos point, b2Vec2 normal, float fraction, void* context){
+        if (b2Shape_IsSensor(shapeId) || fraction == 0.0f){
+            return -1.0f;
+        }
+        CharacterHit2D* hit = static_cast<CharacterHit2D*>(context);
+        if (fraction < hit->fraction){
+            hit->fraction = fraction;
+            hit->normal = normal;
+            hit->hit = true;
+        }
+        return fraction;
+    }
+
+    float sweepCharacter2D(b2WorldId world, b2Vec2 position, const b2Capsule& capsule, b2Vec2 delta, b2QueryFilter filter, CharacterHit2D& hit){
+        hit = CharacterHit2D();
+        if (b2LengthSquared(delta) == 0.0f){
+            return 1.0f;
+        }
+        b2ShapeProxy proxy = b2MakeProxy(&capsule.center1, 2, capsule.radius);
+        b2World_CastShape(world, position, &proxy, delta, filter, castCharacter2D, &hit);
+        return hit.fraction;
+    }
+
+    bool blockCharacter2D(b2ShapeId shapeId, void* context){
+        if (b2Shape_IsSensor(shapeId)){
+            return true;
+        }
+        *static_cast<bool*>(context) = true;
+        return false;
+    }
+
+    // relative to the feet, along up
+    b2Capsule makeCharacterCapsule2D(b2Vec2 up, float height, float radius){
+        float top = std::max(height - radius, radius + CHARACTER_SLOP_2D);
+        return {b2MulSV(radius, up), b2MulSV(top, up), radius};
+    }
+
+    // a wall is never walkable, cos(90) rounds below zero
+    float characterSlopeCos2D(const Character2DComponent& character){
+        return std::max(std::cos(Angle::degToRad(std::clamp(character.maxSlopeAngle, 0.0f, 90.0f))), 1.0e-3f);
+    }
+
+    void clearCharacterGround2D(Character2DComponent& character){
+        character.groundState = Character2DGroundState::IN_AIR;
+        character.groundNormal = b2Vec2_zero;
+        character.groundVelocity = b2Vec2_zero;
+        character.groundBody = b2_nullBodyId;
+        character.groundEntity = NULL_ENTITY;
+    }
+}
+
+b2Vec2 PhysicsSystem::getCharacter2DUp() const{
+    float length = gravity2D.length();
+    if (length > 0.0f){
+        return {-gravity2D.x / length, -gravity2D.y / length};
+    }
+    return {0.0f, 1.0f};
+}
+
+bool PhysicsSystem::getCharacter2DCapsule(Entity entity, Character2DComponent& character, b2Capsule& capsule){
+    Vector2 scale = entityWorldScale2D(scene, entity);
+    bool uniform = scale.x > 0.0f && std::fabs(scale.x - scale.y) <= 1.0e-4f * scale.x;
+    bool sized = character.height > 0.0f && character.radius > 0.0f && std::isfinite(character.height) && std::isfinite(character.radius);
+    if (!uniform || !sized){
+        if (!character.loggedInvalid){
+            if (!uniform){
+                Log::error("Character2D entity %u needs a uniform positive scale, flip or rotate a child entity instead", entity);
+            }else{
+                Log::error("Character2D entity %u needs a height and radius above zero", entity);
+            }
+            character.loggedInvalid = true;
+        }
+        return false;
+    }
+
+    float toMeters = scale.x / pointsToMeterScale2D;
+    capsule = makeCharacterCapsule2D(getCharacter2DUp(), character.height * toMeters, character.radius * toMeters);
+    return true;
+}
+
+bool PhysicsSystem::loadCharacter2D(Entity entity){
+    Character2DComponent* character = scene->findComponent<Character2DComponent>(entity);
+    if (!character){
+        return false;
+    }
+
+    ensureWorld2D();
+    if (!b2World_IsValid(world2D)){
+        return false;
+    }
+
+    resolveWorldPose(scene, entity);
+    Transform* transform = scene->findComponent<Transform>(entity);
+    const Vector3 placed = transform ? transform->worldPosition : Vector3::ZERO;
+
+    character->position = {placed.x / pointsToMeterScale2D, placed.y / pointsToMeterScale2D};
+    character->previousPosition = character->position;
+    character->velocity = b2Vec2_zero;
+    character->syncedPosition = placed;
+    character->loaded = true;
+    character->stepped = false;
+    clearCharacterGround2D(*character);
+
+    // standing where it starts
+    findCharacter2DGround(entity, *character, true, true);
+
+    return true;
+}
+
+void PhysicsSystem::findCharacter2DGround(Entity entity, Character2DComponent& character, bool wasOnGround, bool sampleVelocity){
+    b2Capsule capsule;
+    // the step locks the world, the next one finds it
+    if (steppingWorld2D || !b2World_IsValid(world2D) || !getCharacter2DCapsule(entity, character, capsule)){
+        return;
+    }
+
+    const b2Vec2 up = getCharacter2DUp();
+    const float maxSlopeCos = characterSlopeCos2D(character);
+    const b2QueryFilter filter = {character.categoryBits, character.maskBits};
+
+    // a slop wider, so it finds the ground it touches
+    capsule.radius += CHARACTER_SLOP_2D;
+    character.loadedCategoryBits = character.categoryBits;
+    character.loadedMaskBits = character.maskBits;
+    CharacterPlanes2D found;
+    collideCharacter2D(world2D, character.position, capsule, filter, up, maxSlopeCos, false, found);
+    for (int i = 0; i < found.count; i++){
+        found.planes[i].plane.offset -= CHARACTER_SLOP_2D;
+    }
+
+    int walkable = -1;
+    int steep = -1;
+    for (int i = 0; i < found.count; i++){
+        float d = b2Dot(found.planes[i].plane.normal, up);
+        if (d >= maxSlopeCos){
+            if (walkable < 0 || d > b2Dot(found.planes[walkable].plane.normal, up)){
+                walkable = i;
+            }
+        }else if (d > 1.0e-3f){
+            if (steep < 0 || found.planes[i].plane.offset > found.planes[steep].plane.offset){
+                steep = i;
+            }
+        }
+    }
+
+    Character2DGroundState state = Character2DGroundState::IN_AIR;
+    int chosen = -1;
+    b2Vec2 normal = b2Vec2_zero;
+    if (walkable >= 0){
+        normal = found.planes[walkable].plane.normal;
+        b2Vec2 surface = b2Body_GetWorldPointVelocity(b2Shape_GetBody(found.shapes[walkable]), character.position);
+        // moving away from it is not standing on it
+        if (wasOnGround || b2Dot(b2Sub(character.velocity, surface), normal) <= 0.01f){
+            state = Character2DGroundState::ON_GROUND;
+            chosen = walkable;
+        }
+    }
+    if (state == Character2DGroundState::IN_AIR && steep >= 0){
+        state = Character2DGroundState::ON_STEEP_GROUND;
+        chosen = steep;
+        normal = found.planes[steep].plane.normal;
+        b2Vec2 surface = b2Body_GetWorldPointVelocity(b2Shape_GetBody(found.shapes[steep]), character.position);
+        // slopes it cannot slide down hold it up, like a V
+        if (b2Dot(b2Sub(character.velocity, surface), up) <= 1.0e-4f){
+            b2Vec2 sum = b2Vec2_zero;
+            for (int i = 0; i < found.count; i++){
+                if (b2Dot(found.planes[i].plane.normal, up) > 1.0e-3f){
+                    sum = b2Add(sum, found.planes[i].plane.normal);
+                }
+            }
+            b2PlaneSolverResult slide = b2SolvePlanes(b2Neg(up), found.planes, found.count);
+            if (b2LengthSquared(slide.delta) < 16.0f * CHARACTER_SLOP_2D * CHARACTER_SLOP_2D){
+                state = Character2DGroundState::ON_GROUND;
+                normal = b2Normalize(sum);
+            }
+        }
+    }
+
+    if (state == Character2DGroundState::IN_AIR){
+        clearCharacterGround2D(character);
+        return;
+    }
+    const b2BodyId ground = b2Shape_GetBody(found.shapes[chosen]);
+    // another ground moves at its own speed, a step keeps the one it was carried at
+    if (sampleVelocity || !B2_ID_EQUALS(ground, character.groundBody)){
+        character.groundVelocity = b2Body_GetWorldPointVelocity(ground, character.position);
+    }
+    character.groundState = state;
+    character.groundNormal = normal;
+    character.groundBody = ground;
+    character.groundAnchor = b2Body_GetLocalPoint(character.groundBody, character.position);
+    character.groundEntity = static_cast<Entity>(reinterpret_cast<uintptr_t>(b2Body_GetUserData(character.groundBody)));
+}
+
+void PhysicsSystem::setCharacter2DPosition(Entity entity, Character2DComponent& character, Vector2 position){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    resolveWorldPose(scene, entity);
+
+    // the next step takes it from the transform
+    if (steppingWorld2D || !character.loaded){
+        if (transform){
+            Vector3 world(position.x, position.y, transform->worldPosition.z);
+            setTransformWorldPose(scene, *transform, &world, NULL);
+        }
+        return;
+    }
+
+    // jumps, not interpolated
+    character.position = {position.x / pointsToMeterScale2D, position.y / pointsToMeterScale2D};
+    character.previousPosition = character.position;
+    findCharacter2DGround(entity, character, true, true);
+    updateTransformFromCharacter2D(entity, character, 1.0f);
+}
+
+bool PhysicsSystem::setCharacter2DShape(Entity entity, Character2DComponent& character, float height, float radius, bool checkFit){
+    if (!(height > 0.0f) || !(radius > 0.0f) || !std::isfinite(height) || !std::isfinite(radius)){
+        Log::error("Character2D needs a height and radius above zero");
+        return false;
+    }
+    if (steppingWorld2D){
+        Log::error("Cannot change a 2D character shape while the physics world is stepping");
+        return false;
+    }
+
+    if (checkFit && character.loaded && b2World_IsValid(world2D)){
+        resolveWorldPose(scene, entity);
+        Vector2 scale = entityWorldScale2D(scene, entity);
+        float toMeters = std::fabs(scale.x) / pointsToMeterScale2D;
+        b2Capsule capsule = makeCharacterCapsule2D(getCharacter2DUp(), height * toMeters, radius * toMeters);
+        // shrunk by the slop it may rest in
+        b2ShapeProxy proxy = b2MakeProxy(&capsule.center1, 2, std::max(capsule.radius - 2.0f * CHARACTER_SLOP_2D, 0.0f));
+        bool blocked = false;
+        b2World_OverlapShape(world2D, character.position, &proxy, {character.categoryBits, character.maskBits}, blockCharacter2D, &blocked);
+        if (blocked){
+            return false;
+        }
+    }
+
+    character.height = height;
+    character.radius = radius;
+    if (character.loaded){
+        findCharacter2DGround(entity, character, character.groundState == Character2DGroundState::ON_GROUND);
+    }
+
+    return true;
+}
+
+void PhysicsSystem::setCharacter2DVelocity(Character2DComponent& character, Vector2 velocity){
+    character.velocity = {velocity.x / pointsToMeterScale2D, velocity.y / pointsToMeterScale2D};
+
+    // up and away from the ground it stands on
+    if (character.groundState == Character2DGroundState::ON_GROUND && b2Dot(b2Sub(character.velocity, character.groundVelocity), character.groundNormal) > 1.0e-4f){
+        clearCharacterGround2D(character);
+    }
+}
+
+void PhysicsSystem::updateCharacter2D(Entity entity, Character2DComponent& character, float stepTime){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform){
+        return;
+    }
+    if (scene->findComponent<Body2DComponent>(entity)){
+        if (!character.loggedInvalid){
+            Log::error("Character2D entity %u also has a Body2D, only the body moves it", entity);
+            character.loggedInvalid = true;
+        }
+        // its ground may be gone when it moves again
+        character.stepped = false;
+        return;
+    }
+
+    resolveWorldPose(scene, entity);
+    b2Capsule capsule;
+    if (!getCharacter2DCapsule(entity, character, capsule)){
+        character.stepped = false;
+        return;
+    }
+    character.loggedInvalid = false;
+
+    if (!character.loaded && !loadCharacter2D(entity)){
+        return;
+    }
+
+    // moved by a script or an animation, it jumps there
+    const Vector3 placed = transform->worldPosition;
+    if (placed.x != character.syncedPosition.x || placed.y != character.syncedPosition.y || !b2IsValidVec2(character.position)){
+        character.position = {placed.x / pointsToMeterScale2D, placed.y / pointsToMeterScale2D};
+        character.syncedPosition = placed;
+        findCharacter2DGround(entity, character, true, true);
+    }else if (!character.stepped || character.kinematic){
+        // a held one is not carried, its ground can leave from under it
+        findCharacter2DGround(entity, character, true, true);
+    }else if (character.groundState != Character2DGroundState::IN_AIR
+            && (!b2Body_IsValid(character.groundBody) || !b2Body_IsEnabled(character.groundBody)
+                || character.categoryBits != character.loadedCategoryBits || character.maskBits != character.loadedMaskBits)){
+        // its ground was destroyed, disabled or filtered out since the last step
+        findCharacter2DGround(entity, character, true, true);
+    }
+    character.stepped = true;
+    character.previousPosition = character.position;
+
+    if (character.kinematic){
+        // a jump asked for while held does not wait for the release
+        character.needJump = false;
+        return;
+    }
+
+    const b2Vec2 up = getCharacter2DUp();
+    const b2Vec2 right = {up.y, -up.x};
+    const b2Vec2 gravity = {gravity2D.x * character.gravityFactor, gravity2D.y * character.gravityFactor};
+    const float maxSlopeCos = characterSlopeCos2D(character);
+    const b2QueryFilter filter = {character.categoryBits, character.maskBits};
+    const float moveSpeed = (character.moveVelocity.x * right.x + character.moveVelocity.y * right.y) / pointsToMeterScale2D;
+    const bool wasOnGround = character.groundState == Character2DGroundState::ON_GROUND;
+    const b2Vec2 start = character.position;
+
+    // carried by its support point, rotation included
+    b2Vec2 transport = b2Vec2_zero;
+    character.groundVelocity = b2Vec2_zero;
+    if (wasOnGround && b2Body_IsValid(character.groundBody)){
+        transport = b2Sub(b2Body_GetWorldPoint(character.groundBody, character.groundAnchor), character.position);
+        character.groundVelocity = b2MulSV(1.0f / stepTime, transport);
+    }
+
+    // velocity against the ground
+    b2Vec2 relative;
+    const bool jumped = character.needJump && wasOnGround;
+    if (jumped){
+        relative = b2Add(b2MulSV(moveSpeed, right), b2MulSV(character.jumpSpeed / pointsToMeterScale2D, up));
+        relative = b2MulAdd(relative, stepTime, gravity);
+    }else if (wasOnGround){
+        b2Vec2 tangent = {character.groundNormal.y, -character.groundNormal.x};
+        if (b2Dot(tangent, right) < 0.0f){
+            tangent = b2Neg(tangent);
+        }
+        relative = b2MulSV(moveSpeed, tangent);
+    }else{
+        b2Vec2 velocity = b2MulAdd(character.velocity, stepTime, gravity);
+        float across = b2Dot(velocity, right);
+        // a steep slope keeps its slide, input only steers away from it
+        if (character.groundState != Character2DGroundState::ON_STEEP_GROUND || b2Dot(right, character.groundNormal) * moveSpeed > 0.0f){
+            across += (moveSpeed - across) * std::clamp(character.airControl, 0.0f, 1.0f);
+        }
+        relative = b2Add(b2MulSV(across, right), b2MulSV(b2Dot(velocity, up), up));
+    }
+    character.needJump = false;
+
+    CharacterPlanes2D planes;
+    collideCharacter2D(world2D, character.position, capsule, filter, up, maxSlopeCos, true, planes);
+    // never pushed up a steep slope
+    for (int i = 0; i < planes.count; i++){
+        b2Vec2 normal = planes.planes[i].plane.normal;
+        if (planes.wall[i] && b2Dot(relative, normal) < 0.0f){
+            relative = b2MulSub(relative, b2Dot(relative, normal), normal);
+        }
+    }
+    character.velocity = b2Add(character.groundVelocity, relative);
+
+    const b2Vec2 target = b2Add(character.position, b2Add(transport, b2MulSV(stepTime, relative)));
+    CharacterHit2D hit;
+    for (int i = 0; i < MAX_CHARACTER_ITERATIONS_2D; i++){
+        if (i > 0){
+            collideCharacter2D(world2D, character.position, capsule, filter, up, maxSlopeCos, true, planes);
+        }
+        const b2Vec2 desired = b2Sub(target, character.position);
+        for (int k = 0; k < planes.count; k++){
+            if (planes.soft[k]){
+                // stops its own motion, shoved at the body's speed, never through what is static
+                float into = std::max(-b2Dot(desired, planes.planes[k].plane.normal), 0.0f);
+                planes.planes[k].pushLimit = into + planes.approach[k] * stepTime + 2.0f * CHARACTER_SLOP_2D;
+            }
+        }
+        b2PlaneSolverResult solved = b2SolvePlanes(desired, planes.planes, planes.count);
+        float fraction = sweepCharacter2D(world2D, character.position, capsule, solved.delta, filter, hit);
+        b2Vec2 moved = b2MulSV(fraction, solved.delta);
+        character.position = b2Add(character.position, moved);
+        if (b2LengthSquared(moved) < 0.01f * CHARACTER_SLOP_2D * CHARACTER_SLOP_2D){
+            break;
+        }
+        // out of passes on a surface the planes do not have yet
+        if (i == MAX_CHARACTER_ITERATIONS_2D - 1 && hit.hit){
+            character.velocity = b2MulSub(character.velocity, std::min(b2Dot(character.velocity, hit.normal), 0.0f), hit.normal);
+        }
+    }
+    character.velocity = b2ClipVector(character.velocity, planes.planes, planes.count);
+
+    findCharacter2DGround(entity, character, wasOnGround && !jumped);
+
+    // follows the ground down, never while rising
+    const float rise = b2Dot(b2Sub(b2Sub(character.position, start), transport), up);
+    const float stepDown = std::max(character.stepDown, 0.0f) / pointsToMeterScale2D;
+    if (wasOnGround && !jumped && character.groundState != Character2DGroundState::ON_GROUND && rise <= 1.0e-6f && stepDown > 0.0f){
+        const b2Vec2 down = b2MulSV(-stepDown, up);
+        float fraction = sweepCharacter2D(world2D, character.position, capsule, down, filter, hit);
+        if (hit.hit && b2Dot(hit.normal, up) >= maxSlopeCos){
+            character.position = b2MulAdd(character.position, fraction, down);
+            findCharacter2DGround(entity, character, true);
+        }
+    }
+
+    if (character.groundState == Character2DGroundState::ON_GROUND){
+        // along the ground only
+        b2Vec2 along = b2Sub(character.velocity, character.groundVelocity);
+        character.velocity = b2Add(character.groundVelocity, b2MulSub(along, b2Dot(along, character.groundNormal), character.groundNormal));
+    }
+
+    updateTransformFromCharacter2D(entity, character, 1.0f);
+}
+
+void PhysicsSystem::updateTransformFromCharacter2D(Entity entity, Character2DComponent& character, float alpha){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform || !character.loaded){
+        return;
+    }
+
+    b2Vec2 position = character.position;
+    if (interpolation && alpha < 1.0f){
+        position = b2Lerp(character.previousPosition, character.position, alpha);
+    }
+
+    // Box2D does not own Z, it is kept from the local position
+    Transform* parent = (transform->parent != NULL_ENTITY) ? scene->findComponent<Transform>(transform->parent) : NULL;
+    float z = parent ? (parent->modelMatrix * transform->position).z : transform->position.z;
+    Vector3 world(position.x * pointsToMeterScale2D, position.y * pointsToMeterScale2D, z);
+
+    setTransformWorldPose(scene, *transform, &world, NULL);
+    character.syncedPosition = world;
 }
 #endif
 
@@ -2943,6 +3543,8 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
 
     if (character->kinematic){
         character->syncedPosition = character->previousPosition;
+        // a jump asked for while held does not wait for the release
+        character->needJump = false;
         return;
     }
 
@@ -6448,6 +7050,17 @@ void PhysicsSystem::load(){
             joint.needUpdateJoint = false;
         }
     }
+
+    // a script may have loaded one before its ground was built
+    auto characters2d = scene->getComponentArray<Character2DComponent>();
+    for (size_t i = 0; i < characters2d->size(); i++){
+        Character2DComponent& character = characters2d->getComponentFromIndex(i);
+        if (character.loaded){
+            findCharacter2DGround(characters2d->getEntity(i), character, true, true);
+        }else{
+            loadCharacter2D(characters2d->getEntity(i));
+        }
+    }
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
@@ -6562,6 +7175,11 @@ void PhysicsSystem::fixedUpdate(double dt){
 
 #ifdef DORIAX_PHYSICS_2D
 	auto bodies2d = scene->getComponentArray<Body2DComponent>();
+	auto characters2d = scene->getComponentArray<Character2DComponent>();
+	// characters query the world, also without bodies
+	if (characters2d->size() > 0){
+		ensureWorld2D();
+	}
 
 	for (int i = 0; i < bodies2d->size(); i++){
 		Body2DComponent& body = bodies2d->getComponentFromIndex(i);
@@ -6612,6 +7230,11 @@ void PhysicsSystem::fixedUpdate(double dt){
     // With no 2D bodies the world was never created (lazy): skip all Box2D stepping/events.
     if (b2World_IsValid(world2D)){
         if (bodies2d->size() > 0 || ragdolls2d->size() > 0){
+            // bodies and shapes are synced, once a step whatever the substeps
+            if (scene->isWind2DEnabled()){
+                applySceneWind2D();
+            }
+
             int32_t subSteps = 4;
             steppingWorld2D = true;
             b2World_Step(world2D, fixedStep, subSteps);
@@ -6639,6 +7262,11 @@ void PhysicsSystem::fixedUpdate(double dt){
             }
 
             updateTransformFromBody2D(entity, *body, 1.0f, !followingPosition, !followingRotation);
+        }
+
+        // where the bodies are now, outside the locked step
+        for (size_t i = 0; i < characters2d->size(); i++){
+            updateCharacter2D(characters2d->getEntity(i), characters2d->getComponentFromIndex(i), fixedStep);
         }
 
         Box2DAux::manageEvents(scene, world2D);
@@ -6841,6 +7469,17 @@ void PhysicsSystem::interpolate(double alpha){
         // a script's change waits for the step, the rest is drawn on
         if (body.type != BodyType::STATIC && transform){
             updateTransformFromBody2D(entity, body, (float)alpha, !movedXY(*transform, body), transform->worldRotation == body.syncedRotation);
+        }
+    }
+
+    auto characters2d = scene->getComponentArray<Character2DComponent>();
+    for (size_t i = 0; i < characters2d->size(); i++){
+        Character2DComponent& character = characters2d->getComponentFromIndex(i);
+        Entity entity = characters2d->getEntity(i);
+        Transform* transform = scene->findComponent<Transform>(entity);
+
+        if (transform && transform->worldPosition.x == character.syncedPosition.x && transform->worldPosition.y == character.syncedPosition.y){
+            updateTransformFromCharacter2D(entity, character, (float)alpha);
         }
     }
 #endif

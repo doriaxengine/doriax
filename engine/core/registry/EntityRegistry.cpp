@@ -104,6 +104,7 @@ EntityRegistry::EntityRegistry() {
     registerMovable<Body2DComponent>(*this);
     registerMovable<Joint2DComponent>(*this);
     registerMovable<Ragdoll2DComponent>(*this);
+    registerMovable<Character2DComponent>(*this);
 #endif
 #ifdef DORIAX_PHYSICS_3D
     registerMovable<Body3DComponent>(*this);

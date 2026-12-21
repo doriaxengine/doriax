@@ -55,6 +55,7 @@
 #include "object/ui/TextEdit.h"
 #ifdef DORIAX_PHYSICS_2D
 #include "object/physics/Body2D.h"
+#include "object/physics/Character2D.h"
 #include "object/physics/Ragdoll2D.h"
 #include "object/physics/Joint2D.h"
 #endif
@@ -692,6 +693,7 @@ bool LuaBinding::pushEntityHandleByType(lua_State* L, doriax::Scene* scene, dori
     DISPATCH_TYPE(IK3D, "ik3d");
 #ifdef DORIAX_PHYSICS_2D
     DISPATCH_TYPE(Body2D, "body2d");
+    DISPATCH_TYPE(Character2D, "character2d");
     DISPATCH_TYPE(Joint2D, "joint2d");
     DISPATCH_TYPE(Ragdoll2D, "ragdoll2d");
 #endif

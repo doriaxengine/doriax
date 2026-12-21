@@ -150,7 +150,8 @@ namespace doriax::editor{
         Ragdoll2DComponent,
         Skin2DComponent,
         IK3DComponent,
-        ScrollViewComponent
+        ScrollViewComponent,
+        Character2DComponent
     };
 
     // a bit per ComponentType, as a bundle instance overrides them
@@ -317,6 +318,16 @@ namespace doriax::editor{
             else if (propertyName == "physics_gravity_2d") {
                 if constexpr (std::is_same_v<T, Vector2>) {
                     return scene->getGravity2D();
+                }
+            }
+            else if (propertyName == "physics_wind_2d_enabled") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    return scene->isWind2DEnabled();
+                }
+            }
+            else if (propertyName == "physics_wind_2d_velocity") {
+                if constexpr (std::is_same_v<T, Vector2>) {
+                    return scene->getWind2DVelocity();
                 }
             }
             else if (propertyName == "physics_gravity_3d") {
@@ -598,6 +609,12 @@ namespace doriax::editor{
             else if (propertyName == "physics_gravity_2d") {
                 if constexpr (std::is_same_v<T, Vector2>) return d.gravity2D;
             }
+            else if (propertyName == "physics_wind_2d_enabled") {
+                if constexpr (std::is_same_v<T, bool>) return d.wind2DEnabled;
+            }
+            else if (propertyName == "physics_wind_2d_velocity") {
+                if constexpr (std::is_same_v<T, Vector2>) return d.wind2DVelocity;
+            }
             else if (propertyName == "physics_gravity_3d") {
                 if constexpr (std::is_same_v<T, Vector3>) return d.gravity3D;
             }
@@ -787,6 +804,16 @@ namespace doriax::editor{
             else if (propertyName == "physics_gravity_2d") {
                 if constexpr (std::is_same_v<T, Vector2>) {
                     scene->setGravity2D(value);
+                }
+            }
+            else if (propertyName == "physics_wind_2d_enabled") {
+                if constexpr (std::is_same_v<T, bool>) {
+                    scene->setWind2DEnabled(value);
+                }
+            }
+            else if (propertyName == "physics_wind_2d_velocity") {
+                if constexpr (std::is_same_v<T, Vector2>) {
+                    scene->setWind2DVelocity(value);
                 }
             }
             else if (propertyName == "physics_gravity_3d") {

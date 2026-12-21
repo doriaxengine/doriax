@@ -71,6 +71,7 @@
 #include "component/Body2DComponent.h"
 #include "component/Joint2DComponent.h"
 #include "component/Ragdoll2DComponent.h"
+#include "component/Character2DComponent.h"
 #include "component/Body3DComponent.h"
 #include "component/Joint3DComponent.h"
 #include "component/Character3DComponent.h"
@@ -291,6 +292,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
 #ifdef DORIAX_PHYSICS_2D
         .addFunction("createBody2D", &PhysicsSystem::createBody2D)
         .addFunction("removeBody2D", &PhysicsSystem::removeBody2D)
+        .addFunction("createCharacter2D", &PhysicsSystem::createCharacter2D)
+        .addFunction("removeCharacter2D", &PhysicsSystem::removeCharacter2D)
         .addFunction("loadBody2D", &PhysicsSystem::loadBody2D)
         .addFunction("destroyBody2D", &PhysicsSystem::destroyBody2D)
         //.addFunction("loadShape2D", &PhysicsSystem::loadShape2D) // has body2d components
@@ -1509,6 +1512,10 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .beginClass<Body2DComponent>("Body2DComponent")
         .addProperty("numShapes", &Body2DComponent::numShapes)
         .addProperty("type", &Body2DComponent::type, &Body2DComponent::type)
+        .addProperty("affectedByWind", &Body2DComponent::affectedByWind, &Body2DComponent::affectedByWind)
+        .addProperty("windDrag", &Body2DComponent::windDrag, &Body2DComponent::windDrag)
+        .addProperty("windLift", &Body2DComponent::windLift, &Body2DComponent::windLift)
+        .addProperty("windWake", &Body2DComponent::windWake, &Body2DComponent::windWake)
         .addProperty("needReloadBody", &Body2DComponent::needReloadBody, &Body2DComponent::needReloadBody)
         .addProperty("needUpdateShapes", &Body2DComponent::needUpdateShapes, &Body2DComponent::needUpdateShapes)
         .endClass();
@@ -1559,6 +1566,22 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("jointFriction", &Ragdoll2DComponent::jointFriction, &Ragdoll2DComponent::jointFriction)
         .addProperty("needReloadRagdoll", &Ragdoll2DComponent::needReloadRagdoll, &Ragdoll2DComponent::needReloadRagdoll)
         .addProperty("needUpdateMode", &Ragdoll2DComponent::needUpdateMode, &Ragdoll2DComponent::needUpdateMode)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Character2DComponent>("Character2DComponent")
+        .addProperty("height", &Character2DComponent::height, &Character2DComponent::height)
+        .addProperty("radius", &Character2DComponent::radius, &Character2DComponent::radius)
+        .addProperty("maxSlopeAngle", &Character2DComponent::maxSlopeAngle, &Character2DComponent::maxSlopeAngle)
+        .addProperty("stepDown", &Character2DComponent::stepDown, &Character2DComponent::stepDown)
+        .addProperty("gravityFactor", &Character2DComponent::gravityFactor, &Character2DComponent::gravityFactor)
+        .addProperty("airControl", &Character2DComponent::airControl, &Character2DComponent::airControl)
+        .addProperty("kinematic", &Character2DComponent::kinematic, &Character2DComponent::kinematic)
+        .addProperty("categoryBits", &Character2DComponent::categoryBits, &Character2DComponent::categoryBits)
+        .addProperty("maskBits", &Character2DComponent::maskBits, &Character2DComponent::maskBits)
+        .addProperty("moveVelocity", &Character2DComponent::moveVelocity, &Character2DComponent::moveVelocity)
+        .addProperty("loaded", &Character2DComponent::loaded, &Character2DComponent::loaded)
+        .addProperty("groundState", &Character2DComponent::groundState)
         .endClass();
 #endif
 
