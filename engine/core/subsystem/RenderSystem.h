@@ -933,7 +933,7 @@ namespace doriax{
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
-		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain);
+		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
 		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();

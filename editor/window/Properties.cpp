@@ -9787,7 +9787,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Normal Map"), "water_ripples");
     RowSettings normalSettings;
     normalSettings.allowCameraTexture = false;
-    normalSettings.help = "Tiling normal map of the small ripples, the built-in one when empty. Use a mipmap filter so distant ripples do not shimmer.";
+    normalSettings.help = "Tiling normal map of the small ripples, the built-in one when empty. One left at Linear is sampled with mipmaps, so distant ripples do not shimmer.";
     RowSettings tileSettings = floatSettings;
     tileSettings.help = "World size of one tile of the normal map.";
     RowSettings strengthSettings = floatSettings;

@@ -1028,7 +1028,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
     }
 
     // alphaBorderAuto is part of the pool id, so it is set like the system drawing it does
-    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto, bool terrain = false) {
+    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto, bool tiled = false) {
         if (texture.getPath(0).empty() || texture.isFramebuffer()) {
             return;
         }
@@ -1037,8 +1037,8 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
         if (alphaBorderAuto) {
             file.setAlphaBorderAuto(true);
         }
-        // the copy a terrain draws its maps with
-        if (terrain) {
+        // the copy a terrain or a water draws its maps with
+        if (tiled) {
             file.setMinFilter(getTerrainMinFilter(file.getMinFilter()));
         }
 
@@ -1111,7 +1111,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
     });
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
-        addTexture(water.normalTexture, false);
+        addTexture(water.normalTexture, false, true);
         for (auto& texture : water.shaderTextures) {
             addTexture(texture.second, false);
         }

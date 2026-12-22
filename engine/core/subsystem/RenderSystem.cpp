@@ -3143,10 +3143,10 @@ namespace {
     }
 }
 
-// a terrain map left at Linear binds a mipmapped copy
-TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain){
+// a terrain or water map left at Linear binds a mipmapped copy
+TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
     const TextureFilter minFilter = getTerrainMinFilter(texture.getMinFilter());
-    if (!terrain || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
+    if (!tiled || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
         return texture.getRender(fallback);
     }
 
@@ -10043,7 +10043,7 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     if (!water.defaultNormalMap || !water.defaultNormalMap->isCreated()){
         water.defaultNormalMap = getDefaultWaterNormalMap();
     }
-    TextureRender* normalRender = water.normalTexture.getRender(water.defaultNormalMap.get());
+    TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
     if (!normalRender || !normalRender->isCreated())
         return false;
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
@@ -10226,7 +10226,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
     if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        TextureRender* normalRender = water.normalTexture.getRender(water.defaultNormalMap.get());
+        TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
         if (normalRender && normalRender->isCreated() && loadShaderTextures(water.shaderTextures, shaderData, render)){
             render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
             water.needUpdateTexture = false;
