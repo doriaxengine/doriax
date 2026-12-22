@@ -42,6 +42,7 @@
 #include "Widgets.h"
 #include "Stream.h"
 #include "Out.h"
+#include "render/SystemRender.h"
 #include "subsystem/MeshSystem.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
@@ -254,9 +255,12 @@ void editor::ResourcesWindow::cancelThumbnailWork(){
 
         // The worker publishes pending preview state before clearing busy, so
         // after this wait all of its state can be invalidated atomically.
-        thumbnailCondition.wait(lock, [this]() {
+        // The worker may itself wait for its queued commands to run.
+        while (!thumbnailCondition.wait_for(lock, std::chrono::milliseconds(5), [this]() {
             return !thumbnailWorkerBusy && activeThumbnailSaves == 0;
-        });
+        })) {
+            SystemRender::executeQueue();
+        }
 
         ++thumbnailGeneration;
         hasPendingMaterialRender = false;
@@ -266,6 +270,9 @@ void editor::ResourcesWindow::cancelThumbnailWork(){
         pendingModelPath.clear();
         pendingModelGeneration = 0;
     }
+
+    // what the worker queued points at the preview objects
+    SystemRender::executeQueue();
 
     // removeScene() also removes one-shot bookkeeping, so the preview objects
     // can now release old-project resources without leaving dangling Scene*s.
