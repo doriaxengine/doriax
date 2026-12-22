@@ -83,7 +83,7 @@ bool Network::host(uint16_t port, int maxPeers){
 #endif
 }
 
-bool Network::host(std::unique_ptr<NetworkTransport> transport, int maxPeers, uint16_t port){
+bool Network::host(std::unique_ptr<NetworkTransport> transport, uint16_t port, int maxPeers){
     if (!transport){
         Log::error("Network: no transport to host");
         return false;

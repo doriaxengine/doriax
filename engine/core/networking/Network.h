@@ -64,7 +64,7 @@ namespace doriax {
         // UDP, and WebSocket (TCP) for web builds, on the same port
         static bool host(uint16_t port, int maxPeers = 32);
         // on a transport of the project, or of a plugin
-        static bool host(std::unique_ptr<NetworkTransport> transport, int maxPeers = 32, uint16_t port = 0);
+        static bool host(std::unique_ptr<NetworkTransport> transport, uint16_t port = 0, int maxPeers = 32);
         // a server without sockets, for a single player
         static bool hostOffline();
         // UDP, or WebSocket in web builds and for ws:// addresses
