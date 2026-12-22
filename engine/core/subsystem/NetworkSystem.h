@@ -103,6 +103,8 @@ namespace doriax{
         void writeState(Packet& packet, unsigned int id, const State& state, const NetworkComponent& component) const;
 
         void checkSession();
+        // closes the session when the call faults
+        void callSession(const std::function<void()>& call);
         void setFollowing(Replica& replica, bool following);
         void registerAdded();
         void registerReplica(Entity entity, NetworkComponent& component, uint32_t bundle);

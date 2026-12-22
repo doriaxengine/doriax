@@ -14874,19 +14874,18 @@ void editor::Project::startPlay(uint32_t sceneId) {
                 sceneProject->scene->resetDestroyState();
             }
 
+            // already stopping
+            if (sceneProject && sceneProject->playState == ScenePlayState::CANCELLING) {
+                return;
+            }
+
             // 1. Pause immediately.
             // This sets a flag to prevent the Engine from starting the NEXT frame update.
             pause(sceneId);
 
-            // 2. Stop asynchronously.
-            // We use a background thread to wait for the Main Thread to finish the CURRENT frame
-            // and unwind the stack. Destroying the scene (via stop) while the Main Thread 
-            // is still executing code inside it will cause a Segmentation Fault.
-            std::thread([this, sceneId]() {
-                // Heuristic delay to allow the stack to unwind safely
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                stop(sceneId);
-            }).detach();
+            // 2. Stop between frames, once the stack unwinds.
+            // Destroying the scene while code inside it still runs would crash.
+            editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { stop(sceneId); });
         };
 
     auto session = std::make_shared<PlaySession>();
@@ -14947,6 +14946,8 @@ void editor::Project::pause(uint32_t sceneId) {
 
     if (session && session->mainSceneId == sceneId) {
         if (sceneProject->playState == ScenePlayState::PLAYING) {
+            // first, as a fault in these calls pauses again
+            sceneProject->playState = ScenePlayState::PAUSED;
             Engine::onPause.call();
             NativePlugin::pausePlugins();
 
@@ -14961,7 +14962,6 @@ void editor::Project::pause(uint32_t sceneId) {
                 pauseEngineScene(entry.runtime->scene, true);
             }
             Engine::pauseGameEvents(true);
-            sceneProject->playState = ScenePlayState::PAUSED;
         }
         return;
     }
@@ -15068,9 +15068,6 @@ void editor::Project::stop(uint32_t sceneId) {
         Engine::clearAllSubscriptions(true);
     }
 
-    // Clear crash handler when stopping
-    doriax::FunctionSubscribeGlobal::getCrashHandler() = nullptr;
-
     // Request cancellation asynchronously (returns a future we can wait on later if needed)
     auto cancelFuture = generator.cancelBuild();
 
@@ -15149,6 +15146,9 @@ void editor::Project::stop(uint32_t sceneId) {
                     mainSceneProject->playState = ScenePlayState::STOPPED;
                 }
             }
+
+            // the plugins and scripts ended above still needed it
+            doriax::FunctionSubscribeGlobal::getCrashHandler() = nullptr;
 
             {
                 std::scoped_lock lock(playSessionMutex);

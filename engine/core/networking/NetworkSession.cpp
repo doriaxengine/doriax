@@ -4,6 +4,7 @@
 #include "NetworkSession.h"
 
 #include "Log.h"
+#include "util/FunctionSubscribe.h"
 
 #include <algorithm>
 #include <chrono>
@@ -309,10 +310,9 @@ bool NetworkSession::connect(std::unique_ptr<NetworkTransport> transport, const 
 void NetworkSession::close(){
     generation++;
 
-    for (auto& transport : transports){
-        transport->close();
-    }
-    transports.clear();
+    // closed last, so one that faults finds the session offline
+    std::vector<std::unique_ptr<NetworkTransport>> closing;
+    closing.swap(transports);
     peers.clear();
     delayed.clear();
     localCalls.clear();
@@ -322,6 +322,13 @@ void NetworkSession::close(){
     lastPeerId = SERVER;
     lastPing = 0;
     lastDelayedTime = 0;
+
+    for (auto& transport : closing){
+        if (!callGuarded("Network", [&](){ transport->close(); transport.reset(); })){
+            // its destructor may fault too
+            transport.release();
+        }
+    }
 }
 
 void NetworkSession::disconnect(int peer){

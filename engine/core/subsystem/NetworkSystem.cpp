@@ -191,6 +191,12 @@ void NetworkSystem::checkSession(){
     lastStateTime = 0;
 }
 
+void NetworkSystem::callSession(const std::function<void()>& call){
+    if (!callGuarded("Network", call)){
+        session->close();
+    }
+}
+
 void NetworkSystem::setFollowing(Replica& replica, bool following){
     const NetworkComponent* component = scene->findComponent<NetworkComponent>(replica.entity);
     // an entity that only syncs values keeps its own physics
@@ -776,7 +782,7 @@ void NetworkSystem::load(){
 
 void NetworkSystem::destroy(){
     if (joined && session->getState() == NetworkState::CONNECTED){
-        session->send(NetworkSession::SERVER, createMessage(LEAVE), NetworkDelivery::RELIABLE);
+        callSession([&](){ session->send(NetworkSession::SERVER, createMessage(LEAVE), NetworkDelivery::RELIABLE); });
     }
     joined = false;
 }
@@ -789,12 +795,14 @@ void NetworkSystem::update(double dt){
     checkSession();
     registerAdded();
 
-    // the server sends what it is about to draw
-    if (isServer()){
-        updateServer(dt);
-    }else{
-        updateClient();
-    }
+    callSession([&](){
+        // the server sends what it is about to draw
+        if (isServer()){
+            updateServer(dt);
+        }else{
+            updateClient();
+        }
+    });
 }
 
 void NetworkSystem::onComponentAdded(Entity entity, ComponentId componentId){

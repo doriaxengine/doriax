@@ -268,7 +268,7 @@ namespace doriax {
         static void addPlugin(const std::string& name){
             if (!hasPlatformPlugin(name)) addPlugin(name, std::make_unique<T>());
         }
-        // Network::close() first if the session is on its transport
+        // Network::close() first if the session is on its transport, also to replace it
         static bool removePlugin(const std::string& name);
         static void clearPlugins();
         static Plugin* getPlugin(const std::string& name);

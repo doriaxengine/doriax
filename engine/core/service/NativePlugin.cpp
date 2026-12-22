@@ -181,7 +181,7 @@ void NativePlugin::pausePlugins(){
         names.push_back(entry.first);
     }
     for (const std::string& name : names){
-        if (Plugin* plugin = getPlugin(name)) plugin->onPause();
+        if (Plugin* plugin = getPlugin(name)) callGuarded(name + ".onPause", [&](){ plugin->onPause(); });
     }
     if (NativePluginBackend* backend = getBackend()){
         backend->onPause();
@@ -194,7 +194,7 @@ void NativePlugin::resumePlugins(){
         names.push_back(entry.first);
     }
     for (const std::string& name : names){
-        if (Plugin* plugin = getPlugin(name)) plugin->onResume();
+        if (Plugin* plugin = getPlugin(name)) callGuarded(name + ".onResume", [&](){ plugin->onResume(); });
     }
     if (NativePluginBackend* backend = getBackend()){
         backend->onResume();
@@ -267,7 +267,9 @@ void NativePlugin::addPlugin(const std::string& name, std::unique_ptr<Plugin> pl
     Plugin* added = plugin.get();
     plugins[name] = std::move(plugin);
     updates.add<Plugin, &Plugin::onUpdate>(name + ".onUpdate", added);
-    added->onCreate();
+    if (!callGuarded(name + ".onCreate", [&](){ added->onCreate(); })){
+        updates.remove(name + ".onUpdate");
+    }
 }
 
 bool NativePlugin::removePlugin(const std::string& name){
@@ -280,7 +282,7 @@ bool NativePlugin::removePlugin(const std::string& name){
     // out of the list first, so its onDestroy finds it gone
     std::unique_ptr<Plugin> plugin = std::move(it->second);
     plugins.erase(it);
-    plugin->onDestroy();
+    callGuarded(plugin->name + ".onDestroy", [&](){ plugin->onDestroy(); });
     return true;
 }
 
