@@ -792,6 +792,7 @@ void NetworkSystem::draw(){
 }
 
 void NetworkSystem::update(double dt){
+    // while edited too: after Stop, bodies get their type back
     checkSession();
     registerAdded();
 
