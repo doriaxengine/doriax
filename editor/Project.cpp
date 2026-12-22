@@ -15007,9 +15007,9 @@ void editor::Project::resume(uint32_t sceneId) {
     }
 
     if (session && session->mainSceneId == sceneId) {
-        if (sceneProject->playState == ScenePlayState::PAUSED) {
+        if (sceneProject->playState == ScenePlayState::PAUSED && !session->faulted) {
             NativePlugin::resumePlugins();
-            Engine::onResume.call();
+            if (!session->faulted) Engine::onResume.call();
             // stays paused until the Stop that follows
             if (session->faulted) return;
 
