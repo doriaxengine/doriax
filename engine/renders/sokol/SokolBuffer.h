@@ -16,12 +16,15 @@ namespace doriax{
         // usage the live buffer was created with: a sokol buffer keeps it for life,
         // so a usage change means the buffer has to be recreated
         BufferUsage createdUsage = BufferUsage::IMMUTABLE;
+        uint64_t contentHash = 0;
 
     public:
         SokolBuffer();
         SokolBuffer(const SokolBuffer& rhs) noexcept;
         SokolBuffer& operator=(const SokolBuffer& rhs) noexcept;
 
+        // of the data the next createBuffer() gets, which else computes it
+        void setContentHash(uint64_t hash);
         bool createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage);
         void updateBuffer(unsigned int size, const void* data);
         // Borrowed for one frame. The upload pool owns the buffer.

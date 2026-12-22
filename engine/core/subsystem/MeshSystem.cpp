@@ -1967,6 +1967,7 @@ bool MeshSystem::loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelC
         mesh.eBuffers[mesh.numExternalBuffers].setStride(stride);
         mesh.eBuffers[mesh.numExternalBuffers].setName(name);
         mesh.eBuffers[mesh.numExternalBuffers].setRenderAttributes(false);
+        mesh.eBuffers[mesh.numExternalBuffers].getRender()->setContentHash(ModelPool::getBufferHash(model.gltfModel, bufferViewIndex));
 
         mesh.numExternalBuffers++;
 

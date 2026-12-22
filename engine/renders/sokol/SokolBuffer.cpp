@@ -30,13 +30,18 @@ SokolBuffer::SokolBuffer(){
     view.id = SG_INVALID_ID;
 }
 
-SokolBuffer::SokolBuffer(const SokolBuffer& rhs) noexcept: buffer(rhs.buffer), view(rhs.view), createdUsage(rhs.createdUsage) {}
+SokolBuffer::SokolBuffer(const SokolBuffer& rhs) noexcept: buffer(rhs.buffer), view(rhs.view), createdUsage(rhs.createdUsage), contentHash(rhs.contentHash) {}
 
 SokolBuffer& SokolBuffer::operator=(const SokolBuffer& rhs) noexcept{
     buffer = rhs.buffer;
     view = rhs.view;
     createdUsage = rhs.createdUsage;
+    contentHash = rhs.contentHash;
     return *this;
+}
+
+void SokolBuffer::setContentHash(uint64_t hash){
+    contentHash = hash;
 }
 
 bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage){
@@ -76,7 +81,7 @@ bool SokolBuffer::createBuffer(unsigned int size, void* data, BufferType type, B
     }else if (usage == BufferUsage::IMMUTABLE && data && size > 0 &&
             (type == BufferType::VERTEX_BUFFER || type == BufferType::INDEX_BUFFER)){
         // the layout belongs to each pipeline, so equal bytes can share one buffer
-        BufferKey key((int)type, size, MeshLodPool::hash(0, data, size));
+        BufferKey key((int)type, size, contentHash ? contentHash : MeshLodPool::hash(0, data, size));
         buffer = getSharedBuffers().get(key, [&](){ return sg_make_buffer(vbuf_desc); },
             [](sg_buffer created){ return sg_query_buffer_state(created) == SG_RESOURCESTATE_VALID; });
     }else{

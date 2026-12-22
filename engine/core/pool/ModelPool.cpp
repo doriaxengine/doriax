@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ModelPool.h"
+#include "MeshLodPool.h"
 #include "ObjModelData.h"
 
 #include "tiny_gltf.h"
@@ -44,6 +45,28 @@ std::shared_ptr<tinygltf::Model> ModelPool::addGLTF(const std::string& id, std::
 
     shared = model;
     return shared;
+}
+
+uint64_t ModelPool::getBufferHash(const std::shared_ptr<tinygltf::Model>& model, int bufferView){
+    // by owner, another model can get the address of one gone
+    typedef std::map<std::weak_ptr<tinygltf::Model>, std::map<int, uint64_t>, std::owner_less<>> hashes_t;
+    static hashes_t* models = new hashes_t();
+
+    auto it = models->find(model);
+    if (it == models->end()){
+        for (auto old = models->begin(); old != models->end();){
+            old = old->first.expired() ? models->erase(old) : std::next(old);
+        }
+        it = models->emplace(model, std::map<int, uint64_t>()).first;
+    }
+
+    uint64_t& hash = it->second[bufferView];
+    if (hash == 0){
+        const tinygltf::BufferView& view = model->bufferViews[bufferView];
+        hash = MeshLodPool::hash(0, model->buffers[view.buffer].data.data() + view.byteOffset, view.byteLength);
+    }
+
+    return hash;
 }
 
 std::shared_ptr<ObjModelData> ModelPool::getObj(const std::string& id){

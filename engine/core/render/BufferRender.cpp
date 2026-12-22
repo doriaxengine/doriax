@@ -19,6 +19,10 @@ BufferRender::~BufferRender(){
     //Cannot destroy because its a handle
 }
 
+void BufferRender::setContentHash(uint64_t hash){
+    backend.setContentHash(hash);
+}
+
 bool BufferRender::createBuffer(unsigned int size, void* data, BufferType type, BufferUsage usage){
     if (Engine::isViewLoaded() && !isCreated())
         return backend.createBuffer(size, data, type, usage);

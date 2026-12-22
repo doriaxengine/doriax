@@ -5,6 +5,7 @@
 #define MODELPOOL_H
 
 #include "Export.h"
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -26,6 +27,8 @@ namespace doriax{
     public:
         static std::shared_ptr<tinygltf::Model> getGLTF(const std::string& id);
         static std::shared_ptr<tinygltf::Model> addGLTF(const std::string& id, std::shared_ptr<tinygltf::Model> model);
+        // of a buffer view, computed once for all instances
+        static uint64_t getBufferHash(const std::shared_ptr<tinygltf::Model>& model, int bufferView);
         static std::shared_ptr<ObjModelData> getObj(const std::string& id);
         static std::shared_ptr<ObjModelData> addObj(const std::string& id, std::shared_ptr<ObjModelData> model);
         static void removeGLTF(const std::string& id);
