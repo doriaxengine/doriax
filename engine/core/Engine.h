@@ -238,6 +238,9 @@ namespace doriax {
             uint32_t drawCalls = 0;
             uint32_t instances = 0;
             uint64_t triangles = 0;
+            // ms spent loading on the main thread, and its longest load
+            float loadingTime = 0.0f;
+            float longestLoad = 0.0f;
         };
 
     private:

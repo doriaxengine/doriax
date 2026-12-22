@@ -683,6 +683,8 @@ float Engine::getDeltatime(){
 
 void Engine::beginFrameStats(){
     frameStats = currentFrameStats;
+    frameStats.loadingTime = (float)(ResourceLoadingBudget::getLastUsed() * 1000.0);
+    frameStats.longestLoad = (float)(ResourceLoadingBudget::getLastLongest() * 1000.0);
     currentFrameStats = FrameStats();
 }
 

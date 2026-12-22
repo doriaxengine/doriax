@@ -12,6 +12,9 @@ namespace doriax {
     class DORIAX_API ResourceLoadingBudget {
     private:
         static double used;
+        static double longest;
+        static double lastUsed;
+        static double lastLongest;
         static double budget;
         static double frameTime;
 
@@ -29,6 +32,10 @@ namespace doriax {
         static void beginFrame();
         // the first of a frame always, the next ones while time is left
         static bool canProcess();
+
+        // of the last frame, in seconds
+        static double getLastUsed();
+        static double getLastLongest();
     };
 
 }

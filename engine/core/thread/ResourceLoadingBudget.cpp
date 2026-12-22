@@ -20,6 +20,9 @@ namespace{
 }
 
 double ResourceLoadingBudget::used = 0.0;
+double ResourceLoadingBudget::longest = 0.0;
+double ResourceLoadingBudget::lastUsed = 0.0;
+double ResourceLoadingBudget::lastLongest = 0.0;
 double ResourceLoadingBudget::budget = maxBudget;
 double ResourceLoadingBudget::frameTime = 1.0 / 60.0;
 
@@ -28,12 +31,17 @@ ResourceLoadingBudget::Scope::Scope(): start(Engine::getSystemTime()){
 
 ResourceLoadingBudget::Scope::~Scope(){
     if (!Engine::isAsyncThread()){
-        used += Engine::getSystemTime() - start;
+        const double time = Engine::getSystemTime() - start;
+        used += time;
+        longest = std::max(longest, time);
     }
 }
 
 void ResourceLoadingBudget::beginFrame(){
+    lastUsed = used;
+    lastLongest = longest;
     used = 0.0;
+    longest = 0.0;
     // smoothed, a slow frame barely changes it
     frameTime += (Engine::getDeltatime() - frameTime) * 0.05;
 
@@ -50,4 +58,12 @@ void ResourceLoadingBudget::beginFrame(){
 bool ResourceLoadingBudget::canProcess(){
     // a worker only queues its work, a negative budget has no limit
     return !Engine::isDeferredLoading() || Engine::isAsyncThread() || budget < 0.0 || used < budget;
+}
+
+double ResourceLoadingBudget::getLastUsed(){
+    return lastUsed;
+}
+
+double ResourceLoadingBudget::getLastLongest(){
+    return lastLongest;
 }
