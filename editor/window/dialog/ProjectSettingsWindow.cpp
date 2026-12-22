@@ -1238,7 +1238,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
                 loading.asyncLoading = defaults.asyncLoading;
             }
             ImGui::Checkbox("##AsyncLoading", &loading.asyncLoading);
-            endSettingsRow("Exported games load resources on worker threads. The editor always does.");
+            endSettingsRow("Exported games load resources on worker threads, or over several frames on the Web without threads. The editor always does.");
 
             ImGui::EndTable();
         }

@@ -49,5 +49,5 @@ void ResourceLoadingBudget::beginFrame(){
 
 bool ResourceLoadingBudget::canProcess(){
     // a worker only queues its work, a negative budget has no limit
-    return !Engine::isAsyncLoading() || Engine::isAsyncThread() || budget < 0.0 || used < budget;
+    return !Engine::isDeferredLoading() || Engine::isAsyncThread() || budget < 0.0 || used < budget;
 }

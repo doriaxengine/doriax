@@ -2598,10 +2598,8 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     const LoadingSettings defaults;
     std::string loadingContent;
     if (loadingSettings.asyncLoading) {
-        // web builds without pthreads load synchronously
-        loadingContent += "#ifndef NO_THREAD_SUPPORT\n";
+        // without pthreads, loads wait for later frames
         loadingContent += "    Engine::setAsyncLoading(true);\n";
-        loadingContent += "#endif\n";
     }
     for (const auto& sceneData : scenes) {
         if (sceneData.id == loadingSettings.sceneId) {

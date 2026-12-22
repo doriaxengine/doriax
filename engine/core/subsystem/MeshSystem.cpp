@@ -1823,7 +1823,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
 
 bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>& data){
     // parsing on this thread would stall the game
-    if (!Engine::isAsyncLoading()){
+    if (!Engine::isDeferredLoading()){
         return true;
     }
 
@@ -1837,6 +1837,18 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
         }
     }else if (auto cached = ModelPool::getGLTF(poolKey)){
         data = cached;
+        return true;
+    }
+
+    if (!Engine::isAsyncLoading()){
+        // without workers, in the frame budget
+        if (!ResourceLoadingBudget::canProcess()){
+            return false;
+        }
+        ResourceLoadingBudget::Scope budget;
+        if (const auto swap = parseModelFile(filename)){
+            data = swap();
+        }
         return true;
     }
 
@@ -7032,9 +7044,9 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
             bool skipEntities = !model.filename.empty() && (!model.bonesIdMapping.empty() || !model.animations.empty() || !model.meshNodesMapping.empty());
             bool asyncLoading = Engine::isAsyncLoading();
 
-            // a few built per frame, while the others load
+            // a few per frame, the parse too without workers
             const std::string poolKey = getModelFilenameKey(model.filename);
-            if (!ResourceLoadingBudget::canProcess() && (ModelPool::getGLTF(poolKey) || ModelPool::getObj(poolKey))){
+            if (!ResourceLoadingBudget::canProcess() && (!asyncLoading || ModelPool::getGLTF(poolKey) || ModelPool::getObj(poolKey))){
                 return false;
             }
 

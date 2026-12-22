@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "Log.h"
 #include "io/Data.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 #include "util/AudioStream.h"
@@ -145,7 +146,14 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
             }
         );
     } else {
+        // deferred without workers, a few per frame
+        if (!ResourceLoadingBudget::canProcess()) {
+            result.state = ResourceLoadState::Loading;
+            return result;
+        }
+
         try {
+            ResourceLoadingBudget::Scope budget;
             shared = loadSoundInternal(filename, streaming, nullptr);
 
             result.state = ResourceLoadState::Finished;

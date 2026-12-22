@@ -1375,7 +1375,7 @@ std::vector<ToolDefinition> listTools() {
                 {"loading_scene_id", integerSchema("Scene shown while a scene loads, 0 for none")},
                 {"loading_delay", numberSchema("Seconds the loading scene covers the old scene before it is replaced")},
                 {"loading_timeout", numberSchema("Seconds without load progress before a load stops waiting")},
-                {"async_loading", boolSchema("Load files on worker threads while the loading scene is shown")},
+                {"async_loading", boolSchema("Load files on worker threads, or over several frames on the Web without threads, while the loading scene is shown")},
                 {"web_resize_canvas", boolSchema("Web export: the canvas fills the browser window")},
                 {"web_hide_emscripten_ui", boolSchema("Web export: hide the Emscripten logo, status and console around the canvas")},
                 {"web_max_pixel_ratio", numberSchema("Web export: most pixels drawn per CSS pixel on phones and HiDPI screens, 1 or more. Lower costs less GPU time")}

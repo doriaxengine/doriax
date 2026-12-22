@@ -5,6 +5,7 @@
 
 #include "Engine.h"
 #include "Log.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 
@@ -186,8 +187,14 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         );
 
     } else {
-        // Synchronous loading remains the same
+        // deferred without workers, a few per frame
+        if (!ResourceLoadingBudget::canProcess()) {
+            result.state = ResourceLoadState::Loading;
+            return result;
+        }
+
         try {
+            ResourceLoadingBudget::Scope budget;
             auto shared = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
             {
                 std::lock_guard<std::mutex> lock(getCacheMutex());

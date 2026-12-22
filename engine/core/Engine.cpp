@@ -710,14 +710,8 @@ double Engine::getSystemTime(){
 }
 
 void Engine::setAsyncLoading(bool enable){
-    #ifndef NO_THREAD_SUPPORT
-        asyncLoading = enable;
-    #else
-        if (enable){
-            Log::warn("Threads are not available");
-        }
-        asyncLoading = false;
-    #endif
+    // without threads, loads wait for later frames
+    asyncLoading = enable;
 }
 
 bool Engine::isAsyncLoading(){
@@ -726,6 +720,10 @@ bool Engine::isAsyncLoading(){
     #else
         return false;
     #endif
+}
+
+bool Engine::isDeferredLoading(){
+    return asyncLoading;
 }
 
 void Engine::startAsyncThread(){

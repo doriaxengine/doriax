@@ -466,6 +466,8 @@ namespace doriax {
 
         static void setAsyncLoading(bool enable);
         static bool isAsyncLoading();
+        // loads may wait for later frames, on workers or not
+        static bool isDeferredLoading();
 
         static void startAsyncThread();
         static void commitThreadQueue();
