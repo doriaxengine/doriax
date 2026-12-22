@@ -11,6 +11,7 @@
 
 #include "soloud.h"
 #include "soloud_wav.h"
+#include "dr_wav.h"
 
 #include <filesystem>
 #include <vector>
@@ -21,6 +22,19 @@ std::unordered_map<std::string, std::future<std::shared_ptr<SoLoud::Wav>>> Sound
 std::unordered_set<std::string> SoundPool::failedBuilds;
 std::mutex SoundPool::cacheMutex;
 std::atomic<bool> SoundPool::shutdownRequested{false};
+
+namespace{
+    // SoLoud would write past its buffers
+    bool hasTooManyChannels(Data& file){
+        drwav wav;
+        if (!drwav_init_memory(&wav, file.getMemPtr(), file.length(), nullptr)){
+            return false;
+        }
+        const bool tooMany = wav.channels > MAX_CHANNELS;
+        drwav_uninit(&wav);
+        return tooMany;
+    }
+}
 
 sounds_t& SoundPool::getMap(){
     //To prevent similar problem of static init fiasco but on deinitialization
@@ -158,7 +172,10 @@ std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& id,
     }
 
     auto sound = std::make_shared<SoLoud::Wav>();
-    SoLoud::result res = sound->loadMem(filedata.getMemPtr(), filedata.length(), false, false);
+    SoLoud::result res = SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED;
+    if (!hasTooManyChannels(filedata)){
+        res = sound->loadMem(filedata.getMemPtr(), filedata.length(), false, false);
+    }
 
     if (res == SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED){
         if (trackProgress) {
