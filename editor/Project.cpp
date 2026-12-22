@@ -8839,13 +8839,13 @@ void editor::Project::copyEngineApiToProject() {
     }
 }
 
-void editor::Project::finalizeStart(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene>& runtimeScenes) {
+void editor::Project::finalizeStart(SceneProject* mainSceneProject, PlaySession& session) {
     std::vector<uint32_t> activeSceneIds;
     if (mainSceneProject) {
         collectStartActiveScenes(mainSceneProject->id, activeSceneIds);
     }
 
-    for (auto& entry : runtimeScenes) {
+    for (auto& entry : session.runtimeScenes) {
         SceneProject* sceneProject = entry.runtime;
         if (!sceneProject || !sceneProject->scene) {
             continue;
@@ -8861,11 +8861,19 @@ void editor::Project::finalizeStart(SceneProject* mainSceneProject, std::vector<
         }
     }
 
-    Engine::pauseGameEvents(false);
-    Engine::onViewLoaded.call();
-    Engine::systemViewChanged();
+    if (!session.faulted) {
+        Engine::pauseGameEvents(false);
+        Engine::onViewLoaded.call();
+        Engine::systemViewChanged();
+    }
+    // stays loading until the Stop that follows
+    if (session.faulted) {
+        Engine::pauseGameEvents(true);
+        return;
+    }
 
     if (mainSceneProject) {
+        session.started = true;
         mainSceneProject->playState = ScenePlayState::PLAYING;
         mainSceneProject->needUpdateRender = true;
         editor::getEditorHost().requestScenePlayFocus(mainSceneProject->id);
@@ -8973,7 +8981,7 @@ void editor::Project::destroyPlayCreatedEntities(SceneProject* sceneProject) {
     }
 }
 
-void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys) {
+void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys, bool started) {
     bool saveMainOnStop = false;
     bool keepMainModified = false;
 
@@ -9120,7 +9128,9 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
     if (mainSceneProject) {
         Out::success("Scene '%s' stopped", mainSceneProject->name.c_str());
-        editor::getEditorHost().postPluginEvent("playStopped", {FileUtils::pathToGenericUtf8(mainSceneProject->filepath)});
+        if (started) {
+            editor::getEditorHost().postPluginEvent("playStopped", {FileUtils::pathToGenericUtf8(mainSceneProject->filepath)});
+        }
         if (saveMainOnStop && !mainSceneProject->filepath.empty()) {
             uint32_t mainSceneId = mainSceneProject->id;
             editor::getEditorHost().enqueueMainThreadTask([this, mainSceneId, keepMainModified]() {
@@ -14160,10 +14170,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     session->runtimeScenes[i].initializing = false;
                 }
 
-                finalizeStart(sceneProject, session->runtimeScenes);
-                if (session->faulted) {
-                    pause(sceneId);
-                }
+                finalizeStart(sceneProject, *session);
                 session->startupSucceeded.store(true, std::memory_order_release);
                 session->startupThreadDone.store(true, std::memory_order_release);
             });
@@ -15149,7 +15156,7 @@ void editor::Project::stop(uint32_t sceneId) {
             }
 
             if (startupSucceeded) {
-                finalizeStop(mainSceneProject, runtimeScenes, playShaderKeys);
+                finalizeStop(mainSceneProject, runtimeScenes, playShaderKeys, session->started);
             } else {
                 cleanupPlaySession(session);
                 SceneManager::clearAll();

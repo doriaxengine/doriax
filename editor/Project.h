@@ -467,6 +467,7 @@ namespace doriax::editor{
             std::atomic<bool> startupThreadDone{false};  // Set when connect thread exits
             std::atomic<bool> startupSucceeded{false};   // True only if finalizeStart was called
             std::atomic<bool> faulted{false};            // A callback failed, Stop comes next
+            bool started = false;                        // playStarted was sent
         };
 
         mutable std::mutex playSessionMutex;
@@ -660,8 +661,8 @@ namespace doriax::editor{
         bool detachChildSceneFromParents(uint32_t childSceneId, const std::set<uint32_t>& skippedSceneIds);
 
         void destroyPlayCreatedEntities(SceneProject* sceneProject);
-        void finalizeStart(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene>& runtimeScenes);
-        void finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys);
+        void finalizeStart(SceneProject* mainSceneProject, PlaySession& session);
+        void finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys, bool started);
         void runPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const LocalBuildSettings& buildSettings);
         // beforePlay, then the start once its programs end
         void preparePlay(uint32_t sceneId, bool debug);
