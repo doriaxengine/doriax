@@ -27,7 +27,6 @@ namespace doriax {
         mutable std::mutex queueMutex;  // Added mutable for const methods
         std::condition_variable condition;
         std::atomic<bool> stop{false};
-        std::atomic<bool> isShutdown{false};
         
         ThreadPoolManager(size_t numThreads = std::thread::hardware_concurrency());
         
@@ -49,6 +48,8 @@ namespace doriax {
         auto enqueue(F&& f, Args&&... args) 
             -> std::future<std::invoke_result_t<F, Args...>>;
             
+        void notifyWorkers();
+
         size_t getQueueSize() const;
         ~ThreadPoolManager();
     };
