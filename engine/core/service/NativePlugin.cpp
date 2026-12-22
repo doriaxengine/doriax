@@ -267,8 +267,9 @@ void NativePlugin::addPlugin(const std::string& name, std::unique_ptr<Plugin> pl
     Plugin* added = plugin.get();
     plugins[name] = std::move(plugin);
     updates.add<Plugin, &Plugin::onUpdate>(name + ".onUpdate", added);
-    if (!callGuarded(name + ".onCreate", [&](){ added->onCreate(); })){
-        updates.remove(name + ".onUpdate");
+    // one that fails is not left half made, unless it was replaced there
+    if (!callGuarded(name + ".onCreate", [&](){ added->onCreate(); }) && getPlugin(name) == added){
+        removePlugin(name);
     }
 }
 
