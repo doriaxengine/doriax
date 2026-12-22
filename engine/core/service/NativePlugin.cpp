@@ -275,10 +275,11 @@ bool NativePlugin::removePlugin(const std::string& name){
     if (it == plugins.end())
         return false;
 
+    // the name may be the key, which goes with the entry
+    updates.remove(name + ".onUpdate");
     // out of the list first, so its onDestroy finds it gone
     std::unique_ptr<Plugin> plugin = std::move(it->second);
     plugins.erase(it);
-    updates.remove(name + ".onUpdate");
     plugin->onDestroy();
     return true;
 }
