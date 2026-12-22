@@ -7162,6 +7162,7 @@ YAML::Node editor::Stream::encodeLightComponent(const LightComponent& light) {
     node["shadows"] = light.shadows;
     node["automaticShadowCamera"] = light.automaticShadowCamera;
     node["shadowBias"] = light.shadowBias;
+    node["shadowNormalBias"] = light.shadowNormalBias;
     node["mapResolution"] = light.mapResolution;
     node["shadowCameraNearFar"] = encodeVector2(light.shadowCameraNearFar);
     node["numShadowCascades"] = light.numShadowCascades;
@@ -7190,6 +7191,7 @@ LightComponent editor::Stream::decodeLightComponent(const YAML::Node& node, cons
     if (node["shadows"]) light.shadows = node["shadows"].as<bool>();
     if (node["automaticShadowCamera"]) light.automaticShadowCamera = node["automaticShadowCamera"].as<bool>();
     if (node["shadowBias"]) light.shadowBias = node["shadowBias"].as<float>();
+    if (node["shadowNormalBias"]) light.shadowNormalBias = node["shadowNormalBias"].as<float>();
     if (node["mapResolution"]) light.mapResolution = node["mapResolution"].as<unsigned int>();
     if (node["shadowCameraNearFar"]) light.shadowCameraNearFar = decodeVector2(node["shadowCameraNearFar"]);
     if (node["numShadowCascades"]) light.numShadowCascades = node["numShadowCascades"].as<unsigned int>();

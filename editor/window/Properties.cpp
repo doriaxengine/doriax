@@ -9409,6 +9409,9 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     settingsBias.secondColSize = 6 * ImGui::GetFontSize();
     settingsBias.format = "%.6f";
 
+    RowSettings settingsNormalBias = settingsFloat;
+    settingsNormalBias.help = "Moves the shadow lookup along the surface normal, in shadow map texels. Raise it when slanted surfaces show stripes.";
+
     RowSettings settingsMapRes;
     settingsMapRes.sliderValues = &po2Values;
 
@@ -9418,6 +9421,9 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Map Resolution"), "shadow_settings_table");
     propertyRow(RowPropertyType::Bool, cpType, "shadows", "Enabled", sceneProject, entities);
     propertyRow(RowPropertyType::Float, cpType, "shadowBias", "Bias", sceneProject, entities, settingsBias);
+    if (light.type != LightType::POINT){
+        propertyRow(RowPropertyType::Float, cpType, "shadowNormalBias", "Normal Bias", sceneProject, entities, settingsNormalBias);
+    }
     propertyRow(RowPropertyType::UIntSlider, cpType, "mapResolution", "Map Resolution", sceneProject, entities, settingsMapRes);
     propertyRow(RowPropertyType::UIntSlider, cpType, "numShadowCascades", "Num Cascades", sceneProject, entities, settingsCascade);
     propertyRow(RowPropertyType::Bool, cpType, "shadowCascadeBlend", "Cascade Blend", sceneProject, entities);

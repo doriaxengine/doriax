@@ -1564,6 +1564,7 @@ std::string editor::Factory::createLightComponent(int indentSpaces, EntityRegist
     code << ind << "light.outerConeCos = " << formatFloat(light.outerConeCos) << ";\n";
     code << formatTexture(indentSpaces, light.spotMask, "light.spotMask", fs::path());
     code << ind << "light.shadowBias = " << formatFloat(light.shadowBias) << ";\n";
+    code << ind << "light.shadowNormalBias = " << formatFloat(light.shadowNormalBias) << ";\n";
     code << ind << "light.mapResolution = " << formatUInt(light.mapResolution) << ";\n";
     code << ind << "light.automaticShadowCamera = " << formatBool(light.automaticShadowCamera) << ";\n";
     code << ind << "light.shadowCameraNearFar.x = " << formatFloat(light.shadowCameraNearFar.x) << ";\n";

@@ -213,6 +213,18 @@ float Light::getBias() const{
     return lightcomp.shadowBias;
 }
 
+void Light::setNormalBias(float normalBias){
+    LightComponent& lightcomp = getComponent<LightComponent>();
+
+    lightcomp.shadowNormalBias = normalBias;
+}
+
+float Light::getNormalBias() const{
+    LightComponent& lightcomp = getComponent<LightComponent>();
+
+    return lightcomp.shadowNormalBias;
+}
+
 void Light::setShadowMapSize(unsigned int size){
     LightComponent& lightcomp = getComponent<LightComponent>();
 
