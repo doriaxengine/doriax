@@ -123,6 +123,7 @@ namespace {
 struct MeshSystem::AsyncModelLoadResult {
     bool obj = false;
     bool success = false;
+    uint64_t buildId = 0;
     std::string filename;
     std::string warn;
     std::string err;
@@ -1438,11 +1439,16 @@ bool MeshSystem::isModelPreloading(const std::string& filename){
     return isAsyncModelLoadPending(nullptr, filename);
 }
 
+bool MeshSystem::takePreloadedModel(const std::string& filename){
+    std::shared_ptr<void> data;
+    return !isModelPreloading(filename) || (preloadModel(filename, data) && data);
+}
+
 bool MeshSystem::hasPendingAsyncModelLoads() const{
     const std::string scenePrefix = getAsyncModelLoadScenePrefix(scene);
     std::lock_guard<std::mutex> lock(getAsyncModelMutex());
     auto& pendingModelLoads = getPendingModelLoads();
-    for (const auto& [key, future] : pendingModelLoads) {
+    for (const auto& [key, load] : pendingModelLoads) {
         if (key.rfind(scenePrefix, 0) == 0) {
             return true;
         }
@@ -1452,44 +1458,25 @@ bool MeshSystem::hasPendingAsyncModelLoads() const{
 
 void MeshSystem::cancelAsyncModelLoads(){
     const std::string scenePrefix = getAsyncModelLoadScenePrefix(scene);
-    std::vector<uint64_t> buildIds;
-    {
-        std::lock_guard<std::mutex> lock(getAsyncModelMutex());
-        auto& pendingModelLoads = getPendingModelLoads();
-        for (auto it = pendingModelLoads.begin(); it != pendingModelLoads.end();) {
-            if (it->first.rfind(scenePrefix, 0) == 0) {
-                buildIds.push_back(std::hash<std::string>{}(it->first));
-                if (it->second.valid()) {
-                    it->second.wait();
-                }
-                it = pendingModelLoads.erase(it);
-            } else {
-                ++it;
-            }
+    std::lock_guard<std::mutex> lock(getAsyncModelMutex());
+    auto& pendingModelLoads = getPendingModelLoads();
+    for (auto it = pendingModelLoads.begin(); it != pendingModelLoads.end();) {
+        if (it->first.rfind(scenePrefix, 0) == 0) {
+            it->second.cancel();
+            it = pendingModelLoads.erase(it);
+        } else {
+            ++it;
         }
-    }
-    for (uint64_t buildId : buildIds) {
-        ResourceProgress::failBuild(buildId);
     }
 }
 
 void MeshSystem::cancelAllAsyncModelLoads(){
-    std::vector<uint64_t> buildIds;
-    {
-        std::lock_guard<std::mutex> lock(getAsyncModelMutex());
-        auto& pendingModelLoads = getPendingModelLoads();
-        buildIds.reserve(pendingModelLoads.size());
-        for (auto& [key, future] : pendingModelLoads) {
-            buildIds.push_back(std::hash<std::string>{}(key));
-            if (future.valid()) {
-                future.wait();
-            }
-        }
-        pendingModelLoads.clear();
-    }
-    for (uint64_t buildId : buildIds) {
-        ResourceProgress::failBuild(buildId);
-    }
+    cancelAllLoads(getPendingModelLoads(), getAsyncModelMutex());
+}
+
+void MeshSystem::cancelReleasedModelLoads(){
+    std::lock_guard<std::mutex> lock(getAsyncModelMutex());
+    cancelReleasedLoads(getPendingModelLoads());
 }
 
 bool MeshSystem::isAsyncModelLoadPending(Entity entity, const std::string& filename) const{
@@ -1506,22 +1493,21 @@ void MeshSystem::cancelAsyncModelLoad(Entity entity, const std::string& filename
 }
 
 void MeshSystem::cancelAsyncModelLoadByKey(const std::string& key){
-    const uint64_t buildId = std::hash<std::string>{}(key);
-    bool erased = false;
-    {
-        std::lock_guard<std::mutex> lock(getAsyncModelMutex());
-        auto& pendingModelLoads = getPendingModelLoads();
-        auto it = pendingModelLoads.find(key);
-        if (it != pendingModelLoads.end()) {
-            if (it->second.valid()) {
-                it->second.wait();
-            }
-            pendingModelLoads.erase(it);
-            erased = true;
-        }
+    std::lock_guard<std::mutex> lock(getAsyncModelMutex());
+    auto& pendingModelLoads = getPendingModelLoads();
+    auto it = pendingModelLoads.find(key);
+    if (it != pendingModelLoads.end()) {
+        it->second.cancel();
+        pendingModelLoads.erase(it);
     }
-    if (erased){
-        ResourceProgress::failBuild(buildId);
+}
+
+void MeshSystem::releaseModelLoad(const std::string& key){
+    std::lock_guard<std::mutex> lock(getAsyncModelMutex());
+    auto& pendingModelLoads = getPendingModelLoads();
+    auto it = pendingModelLoads.find(key);
+    if (it != pendingModelLoads.end()) {
+        it->second.release();
     }
 }
 
@@ -1648,10 +1634,18 @@ std::shared_ptr<std::array<TextureData,6>> MeshSystem::buildGLTFTextureFaces(tin
     return faces;
 }
 
-std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWorker(const std::string& filename, bool obj, uint64_t buildId){
+std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token){
+    // no token for a parse on the calling thread
+    const uint64_t buildId = token ? token->buildId : 0;
+    auto cancelled = [token](){ return token && token->cancelled; };
     auto result = std::make_shared<AsyncModelLoadResult>();
     result->obj = obj;
     result->filename = filename;
+    result->buildId = buildId;
+
+    if (cancelled()){
+        return result;
+    }
 
     try {
         ResourceProgress::updateProgress(buildId, 0.1f);
@@ -1670,7 +1664,9 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
 
             result->success = loadGLTFFile(loader, result->gltfModel.get(), &result->err, &result->warn, filename);
             if (result->success) {
-                decodeGLTFImagesParallel(*result->gltfModel, 0); // background loads are full resolution
+                parallelForIndexed(result->gltfModel->images.size(), [&](size_t i) {
+                    if (!cancelled()) decodeGLTFImage(result->gltfModel->images[i], i, 0); // background loads are full resolution
+                });
 
                 // Pre-copy texture pixels on the worker thread so the main-thread build only
                 // does pool lookups, keyed to match loadGLTFTexture.
@@ -1693,7 +1689,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
                 // Build into a plain vector: workers touch only their own slot, never the map.
                 std::vector<std::shared_ptr<std::array<TextureData,6>>> builtFaces(keyReps.size());
                 parallelForIndexed(keyReps.size(), [&](size_t j) {
-                    builtFaces[j] = buildGLTFTextureFaces(*result->gltfModel, keyReps[j]);
+                    if (!cancelled()) builtFaces[j] = buildGLTFTextureFaces(*result->gltfModel, keyReps[j]);
                 });
                 for (size_t j = 0; j < keyReps.size(); j++) {
                     facesByKey[texKeys[keyReps[j]]] = std::move(builtFaces[j]);
@@ -1727,27 +1723,30 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
 
 std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj){
     const std::string key = getAsyncModelLoadKey(scene, filename);
-    const uint64_t buildId = std::hash<std::string>{}(key);
 
     std::shared_future<std::shared_ptr<AsyncModelLoadResult>> future;
+    uint64_t buildId;
     {
         std::lock_guard<std::mutex> lock(getAsyncModelMutex());
         auto& pendingModelLoads = getPendingModelLoads();
         auto it = pendingModelLoads.find(key);
         if (it == pendingModelLoads.end()){
+            auto& load = pendingModelLoads[key];
             std::filesystem::path filePath(filename);
-            ResourceProgress::startBuild(buildId, ResourceType::Model, filePath.filename().string());
+            ResourceProgress::startBuild(load.token->buildId, ResourceType::Model, filePath.filename().string());
 
-            pendingModelLoads[key] = ThreadPoolManager::getInstance().enqueue(
-                [filename, obj, buildId]() {
-                    return MeshSystem::loadModelFileOnWorker(filename, obj, buildId);
+            load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
+                [filename, obj, token = load.token]() {
+                    return MeshSystem::loadModelFileOnWorker(filename, obj, token.get());
                 }
             ).share();
 
             return nullptr;
         }
 
-        future = it->second;
+        it->second.poll();
+        future = it->second.future;
+        buildId = it->second.token->buildId;
     }
 
     if (!future.valid()){
@@ -1830,7 +1829,7 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
     }
 
     // the worker leaves the build open for the scene that uses the model
-    ResourceProgress::completeBuild(std::hash<std::string>{}(getAsyncModelLoadKey(nullptr, filename)));
+    ResourceProgress::completeBuild(result->buildId);
 
     data = poolModelResult(poolKey, *result);
     return true;
@@ -1853,7 +1852,7 @@ std::shared_ptr<void> MeshSystem::poolModelResult(const std::string& poolKey, co
 
 bool MeshSystem::reparseModelFile(const std::string& filename){
     const bool obj = FileData::getFilePathExtension(filename) == "obj";
-    std::shared_ptr<AsyncModelLoadResult> result = loadModelFileOnWorker(filename, obj, 0);
+    std::shared_ptr<AsyncModelLoadResult> result = loadModelFileOnWorker(filename, obj, nullptr);
     if (!result->warn.empty()){
         Log::warn("Loading model (%s): %s", filename.c_str(), result->warn.c_str());
     }
@@ -1868,7 +1867,8 @@ bool MeshSystem::reparseModelFile(const std::string& filename){
 }
 
 void MeshSystem::cancelPreloadModel(const std::string& filename){
-    cancelAsyncModelLoadByKey(getAsyncModelLoadKey(nullptr, filename));
+    // a scene may still wait for it
+    releaseModelLoad(getAsyncModelLoadKey(nullptr, filename));
 }
 
 void MeshSystem::invalidateModelFile(const std::string& filename){
@@ -4891,6 +4891,11 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
 
     failedModelLoads.erase(filename); // an explicit load is a new attempt
 
+    // a preload of the file fills ModelPool, parsing it here too would double the work
+    if (asyncLoad && !takePreloadedModel(filename)){
+        return false;
+    }
+
     // If parsed data is already cached, skip the async background-thread entirely.
     if (asyncLoad && ModelPool::getGLTF(poolKey)){
         asyncLoad = false;
@@ -4898,10 +4903,6 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
     if (asyncLoad){
-        // a preload of the file fills ModelPool, parsing it here too would double the work
-        if (isModelPreloading(filename)){
-            return false;
-        }
         asyncResult = pollOrStartAsyncModelLoad(scene, filename, false);
         if (!asyncResult || !asyncResult->success || !asyncResult->gltfModel){
             return false;
@@ -4941,7 +4942,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
 
     model.filename = filename;
 
-    uint64_t buildId = asyncLoad ? std::hash<std::string>{}(getAsyncModelLoadKey(filename)) : 0;
+    uint64_t buildId = asyncLoad ? asyncResult->buildId : 0;
 
     std::string err;
     std::string warn;
@@ -6304,6 +6305,11 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
 
     failedModelLoads.erase(filename); // an explicit load is a new attempt
 
+    // a preload of the file fills ModelPool, parsing it here too would double the work
+    if (asyncLoad && !takePreloadedModel(filename)){
+        return false;
+    }
+
     // If parsed data is already cached, skip the async background-thread entirely.
     if (asyncLoad && ModelPool::getObj(poolKey)){
         asyncLoad = false;
@@ -6311,10 +6317,6 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
     if (asyncLoad){
-        // a preload of the file fills ModelPool, parsing it here too would double the work
-        if (isModelPreloading(filename)){
-            return false;
-        }
         asyncResult = pollOrStartAsyncModelLoad(scene, filename, true);
         if (!asyncResult || !asyncResult->success || !asyncResult->objModel){
             return false;
@@ -6341,7 +6343,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
 
     model.filename = filename;
 
-    uint64_t buildId = asyncLoad ? std::hash<std::string>{}(getAsyncModelLoadKey(filename)) : 0;
+    uint64_t buildId = asyncLoad ? asyncResult->buildId : 0;
 
     mesh.submeshes[0].primitiveType = PrimitiveType::TRIANGLES;
     mesh.numSubmeshes = 1;
@@ -6700,6 +6702,11 @@ void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
 }
 
 void MeshSystem::destroyModel(ModelComponent& model){
+    // its file may still load
+    if (model.needUpdateModel){
+        releaseModelLoad(getAsyncModelLoadKey(model.filename));
+    }
+
     if (model.gltfModel){
         model.gltfModel.reset();
     }

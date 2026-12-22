@@ -24,6 +24,7 @@
 #include "component/ScaleTracksComponent.h"
 #include "component/MorphTracksComponent.h"
 #include "math/Ray.h"
+#include "thread/ResourceLoad.h"
 
 #include <future>
 #include <memory>
@@ -55,7 +56,7 @@ namespace doriax{
 
     private:
         struct AsyncModelLoadResult;
-        typedef std::unordered_map<std::string, std::shared_future<std::shared_ptr<AsyncModelLoadResult>>> async_model_loads_t;
+        typedef std::unordered_map<std::string, PendingResourceLoad<std::shared_future<std::shared_ptr<AsyncModelLoadResult>>>> async_model_loads_t;
 
         static std::mutex& getAsyncModelMutex();
         static async_model_loads_t& getPendingModelLoads();
@@ -119,10 +120,14 @@ namespace doriax{
         std::string getAsyncModelLoadKey(const std::string& filename) const;
         static std::shared_ptr<AsyncModelLoadResult> pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj);
         static void cancelAsyncModelLoadByKey(const std::string& key);
+        // ends in a few frames unless another model asks for it
+        static void releaseModelLoad(const std::string& key);
         bool isAsyncModelLoadPending(const std::string& filename) const;
         static bool isAsyncModelLoadPending(const Scene* scene, const std::string& filename);
         static bool isModelPreloading(const std::string& filename);
-        static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, uint64_t buildId);
+        // false while a preload of the file runs, or if it failed
+        static bool takePreloadedModel(const std::string& filename);
+        static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token);
         static std::shared_ptr<void> poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result);
         template<typename T>
         static bool isValidGLTFIndex(int index, const std::vector<T>& values) {
@@ -311,6 +316,8 @@ namespace doriax{
         bool hasPendingAsyncModelLoads() const;
         void cancelAsyncModelLoads();
         static void cancelAllAsyncModelLoads();
+        // called each frame
+        static void cancelReleasedModelLoads();
         bool isAsyncModelLoadPending(Entity entity, const std::string& filename) const;
         void cancelAsyncModelLoad(Entity entity, const std::string& filename);
 

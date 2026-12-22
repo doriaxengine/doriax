@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "render/TextureRender.h"
 #include "texture/TextureData.h"
+#include "thread/ResourceLoad.h"
 
 #include <map>
 #include <memory>
@@ -21,6 +22,7 @@
 namespace doriax{
 
     typedef std::map< std::string, std::shared_ptr<std::array<TextureData,6>> > texturesdata_t;
+    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<std::shared_ptr<std::array<TextureData,6>>>>> pending_texturesdata_t;
 
     struct TextureLoadResult {
         std::string id;
@@ -45,22 +47,23 @@ namespace doriax{
 
     class DORIAX_API TextureDataPool{
     private:
+        // never destroyed, textures released at exit still use them
         static texturesdata_t& getMap();
+        static pending_texturesdata_t& getPendingBuilds();
+        static std::mutex& getCacheMutex();
 
-        static std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> pendingBuilds;
         // kept for the session, an id comes back from the same files
         static std::map<std::string, TextureFiles> files;
         // each array a file id was read into, copies hold the old ones
         static std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> fileCopies;
-        static std::mutex cacheMutex;
         static std::atomic<bool> shutdownRequested;
 
         static bool hasTexturePixels(const std::shared_ptr<std::array<TextureData,6>>& data, size_t numFaces);
         static size_t getTextureFaces(std::array<TextureData,6>& data);
-        // with cacheMutex held
+        // with the cache mutex held
         static void addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
-        static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool trackProgress);
+        static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token);
         static std::string getTextureDisplayName(const std::string& path);
         static std::string validateTextureFaces(std::array<TextureData,6>& data, size_t numFaces);
 
@@ -83,6 +86,10 @@ namespace doriax{
         static void cancelShutdown();
 
         static void remove(const std::string& id);
+        // a load in flight ends unless asked for again
+        static void release(const std::string& id);
+        // called each frame
+        static void cancelReleased();
         // Drops the entry even while others hold it, so the next load decodes again
         static void invalidate(const std::string& id);
         static void clear();

@@ -14,10 +14,8 @@
 
 using namespace doriax;
 
-std::unordered_map<std::string, std::future<std::shared_ptr<std::array<TextureData,6>>>> TextureDataPool::pendingBuilds;
 std::map<std::string, TextureFiles> TextureDataPool::files;
 std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> TextureDataPool::fileCopies;
-std::mutex TextureDataPool::cacheMutex;
 std::atomic<bool> TextureDataPool::shutdownRequested{false};
 
 texturesdata_t& TextureDataPool::getMap(){
@@ -26,6 +24,16 @@ texturesdata_t& TextureDataPool::getMap(){
     static texturesdata_t* map = new texturesdata_t();
     return *map;
 };
+
+pending_texturesdata_t& TextureDataPool::getPendingBuilds(){
+    static pending_texturesdata_t* builds = new pending_texturesdata_t();
+    return *builds;
+}
+
+std::mutex& TextureDataPool::getCacheMutex(){
+    static std::mutex* mutex = new std::mutex();
+    return *mutex;
+}
 
 bool TextureDataPool::hasTexturePixels(const std::shared_ptr<std::array<TextureData,6>>& data, size_t numFaces) {
     if (!data) {
@@ -111,16 +119,18 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
     // the cached map entry with a freshly loaded copy.
 
     if (Engine::isAsyncLoading()) {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
 
         if (shutdownRequested.load()) {
             throw std::runtime_error("Shutdown requested");
         }
 
         // Check if already building
+        auto& pendingBuilds = getPendingBuilds();
         auto it = pendingBuilds.find(id);
         if (it != pendingBuilds.end()) {
-            auto& future = it->second;
+            auto& future = it->second.future;
+            it->second.poll();
             if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 // Build finished, move to cache
                 try {
@@ -158,23 +168,22 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         // Start new async build
         files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
         std::string textureName = getTextureDisplayName(paths[0].empty() ? id : paths[0]);
-        uint64_t buildId = std::hash<std::string>{}(id);
 
-        ResourceProgress::startBuild(buildId, ResourceType::Texture, textureName);
+        auto& load = pendingBuilds[id];
+        ResourceProgress::startBuild(load.token->buildId, ResourceType::Texture, textureName);
 
-        // Use thread pool instead of std::async
-        pendingBuilds[id] = ThreadPoolManager::getInstance().enqueue(
-            [id, paths, numFaces, fixAlphaBorder, heightMap, buildId]() {
-                return loadTextureInternal(id, paths, numFaces, fixAlphaBorder, heightMap, true);
+        load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
+            [paths, numFaces, fixAlphaBorder, heightMap, token = load.token]() {
+                return loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, token.get());
             }
         );
 
     } else {
         // Synchronous loading remains the same
         try {
-            shared = loadTextureInternal(id, paths, numFaces, fixAlphaBorder, heightMap, false);
+            shared = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
             {
-                std::lock_guard<std::mutex> lock(cacheMutex);
+                std::lock_guard<std::mutex> lock(getCacheMutex());
                 files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
                 addFileCopy(id, shared);
             }
@@ -194,7 +203,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
 }
 
 std::map<std::string, TextureFiles> TextureDataPool::getFiles() {
-    std::lock_guard<std::mutex> lock(cacheMutex);
+    std::lock_guard<std::mutex> lock(getCacheMutex());
 
     return files;
 }
@@ -202,7 +211,7 @@ std::map<std::string, TextureFiles> TextureDataPool::getFiles() {
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const std::string& id) {
     TextureFiles source;
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
         auto it = files.find(id);
         if (it == files.end()) {
             return nullptr;
@@ -211,7 +220,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
     }
 
     try {
-        return loadTextureInternal(id, source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, false);
+        return loadTextureInternal(source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, nullptr);
     } catch (const std::exception&) {
         // logged where it failed
         return nullptr;
@@ -229,7 +238,7 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     bool changed = false;
     bool found = false;
 
-    std::lock_guard<std::mutex> lock(cacheMutex);
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     for (const auto& copy : fileCopies[id]) {
         if (std::shared_ptr<std::array<TextureData,6>> held = copy.lock()) {
             TextureData& face = held->at(0);
@@ -250,18 +259,14 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     return changed || !found;
 }
 
-std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool trackProgress) {
-    uint64_t buildId = std::hash<std::string>{}(id);
+std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token) {
+    const uint64_t buildId = token ? token->buildId : 0;
 
-    if (trackProgress) {
-        if (shutdownRequested.load()) {
-            throw std::runtime_error("Shutdown requested");
-        }
-
+    if (token) {
         // Calculate starting progress based on number of faces
         // Single face: start at 0.5, Multiple faces: start proportionally
         float startProgress = numFaces == 1 ? 0.5f : (1.0f / (numFaces * 2.0f));
-        ResourceProgress::updateProgress(buildId, startProgress);
+        token->step(startProgress);
     }
 
     auto shared = std::make_shared<std::array<TextureData,6>>();
@@ -279,8 +284,8 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
 
     if (numFaces == 6 && isSingleFileCube) {
         if (!TextureData::loadCubeMapFromSingleFile(paths[0].c_str(), data)){
-            if (trackProgress) {
-                ResourceProgress::failBuild(std::hash<std::string>{}(id));
+            if (token) {
+                ResourceProgress::failBuild(buildId);
             }
             Log::error("Failed to load cube texture from file: %s", paths[0].c_str());
             throw std::runtime_error("Failed to load cube texture from file: " + paths[0]);
@@ -288,18 +293,15 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
 
         std::string validationError = validateTextureFaces(data, numFaces);
         if (!validationError.empty()) {
-            if (trackProgress) {
-                ResourceProgress::failBuild(std::hash<std::string>{}(id));
+            if (token) {
+                ResourceProgress::failBuild(buildId);
             }
             Log::error("%s in cubemap: %s", validationError.c_str(), paths[0].c_str());
             throw std::runtime_error(validationError + " in cubemap: " + paths[0]);
         }
 
-        if (trackProgress) {
-            if (shutdownRequested.load()) {
-                throw std::runtime_error("Shutdown requested");
-            }
-            ResourceProgress::updateProgress(buildId, 1.0f);
+        if (token) {
+            token->step(1.0f);
             ResourceProgress::completeBuild(buildId);
         }
 
@@ -308,8 +310,8 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
 
     for (size_t f = 0; f < numFaces; f++) {
         if (paths[f].empty()) {
-            if (trackProgress) {
-                ResourceProgress::failBuild(std::hash<std::string>{}(id));
+            if (token) {
+                ResourceProgress::failBuild(buildId);
             }
             Log::error("Texture is missing texture for face %zu", f);
             throw std::runtime_error("Texture is missing texture for face " + std::to_string(f));
@@ -318,8 +320,8 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
         bool success = heightMap ? data[f].loadHeightMapFromFile(paths[f].c_str())
                                  : data[f].loadTextureFromFile(paths[f].c_str());
         if (!success) {
-            if (trackProgress) {
-                ResourceProgress::failBuild(std::hash<std::string>{}(id));
+            if (token) {
+                ResourceProgress::failBuild(buildId);
             }
             if (numFaces == 1){
                 Log::error("Failed to load texture from file: %s", paths[f].c_str());
@@ -344,11 +346,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
             data[f].resizeToSquare();
         }
 
-        if (trackProgress) {
-            if (shutdownRequested.load()) {
-                throw std::runtime_error("Shutdown requested");
-            }
-
+        if (token) {
             // Calculate progress with better distribution
             float faceProgress;
             if (numFaces == 1) {
@@ -361,25 +359,22 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
                 faceProgress = startProgress + (workingRange * (f + 1) / static_cast<float>(numFaces));
             }
 
-            ResourceProgress::updateProgress(buildId, faceProgress);
+            token->step(faceProgress);
         }
     }
 
     std::string validationError = validateTextureFaces(data, numFaces);
     if (!validationError.empty()) {
-        if (trackProgress) {
-            ResourceProgress::failBuild(std::hash<std::string>{}(id));
+        if (token) {
+            ResourceProgress::failBuild(buildId);
         }
         Log::error("%s", validationError.c_str());
         throw std::runtime_error(validationError);
     }
 
-    if (trackProgress) {
-        if (shutdownRequested.load()) {
-            throw std::runtime_error("Shutdown requested");
-        }
-        ResourceProgress::updateProgress(buildId, 1.0f);  // Completing
-        ResourceProgress::completeBuild(std::hash<std::string>{}(id));
+    if (token) {
+        token->step(1.0f);  // Completing
+        ResourceProgress::completeBuild(buildId);
     }
 
     return shared;
@@ -440,35 +435,37 @@ std::string TextureDataPool::validateTextureFaces(std::array<TextureData,6>& dat
 }
 
 void TextureDataPool::requestShutdown() {
-    std::lock_guard<std::mutex> lock(cacheMutex);
     shutdownRequested = true;
-
-    // Wait for all pending builds to complete
-    for (auto& [id, future] : pendingBuilds) {
-        if (future.valid()) {
-            future.wait(); // Wait for completion
-        }
-    }
-    pendingBuilds.clear();
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
 }
 
 void TextureDataPool::cancelShutdown() {
-    std::lock_guard<std::mutex> lock(cacheMutex);
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     shutdownRequested = false;
+}
+
+void TextureDataPool::release(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    auto& pendingBuilds = getPendingBuilds();
+    auto pendingIt = pendingBuilds.find(id);
+    if (pendingIt != pendingBuilds.end()) {
+        pendingIt->second.release();
+    }
+}
+
+void TextureDataPool::cancelReleased(){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    cancelReleasedLoads(getPendingBuilds());
 }
 
 void TextureDataPool::remove(const std::string& id){
     bool removedPending = false;
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto& pendingBuilds = getPendingBuilds();
         auto pendingIt = pendingBuilds.find(id);
         if (pendingIt != pendingBuilds.end()) {
-            // Erasing a packaged_task future does not cancel its work. Wait so
-            // the old load cannot overlap a replacement request with this id.
-            if (pendingIt->second.valid()) {
-                pendingIt->second.wait();
-            }
-            pendingBuilds.erase(pendingIt);
+            pendingIt->second.release();
             removedPending = true;
         }
     }
@@ -488,12 +485,12 @@ void TextureDataPool::remove(const std::string& id){
 
 void TextureDataPool::invalidate(const std::string& id){
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto& pendingBuilds = getPendingBuilds();
         auto pendingIt = pendingBuilds.find(id);
         if (pendingIt != pendingBuilds.end()) {
-            if (pendingIt->second.valid()) {
-                pendingIt->second.wait();
-            }
+            // the files changed, a new load reads them again
+            pendingIt->second.cancel();
             pendingBuilds.erase(pendingIt);
         }
     }
@@ -501,15 +498,9 @@ void TextureDataPool::invalidate(const std::string& id){
 }
 
 void TextureDataPool::clear(){
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
     {
-		std::lock_guard<std::mutex> lock(cacheMutex);
-		// Clear pending builds
-		for (auto& [id, future] : pendingBuilds) {
-			if (future.valid()) {
-				future.wait(); // Wait for completion before clearing
-			}
-		}
-		pendingBuilds.clear();
+		std::lock_guard<std::mutex> lock(getCacheMutex());
 		files.clear();
 		fileCopies.clear();
 	}
@@ -517,18 +508,7 @@ void TextureDataPool::clear(){
 }
 
 void TextureDataPool::clearUnused(){
-    // Quiesce in-flight loads before sweeping the cache. The decode workers do
-    // not acquire cacheMutex, while holding it prevents a replacement load from
-    // being registered under the same id during the wait.
-    {
-		std::lock_guard<std::mutex> lock(cacheMutex);
-		for (auto& [id, future] : pendingBuilds) {
-			if (future.valid()) {
-				future.wait();
-			}
-		}
-		pendingBuilds.clear();
-	}
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
 
 	std::vector<std::string> ids;
 	ids.reserve(getMap().size());

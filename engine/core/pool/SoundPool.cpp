@@ -18,9 +18,6 @@
 
 using namespace doriax;
 
-std::unordered_map<std::string, std::future<std::shared_ptr<SoLoud::Wav>>> SoundPool::pendingBuilds;
-std::unordered_set<std::string> SoundPool::failedBuilds;
-std::mutex SoundPool::cacheMutex;
 std::atomic<bool> SoundPool::shutdownRequested{false};
 
 namespace{
@@ -43,6 +40,21 @@ sounds_t& SoundPool::getMap(){
     return *map;
 };
 
+pending_sounds_t& SoundPool::getPendingBuilds(){
+    static pending_sounds_t* builds = new pending_sounds_t();
+    return *builds;
+}
+
+std::unordered_set<std::string>& SoundPool::getFailedBuilds(){
+    static std::unordered_set<std::string>* builds = new std::unordered_set<std::string>();
+    return *builds;
+}
+
+std::mutex& SoundPool::getCacheMutex(){
+    static std::mutex* mutex = new std::mutex();
+    return *mutex;
+}
+
 SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename){
     auto& shared = getMap()[id];
 
@@ -56,23 +68,25 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
     }
 
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
-        if (failedBuilds.count(id)) {
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        if (getFailedBuilds().count(id)) {
             result.state = ResourceLoadState::Failed;
             return result;
         }
     }
 
     if (Engine::isAsyncLoading()) {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
 
         if (shutdownRequested.load()) {
             throw std::runtime_error("Shutdown requested");
         }
 
+        auto& pendingBuilds = getPendingBuilds();
         auto it = pendingBuilds.find(id);
         if (it != pendingBuilds.end()) {
-            auto& future = it->second;
+            auto& future = it->second.future;
+            it->second.poll();
             if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 try {
                     shared = future.get();
@@ -83,7 +97,7 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
                     return result;
                 } catch (const std::exception& e) {
                     pendingBuilds.erase(it);
-                    failedBuilds.insert(id);
+                    getFailedBuilds().insert(id);
 
                     result.state = ResourceLoadState::Failed;
                     result.errorMessage = e.what();
@@ -105,26 +119,26 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
         }
 
         std::string soundName = getSoundDisplayName(filename);
-        uint64_t buildId = std::hash<std::string>{}(id);
 
-        ResourceProgress::startBuild(buildId, ResourceType::Sound, soundName);
+        auto& load = pendingBuilds[id];
+        ResourceProgress::startBuild(load.token->buildId, ResourceType::Sound, soundName);
 
-        pendingBuilds[id] = ThreadPoolManager::getInstance().enqueue(
-            [id, filename]() {
-                return loadSoundInternal(id, filename, true);
+        load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
+            [filename, token = load.token]() {
+                return loadSoundInternal(filename, token.get());
             }
         );
     } else {
         try {
-            shared = loadSoundInternal(id, filename, false);
+            shared = loadSoundInternal(filename, nullptr);
 
             result.state = ResourceLoadState::Finished;
             result.data = shared;
             return result;
         } catch (const std::exception& e) {
             {
-                std::lock_guard<std::mutex> lock(cacheMutex);
-                failedBuilds.insert(id);
+                std::lock_guard<std::mutex> lock(getCacheMutex());
+                getFailedBuilds().insert(id);
             }
 
             result.state = ResourceLoadState::Failed;
@@ -138,38 +152,26 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
 }
 
 void SoundPool::retry(const std::string& id){
-    std::lock_guard<std::mutex> lock(cacheMutex);
-    failedBuilds.erase(id);
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    getFailedBuilds().erase(id);
 }
 
-std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& id, const std::string& filename, bool trackProgress){
-    uint64_t buildId = std::hash<std::string>{}(id);
+std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& filename, const ResourceLoadToken* token){
+    const uint64_t buildId = token ? token->buildId : 0;
 
-    if (trackProgress) {
-        if (shutdownRequested.load()) {
-            ResourceProgress::failBuild(buildId);
-            throw std::runtime_error("Shutdown requested");
-        }
-        ResourceProgress::updateProgress(buildId, 0.35f);
-    }
+    if (token) token->step(0.35f);
 
     Data filedata;
 
     if (filedata.open(filename.c_str()) != FileErrors::FILEDATA_OK){
-        if (trackProgress) {
+        if (token) {
             ResourceProgress::failBuild(buildId);
         }
         Log::error("Sound file not found: %s", filename.c_str());
         throw std::runtime_error("Sound file not found: " + filename);
     }
 
-    if (trackProgress) {
-        if (shutdownRequested.load()) {
-            ResourceProgress::failBuild(buildId);
-            throw std::runtime_error("Shutdown requested");
-        }
-        ResourceProgress::updateProgress(buildId, 0.7f);
-    }
+    if (token) token->step(0.7f);
 
     auto sound = std::make_shared<SoLoud::Wav>();
     SoLoud::result res = SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED;
@@ -178,19 +180,19 @@ std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& id,
     }
 
     if (res == SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED){
-        if (trackProgress) {
+        if (token) {
             ResourceProgress::failBuild(buildId);
         }
         Log::error("Sound file type of '%s' could not be loaded", filename.c_str());
         throw std::runtime_error("Sound file type of '" + filename + "' could not be loaded");
     }else if (res == SoLoud::SOLOUD_ERRORS::OUT_OF_MEMORY){
-        if (trackProgress) {
+        if (token) {
             ResourceProgress::failBuild(buildId);
         }
         Log::error("Out of memory when loading '%s'", filename.c_str());
         throw std::runtime_error("Out of memory when loading '" + filename + "'");
     }else if (res == SoLoud::SOLOUD_ERRORS::UNKNOWN_ERROR){
-        if (trackProgress) {
+        if (token) {
             ResourceProgress::failBuild(buildId);
         }
         Log::error("Unknown error when loading '%s'", filename.c_str());
@@ -200,12 +202,8 @@ std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& id,
     sound->setSingleInstance(true);
     sound->setVolume(1.0);
 
-    if (trackProgress) {
-        if (shutdownRequested.load()) {
-            ResourceProgress::failBuild(buildId);
-            throw std::runtime_error("Shutdown requested");
-        }
-        ResourceProgress::updateProgress(buildId, 1.0f);
+    if (token) {
+        token->step(1.0f);
         ResourceProgress::completeBuild(buildId);
     }
 
@@ -218,38 +216,40 @@ std::string SoundPool::getSoundDisplayName(const std::string& path){
 }
 
 void SoundPool::requestShutdown(){
-    std::lock_guard<std::mutex> lock(cacheMutex);
     shutdownRequested = true;
-
-    for (auto& [id, future] : pendingBuilds) {
-        if (future.valid()) {
-            future.wait();
-        }
-    }
-    pendingBuilds.clear();
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
 }
 
 void SoundPool::cancelShutdown(){
-    std::lock_guard<std::mutex> lock(cacheMutex);
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     shutdownRequested = false;
+}
+
+void SoundPool::release(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    auto& pendingBuilds = getPendingBuilds();
+    auto pendingIt = pendingBuilds.find(id);
+    if (pendingIt != pendingBuilds.end()) {
+        pendingIt->second.release();
+    }
+}
+
+void SoundPool::cancelReleased(){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    cancelReleasedLoads(getPendingBuilds());
 }
 
 void SoundPool::remove(const std::string& id){
     bool removedPending = false;
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto& pendingBuilds = getPendingBuilds();
         auto pendingIt = pendingBuilds.find(id);
         if (pendingIt != pendingBuilds.end()) {
-            // ThreadPoolManager uses packaged_task; destroying its future does
-            // not cancel the queued task. Wait so it cannot outlive removal or
-            // update a later build that reuses the same resource id.
-            if (pendingIt->second.valid()) {
-                pendingIt->second.wait();
-            }
-            pendingBuilds.erase(pendingIt);
+            pendingIt->second.release();
             removedPending = true;
         }
-        failedBuilds.erase(id);
+        getFailedBuilds().erase(id);
     }
 
     auto it = getMap().find(id);
@@ -265,32 +265,19 @@ void SoundPool::remove(const std::string& id){
 }
 
 void SoundPool::clear(){
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
-        for (auto& [id, future] : pendingBuilds) {
-            if (future.valid()) {
-                future.wait();
-            }
-        }
-        pendingBuilds.clear();
-        failedBuilds.clear();
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        getFailedBuilds().clear();
     }
     getMap().clear();
 }
 
 void SoundPool::clearUnused(){
-    // Quiesce in-flight loads before sweeping the cache. The worker functions do
-    // not acquire cacheMutex, while holding it prevents a replacement load from
-    // being registered under the same id during the wait.
+    cancelAllLoads(getPendingBuilds(), getCacheMutex());
     {
-        std::lock_guard<std::mutex> lock(cacheMutex);
-        for (auto& [id, future] : pendingBuilds) {
-            if (future.valid()) {
-                future.wait();
-            }
-        }
-        pendingBuilds.clear();
-        failedBuilds.clear();
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        getFailedBuilds().clear();
     }
 
     std::vector<std::string> ids;

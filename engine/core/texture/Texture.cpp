@@ -618,6 +618,8 @@ void Texture::destroy(){
             if (pooled) {
                 TextureDataPool::remove(id);
             }
+        } else if (loadFromPath) {
+            TextureDataPool::release(id);
         }
 
         if (!framebuffer){

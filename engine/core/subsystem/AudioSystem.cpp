@@ -200,6 +200,11 @@ void AudioSystem::stopSceneSounds() {
         audio.startTrigger = false;
         audio.pauseTrigger = false;
         audio.stopTrigger = false;
+
+        // a file still loading for this scene alone ends
+        if (!audio.sample && !audio.filename.empty()) {
+            SoundPool::release(audio.filename);
+        }
     }
 }
 

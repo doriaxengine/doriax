@@ -17,23 +17,36 @@
 
 namespace doriax {
 
+    struct ResourceLoadToken;
+
     class DORIAX_API ThreadPoolManager {
     private:
+        struct Task {
+            std::function<void()> run;
+            std::shared_ptr<ResourceLoadToken> token; // null when it is not a load
+        };
+
         static std::unique_ptr<ThreadPoolManager> instance;
         static std::mutex instanceMutex;
         
         std::vector<std::thread> workers;
-        std::queue<std::function<void()>> tasks;
+        std::queue<Task> tasks;
+        std::vector<std::shared_ptr<ResourceLoadToken>> running; // by worker
         mutable std::mutex queueMutex;  // Added mutable for const methods
         std::condition_variable condition;
+        std::condition_variable finished;
         std::atomic<bool> stop{false};
         
         ThreadPoolManager(size_t numThreads = std::thread::hardware_concurrency());
+
+        void push(std::function<void()> run, std::shared_ptr<ResourceLoadToken> token);
         
     public:
         static ThreadPoolManager& getInstance();
         static void initialize(size_t maxThreads = std::thread::hardware_concurrency());
         static void shutdown();
+        // until no worker runs a cancelled load
+        static void waitCancelled();
 
         // Best-effort cleanup must not create a pool after shutdown.
         template<class F>
@@ -48,6 +61,11 @@ namespace doriax {
         auto enqueue(F&& f, Args&&... args) 
             -> std::future<std::invoke_result_t<F, Args...>>;
             
+        // a load, which its token can cancel
+        template<class F>
+        auto enqueueLoad(std::shared_ptr<ResourceLoadToken> token, F&& f)
+            -> std::future<std::invoke_result_t<F>>;
+
         void notifyWorkers();
 
         size_t getQueueSize() const;
@@ -66,15 +84,17 @@ namespace doriax {
         );
         
         std::future<return_type> res = task->get_future();
-        {
-            std::unique_lock<std::mutex> lock(queueMutex);
-            
-            if(stop)
-                throw std::runtime_error("enqueue on stopped ThreadPool");
-                
-            tasks.emplace([task](){ (*task)(); });
-        }
-        condition.notify_one();
+        push([task](){ (*task)(); }, nullptr);
+        return res;
+    }
+
+    template<class F>
+    auto ThreadPoolManager::enqueueLoad(std::shared_ptr<ResourceLoadToken> token, F&& f)
+        -> std::future<std::invoke_result_t<F>> {
+
+        auto task = std::make_shared<std::packaged_task<std::invoke_result_t<F>()>>(std::forward<F>(f));
+        auto res = task->get_future();
+        push([task](){ (*task)(); }, std::move(token));
         return res;
     }
 

@@ -15,6 +15,7 @@
 #include "networking/Network.h"
 #include "subsystem/ActionSystem.h"
 #include "subsystem/AudioSystem.h"
+#include "subsystem/MeshSystem.h"
 #include "subsystem/PhysicsSystem.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/UISystem.h"
@@ -1290,6 +1291,9 @@ void Engine::runFrame(bool draw){
     // async uploads of the last frame, while the scenes that queued them still exist
     SystemRender::executeQueue();
     ResourceLoadingBudget::beginFrame();
+    TextureDataPool::cancelReleased();
+    SoundPool::cancelReleased();
+    MeshSystem::cancelReleasedModelLoads();
 
     frameRunning = true;
 
@@ -1512,6 +1516,8 @@ void Engine::systemViewDestroyed(){
 
     drawSemaphore.acquire();
     
+    MeshSystem::cancelAllAsyncModelLoads();
+
     viewLoaded = false;
     if (!SceneManager::waitingForFirstScene()) Engine::onViewDestroyed.call();
 #ifndef DORIAX_NO_SPLASH
