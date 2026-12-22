@@ -49,7 +49,7 @@ int Sound::loadSound(const std::string& filename){
     }
 
     audio.filename = filename;
-    SoundPool::retry(filename);
+    SoundPool::retry(SoundPool::getId(filename, audio.streaming));
 
     if (Engine::isViewLoaded())
         return scene->getSystem<AudioSystem>()->loadSound(audio);
@@ -197,6 +197,18 @@ float Sound::getPan() const{
     SoundComponent& audio = getComponent<SoundComponent>();
 
     return audio.pan;
+}
+
+void Sound::setStreaming(bool streaming){
+    SoundComponent& audio = getComponent<SoundComponent>();
+
+    audio.streaming = streaming;
+}
+
+bool Sound::isStreaming() const{
+    SoundComponent& audio = getComponent<SoundComponent>();
+
+    return audio.streaming;
 }
 
 void Sound::setLooping(bool looping){

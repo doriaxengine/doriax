@@ -49,6 +49,10 @@ namespace doriax {
         void setPan(float pan);
         float getPan() const;
 
+        // decoded while it plays, for long music; set before it loads
+        void setStreaming(bool streaming);
+        bool isStreaming() const;
+
         void setLooping(bool looping);
         bool isLooping() const;
 

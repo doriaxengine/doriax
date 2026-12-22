@@ -16,19 +16,19 @@
 #include <unordered_set>
 
 namespace SoLoud{
-    class Wav;
+    class AudioSource;
 }
 
 namespace doriax{
 
-    typedef std::map<std::string, std::shared_ptr<SoLoud::Wav>> sounds_t;
-    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<std::shared_ptr<SoLoud::Wav>>>> pending_sounds_t;
+    typedef std::map<std::string, std::shared_ptr<SoLoud::AudioSource>> sounds_t;
+    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<std::shared_ptr<SoLoud::AudioSource>>>> pending_sounds_t;
 
     struct SoundLoadResult {
         std::string id;
         ResourceLoadState state = ResourceLoadState::NotStarted;
         std::string errorMessage;
-        std::shared_ptr<SoLoud::Wav> data = nullptr;
+        std::shared_ptr<SoLoud::AudioSource> data = nullptr;
 
     };
 
@@ -41,11 +41,15 @@ namespace doriax{
         static std::mutex& getCacheMutex();
         static std::atomic<bool> shutdownRequested;
 
-        static std::shared_ptr<SoLoud::Wav> loadSoundInternal(const std::string& filename, const ResourceLoadToken* token);
+        static std::shared_ptr<SoLoud::AudioSource> loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token);
         static std::string getSoundDisplayName(const std::string& path);
 
     public:
-        static SoundLoadResult loadFromFile(const std::string& id, const std::string& filename);
+        // a streamed file has its own entry
+        static std::string getId(const std::string& filename, bool streaming);
+        // streamed, the file stays compressed and is decoded while it plays
+        static SoundLoadResult loadFromFile(const std::string& id, const std::string& filename, bool streaming = false);
+        static double getLength(SoLoud::AudioSource& source);
         // A failed file is not tried again until this or remove()
         static void retry(const std::string& id);
 

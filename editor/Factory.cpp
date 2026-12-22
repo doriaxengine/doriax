@@ -1732,6 +1732,8 @@ std::string editor::Factory::createSoundComponent(int indentSpaces, EntityRegist
     code << ind << "SoundComponent audio;\n";
     code << ind << "audio.state = " << formatSoundState(SoundState::Stopped) << ";\n";
     code << ind << "audio.filename = " << formatString(audio.filename) << ";\n";
+    if (audio.streaming)
+        code << ind << "audio.streaming = true;\n";
     code << ind << "audio.enableClocked = " << formatBool(audio.enableClocked) << ";\n";
     code << ind << "audio.volume = " << formatDouble(audio.volume) << ";\n";
     code << ind << "audio.speed = " << formatFloat(audio.speed) << ";\n";

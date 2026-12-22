@@ -8618,6 +8618,10 @@ void editor::Properties::drawAudioComponent(ComponentType cpType, SceneProject* 
     stateSettings.enumEntries = &entriesAudioState;
     propertyRow(RowPropertyType::Enum, cpType, "state", "State", sceneProject, entities, stateSettings);
 
+    RowSettings streamingSettings = compactSettings;
+    streamingSettings.help = "Decoded while it plays, for long music";
+    propertyRow(RowPropertyType::Bool, cpType, "streaming", "Streaming", sceneProject, entities, streamingSettings);
+
     endTable();
 
     if (entities.size() == 1) {

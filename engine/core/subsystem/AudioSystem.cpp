@@ -69,7 +69,12 @@ bool AudioSystem::loadSoundSample(SoundComponent& audio){
     }
 
     if (!audio.sample){
-        SoundLoadResult result = SoundPool::loadFromFile(audio.filename, audio.filename);
+        // asked for the other way before
+        if (audio.loadedStreaming != audio.streaming) {
+            SoundPool::release(SoundPool::getId(audio.filename, audio.loadedStreaming));
+            audio.loadedStreaming = audio.streaming;
+        }
+        SoundLoadResult result = SoundPool::loadFromFile(SoundPool::getId(audio.filename, audio.streaming), audio.filename, audio.streaming);
         if (result.state == ResourceLoadState::Loading) {
             return false;
         }
@@ -89,7 +94,7 @@ bool AudioSystem::loadSoundSample(SoundComponent& audio){
         }
     }
 
-    audio.length = audio.sample->getLength();
+    audio.length = SoundPool::getLength(*audio.sample);
     audio.loaded = true;
     audio.loadFailed = false;
 
@@ -160,7 +165,7 @@ void AudioSystem::destroySound(SoundComponent& audio){
     audio.length = 0;
     audio.sample.reset();
     if (!audio.filename.empty()) {
-        SoundPool::remove(audio.filename);
+        SoundPool::remove(SoundPool::getId(audio.filename, audio.loadedStreaming));
     }
 }
 
@@ -203,7 +208,7 @@ void AudioSystem::stopSceneSounds() {
 
         // a file still loading for this scene alone ends
         if (!audio.sample && !audio.filename.empty()) {
-            SoundPool::release(audio.filename);
+            SoundPool::release(SoundPool::getId(audio.filename, audio.loadedStreaming));
         }
     }
 }
@@ -281,7 +286,7 @@ void AudioSystem::load(){
     for (int i = 0; i < audios->size(); i++) {
         const SoundComponent& audio = audios->getComponentFromIndex(i);
         if (!audio.filename.empty() && !audio.loaded) {
-            SoundPool::retry(audio.filename);
+            SoundPool::retry(SoundPool::getId(audio.filename, audio.streaming));
         }
     }
 

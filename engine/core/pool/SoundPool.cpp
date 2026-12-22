@@ -8,6 +8,7 @@
 #include "io/Data.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
+#include "util/AudioStream.h"
 
 #include "soloud.h"
 #include "soloud_wav.h"
@@ -55,7 +56,22 @@ std::mutex& SoundPool::getCacheMutex(){
     return *mutex;
 }
 
-SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename){
+std::string SoundPool::getId(const std::string& filename, bool streaming){
+    return streaming ? filename + "|stream" : filename;
+}
+
+double SoundPool::getLength(SoLoud::AudioSource& source){
+    if (AudioStream* stream = dynamic_cast<AudioStream*>(&source)){
+        return stream->getLength();
+    }
+    if (SoLoud::Wav* wav = dynamic_cast<SoLoud::Wav*>(&source)){
+        return wav->getLength();
+    }
+
+    return 0;
+}
+
+SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename, bool streaming){
     auto& shared = getMap()[id];
 
     SoundLoadResult result;
@@ -124,13 +140,13 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
         ResourceProgress::startBuild(load.token->buildId, ResourceType::Sound, soundName);
 
         load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
-            [filename, token = load.token]() {
-                return loadSoundInternal(filename, token.get());
+            [filename, streaming, token = load.token]() {
+                return loadSoundInternal(filename, streaming, token.get());
             }
         );
     } else {
         try {
-            shared = loadSoundInternal(filename, nullptr);
+            shared = loadSoundInternal(filename, streaming, nullptr);
 
             result.state = ResourceLoadState::Finished;
             result.data = shared;
@@ -156,7 +172,7 @@ void SoundPool::retry(const std::string& id){
     getFailedBuilds().erase(id);
 }
 
-std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& filename, const ResourceLoadToken* token){
+std::shared_ptr<SoLoud::AudioSource> SoundPool::loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token){
     const uint64_t buildId = token ? token->buildId : 0;
 
     if (token) token->step(0.35f);
@@ -173,10 +189,22 @@ std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& fil
 
     if (token) token->step(0.7f);
 
-    auto sound = std::make_shared<SoLoud::Wav>();
-    SoLoud::result res = SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED;
-    if (!hasTooManyChannels(filedata)){
-        res = sound->loadMem(filedata.getMemPtr(), filedata.length(), false, false);
+    std::shared_ptr<SoLoud::AudioSource> sound;
+    SoLoud::result res;
+    if (hasTooManyChannels(filedata)){
+        res = SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED;
+    }else if (streaming){
+        auto stream = std::make_shared<AudioStream>();
+        res = stream->load(filedata.getMemPtr(), filedata.length());
+        sound = stream;
+    }else{
+        auto wav = std::make_shared<SoLoud::Wav>();
+        res = wav->loadMem(filedata.getMemPtr(), filedata.length(), false, false);
+        sound = wav;
+    }
+    // an empty one would hang the mixer when it loops
+    if (res == SoLoud::SOLOUD_ERRORS::SO_NO_ERROR && getLength(*sound) == 0){
+        res = SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED;
     }
 
     if (res == SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED){
@@ -191,12 +219,12 @@ std::shared_ptr<SoLoud::Wav> SoundPool::loadSoundInternal(const std::string& fil
         }
         Log::error("Out of memory when loading '%s'", filename.c_str());
         throw std::runtime_error("Out of memory when loading '" + filename + "'");
-    }else if (res == SoLoud::SOLOUD_ERRORS::UNKNOWN_ERROR){
+    }else if (res != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR){
         if (token) {
             ResourceProgress::failBuild(buildId);
         }
-        Log::error("Unknown error when loading '%s'", filename.c_str());
-        throw std::runtime_error("Unknown error when loading '" + filename + "'");
+        Log::error("Error %i when loading '%s'", (int)res, filename.c_str());
+        throw std::runtime_error("Error when loading '" + filename + "'");
     }
 
     sound->setSingleInstance(true);

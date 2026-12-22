@@ -7503,6 +7503,7 @@ YAML::Node editor::Stream::encodeSoundComponent(const SoundComponent& audio) {
 
     node["state"] = soundStateToString(audio.state);
     if (!audio.filename.empty()) node["filename"] = audio.filename;
+    if (audio.streaming) node["streaming"] = true;
     node["enableClocked"] = audio.enableClocked;
     encodeFinite(node, "volume", audio.volume);
     encodeFinite(node, "speed", audio.speed);
@@ -7533,6 +7534,7 @@ SoundComponent editor::Stream::decodeSoundComponent(const YAML::Node& node, cons
     if (node["state"]) audio.state = stringToSoundState(node["state"].as<std::string>());
     // Written only when set
     audio.filename = node["filename"] ? node["filename"].as<std::string>() : "";
+    audio.streaming = node["streaming"] ? node["streaming"].as<bool>() : false;
     if (node["enableClocked"]) audio.enableClocked = node["enableClocked"].as<bool>();
     if (node["volume"]) audio.volume = decodeFiniteDouble(node["volume"], audio.volume);
     if (node["speed"]) audio.speed = decodeFinite(node["speed"], audio.speed);
@@ -7551,7 +7553,7 @@ SoundComponent editor::Stream::decodeSoundComponent(const YAML::Node& node, cons
     bool keepLoadedSample = oldAudio && oldFilename == audio.filename && oldAudio->sample && oldAudio->loaded;
     if (!keepLoadedSample && oldAudio && !oldFilename.empty()) {
         audio.sample.reset();
-        SoundPool::remove(oldFilename);
+        SoundPool::remove(SoundPool::getId(oldFilename, oldAudio->loadedStreaming));
     }
     audio.loaded = keepLoadedSample;
     audio.loadFailed = false;

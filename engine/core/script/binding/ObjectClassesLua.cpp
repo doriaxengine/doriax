@@ -1518,6 +1518,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("pan", &Sound::getPan, &Sound::setPan)
         .addProperty("looping", &Sound::isLooping, &Sound::setLooping)
         .addProperty("loopingPoint", &Sound::getLoopingPoint, &Sound::setLoopingPoint)
+        .addProperty("streaming", &Sound::isStreaming, &Sound::setStreaming)
         .addProperty("protectVoice", &Sound::isProtectVoice, &Sound::setProtectVoice)
         .addFunction("setInaudibleBehavior", &Sound::setInaudibleBehavior)
         .addFunction("setMinMaxDistance", &Sound::setMinMaxDistance)

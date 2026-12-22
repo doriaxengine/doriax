@@ -1224,8 +1224,11 @@
 		71EA6DA92AE20B8C00CA9A75 /* Contact3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71EA6DA42AE20B8C00CA9A75 /* Contact3D.cpp */; };
 		71EA6DAA2AE20B8C00CA9A75 /* Contact3D.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71EA6DA42AE20B8C00CA9A75 /* Contact3D.cpp */; };
 		71ED64C528B45E0B005D2D96 /* Angle.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71ED64C328B45E0B005D2D96 /* Angle.cpp */; };
+		0253D271CFE7FA424CD59582 /* AudioStream.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ABB24B135AEAF0BF0F27AF54 /* AudioStream.cpp */; };
 		71ED64C628B45E0B005D2D96 /* Angle.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71ED64C328B45E0B005D2D96 /* Angle.cpp */; };
+		37372E162B88F57CA8C28EE2 /* AudioStream.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ABB24B135AEAF0BF0F27AF54 /* AudioStream.cpp */; };
 		71ED64C728B45E0B005D2D96 /* Angle.h in Headers */ = {isa = PBXBuildFile; fileRef = 71ED64C428B45E0B005D2D96 /* Angle.h */; };
+		A7028D096080AD91B13D822E /* AudioStream.h in Headers */ = {isa = PBXBuildFile; fileRef = 71A1EB0525DA6AACF7D41EBE /* AudioStream.h */; };
 		71F225452C58736B006ED3CA /* InstancedMeshComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 71F225442C58736B006ED3CA /* InstancedMeshComponent.h */; };
 		71F225482C587388006ED3CA /* Particles.h in Headers */ = {isa = PBXBuildFile; fileRef = 71F225462C587388006ED3CA /* Particles.h */; };
 		71F225492C587388006ED3CA /* Particles.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71F225472C587388006ED3CA /* Particles.cpp */; };
@@ -3143,7 +3146,9 @@
 		71EA6DA32AE20B8C00CA9A75 /* CollideShapeResult3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = CollideShapeResult3D.cpp; sourceTree = "<group>"; };
 		71EA6DA42AE20B8C00CA9A75 /* Contact3D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Contact3D.cpp; sourceTree = "<group>"; };
 		71ED64C328B45E0B005D2D96 /* Angle.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Angle.cpp; sourceTree = "<group>"; };
+		ABB24B135AEAF0BF0F27AF54 /* AudioStream.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = AudioStream.cpp; sourceTree = "<group>"; };
 		71ED64C428B45E0B005D2D96 /* Angle.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Angle.h; sourceTree = "<group>"; };
+		71A1EB0525DA6AACF7D41EBE /* AudioStream.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AudioStream.h; sourceTree = "<group>"; };
 		71F225442C58736B006ED3CA /* InstancedMeshComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = InstancedMeshComponent.h; sourceTree = "<group>"; };
 		71F225462C587388006ED3CA /* Particles.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Particles.h; sourceTree = "<group>"; };
 		71F225472C587388006ED3CA /* Particles.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Particles.cpp; sourceTree = "<group>"; };
@@ -4328,7 +4333,9 @@
 			isa = PBXGroup;
 			children = (
 				71ED64C428B45E0B005D2D96 /* Angle.h */,
+				71A1EB0525DA6AACF7D41EBE /* AudioStream.h */,
 				71ED64C328B45E0B005D2D96 /* Angle.cpp */,
+				ABB24B135AEAF0BF0F27AF54 /* AudioStream.cpp */,
 				71165BBE282981BE00CF79C1 /* Base64.h */,
 				71165BBD282981BE00CF79C1 /* Base64.cpp */,
 				7105CAA72AD61BD5007C91BA /* Box2DAux.h */,
@@ -6282,6 +6289,7 @@
 				71ABBD4627A879D4001CE3AF /* Button.h in Headers */,
 				71EA6DA52AE20B8C00CA9A75 /* Contact3D.h in Headers */,
 				71ED64C728B45E0B005D2D96 /* Angle.h in Headers */,
+				A7028D096080AD91B13D822E /* AudioStream.h in Headers */,
 				714741FB2B029F7D00C891FF /* TextureDataPool.h in Headers */,
 				7105CAB42AD61CB6007C91BA /* Body3D.h in Headers */,
 				16419F828B9D2434E465E150 /* Character3D.h in Headers */,
@@ -7694,6 +7702,7 @@
 				713D82B4259D307F00567F9F /* SokolBuffer.cpp in Sources */,
 				192C1E4A3A104D7BA75A2E54 /* SokolCompute.cpp in Sources */,
 				71ED64C628B45E0B005D2D96 /* Angle.cpp in Sources */,
+				37372E162B88F57CA8C28EE2 /* AudioStream.cpp in Sources */,
 				71CC83AC26B8D54800EEBB93 /* SokolFramebuffer.cpp in Sources */,
 				71E54507284D5BB700C68FAB /* MorphTracks.cpp in Sources */,
 				17C4A1C4310A0001008C19EC /* KeyframeTracks.cpp in Sources */,
@@ -7919,6 +7928,7 @@
 				7162FD5825963AE00075B97D /* InterleavedBuffer.cpp in Sources */,
 				7162FD5925963AE00075B97D /* Buffer.cpp in Sources */,
 				71ED64C528B45E0B005D2D96 /* Angle.cpp in Sources */,
+				0253D271CFE7FA424CD59582 /* AudioStream.cpp in Sources */,
 				71CC83AB26B8D54800EEBB93 /* SokolFramebuffer.cpp in Sources */,
 				71E54506284D5BB700C68FAB /* MorphTracks.cpp in Sources */,
 				17C4A1C3310A0001008C19EC /* KeyframeTracks.cpp in Sources */,

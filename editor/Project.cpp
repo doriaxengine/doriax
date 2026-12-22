@@ -1146,8 +1146,11 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
         addFile(resources.models, model.filename);
     });
 
+    // a streamed sound reads its file quickly, it is not preloaded
     visitComponents(registry->getComponentArray<SoundComponent>(), [&](SoundComponent& sound) {
-        addFile(resources.sounds, sound.filename);
+        if (!sound.streaming) {
+            addFile(resources.sounds, sound.filename);
+        }
     });
 
     visitComponents(registry->getComponentArray<TextComponent>(), [&](TextComponent& text) {

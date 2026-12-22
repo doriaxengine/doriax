@@ -9,7 +9,7 @@
 #include <memory>
 
 namespace SoLoud{
-    class Wav;
+    class AudioSource;
 }
 
 namespace doriax{
@@ -28,12 +28,14 @@ namespace doriax{
     };
 
     struct DORIAX_API SoundComponent{
-        std::shared_ptr<SoLoud::Wav> sample = nullptr;
+        std::shared_ptr<SoLoud::AudioSource> sample = nullptr;
         unsigned int handle = 0; //Soloud handle
 
         SoundState state = SoundState::Stopped;
 
         std::string filename;
+        // decoded while it plays, for long music; set before it loads
+        bool streaming = false;
         bool loaded = false;
         bool loadFailed = false;
 
@@ -65,6 +67,7 @@ namespace doriax{
         float dopplerFactor = 1.0;
 
         // setted by system
+        bool loadedStreaming = false;
         double length = 0;
         double playingTime = 0;
 

@@ -830,6 +830,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("speed", &SoundComponent::speed, &SoundComponent::speed)
         .addProperty("looping", &SoundComponent::looping, &SoundComponent::looping)
         .addProperty("loopingPoint", &SoundComponent::loopingPoint, &SoundComponent::loopingPoint)
+        .addProperty("streaming", &SoundComponent::streaming, &SoundComponent::streaming)
         .addProperty("protectVoice", &SoundComponent::protectVoice, &SoundComponent::protectVoice)
         .addProperty("inaudibleBehaviorMustTick", &SoundComponent::inaudibleBehaviorMustTick, &SoundComponent::inaudibleBehaviorMustTick)
         .addProperty("inaudibleBehaviorKill", &SoundComponent::inaudibleBehaviorKill, &SoundComponent::inaudibleBehaviorKill)

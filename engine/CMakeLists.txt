@@ -1042,6 +1042,7 @@ set(DORIAX_SRCS
     core/thread/ResourceProgress.cpp
     core/thread/ThreadPoolManager.cpp
     core/util/Angle.cpp
+    core/util/AudioStream.cpp
     core/util/Base64.cpp
     core/util/Color.cpp
     core/util/RichText.cpp
