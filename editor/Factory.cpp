@@ -365,6 +365,14 @@ std::string editor::Factory::formatFogType(FogType type) {
     }
 }
 
+std::string editor::Factory::formatFogQuality(FogQuality quality) {
+    switch (quality) {
+        case FogQuality::MEDIUM: return "FogQuality::MEDIUM";
+        case FogQuality::HIGH: return "FogQuality::HIGH";
+        default: return "FogQuality::LOW";
+    }
+}
+
 std::string editor::Factory::formatLightState(LightState state) {
     switch (state) {
         case LightState::OFF: return "LightState::OFF";
@@ -1629,6 +1637,7 @@ std::string editor::Factory::createFogComponent(int indentSpaces, EntityRegistry
     code << ind << "fog.volumetricTemporal = " << formatBool(fog.volumetricTemporal) << ";\n";
     code << ind << "fog.volumetricDistance = " << formatFloat(fog.volumetricDistance) << ";\n";
     code << ind << "fog.volumetricAnisotropy = " << formatFloat(fog.volumetricAnisotropy) << ";\n";
+    code << ind << "fog.volumetricQuality = " << formatFogQuality(fog.volumetricQuality) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "FogComponent", "fog", assignExisting);
     return code.str();
 }

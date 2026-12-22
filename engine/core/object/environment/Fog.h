@@ -29,6 +29,7 @@ namespace doriax{
         bool getVolumetricTemporal() const;
         float getVolumetricDistance() const;
         float getVolumetricAnisotropy() const;
+        FogQuality getVolumetricQuality() const;
 
         void setType(FogType type);
         void setColor(Vector3 color);
@@ -45,6 +46,7 @@ namespace doriax{
         void setVolumetricTemporal(bool volumetricTemporal);
         void setVolumetricDistance(float volumetricDistance);
         void setVolumetricAnisotropy(float volumetricAnisotropy);
+        void setVolumetricQuality(FogQuality volumetricQuality);
     };
 }
 

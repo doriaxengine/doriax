@@ -112,6 +112,8 @@ namespace luabridge
     template<class K, class V, class C> struct Stack<NothrowMap<K, V, C>> : Stack<std::map<K, V, C>>{};
 
     template<> struct Stack<FogType> : EnumWrapper<FogType>{};
+
+    template<> struct Stack<FogQuality> : EnumWrapper<FogQuality>{};
     template<> struct Stack<WaterExclusionShape> : EnumWrapper<WaterExclusionShape>{};
     template<> struct Stack<ReflectionProbeMode> : EnumWrapper<ReflectionProbeMode>{};
     template<> struct Stack<ReflectionProbeUpdateMode> : EnumWrapper<ReflectionProbeUpdateMode>{};

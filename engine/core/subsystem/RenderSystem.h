@@ -21,6 +21,7 @@
 #include "component/PointsComponent.h"
 #include "component/LinesComponent.h"
 #include "component/TerrainComponent.h"
+#include "component/FogComponent.h"
 #include "component/TextComponent.h"
 #include "component/TilemapComponent.h"
 #include "component/SpriteComponent.h"
@@ -682,7 +683,8 @@ namespace doriax{
 		bool froxelTemporal = false;
 		float froxelDistance = 0.0f;
 		float froxelAnisotropy = 0.0f;
-		void updateFroxels(bool enabled);
+		FogQuality froxelQuality = FogQuality::LOW;
+		void updateFroxels(bool enabled, FogQuality quality);
 		// The integrated texture stays bound to materials. Only local light visibility alternates.
 		struct FroxelHistory {
 			ComputeRender program;

@@ -323,6 +323,12 @@ static std::vector<editor::EnumEntry> entriesFogType = {
     { (int)FogType::EXPONENTIALSQUARED, "Exponential Squared" }
 };
 
+static std::vector<editor::EnumEntry> entriesFogQuality = {
+    { (int)FogQuality::LOW, "Low" },
+    { (int)FogQuality::MEDIUM, "Medium" },
+    { (int)FogQuality::HIGH, "High" }
+};
+
 static std::vector<editor::EnumEntry> entriesReflectionProbeMode = {
     { (int)ReflectionProbeMode::STATIC, "Static" },
     { (int)ReflectionProbeMode::DYNAMIC, "Dynamic" }
@@ -9632,18 +9638,22 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
         propertyRow(RowPropertyType::FloatPositive, cpType, "heightFalloff", "Height Falloff", sceneProject, entities, falloff);
     }
     RowSettings volume;
-    volume.help = "Add light scattering from the first active directional light, including its shadows. Requires compute shaders. Applies to the main camera except in UI and underwater views.";
+    volume.help = "Light scattered by the air: shafts from the first active directional light, halos and beams from the point and spot lights that light the view, with their shadows and masks. Requires compute shaders. Applies to the main camera except in UI and underwater views.";
     propertyRow(RowPropertyType::Bool, cpType, "volumetricEnabled", "Volumetric Fog", sceneProject, entities, volume);
     if (fog.volumetricEnabled) {
         RowSettings temporal;
-        temporal.help = "Reuse shadow samples from previous frames to smooth light shafts. Uses 4.5 MiB of additional GPU memory.";
+        temporal.help = "Reuse shadow samples from previous frames to smooth the shafts of the directional light. Takes as much GPU memory as the volume.";
         propertyRow(RowPropertyType::Bool, cpType, "volumetricTemporal", "Temporal Reprojection", sceneProject, entities, temporal);
         RowSettings distance = settingsFloat;
         distance.help = "Distance along the camera axis covered by the volume. Analytic fog continues beyond it.";
         propertyRow(RowPropertyType::FloatPositive, cpType, "volumetricDistance", "Volume Distance", sceneProject, entities, distance);
         RowSettings phase = settingsDensity;
-        phase.help = "Zero scatters equally in all directions. Higher values concentrate light toward the sun. The renderer caps this at 0.95.";
+        phase.help = "Zero scatters equally in all directions. Higher values concentrate it around the sun and the lamps. The renderer caps this at 0.95.";
         propertyRow(RowPropertyType::Float_0_1, cpType, "volumetricAnisotropy", "Anisotropy", sceneProject, entities, phase);
+        RowSettings quality;
+        quality.enumEntries = &entriesFogQuality;
+        quality.help = "Cells of the volume. More of them show finer shafts, through leaves or a window's bars: 128 x 72 x 64 (4.5 MiB), 192 x 108 x 96 (15 MiB) or 256 x 144 x 128 (36 MiB).";
+        propertyRow(RowPropertyType::Enum, cpType, "volumetricQuality", "Volume Quality", sceneProject, entities, quality);
     }
     endTable();
 }

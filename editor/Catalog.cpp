@@ -535,6 +535,7 @@ namespace {
         makeFastProperty<FogComponent, bool, &FogComponent::volumetricTemporal>("volumetricTemporal", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricDistance>("volumetricDistance", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricAnisotropy>("volumetricAnisotropy", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<FogComponent, FogQuality, &FogComponent::volumetricQuality>("volumetricQuality", PropertyType::Enum, UpdateFlags_None),
     };
 
     static const FastPropertyDescriptor kMirrorProperties[] = {

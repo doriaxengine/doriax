@@ -184,6 +184,13 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("FogQuality")
+        .addVariable("LOW", FogQuality::LOW)
+        .addVariable("MEDIUM", FogQuality::MEDIUM)
+        .addVariable("HIGH", FogQuality::HIGH)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .beginNamespace("ParticleEmitterShape")
         .addVariable("Box", ParticleEmitterShape::Box)
         .addVariable("Sphere", ParticleEmitterShape::Sphere)
@@ -1031,6 +1038,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("volumetricTemporal", &FogComponent::volumetricTemporal, &FogComponent::volumetricTemporal)
         .addProperty("volumetricDistance", &FogComponent::volumetricDistance, &FogComponent::volumetricDistance)
         .addProperty("volumetricAnisotropy", &FogComponent::volumetricAnisotropy, &FogComponent::volumetricAnisotropy)
+        .addProperty("volumetricQuality", &FogComponent::volumetricQuality, &FogComponent::volumetricQuality)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

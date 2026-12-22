@@ -1489,7 +1489,12 @@ void editor::ShaderBuilder::setupBuildArgs(shadercompiler::args_t& args, ShaderK
     if (shaderType == ShaderType::WATER_WAKE) args.comp_file = "waterwake.comp";
     if (shaderType == ShaderType::FROXEL) args.comp_file = "froxel.comp";
     if (!args.comp_file.empty()){
-        if (shaderType == ShaderType::FROXEL && (properties & 1u)) args.defines.push_back({"TEMPORAL_FOG", "1"});
+        if (shaderType == ShaderType::FROXEL){
+            args.defines.push_back({"MAX_LIGHTS", std::to_string(MAX_LIGHTS)});
+            args.defines.push_back({"MAX_SHADOW_ATLAS_SLOTS", std::to_string(MAX_SHADOW_ATLAS_SLOTS)});
+            args.defines.push_back({"MAX_POINT_SHADOW_ATLAS_SLOTS", std::to_string(MAX_POINT_SHADOW_ATLAS_SLOTS)});
+            if (properties & 1u) args.defines.push_back({"TEMPORAL_FOG", "1"});
+        }
         if (args.lang == shadercompiler::LANG_GLSL) args.version = args.es ? 310 : 430;
         return;
     }

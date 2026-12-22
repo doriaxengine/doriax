@@ -255,6 +255,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("volumetricTemporal", &Fog::getVolumetricTemporal, &Fog::setVolumetricTemporal)
         .addProperty("volumetricDistance", &Fog::getVolumetricDistance, &Fog::setVolumetricDistance)
         .addProperty("volumetricAnisotropy", &Fog::getVolumetricAnisotropy, &Fog::setVolumetricAnisotropy)
+        .addProperty("volumetricQuality", &Fog::getVolumetricQuality, &Fog::setVolumetricQuality)
         .addFunction("getFogComponent", &Fog::getComponent<FogComponent>)
         .endClass();
 

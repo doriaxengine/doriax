@@ -74,6 +74,10 @@ float Fog::getVolumetricAnisotropy() const{
     return getComponent<FogComponent>().volumetricAnisotropy;
 }
 
+FogQuality Fog::getVolumetricQuality() const{
+    return getComponent<FogComponent>().volumetricQuality;
+}
+
 void Fog::setType(FogType type){
     FogComponent& fog = getComponent<FogComponent>();
     fog.type = type;
@@ -140,4 +144,8 @@ void Fog::setVolumetricDistance(float volumetricDistance){
 
 void Fog::setVolumetricAnisotropy(float volumetricAnisotropy){
     getComponent<FogComponent>().volumetricAnisotropy = volumetricAnisotropy;
+}
+
+void Fog::setVolumetricQuality(FogQuality volumetricQuality){
+    getComponent<FogComponent>().volumetricQuality = volumetricQuality;
 }

@@ -1543,8 +1543,17 @@ void RenderSystem::processLights2D(){
 }
 
 namespace {
-    // 4.5 MiB, independent of screen resolution. One 8x8 workgroup per tile.
-    constexpr int fogColumns = 128, fogRows = 72, fogSlices = 64;
+    // independent of screen resolution, one 8x8 workgroup per tile
+    struct FroxelGrid {
+        int columns, rows, slices;
+    };
+    FroxelGrid getFroxelGrid(FogQuality quality){
+        switch (quality){
+            case FogQuality::MEDIUM: return {192, 108, 96}; // 15 MiB
+            case FogQuality::HIGH:   return {256, 144, 128}; // 36 MiB
+            default:                 return {128, 72, 64};  // 4.5 MiB
+        }
+    }
     struct FroxelParams {
         Matrix4 inverseVP;
         Vector4 eye, forwardRange, medium, heightPhase, toSun, radiance;
@@ -1571,9 +1580,10 @@ void RenderSystem::ensureFroxelHistory(){
     }
     const auto result = ShaderPool::getComputeData(ShaderType::FROXEL, 1);
     if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
+    const FroxelGrid grid = getFroxelGrid(froxelQuality);
     if (result.state == ResourceLoadState::Finished && history.program.create(result.data) &&
-        history.visibility[0].createStorageImage3D("Fog visibility A", fogColumns, fogRows, fogSlices, ColorFormat::RGBA) &&
-        history.visibility[1].createStorageImage3D("Fog visibility B", fogColumns, fogRows, fogSlices, ColorFormat::RGBA)){
+        history.visibility[0].createStorageImage3D("Fog visibility A", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA) &&
+        history.visibility[1].createStorageImage3D("Fog visibility B", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA)){
         history.ready = true;
         return;
     }
@@ -1590,16 +1600,18 @@ void RenderSystem::destroyFroxels(){
     froxelFailed = false;
 }
 
-void RenderSystem::updateFroxels(bool enabled){
+void RenderSystem::updateFroxels(bool enabled, FogQuality quality){
     if ((!enabled && !froxelReady && !froxelFailed) || Engine::isAsyncThread()) return;
     const bool wasReady = froxelReady;
-    if (!enabled){
-        if (froxelReady || froxelFailed) destroyFroxels();
-    }else if (!froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
+    const bool resized = quality != froxelQuality;
+    if ((!enabled || resized) && (froxelReady || froxelFailed)) destroyFroxels();
+    froxelQuality = quality;
+    if (enabled && !froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
         const auto result = ShaderPool::getComputeData(ShaderType::FROXEL);
         if (result.state == ResourceLoadState::Finished){
+            const FroxelGrid grid = getFroxelGrid(quality);
             froxelReady = froxelProgram.create(result.data) &&
-                froxelTexture.createStorageImage3D("Volumetric fog", fogColumns, fogRows, fogSlices, ColorFormat::RGBA16F);
+                froxelTexture.createStorageImage3D("Volumetric fog", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA16F);
             if (!froxelReady) froxelProgram.destroy();
             froxelFailed = !froxelReady;
         }else if (result.state == ResourceLoadState::Failed){
@@ -1607,7 +1619,8 @@ void RenderSystem::updateFroxels(bool enabled){
         }
         if (froxelFailed) Log::warn("Volumetric fog unavailable, using analytic fog");
     }
-    if (wasReady != froxelReady){
+    // materials keep the volume they loaded with
+    if (wasReady != froxelReady || (wasReady && resized)){
         needReloadMeshes();
         needReloadWater();
     }
@@ -1616,21 +1629,23 @@ void RenderSystem::updateFroxels(bool enabled){
 void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camera){
     if (!froxelReady || !hasFog || camera.type == CameraType::CAMERA_UI || currentUnderwater) return;
     // All materials in this view use world distances, including analytic fallbacks
-    // and frames where no directional light contributes to the volume.
+    // and frames where no light contributes to the volume.
     fs_fog.height.z = 1.0f;
     if (!hasLights) return;
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent* sun = nullptr;
     Entity sunEntity = NULL_ENTITY;
+    bool lamps = clusterLights.params.w > 0.0f;
     for (size_t index : activeLights){
         const auto& light = lights->getComponentFromIndex(index);
-        if (light.type == LightType::DIRECTIONAL && light.intensity > 0.0f){
+        if (light.type != LightType::DIRECTIONAL){
+            lamps = true;
+        }else if (!sun && light.intensity > 0.0f && light.worldDirection != Vector3::ZERO){
             sun = &light;
             sunEntity = lights->getEntity(index);
-            break;
         }
     }
-    if (!sun || sun->worldDirection == Vector3::ZERO) return;
+    if (!sun && !lamps) return;
     const float extent = std::min(froxelDistance, camera.farClip - (effectView.perspective ? 0.0f : camera.nearClip));
     if (extent <= 0.0f) return;
     FroxelParams params = {};
@@ -1641,12 +1656,12 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     params.medium = Vector4(fs_fog.color_type.w, std::max(0.0f, fs_fog.density_start_end.x),
                             fs_fog.density_start_end.z, fs_fog.density_start_end.w);
     params.heightPhase = Vector4(fs_fog.height.x, fs_fog.height.y, froxelAnisotropy, 0.0f);
-    const Vector3 direction = -sun->worldDirection.normalized();
+    const Vector3 direction = sun ? -sun->worldDirection.normalized() : Vector3::ZERO;
     params.toSun = Vector4(direction.x, direction.y, direction.z, 0.0f);
-    params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
-    TextureRender* atlas = &emptyShadowDepth;
-    if (hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
-        atlas = &shadowAtlasFramebuffer.getDepthTexture();
+    if (sun){
+        params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
+    }
+    if (sun && hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
         for (unsigned int c = 0; c < sun->numShadowCascades && c < 4; ++c){
             const int slot = sun->shadowMapIndex + c;
             if (slot >= MAX_SHADOW_ATLAS_SLOTS) break;
@@ -1656,6 +1671,18 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
             params.heightPhase.w += 1.0f;
         }
     }
+    // lamps have shadows and masks too, those of the clusters do not
+    const std::vector<ComputeRender::Uniforms> lampUniforms = {
+        {"u_fs_lighting", &fs_lighting, sizeof(fs_lighting)},
+        {"u_fs_shadows", &fs_shadows, sizeof(fs_shadows)},
+        {"ClusterLamps", &clusterLights, sizeof(clusterLights)}};
+    const std::vector<ComputeRender::Image> lampTextures = {
+        {"u_shadowAtlas", (hasShadows && hasShadowAtlas) ? &shadowAtlasFramebuffer.getDepthTexture() : &emptyShadowDepth},
+        {"u_shadowPointAtlas", hasShadowPointAtlas ? &shadowPointAtlasFramebuffer.getColorTexture() : &emptyWhite},
+        {"u_spotMaskAtlas", spotMaskAtlasCreated ? &spotMaskAtlas : &emptyWhite}};
+    const FroxelGrid grid = getFroxelGrid(froxelQuality);
+    const int groupsX = (grid.columns + 7) / 8;
+    const int groupsY = (grid.rows + 7) / 8;
     auto& history = froxelHistory;
     bool submitted = false;
     const bool temporalShadows = froxelTemporal && params.heightPhase.w > 0.0f;
@@ -1687,10 +1714,13 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
                                       stationary ? 2.0f : 1.0f);
         }
         const unsigned int write = history.frame % 2;
-        submitted = history.program.dispatch(fogColumns / 8, fogRows / 8, 1, {},
-            {{"Froxels", &params, sizeof(params)}, {"History", &temporal, sizeof(temporal)}},
-            {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}},
-            {{"u_shadowAtlas", atlas}, {"previousVisibility", &history.visibility[1 - write]}});
+        auto uniforms = lampUniforms;
+        uniforms.push_back({"Froxels", &params, sizeof(params)});
+        uniforms.push_back({"History", &temporal, sizeof(temporal)});
+        auto textures = lampTextures;
+        textures.push_back({"previousVisibility", &history.visibility[1 - write]});
+        submitted = history.program.dispatch(groupsX, groupsY, 1, {}, uniforms,
+            {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}}, textures);
         // A failed attempt still needs the textures for retry. Only a successful
         // dispatch leaves a nonzero frame that can be reprojected.
         history.lastDraw = froxelDraw;
@@ -1709,8 +1739,9 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     }
     if (!submitted){
         history.frame = 0;
-        submitted = froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
-                                           {{"volume", &froxelTexture}}, {{"u_shadowAtlas", atlas}});
+        auto uniforms = lampUniforms;
+        uniforms.push_back({"Froxels", &params, sizeof(params)});
+        submitted = froxelProgram.dispatch(groupsX, groupsY, 1, {}, uniforms, {{"volume", &froxelTexture}}, lampTextures);
     }
     if (submitted){
         fs_volume.viewProjection = camera.viewProjectionMatrix;
@@ -1750,7 +1781,7 @@ bool RenderSystem::loadAndProcessFog(){
         needReloadMeshes();
     }
 
-    updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f);
+    updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f, fog ? fog->volumetricQuality : FogQuality::LOW);
     // Keep the textures across brief gaps in shadow coverage, then reclaim them.
     constexpr unsigned int historyIdleFrames = 60;
     if (!Engine::isAsyncThread() && (froxelHistory.ready || froxelHistory.failed) &&

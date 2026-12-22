@@ -60,6 +60,7 @@ namespace doriax::editor{
         static std::string formatImageFillDirection(ImageFillDirection direction);
         static std::string formatLightType(LightType type);
         static std::string formatFogType(FogType type);
+        static std::string formatFogQuality(FogQuality quality);
         static std::string formatBodyType(BodyType type);
         static std::string formatBody3DMotionQuality(Body3DMotionQuality motionQuality);
         static std::string formatShape2DType(Shape2DType type);
