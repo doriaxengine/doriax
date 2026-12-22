@@ -323,12 +323,16 @@ float getShadowVisibility(Light light, vec3 pointToLight, float NdotL){
 }
 #endif
 
-// two drifting ripple layers, blended in tangent space (z up)
-vec3 getRippleNormal(vec2 worldXZ){
+// two drifting ripple layers, blended in tangent space (z up);
+// lost is the variance of the slopes their mipmaps average out
+vec3 getRippleNormal(vec2 worldXZ, float footprint, out float lost){
     vec2 uv = worldXZ * water.ripples.x;
     vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.71;
     vec3 n1 = texture(sampler2D(u_waterNormalTexture, u_waterNormal_smp), uv + water.rippleOffsets.xy).xyz * 2.0 - 1.0;
     vec3 n2 = texture(sampler2D(u_waterNormalTexture, u_waterNormal_smp), uv2 + water.rippleOffsets.zw).xyz * 2.0 - 1.0;
+    // averaged normals are shorter, past the rounding of 8 bits; so are those between magnified texels
+    float texels = footprint * water.ripples.x * float(textureSize(sampler2D(u_waterNormalTexture, u_waterNormal_smp), 0).x);
+    lost = clamp(1.98 - dot(n1, n1) - dot(n2, n2), 0.0, 1.0) * smoothstep(1.0, 3.0, texels);
     return normalize(vec3(n1.xy + n2.xy, n1.z * n2.z));
 }
 
@@ -418,7 +422,8 @@ void main(){
     vec2 wake = getWake(v_position.xz, wakeSlope);
 
     // distant ripples fade, they would only shimmer; wake foam calms them
-    vec3 ripple = getRippleNormal(v_position.xz);
+    float lostRipples;
+    vec3 ripple = getRippleNormal(v_position.xz, footprint, lostRipples);
     float tileSize = 1.0 / max(water.ripples.x, 0.0001);
     float rippleStrength = water.ripples.y * mix(1.0, 0.3, smoothstep(tileSize * 15.0, tileSize * 120.0, eyeDistance));
     rippleStrength *= 1.0 - 0.6 * clamp(wake.r * 3.0, 0.0, 1.0);
@@ -446,6 +451,8 @@ void main(){
     float sunlight = 0.0; // directional light on the surface, for the caustics
     float roughness = mix(max(water.surface.z, 0.3), water.surface.z, waveDetail);
     float alphaRoughness = max(roughness * roughness, 0.0005);
+    // the averaged ripples widen the highlight, up to a roughness of 0.3 as the waves
+    alphaRoughness = sqrt(alphaRoughness * alphaRoughness + min(lostRipples * water.ripples.y * water.ripples.y, 0.0081));
     float crest = clamp(waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
 
     if (water.flags.x > 0.5){
