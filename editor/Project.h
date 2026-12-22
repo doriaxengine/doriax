@@ -634,7 +634,9 @@ namespace doriax::editor{
         // faces, model and sound filenames, text fonts), rewriting the value in place.
         static bool visitAssetPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
         // The files of those references
-        static ResourceList collectResourcesInRegistry(EntityRegistry* registry);
+        static ResourceList collectResourcesInRegistry(EntityRegistry* registry, const std::unordered_set<Entity>& skipped = {});
+        // without what is under an on-demand bundle
+        ResourceList collectSceneResources(uint32_t sceneId, EntityRegistry* registry);
         // Same for Lua script entries; C++ ones are build inputs kept project-relative.
         static bool visitLuaPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
         // Unwritten files go in failed

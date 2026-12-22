@@ -975,6 +975,26 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
     return changed;
 }
 
+ResourceList editor::Project::collectSceneResources(uint32_t sceneId, EntityRegistry* registry) {
+    // a nested bundle loads with the one holding it
+    auto isOnDemand = [&](Entity root) {
+        const BundleComponent* bundle = registry->findComponent<BundleComponent>(root);
+        return bundle && bundle->onDemand && findEntityBundlePathFor(sceneId, root) == fs::path(bundle->path);
+    };
+
+    std::unordered_set<Entity> skipped;
+    auto transforms = registry->getComponentArray<Transform>();
+    // parents come before their children
+    for (size_t i = 0; i < transforms->size(); i++) {
+        const Entity parent = transforms->getComponentFromIndex(i).parent;
+        if (parent != NULL_ENTITY && (skipped.count(parent) || isOnDemand(parent))) {
+            skipped.insert(transforms->getEntity(i));
+        }
+    }
+
+    return collectResourcesInRegistry(registry, skipped);
+}
+
 ResourceList editor::Project::collectBundleResources(const std::map<fs::path, EntityBundle>& bundles, const fs::path& bundlePath) {
     ResourceList resources;
     std::vector<fs::path> paths = {bundlePath};
@@ -999,7 +1019,7 @@ ResourceList editor::Project::collectBundleResources(const std::map<fs::path, En
     return resources;
 }
 
-ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registry) {
+ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registry, const std::unordered_set<Entity>& skipped) {
     ResourceList resources;
     if (!registry) {
         return resources;
@@ -1034,12 +1054,18 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
 
     auto visitComponents = [&](auto* componentArray, auto&& visitComponent) {
         for (size_t i = 0; i < componentArray->size(); i++) {
+            if (skipped.count(componentArray->getEntity(i))) {
+                continue;
+            }
             visitComponent(componentArray->getComponentFromIndex(i));
         }
     };
 
     auto meshes = registry->getComponentArray<MeshComponent>();
     for (size_t i = 0; i < meshes->size(); i++) {
+        if (skipped.count(meshes->getEntity(i))) {
+            continue;
+        }
         MeshComponent& mesh = meshes->getComponentFromIndex(i);
         Signature signature = registry->getSignature(meshes->getEntity(i));
         // see RenderSystem::loadMesh
@@ -10064,7 +10090,7 @@ bool editor::Project::writeSceneToPath(uint32_t sceneId, const std::filesystem::
 
 void editor::Project::writeSceneSource(const SceneProject* sceneProject) {
     std::vector<BundleInstanceInfo> bundleInstances = generator.writeBundleSources(entityBundles, sceneProject->id, getProjectPath(), getProjectInternalPath());
-    generator.writeSceneSource(sceneProject->scene, sceneProject->id, sceneProject->name, sceneProject->entities, getSceneCamera(sceneProject), getProjectPath(), getProjectInternalPath(), bundleInstances, collectResourcesInRegistry(sceneProject->scene));
+    generator.writeSceneSource(sceneProject->scene, sceneProject->id, sceneProject->name, sceneProject->entities, getSceneCamera(sceneProject), getProjectPath(), getProjectInternalPath(), bundleInstances, collectSceneResources(sceneProject->id, sceneProject->scene));
 }
 
 bool editor::Project::hasMissingSceneSources() const {
@@ -13944,7 +13970,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 }
 
                 std::vector<BundleInstanceInfo> bundleInstances = generator.writeBundleSources(entityBundles, currentSceneProject.id, getProjectPath(), getProjectInternalPath());
-                generator.writeSceneSource(entry.runtime->scene, entry.runtime->id, entry.runtime->name, entry.runtime->entities, getSceneCamera(entry.runtime), getProjectPath(), getProjectInternalPath(), bundleInstances, collectResourcesInRegistry(entry.runtime->scene));
+                generator.writeSceneSource(entry.runtime->scene, entry.runtime->id, entry.runtime->name, entry.runtime->entities, getSceneCamera(entry.runtime), getProjectPath(), getProjectInternalPath(), bundleInstances, collectSceneResources(entry.runtime->id, entry.runtime->scene));
 
                 {
                     std::scoped_lock lock(playSessionMutex);
@@ -14408,7 +14434,7 @@ ResourceList editor::Project::collectPlaySceneResources(uint32_t sceneId) {
         }
     }
     if (runtimeScene) {
-        return collectResourcesInRegistry(runtimeScene);
+        return collectSceneResources(sceneId, runtimeScene);
     }
 
     SceneProject* sceneProject = getScene(sceneId);
@@ -14416,14 +14442,14 @@ ResourceList editor::Project::collectPlaySceneResources(uint32_t sceneId) {
         return {};
     }
     if (sceneProject->scene) {
-        return collectResourcesInRegistry(sceneProject->scene);
+        return collectSceneResources(sceneId, sceneProject->scene);
     }
 
     ResourceList resources;
     std::unique_ptr<SceneProject> probe;
     try {
         probe.reset(createRuntimeCloneFromSource(sceneProject));
-        resources = collectResourcesInRegistry(probe->scene);
+        resources = collectSceneResources(sceneId, probe->scene);
     } catch (const std::exception& e) {
         Out::warning("Files of scene '%s' not preloaded: %s", sceneProject->name.c_str(), e.what());
     }
