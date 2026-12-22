@@ -2774,9 +2774,10 @@ void editor::App::engineRender(){
             // would thrash lastActivatedScene. Stays dirty until SceneWindow gives it a size.
             if (width == 0 || height == 0) continue;
 
-            SceneManager::setPlayView(!project.isAnyScenePlaying() ||
-                                      sceneProject.playState == ScenePlayState::PLAYING ||
-                                      sceneProject.playState == ScenePlayState::PAUSED);
+            const bool playView = !project.isAnyScenePlaying() ||
+                                  sceneProject.playState == ScenePlayState::PLAYING ||
+                                  sceneProject.playState == ScenePlayState::PAUSED;
+            SceneManager::setPlayView(playView);
             SceneRender* sceneRender = sceneProject.sceneRender;
 
             bool sceneChanged = false;
@@ -2878,6 +2879,12 @@ void editor::App::engineRender(){
 
                 Engine::systemDraw();
 
+                // of Play, when another tab draws too
+                if (playView || !renderedSceneThisFrame){
+                    footerFramerate = Engine::getFramerate();
+                    footerDeltaMs = (float)(Engine::getDeltatime() * 1000.0);
+                }
+
                 resourcesWindow->processMaterialThumbnails();
                 resourcesWindow->processModelThumbnails();
 
@@ -2891,10 +2898,7 @@ void editor::App::engineRender(){
     SceneManager::setPlayView(true);
 
     // A frame resuming after an idle gap measures the gap, not a frame time.
-    if (renderedSceneThisFrame && renderedScenePrevFrame){
-        footerFramerate = Engine::getFramerate();
-        footerDeltaMs = (float)(Engine::getDeltatime() * 1000.0);
-    }else{
+    if (!renderedSceneThisFrame || !renderedScenePrevFrame){
         footerFramerate = 0.0f;
         footerDeltaMs = 0.0f;
     }
