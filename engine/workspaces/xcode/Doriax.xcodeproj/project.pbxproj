@@ -631,9 +631,12 @@
 		716803C92DF75E6F00ED71BE /* ThreadClassesLua.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716803C72DF75E6F00ED71BE /* ThreadClassesLua.cpp */; };
 		716803CF2DF75EA200ED71BE /* ThreadPoolManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716803CD2DF75EA200ED71BE /* ThreadPoolManager.cpp */; };
 		716803D02DF75EA200ED71BE /* ResourceProgress.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716803CB2DF75EA200ED71BE /* ResourceProgress.cpp */; };
+		231D90746509EE3CC763B4FB /* ResourceLoadingBudget.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F94DD8F5EAA0A491C7B242D4 /* ResourceLoadingBudget.cpp */; };
 		716803D12DF75EA200ED71BE /* ThreadPoolManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716803CD2DF75EA200ED71BE /* ThreadPoolManager.cpp */; };
 		716803D22DF75EA200ED71BE /* ResourceProgress.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716803CB2DF75EA200ED71BE /* ResourceProgress.cpp */; };
+		6F46D099FBDB6884435687F9 /* ResourceLoadingBudget.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F94DD8F5EAA0A491C7B242D4 /* ResourceLoadingBudget.cpp */; };
 		716803D32DF75EA200ED71BE /* ResourceProgress.h in Headers */ = {isa = PBXBuildFile; fileRef = 716803CA2DF75EA200ED71BE /* ResourceProgress.h */; };
+		A9CE7D5733FC1496FBEA50EE /* ResourceLoadingBudget.h in Headers */ = {isa = PBXBuildFile; fileRef = 1747BA1B79D06C5EB7428DD1 /* ResourceLoadingBudget.h */; };
 		716803D42DF75EA200ED71BE /* ThreadPoolManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 716803CC2DF75EA200ED71BE /* ThreadPoolManager.h */; };
 		716A72E62B5DF9CC00DDE179 /* SpringSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716A72E42B5DF9CC00DDE179 /* SpringSettings.cpp */; };
 		716A72E72B5DF9CC00DDE179 /* SpringSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 716A72E42B5DF9CC00DDE179 /* SpringSettings.cpp */; };
@@ -2297,7 +2300,9 @@
 		71651FED2AA804B4008D9BF5 /* Contact2D.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Contact2D.cpp; sourceTree = "<group>"; };
 		716803C72DF75E6F00ED71BE /* ThreadClassesLua.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ThreadClassesLua.cpp; sourceTree = "<group>"; };
 		716803CA2DF75EA200ED71BE /* ResourceProgress.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ResourceProgress.h; sourceTree = "<group>"; };
+		1747BA1B79D06C5EB7428DD1 /* ResourceLoadingBudget.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ResourceLoadingBudget.h; sourceTree = "<group>"; };
 		716803CB2DF75EA200ED71BE /* ResourceProgress.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ResourceProgress.cpp; sourceTree = "<group>"; };
+		F94DD8F5EAA0A491C7B242D4 /* ResourceLoadingBudget.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ResourceLoadingBudget.cpp; sourceTree = "<group>"; };
 		716803CC2DF75EA200ED71BE /* ThreadPoolManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ThreadPoolManager.h; sourceTree = "<group>"; };
 		716803CD2DF75EA200ED71BE /* ThreadPoolManager.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ThreadPoolManager.cpp; sourceTree = "<group>"; };
 		716A72E22B5DF9A500DDE179 /* AllowedDOFs.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AllowedDOFs.h; sourceTree = "<group>"; };
@@ -4717,7 +4722,9 @@
 			isa = PBXGroup;
 			children = (
 				716803CA2DF75EA200ED71BE /* ResourceProgress.h */,
+				1747BA1B79D06C5EB7428DD1 /* ResourceLoadingBudget.h */,
 				716803CB2DF75EA200ED71BE /* ResourceProgress.cpp */,
+				F94DD8F5EAA0A491C7B242D4 /* ResourceLoadingBudget.cpp */,
 				716803CC2DF75EA200ED71BE /* ThreadPoolManager.h */,
 				716803CD2DF75EA200ED71BE /* ThreadPoolManager.cpp */,
 			);
@@ -6156,6 +6163,7 @@
 				717D9B4127337850002C0803 /* ParticlesComponent.h in Headers */,
 				715CB119288CD40E0049344B /* Terrain.h in Headers */,
 				716803D32DF75EA200ED71BE /* ResourceProgress.h in Headers */,
+				A9CE7D5733FC1496FBEA50EE /* ResourceLoadingBudget.h in Headers */,
 				716803D42DF75EA200ED71BE /* ThreadPoolManager.h in Headers */,
 				71CC839A26B8C4FD00EEBB93 /* FramebufferRender.h in Headers */,
 				71F225452C58736B006ED3CA /* InstancedMeshComponent.h in Headers */,
@@ -7533,6 +7541,7 @@
 				D0F1A2B73058741F00F220CC /* ShaderParameters.cpp in Sources */,
 				716803CF2DF75EA200ED71BE /* ThreadPoolManager.cpp in Sources */,
 				716803D02DF75EA200ED71BE /* ResourceProgress.cpp in Sources */,
+				231D90746509EE3CC763B4FB /* ResourceLoadingBudget.cpp in Sources */,
 				71BE624225B1DB9E006D6E02 /* TexturePool.cpp in Sources */,
 				713D8293259D307F00567F9F /* Scene.cpp in Sources */,
 				7105A56D28B305B20092EA05 /* IOClassesLua.cpp in Sources */,
@@ -7756,6 +7765,7 @@
 				D0F1A2B63058741F00F220CC /* ShaderParameters.cpp in Sources */,
 				716803D12DF75EA200ED71BE /* ThreadPoolManager.cpp in Sources */,
 				716803D22DF75EA200ED71BE /* ResourceProgress.cpp in Sources */,
+				6F46D099FBDB6884435687F9 /* ResourceLoadingBudget.cpp in Sources */,
 				71BE624125B1DB9E006D6E02 /* TexturePool.cpp in Sources */,
 				7162FE0E2596A5BE0075B97D /* SokolShader.cpp in Sources */,
 				7105A56C28B305B20092EA05 /* IOClassesLua.cpp in Sources */,

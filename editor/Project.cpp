@@ -8411,6 +8411,7 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setMouseMode(MouseMode::NORMAL);
     // a game may have changed these
     Engine::setAsyncLoading(true);
+    Engine::setResourceLoadingBudget(0.0f);
     applyTextStyles(textStyles);
 
     if (executeViewChanged) {

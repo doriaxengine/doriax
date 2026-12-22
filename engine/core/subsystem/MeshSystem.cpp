@@ -13,6 +13,7 @@
 #include "pool/ModelPool.h"
 #include "pool/TexturePool.h"
 #include "pool/TextureDataPool.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 #include "subsystem/RenderSystem.h"
@@ -1757,7 +1758,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
         return nullptr;
     }
 
-    if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready){
+    if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready || !ResourceLoadingBudget::canProcess()){
         return nullptr;
     }
 
@@ -4906,6 +4907,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
             return false;
         }
     }
+    ResourceLoadingBudget::Scope budget;
 
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
@@ -6318,6 +6320,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
             return false;
         }
     }
+    ResourceLoadingBudget::Scope budget;
 
     // An OBJ always loads into the model's own mesh
     if (!scene->findComponent<MeshComponent>(entity)) {
@@ -6896,6 +6899,13 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
             std::string ext = FileData::getFilePathExtension(model.filename);
             bool skipEntities = !model.filename.empty() && (!model.bonesIdMapping.empty() || !model.animations.empty() || !model.meshNodesMapping.empty());
             bool asyncLoading = Engine::isAsyncLoading();
+
+            // a few built per frame, while the others load
+            const std::string poolKey = getModelFilenameKey(model.filename);
+            if (!ResourceLoadingBudget::canProcess() && (ModelPool::getGLTF(poolKey) || ModelPool::getObj(poolKey))){
+                return false;
+            }
+
             bool ret = false;
             if (ext == "obj"){
                 ret = loadOBJ(entity, model.filename, asyncLoading);

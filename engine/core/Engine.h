@@ -309,6 +309,7 @@ namespace doriax {
         static std::atomic<bool> viewLoaded;
         static std::atomic<bool> paused;
         static std::atomic<bool> asyncLoading;
+        static float resourceLoadingBudget;
         static bool frameRunning;
 
         static CursorType mouseCursorType;
@@ -475,6 +476,10 @@ namespace doriax {
 
         static void setMaxResourceLoadingThreads(size_t maxThreads);
         static size_t getQueuedResourceCount();
+
+        // in ms: 0 automatic, negative unlimited
+        static void setResourceLoadingBudget(float milliseconds);
+        static float getResourceLoadingBudget();
 
         static void setFramebuffer(Framebuffer* framebuffer);
         static Framebuffer* getFramebuffer();

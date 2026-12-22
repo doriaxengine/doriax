@@ -1036,6 +1036,7 @@ set(DORIAX_SRCS
     core/texture/IBLEnvironment.cpp
     core/texture/Texture.cpp
     core/texture/TextureData.cpp
+    core/thread/ResourceLoadingBudget.cpp
     core/thread/ResourceProgress.cpp
     core/thread/ThreadPoolManager.cpp
     core/util/Angle.cpp

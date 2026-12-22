@@ -4,7 +4,7 @@
 #include "Texture.h"
 
 #include "Engine.h"
-#include "manager/SceneManager.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "render/SystemRender.h"
 
 #include <set>
@@ -665,8 +665,8 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
     }
 
     if (!id.empty()){
-        // a few per frame, unless a loading scene covers the wait
-        if (Engine::isAsyncLoading() && !SceneManager::isLoading() && !TexturePool::canUpload()){
+        // a few per frame
+        if (!ResourceLoadingBudget::canProcess()){
             return wait();
         }
         render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV);

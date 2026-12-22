@@ -822,6 +822,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("deltatime", &Engine::getDeltatime)
         .addStaticProperty("systemTime", &Engine::getSystemTime)
         .addStaticProperty("asyncLoading", &Engine::isAsyncLoading, &Engine::setAsyncLoading)
+        .addStaticProperty("resourceLoadingBudget", &Engine::getResourceLoadingBudget, &Engine::setResourceLoadingBudget)
         .addStaticFunction("startAsyncThread", &Engine::startAsyncThread)
         .addStaticFunction("commitThreadQueue", &Engine::commitThreadQueue)
         .addStaticFunction("endAsyncThread", &Engine::endAsyncThread)

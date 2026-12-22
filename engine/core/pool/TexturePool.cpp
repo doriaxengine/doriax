@@ -5,19 +5,13 @@
 
 #include "Engine.h"
 #include "Log.h"
+#include "thread/ResourceLoadingBudget.h"
 
-#include <algorithm>
 #include <vector>
 
 using namespace doriax;
 
 namespace{
-    // a frame gives streamed textures this share of its time
-    constexpr double uploadShare = 0.25;
-    // and never less than this, in seconds
-    constexpr double uploadSlice = 0.004;
-    double uploadTime = 0.0;
-
     // false when a face has no pixels
     bool getFaces(std::array<TextureData,6>& data, int numFaces, void* faces[], size_t sizes[]){
         for (int f = 0; f < numFaces; f++){
@@ -104,10 +98,10 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 		shared->destroyTexture();
 	}
 
-	const double start = Engine::getSystemTime();
-	const bool created = shared->createTexture(id, data->at(0).getWidth(), data->at(0).getHeight(), data->at(0).getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV);
-	if (!Engine::isAsyncThread()){
-		uploadTime += Engine::getSystemTime() - start;
+	bool created;
+	{
+		ResourceLoadingBudget::Scope budget;
+		created = shared->createTexture(id, data->at(0).getWidth(), data->at(0).getHeight(), data->at(0).getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV);
 	}
 	if (!created){
 		shared->destroyTexture();
@@ -123,15 +117,6 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 	getInvalidated().erase(id);
 
 	return shared;
-}
-
-void TexturePool::beginFrame(){
-	uploadTime = 0.0;
-}
-
-bool TexturePool::canUpload(){
-	// a worker thread only queues its upload
-	return Engine::isAsyncThread() || uploadTime < std::max(uploadSlice, uploadShare * Engine::getDeltatime());
 }
 
 void TexturePool::add(const std::string& id, std::shared_ptr<TextureRender> render){

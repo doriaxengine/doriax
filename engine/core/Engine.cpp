@@ -34,6 +34,7 @@
 #include "pool/FontPool.h"
 #include "pool/ModelPool.h"
 #include "pool/MeshLodPool.h"
+#include "thread/ResourceLoadingBudget.h"
 #ifndef NO_THREAD_SUPPORT
     #include "thread/ThreadPoolManager.h"
 #endif
@@ -120,6 +121,7 @@ double Engine::updateTime = 1.0 / 60.0; //60Hz
 std::atomic<bool> Engine::viewLoaded = false;
 std::atomic<bool> Engine::paused = false;
 std::atomic<bool> Engine::asyncLoading = false;
+float Engine::resourceLoadingBudget = 0.0f;
 bool Engine::frameRunning = false;
 
 CursorType Engine::mouseCursorType = CursorType::ARROW;
@@ -778,6 +780,14 @@ size_t Engine::getQueuedResourceCount() {
     #endif
 }
 
+void Engine::setResourceLoadingBudget(float milliseconds){
+    resourceLoadingBudget = milliseconds;
+}
+
+float Engine::getResourceLoadingBudget(){
+    return resourceLoadingBudget;
+}
+
 void Engine::setFramebuffer(Framebuffer* framebuffer){
     Engine::framebuffer = framebuffer;
 }
@@ -1279,7 +1289,7 @@ void Engine::runFrame(bool draw){
 
     // async uploads of the last frame, while the scenes that queued them still exist
     SystemRender::executeQueue();
-    TexturePool::beginFrame();
+    ResourceLoadingBudget::beginFrame();
 
     frameRunning = true;
 
