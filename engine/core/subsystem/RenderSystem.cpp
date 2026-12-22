@@ -40,6 +40,7 @@ using namespace doriax;
 
 namespace {
     constexpr int SPOT_MASK_TILE_SIZE = 256;
+    constexpr int SPOT_MASK_CHANNELS = 4;
     // Settling a sprite costs about what a few frames drawn from its copy save, so one written
     // again within SPRITE_SETTLE_HOLD updates waits before settling again, twice as long each time
     constexpr uint32_t SPRITE_SETTLE_HOLD = 4;
@@ -419,7 +420,7 @@ namespace {
         return std::isnan(depth) ? 0.0f : depth;
     }
 
-    float readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
+    Vector3 readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
         x = std::clamp(x, 0, source.getWidth() - 1);
         y = std::clamp(y, 0, source.getHeight() - 1);
 
@@ -433,22 +434,19 @@ namespace {
         if (source.getColorFormat() == ColorFormat::RED16){
             uint16_t value = 0;
             std::memcpy(&value, pixels + pixelOffset, sizeof(value));
-            return static_cast<float>(value) / 65535.0f;
+            const float gray = static_cast<float>(value) / 65535.0f;
+            return Vector3(gray, gray, gray);
         }
 
-        if (useAlpha && channels >= 4){
-            return static_cast<float>(pixels[pixelOffset + 3]) / 255.0f;
-        }
-
-        if (channels >= 3){
-            Vector3 color = Color::sRGBToLinear(
+        if (channels >= 3 && !(useAlpha && channels >= 4)){
+            return Color::sRGBToLinear(
                 static_cast<float>(pixels[pixelOffset]) / 255.0f,
                 static_cast<float>(pixels[pixelOffset + 1]) / 255.0f,
                 static_cast<float>(pixels[pixelOffset + 2]) / 255.0f);
-            return 0.2126f * color.x + 0.7152f * color.y + 0.0722f * color.z;
         }
 
-        return static_cast<float>(pixels[pixelOffset]) / 255.0f;
+        const float gray = static_cast<float>(pixels[pixelOffset + ((useAlpha && channels >= 4) ? 3 : 0)]) / 255.0f;
+        return Vector3(gray, gray, gray);
     }
 
     void rasterizeSpotMaskTile(TextureData& source, int tileIndex, int atlasWidth, std::vector<unsigned char>& atlas){
@@ -468,15 +466,18 @@ namespace {
                 const int x1 = x0 + 1;
                 const float fx = sourceX - static_cast<float>(x0);
 
-                const float top = readSpotMaskTexel(source, x0, y0, useAlpha) * (1.0f - fx) +
-                                  readSpotMaskTexel(source, x1, y0, useAlpha) * fx;
-                const float bottom = readSpotMaskTexel(source, x0, y1, useAlpha) * (1.0f - fx) +
-                                     readSpotMaskTexel(source, x1, y1, useAlpha) * fx;
-                const float value = top * (1.0f - fy) + bottom * fy;
+                const Vector3 top = readSpotMaskTexel(source, x0, y0, useAlpha) * (1.0f - fx) +
+                                    readSpotMaskTexel(source, x1, y0, useAlpha) * fx;
+                const Vector3 bottom = readSpotMaskTexel(source, x0, y1, useAlpha) * (1.0f - fx) +
+                                       readSpotMaskTexel(source, x1, y1, useAlpha) * fx;
+                const Vector3 value = top * (1.0f - fy) + bottom * fy;
 
-                const int atlasX = tileIndex * SPOT_MASK_TILE_SIZE + x;
-                atlas[static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) + static_cast<size_t>(atlasX)] =
-                    static_cast<unsigned char>(std::round(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+                const size_t texel = static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) +
+                                     static_cast<size_t>(tileIndex * SPOT_MASK_TILE_SIZE + x);
+                for (int c = 0; c < 3; c++){
+                    atlas[texel * SPOT_MASK_CHANNELS + c] =
+                        static_cast<unsigned char>(std::round(std::clamp(value[c], 0.0f, 1.0f) * 255.0f));
+                }
             }
         }
     }
@@ -1252,8 +1253,10 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
     }
 
     const int atlasWidth = SPOT_MASK_TILE_SIZE * MAX_LIGHTS;
-    const size_t atlasSize =
-        static_cast<size_t>(atlasWidth) * static_cast<size_t>(SPOT_MASK_TILE_SIZE);
+    // bytes across the atlas, and across a tile
+    const size_t rowSize = static_cast<size_t>(atlasWidth) * SPOT_MASK_CHANNELS;
+    const size_t tileSize = static_cast<size_t>(SPOT_MASK_TILE_SIZE) * SPOT_MASK_CHANNELS;
+    const size_t atlasSize = rowSize * static_cast<size_t>(SPOT_MASK_TILE_SIZE);
     std::vector<unsigned char> newPixels = spotMaskAtlasPixels;
     const bool rebuildAllTiles = newPixels.size() != atlasSize;
     if (rebuildAllTiles){
@@ -1266,20 +1269,17 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
             rasterizeSpotMaskTile(*sources[i], i, atlasWidth, newPixels);
         }else if (committedSlots[i] >= 0 && committedSlots[i] != i){
             for (int y = 0; y < SPOT_MASK_TILE_SIZE; y++){
-                const size_t row = static_cast<size_t>(y) * static_cast<size_t>(atlasWidth);
+                const size_t row = static_cast<size_t>(y) * rowSize;
                 std::copy_n(
-                    spotMaskAtlasPixels.begin() + row + static_cast<size_t>(committedSlots[i] * SPOT_MASK_TILE_SIZE),
-                    SPOT_MASK_TILE_SIZE,
-                    newPixels.begin() + row + static_cast<size_t>(i * SPOT_MASK_TILE_SIZE));
+                    spotMaskAtlasPixels.begin() + row + static_cast<size_t>(committedSlots[i]) * tileSize,
+                    tileSize,
+                    newPixels.begin() + row + static_cast<size_t>(i) * tileSize);
             }
         }else if (newEntries[i].empty() &&
                   (rebuildAllTiles || !spotMaskAtlasEntries[i].empty())){
-            const int tileStart = i * SPOT_MASK_TILE_SIZE;
             for (int y = 0; y < SPOT_MASK_TILE_SIZE; y++){
-                auto row = newPixels.begin() +
-                    static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) +
-                    static_cast<size_t>(tileStart);
-                std::fill(row, row + SPOT_MASK_TILE_SIZE, 255);
+                auto row = newPixels.begin() + static_cast<size_t>(y) * rowSize + static_cast<size_t>(i) * tileSize;
+                std::fill(row, row + tileSize, 255);
             }
         }
     }
@@ -1294,7 +1294,7 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
         "spot-mask-atlas",
         atlasWidth,
         SPOT_MASK_TILE_SIZE,
-        ColorFormat::RED,
+        ColorFormat::RGBA,
         TextureType::TEXTURE_2D,
         1,
         data,

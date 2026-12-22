@@ -46,7 +46,7 @@ namespace doriax{
         float innerConeCos = 0.766044438f; // cos(Angle::defaultToRad(80 / 2));
         float outerConeCos = 0.642787635f; // cos(Angle::defaultToRad(100 / 2));
 
-        // Optional projected grayscale/alpha mask. An empty mask keeps the default
+        // Optional projected mask, by its colors or its alpha. An empty mask keeps the default
         // circular angular attenuation; a loaded mask defines the complete spot shape.
         Texture spotMask;
 

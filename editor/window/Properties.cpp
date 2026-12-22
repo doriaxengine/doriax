@@ -9396,7 +9396,7 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
         RowSettings settingsMask;
         settingsMask.allowCameraTexture = false;
         settingsMask.allowTextureSettings = false;
-        settingsMask.help = "Optional image projected by the spotlight. Alpha controls intensity when transparency is present; otherwise luminance is used. Empty uses the default circular cone.";
+        settingsMask.help = "Optional image projected by the spotlight, with its colors. Where it has transparency, alpha alone sets the intensity. Empty uses the default circular cone.";
         propertyRow(RowPropertyType::Texture, cpType, "spotMask", "Mask", sceneProject, entities, settingsMask);
         if (light.spotMask.empty()){
             propertyRow(RowPropertyType::HalfCone, cpType, "innerConeCos", "Inner Cone", sceneProject, entities, settingsCone);
