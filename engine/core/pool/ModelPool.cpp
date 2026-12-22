@@ -8,7 +8,6 @@
 #include "tiny_gltf.h"
 
 #include <mutex>
-#include <vector>
 
 using namespace doriax;
 
@@ -23,6 +22,13 @@ namespace{
     std::mutex& getCacheMutex(){
         static std::mutex* mutex = new std::mutex();
         return *mutex;
+    }
+
+    template<typename Models>
+    void eraseUnused(Models& models){
+        for (auto it = models.begin(); it != models.end();){
+            it = it->second.use_count() <= 1 ? models.erase(it) : std::next(it);
+        }
     }
 
     // with the mutex held
@@ -74,6 +80,7 @@ obj_models_t& ModelPool::getObjMap(){
 }
 
 std::shared_ptr<tinygltf::Model> ModelPool::getGLTF(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto it = getMap().find(id);
     if (it == getMap().end()){
         return nullptr;
@@ -87,6 +94,7 @@ std::shared_ptr<tinygltf::Model> ModelPool::getGLTF(const std::string& id){
 }
 
 std::shared_ptr<tinygltf::Model> ModelPool::addGLTF(const std::string& id, std::shared_ptr<tinygltf::Model> model){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto& shared = getMap()[id];
 
     if (shared.use_count() > 0){
@@ -109,6 +117,7 @@ VertexBoxesRef ModelPool::getVertexBoxes(const std::shared_ptr<tinygltf::Model>&
 }
 
 std::shared_ptr<ObjModelData> ModelPool::getObj(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto it = getObjMap().find(id);
     if (it == getObjMap().end()){
         return nullptr;
@@ -122,6 +131,7 @@ std::shared_ptr<ObjModelData> ModelPool::getObj(const std::string& id){
 }
 
 std::shared_ptr<ObjModelData> ModelPool::addObj(const std::string& id, std::shared_ptr<ObjModelData> model){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto& shared = getObjMap()[id];
 
     if (shared.use_count() > 0){
@@ -133,6 +143,7 @@ std::shared_ptr<ObjModelData> ModelPool::addObj(const std::string& id, std::shar
 }
 
 void ModelPool::removeGLTF(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     if (getMap().count(id)){
         auto& shared = getMap()[id];
         if (shared.use_count() <= 1){
@@ -142,6 +153,7 @@ void ModelPool::removeGLTF(const std::string& id){
 }
 
 void ModelPool::removeObj(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     if (getObjMap().count(id)){
         auto& shared = getObjMap()[id];
         if (shared.use_count() <= 1){
@@ -151,31 +163,19 @@ void ModelPool::removeObj(const std::string& id){
 }
 
 void ModelPool::invalidate(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     getMap().erase(id);
     getObjMap().erase(id);
 }
 
 void ModelPool::clear(){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     getMap().clear();
     getObjMap().clear();
 }
 
 void ModelPool::clearUnused(){
-    std::vector<std::string> gltfIds;
-    gltfIds.reserve(getMap().size());
-    for (const auto& [id, _] : getMap()) {
-        gltfIds.push_back(id);
-    }
-    for (const auto& id : gltfIds) {
-        removeGLTF(id);
-    }
-
-    std::vector<std::string> objIds;
-    objIds.reserve(getObjMap().size());
-    for (const auto& [id, _] : getObjMap()) {
-        objIds.push_back(id);
-    }
-    for (const auto& id : objIds) {
-        removeObj(id);
-    }
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    eraseUnused(getMap());
+    eraseUnused(getObjMap());
 }
