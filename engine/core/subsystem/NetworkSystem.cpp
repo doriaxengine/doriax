@@ -77,7 +77,7 @@ void NetworkSystem::receive(NetworkSession* session, int sender, Packet& packet)
     uint8_t type = packet.readUInt8();
 
     for (NetworkSystem* system : getSystems()){
-        if (system->session != session || system->getSceneId() != sceneId){
+        if (system->session != session || system->paused || system->getSceneId() != sceneId){
             continue;
         }
 
@@ -794,6 +794,11 @@ void NetworkSystem::draw(){
 void NetworkSystem::update(double dt){
     checkSession();
     registerAdded();
+
+    // out of the session, as a scene being edited
+    if (paused){
+        return;
+    }
 
     callSession([&](){
         // the server sends what it is about to draw

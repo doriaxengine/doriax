@@ -44,6 +44,7 @@
 #include "Out.h"
 #include "service/NativePlugin.h"
 #include "subsystem/MeshSystem.h"
+#include "subsystem/NetworkSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/RichText.h"
 #include "command/CommandHandle.h"
@@ -4569,6 +4570,7 @@ editor::SceneRender* editor::Project::createSceneRender(SceneType type, Scene* s
     }
 
     pauseEngineScene(scene, true);
+    scene->getSystem<NetworkSystem>()->setPaused(true);
     scene->getSystem<UISystem>()->setAnchorReferenceSize(canvasWidth, canvasHeight);
 
     switch (type) {
@@ -7350,6 +7352,7 @@ void editor::Project::prepareRuntimeScene(PlayRuntimeScene& entry) {
 
     entry.runtime->scene->getSystem<UISystem>()->clearAnchorReferenceSize();
     pauseEngineScene(entry.runtime->scene, false);
+    entry.runtime->scene->getSystem<NetworkSystem>()->setPaused(false);
 
     entry.initialized = true;
 
@@ -8099,6 +8102,7 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
         setInlineSceneCamera(childScene);
         // edited, not running: the engine updates every layer
         pauseEngineScene(childScene->scene, true);
+        childScene->scene->getSystem<NetworkSystem>()->setPaused(true);
 
         childScene->expandedInline = true;
         childScene->needUpdateRender = true;
@@ -8983,6 +8987,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         bool keepModified = false;
 
         pauseEngineScene(sceneProject->scene, true);
+        sceneProject->scene->getSystem<NetworkSystem>()->setPaused(true);
         sceneProject->scene->getSystem<UISystem>()->setAnchorReferenceSize(canvasWidth, canvasHeight);
 
         // Stop scene audio before restoring snapshot to prevent stale SoLoud handles on the next play
