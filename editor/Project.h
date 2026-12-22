@@ -466,6 +466,7 @@ namespace doriax::editor{
             std::atomic<bool> cancelled{false};
             std::atomic<bool> startupThreadDone{false};  // Set when connect thread exits
             std::atomic<bool> startupSucceeded{false};   // True only if finalizeStart was called
+            std::atomic<bool> faulted{false};            // A callback failed, Stop comes next
         };
 
         mutable std::mutex playSessionMutex;

@@ -14142,7 +14142,8 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 // By index, and guarded: a script here can call addChildScene(), which
                 // initializes another entry and appends to runtimeScenes. Initializing from
                 // the snapshot above would then run a scene's scripts a second time.
-                for (size_t i = 0; i < session->runtimeScenes.size(); i++) {
+                // None starts after a fault, in a plugin or in another scene.
+                for (size_t i = 0; i < session->runtimeScenes.size() && !session->faulted; i++) {
                     PlayRuntimeScene& entry = session->runtimeScenes[i];
                     if (entry.initialized || entry.initializing) continue;
                     if (!entry.runtime || !entry.runtime->scene) continue;
@@ -14160,6 +14161,9 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 }
 
                 finalizeStart(sceneProject, session->runtimeScenes);
+                if (session->faulted) {
+                    pause(sceneId);
+                }
                 session->startupSucceeded.store(true, std::memory_order_release);
                 session->startupThreadDone.store(true, std::memory_order_release);
             });
@@ -14864,8 +14868,11 @@ void editor::Project::startPlay(uint32_t sceneId) {
         Out::info("Breakpoints do not stop a scene that plays in the editor: use Debug (Ctrl+F5)");
     }
 
+    auto session = std::make_shared<PlaySession>();
+    session->mainSceneId = sceneId;
+
     doriax::FunctionSubscribeGlobal::getCrashHandler() = 
-        [this, sceneId](const std::string& tag, const std::string& errorInfo) {
+        [this, session, sceneId](const std::string& tag, const std::string& errorInfo) {
             // Log the scene and entity context
             SceneProject* sceneProject = getScene(sceneId);
             std::string sceneName = sceneProject ? sceneProject->name : "Unknown";
@@ -14884,6 +14891,8 @@ void editor::Project::startPlay(uint32_t sceneId) {
                 return;
             }
 
+            session->faulted = true;
+
             // 1. Pause immediately.
             // This sets a flag to prevent the Engine from starting the NEXT frame update.
             pause(sceneId);
@@ -14892,9 +14901,6 @@ void editor::Project::startPlay(uint32_t sceneId) {
             // Destroying the scene while code inside it still runs would crash.
             editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { stop(sceneId); });
         };
-
-    auto session = std::make_shared<PlaySession>();
-    session->mainSceneId = sceneId;
 
     {
         std::scoped_lock lock(playSessionMutex);
@@ -14997,6 +15003,8 @@ void editor::Project::resume(uint32_t sceneId) {
         if (sceneProject->playState == ScenePlayState::PAUSED) {
             NativePlugin::resumePlugins();
             Engine::onResume.call();
+            // stays paused until the Stop that follows
+            if (session->faulted) return;
 
             std::vector<PlayRuntimeScene> runtimeScenesCopy;
             {
