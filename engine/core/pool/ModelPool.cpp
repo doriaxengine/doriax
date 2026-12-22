@@ -7,9 +7,58 @@
 
 #include "tiny_gltf.h"
 
+#include <mutex>
 #include <vector>
 
 using namespace doriax;
+
+namespace{
+    // what all instances of a model share
+    struct ModelCache {
+        std::map<int, uint64_t> hashes;
+    };
+
+    // the editor's thumbnails load models on their own thread
+    std::mutex& getCacheMutex(){
+        static std::mutex* mutex = new std::mutex();
+        return *mutex;
+    }
+
+    // with the mutex held
+    ModelCache& getCache(const std::shared_ptr<tinygltf::Model>& model){
+        // by owner, another model can get the address of one gone
+        typedef std::map<std::weak_ptr<tinygltf::Model>, ModelCache, std::owner_less<>> caches_t;
+        static caches_t* caches = new caches_t();
+
+        auto it = caches->find(model);
+        if (it == caches->end()){
+            for (auto old = caches->begin(); old != caches->end();){
+                old = old->first.expired() ? caches->erase(old) : std::next(old);
+            }
+            it = caches->emplace(model, ModelCache()).first;
+        }
+
+        return it->second;
+    }
+
+    // computed without the lock, it can take long
+    template<typename Key, typename Value, typename Compute>
+    Value getShared(const std::shared_ptr<tinygltf::Model>& model, std::map<Key, Value> ModelCache::* values, const Key& key, const Compute& compute){
+        {
+            std::lock_guard<std::mutex> lock(getCacheMutex());
+            auto& known = getCache(model).*values;
+            auto it = known.find(key);
+            if (it != known.end()){
+                return it->second;
+            }
+        }
+
+        const Value value = compute();
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        (getCache(model).*values)[key] = value;
+        return value;
+    }
+}
 
 models_t& ModelPool::getMap(){
     //To prevent similar problem of static init fiasco but on deinitialization
@@ -48,25 +97,10 @@ std::shared_ptr<tinygltf::Model> ModelPool::addGLTF(const std::string& id, std::
 }
 
 uint64_t ModelPool::getBufferHash(const std::shared_ptr<tinygltf::Model>& model, int bufferView){
-    // by owner, another model can get the address of one gone
-    typedef std::map<std::weak_ptr<tinygltf::Model>, std::map<int, uint64_t>, std::owner_less<>> hashes_t;
-    static hashes_t* models = new hashes_t();
-
-    auto it = models->find(model);
-    if (it == models->end()){
-        for (auto old = models->begin(); old != models->end();){
-            old = old->first.expired() ? models->erase(old) : std::next(old);
-        }
-        it = models->emplace(model, std::map<int, uint64_t>()).first;
-    }
-
-    uint64_t& hash = it->second[bufferView];
-    if (hash == 0){
+    return getShared(model, &ModelCache::hashes, bufferView, [&](){
         const tinygltf::BufferView& view = model->bufferViews[bufferView];
-        hash = MeshLodPool::hash(0, model->buffers[view.buffer].data.data() + view.byteOffset, view.byteLength);
-    }
-
-    return hash;
+        return MeshLodPool::hash(0, model->buffers[view.buffer].data.data() + view.byteOffset, view.byteLength);
+    });
 }
 
 std::shared_ptr<ObjModelData> ModelPool::getObj(const std::string& id){
