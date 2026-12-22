@@ -542,12 +542,17 @@ void main(){
     vec3 body = mix(water.shallowColor.rgb, water.deepColor.rgb, deepness);
 
     // foam density from the shore, whitecaps and wake
-    float density = 0.0;
+    float shoreDensity = 0.0;
+    float shoreCover = 0.0;
+    float shoreStep = min(footprint, fwidth(pathDepth));
     if (hasDepth && water.foamColor.w > 0.0){
-        float shore = 1.0 - clamp(pathDepth / water.foamColor.w, 0.0, 1.0);
-        density = shore * shore;
+        // a line thinner than two pixels breaks into dots, it spreads over them
+        float band = max(water.foamColor.w, 2.0 * shoreStep);
+        float shore = 1.0 - clamp(pathDepth / band, 0.0, 1.0);
+        shoreDensity = shore * shore;
+        shoreCover = water.foamColor.w / band;
     }
-    density = max(density, min(wake.r * 1.5, 1.0) * smoothstep(0.0, 0.03, wake.r));
+    float density = min(wake.r * 1.5, 1.0) * smoothstep(0.0, 0.03, wake.r);
     float whitecaps = 0.0;
     float crestDetail = 0.0;
     float crestCover = 0.0;
@@ -555,10 +560,11 @@ void main(){
         whitecaps = getWhitecaps(v_position.xz, crest, water.ripples.w, footprint, water.eyePos.w, crestDetail, crestCover);
     }
     float foam = 0.0;
-    if (max(density, max(whitecaps, crestCover)) > 0.001){
+    if (max(max(density, shoreDensity), max(whitecaps, crestCover)) > 0.001){
         vec2 cells = getFoamCells(v_position.xz, footprint, water.eyePos.w);
+        foam = max(getFoam(density, cells), shoreCover * getFoam(shoreDensity, cells));
         // 0.65 is a full streak
-        foam = max(getFoam(density, cells), crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
+        foam = max(foam, crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
     }
 
     vec3 color;
