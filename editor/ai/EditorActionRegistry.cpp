@@ -1063,7 +1063,8 @@ std::vector<ToolDefinition> listTools() {
             objectSchema({
                 {"target_dir", stringSchema("Output directory. Must be outside or separate from project source")},
                 {"backends", stringSchema("Comma-separated graphic backends the shaders are compiled for: opengl, opengles, d3d11, metal-macos, metal-ios, vulkan, all")},
-                {"start_scene_id", integerSchema("Optional startup scene id override")}
+                {"start_scene_id", integerSchema("Optional startup scene id override")},
+                {"overwrite", boolSchema("true to export into a target_dir that is not empty, such as an earlier export. Files with the same name are replaced; the others stay, and the ones of removed scenes or scripts may break the build")}
             }, {"target_dir"}),
             false
         },
@@ -2101,6 +2102,7 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         return hasString(arguments, "bundle_path") ? ok() : fail("set_standalone_bundle requires bundle_path.");
     }
     if (name == "export_project" || name == "generate_shaders") {
+        if (arguments.contains("overwrite") && !arguments["overwrite"].is_boolean()) return fail(name + " overwrite must be a boolean.");
         return hasString(arguments, "target_dir") ? ok() : fail(name + " requires target_dir.");
     }
     if (name == "set_post_process_pass") {
