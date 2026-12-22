@@ -295,6 +295,7 @@ namespace doriax {
         static std::set<std::pair<int, int>> navigationSources;
 
         static uint64_t lastTime;
+        static uint64_t lastEditTime;
         static double updateTimeCount;
         static int fixedStepsLeft;
         

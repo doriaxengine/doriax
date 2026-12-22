@@ -103,6 +103,7 @@ Engine::SubmitSource Engine::submitSource = {false, UI_KEYBOARD, 0};
 std::set<std::pair<int, int>> Engine::navigationSources;
 
 uint64_t Engine::lastTime = 0;
+uint64_t Engine::lastEditTime = 0;
 double Engine::updateTimeCount = 0;
 int Engine::fixedStepsLeft = 1;
 
@@ -1086,6 +1087,7 @@ void Engine::systemInit(int argc, char* argv[], System* system){
     Engine::setCanvasSize(1000,480);
 
     lastTime = 0;
+    lastEditTime = 0;
     updateTimeCount = 0;
     viewLoaded = false;
     paused = false;
@@ -1278,7 +1280,8 @@ void Engine::runFrame(bool draw){
     const int MAX_UPDATES_PER_FRAME = 100;
 
     //Deltatime in seconds
-    double rawDelta = stm_sec(stm_laptime(&lastTime));
+    // other editor tabs have their own, or they would take time from Play
+    double rawDelta = stm_sec(stm_laptime(SceneManager::isPlayView() ? &lastTime : &lastEditTime));
     framerate = (rawDelta > 0.0) ? (float)(1.0 / rawDelta) : 0.0f;
 
     // Cap the delta exposed to gameplay (Engine::getDeltatime) and the update loop.
