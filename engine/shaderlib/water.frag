@@ -307,6 +307,61 @@ vec4 getSceneBehind(vec2 screenTilt, vec4 clip, float through, out vec4 floorPoi
 #endif
 }
 
+#if defined(USE_REFRACTION) && defined(USE_SCENE_DEPTH)
+#define TRACE_STEPS 24
+
+// from the eye, far away where there is only the sky
+float getSceneDistance(vec2 ndc){
+    float depth = decodeDepth(textureLod(sampler2D(u_depthTexture, u_depth_smp), vec2(ndc.x * 0.5 + 0.5, ndcYToDepthUV(ndc.y)), 0.0));
+    if (depth >= 0.9999)
+        return 1.0e6;
+    vec4 hit = water.invViewProjection * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    return length(hit.xyz / hit.w - water.eyePos.xyz);
+}
+
+// what a ray from the surface meets, in the scene copy; a = 0 when it finds nothing there,
+// travel is the way to it
+vec4 traceScene(vec3 direction, vec4 clip, out float travel){
+    travel = 0.0;
+    vec4 toward = water.viewProjection * vec4(direction, 0.0);
+    if (water.refraction.y < 0.5 || water.deepColor.w < 0.5 || toward.w <= 0.0)
+        return vec4(0.0);
+
+    // even steps on the screen, to its edge or to where the ray vanishes
+    vec2 start = clip.xy / clip.w;
+    vec2 path = toward.xy / toward.w - start;
+    vec2 toEdge = (sign(path) - start) / (path + vec2(equal(path, vec2(0.0))) * 1.0e-6);
+    float span = clamp(min(toEdge.x, toEdge.y), 0.0, 1.0);
+    float previous = 0.0;
+    float previousDistance = length(v_position - water.eyePos.xyz);
+    for (int i = 1; i <= TRACE_STEPS; i++){
+        float current = span * float(i) / float(TRACE_STEPS + 1);
+        travel = clip.w / toward.w * current / (1.0 - current);
+        float rayDistance = length(v_position + direction * travel - water.eyePos.xyz);
+        float behind = rayDistance - getSceneDistance(start + path * current);
+        // things are taken as a tenth as deep as they are far
+        if (behind > 0.0 && behind < max(rayDistance - previousDistance, 0.0) + 0.1 * rayDistance){
+            float a = previous;
+            float b = current;
+            for (int j = 0; j < 4; j++){
+                float middle = 0.5 * (a + b);
+                travel = clip.w / toward.w * middle / (1.0 - middle);
+                rayDistance = length(v_position + direction * travel - water.eyePos.xyz);
+                if (rayDistance > getSceneDistance(start + path * middle)) b = middle; else a = middle;
+            }
+            vec2 ndc = start + path * b;
+            travel = clip.w / toward.w * b / (1.0 - b);
+            vec2 uv = water.refractionRect.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * water.refractionRect.zw;
+            vec2 edge = smoothstep(vec2(0.0), vec2(0.15), 1.0 - abs(ndc));
+            return vec4(sRGBToLinear(textureLod(sampler2D(u_refractionTexture, u_refraction_smp), uv, 0.0).rgb), edge.x * edge.y);
+        }
+        previous = current;
+        previousDistance = rayDistance;
+    }
+    return vec4(0.0);
+}
+#endif
+
 #ifdef USE_SHADOWS
 // share of the light the shadow maps let through, as in mesh.frag
 float getShadowVisibility(Light light, vec3 pointToLight, float NdotL){
@@ -632,14 +687,28 @@ void main(){
             color = (alpha > 0.0001) ? emitted / alpha : vec3(0.0);
         }
     }else{
-        // from below the sky shows only through Snell's window, the rest mirrors the depths
+        // from below what is above shows only through Snell's window, the rest mirrors the depths
         vec3 below = normalize(mix(-waveNormal, n, 0.35));
         float cosView = clampedDot(below, v);
         float window = smoothstep(0.62, 0.72, cosView);
         vec3 refracted = refract(-v, below, 1.33);
         vec3 overhead = (dot(refracted, refracted) > 0.0) ? skyColor(normalize(refracted)) : water.envColor.rgb;
         vec3 depths = water.deepColor.rgb * bodyLight;
-        color = mix(depths, overhead * mix(vec3(1.0), water.shallowColor.rgb, 0.4), window);
+        vec3 mirrored = depths;
+        #if defined(USE_REFRACTION) && defined(USE_SCENE_DEPTH)
+            float travel;
+            if (window > 0.0 && dot(refracted, refracted) > 0.0){
+                vec4 met = traceScene(normalize(refracted), clip, travel);
+                overhead = mix(overhead, met.rgb, met.a);
+            }
+            if (window < 1.0){
+                vec3 r = reflect(-v, below);
+                r.y = -abs(r.y);
+                vec4 met = traceScene(r, clip, travel);
+                mirrored = mix(depths, met.rgb, met.a * exp(-getExtinction(depthFade) * travel));
+            }
+        #endif
+        color = mix(mirrored, overhead * mix(vec3(1.0), water.shallowColor.rgb, 0.4), window);
         color = mix(color, water.foamColor.rgb * bodyLight, foam * 0.3);
         alpha = 1.0;
     }
