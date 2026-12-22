@@ -822,7 +822,7 @@ void Engine::beginCompositeFramebuffer(){
 // per commit, so stacked scenes draw offscreen and are presented once. The other
 // backends draw them straight to the swapchain (re-check when sokol_gfx is updated)
 #if defined(SOKOL_VULKAN)
-    if (framebuffer || scenes.size() + (SceneManager::hasSplashScreen() && SceneManager::isGameView()) <= 1)
+    if (framebuffer || scenes.size() + (SceneManager::hasSplashScreen() && SceneManager::isPlayView()) <= 1)
         return;
 
     if (ensureCompositeFramebuffer())
@@ -1127,7 +1127,7 @@ void Engine::systemViewLoaded(){
     TextureDataPool::cancelShutdown();
 
     viewLoaded = true;
-    if (SceneManager::isGameView() && !SceneManager::waitingForFirstScene()) onViewLoaded.call();
+    if (SceneManager::isPlayView() && !SceneManager::waitingForFirstScene()) onViewLoaded.call();
 
     if (framebuffer){
         framebuffer->create();
@@ -1223,7 +1223,7 @@ void Engine::systemViewChanged(){
 
     updateCameraSizes();
 
-    if (SceneManager::isGameView() && !SceneManager::waitingForFirstScene()) onViewChanged.call();
+    if (SceneManager::isPlayView() && !SceneManager::waitingForFirstScene()) onViewChanged.call();
 }
 
 Vector2 Engine::getIntegerScaleSize(){
@@ -1299,11 +1299,11 @@ void Engine::runFrame(bool draw){
 
     // The editor may render several tabs in one frame. Only Play owns game
     // events and the loading state. Other tabs still update their own scenes.
-    const bool gameView = SceneManager::isGameView();
+    const bool playView = SceneManager::isPlayView();
     const bool starting = SceneManager::waitingForFirstScene();
 #ifndef DORIAX_NO_SPLASH
-    auto drawSplash = [gameView] {
-        if (gameView && SceneManager::hasSplashScreen()){
+    auto drawSplash = [playView] {
+        if (playView && SceneManager::hasSplashScreen()){
             // Cover even the bars of a letterboxed game, in screen pixels.
             const Rect gameRect = viewRect;
             const int gameWidth = canvasWidth, gameHeight = canvasHeight;
@@ -1319,7 +1319,7 @@ void Engine::runFrame(bool draw){
 
     // Until the factory runs there is no game scene for callbacks to access.
     // Keep presenting the cover, then deliver the deferred view events once.
-    if (starting && gameView) {
+    if (starting && playView) {
         SceneManager::applyPendingLoad();
         if (SceneManager::waitingForFirstScene()) {
             if (draw) {
@@ -1338,7 +1338,7 @@ void Engine::runFrame(bool draw){
     }
 #endif
 
-    if (gameView) {
+    if (playView) {
         NativePlugin::updatePlugins();
 
         // ad, purchase and plugin events the platform sent since the last frame
@@ -1375,7 +1375,7 @@ void Engine::runFrame(bool draw){
         beginCompositeFramebuffer();
 
     // avoid increment updateTimeCount after resume
-    if (!gameView && !paused) {
+    if (!playView && !paused) {
         for (Scene* scene : scenes) scene->update(deltatime);
     } else if (!paused && !SceneManager::splashHoldsUpdates()) {
         // a duplicated scene advances its systems more than once per frame
@@ -1454,10 +1454,10 @@ void Engine::runFrame(bool draw){
     }
 
     // RPCs of this frame leave now, not with the next one
-    if (gameView) Network::flush();
+    if (playView) Network::flush();
 
     if (draw){
-        if (gameView) Engine::onDraw.call();
+        if (playView) Engine::onDraw.call();
 
         // again for a scene stack loaded during the update
         beginCompositeFramebuffer();

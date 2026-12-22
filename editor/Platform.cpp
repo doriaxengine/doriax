@@ -90,7 +90,7 @@ std::string editor::Platform::getClipboardText(){
 
 void editor::Platform::setMouseMode(MouseMode mode){
     // a capture waits until the game view has focus
-    if (mode == MouseMode::CAPTURED && !Backend::isGameViewFocused()) {
+    if (mode == MouseMode::CAPTURED && !Backend::isPlayViewFocused()) {
         Backend::setMouseControlSuspended(true);
     }
     Backend::setMouseMode(mode);

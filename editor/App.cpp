@@ -2774,7 +2774,8 @@ void editor::App::engineRender(){
             // would thrash lastActivatedScene. Stays dirty until SceneWindow gives it a size.
             if (width == 0 || height == 0) continue;
 
-            SceneManager::setGameView(sceneProject.playState == ScenePlayState::PLAYING ||
+            SceneManager::setPlayView(!project.isAnyScenePlaying() ||
+                                      sceneProject.playState == ScenePlayState::PLAYING ||
                                       sceneProject.playState == ScenePlayState::PAUSED);
             SceneRender* sceneRender = sceneProject.sceneRender;
 
@@ -2887,7 +2888,7 @@ void editor::App::engineRender(){
         }
     }
 
-    SceneManager::setGameView(true);
+    SceneManager::setPlayView(true);
 
     // A frame resuming after an idle gap measures the gap, not a frame time.
     if (renderedSceneThisFrame && renderedScenePrevFrame){

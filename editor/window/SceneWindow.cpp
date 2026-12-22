@@ -1238,11 +1238,11 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     if (io.KeySuper) mods |= D_MODIFIER_SUPER;
 
     const bool cameraDetached = sceneProject->sceneRender->isCameraDetached();
-    const bool gameView = !cameraDetached &&
+    const bool playView = !cameraDetached &&
         (sceneProject->playState == ScenePlayState::PLAYING || sceneProject->playState == ScenePlayState::PAUSED);
 
     // End an editor camera look left running by re-attaching
-    if (gameView && (draggingMouse[sceneProject->id] || lookActive[sceneProject->id])) {
+    if (playView && (draggingMouse[sceneProject->id] || lookActive[sceneProject->id])) {
         endLook(sceneProject->id);
     }
 
@@ -1260,7 +1260,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         bool forwardMouse = capturedMouse ? viewportFocused : isMouseInWindow;
 
         if (viewportFocused) {
-            Backend::setGameViewFocused(true);
+            Backend::setPlayViewFocused(true);
             // keeps a captured cursor, even a new one, off other panels
             Backend::setCapturedMouseBounds(windowPos, windowSize, ImGui::GetWindowViewport()->ID);
         }
@@ -1395,7 +1395,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     }
 
     // The editor camera takes no input while the game camera is drawn
-    if (gameView) {
+    if (playView) {
         return;
     }
 
@@ -2740,7 +2740,7 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
     }
 
     // a captured cursor reaches the top edge while the project holds it
-    const bool captured = Engine::getMouseMode() == MouseMode::CAPTURED && Backend::isGameViewFocused();
+    const bool captured = Engine::getMouseMode() == MouseMode::CAPTURED && Backend::isPlayViewFocused();
     showFullscreenBar(sceneProject, captured);
 
     // Escape belongs to the game
@@ -2772,7 +2772,7 @@ void editor::SceneWindow::show() {
     playKeysClaimed = false;
     playMouseClaimed = false;
     Backend::clearCapturedMouseBounds();
-    Backend::setGameViewFocused(false);
+    Backend::setPlayViewFocused(false);
     // a new play session's first capture starts at the cursor
     if (!project->isPlaySessionActive()) {
         Backend::clearGameMousePos();

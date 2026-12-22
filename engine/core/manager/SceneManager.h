@@ -46,15 +46,16 @@ namespace doriax {
 #ifdef DORIAX_NO_SPLASH
         static constexpr bool waitingForFirstScene() { return false; }
         static constexpr bool hasSplashScreen() { return false; }
-        static constexpr bool isGameView() { return true; }
+        static constexpr bool isPlayView() { return true; }
         static constexpr bool splashHoldsUpdates() { return false; }
 #else
         struct SplashScreen;
         static std::unique_ptr<SplashScreen> splash;
+        static bool playView;
         static bool waitingForFirstScene();
         static bool hasSplashScreen();
         // False for the other scene views the editor draws during Play
-        static bool isGameView();
+        static bool isPlayView();
         // Loaded, with the cover still opaque: the game waits to be seen
         static bool splashHoldsUpdates();
         static void drawSplashScreen();
@@ -164,7 +165,7 @@ namespace doriax {
                                      float duration, float fadeIn, float fadeOut);
 
         // The editor identifies the Play tab independently of its current scene.
-        static void setGameView(bool gameView);
+        static void setPlayView(bool playView);
 #endif
         // Scene stack shown on top while loadScene() switches stacks, until the new stack
         // has loaded. An empty name or 0 disables it.

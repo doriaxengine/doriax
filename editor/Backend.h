@@ -23,7 +23,7 @@ namespace doriax::editor{
             static inline double capturedOverflowY = 0.0;
             static inline ImVec2 gameMousePos;
             static inline bool gameMousePosSet = false;
-            static inline bool gameViewFocused = false;
+            static inline bool playViewFocused = false;
 
         public:
             static int init(int argc, char **argv);
@@ -74,8 +74,8 @@ namespace doriax::editor{
             static void clearGameMousePos(){ gameMousePosSet = false; }
 
             // the game view had focus on the last drawn frame
-            static void setGameViewFocused(bool focused){ gameViewFocused = focused; }
-            static bool isGameViewFocused(){ return gameViewFocused; }
+            static void setPlayViewFocused(bool focused){ playViewFocused = focused; }
+            static bool isPlayViewFocused(){ return playViewFocused; }
 
             static void closeWindow();
 

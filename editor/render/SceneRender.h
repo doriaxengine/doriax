@@ -211,7 +211,7 @@ namespace doriax::editor{
         bool isPlaying;
         bool cameraDetached;
 
-        bool isGameView() const { return isPlaying && !cameraDetached; }
+        bool isPlayView() const { return isPlaying && !cameraDetached; }
 
         SceneDisplaySettings displaySettings;
 

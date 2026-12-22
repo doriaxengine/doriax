@@ -78,10 +78,10 @@ struct SceneManager::SplashScreen {
     double fading = -1;
     bool covered = false;
     bool started = false;
-    bool gameView = true;
 };
 
 std::unique_ptr<SceneManager::SplashScreen> SceneManager::splash;
+bool SceneManager::playView = true;
 
 bool SceneManager::waitingForFirstScene() {
     return splash && !splash->started;
@@ -115,12 +115,12 @@ bool SceneManager::hasSplashScreen() {
     return splash != nullptr;
 }
 
-bool SceneManager::isGameView() {
-    return !splash || splash->gameView;
+bool SceneManager::isPlayView() {
+    return playView;
 }
 
-void SceneManager::setGameView(bool gameView) {
-    if (splash) splash->gameView = gameView;
+void SceneManager::setPlayView(bool playView) {
+    SceneManager::playView = playView;
 }
 
 bool SceneManager::splashHoldsUpdates() {
@@ -614,7 +614,7 @@ void SceneManager::updatePreloads() {
 
 void SceneManager::updateLoading() {
     // An editor tab without the Play stack would appear to have zero resources.
-    if (!isGameView()) return;
+    if (!isPlayView()) return;
     updatePreloads();
 
     // a splash without a load still has to end

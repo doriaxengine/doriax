@@ -1020,7 +1020,7 @@ int editor::Backend::init(int argc, char* argv[]) {
                     : AppSettings::getEditorVSyncEnabled());
                 // a captured cursor goes back while the view lacks focus
                 const bool capturedUnfocused =
-                    Engine::getMouseMode() == MouseMode::CAPTURED && !isGameViewFocused();
+                    Engine::getMouseMode() == MouseMode::CAPTURED && !isPlayViewFocused();
                 setMouseControlSuspended(playSessionActive &&
                     (!activeProject->isGameInputActive() || capturedUnfocused));
 

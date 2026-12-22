@@ -4834,9 +4834,9 @@ ActionResult EditorActionExecutor::setEditorCamera(const Json& arguments) {
     }
     if ((target - position).length() < 1e-4f) return failResult("target must differ from position.");
 
-    const bool gameView = !sceneProject->sceneRender->isCameraDetached() &&
+    const bool playView = !sceneProject->sceneRender->isCameraDetached() &&
         (sceneProject->playState == ScenePlayState::PLAYING || sceneProject->playState == ScenePlayState::PAUSED);
-    if (gameView) {
+    if (playView) {
         return failResult("The Scene view shows the game camera while playing. Detach the camera (F8) or stop play mode first.");
     }
     // a preview keeps showing the scene camera

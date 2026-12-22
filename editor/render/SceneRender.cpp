@@ -792,11 +792,11 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
 
     // Fixed game resolution only applies to the game view: editor camera viewports
     // stay at native resolution (gizmos and overlays would otherwise mismatch).
-    scene->getSystem<RenderSystem>()->setDisableFixedResolution(!isGameView());
+    scene->getSystem<RenderSystem>()->setDisableFixedResolution(!isPlayView());
 
     syncRuntimeViewCamera();
 
-    if (isGameView()){
+    if (isPlayView()){
         return;
     }
 
@@ -1390,7 +1390,7 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
         }
     }
 
-    if (!disableSelection && !isGameView()){
+    if (!disableSelection && !isPlayView()){
         uilayer.setSelectionBoxVisible(true);
         uilayer.updateRect(Vector2(origX, origY), Vector2(x, y) - Vector2(origX, origY));
     }

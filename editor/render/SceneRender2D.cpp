@@ -1079,7 +1079,7 @@ void editor::SceneRender2D::updateSelLines(Lines* lines, const std::vector<OBB>&
 void editor::SceneRender2D::update(std::vector<Entity> selEntities, std::vector<Entity> entities, Entity mainCamera, const SceneDisplaySettings& settings){
     SceneRender::update(selEntities, entities, mainCamera, settings);
 
-    if (isGameView() || isPreviewCameraActive()){
+    if (isPlayView() || isPreviewCameraActive()){
         return;
     }
 
