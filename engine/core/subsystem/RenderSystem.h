@@ -881,9 +881,10 @@ namespace doriax{
 		Matrix4 getSnappedModel(Entity entity, const Transform& transform, const CameraComponent& camera);
 
 		void createEmptyTextures();
-		std::vector<size_t> chooseLights(const Vector3& eye, const std::vector<size_t>& inUse);
-		void selectLights(const Vector3& eye);
-		void applyViewLights(const Vector3& eye);
+		bool isLightInView(size_t index, const CameraComponent& camera);
+		std::vector<size_t> chooseLights(const CameraComponent* camera, const Vector3& eye, const std::vector<size_t>& inUse);
+		void selectLights(const CameraComponent& camera, const Vector3& eye, float dt);
+		void applyViewLights(const CameraComponent* camera, const Vector3& eye);
 		void setLightSlot(int slot, size_t index);
 		void checkLightsAndShadow();
 		bool loadLights(int numLights);

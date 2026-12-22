@@ -35,6 +35,7 @@
 #include <map>
 #include <cstdint>
 #include <cstring>
+#include <tuple>
 
 using namespace doriax;
 
@@ -49,6 +50,8 @@ namespace {
     // a shader sky's capture size, and how often a sky that keeps changing is captured again
     constexpr int SKY_CAPTURE_SIZE = 256;
     constexpr float SKY_CAPTURE_INTERVAL = 0.1f;
+    // seconds a light in view takes to give up its slot, and the next one to light up
+    constexpr float LIGHT_SWAP_TIME = 0.25f;
 
     // the sprite batches move vertices on the CPU with w = 1; a projective model matrix keeps its w on the GPU
     bool hasAffineModel(const Transform& transform){
@@ -899,24 +902,54 @@ void RenderSystem::createEmptyTextures(){
     }
 }
 
-// Past MAX_LIGHTS lit lights, directional ones go first, then the nearest to the eye.
-// One in use counts as 10% nearer, so close ones do not swap every frame.
-std::vector<size_t> RenderSystem::chooseLights(const Vector3& eye, const std::vector<size_t>& inUse){
+// a light without a range reaches everything
+bool RenderSystem::isLightInView(size_t index, const CameraComponent& camera){
+    auto lights = scene->getComponentArray<LightComponent>();
+    const LightComponent& light = lights->getComponentFromIndex(index);
+    if (light.type == LightType::DIRECTIONAL || light.range <= 0.0f)
+        return true;
+
+    Transform* transform = scene->findComponent<Transform>(lights->getEntity(index));
+    return isInsideCamera(camera.farClip, camera.frustumPlanes, transform ? transform->worldPosition : Vector3::ZERO, light.range);
+}
+
+// how far a position is outside the planes of the view, 0 between them
+static float getDistanceToView(const CameraComponent& camera, const Vector3& position){
+    float distance = 0.0f;
+    for (int plane = 0; plane < 6; ++plane){
+        if (plane != FRUSTUM_PLANE_FAR || camera.farClip != 0)
+            distance = std::max(distance, -camera.frustumPlanes[plane].getDistance(position));
+    }
+    return distance;
+}
+
+// Past MAX_LIGHTS, directional ones go first, then those that fill more of the view, each taken
+// as bright up to half its range. One in use counts as 10% nearer.
+std::vector<size_t> RenderSystem::chooseLights(const CameraComponent* camera, const Vector3& eye, const std::vector<size_t>& inUse){
     auto lights = scene->getComponentArray<LightComponent>();
 
-    std::vector<std::pair<float, size_t>> candidates;
+    std::vector<std::tuple<int, float, float, size_t>> candidates;
     for (size_t i = 0; i < lights->size(); i++){
         const LightComponent& light = lights->getComponentFromIndex(i);
         if (light.intensity <= 0.0f)
             continue;
-        float score = -1.0f;
+        int rank = 0;
+        float share = 0.0f;
+        float distance = 0.0f;
         if (light.type != LightType::DIRECTIONAL){
             Transform* transform = scene->findComponent<Transform>(lights->getEntity(i));
-            score = ((transform ? transform->worldPosition : Vector3::ZERO) - eye).squaredLength();
-            if (std::binary_search(inUse.begin(), inUse.end(), i))
-                score *= 0.81f;
+            rank = (!camera || isLightInView(i, *camera)) ? 1 : 2;
+            const Vector3 position = transform ? transform->worldPosition : Vector3::ZERO;
+            const float nearer = std::binary_search(inUse.begin(), inUse.end(), i) ? 0.9f : 1.0f;
+            const float outside = camera ? getDistanceToView(*camera, position) * nearer : 0.0f;
+            distance = (position - eye).length() * nearer;
+            // one without a range counts as a new one of the editor
+            const float range = (light.range > 0.0f) ? light.range : 10.0f;
+            const float size = std::min(0.5f * range / std::max(distance, 0.0001f), 1.0f);
+            share = size * size * std::max(1.0f - outside / (0.4f * range), 0.0f);
+            distance += 4.0f * outside;
         }
-        candidates.push_back({score, i});
+        candidates.push_back({rank, -share, distance, i});
     }
     if (candidates.size() > (size_t)MAX_LIGHTS){
         std::nth_element(candidates.begin(), candidates.begin() + MAX_LIGHTS, candidates.end());
@@ -926,28 +959,71 @@ std::vector<size_t> RenderSystem::chooseLights(const Vector3& eye, const std::ve
     // component order, so a light keeps its slot while the set stays the same
     std::vector<size_t> chosen;
     for (const auto& candidate : candidates){
-        chosen.push_back(candidate.second);
+        chosen.push_back(std::get<3>(candidate));
     }
     std::sort(chosen.begin(), chosen.end());
     return chosen;
 }
 
-void RenderSystem::selectLights(const Vector3& eye){
-    std::vector<size_t> chosen = chooseLights(eye, activeLights);
+// A light in view that loses its slot fades out before the next one fades in.
+// Those just lit, or that came into view, start at full.
+void RenderSystem::selectLights(const CameraComponent& camera, const Vector3& eye, float dt){
+    auto lights = scene->getComponentArray<LightComponent>();
+    const std::vector<size_t> chosen = chooseLights(&camera, eye, activeLights);
+    auto isIn = [](const std::vector<size_t>& list, size_t index){
+        return std::binary_search(list.begin(), list.end(), index);
+    };
+
+    // the clusters draw a light without a slot, and paused scenes change at once
+    const float step = (scene->isClusteredLighting() || animationPaused) ? 1.0f : dt / LIGHT_SWAP_TIME;
+
+    std::vector<size_t> slots;
+    std::vector<size_t> entering;
+    for (size_t index : chosen){
+        const bool justLit = lights->getComponentFromIndex(index).slotFade < 0.0f;
+        (justLit || isIn(activeLights, index) ? slots : entering).push_back(index);
+    }
+    for (size_t index : activeLights){
+        if (slots.size() >= (size_t)MAX_LIGHTS || index >= lights->size() || isIn(chosen, index))
+            continue;
+        const LightComponent& light = lights->getComponentFromIndex(index);
+        if (light.intensity > 0.0f && light.slotFade > step && isLightInView(index, camera)){
+            slots.push_back(index);
+        }
+    }
+    for (size_t index : entering){
+        if (slots.size() < (size_t)MAX_LIGHTS)
+            slots.push_back(index);
+    }
+    std::sort(slots.begin(), slots.end());
+
+    for (size_t i = 0; i < lights->size(); i++){
+        LightComponent& light = lights->getComponentFromIndex(i);
+        if (light.intensity <= 0.0f){
+            light.slotFade = -1.0f;
+        }else if (light.slotFade < 0.0f || !isLightInView(i, camera)){
+            light.slotFade = 1.0f;
+        }else if (!isIn(slots, i)){
+            light.slotFade = 0.0f;
+        }else{
+            light.slotFade = std::min(light.slotFade + (isIn(chosen, i) ? step : -step), 1.0f);
+        }
+    }
+
     // shadow slots have their own culled instances
-    if (chosen != activeLights){
+    if (slots != activeLights){
         instanceViewsDirty = true;
     }
-    activeLights = std::move(chosen);
+    activeLights = std::move(slots);
 }
 
 // A view other than the main camera's picks its own lights. The main ones it keeps stay in
-// their slots, with shadows and masks; the other slots go to nearer lights, without them.
-void RenderSystem::applyViewLights(const Vector3& eye){
+// their slots, with shadows and masks; the other slots go to other lights, without them.
+void RenderSystem::applyViewLights(const CameraComponent* camera, const Vector3& eye){
     if (activeLights.size() < (size_t)MAX_LIGHTS)
         return;
 
-    std::vector<size_t> chosen = chooseLights(eye, activeLights);
+    std::vector<size_t> chosen = chooseLights(camera, eye, activeLights);
     std::vector<size_t> nearer;
     std::set_difference(chosen.begin(), chosen.end(), activeLights.begin(), activeLights.end(), std::back_inserter(nearer));
     size_t next = 0;
@@ -1382,6 +1458,8 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
         }
 
         setLightSlot(i, activeLights[i]);
+        // squared, for even steps on the screen
+        fs_lighting.color_intensity[i].w *= light.slotFade * light.slotFade;
     }
 
     // PCF tap radius of the 3D shadow filter, packed into cameraDir.w
@@ -2363,7 +2441,8 @@ void RenderSystem::renderReflectionProbeCapture(){
     // GTAO is the main camera's, not last frame's in a probe
     fs_lighting.viewportInfo.z = 0.0f;
     currentGTAOTexture = &emptyWhite;
-    applyViewLights(capturePosition);
+    // the faces share their lights, or a seam would show between them
+    applyViewLights(nullptr, capturePosition);
 
     capturingReflectionProbe = true;
     // no camera owns a capture, so view parameters read their declared defaults
@@ -13772,7 +13851,7 @@ void RenderSystem::update(double dt){
         needReloadWater();
     }
 
-    selectLights(mainCameraTransform.worldPosition);
+    selectLights(mainCamera, mainCameraTransform.worldPosition, (float)dt);
     int numLights = (int)activeLights.size();
     loadLights(numLights);
     updateSpotMaskAtlas(numLights);
@@ -14702,7 +14781,7 @@ void RenderSystem::draw(){
 
         fs_lighting = mainLighting;
         if (!isMainCamera){
-            applyViewLights(cameraTransform.worldPosition);
+            applyViewLights(&camera, cameraTransform.worldPosition);
         }
 
         // effect functions see this camera, with its own view parameters

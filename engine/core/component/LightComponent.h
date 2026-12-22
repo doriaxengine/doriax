@@ -85,6 +85,8 @@ namespace doriax{
         // base slot in the shadow atlas (projective for directional/spot, point atlas
         // for omni); -1 when the light has no shadow allocation this frame
         int shadowMapIndex = -1;
+        // share drawn as it takes or loses a shader slot, negative while unlit
+        float slotFade = -1.0f;
 
         bool needUpdateShadowCamera = false;
         bool needUpdateShadowMap = false; // framebuffers

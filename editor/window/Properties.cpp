@@ -9383,6 +9383,16 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
 void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     LightComponent& light = sceneProject->scene->getComponent<LightComponent>(entities[0]);
 
+    int lit = 0; // the others take no slot
+    auto lights = sceneProject->scene->getComponentArray<LightComponent>();
+    for (size_t i = 0; i < lights->size(); i++){
+        lit += lights->getComponentFromIndex(i).intensity > 0.0f ? 1 : 0;
+    }
+    if (lit > MAX_LIGHTS && !sceneProject->scene->isClusteredLighting()){
+        ImGui::TextWrapped("%s %d lights are on, and a view draws the %d that light the most of it. Clustered Lighting, in the scene's Advanced Settings, adds more to its built-in materials.",
+            ICON_FA_CIRCLE_INFO, lit, MAX_LIGHTS);
+    }
+
     RowSettings settingsFloat;
     settingsFloat.secondColSize = 6 * ImGui::GetFontSize();
 
