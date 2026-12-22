@@ -137,7 +137,7 @@ void Light::setInnerConeAngle(float inner){
 float Light::getInnerConeAngle() const{
     LightComponent& lightcomp = getComponent<LightComponent>();
 
-    return lightcomp.innerConeCos;
+    return Angle::radToDefault(acos(lightcomp.innerConeCos)) * 2;
 }
 
 void Light::setOuterConeAngle(float outer){
@@ -155,7 +155,7 @@ void Light::setOuterConeAngle(float outer){
 float Light::getOuterConeAngle() const{
     LightComponent& lightcomp = getComponent<LightComponent>();
 
-    return lightcomp.outerConeCos;
+    return Angle::radToDefault(acos(lightcomp.outerConeCos)) * 2;
 }
 
 void Light::setSpotMask(const std::string& texture){
