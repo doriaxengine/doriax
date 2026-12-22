@@ -38,6 +38,7 @@ const char* const kLegacyVersions[] = {"2025-11-25", "2025-06-18", "2025-03-26"}
 
 // How long a call may wait for the main thread, e.g. during a project load
 constexpr auto kQueueTimeout = std::chrono::minutes(2);
+constexpr auto kSaveTimeout = std::chrono::minutes(5);
 constexpr auto kPollInterval = std::chrono::milliseconds(100);
 // Main-thread time per frame for calls, as the chat's auto-run allows
 constexpr auto kFrameBudget = std::chrono::milliseconds(50);
@@ -487,14 +488,49 @@ ActionResult McpServer::runOnMainThread(const std::string& name, const Json& arg
         call->cancel = true;
     }
 
+    ActionResult result = abandonReason.empty() ? future.get() : ActionResult{false, abandonReason};
+    if (result.saved.valid()) {
+        waitForSave(result, *call, req);
+        logResult(*call, result);
+    }
+
     {
         std::lock_guard<std::mutex> lock(callsMutex);
         pendingCalls.erase(std::remove(pendingCalls.begin(), pendingCalls.end(), call), pendingCalls.end());
     }
-    if (!abandonReason.empty()) {
-        return {false, abandonReason};
+    return result;
+}
+
+// The client may read or export the file as soon as it has the answer
+void McpServer::waitForSave(ActionResult& result, const PendingCall& call, const httplib::Request& req) {
+    const auto savingSince = std::chrono::steady_clock::now();
+    while (result.saved.wait_for(kPollInterval) != std::future_status::ready) {
+        // shutdown() holds the main thread, which ends the save
+        if (stopping || call.cancel || req.is_connection_closed() || std::chrono::steady_clock::now() - savingSince > kSaveTimeout) {
+            result = {false, "The save has not ended yet. read_output_log says how it ends.", Json::object(), ActionFailureSeverity::Warning};
+            return;
+        }
     }
-    return future.get();
+
+    bool saved = false;
+    try {
+        saved = result.saved.get();
+    } catch (const std::future_error&) {
+        // the editor dropped the save
+    }
+    if (saved) {
+        result.message = "Saved.";
+    } else {
+        result = {false, "The save failed. read_output_log says why."};
+    }
+}
+
+// Shows the user what an outside agent changed
+void McpServer::logResult(const PendingCall& call, const ActionResult& result) {
+    if (result.success && !EditorActionRegistry::isReadOnly(call.name)) {
+        Out::info("MCP: %s", call.description.c_str());
+    }
+    EditorActionExecutor::logFailure(result, "MCP");
 }
 
 // Main thread. Past the frame budget, the call waits for the next frame so a
@@ -526,11 +562,10 @@ void McpServer::runCall(const std::shared_ptr<PendingCall>& call) {
     HttpClient httpClient;
     EditorActionExecutor executor(project, resourcesWindow, &httpClient);
     ActionResult result = executor.execute(call->name, call->arguments, &call->cancel);
-    // Shows the user what an outside agent changed
-    if (result.success && !EditorActionRegistry::isReadOnly(call->name)) {
-        Out::info("MCP: %s", call->description.c_str());
+    // a save is only known to work once it ends
+    if (!result.saved.valid()) {
+        logResult(*call, result);
     }
-    EditorActionExecutor::logFailure(result, "MCP");
     call->promise.set_value(std::move(result));
 }
 

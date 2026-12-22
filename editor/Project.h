@@ -685,7 +685,6 @@ namespace doriax::editor{
         void saveSceneListSequentially(std::vector<uint32_t> sceneIds, std::function<bool(uint32_t)> needsSave, std::function<void(bool)> callback);
         void ensureStartScene();
 
-        void collectInvolvedScenes(uint32_t sceneId, std::vector<uint32_t>& involvedSceneIds);
         void collectStartActiveScenes(uint32_t sceneId, std::vector<uint32_t>& activeSceneIds);
 
         uint32_t createNewSceneInternal(std::string sceneName, SceneType type, uint32_t previousSceneId);
@@ -1096,6 +1095,8 @@ namespace doriax::editor{
         bool isChildSceneStartActive(uint32_t sceneId, uint32_t childSceneId) const;
         void setChildSceneStartActive(uint32_t sceneId, uint32_t childSceneId, bool startActive);
         std::vector<uint32_t> getChildScenes(uint32_t sceneId) const;
+        // The scene and every scene below it
+        void collectInvolvedScenes(uint32_t sceneId, std::vector<uint32_t>& involvedSceneIds);
         // A loaded inline child is drawn in the scene's view only while both are stopped
         bool isInlineChildDrawn(const SceneProject* sceneProject, const SceneProject* childScene) const;
         // One of the scene's type is drawn from its editor camera

@@ -1571,6 +1571,17 @@ std::string busyError(Project* project, const std::string& action) {
     return "Stop play mode before " + action + ".";
 }
 
+// A save would ask the user where these go
+std::string listScenesWithoutFile(Project* project, const std::vector<uint32_t>& sceneIds) {
+    std::string scenes;
+    for (uint32_t sceneId : sceneIds) {
+        const SceneProject* sceneProject = project->getScene(sceneId);
+        if (!sceneProject || !sceneProject->filepath.empty()) continue;
+        scenes += (scenes.empty() ? "" : ", ") + sceneProject->name + " (scene_id " + std::to_string(sceneId) + ")";
+    }
+    return scenes;
+}
+
 // Catalog lists every submesh slot, even unused ones
 bool isUnusedSubmeshProperty(Scene* scene, Entity entity, const std::string& propName) {
     if (propName.rfind("submeshes[", 0) != 0) return false;
@@ -3954,6 +3965,15 @@ ActionResult EditorActionExecutor::saveScene(const Json& arguments) {
         return failResult(busyError(project, "saving the scene"));
     }
 
+    // a dialog would leave the agent waiting, and the parent points at its child scenes' files
+    std::vector<uint32_t> childIds;
+    project->collectInvolvedScenes(sceneId, childIds);
+    childIds.erase(std::remove(childIds.begin(), childIds.end(), sceneId), childIds.end());
+    const std::string withoutFile = listScenesWithoutFile(project, childIds);
+    if (!withoutFile.empty()) {
+        return failResult("These child scenes have no file yet: " + withoutFile + ". Save each one first with its scene_id and a path.");
+    }
+
     if (arguments.contains("path") && arguments["path"].is_string()) {
         std::string error;
         fs::path rel;
@@ -3973,25 +3993,41 @@ ActionResult EditorActionExecutor::saveScene(const Json& arguments) {
             sceneProject->filepath = rel;
         }
     }
+    if (sceneProject->filepath.empty()) {
+        return failResult("The scene has no file yet. Pass path, e.g. scenes/Level1.scene.");
+    }
 
     const bool keysStale = sceneProject->scene && project->wouldSaveStaleShaderKeys(sceneProject);
-
-    project->saveScene(sceneId);
-    if (sceneProject->filepath.empty()) {
-        return warningResult("The scene has no file yet, so the editor asked the user where to save it. Pass path to save it directly.");
-    }
+    auto saved = std::make_shared<std::promise<bool>>();
+    project->saveScene(sceneId, [saved](bool success) { saved->set_value(success); });
     Json data{{"scene_id", sceneId}, {"path", FileUtils::pathToGenericUtf8(sceneProject->filepath)}};
     if (keysStale) {
         data["shader_keys_stale"] = true;
         data["next_step"] = "The editor has not drawn this scene since it changed, so an export warns about its shader keys. "
             "Select it with select_scene, wait for it to draw, then save it again.";
     }
-    return okResult("Saving scene.", std::move(data));
+    ActionResult result = okResult("Saving scene.", std::move(data));
+    result.saved = saved->get_future().share();
+    return result;
 }
 
 ActionResult EditorActionExecutor::saveAllScenes() {
-    project->saveAllScenes();
-    return okResult("Requested save for all modified scenes.");
+    std::vector<uint32_t> sceneIds;
+    for (const SceneProject& sceneProject : project->getScenes()) {
+        if (project->hasSceneUnsavedChanges(sceneProject.id)) {
+            project->collectInvolvedScenes(sceneProject.id, sceneIds);
+        }
+    }
+    const std::string withoutFile = listScenesWithoutFile(project, sceneIds);
+    if (!withoutFile.empty()) {
+        return failResult("Nothing was saved, since these scenes have no file yet: " + withoutFile + ". Save each one first with save_scene, its scene_id and a path.");
+    }
+
+    auto saved = std::make_shared<std::promise<bool>>();
+    project->saveAllScenes([saved](bool success) { saved->set_value(success); });
+    ActionResult result = okResult("Saving all modified scenes.");
+    result.saved = saved->get_future().share();
+    return result;
 }
 
 ActionResult EditorActionExecutor::setStartScene(const Json& arguments) {

@@ -535,7 +535,7 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "save_scene",
-            "Save one scene. Omit scene_id to save the selected scene. A scene that was never saved needs path, or the editor asks the user with a save dialog instead. Its shader keys are only complete once the editor has drawn the scene since its last change; the result says shader_keys_stale when they are not.",
+            "Save one scene. Omit scene_id to save the selected scene. A scene that was never saved needs path, and so do its child scenes, each saved first. Its shader keys are only complete once the editor has drawn the scene since its last change; the result says shader_keys_stale when they are not.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
                 {"path", stringSchema("Project-relative .scene path for a scene that has no file yet, e.g. scenes/Level1.scene")}
@@ -544,7 +544,7 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "save_all_scenes",
-            "Save all project scenes.",
+            "Save all project scenes. A scene that was never saved has to be saved first with save_scene and a path.",
             objectSchema({}),
             false
         },

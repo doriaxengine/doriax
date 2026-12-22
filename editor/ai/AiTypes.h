@@ -6,6 +6,7 @@
 #include "json.hpp"
 
 #include <cstdint>
+#include <future>
 #include <string>
 #include <utility>
 #include <vector>
@@ -231,6 +232,8 @@ struct ActionResult {
     std::string message;
     Json data = Json::object();
     ActionFailureSeverity failureSeverity = ActionFailureSeverity::Error;
+    // A save still being written, ready with whether it worked
+    std::shared_future<bool> saved;
 };
 
 struct ActionProposal {

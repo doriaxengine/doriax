@@ -74,6 +74,8 @@ private:
     ActionResult runOnMainThread(const std::string& name, const Json& arguments,
                                  const std::string& description, const Json& id,
                                  const httplib::Request& req);
+    void waitForSave(ActionResult& result, const PendingCall& call, const httplib::Request& req);
+    static void logResult(const PendingCall& call, const ActionResult& result);
     void runCall(const std::shared_ptr<PendingCall>& call);
     void cancelCall(const Json& requestId);
 };
