@@ -4,6 +4,10 @@
 #ifndef AUDIOSTREAM_H
 #define AUDIOSTREAM_H
 
+// soloud.h includes windows.h on MSVC
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "soloud.h"
 
 #include <cstdint>
