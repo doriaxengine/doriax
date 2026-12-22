@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,7 @@ namespace doriax{
         static VertexBoxesRef getVertexBoxes(const std::shared_ptr<tinygltf::Model>& model, const VertexRun& run, const std::function<VertexBoxesRef()>& compute);
         static std::shared_ptr<ObjModelData> getObj(const std::string& id);
         static std::shared_ptr<ObjModelData> addObj(const std::string& id, std::shared_ptr<ObjModelData> model);
+        static std::set<std::string> getIds();
         static void removeGLTF(const std::string& id);
         static void removeObj(const std::string& id);
         // Drops the entry even while others hold it, so the next load parses the file again

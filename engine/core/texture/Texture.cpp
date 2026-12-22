@@ -563,6 +563,15 @@ TextureLoadResult Texture::load() {
         }
     }
 
+    if (!loadFromPath) {
+        data = TextureDataPool::reloadFromSource(id);
+        if (hasTexturePixels(data, numFaces)) {
+            result.state = ResourceLoadState::Finished;
+            result.data = data;
+            return result;
+        }
+    }
+
     if (!needLoad) {
         result.state = ResourceLoadState::NotStarted;
         return result;

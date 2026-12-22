@@ -9,6 +9,7 @@
 #include "texture/TextureData.h"
 #include "thread/ResourceLoad.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <array>
@@ -56,6 +57,8 @@ namespace doriax{
         static std::map<std::string, TextureFiles> files;
         // each array a file id was read into, copies hold the old ones
         static std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> fileCopies;
+        // what gives the pixels of an id that is in no file
+        static std::unordered_map<std::string, std::function<std::shared_ptr<std::array<TextureData,6>>()>> sources;
         static std::atomic<bool> shutdownRequested;
 
         static bool hasTexturePixels(const std::shared_ptr<std::array<TextureData,6>>& data, size_t numFaces);
@@ -78,6 +81,9 @@ namespace doriax{
         static std::map<std::string, TextureFiles> getFiles();
         // null when the id was not read from files or they fail now
         static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);
+        // Where freed pixels come from again, for a copy drawn after them
+        static void setSource(const std::string& id, std::function<std::shared_ptr<std::array<TextureData,6>>()> source);
+        static std::shared_ptr<std::array<TextureData,6>> reloadFromSource(const std::string& id);
         // copies take data's size and transparency; true if changed
         static bool updateFileCopies(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 

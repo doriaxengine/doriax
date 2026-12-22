@@ -2231,7 +2231,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
         bool ok = false;
         try {
             // Imports done before this export reload into the open scenes first
-            ok = report("Preparing scenes...", 0.05f) && project->flushFbxReloads(error);
+            ok = report("Preparing scenes...", 0.05f) && project->flushModelReloads(error);
 
             for (const auto& scene : scenes) {
                 if (scene.filepath.empty()) continue;

@@ -151,6 +151,16 @@ std::string MeshSystem::getModelFilenameKey(const std::string& filename){
     return std::filesystem::path(FileData::getSystemPath(filename)).lexically_normal().generic_string();
 }
 
+static std::string getModelExtension(const std::string& filename){
+    std::string ext = FileData::getFilePathExtension(filename);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
+
+bool MeshSystem::isObjFile(const std::string& filename){
+    return getModelExtension(filename) == "obj";
+}
+
 std::string MeshSystem::getImportedModelPath(const std::string& filename){
     const std::string importedPath = FileData::getImportedPath(FileData::getSystemPath(filename));
     return (importedPath.empty() ? filename : importedPath) + ".glb";
@@ -1330,8 +1340,7 @@ bool MeshSystem::fileExists(const std::string &abs_filename, void *) {
 }
 
 bool MeshSystem::loadGLTFFile(tinygltf::TinyGLTF& loader, tinygltf::Model* model, std::string* err, std::string* warn, const std::string& filename){
-    std::string ext = FileData::getFilePathExtension(filename);
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
+    const std::string ext = getModelExtension(filename);
     if (ext == "fbx"){
         std::vector<unsigned char> data;
         if (!readWholeFile(&data, err, getImportedModelPath(filename), nullptr) || data.empty()){
@@ -1637,6 +1646,14 @@ std::shared_ptr<std::array<TextureData,6>> MeshSystem::buildGLTFTextureFaces(tin
     return faces;
 }
 
+void MeshSystem::setObjFileReader(){
+    // once, since models load on several threads
+    static std::once_flag set;
+    std::call_once(set, [](){
+        tinyobj::FileReader::externalFunc = readFileToString;
+    });
+}
+
 std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token){
     // no token for a parse on the calling thread
     const uint64_t buildId = token ? token->buildId : 0;
@@ -1654,7 +1671,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
         ResourceProgress::updateProgress(buildId, 0.1f);
 
         if (obj){
-            tinyobj::FileReader::externalFunc = readFileToString;
+            setObjFileReader();
             std::string baseDir = FileData::getBaseDir(filename);
             result->objModel = std::make_shared<ObjModelData>();
             result->success = tinyobj::LoadObj(&result->objModel->attrib, &result->objModel->shapes, &result->objModel->materials, &result->warn, &result->err, filename.c_str(), baseDir.c_str());
@@ -1811,7 +1828,7 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
     }
 
     const std::string poolKey = getModelFilenameKey(filename);
-    const bool obj = FileData::getFilePathExtension(filename) == "obj";
+    const bool obj = isObjFile(filename);
 
     if (obj){
         if (auto cached = ModelPool::getObj(poolKey)){
@@ -1856,19 +1873,73 @@ std::shared_ptr<void> MeshSystem::poolModelResult(const std::string& poolKey, co
 }
 
 bool MeshSystem::reparseModelFile(const std::string& filename){
-    const bool obj = FileData::getFilePathExtension(filename) == "obj";
+    const auto swap = parseModelFile(filename);
+    if (!swap){
+        return false;
+    }
+
+    swap();
+    return true;
+}
+
+std::function<std::shared_ptr<void>()> MeshSystem::parseModelFile(const std::string& filename, std::vector<std::string>* files){
+    const std::string poolKey = getModelFilenameKey(filename);
+    const bool obj = isObjFile(filename);
     std::shared_ptr<AsyncModelLoadResult> result = loadModelFileOnWorker(filename, obj, nullptr);
     if (!result->warn.empty()){
         Log::warn("Loading model (%s): %s", filename.c_str(), result->warn.c_str());
     }
     if (!result->success || !result->err.empty()){
         Log::error("Can't load model (%s): %s", filename.c_str(), result->err.c_str());
-        return false;
+        return nullptr;
     }
 
-    invalidateModelFile(filename);
-    poolModelResult(getModelFilenameKey(filename), *result);
-    return true;
+    if (files){
+        *files = getModelSourceFiles(poolKey, result->gltfModel.get());
+    }
+    return [poolKey, result](){
+        invalidateModelFile(poolKey);
+        return poolModelResult(poolKey, *result);
+    };
+}
+
+std::vector<std::string> MeshSystem::getModelSourceFiles(const std::string& filename){
+    const std::string poolKey = getModelFilenameKey(filename);
+    return getModelSourceFiles(poolKey, ModelPool::getGLTF(poolKey).get());
+}
+
+std::vector<std::string> MeshSystem::getModelSourceFiles(const std::string& poolKey, const tinygltf::Model* model){
+    const std::string baseDir = poolKey.substr(0, poolKey.find_last_of('/') + 1);
+    std::vector<std::string> files = {poolKey};
+    auto addLinked = [&](const std::string& path){
+        const std::string file = getModelFilenameKey(baseDir + path);
+        if (std::find(files.begin(), files.end(), file) == files.end()){
+            files.push_back(file);
+        }
+    };
+
+    if (isObjFile(poolKey)){
+        // exporters name it after the model
+        addLinked(poolKey.substr(baseDir.length(), poolKey.find_last_of('.') - baseDir.length()) + ".mtl");
+        return files;
+    }
+
+    if (!model){
+        return files;
+    }
+    auto addUri = [&](const std::string& uri){
+        std::string path;
+        if (!uri.empty() && !tinygltf::IsDataURI(uri) && tinygltf::URIDecode(uri, &path, nullptr)){
+            addLinked(path);
+        }
+    };
+    for (const tinygltf::Buffer& buffer : model->buffers){
+        addUri(buffer.uri);
+    }
+    for (const tinygltf::Image& image : model->images){
+        addUri(image.uri);
+    }
+    return files;
 }
 
 void MeshSystem::cancelPreloadModel(const std::string& filename){
@@ -1893,7 +1964,7 @@ void MeshSystem::invalidateModelFile(const std::string& filename){
 
 void MeshSystem::releasePreloadedModel(const std::string& filename){
     const std::string poolKey = getModelFilenameKey(filename);
-    if (FileData::getFilePathExtension(filename) == "obj"){
+    if (isObjFile(filename)){
         ModelPool::removeObj(poolKey);
         return;
     }
@@ -2599,7 +2670,12 @@ bool MeshSystem::loadGLTFTexture(int textureIndex, ModelComponent& model, Textur
             return true;
         }
 
-        std::string id = gltfTextureDedupKey(getModelFilenameKey(model.filename), *model.gltfModel, textureIndex);
+        const std::string modelKey = getModelFilenameKey(model.filename);
+        std::string id = gltfTextureDedupKey(modelKey, *model.gltfModel, textureIndex);
+        // smaller images, not for the scenes
+        if (g_imageDecodeMaxDimension > 0 && ModelPool::getGLTF(modelKey) != model.gltfModel) {
+            id += "|preview";
+        }
 
         auto existingData = TextureDataPool::get(id);
         const bool canReuse = existingData && existingData->at(0).getData() && existingData->at(0).getSize() >= imageSize;
@@ -2635,8 +2711,13 @@ bool MeshSystem::loadGLTFTexture(int textureIndex, ModelComponent& model, Textur
             Log::warn("Invalid GLTF sampler index %i for texture %i", tex.sampler, textureIndex);
         }
         // Free the pooled CPU copy after upload; the decoded pixels remain in the
-        // ModelPool-retained gltfModel, so loadGLTFTexture re-copies from there on reload.
+        // ModelPool-retained gltfModel, which gives them again.
         texture.setReleaseDataAfterLoad(true);
+        std::weak_ptr<tinygltf::Model> source = model.gltfModel;
+        TextureDataPool::setSource(id, [source, textureIndex]() -> std::shared_ptr<std::array<TextureData,6>> {
+            const std::shared_ptr<tinygltf::Model> gltfModel = source.lock();
+            return gltfModel ? buildGLTFTextureFaces(*gltfModel, textureIndex) : nullptr;
+        });
     }
 
     return true;
@@ -3774,7 +3855,7 @@ void MeshSystem::reloadFoliageMesh(const std::string& filename){
 
 bool MeshSystem::loadFoliageMesh(Entity entity, const std::string& path){
     // changeRootTransform is off: the terrain places the field, not the file's root transform.
-    if (FileData::getFilePathExtension(path).compare("obj") == 0){
+    if (isObjFile(path)){
         return loadOBJ(entity, path);
     }
     // Keep all geometry on the instanced root.
@@ -4938,6 +5019,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
     // If parsed data is already cached, skip the async background-thread entirely.
     if (asyncLoad && ModelPool::getGLTF(poolKey)){
         asyncLoad = false;
+        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
     }
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
@@ -6354,6 +6436,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
     // If parsed data is already cached, skip the async background-thread entirely.
     if (asyncLoad && ModelPool::getObj(poolKey)){
         asyncLoad = false;
+        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
     }
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
@@ -6392,7 +6475,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
     std::string warn;
     std::string err;
 
-    tinyobj::FileReader::externalFunc = readFileToString;
+    setObjFileReader();
 
     std::string baseDir = FileData::getBaseDir(filename);
 
@@ -6944,7 +7027,6 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
                 return false;
             }
 
-            std::string ext = FileData::getFilePathExtension(model.filename);
             bool skipEntities = !model.filename.empty() && (!model.bonesIdMapping.empty() || !model.animations.empty() || !model.meshNodesMapping.empty());
             bool asyncLoading = Engine::isAsyncLoading();
 
@@ -6955,7 +7037,7 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
             }
 
             bool ret = false;
-            if (ext == "obj"){
+            if (isObjFile(model.filename)){
                 ret = loadOBJ(entity, model.filename, asyncLoading);
             }else{
                 ret = loadGLTF(entity, model.filename, asyncLoading, skipEntities, false);

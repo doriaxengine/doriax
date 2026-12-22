@@ -16,6 +16,7 @@ using namespace doriax;
 
 std::map<std::string, TextureFiles> TextureDataPool::files;
 std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> TextureDataPool::fileCopies;
+std::unordered_map<std::string, std::function<std::shared_ptr<std::array<TextureData,6>>()>> TextureDataPool::sources;
 std::atomic<bool> TextureDataPool::shutdownRequested{false};
 
 texturesdata_t& TextureDataPool::getMap(){
@@ -225,6 +226,32 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
         // logged where it failed
         return nullptr;
     }
+}
+
+void TextureDataPool::setSource(const std::string& id, std::function<std::shared_ptr<std::array<TextureData,6>>()> source) {
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    sources[id] = std::move(source);
+}
+
+std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromSource(const std::string& id) {
+    std::shared_ptr<std::array<TextureData,6>> data = get(id);
+    if (data && hasTexturePixels(data, getTextureFaces(*data))) {
+        return data; // another copy did it
+    }
+
+    std::function<std::shared_ptr<std::array<TextureData,6>>()> source;
+    {
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto it = sources.find(id);
+        if (it == sources.end()) {
+            return nullptr;
+        }
+        source = it->second;
+    }
+
+    data = source();
+    put(id, data);
+    return data;
 }
 
 void TextureDataPool::addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data) {
@@ -475,6 +502,8 @@ void TextureDataPool::remove(const std::string& id){
     if (it != map.end()){
         if (!it->second || it->second.use_count() <= 1){
             map.erase(it);
+            std::lock_guard<std::mutex> lock(getCacheMutex());
+            sources.erase(id);
         }
 	}else if (!removedPending){
 		if (Engine::isViewLoaded()){
@@ -493,6 +522,7 @@ void TextureDataPool::invalidate(const std::string& id){
             pendingIt->second.cancel();
             pendingBuilds.erase(pendingIt);
         }
+        sources.erase(id);
     }
     getMap().erase(id);
 }
@@ -503,6 +533,7 @@ void TextureDataPool::clear(){
 		std::lock_guard<std::mutex> lock(getCacheMutex());
 		files.clear();
 		fileCopies.clear();
+		// the sources stay, a recreated view takes the pixels from them
 	}
 	getMap().clear();
 }

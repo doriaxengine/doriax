@@ -8,7 +8,6 @@
 #include "util/ProjectUtils.h"
 #include "Engine.h"
 #include "subsystem/MeshSystem.h"
-#include "io/FileData.h"
 #include "Backend.h"
 #include <algorithm>
 #include <unordered_map>
@@ -315,8 +314,7 @@ bool editor::ModelLoadCmd::tryLoad(){
     Scene* scene = project->getScene(sceneId)->scene;
     std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
     bool useAsync = Engine::isAsyncLoading();
-    std::string ext = FileData::getFilePathExtension(modelPath);
-    if (ext == "obj"){
+    if (MeshSystem::isObjFile(modelPath)){
         return meshSys->loadOBJ(entity, modelPath, useAsync);
     }
     return meshSys->loadGLTF(entity, modelPath, useAsync, reuseHierarchy, isNewModel);
@@ -624,7 +622,7 @@ bool editor::ModelLoadCmd::rebuildNodes(Scene* scene, Entity entity, const MeshS
 
     const std::string filename = model.filename;
     std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
-    const bool loaded = FileData::getFilePathExtension(filename) == "obj"
+    const bool loaded = MeshSystem::isObjFile(filename)
         ? meshSys->loadOBJ(entity, filename)
         : meshSys->loadGLTF(entity, filename, false, false, false);
     if (loaded) {

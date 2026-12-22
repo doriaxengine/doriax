@@ -2018,7 +2018,7 @@ void editor::App::show(){
         return;
     }
 
-    // shader, image and scene files edited outside the editor, before a window draws them
+    // shader, image, scene and model files edited outside the editor, before a window draws them
     bool filesChanged = project.reloadChangedTextures();
     if (ImGui::GetTime() >= fileCheckAt) {
         fileCheckAt = ImGui::GetTime() + 1.0;
@@ -2029,6 +2029,7 @@ void editor::App::show(){
         filesChanged = imageViewerWindow->reloadChangedFiles() || filesChanged;
     }
     filesChanged = project.refreshChangedSceneFiles() || filesChanged;
+    project.refreshModelFiles();
     // an idle loop draws only when asked
     if (filesChanged)
         requestFrame();
@@ -2671,7 +2672,6 @@ void editor::App::engineRender(){
 
     processMainThreadTasks();
     project.refreshLinkedMaterials();
-    project.refreshFbxImports();
     project.refreshSpriteSheets();
     project.applyPendingRenames();
     project.updateGeneratedSources();
