@@ -12,6 +12,7 @@
 #include "pool/TexturePool.h"
 #include "pool/TextureDataPool.h"
 #include "pool/SoundPool.h"
+#include "thread/ResourceLoad.h"
 #include "thread/ResourceProgress.h"
 
 #include <algorithm>
@@ -648,6 +649,8 @@ void SceneManager::releasePreload(Preload& preload) {
 void SceneManager::updatePreloads() {
     // a synchronous load stalls this thread, so only one goes per frame
     const bool oneFile = !Engine::isAsyncLoading();
+    // behind what the running scenes ask for
+    ResourceLoadToken::BackgroundScope background;
 
     // by index, a resource function can add a preload
     for (size_t i = 0; i < preloads.size();) {

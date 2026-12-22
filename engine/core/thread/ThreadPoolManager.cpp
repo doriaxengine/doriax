@@ -13,23 +13,28 @@ std::mutex ThreadPoolManager::instanceMutex;
 
 ThreadPoolManager::ThreadPoolManager(size_t numThreads): running(numThreads) {
     for(size_t i = 0; i < numThreads; ++i) {
-        workers.emplace_back([this, i] {
+        // one worker stays free of Low tasks for the game's own loads
+        const bool reserved = i == 0 && numThreads > 1;
+        workers.emplace_back([this, i, reserved] {
             for(;;) {
                 std::function<void()> task;
                 {
                     std::unique_lock<std::mutex> lock(this->queueMutex);
                     this->running[i] = nullptr;
                     this->finished.notify_all();
-                    this->condition.wait(lock, [this]{ 
-                        return this->stop || !this->tasks.empty(); 
+                    size_t index = 0;
+                    this->condition.wait(lock, [this, reserved, &index]{ 
+                        index = findTask(reserved);
+                        return this->stop || index < this->tasks.size(); 
                     });
                     
-                    if(this->stop && this->tasks.empty())
+                    if(index == this->tasks.size())
                         return;
                         
-                    task = std::move(this->tasks.front().run);
-                    this->running[i] = std::move(this->tasks.front().token);
-                    this->tasks.pop();
+                    task = std::move(this->tasks[index].run);
+                    this->running[i] = std::move(this->tasks[index].token);
+                    this->tasks.erase(this->tasks.begin() + index);
+                    this->taken++;
                 }
                 task();
             }
@@ -44,9 +49,30 @@ void ThreadPoolManager::push(std::function<void()> run, std::shared_ptr<Resource
         if(stop)
             throw std::runtime_error("enqueue on stopped ThreadPool");
 
-        tasks.push({std::move(run), std::move(token)});
+        tasks.push_back({std::move(run), std::move(token)});
     }
-    condition.notify_one();
+    // all, the reserved one may not take it
+    condition.notify_all();
+}
+
+size_t ThreadPoolManager::findTask(bool reserved) const {
+    size_t best = tasks.size();
+    TaskPriority bestPriority = TaskPriority::Low;
+    for (size_t i = 0; i < tasks.size(); i++) {
+        const ResourceLoadToken* token = tasks[i].token.get();
+        const TaskPriority priority = token ? token->priority.load() : TaskPriority::High;
+        if (reserved && priority == TaskPriority::Low)
+            continue;
+        if (best == tasks.size() || priority < bestPriority) {
+            best = i;
+            bestPriority = priority;
+        }
+        // none goes before a High one, and every eighth is the oldest
+        if (bestPriority == TaskPriority::High || taken % 8 == 0)
+            break;
+    }
+
+    return best;
 }
 
 void ThreadPoolManager::notifyWorkers() {

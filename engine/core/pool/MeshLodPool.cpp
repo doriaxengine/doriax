@@ -3,6 +3,7 @@
 
 #include "MeshLodPool.h"
 
+#include "thread/ResourceLoad.h"
 #include "thread/ThreadPoolManager.h"
 
 #include "meshoptimizer.h"
@@ -135,7 +136,8 @@ void MeshLodPool::build(uint64_t key, MeshLodSource&& source){
 
     #ifndef NO_THREAD_SUPPORT
         auto shared = std::make_shared<MeshLodSource>(std::move(source));
-        getMap()[key] = ThreadPoolManager::getInstance().enqueue([shared]() {
+        ResourceLoadToken::BackgroundScope background;
+        getMap()[key] = ThreadPoolManager::getInstance().enqueueLoad(std::make_shared<ResourceLoadToken>(), [shared]() {
             return simplify(*shared);
         }).share();
     #else

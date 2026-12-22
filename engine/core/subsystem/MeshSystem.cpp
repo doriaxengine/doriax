@@ -1555,13 +1555,16 @@ void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDi
 // runs on a ThreadPoolManager worker, so enqueuing onto that bounded pool and blocking could
 // deadlock when several models load at once.
 template<typename Fn>
-void MeshSystem::parallelForIndexed(size_t count, Fn&& fn) {
+void MeshSystem::parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers) {
     if (count == 0) {
         return;
     }
 
     const unsigned int hw = std::thread::hardware_concurrency();
-    const size_t workers = std::max<size_t>(1, std::min<size_t>(count, hw ? hw : 4));
+    size_t workers = std::max<size_t>(1, std::min<size_t>(count, hw ? hw : 4));
+    if (maxWorkers > 0) {
+        workers = std::min(workers, maxWorkers);
+    }
 
     std::atomic<size_t> next{0};
     auto worker = [&]() {
@@ -1664,9 +1667,11 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
 
             result->success = loadGLTFFile(loader, result->gltfModel.get(), &result->err, &result->warn, filename);
             if (result->success) {
+                // a preload leaves the other cores to the game
+                const size_t maxWorkers = (token && token->priority == TaskPriority::Low) ? 1 : 0;
                 parallelForIndexed(result->gltfModel->images.size(), [&](size_t i) {
                     if (!cancelled()) decodeGLTFImage(result->gltfModel->images[i], i, 0); // background loads are full resolution
-                });
+                }, maxWorkers);
 
                 // Pre-copy texture pixels on the worker thread so the main-thread build only
                 // does pool lookups, keyed to match loadGLTFTexture.
@@ -1690,7 +1695,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
                 std::vector<std::shared_ptr<std::array<TextureData,6>>> builtFaces(keyReps.size());
                 parallelForIndexed(keyReps.size(), [&](size_t j) {
                     if (!cancelled()) builtFaces[j] = buildGLTFTextureFaces(*result->gltfModel, keyReps[j]);
-                });
+                }, maxWorkers);
                 for (size_t j = 0; j < keyReps.size(); j++) {
                     facesByKey[texKeys[keyReps[j]]] = std::move(builtFaces[j]);
                 }

@@ -14,15 +14,30 @@
 
 namespace doriax {
 
+    enum class TaskPriority {
+        High,
+        Normal,
+        Low
+    };
+
     // shared by a load and its worker, which stops early once cancelled
     struct DORIAX_API ResourceLoadToken {
         std::atomic<bool> cancelled{false};
+        std::atomic<TaskPriority> priority;
         const uint64_t buildId;
 
         ResourceLoadToken();
 
         // between the steps of a worker, throws once cancelled
         void step(float progress) const;
+
+        // High while a scene loads, Low inside a BackgroundScope
+        static TaskPriority getRequestPriority();
+
+        struct DORIAX_API BackgroundScope {
+            BackgroundScope();
+            ~BackgroundScope();
+        };
     };
 
     template<typename Future>
@@ -31,9 +46,14 @@ namespace doriax {
         std::shared_ptr<ResourceLoadToken> token = std::make_shared<ResourceLoadToken>();
         int releasedFrames = -1; // negative while wanted
 
-        // asked for again
+        // asked for again, maybe by a more urgent user
         void poll(){
             releasedFrames = -1;
+            const TaskPriority requested = ResourceLoadToken::getRequestPriority();
+            if (requested < token->priority){
+                token->priority = requested;
+                ThreadPoolManager::getInstance().notifyWorkers();
+            }
         }
 
         // ends in a few frames unless another user polls it

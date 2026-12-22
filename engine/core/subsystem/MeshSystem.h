@@ -90,7 +90,7 @@ namespace doriax{
 
         static void decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension);
         template<typename Fn>
-        static void parallelForIndexed(size_t count, Fn&& fn);
+        static void parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers = 0);
         static void decodeGLTFImagesParallel(tinygltf::Model& model, int maxDimension);
         static std::shared_ptr<std::array<TextureData,6>> buildGLTFTextureFaces(tinygltf::Model& model, int textureIndex);
 

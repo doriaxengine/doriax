@@ -5,7 +5,7 @@
 #define threadpoolmanager_h
 
 #include "Export.h"
-#include <queue>
+#include <deque>
 #include <thread>
 #include <mutex>
 #include <condition_variable>
@@ -30,8 +30,9 @@ namespace doriax {
         static std::mutex instanceMutex;
         
         std::vector<std::thread> workers;
-        std::queue<Task> tasks;
+        std::deque<Task> tasks;
         std::vector<std::shared_ptr<ResourceLoadToken>> running; // by worker
+        unsigned int taken = 0;
         mutable std::mutex queueMutex;  // Added mutable for const methods
         std::condition_variable condition;
         std::condition_variable finished;
@@ -40,6 +41,8 @@ namespace doriax {
         ThreadPoolManager(size_t numThreads = std::thread::hardware_concurrency());
 
         void push(std::function<void()> run, std::shared_ptr<ResourceLoadToken> token);
+        // with queueMutex held, tasks.size() when none fits
+        size_t findTask(bool reserved) const;
         
     public:
         static ThreadPoolManager& getInstance();
@@ -61,11 +64,12 @@ namespace doriax {
         auto enqueue(F&& f, Args&&... args) 
             -> std::future<std::invoke_result_t<F, Args...>>;
             
-        // a load, which its token can cancel
+        // goes by the token's priority, which can rise while it waits
         template<class F>
         auto enqueueLoad(std::shared_ptr<ResourceLoadToken> token, F&& f)
             -> std::future<std::invoke_result_t<F>>;
 
+        // after a priority rose
         void notifyWorkers();
 
         size_t getQueueSize() const;
