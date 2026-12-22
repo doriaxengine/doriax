@@ -1459,9 +1459,6 @@ bool editor::ShaderBuilder::setupShaderArgs(shadercompiler::args_t& args, Shader
     if (shaderType == ShaderType::SSR){
         args.defines.push_back({"SSR_MAX_STEPS", "128"});
     }
-    if (shaderType == ShaderType::SSR_BLUR){
-        args.defines.push_back({"SSR_BLUR_TAPS", "6"});
-    }
 
     return true;
 }

@@ -7255,7 +7255,7 @@ void RenderSystem::destroySSR(){
     sceneColorFramebuffer.destroy();
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
     ssrBlurCompute.destroy();
     ssrComputeReady = ssrComputeFailed = false;
 
@@ -7314,7 +7314,7 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
     }
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
 
     // reflection color + mask
     ssrFramebuffer.setColorAttachments(1, &format);
@@ -7326,7 +7326,7 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
     ssrFramebuffer.setWrapV(TextureWrap::CLAMP_TO_EDGE);
     ssrFramebuffer.create();
 
-    // glossy-blurred reflection (sampled by the composite when blur > 0)
+    // the reflection blurred across, on its way back to ssrFramebuffer
     ssrBlurFramebuffer.setColorAttachments(1, &format);
     ssrBlurFramebuffer.setWidth(width);
     ssrBlurFramebuffer.setHeight(height);
@@ -7360,18 +7360,22 @@ bool RenderSystem::computeSSRBlur(){
         ssrComputeReady = true;
     }
 
-    if ((ssrBlurImage.isCreated() || ssrBlurImage.createStorageImage("SSR blur", ssrWidth, ssrHeight, format)) &&
-        ssrBlurCompute.dispatch((ssrWidth + 15) / 16, (ssrHeight + 7) / 8, 1, {},
-            {{"u_fs_ssrBlurParams", &fs_ssr_blur, sizeof(fs_ssr_blur)}},
-            {{"blurredSSR", &ssrBlurImage}},
-            {{"u_ssrTexture", &ssrFramebuffer.getRender().getColorTexture()},
-             {"u_gbufferTexture", &gbufferFramebuffer.getRender().getColorAttachmentTexture(1)}})){
+    auto blur = [&](int pass, TextureRender& source){
+        TextureRender& image = ssrBlurImages[pass];
+        return (image.isCreated() || image.createStorageImage("SSR blur", ssrWidth, ssrHeight, format)) &&
+            ssrBlurCompute.dispatch((ssrWidth + 15) / 16, (ssrHeight + 7) / 8, 1, {},
+                {{"u_fs_ssrBlurParams", &fs_ssr_blur[pass], sizeof(fs_ssr_blur_t)}},
+                {{"blurredSSR", &image}},
+                {{"u_ssrTexture", &source},
+                 {"u_gbufferTexture", &gbufferFramebuffer.getRender().getColorAttachmentTexture(1)}});
+    };
+    if (blur(0, ssrFramebuffer.getRender().getColorTexture()) && blur(1, ssrBlurImages[0])){
         if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
         return true;
     }
 
     Log::warn("SSR compute blur failed, using fragment blur");
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
     ssrBlurCompute.destroy();
     ssrComputeReady = false;
     ssrComputeFailed = true;
@@ -7394,7 +7398,7 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
     fs_ssr.projection = renderProj;
     fs_ssr.invProjection = renderProj.inverse();
     fs_ssr.params = Vector4(scene->getSSRMaxDistance(), scene->getSSRThickness(), scene->getSSRIntensity(), (float)scene->getSSRMaxSteps());
-    // misc.w = glossy-blur amount, used only to scale the march jitter (0 => sharp, no jitter)
+    // misc.w = glossy-blur amount, used only to scale the march jitter
     fs_ssr.misc = Vector4(1.0f / (float)w, 1.0f / (float)h, flipGL, scene->getSSRBlur());
 
     ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
@@ -7409,39 +7413,39 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
     }
     ssrPassRender.endRenderPass();
 
-    // --- 2. optional glossy blur pass (premultiplied) ---
-    // ssrBlur in [0..1] maps to a pixel spread radius; 0 keeps sharp mirror
-    // reflections and skips the pass entirely. The blur ramps smoothly with the
-    // radius (the shader scales its tap offsets by it), so there is no hard step.
-    const float ssrBlurMaxRadius = 24.0f;
-    float blurRadius = scene->getSSRBlur() * ssrBlurMaxRadius;
+    // --- 2. glossy blur, a pass across and one down (premultiplied) ---
+    // The shader takes the radius from the G-buffer roughness of each pixel, so mirrors
+    // stay sharp. It ramps smoothly (the tap offsets scale with it), without a hard step.
     TextureRender* reflectionTexture = &ssrFramebuffer.getRender().getColorTexture();
-    if (scene->getSSRBlur() > 0.001f && scene->getSSRDebugMode() == 0){
-        // blurRadius is the MAX radius (full roughness); the blur shader scales it
-        // per-pixel by the G-buffer roughness. w = flip (gbuffer is in depth space).
-        fs_ssr_blur.params = Vector4(1.0f / (float)w, 1.0f / (float)h, blurRadius, flipGL);
+    if (scene->getSSRDebugMode() == 0){
+        // w = flip (gbuffer is in depth space)
+        fs_ssr_blur[0].params = Vector4(1.0f / (float)w, 0.0f, scene->getSSRBlur(), flipGL);
+        fs_ssr_blur[1].params = Vector4(0.0f, 1.0f / (float)h, scene->getSSRBlur(), flipGL);
 
         if (computeSSRBlur()){
-            reflectionTexture = &ssrBlurImage;
+            reflectionTexture = &ssrBlurImages[1];
         }else{
             if (!ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.create();
             if (ssrBlurFramebuffer.isCreated()){
-                ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
-                ssrPassRender.startRenderPass(&ssrBlurFramebuffer.getRender());
-                if (ssrBlurRender.beginDraw(PIP_RTT)){
-                    ShaderData& bd = ssrBlurShader.get()->shaderData;
-                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &ssrFramebuffer.getRender().getColorTexture());
-                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
-                    ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur);
-                    ssrBlurRender.draw(0, 3, 1);
+                FramebufferRender* targets[2] = {&ssrBlurFramebuffer.getRender(), &ssrFramebuffer.getRender()};
+                for (int pass = 0; pass < 2; pass++){
+                    ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
+                    ssrPassRender.startRenderPass(targets[pass]);
+                    if (ssrBlurRender.beginDraw(PIP_RTT)){
+                        ShaderData& bd = ssrBlurShader.get()->shaderData;
+                        ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &targets[1 - pass]->getColorTexture());
+                        ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
+                        ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur[pass]);
+                        ssrBlurRender.draw(0, 3, 1);
+                    }
+                    ssrPassRender.endRenderPass();
                 }
-                ssrPassRender.endRenderPass();
-
-                reflectionTexture = &ssrBlurFramebuffer.getRender().getColorTexture();
             }
         }
     }else{
-        if (ssrBlurImage.isCreated()) ssrBlurImage.destroyTexture();
+        for (TextureRender& image : ssrBlurImages){
+            if (image.isCreated()) image.destroyTexture();
+        }
         if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
     }
 

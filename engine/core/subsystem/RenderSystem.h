@@ -183,7 +183,7 @@ namespace doriax{
 	} fs_ssr_t;
 
 	typedef struct fs_ssr_blur_t {
-		Vector4 params; // xy=1/textureSize, z=max radius(pixels), w=flip G-buffer Y
+		Vector4 params; // xy=one pixel along the pass, z=glossy-blur amount, w=flip G-buffer Y
 	} fs_ssr_blur_t;
 
 	typedef struct fs_composite_t {
@@ -762,7 +762,7 @@ namespace doriax{
 		Framebuffer ssrFramebuffer;        // reflection color + mask (logical orientation)
 		Framebuffer ssrBlurFramebuffer;    // glossy blur fragment fallback
 		ComputeRender ssrBlurCompute;
-		TextureRender ssrBlurImage;
+		TextureRender ssrBlurImages[2];
 		bool ssrComputeReady = false;
 		bool ssrComputeFailed = false;
 		CameraRender gbufferPassRender;    // drives the MRT G-buffer geometry pass
@@ -774,7 +774,7 @@ namespace doriax{
 		std::shared_ptr<ShaderRender> ssrBlurShader;
 		std::shared_ptr<ShaderRender> compositeShader;
 		fs_ssr_t fs_ssr;
-		fs_ssr_blur_t fs_ssr_blur;
+		fs_ssr_blur_t fs_ssr_blur[2];      // across, then down
 		fs_composite_t fs_composite;
 		int ssrSlotParams;
 		int ssrBlurSlotParams;

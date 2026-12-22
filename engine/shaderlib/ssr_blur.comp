@@ -16,7 +16,7 @@ void main(){
     ivec2 size = imageSize(blurredSSR);
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     bool inside = all(lessThan(pixel, size));
-    vec2 uv = (vec2(pixel) + 0.5) * blur.params.xy;
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
     float radius = inside ? reflectionRadius(uv) : 0.0;
     if (gl_LocalInvocationIndex == 0u){
         reach = 0u;
@@ -31,8 +31,9 @@ void main(){
     if (reach > 0u){
         ivec2 group = ivec2(gl_WorkGroupSize.xy);
         ivec2 origin = ivec2(gl_WorkGroupID.xy) * group;
-        ivec2 start = max(origin - int(reach), ivec2(0)) + ivec2(gl_LocalInvocationID.xy);
-        ivec2 end = min(origin + group + int(reach), size);
+        ivec2 along = ivec2(greaterThan(blur.params.xy, vec2(0.0))) * int(reach);
+        ivec2 start = max(origin - along, ivec2(0)) + ivec2(gl_LocalInvocationID.xy);
+        ivec2 end = min(origin + group + along, size);
         bool hit = false;
         for (int y = start.y; y < end.y && !hit; y += group.y){
             for (int x = start.x; x < end.x; x += group.x){
