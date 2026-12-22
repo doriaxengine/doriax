@@ -27,6 +27,7 @@ namespace doriax{
         void destroyBuffer();
         bool isCreated();
         BufferUsage getCreatedUsage() const;
+        size_t getCreatedSize() const;
     };
 }
 

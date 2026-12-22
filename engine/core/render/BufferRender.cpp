@@ -47,3 +47,7 @@ bool BufferRender::isCreated(){
 BufferUsage BufferRender::getCreatedUsage() const{
     return backend.getCreatedUsage();
 }
+
+size_t BufferRender::getCreatedSize() const{
+    return backend.getCreatedSize();
+}

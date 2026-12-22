@@ -270,6 +270,10 @@ BufferUsage SokolBuffer::getCreatedUsage() const{
     return createdUsage;
 }
 
+size_t SokolBuffer::getCreatedSize() const{
+    return sg_query_buffer_size(buffer);
+}
+
 void SokolBuffer::clearSharedBuffers(){
 #if defined(SOKOL_VULKAN)
     overflowPages.clear();

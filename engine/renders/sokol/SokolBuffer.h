@@ -32,6 +32,7 @@ namespace doriax{
         void destroyBuffer();
         bool isCreated();
         BufferUsage getCreatedUsage() const;
+        size_t getCreatedSize() const;
 
         // the shared buffers belong to the current sokol context
         static void clearSharedBuffers();

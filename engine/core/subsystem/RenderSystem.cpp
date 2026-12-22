@@ -3987,7 +3987,8 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         // that turns its buffer dynamic after the mesh was first loaded from
         // serialized data (a tilemap rebuilding its indices) needs the buffer
         // recreated — updating an immutable one is rejected by the backend.
-        if (bufferRender->isCreated() && bufferRender->getCreatedUsage() != buf.second->getUsage()) {
+        // Or its data changed while the mesh waited for its textures.
+        if (bufferRender->isCreated() && (bufferRender->getCreatedUsage() != buf.second->getUsage() || bufferRender->getCreatedSize() != buf.second->getSize())) {
             bufferRender->destroyBuffer();
         }
 
@@ -8324,9 +8325,9 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
     }
 
     if (instmesh){
-        //Destroy instmesh buffer
+        //Destroy instmesh buffer, a new load needs its attributes
         if (!preserveAssets){
-            instmesh->buffer.clearAll();
+            instmesh->buffer.clear();
         }
         instmesh->buffer.getRender()->destroyBuffer();
     }
@@ -8362,9 +8363,6 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
 }
 
 void RenderSystem::prepareMeshForDataReload(Entity entity, MeshComponent& mesh){
-    if (!mesh.loaded)
-        return;
-
     // A structural model reload replaces submesh and external-buffer counts. Tear down using
     // the old counts before MeshSystem mutates them, while retaining the synchronous reload state.
     mesh.needReload = true;
