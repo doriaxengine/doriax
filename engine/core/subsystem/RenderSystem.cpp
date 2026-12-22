@@ -3883,10 +3883,8 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // Opted in per field, not per band, so emptying the band (editor preview) neither
     // rebuilds the shader nor drops the variant from an export.
     sh.instanceFade = instmesh && instmesh->distanceFade;
-    // the material's shader, else the scene's; none for terrain
-    if (!terrain){
-        sh.materialShader = material.shader.empty() ? scene->getDefaultCustomShader(ShaderType::MESH) : material.shader;
-    }
+    // the material's shader, else the scene's; a terrain takes only its own
+    sh.materialShader = material.shader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : material.shader;
     sh.shaderFileId = ShaderPool::registerCustomShader(sh.materialShader);
     // what its hooks can read of the mesh, the same in every pass
     const bool hooks = !sh.materialShader.empty();
@@ -5473,7 +5471,7 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
         if (terrainView){
             auto* transform = scene->findComponent<Transform>(entity);
             if (!transform || !isVisibleTo(*transform, *camera)) continue;
-            updateTerrain(terrain, *transform, *camera, *eye, terrainView);
+            updateTerrain(terrain, *mesh, *transform, *camera, *eye, terrainView);
         }
         updateTerrainNodesBuffer(terrain, terrainView);
     }
@@ -6436,8 +6434,8 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             // a new material may bring another shader file
             const std::string& ownShader = mesh.submeshes[i].material.shader;
-            if (mesh.submeshes[i].needUpdateTexture && !terrain && mesh.submeshes[i].shaderFileId !=
-                    ShaderPool::registerCustomShader(ownShader.empty() ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
+            if (mesh.submeshes[i].needUpdateTexture && mesh.submeshes[i].shaderFileId !=
+                    ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
                 mesh.needReload = true;
                 return false;
             }
@@ -12188,14 +12186,15 @@ void RenderSystem::sortPoints(PointsComponent& points, Transform& transform, Cam
         points.needUpdateBuffer = true;
 }
 
-void RenderSystem::updateTerrain(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex){
+void RenderSystem::updateTerrain(TerrainComponent& terrain, const MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex){
     if (terrain.heightMapLoaded){
+        const float offsetReach = meshOffsetReach(mesh);
         for (int s = 0; s < 2; s++){
             terrain.views[viewIndex].nodesbuffer[s].clear();
         }
 
         for (int i = 0; i < (terrain.rootGridSize*terrain.rootGridSize); i++){
-            terrainNodeLODSelect(terrain, transform, camera, cameraTransform, terrain.nodes[terrain.grid[i]], terrain.levels-1, viewIndex);
+            terrainNodeLODSelect(terrain, transform, camera, cameraTransform, terrain.nodes[terrain.grid[i]], terrain.levels-1, viewIndex, offsetReach);
         }
 
         terrain.views[viewIndex].needUpdateNodesBuffer = true;
@@ -12241,7 +12240,7 @@ static void appendTerrainNode(InterleavedBuffer& buffer, const TerrainNode& node
     buffer.addFloat(AttributeType::TERRAINNODERESOLUTION, node.resolution);
 }
 
-bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex){
+bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex, float offsetReach){
     // The root range only controls visibility. There is no coarser surface
     // to morph into, including for half-resolution children drawn in its place.
     terrainNode.currentRange = lodLevel == terrain.levels - 1 ? 0.0f : terrain.ranges[lodLevel];
@@ -12253,7 +12252,9 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
         return false;
     }
 
-    if (!isInsideCamera(camera, box)) {
+    // the vertex offset moves the patch only after its level is chosen
+    const Vector3 reach(offsetReach, offsetReach, offsetReach);
+    if (!isInsideCamera(camera, AABB(box.getMinimum() - reach, box.getMaximum() + reach))) {
         // return true to parent node does not select itself over area
         return true;
     }
@@ -12273,7 +12274,7 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
         } else {
             for (int i = 0; i < 4; i++) {
                 TerrainNode& child = terrain.nodes[terrainNode.childs[i]];
-                if (!terrainNodeLODSelect(terrain, transform, camera, cameraTransform, child, lodLevel-1, viewIndex)){
+                if (!terrainNodeLODSelect(terrain, transform, camera, cameraTransform, child, lodLevel-1, viewIndex, offsetReach)){
                     //Half resolution
                     child.resolution = terrain.resolution / 2;
                     child.currentRange = terrainNode.currentRange;
@@ -14078,6 +14079,10 @@ void RenderSystem::update(double dt){
             if (mesh.needUpdateAABB || transform.needUpdate){
                 updateMeshBounds(entity, signature, mesh, transform, instmesh != nullptr);
                 mesh.needUpdateAABB = false;
+                // chooses its patches again, which reach as far
+                if (terrain){
+                    transform.needUpdate = true;
+                }
             }
 
             settleSprite(entity, signature, mesh, transform);
@@ -14201,10 +14206,10 @@ void RenderSystem::update(double dt){
             // Select the main camera's CDLOD cut (view 0) once per frame; both the
             // shadow depth pass and the main color pass use it. Render-to-texture
             // cameras select their own views (1..N-1) during draw().
-            if (signature.test(scene->getComponentId<TerrainComponent>())){
+            if (signature.test(scene->getComponentId<TerrainComponent>()) && signature.test(scene->getComponentId<MeshComponent>())){
                 TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
 
-                updateTerrain(terrain, transform, mainCamera, mainCameraTransform, 0);
+                updateTerrain(terrain, scene->getComponent<MeshComponent>(entity), transform, mainCamera, mainCameraTransform, 0);
             }
             
             if (signature.test(scene->getComponentId<SoundComponent>())){

@@ -413,6 +413,16 @@ void main() {
 
     #ifdef HOOK_SURFACE
         Surface surface = getMaterialSurface(baseColor);
+        #if defined(HAS_TERRAIN_PBR) && !defined(MATERIAL_UNLIT)
+            // the hook changes the surface the painted layers give
+            TerrainSurface terrainSurface = getTerrainSurface(baseColor, surface.normal, surface.roughness, surface.metallic);
+            surface.baseColor = terrainSurface.color.rgb;
+            surface.alpha = terrainSurface.color.a;
+            surface.normal = terrainSurface.normal;
+            surface.metallic = terrainSurface.metallic;
+            surface.roughness = terrainSurface.roughness;
+            surface.occlusion *= terrainSurface.occlusion;
+        #endif
         #ifdef USE_SURFACE
             getSurface(context, surface);
         #endif
@@ -473,7 +483,7 @@ void main() {
             materialInfo = getMetallicRoughnessInfo(materialInfo, f0_ior);
         #endif
 
-        #ifdef HAS_TERRAIN_PBR
+        #if defined(HAS_TERRAIN_PBR) && !defined(HOOK_SURFACE)
             // painted layers own the whole surface, so it is evaluated once and applied here
             TerrainSurface terrainSurface = getTerrainSurface(baseColor, n, materialInfo.perceptualRoughness, materialInfo.metallic);
             baseColor = terrainSurface.color;
@@ -531,7 +541,7 @@ void main() {
             f_specular = mix(f_specular, f_specular * ao, occlusionStrength);
         #endif
 
-        #ifdef HAS_TERRAIN_PBR
+        #if defined(HAS_TERRAIN_PBR) && !defined(HOOK_SURFACE)
             f_diffuse *= terrainSurface.occlusion;
             f_specular *= terrainSurface.occlusion;
         #endif

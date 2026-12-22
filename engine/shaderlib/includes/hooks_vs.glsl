@@ -21,6 +21,9 @@ struct VertexContext {
     // morphed, skinned and instanced, the same in every pass
     vec3 getHookNormal(mat4 boneTransform){
         vec3 normal = getSkinNormal(getMorphNormal(a_normal), boneTransform);
+        #ifdef HAS_TERRAIN
+            normal = getTerrainSurfaceNormal(normal);
+        #endif
         #ifdef HAS_INSTANCING
             normal = instanceNormal(mat3(i_matrix_col1.xyz, i_matrix_col2.xyz, i_matrix_col3.xyz), normal);
         #endif

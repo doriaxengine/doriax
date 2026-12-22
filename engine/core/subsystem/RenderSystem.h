@@ -1064,7 +1064,7 @@ namespace doriax{
 		void drawSubmeshGeometry(ObjectRender& render, MeshComponent& mesh, unsigned int submeshIndex, InstancedMeshComponent* instmesh, int instanceView, unsigned int lod, unsigned int instanceCount);
 
 		// terrain
-		bool terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex);
+		bool terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex, float offsetReach);
 		AABB getTerrainNodeAABB(Transform& transform, TerrainNode& terrainNode);
 		bool isTerrainNodeInSphere(Vector3 position, float radius, const AABB& box);
 
@@ -1237,7 +1237,7 @@ namespace doriax{
 		Matrix4 getSkyViewProjection(const CameraComponent& camera, float rotation) const;
 		void updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform);
 		void updatePoints(PointsComponent& points, Transform& transform, CameraComponent& camera, Transform& camTransform);
-		void updateTerrain(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex);
+		void updateTerrain(TerrainComponent& terrain, const MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex);
 		void updateCameraFrustumPlanes(const Matrix4 viewProjectionMatrix, Plane* frustumPlanes);
 		// NULL_ENTITY: no view parameters, the declared defaults apply
 		void setEffectView(Entity cameraEntity, const CameraComponent& camera, const Transform& cameraTransform);

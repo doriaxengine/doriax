@@ -98,19 +98,17 @@ vec3 getTerrainPosition(vec3 pos, mat4 modelMatrix){
     return pos;
 }
 
-#ifdef HAS_NORMALS
+#if defined(HAS_NORMALS) || defined(HOOK_NORMAL)
     vec3 terrainGridNormal(vec3 p, float spacing, vec3 up){
         float left = getHeight(p.xz - vec2(spacing, 0.0));
         float forward = getHeight(p.xz + vec2(0.0, spacing));
         return normalize(up * spacing + vec3(left - p.y, 0.0, p.y - forward));
     }
-#endif
 
-vec3 getTerrainNormal(vec3 normal, vec3 position){
-    #ifdef HAS_NORMALS
+    // of the surface the last getTerrainPosition() gave
+    vec3 getTerrainSurfaceNormal(vec3 up){
         float spacing = i_terrainnode_size / i_terrainnode_resolution;
-        vec3 up = normal;
-        normal = terrainGridNormal(finePosition, spacing, up);
+        vec3 normal = terrainGridNormal(finePosition, spacing, up);
         if (morphFactor > 0.0) {
             vec3 coarseNormal = terrainGridNormal(coarseA, 2.0 * spacing, up);
             if (any(notEqual(coarseA.xz, coarseB.xz))) {
@@ -118,6 +116,13 @@ vec3 getTerrainNormal(vec3 normal, vec3 position){
             }
             normal = normalize(mix(normal, coarseNormal, morphFactor));
         }
+        return normal;
+    }
+#endif
+
+vec3 getTerrainNormal(vec3 normal, vec3 position){
+    #ifdef HAS_NORMALS
+        normal = getTerrainSurfaceNormal(normal);
         #ifdef TERRAIN_SURFACE_VARYINGS
             v_terrainNormal = normal;
         #endif

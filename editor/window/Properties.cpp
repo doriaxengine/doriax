@@ -223,7 +223,7 @@ static bool isDefaultMaterialShaderFailed(Scene* scene) {
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (size_t i = 0; i < meshes->size(); i++) {
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
-        // terrain takes no shader file
+        // terrain takes no scene default
         if (!mesh.loaded || mesh.needReload || scene->findComponent<TerrainComponent>(meshes->getEntity(i)))
             continue;
         for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
