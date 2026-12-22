@@ -326,7 +326,8 @@ void AudioSystem::update(double dt){
             continue;
         }
 
-        bool pendingStart = audio.startTrigger || (audio.state == SoundState::Playing && audio.handle == 0);
+        // a pause or stop asked for while it loads wins
+        bool pendingStart = audio.startTrigger || (audio.state == SoundState::Playing && audio.handle == 0 && !audio.pauseTrigger && !audio.stopTrigger);
 
         if (audio.state == SoundState::Playing || pendingStart){
             if (!audio.loaded){
