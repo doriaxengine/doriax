@@ -324,10 +324,9 @@ void NetworkSession::close(){
     lastDelayedTime = 0;
 
     for (auto& transport : closing){
-        if (!callGuarded("Network", [&](){ transport->close(); transport.reset(); })){
-            // its destructor may fault too
-            transport.release();
-        }
+        callGuarded("Network", [&](){ transport->close(); });
+        // apart, one that failed to close may still have a thread to end
+        callGuarded("Network", [&](){ transport.reset(); });
     }
 }
 
