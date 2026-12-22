@@ -6639,6 +6639,14 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
     endTable();
 
+    bool metallic = false;
+    for (unsigned int s = 0; s < firstMesh.numSubmeshes; s++){
+        metallic = metallic || firstMesh.submeshes[s].material.metallicFactor >= 0.5f;
+    }
+    if (metallic && firstMesh.receiveLights && !firstMesh.receiveIBL){
+        ImGui::TextWrapped("%s Metal shows what is around it, so without Receive IBL its metallic parts stay dark.", ICON_FA_CIRCLE_INFO);
+    }
+
     drawCustomShaderRow(cpType, ShaderType::MESH, sceneProject, entities);
 
     unsigned int numSubmeshes = sceneProject->scene->getComponent<MeshComponent>(entities[0]).numSubmeshes;
