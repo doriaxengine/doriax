@@ -59,6 +59,12 @@ namespace doriax{
             return true;
         }
 
+        static void destroy(ShaderTextureValues& textures){
+            for (auto& entry : textures){
+                entry.second.destroy();
+            }
+        }
+
         static bool isFramebufferOutdated(const ShaderTextureValues& textures){
             for (const auto& entry : textures){
                 if (entry.second.isFramebufferOutdated())

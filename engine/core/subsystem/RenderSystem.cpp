@@ -743,23 +743,19 @@ void RenderSystem::destroy(){
     if (skys->size() > 0){
         SkyComponent& sky = skys->getComponentFromIndex(0);
         Entity entity = skys->getEntity(0);
-        if (sky.loaded){
-            if (reloadView){
-                sky.needReload = true;
-                releaseSkyEnvironment(sky);
-                sky.needUpdateEnvironment = true;
-            }
-            destroySky(entity, sky);
+        sky.needReload = reloadView;
+        if (reloadView){
+            releaseSkyEnvironment(sky);
+            sky.needUpdateEnvironment = true;
         }
+        destroySky(entity, sky);
     }
 
     auto waters = scene->getComponentArray<WaterComponent>();
     for (int i = 0; i < waters->size(); i++){
         WaterComponent& water = waters->getComponentFromIndex(i);
-        if (water.loaded){
-            if (reloadView) water.needReload = true;
-            destroyWater(waters->getEntity(i), water);
-        }
+        water.needReload = reloadView;
+        destroyWater(waters->getEntity(i), water);
     }
 
     auto probes = scene->getComponentArray<ReflectionProbeComponent>();
@@ -784,28 +780,20 @@ void RenderSystem::destroy(){
 
         if (signature.test(scene->getComponentId<MeshComponent>())){
             MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-            if (mesh.loaded){
-                if (reloadView) mesh.needReload = true;
-                destroyMesh(entity, mesh);
-            }
+            mesh.needReload = reloadView;
+            destroyMesh(entity, mesh);
         }else if (signature.test(scene->getComponentId<UIComponent>())){
             UIComponent& ui = scene->getComponent<UIComponent>(entity);
-            if (ui.loaded){
-                if (reloadView) ui.needReload = true;
-                destroyUI(entity, ui);
-            }
+            ui.needReload = reloadView;
+            destroyUI(entity, ui);
         }else if (signature.test(scene->getComponentId<PointsComponent>())){
             PointsComponent& points = scene->getComponent<PointsComponent>(entity);
-            if (points.loaded){
-                if (reloadView) points.needReload = true;
-                destroyPoints(entity, points);
-            }
+            points.needReload = reloadView;
+            destroyPoints(entity, points);
         }else if (signature.test(scene->getComponentId<LinesComponent>())){
             LinesComponent& lines = scene->getComponent<LinesComponent>(entity);
-            if (lines.loaded){
-                if (reloadView) lines.needReload = true;
-                destroyLines(entity, lines);
-            }
+            lines.needReload = reloadView;
+            destroyLines(entity, lines);
         }else if (signature.test(scene->getComponentId<LightComponent>())){
             LightComponent& light = scene->getComponent<LightComponent>(entity);
             destroyLight(light);
@@ -8229,9 +8217,6 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         mesh.readsSceneDepth = false;
     }
 
-    if (!mesh.loaded)
-        return;
-
     for (int i = 0; i < mesh.numSubmeshes; i++){
 
         Submesh& submesh = mesh.submeshes[i];
@@ -8258,36 +8243,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
             submesh.material.normalTexture.destroy();
             submesh.material.occlusionTexture.destroy();
             submesh.material.emissiveTexture.destroy();
-        }
-
-        if (terrain){
-            //Destroy terrain texture
-            if (!preserveAssets){
-                terrain->heightMap.destroy();
-                for (Texture& blendMap : terrain->blendMaps){
-                    blendMap.destroy();
-                }
-                terrain->materialMap.destroy();
-                for (TerrainSurfaceLayer& layer : terrain->surfaceLayers){
-                    forEachTerrainLayerTexture(layer, [](Texture& texture){ texture.destroy(); });
-                }
-                destroyTerrainDetailArray(entity);
-            }
-
-            //Destroy terrain buffer
-            for (int v = 0; v < MAX_TERRAIN_VIEWS; v++){
-                for (int s = 0; s < 2; s++){
-                    terrain->views[v].nodesbuffer[s].getRender()->destroyBuffer();
-                }
-            }
-        }
-
-        if (instmesh){
-            //Destroy instmesh buffer
-            if (!preserveAssets){
-                instmesh->buffer.clearAll();
-            }
-            instmesh->buffer.getRender()->destroyBuffer();
+            ShaderTextures::destroy(submesh.material.shaderTextures);
         }
 
         submesh.lodIndices.getRender()->destroyBuffer();
@@ -8345,6 +8301,36 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         submesh.gbufferParamsFS.clear();
     }
 
+    if (terrain){
+        //Destroy terrain texture
+        if (!preserveAssets){
+            terrain->heightMap.destroy();
+            for (Texture& blendMap : terrain->blendMaps){
+                blendMap.destroy();
+            }
+            terrain->materialMap.destroy();
+            for (TerrainSurfaceLayer& layer : terrain->surfaceLayers){
+                forEachTerrainLayerTexture(layer, [](Texture& texture){ texture.destroy(); });
+            }
+            destroyTerrainDetailArray(entity);
+        }
+
+        //Destroy terrain buffer
+        for (int v = 0; v < MAX_TERRAIN_VIEWS; v++){
+            for (int s = 0; s < 2; s++){
+                terrain->views[v].nodesbuffer[s].getRender()->destroyBuffer();
+            }
+        }
+    }
+
+    if (instmesh){
+        //Destroy instmesh buffer
+        if (!preserveAssets){
+            instmesh->buffer.clearAll();
+        }
+        instmesh->buffer.getRender()->destroyBuffer();
+    }
+
     //Destroy buffer
     if (!preserveAssets){
         mesh.buffer.clearAll();
@@ -8370,7 +8356,7 @@ void RenderSystem::destroyMesh(Entity entity, MeshComponent& mesh, bool clearAss
         // could run with stale bindings and trip Sokol validation.
         mesh.loaded = false;
         mesh.loadCalled = false;
-    }else{
+    }else if (mesh.loadCalled){
         SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
     }
 }
@@ -8595,9 +8581,6 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
 void RenderSystem::destroyUI(Entity entity, UIComponent& ui){
     TextComponent* text = scene->findComponent<TextComponent>(entity);
 
-    if (!ui.loaded)
-        return;
-
     if (!ui.needReload){
         //Destroy shader
         if (ui.shaderRender){
@@ -8607,6 +8590,7 @@ void RenderSystem::destroyUI(Entity entity, UIComponent& ui){
 
         //Destroy texture
         ui.texture.destroy();
+        ShaderTextures::destroy(ui.shaderTextures);
     }
 
     //Destroy render
@@ -8630,7 +8614,9 @@ void RenderSystem::destroyUI(Entity entity, UIComponent& ui){
     ui.paramsVS.clear();
     ui.paramsFS.clear();
 
-    SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    if (ui.loadCalled){
+        SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    }
 }
 
 uint32_t RenderSystem::getPointsShaderProperties(const PointsComponent& points){
@@ -9105,8 +9091,6 @@ void RenderSystem::destroyPoints(Entity entity, PointsComponent& points){
     points.gpuMotionActive = false;
     points.needMotionDispatch = false;
     points.needUpdate = true;
-    if (!points.loaded)
-        return;
 
     if (!points.needReload){
         //Destroy shader
@@ -9117,6 +9101,7 @@ void RenderSystem::destroyPoints(Entity entity, PointsComponent& points){
 
         //Destroy texture
         points.texture.destroy();
+        ShaderTextures::destroy(points.shaderTextures);
     }
 
     //Destroy render
@@ -9133,7 +9118,9 @@ void RenderSystem::destroyPoints(Entity entity, PointsComponent& points){
     points.paramsVS.clear();
     points.paramsFS.clear();
 
-    SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    if (points.loadCalled){
+        SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    }
 }
 
 bool RenderSystem::drawLines(LinesComponent& lines, Transform& transform, Transform& camTransform, PipelineType pipType){
@@ -9163,15 +9150,15 @@ bool RenderSystem::drawLines(LinesComponent& lines, Transform& transform, Transf
 }
 
 void RenderSystem::destroyLines(Entity entity, LinesComponent& lines){
-    if (!lines.loaded)
-        return;
-
     if (!lines.needReload){
         //Destroy shader
         if (lines.shaderRender){
             lines.shaderRender.reset();
             ShaderPool::remove(ShaderType::LINES, lines.shaderProperties, lines.customShaderId);
         }
+
+        //Destroy texture
+        ShaderTextures::destroy(lines.shaderTextures);
     }
 
     //Destroy render
@@ -9188,7 +9175,9 @@ void RenderSystem::destroyLines(Entity entity, LinesComponent& lines){
     lines.paramsVS.clear();
     lines.paramsFS.clear();
 
-    SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    if (lines.loadCalled){
+        SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    }
 }
 
 bool RenderSystem::loadSky(Entity entity, SkyComponent& sky, uint16_t pipelines){
@@ -9346,9 +9335,6 @@ bool RenderSystem::drawSky(SkyComponent& sky, PipelineType pipType){
 }
 
 void RenderSystem::destroySky(Entity entity, SkyComponent& sky){
-    if (!sky.loaded)
-        return;
-
     if (!sky.needReload){
         //Destroy shader
         if (sky.shaderRender){
@@ -9358,10 +9344,14 @@ void RenderSystem::destroySky(Entity entity, SkyComponent& sky){
 
         //Destroy texture
         sky.texture.destroy();
+        ShaderTextures::destroy(sky.shaderTextures);
 
         //Release IBL environment maps (pooled maps are kept for reuse)
         releaseSkyEnvironment(sky);
-        destroySkyCapture();
+        // the scene's one, not of a second sky that never loads
+        if (sky.loaded){
+            destroySkyCapture();
+        }
         sky.needUpdateEnvironment = true;
     }
 
@@ -9380,7 +9370,9 @@ void RenderSystem::destroySky(Entity entity, SkyComponent& sky){
     sky.paramsVS.clear();
     sky.paramsFS.clear();
 
-    SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    if (sky.loadCalled){
+        SystemRender::addQueueCommand(&changeDestroy, new check_load_t{scene, entity});
+    }
 }
 
 namespace {
@@ -10379,9 +10371,6 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
 }
 
 void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
-    if (!water.loaded)
-        return;
-
     if (!water.needReload){
         //Destroy shader
         if (water.shaderRender){
@@ -10395,6 +10384,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
 
         //Destroy texture
         water.normalTexture.destroy();
+        ShaderTextures::destroy(water.shaderTextures);
 
         // the pool keeps the built-in ripples while another water still uses them
         if (water.defaultNormalMap){
@@ -10434,7 +10424,9 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
     water.underwaterParamsVS.clear();
     water.underwaterParamsFS.clear();
 
-    SystemRender::addQueueCommand(&changeWaterDestroy, new check_load_t{scene, entity});
+    if (water.loadCalled){
+        SystemRender::addQueueCommand(&changeWaterDestroy, new check_load_t{scene, entity});
+    }
 }
 
 // A box across a water surface from the eye, and within its area, is covered by the water
@@ -15442,8 +15434,10 @@ void RenderSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     if (componentId == scene->getComponentId<SkinComponent>())
         skinCaches.erase(entity);
-    if (componentId == scene->getComponentId<InstancedMeshComponent>())
+    if (componentId == scene->getComponentId<InstancedMeshComponent>()){
         instanceComputes.erase(entity);
+        scene->getComponent<InstancedMeshComponent>(entity).buffer.getRender()->destroyBuffer();
+    }
     unsettleSprite(entity);
     if (componentId == scene->getComponentId<Transform>()) {
         // an entity gone, its id may be reused by one that is not it;
@@ -15486,19 +15480,30 @@ void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         needReloadMeshes();
     } else if (componentId == scene->getComponentId<MeshComponent>()) {
         MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+        // gone for good, nothing stays for a reload
+        mesh.needReload = false;
+        mesh.loadCalled = false;
         destroyMesh(entity, mesh);
         settleWaits.erase(entity);
     } else if (componentId == scene->getComponentId<UIComponent>()) {
         UIComponent& ui = scene->getComponent<UIComponent>(entity);
+        ui.needReload = false;
+        ui.loadCalled = false;
         destroyUI(entity, ui);
     } else if (componentId == scene->getComponentId<PointsComponent>()) {
         PointsComponent& points = scene->getComponent<PointsComponent>(entity);
+        points.needReload = false;
+        points.loadCalled = false;
         destroyPoints(entity, points);
     } else if (componentId == scene->getComponentId<LinesComponent>()) {
         LinesComponent& lines = scene->getComponent<LinesComponent>(entity);
+        lines.needReload = false;
+        lines.loadCalled = false;
         destroyLines(entity, lines);
     } else if (componentId == scene->getComponentId<SkyComponent>()) {
         SkyComponent& sky = scene->getComponent<SkyComponent>(entity);
+        sky.needReload = false;
+        sky.loadCalled = false;
         destroySky(entity, sky);
     } else if (componentId == scene->getComponentId<CameraComponent>()) {
         CameraComponent& camera = scene->getComponent<CameraComponent>(entity);
@@ -15516,6 +15521,8 @@ void RenderSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         needReloadMeshes();
     } else if (componentId == scene->getComponentId<WaterComponent>()) {
         WaterComponent& water = scene->getComponent<WaterComponent>(entity);
+        water.needReload = false;
+        water.loadCalled = false;
         destroyWater(entity, water);
         // a mirror on the same entity recreates its camera next frame
         destroyMirrorCamera(entity);
