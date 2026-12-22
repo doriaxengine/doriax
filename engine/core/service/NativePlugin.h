@@ -237,6 +237,7 @@ namespace doriax {
 
         static std::map<std::string, std::unique_ptr<Plugin>> plugins;
         static std::set<std::string> warnedPlugins;
+        static FunctionSubscribe<void()> updates;
 
         static bool hasPlatformPlugin(const std::string& name);
 
@@ -267,6 +268,7 @@ namespace doriax {
         static void addPlugin(const std::string& name){
             if (!hasPlatformPlugin(name)) addPlugin(name, std::make_unique<T>());
         }
+        // Network::close() first if the session is on its transport
         static bool removePlugin(const std::string& name);
         static void clearPlugins();
         static Plugin* getPlugin(const std::string& name);

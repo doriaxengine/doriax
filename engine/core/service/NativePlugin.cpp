@@ -137,16 +137,12 @@ std::vector<std::function<void()>> NativePlugin::pendingEvents;
 
 std::map<std::string, std::unique_ptr<Plugin>> NativePlugin::plugins;
 std::set<std::string> NativePlugin::warnedPlugins;
+FunctionSubscribe<void()> NativePlugin::updates;
 
 FunctionSubscribe<void(std::string, std::string, std::vector<PluginValue>)> NativePlugin::onEvent;
 
 void NativePlugin::updatePlugins(){
-    // by name, as a plugin may add or remove others
-    for (auto it = plugins.begin(); it != plugins.end(); ){
-        const std::string name = it->first;
-        it->second->onUpdate();
-        it = plugins.upper_bound(name);
-    }
+    updates.call();
 }
 
 void NativePlugin::dispatchEvents(){
@@ -270,6 +266,7 @@ void NativePlugin::addPlugin(const std::string& name, std::unique_ptr<Plugin> pl
     plugin->name = name;
     Plugin* added = plugin.get();
     plugins[name] = std::move(plugin);
+    updates.add<Plugin, &Plugin::onUpdate>(name + ".onUpdate", added);
     added->onCreate();
 }
 
@@ -281,6 +278,7 @@ bool NativePlugin::removePlugin(const std::string& name){
     // out of the list first, so its onDestroy finds it gone
     std::unique_ptr<Plugin> plugin = std::move(it->second);
     plugins.erase(it);
+    updates.remove(name + ".onUpdate");
     plugin->onDestroy();
     return true;
 }

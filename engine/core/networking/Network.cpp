@@ -35,11 +35,15 @@ NetworkSession& Network::getSession(){
 }
 
 void Network::update(){
-    getSession().update();
+    if (!callGuarded("Network", [](){ getSession().update(); })){
+        getSession().close();
+    }
 }
 
 void Network::flush(){
-    getSession().flush();
+    if (!callGuarded("Network", [](){ getSession().flush(); })){
+        getSession().close();
+    }
 }
 
 void Network::clearSubscriptions(){

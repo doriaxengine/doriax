@@ -143,6 +143,26 @@ namespace doriax {
     }
     #endif
 
+    // False when it crashed and the crash handler took it
+    template<typename Fn>
+    inline bool callGuarded(const std::string& tag, Fn&& fn) {
+        #ifdef DORIAX_CRASH_GUARD
+        auto& crashHandler = FunctionSubscribeGlobal::getCrashHandler();
+        if (crashHandler) {
+            CrashInfo ci{};
+            std::string exception;
+            bool ok = callWithCrashGuard([&](){ callCatching(exception, fn); }, &ci);
+            if (!ok || !exception.empty()) {
+                crashHandler(tag, ok ? exception : crashDescription(ci));
+                return false;
+            }
+            return true;
+        }
+        #endif
+        fn();
+        return true;
+    }
+
     template<typename T>
     class FunctionSubscribe;
 
@@ -357,27 +377,9 @@ namespace doriax {
                         if (i + 1 < count) prefetchSubscriber((*list)[i + 1].get());
                         if (subscriber->removed) continue;
                         auto& function = subscriber->function;
-                        #ifdef DORIAX_CRASH_GUARD
-                        // Use crash protection if handler is registered
-                        auto& crashHandler = FunctionSubscribeGlobal::getCrashHandler();
-                        if (crashHandler) {
-                            CrashInfo ci{};
-                            std::string exception;
-                            bool ok = callWithCrashGuard([&](){
-                                callCatching(exception, [&](){ function(args...); });
-                            }, &ci);
-
-                            if (!ok || !exception.empty()) {
-                                crashHandler(subscriber->tag, ok ? exception : crashDescription(ci));
-
-                                subscriber->removed = true;
-                            }
-                        } else {
-                            function(args...);
+                        if (!callGuarded(subscriber->tag, [&](){ function(args...); })) {
+                            subscriber->removed = true;
                         }
-                        #else
-                        function(args...);
-                        #endif
                     }
                 } else {
                     return callRet(args..., Ret());
