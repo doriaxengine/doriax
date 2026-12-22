@@ -39,6 +39,7 @@ namespace doriax {
         virtual bool connect(const std::string& address, uint16_t port) = 0;
         virtual void close() = 0;
 
+        // must not call Network, which may delete this transport
         virtual void poll(std::vector<NetworkEvent>& events) = 0;
         virtual bool send(uint32_t connection, const uint8_t* data, size_t size, NetworkDelivery delivery) = 0;
         // puts on the wire what send() queued

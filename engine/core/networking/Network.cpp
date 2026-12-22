@@ -83,6 +83,18 @@ bool Network::host(uint16_t port, int maxPeers){
 #endif
 }
 
+bool Network::host(std::unique_ptr<NetworkTransport> transport, int maxPeers, uint16_t port){
+    if (!transport){
+        Log::error("Network: no transport to host");
+        return false;
+    }
+
+    std::vector<std::unique_ptr<NetworkTransport>> transports;
+    transports.push_back(std::move(transport));
+
+    return getSession().host(std::move(transports), port, maxPeers);
+}
+
 bool Network::hostOffline(){
     return getSession().host({}, 0, 0);
 }
@@ -101,6 +113,15 @@ bool Network::connect(const std::string& address, uint16_t port){
 #endif
 
     return getSession().connect(std::make_unique<WebSocketTransport>(), address, port);
+}
+
+bool Network::connect(std::unique_ptr<NetworkTransport> transport, const std::string& address, uint16_t port){
+    if (!transport){
+        Log::error("Network: no transport to connect");
+        return false;
+    }
+
+    return getSession().connect(std::move(transport), address, port);
 }
 
 void Network::close(){

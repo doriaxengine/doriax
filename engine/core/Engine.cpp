@@ -1562,10 +1562,11 @@ void Engine::systemShutdown(){
     InAppPurchase::reset();
     WebPortal::clearSubscriptions();
     WebPortal::reset();
-    NativePlugin::clearSubscriptions();
-    NativePlugin::reset();
+    // before the plugins, which may own its transport
     Network::clearSubscriptions();
     Network::reset();
+    NativePlugin::clearSubscriptions();
+    NativePlugin::reset();
 
     LuaBinding::cleanup();
 
