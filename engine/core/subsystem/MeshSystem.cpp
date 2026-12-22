@@ -7174,6 +7174,8 @@ void MeshSystem::update(double dt){
         }
     }
 
+    // the parts of all models are sorted once
+    scene->deferSort(true);
     auto models = scene->getComponentArray<ModelComponent>();
     for (int i = 0; i < models->size(); i++){
         ModelComponent& model = models->getComponentFromIndex(i);
@@ -7185,6 +7187,7 @@ void MeshSystem::update(double dt){
             createOrUpdateModel(entity, model);
         }
     }
+    scene->deferSort(false);
 
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (int i = 0; i < meshes->size(); i++){

@@ -101,6 +101,9 @@ namespace doriax {
         // what destroyed components held, freed once each entity is
         // gone, outside every array
         std::vector<std::pair<ComponentArrayBase*, void*>> releasing;
+        // component types that moved children left unsorted
+        Signature unsorted;
+        bool sortDeferred = false;
 
         struct DestroyScope;
         void releaseFrom(size_t mark);
@@ -139,6 +142,9 @@ namespace doriax {
         void resetDestroyState(); // for internal editor use
 
         void addEntityChild(Entity parent, Entity child, bool changeTransform);
+
+        // while on, moved children wait to be sorted together when it goes off
+        void deferSort(bool defer); // for internal use
 
         void moveChildToIndex(Entity entity, size_t index); // for internal/editor use
 

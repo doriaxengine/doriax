@@ -657,8 +657,20 @@ void EntityRegistry::moveChildToIndex(Entity entity, size_t index){
                 transforms->moveEntityRangeToIndex(entity, transforms->getEntity(lastChildIndex), index);
             }
 
-            sortComponentsByTransform(moved);
+            if (sortDeferred){
+                unsorted |= moved;
+            }else{
+                sortComponentsByTransform(moved);
+            }
         }
+    }
+}
+
+void EntityRegistry::deferSort(bool defer){
+    sortDeferred = defer;
+    if (!defer){
+        sortComponentsByTransform(unsorted);
+        unsorted.reset();
     }
 }
 
