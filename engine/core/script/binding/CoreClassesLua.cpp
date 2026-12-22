@@ -946,6 +946,15 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticFunction("loadBundle", &BundleManager::loadBundle)
         .addStaticFunction("unloadBundle", &BundleManager::unloadBundle)
         .addStaticFunction("isBundleLoaded", &BundleManager::isBundleLoaded)
+        .addStaticFunction("preloadBundle",
+            luabridge::overload<uint32_t>(&BundleManager::preloadBundle),
+            luabridge::overload<const std::string&>(&BundleManager::preloadBundle))
+        .addStaticFunction("getPreloadProgress",
+            luabridge::overload<uint32_t>(&BundleManager::getPreloadProgress),
+            luabridge::overload<const std::string&>(&BundleManager::getPreloadProgress))
+        .addStaticFunction("cancelPreload",
+            luabridge::overload<uint32_t>(&BundleManager::cancelPreload),
+            luabridge::overload<const std::string&>(&BundleManager::cancelPreload))
         .addStaticFunction("getBundleId", &BundleManager::getBundleId)
         .addStaticFunction("getBundleName", &BundleManager::getBundleName)
         .addStaticFunction("getBundleNames", &BundleManager::getBundleNames)

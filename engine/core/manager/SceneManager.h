@@ -5,7 +5,7 @@
 #define SCENEMANAGER_H
 
 #include "Export.h"
-#include "texture/Texture.h"
+#include "manager/ResourcePreloader.h"
 #include "math/Vector3.h"
 #include <string>
 #include <functional>
@@ -20,12 +20,8 @@ namespace doriax {
 
     class Scene;
 
-    // Files a scene loads, known before it is built so preloadScene() can load them
-    struct SceneResources {
-        std::vector<Texture> textures;
-        std::vector<std::string> sounds;
-        std::vector<std::string> models;
-    };
+    // the old name, until a later version
+    using SceneResources = ResourceList;
 
     // SceneManager allows registering named scene stacks and switching between them at runtime.
     // A "scene stack" corresponds to an editor SceneProject: one main Scene plus zero or more
@@ -72,19 +68,12 @@ namespace doriax {
             std::function<void()> loadFactory;
             std::function<void()> addFactory;
             std::vector<uint32_t> sceneIds;
-            std::function<SceneResources()> resources;
+            std::function<ResourceList()> resources;
         };
 
-        // Files of a preloadScene() still loading, and the loaded ones held in their pools
         struct Preload {
             uint32_t id;
-            bool started = false;
-            bool cancelled = false; // kept until the loads in flight end
-            size_t total = 0;
-            SceneResources pending;
-            std::vector<std::shared_ptr<void>> held;
-            // removes a loaded file from its pool when no scene uses it
-            std::vector<std::function<void()>> releases;
+            ResourcePreloader preloader;
         };
 
         enum class LoadingState {
@@ -127,7 +116,6 @@ namespace doriax {
 
         static Preload* findPreload(uint32_t id);
         static void startPreload(uint32_t id);
-        static void releasePreload(Preload& preload);
         static void updatePreloads();
 
     public:
@@ -146,7 +134,7 @@ namespace doriax {
         static void registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, const std::vector<uint32_t>& sceneIds);
         static void registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::initializer_list<uint32_t> sceneIds);
         static void registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::function<void()> addFactory);
-        static void registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::function<void()> addFactory, const std::vector<uint32_t>& sceneIds, std::function<SceneResources()> resources = nullptr);
+        static void registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::function<void()> addFactory, const std::vector<uint32_t>& sceneIds, std::function<ResourceList()> resources = nullptr);
 
         // Load a scene stack by name. Calls Engine::removeAllScenes() then invokes the
         // registered factory. Returns false if the name is not found.

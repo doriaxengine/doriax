@@ -109,6 +109,8 @@ namespace doriax::editor{
         static std::string beginHeapComponentCode(std::ostringstream& code, const std::string& ind, const std::string& componentType, const std::string& varName);
         static void addComponentCode(std::ostringstream& code, const std::string& ind, const std::string& sceneName, const std::string& entityName, Entity entity, const std::string& componentType, const std::string& varName, bool assignExisting = false);
         static std::string guardPhysicsCode(const std::string& code, const char* backendMacro);
+        // lists the files of a scene or bundle, for its preload
+        static std::string createResources(int indentSpaces, const std::string& funcName, const ResourceList& resources, const fs::path& projectPath);
 
     public:
         Factory();
@@ -123,6 +125,7 @@ namespace doriax::editor{
 
         static std::string bundleToFunctionName(const std::filesystem::path& bundlePath);
         static std::string bundleToBuildFunctionName(const std::filesystem::path& bundlePath);
+        static std::string bundleToResourcesFunctionName(const std::filesystem::path& bundlePath);
         static std::string bundleToFileName(const std::filesystem::path& bundlePath);
         // Never the name of main.cpp, scene_scripts.cpp, a bundle or another scene, even ignoring case
         static std::string sceneToFileName(uint32_t sceneId, const std::string& sceneName);
@@ -135,9 +138,9 @@ namespace doriax::editor{
         // older source counts as missing and is written again.
         static const char* const sceneSourceHeader;
 
-        static std::string createScene(int indentSpaces, Scene* scene, uint32_t sceneId, std::string name, std::vector<Entity> entities, Entity camera, const fs::path& projectPath, const fs::path& generatedPath, const std::vector<BundleInstanceInfo>& bundleInstances = {}, const SceneResources& resources = {});
+        static std::string createScene(int indentSpaces, Scene* scene, uint32_t sceneId, std::string name, std::vector<Entity> entities, Entity camera, const fs::path& projectPath, const fs::path& generatedPath, const std::vector<BundleInstanceInfo>& bundleInstances = {}, const ResourceList& resources = {});
 
-        static std::string createBundle(const std::filesystem::path& bundlePath, EntityRegistry* registry, const std::vector<Entity>& registryEntities, const fs::path& projectPath, const fs::path& generatedPath);
+        static std::string createBundle(const std::filesystem::path& bundlePath, EntityRegistry* registry, const std::vector<Entity>& registryEntities, const fs::path& projectPath, const fs::path& generatedPath, const ResourceList& resources = {});
         static std::string createBundleHeader(const std::filesystem::path& bundlePath);
 
         static std::string setComponent(EntityRegistry* scene, Entity entity, ComponentType componentType, const fs::path& projectPath);

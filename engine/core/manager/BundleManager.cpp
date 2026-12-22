@@ -3,6 +3,7 @@
 
 #include "BundleManager.h"
 #include "Scene.h"
+#include "Engine.h"
 #include "EntityHandle.h"
 #include "component/BundleComponent.h"
 #include "subsystem/NetworkSystem.h"
@@ -21,8 +22,12 @@ std::function<void(Scene*, Entity)> BundleManager::scriptStopper = [](Scene* sce
     LuaBinding::cleanupLuaScripts(scene, entity);
 };
 std::vector<std::pair<Scene*, Entity>> BundleManager::stoppingEntities;
+std::vector<BundleManager::Preload> BundleManager::preloads;
 
 namespace {
+
+// seconds an instance has to take the files of its preload
+constexpr double preloadHoldTime = 10.0;
 
 // a branch is contiguous in the Transform array, up to findBranchLastIndex
 std::vector<Entity> withDescendants(Scene* scene, const std::vector<Entity>& entities) {
@@ -79,14 +84,15 @@ std::vector<BundleManager::BundleInstance>::iterator BundleManager::findInstance
     });
 }
 
-void BundleManager::registerBundle(uint32_t id, const std::string& name, std::function<bool(Scene*, Entity)> factory, std::function<bool(Scene*, Entity, bool)> destroyer) {
+void BundleManager::registerBundle(uint32_t id, const std::string& name, std::function<bool(Scene*, Entity)> factory, std::function<bool(Scene*, Entity, bool)> destroyer, std::function<ResourceList()> resources) {
     if (BundleEntry* entry = findEntry(id)) {
         entry->name = name;
         entry->factory = std::move(factory);
         entry->destroyer = std::move(destroyer);
+        entry->resources = std::move(resources);
         return;
     }
-    entries.push_back({id, name, std::move(factory), std::move(destroyer)});
+    entries.push_back({id, name, std::move(factory), std::move(destroyer), std::move(resources)});
 }
 
 Entity BundleManager::createBundle(const std::string& name, Scene* scene) {
@@ -209,6 +215,9 @@ Entity BundleManager::build(BundleEntry& entry, Scene* scene, Entity root, Entit
 
         // before init(), which may ask for the owner
         scene->getSystem<NetworkSystem>()->bundleCreated(root, id, ownsRoot, getInstances().back().entities);
+
+        if (Preload* preload = findPreload(id))
+            preload->releaseTime = Engine::getSystemTime() + preloadHoldTime;
     } catch (...) {
         Log::error("BundleManager: bundle id %u could not be registered", id);
         rollbackBuild(scene, created);
@@ -294,6 +303,74 @@ bool BundleManager::isBundleLoaded(Scene* scene, Entity rootEntity) {
     // placed without onDemand, it came with its scene
     BundleComponent* bundle = (scene && scene->isEntityCreated(rootEntity)) ? scene->findComponent<BundleComponent>(rootEntity) : nullptr;
     return bundle && !bundle->onDemand;
+}
+
+BundleManager::Preload* BundleManager::findPreload(uint32_t id) {
+    for (Preload& preload : preloads) {
+        if (preload.id == id) return &preload;
+    }
+    return nullptr;
+}
+
+bool BundleManager::preloadBundle(const std::string& name) {
+    uint32_t id = getBundleId(name);
+    if (id == 0) {
+        Log::error("BundleManager: bundle '%s' not found", name.c_str());
+        return false;
+    }
+
+    return preloadBundle(id);
+}
+
+bool BundleManager::preloadBundle(uint32_t id) {
+    BundleEntry* entry = findEntry(id);
+    if (!entry) {
+        Log::error("BundleManager: bundle id %u not found", id);
+        return false;
+    }
+
+    if (!findPreload(id)) {
+        Preload preload{id};
+        preload.preloader.start(entry->resources ? entry->resources() : ResourceList());
+        preloads.push_back(std::move(preload));
+    }
+    return true;
+}
+
+float BundleManager::getPreloadProgress(const std::string& name) {
+    return getPreloadProgress(getBundleId(name));
+}
+
+float BundleManager::getPreloadProgress(uint32_t id) {
+    Preload* preload = findPreload(id);
+    return preload ? preload->preloader.getProgress() : 0.0f;
+}
+
+void BundleManager::cancelPreload(const std::string& name) {
+    cancelPreload(getBundleId(name));
+}
+
+void BundleManager::cancelPreload(uint32_t id) {
+    for (auto it = preloads.begin(); it != preloads.end(); ++it) {
+        if (it->id == id) {
+            it->preloader.release();
+            preloads.erase(it);
+            return;
+        }
+    }
+}
+
+void BundleManager::updatePreloads() {
+    for (size_t i = 0; i < preloads.size();) {
+        if (!preloads[i].preloader.update()) return;
+
+        const double releaseTime = preloads[i].releaseTime;
+        if (releaseTime > 0.0 && Engine::getSystemTime() > releaseTime) {
+            cancelPreload(preloads[i].id);
+        } else {
+            i++;
+        }
+    }
 }
 
 bool BundleManager::release(Scene* scene, Entity rootEntity, bool keepRoot) {
@@ -398,6 +475,10 @@ void BundleManager::forgetInstances(Scene* scene) {
 }
 
 void BundleManager::clearAll() {
+    for (Preload& preload : preloads) {
+        preload.preloader.release();
+    }
+    preloads.clear();
     entries.clear();
     getInstances().clear();
     stoppingEntities.clear();

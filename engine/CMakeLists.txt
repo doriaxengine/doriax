@@ -934,6 +934,7 @@ set(DORIAX_SRCS
     core/io/FileData.cpp
     core/io/ResourcePack.cpp
     core/manager/BundleManager.cpp
+    core/manager/ResourcePreloader.cpp
     core/manager/SceneManager.cpp
     core/io/UserSettings.cpp
     core/math/AABB.cpp

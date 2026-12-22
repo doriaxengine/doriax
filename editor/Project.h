@@ -607,7 +607,7 @@ namespace doriax::editor{
         void pauseEngineScene(Scene* scene, bool pause) const;
 
         void registerSceneManager();
-        SceneResources collectPlaySceneResources(uint32_t sceneId);
+        ResourceList collectPlaySceneResources(uint32_t sceneId);
         void registerBundleManager();
         void unloadOnDemandBundles(SceneProject* sceneProject);
         void restorePlayBundleEntities(SceneProject* sceneProject);
@@ -633,8 +633,8 @@ namespace doriax::editor{
         // Runs transform over every stored asset reference (component textures and cubemap
         // faces, model and sound filenames, text fonts), rewriting the value in place.
         static bool visitAssetPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
-        // The files of those references, for SceneManager::preloadScene()
-        static SceneResources collectResourcesInRegistry(EntityRegistry* registry);
+        // The files of those references
+        static ResourceList collectResourcesInRegistry(EntityRegistry* registry);
         // Same for Lua script entries; C++ ones are build inputs kept project-relative.
         static bool visitLuaPathsInRegistry(EntityRegistry* registry, const std::function<bool(std::string&)>& transform);
         // Unwritten files go in failed
@@ -715,6 +715,9 @@ namespace doriax::editor{
         std::chrono::steady_clock::time_point nextTextureRound;
 
     public:
+        // with the files of the bundles nested in it
+        static ResourceList collectBundleResources(const std::map<fs::path, EntityBundle>& bundles, const fs::path& bundlePath);
+
         // Factory defaults, also used by the settings dialog to restore a value
         static constexpr unsigned int defaultCanvasWidth = 1280;
         static constexpr unsigned int defaultCanvasHeight = 720;

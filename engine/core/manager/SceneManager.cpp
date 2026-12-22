@@ -2,17 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 #include "SceneManager.h"
+#include "BundleManager.h"
 #include "Engine.h"
 #include "Scene.h"
 #include "object/ui/Image.h"
 #include "Log.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/AudioSystem.h"
-#include "subsystem/MeshSystem.h"
-#include "pool/TexturePool.h"
-#include "pool/TextureDataPool.h"
-#include "pool/SoundPool.h"
-#include "thread/ResourceLoad.h"
 #include "thread/ResourceProgress.h"
 
 #include <algorithm>
@@ -232,7 +228,7 @@ void SceneManager::registerScene(uint32_t id, const std::string& name, std::func
     registerScene(id, name, std::move(loadFactory), std::move(addFactory), std::vector<uint32_t>{id});
 }
 
-void SceneManager::registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::function<void()> addFactory, const std::vector<uint32_t>& sceneIds, std::function<SceneResources()> resources) {
+void SceneManager::registerScene(uint32_t id, const std::string& name, std::function<void()> loadFactory, std::function<void()> addFactory, const std::vector<uint32_t>& sceneIds, std::function<ResourceList()> resources) {
     std::vector<uint32_t> stackSceneIds = buildSceneStackIds(id, sceneIds);
 
     // Overwrite if the id already exists
@@ -551,12 +547,8 @@ bool SceneManager::preloadScene(uint32_t id) {
     }
 
     // started at the end of the frame, not inside the calling script
-    Preload* preload = findPreload(id);
-    if (!preload) {
+    if (!findPreload(id)) {
         preloads.push_back({id});
-    } else if (preload->cancelled) {
-        preload->cancelled = false;
-        preload->started = false;
     }
     return true;
 }
@@ -567,12 +559,7 @@ float SceneManager::getPreloadProgress(const std::string& name) {
 
 float SceneManager::getPreloadProgress(uint32_t id) {
     Preload* preload = findPreload(id);
-    if (!preload || !preload->started || preload->cancelled) return 0.0f;
-    if (preload->total == 0) return 1.0f;
-
-    const SceneResources& pending = preload->pending;
-    size_t remaining = pending.textures.size() + pending.sounds.size() + pending.models.size();
-    return (float)(preload->total - remaining) / (float)preload->total;
+    return preload ? preload->preloader.getProgress() : 0.0f;
 }
 
 void SceneManager::cancelPreload(const std::string& name) {
@@ -580,32 +567,22 @@ void SceneManager::cancelPreload(const std::string& name) {
 }
 
 void SceneManager::cancelPreload(uint32_t id) {
-    Preload* preload = findPreload(id);
-    if (!preload) return;
-
-    // loads in flight still end, then everything no scene uses is released
-    preload->cancelled = true;
-    preload->held.clear();
-    if (!Engine::isAsyncLoading()) {
-        preload->pending.textures.clear();
-        preload->pending.sounds.clear();
+    for (auto it = preloads.begin(); it != preloads.end(); ++it) {
+        if (it->id == id) {
+            it->preloader.release();
+            preloads.erase(it);
+            return;
+        }
     }
 }
 
 void SceneManager::startPreload(uint32_t id) {
     SceneEntry* entry = findEntry(id);
-    Preload* preload = findPreload(id);
-    if (!entry || !preload) return;
+    if (!entry) return;
 
     // copied, a resource function can register scenes and add preloads
     std::vector<uint32_t> sceneIds = entry->sceneIds;
-    SceneResources pending = preload->pending;
-
-    auto addFile = [](std::vector<std::string>& files, const std::string& file) {
-        if (std::find(files.begin(), files.end(), file) == files.end()) {
-            files.push_back(file);
-        }
-    };
+    ResourceList pending;
 
     for (uint32_t sceneId : sceneIds) {
         // a running scene has its files already
@@ -615,111 +592,24 @@ void SceneManager::startPreload(uint32_t id) {
         SceneEntry* sceneEntry = findEntry(sceneId);
         if (!sceneEntry || !sceneEntry->resources) continue;
 
-        SceneResources resources = sceneEntry->resources();
-        for (const Texture& texture : resources.textures) {
-            auto sameRender = [&texture](const Texture& other) { return other.getRenderId() == texture.getRenderId(); };
-            if (std::none_of(pending.textures.begin(), pending.textures.end(), sameRender)) {
-                pending.textures.push_back(texture);
-            }
-        }
-        for (const std::string& sound : resources.sounds) {
-            addFile(pending.sounds, sound);
-        }
-        for (const std::string& model : resources.models) {
-            addFile(pending.models, model);
-        }
+        ResourcePreloader::addFiles(pending, sceneEntry->resources());
     }
 
-    preload = findPreload(id);
-    if (!preload) return;
-
-    preload->started = true;
-    preload->total = pending.textures.size() + pending.sounds.size() + pending.models.size();
-    preload->pending = std::move(pending);
-}
-
-void SceneManager::releasePreload(Preload& preload) {
-    preload.held.clear();
-    for (const auto& release : preload.releases) {
-        release();
+    if (Preload* preload = findPreload(id)) {
+        preload->preloader.start(std::move(pending));
     }
-    preload.releases.clear();
 }
 
 void SceneManager::updatePreloads() {
-    // a synchronous load stalls this thread, so only one goes per frame
-    const bool oneFile = !Engine::isAsyncLoading();
-    // behind what the running scenes ask for
-    ResourceLoadToken::BackgroundScope background;
-
     // by index, a resource function can add a preload
-    for (size_t i = 0; i < preloads.size();) {
-        if (!preloads[i].started && !preloads[i].cancelled) {
+    for (size_t i = 0; i < preloads.size(); i++) {
+        if (!preloads[i].preloader.isStarted()) {
             startPreload(preloads[i].id);
         }
-
-        Preload& preload = preloads[i];
-        SceneResources& pending = preload.pending;
-
-        auto keep = [&preload](std::shared_ptr<void> data, std::function<void()> release) {
-            if (!data) return;
-            if (!preload.cancelled) preload.held.push_back(std::move(data));
-            preload.releases.push_back(std::move(release));
-        };
-
-        // true once a load ended, keeping what it loaded
-        auto finished = [&keep](const auto& result, std::function<void()> release) {
-            if (result.state == ResourceLoadState::Loading) return false;
-            keep(result.data, std::move(release));
-            return true;
-        };
-
-        for (auto it = pending.textures.begin(); it != pending.textures.end();) {
-            const std::string id = it->getId();
-            const std::string renderId = it->getRenderId();
-            auto release = [id, renderId]() {
-                TexturePool::remove(renderId);
-                TextureDataPool::remove(id);
-            };
-
-            // on the GPU for a running scene, held so the switch does not free it
-            if (std::shared_ptr<TextureRender> render = TexturePool::get(renderId)) {
-                keep(render, release);
-                it = pending.textures.erase(it);
-                continue;
-            }
-
-            it = finished(it->load(), release) ? pending.textures.erase(it) : it + 1;
-            if (oneFile) return;
-        }
-
-        for (auto it = pending.sounds.begin(); it != pending.sounds.end();) {
-            const std::string name = *it;
-            auto release = [name]() { SoundPool::remove(name); };
-            it = finished(SoundPool::loadFromFile(name, name), release) ? pending.sounds.erase(it) : it + 1;
-            if (oneFile) return;
-        }
-
-        for (auto it = pending.models.begin(); it != pending.models.end();) {
-            std::shared_ptr<void> data;
-            if (!MeshSystem::preloadModel(*it, data)) {
-                ++it;
-                continue;
-            }
-
-            const std::string file = *it;
-            keep(data, [file]() { MeshSystem::releasePreloadedModel(file); });
-            it = pending.models.erase(it);
-        }
-
-        const bool inFlight = !pending.textures.empty() || !pending.sounds.empty() || !pending.models.empty();
-        if (preload.cancelled && !inFlight) {
-            releasePreload(preload);
-            preloads.erase(preloads.begin() + i);
-        } else {
-            i++;
-        }
+        if (!preloads[i].preloader.update()) return;
     }
+
+    BundleManager::updatePreloads();
 }
 
 void SceneManager::updateLoading() {
@@ -922,12 +812,8 @@ void SceneManager::clearAll() {
     loadingSceneShown = false;
     loadingHolds = 0;
 
-    // a model still parsing would keep its build open
     for (Preload& preload : preloads) {
-        for (const std::string& model : preload.pending.models) {
-            MeshSystem::cancelPreloadModel(model);
-        }
-        releasePreload(preload);
+        preload.preloader.release();
     }
     preloads.clear();
 }

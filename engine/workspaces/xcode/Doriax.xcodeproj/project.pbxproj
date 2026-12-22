@@ -71,10 +71,14 @@
 		1787AD8E2F673CE000DB1D75 /* BundleComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 1787AD8D2F673CE000DB1D75 /* BundleComponent.h */; };
 		1787AD942F6C333300DB1D75 /* SceneManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1787AD922F6C333300DB1D75 /* SceneManager.cpp */; };
 		1787AD952F6C333300DB1D75 /* BundleManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1787AD902F6C333300DB1D75 /* BundleManager.cpp */; };
+		F2C36FF32708CEB0045F68A2 /* ResourcePreloader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7AD5EE20D08BF9EE0874F180 /* ResourcePreloader.cpp */; };
 		1787AD962F6C333300DB1D75 /* SceneManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 1787AD912F6C333300DB1D75 /* SceneManager.h */; };
 		1787AD972F6C333300DB1D75 /* BundleManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 1787AD8F2F6C333300DB1D75 /* BundleManager.h */; };
+		F2B334C7FB50169292E98DB3 /* ResourceList.h in Headers */ = {isa = PBXBuildFile; fileRef = 25496522E2FDF09515A8A1FA /* ResourceList.h */; };
+		82124A7D301B09BCCC6E8793 /* ResourcePreloader.h in Headers */ = {isa = PBXBuildFile; fileRef = 4E5A6846454FE9BB466ED3D9 /* ResourcePreloader.h */; };
 		1787AD982F6C333300DB1D75 /* SceneManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1787AD922F6C333300DB1D75 /* SceneManager.cpp */; };
 		1787AD992F6C333300DB1D75 /* BundleManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1787AD902F6C333300DB1D75 /* BundleManager.cpp */; };
+		9FF34B2E93AEAEDE52B40A6C /* ResourcePreloader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7AD5EE20D08BF9EE0874F180 /* ResourcePreloader.cpp */; };
 		1789660C2F1D764600E89E52 /* ShaderDataSerializer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1789660B2F1D764600E89E52 /* ShaderDataSerializer.cpp */; };
 		1789660D2F1D764600E89E52 /* ShaderDataSerializer.h in Headers */ = {isa = PBXBuildFile; fileRef = 1789660A2F1D764600E89E52 /* ShaderDataSerializer.h */; };
 		1789660E2F1D764600E89E52 /* ShaderDataSerializer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1789660B2F1D764600E89E52 /* ShaderDataSerializer.cpp */; };
@@ -1604,7 +1608,10 @@
 		D0F1A2B43058741F00F220CC /* ShaderParameters.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ShaderParameters.cpp; sourceTree = "<group>"; };
 		1787AD8D2F673CE000DB1D75 /* BundleComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BundleComponent.h; sourceTree = "<group>"; };
 		1787AD8F2F6C333300DB1D75 /* BundleManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BundleManager.h; sourceTree = "<group>"; };
+		25496522E2FDF09515A8A1FA /* ResourceList.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ResourceList.h; sourceTree = "<group>"; };
+		4E5A6846454FE9BB466ED3D9 /* ResourcePreloader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ResourcePreloader.h; sourceTree = "<group>"; };
 		1787AD902F6C333300DB1D75 /* BundleManager.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = BundleManager.cpp; sourceTree = "<group>"; };
+		7AD5EE20D08BF9EE0874F180 /* ResourcePreloader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ResourcePreloader.cpp; sourceTree = "<group>"; };
 		1787AD912F6C333300DB1D75 /* SceneManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneManager.h; sourceTree = "<group>"; };
 		1787AD922F6C333300DB1D75 /* SceneManager.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SceneManager.cpp; sourceTree = "<group>"; };
 		1789660A2F1D764600E89E52 /* ShaderDataSerializer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ShaderDataSerializer.h; sourceTree = "<group>"; };
@@ -3483,7 +3490,10 @@
 			isa = PBXGroup;
 			children = (
 				1787AD8F2F6C333300DB1D75 /* BundleManager.h */,
+				25496522E2FDF09515A8A1FA /* ResourceList.h */,
+				4E5A6846454FE9BB466ED3D9 /* ResourcePreloader.h */,
 				1787AD902F6C333300DB1D75 /* BundleManager.cpp */,
+				7AD5EE20D08BF9EE0874F180 /* ResourcePreloader.cpp */,
 				1787AD912F6C333300DB1D75 /* SceneManager.h */,
 				1787AD922F6C333300DB1D75 /* SceneManager.cpp */,
 			);
@@ -6248,6 +6258,8 @@
 				71D74958296731F200348AB8 /* Tilemap.h in Headers */,
 				1787AD962F6C333300DB1D75 /* SceneManager.h in Headers */,
 				1787AD972F6C333300DB1D75 /* BundleManager.h in Headers */,
+				F2B334C7FB50169292E98DB3 /* ResourceList.h in Headers */,
+				82124A7D301B09BCCC6E8793 /* ResourcePreloader.h in Headers */,
 				71BE623F25B1DB9E006D6E02 /* LuaBinding.h in Headers */,
 				17145B362FF7FC3B00543CB7 /* Light2DComponent.h in Headers */,
 				26FACDB1F06BF12FF889F0E4 /* Skin2DComponent.h in Headers */,
@@ -7567,6 +7579,7 @@
 				71E824952A9C242B00C8E6F2 /* PhysicsSystem.cpp in Sources */,
 				1787AD942F6C333300DB1D75 /* SceneManager.cpp in Sources */,
 				1787AD952F6C333300DB1D75 /* BundleManager.cpp in Sources */,
+				F2C36FF32708CEB0045F68A2 /* ResourcePreloader.cpp in Sources */,
 				713D8295259D307F00567F9F /* UserSettings.cpp in Sources */,
 				71A41CB629AC3D7C006953D3 /* SokolCmdQueue.cpp in Sources */,
 				7105A56B28B305B20092EA05 /* UtilClassesLua.cpp in Sources */,
@@ -7791,6 +7804,7 @@
 				71E824942A9C242B00C8E6F2 /* PhysicsSystem.cpp in Sources */,
 				1787AD982F6C333300DB1D75 /* SceneManager.cpp in Sources */,
 				1787AD992F6C333300DB1D75 /* BundleManager.cpp in Sources */,
+				9FF34B2E93AEAEDE52B40A6C /* ResourcePreloader.cpp in Sources */,
 				7162FE102596A5BE0075B97D /* SokolCamera.cpp in Sources */,
 				71A41CB529AC3D7C006953D3 /* SokolCmdQueue.cpp in Sources */,
 				7105A56A28B305B20092EA05 /* UtilClassesLua.cpp in Sources */,

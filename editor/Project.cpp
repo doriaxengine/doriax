@@ -975,8 +975,32 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
     return changed;
 }
 
-SceneResources editor::Project::collectResourcesInRegistry(EntityRegistry* registry) {
-    SceneResources resources;
+ResourceList editor::Project::collectBundleResources(const std::map<fs::path, EntityBundle>& bundles, const fs::path& bundlePath) {
+    ResourceList resources;
+    std::vector<fs::path> paths = {bundlePath};
+    // grows with the bundles nested in each one
+    for (size_t i = 0; i < paths.size(); i++) {
+        auto it = bundles.find(paths[i]);
+        if (it == bundles.end() || !it->second.registry) {
+            continue;
+        }
+        EntityRegistry* registry = it->second.registry.get();
+        ResourcePreloader::addFiles(resources, collectResourcesInRegistry(registry));
+
+        auto nested = registry->getComponentArray<BundleComponent>();
+        for (size_t n = 0; n < nested->size(); n++) {
+            const fs::path path = nested->getComponentFromIndex(n).path;
+            if (!path.empty() && std::find(paths.begin(), paths.end(), path) == paths.end()) {
+                paths.push_back(path);
+            }
+        }
+    }
+
+    return resources;
+}
+
+ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registry) {
+    ResourceList resources;
     if (!registry) {
         return resources;
     }
@@ -14367,7 +14391,7 @@ void editor::Project::registerSceneManager() {
 }
 
 // The Play copy when the session built one, else the open scene, else a probe of its file
-SceneResources editor::Project::collectPlaySceneResources(uint32_t sceneId) {
+ResourceList editor::Project::collectPlaySceneResources(uint32_t sceneId) {
     Scene* runtimeScene = nullptr;
     {
         std::scoped_lock lock(playSessionMutex);
@@ -14392,7 +14416,7 @@ SceneResources editor::Project::collectPlaySceneResources(uint32_t sceneId) {
         return collectResourcesInRegistry(sceneProject->scene);
     }
 
-    SceneResources resources;
+    ResourceList resources;
     std::unique_ptr<SceneProject> probe;
     try {
         probe.reset(createRuntimeCloneFromSource(sceneProject));
@@ -14566,6 +14590,10 @@ void editor::Project::registerBundleManager() {
                 bool result = unimportEntityBundle(sceneProject, capturableBundlePath, root, members, keepRoot);
                 sceneProject->isModified = wasModified;
                 return result;
+            },
+            // Resources: the files of the bundle as it is now
+            [this, capturableBundlePath]() -> ResourceList {
+                return collectBundleResources(entityBundles, capturableBundlePath);
             }
         );
     }

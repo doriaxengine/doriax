@@ -2076,6 +2076,8 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
                      "generated scene sources address instance entities through it, since their ids only exist at runtime. Register and spawn with `create_bundle_<name>`.\n";
     agentsContent += "An instance placed in a scene with `BundleComponent::onDemand` (On Demand in the editor) is only its root when the scene starts: "
                      "`BundleManager::loadBundle(scene, root)` creates its members and `unloadBundle(scene, root)` removes them, keeping the root.\n";
+    agentsContent += "`BundleManager::preloadBundle(name)` loads a bundle's files in the background before it is spawned or loaded, "
+                     "`getPreloadProgress(name)` goes from 0 to 1 and `cancelPreload(name)` drops it.\n";
     agentsContent += "Only bundles a scene instantiates and the ones listed under `standaloneBundles` in `project.yaml` are built and registered. "
                      "A bundle spawned by script alone must be in that list (Doriax Editor: Project > Bundles), otherwise `createBundle` reports it as not found.\n\n";
     agentsContent += "## Build modes\n\n";
@@ -2189,7 +2191,7 @@ std::vector<editor::BundleInstanceInfo> editor::Generator::writeBundleSources(co
 
         // Write bundle .h and .cpp files
         std::string headerContent = Factory::createBundleHeader(bundlePath);
-        std::string sourceContent = Factory::createBundle(bundlePath, bundle.registry.get(), bundle.registryEntities, projectPath, generatedPath);
+        std::string sourceContent = Factory::createBundle(bundlePath, bundle.registry.get(), bundle.registryEntities, projectPath, generatedPath, Project::collectBundleResources(entityBundles, bundlePath));
 
         std::string bundleFileName = Factory::bundleToFileName(bundlePath);
         FileUtils::writeIfChanged(generatedPath / (bundleFileName + ".h"), headerContent);
@@ -2199,7 +2201,7 @@ std::vector<editor::BundleInstanceInfo> editor::Generator::writeBundleSources(co
     return bundleInstances;
 }
 
-void editor::Generator::writeSceneSource(Scene* scene, uint32_t sceneId, const std::string& sceneName, const std::vector<Entity>& entities, const Entity camera, const fs::path& projectPath, const fs::path& projectInternalPath, std::vector<BundleInstanceInfo>& bundleInstances, const SceneResources& resources){
+void editor::Generator::writeSceneSource(Scene* scene, uint32_t sceneId, const std::string& sceneName, const std::vector<Entity>& entities, const Entity camera, const fs::path& projectPath, const fs::path& projectInternalPath, std::vector<BundleInstanceInfo>& bundleInstances, const ResourceList& resources){
     const fs::path generatedPath = getGeneratedPath(projectInternalPath);
 
     std::string sceneContent = Factory::createScene(0, scene, sceneId, sceneName, entities, camera, projectPath, generatedPath, bundleInstances, resources);
@@ -2358,7 +2360,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     for (const auto& sceneData : scenes) {
         std::string sceneName = Factory::sceneToFileName(sceneData.id, sceneData.name);
         mainContent += "void create_" + sceneName + "(Scene* scene);\n";
-        mainContent += "SceneResources resources_" + sceneName + "();\n";
+        mainContent += "ResourceList resources_" + sceneName + "();\n";
     }
     mainContent += "extern \"C\" void initScripts(doriax::Scene* scene);\n";
     mainContent += "extern \"C\" void cleanupScripts(doriax::Scene* scene);\n";
@@ -2584,7 +2586,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         fs::path noExt = bundles[i].bundlePath;
         noExt.replace_extension();
         std::string bundleName = noExt.generic_string();
-        mainContent += "    BundleManager::registerBundle(" + std::to_string(i + 1) + ", \"" + bundleName + "\", " + bundles[i].functionName + ");\n";
+        mainContent += "    BundleManager::registerBundle(" + std::to_string(i + 1) + ", \"" + bundleName + "\", " + bundles[i].functionName + ", nullptr, " + Factory::bundleToResourcesFunctionName(bundles[i].bundlePath) + ");\n";
     }
     if (!bundles.empty()) {
         // so a spawned instance runs its scripts
