@@ -140,6 +140,15 @@ std::set<std::string> NativePlugin::warnedPlugins;
 
 FunctionSubscribe<void(std::string, std::string, std::vector<PluginValue>)> NativePlugin::onEvent;
 
+void NativePlugin::updatePlugins(){
+    // by name, as a plugin may add or remove others
+    for (auto it = plugins.begin(); it != plugins.end(); ){
+        const std::string name = it->first;
+        it->second->onUpdate();
+        it = plugins.upper_bound(name);
+    }
+}
+
 void NativePlugin::dispatchEvents(){
     std::vector<std::function<void()>> events;
     {

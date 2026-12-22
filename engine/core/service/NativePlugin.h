@@ -204,6 +204,7 @@ namespace doriax {
 
         virtual void onCreate() {}
         virtual void onDestroy() {}
+        virtual void onUpdate() {}
         virtual void onPause() {}
         virtual void onResume() {}
 
@@ -240,6 +241,7 @@ namespace doriax {
         static bool hasPlatformPlugin(const std::string& name);
 
         // Called by Engine
+        static void updatePlugins();
         static void dispatchEvents();
         static void clearSubscriptions();
         static void removeSubscriptionsByTag(const std::string& substring);

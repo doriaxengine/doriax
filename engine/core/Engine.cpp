@@ -1339,6 +1339,8 @@ void Engine::runFrame(bool draw){
 #endif
 
     if (gameView) {
+        NativePlugin::updatePlugins();
+
         // ad, purchase and plugin events the platform sent since the last frame
         AdMob::dispatchEvents();
         InAppPurchase::dispatchEvents();
