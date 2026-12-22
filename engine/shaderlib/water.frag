@@ -2,7 +2,7 @@
 
 in vec3 v_position;
 in vec3 v_normal;
-in float v_waveHeight;
+in vec2 v_gridPosition;
 
 out vec4 g_finalColor;
 
@@ -22,7 +22,9 @@ uniform u_fs_waterParams {
     vec4 refraction;               // x = distortion, y = 1 when this pass has the scene copy
     vec4 refractionRect;           // xy = view origin, zw = view size, in scene copy uv
     vec4 caustics;                 // x = strength, y = 1 / cell size
+    vec4 waves[4];                 // as in water_waves.glsl
     vec4 waveScale;                // x = longest wavelength, yz = its direction on world XZ, w = wavelengths its crests have run
+    vec4 waveParams;               // x = crest steepness
     vec4 exclusionCount;           // x = volumes keeping the water out
     vec4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
     vec4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = 0 box, 1 sphere, 2 hull; y = hull map layer
@@ -112,6 +114,7 @@ float clampedDot(vec3 x, vec3 y){
 #include "includes/srgb.glsl"
 #include "includes/brdf.glsl"
 #include "includes/punctual.glsl"
+#include "includes/water_waves.glsl"
 
 #ifdef USE_FRAGMENT_HOOKS
     #include "includes/hooks_water_fs.glsl"
@@ -329,6 +332,26 @@ vec3 getRippleNormal(vec2 worldXZ){
     return normalize(vec3(n1.xy + n2.xy, n1.z * n2.z));
 }
 
+// also of the waves the grid is too coarse to move with
+vec3 getWaveNormal(out float height, out float detail){
+    vec2 dx = dFdx(v_gridPosition);
+    vec2 dy = dFdy(v_gridPosition);
+    vec3 tangent = vec3(1.0, 0.0, 0.0);
+    vec3 binormal = vec3(0.0, 0.0, 1.0);
+    height = 0.0;
+    detail = 0.0;
+    for (int i = 0; i < 4; i++){
+        vec4 wave = water.waves[i];
+        // narrower than a few pixels they would only sparkle, the roughness takes them over
+        float perPixel = length(vec2(dot(wave.xy, dx), dot(wave.xy, dy))) / (2.0 * M_PI);
+        float kept = 1.0 - smoothstep(0.08, 0.4, perPixel);
+        wave.z *= kept;
+        height += getWaterWave(wave, v_gridPosition, water.waveParams.x, tangent, binormal).y;
+        detail += 0.25 * kept;
+    }
+    return normalize(cross(binormal, tangent));
+}
+
 // one level, so it needs no derivatives inside a branch
 vec2 sampleWake(vec2 uv){
     return textureLod(sampler2D(u_waterWakeTexture, u_waterWake_smp), uv, 0.0).rg;
@@ -387,9 +410,9 @@ void main(){
     // logical, so screen lookups ignore the viewport origin and the target size
     vec4 clip = water.viewProjection * vec4(v_position, 1.0);
 
-    // waves narrower than a few pixels would only sparkle, the roughness takes them over
-    float waveDetail = 1.0 - smoothstep(0.04, 0.35, footprint / max(water.waveScale.x, 0.01));
-    vec3 waveNormal = normalize(mix(vec3(0.0, 1.0, 0.0), v_normal, waveDetail));
+    float waveHeight;
+    float waveDetail;
+    vec3 waveNormal = getWaveNormal(waveHeight, waveDetail);
 
     vec2 wakeSlope;
     vec2 wake = getWake(v_position.xz, wakeSlope);
@@ -423,7 +446,7 @@ void main(){
     float sunlight = 0.0; // directional light on the surface, for the caustics
     float roughness = mix(max(water.surface.z, 0.3), water.surface.z, waveDetail);
     float alphaRoughness = max(roughness * roughness, 0.0005);
-    float crest = clamp(v_waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
+    float crest = clamp(waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
 
     if (water.flags.x > 0.5){
         for (int i = 0; i < MAX_LIGHTS; ++i){
@@ -597,7 +620,7 @@ void main(){
         }
     }else{
         // from below the sky shows only through Snell's window, the rest mirrors the depths
-        vec3 below = normalize(mix(-v_normal, n, 0.35));
+        vec3 below = normalize(mix(-waveNormal, n, 0.35));
         float cosView = clampedDot(below, v);
         float window = smoothstep(0.62, 0.72, cosView);
         vec3 refracted = refract(-v, below, 1.33);

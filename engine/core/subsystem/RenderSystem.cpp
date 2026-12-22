@@ -9381,11 +9381,12 @@ namespace {
         Vector2 direction; // on world XZ
         float amplitude;
         float wavelength;
+        float lift; // share of the amplitude that moves the grid, the rest only shades it
     };
 
     // the waves water.vert sums, from the authored wave settings
     void getWaterWaves(const WaterComponent& water, WaterWave (&waves)[WATER_WAVE_COUNT]){
-        static const float lengthScale[WATER_WAVE_COUNT] = {1.0f, 0.61f, 0.38f, 0.24f};
+        static const float lengthScale[WATER_WAVE_COUNT] = {1.0f, 0.61f, 0.38f, WATER_SHORTEST_WAVE};
         static const float angleOffset[WATER_WAVE_COUNT] = {0.0f, 0.47f, -0.39f, 0.83f}; // radians
 
         float scaleSum = 0.0f;
@@ -9402,6 +9403,9 @@ namespace {
             waves[i].direction = Vector2(std::cos(angle), -std::sin(angle)); // +X rotated around Y
             waves[i].wavelength = length * lengthScale[i];
             waves[i].amplitude = height * lengthScale[i] / scaleSum; // crests in phase reach waveHeight
+            // under two cells the grid would show another wave, a longer one that runs faster
+            const float cells = waves[i].wavelength / std::max(water.cellSize, 0.0001f);
+            waves[i].lift = std::clamp((cells - 2.0f) / (WATER_WAVE_CELLS - 2.0f), 0.0f, 1.0f);
         }
     }
 
@@ -9430,7 +9434,7 @@ namespace {
 
         for (int i = 0; i < WATER_WAVE_COUNT; i++){
             const Vector2& d = waves[i].direction;
-            const float a = waves[i].amplitude;
+            const float a = waves[i].amplitude * waves[i].lift;
             const float k = WATER_TWO_PI / waves[i].wavelength;
             const float f = k * (d.x * p.x + d.y * p.y) - water.wavePhase[i];
             const float s = std::sin(f);
@@ -10207,6 +10211,9 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     const float halfDepth = std::abs(water.size.y) * 0.5f;
     water.aabb = AABB(-halfWidth, -height, -halfDepth, halfWidth, height, halfDepth);
 
+    water.cellSize = std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
+        (float)std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
+
     AABB flat(-halfWidth, 0.0f, -halfDepth, halfWidth, 0.0f, halfDepth);
     water.worldAABB = transform.modelMatrix * flat;
     water.worldAABB.setExtents(
@@ -10313,14 +10320,16 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     if (isRenderingFlipped(camera)){
         vsParams.viewProjectionMatrix = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * vsParams.viewProjectionMatrix;
     }
-    for (int i = 0; i < WATER_WAVE_COUNT; i++){
-        vsParams.waves[i] = Vector4(waves[i].direction.x, waves[i].direction.y, waves[i].amplitude, waves[i].wavelength);
-    }
-    vsParams.phases = Vector4(water.wavePhase[0], water.wavePhase[1], water.wavePhase[2], water.wavePhase[3]);
-    vsParams.params = Vector4(getWaterSteepness(water, waves), 0.0f, 0.0f, 0.0f);
-    vsParams.pixelSnap = pixelSnap;
-
+    const float steepness = getWaterSteepness(water, waves);
     fs_water_t fsParams;
+    for (int i = 0; i < WATER_WAVE_COUNT; i++){
+        const Vector2 waveNumber = waves[i].direction * (WATER_TWO_PI / waves[i].wavelength);
+        fsParams.waves[i] = Vector4(waveNumber.x, waveNumber.y, waves[i].amplitude, water.wavePhase[i]);
+        vsParams.waves[i] = fsParams.waves[i];
+        vsParams.waves[i].z *= waves[i].lift;
+    }
+    vsParams.params = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    vsParams.pixelSnap = pixelSnap;
     fsParams.viewProjection = camera.viewProjectionMatrix;
     fsParams.invViewProjection = camera.viewProjectionMatrix.inverse();
     fsParams.reflectionViewProjection = water.reflectionViewProjection;
@@ -10341,6 +10350,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     fsParams.refractionRect = currentSceneCopyRect;
     fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
+    fsParams.waveParams = Vector4(steepness, 0.0f, 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
     if (wake){
         const float texel = water.wakeTexelSize;

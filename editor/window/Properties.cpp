@@ -9746,10 +9746,15 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Subdivisions"), "water_surface");
     RowSettings subdivisionSettings;
     subdivisionSettings.sliderValues = &waterSubdivisionValues;
-    subdivisionSettings.help = "Grid cells along each side. Short waves need more cells to keep their shape.";
+    subdivisionSettings.help = "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
     propertyRow(RowPropertyType::Vector2, cpType, "size", "Size", sceneProject, entities);
     propertyRow(RowPropertyType::UIntSlider, cpType, "subdivisions", "Subdivisions", sceneProject, entities, subdivisionSettings);
     endTable();
+    const float shortestLifted = water.cellSize * WATER_WAVE_CELLS;
+    if (water.waveHeight > 0.0f && water.waveLength * WATER_SHORTEST_WAVE < shortestLifted){
+        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. The shortest one is %.1f, and more Subdivisions or a smaller Size lift it.",
+            ICON_FA_CIRCLE_INFO, shortestLifted, water.waveLength * WATER_SHORTEST_WAVE);
+    }
 
     ImGui::SeparatorText("Color");
     beginTable(cpType, getLabelSize("Shallow Color"), "water_color");

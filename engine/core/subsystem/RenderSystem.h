@@ -217,8 +217,7 @@ namespace doriax{
 	typedef struct vs_water_t {
 		Matrix4 modelMatrix;
 		Matrix4 viewProjectionMatrix; // render matrix, Y-flipped for offscreen GL passes
-		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction, z = amplitude, w = wavelength
-		Vector4 phases;
+		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction times the wave number, z = amplitude, w = phase
 		Vector4 params; // x = crest steepness
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 	} vs_water_t;
@@ -239,7 +238,9 @@ namespace doriax{
 		Vector4 refraction;    // x = distortion, y = 1 when this pass has the scene copy
 		Vector4 refractionRect; // xy = view origin, zw = view size, in scene copy uv
 		Vector4 caustics;      // x = strength, y = 1 / cell size
+		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
+		Vector4 waveParams;    // x = crest steepness
 		Vector4 exclusionCount; // x = volumes keeping the water out
 		Vector4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
 		Vector4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = shape, y = hull map layer
