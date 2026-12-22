@@ -16,6 +16,7 @@ namespace{
     // what all instances of a model share
     struct ModelCache {
         std::map<int, uint64_t> hashes;
+        std::map<VertexRun, VertexBoxesRef> boxes;
     };
 
     // the editor's thumbnails load models on their own thread
@@ -101,6 +102,10 @@ uint64_t ModelPool::getBufferHash(const std::shared_ptr<tinygltf::Model>& model,
         const tinygltf::BufferView& view = model->bufferViews[bufferView];
         return MeshLodPool::hash(0, model->buffers[view.buffer].data.data() + view.byteOffset, view.byteLength);
     });
+}
+
+VertexBoxesRef ModelPool::getVertexBoxes(const std::shared_ptr<tinygltf::Model>& model, const VertexRun& run, const std::function<VertexBoxesRef()>& compute){
+    return getShared(model, &ModelCache::boxes, run, compute);
 }
 
 std::shared_ptr<ObjModelData> ModelPool::getObj(const std::string& id){

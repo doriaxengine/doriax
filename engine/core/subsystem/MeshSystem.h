@@ -334,7 +334,8 @@ namespace doriax{
         bool createOrUpdateModel(Entity entity, ModelComponent& model);
 
         static bool readAttributeElement(Buffer* buffer, const Attribute& attribute, unsigned int index, unsigned int element, float& out);
-        void calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin = nullptr);
+        // with the model its instances share the boxes of its vertices
+        void calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin = nullptr, const std::shared_ptr<tinygltf::Model>& gltfModel = nullptr);
 
         void load() override;
         void draw() override;

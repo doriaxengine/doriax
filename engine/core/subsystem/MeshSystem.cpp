@@ -3010,7 +3010,7 @@ bool MeshSystem::readAttributeElement(Buffer* buffer, const Attribute& attribute
     return true;
 }
 
-void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin){
+void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, const std::shared_ptr<tinygltf::Model>& gltfModel){
     std::map<std::string, Buffer*> buffers;
 
     if (mesh.buffer.getSize() > 0){
@@ -3068,23 +3068,57 @@ void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin){
         if (influences > 0 && skin->bonesAABB.empty())
             skin->bonesAABB.resize(skin->bonesMatrix.size());
 
-        int verticesize = int(vertexAttr.getCount());
-        for (int v = 0; v < verticesize; v++){
-            Vector3 position = vertexBuffer->getVector3(&vertexAttr, v);
-            mesh.verticesAABB.merge(position);
+        const size_t numBones = influences > 0 ? skin->bonesAABB.size() : 0;
 
-            for (unsigned int e = 0; e < influences; e++){
-                float weight = 0;
-                float boneId = 0;
-                if (!readAttributeElement(boneWeightBuffer, boneWeightAttr, v, e, weight)) continue;
-                if (weight == 0) continue; // a zero weight never moves the vertex
-                if (!readAttributeElement(boneIdBuffer, boneIdAttr, v, e, boneId)) continue;
+        auto compute = [&]() -> VertexBoxesRef {
+            auto boxes = std::make_shared<VertexBoxes>();
+            boxes->bones.resize(numBones);
 
-                int bone = (int)boneId;
-                if (bone >= 0 && static_cast<size_t>(bone) < skin->bonesAABB.size()){
-                    skin->bonesAABB[bone].merge(position);
+            int verticesize = int(vertexAttr.getCount());
+            for (int v = 0; v < verticesize; v++){
+                Vector3 position = vertexBuffer->getVector3(&vertexAttr, v);
+                boxes->all.merge(position);
+
+                for (unsigned int e = 0; e < influences; e++){
+                    float weight = 0;
+                    float boneId = 0;
+                    if (!readAttributeElement(boneWeightBuffer, boneWeightAttr, v, e, weight)) continue;
+                    if (weight == 0) continue; // a zero weight never moves the vertex
+                    if (!readAttributeElement(boneIdBuffer, boneIdAttr, v, e, boneId)) continue;
+
+                    int bone = (int)boneId;
+                    if (bone >= 0 && static_cast<size_t>(bone) < numBones){
+                        boxes->bones[bone].merge(position);
+                    }
                 }
             }
+            return boxes;
+        };
+
+        VertexBoxesRef boxes;
+        if (gltfModel){
+            VertexRun run = {vertexAttr.getCount(), influences, numBones};
+            size_t used = 3;
+            auto addAttribute = [&](const Buffer* buffer, const Attribute& attribute){
+                run[used++] = (size_t)buffer->getData();
+                run[used++] = buffer->getSize();
+                run[used++] = buffer->getStride();
+                run[used++] = attribute.getOffset();
+                run[used++] = (size_t)attribute.getDataType();
+            };
+            addAttribute(vertexBuffer, vertexAttr);
+            if (influences > 0){
+                addAttribute(boneIdBuffer, boneIdAttr);
+                addAttribute(boneWeightBuffer, boneWeightAttr);
+            }
+            boxes = ModelPool::getVertexBoxes(gltfModel, run, compute);
+        }else{
+            boxes = compute();
+        }
+
+        mesh.verticesAABB.merge(boxes->all);
+        for (size_t b = 0; b < numBones; b++){
+            skin->bonesAABB[b].merge(boxes->bones[b]);
         }
     }
 
@@ -5768,7 +5802,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
         if (useChildEntities) {
             mesh.numSubmeshes = submeshIndex; // reserved-but-skipped slots (invalid data) dropped
             reverseSubmeshes(mesh);
-            calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(meshEntity));
+            calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(meshEntity), model.gltfModel);
             mesh.needReload = true;
         }
 
@@ -6017,7 +6051,9 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
 
         reverseSubmeshes(mesh);
 
-        calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(entity));
+        // baked vertices are new in each instance
+        const bool baked = bakingFlatten || bakeMeshOffset;
+        calculateMeshAABB(mesh, scene->findComponent<SkinComponent>(entity), baked ? nullptr : model.gltfModel);
 
         if (mesh.loaded)
             mesh.needReload = true;
