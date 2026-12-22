@@ -1871,6 +1871,17 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
     if (component == ComponentType::ModelComponent && (propertyName == "filename" || propertyName == "mergeStaticMeshes")) {
         return buildModelCommand(project, sceneId, entity, propertyName, args, error);
     }
+    // Automatic would write over them, so it goes off as with Light::setCameraFar
+    if (component == ComponentType::LightComponent && (propertyName == "shadowCameraNear" || propertyName == "shadowCameraFar")) {
+        if (!valueFieldPresent(args, "number_value") || !args["number_value"].is_number()) {
+            error = "Property requires number_value.";
+            return nullptr;
+        }
+        auto multiCmd = std::make_unique<MultiPropertyCmd>();
+        multiCmd->addPropertyCmd<float>(project, sceneId, entity, component, propertyName, args["number_value"].get<float>(), onChanged);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, component, "automaticShadowCamera", false, onChanged);
+        return multiCmd.release();
+    }
     switch (property.type) {
         case PropertyType::Bool:
             if (!valueFieldPresent(args, "bool_value") || !args["bool_value"].is_boolean()) {

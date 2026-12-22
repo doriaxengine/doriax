@@ -9372,6 +9372,11 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     RowSettings settingsFloat;
     settingsFloat.secondColSize = 6 * ImGui::GetFontSize();
 
+    RowSettings settingsRange = settingsFloat;
+    if (light.type == LightType::DIRECTIONAL){
+        settingsRange.help = "How far its shadows reach while the shadow camera is Automatic. 0 reaches the camera's far plane.";
+    }
+
     RowSettings settingsCone;
     settingsCone.secondColSize = 6 * ImGui::GetFontSize();
     settingsCone.format = "%.1f";
@@ -9382,7 +9387,7 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Inner cone"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsLightType);
     propertyRow(RowPropertyType::Float, cpType, "intensity", "Intensity", sceneProject, entities, settingsFloat);
-    propertyRow(RowPropertyType::Float, cpType, "range", "Range", sceneProject, entities, settingsFloat);
+    propertyRow(RowPropertyType::Float, cpType, "range", "Range", sceneProject, entities, settingsRange);
     propertyRow(RowPropertyType::Color3L, cpType, "color", "Color", sceneProject, entities);
     if (light.type != LightType::POINT){
         propertyRow(RowPropertyType::Direction, cpType, "direction", "Direction", sceneProject, entities);
