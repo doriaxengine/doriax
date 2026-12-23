@@ -9957,6 +9957,12 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
         keysComplete = !(mesh.loaded && mesh.needReload);
     }
+    // the shaders of a model that failed to load are not known
+    auto models = sceneProject->scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; keysComplete && i < models->size(); i++) {
+        const ModelComponent& model = models->getComponentFromIndex(i);
+        keysComplete = model.filename.empty() || !model.loadedFilename.empty();
+    }
     return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
 }
 

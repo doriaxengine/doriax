@@ -13028,7 +13028,7 @@ void RenderSystem::getLoadCount(size_t& loaded, size_t& total) const{
             // Nor does a mesh with no geometry and nothing to build it, until a script fills it
             const ModelComponent* model = scene->findComponent<ModelComponent>(entity);
             const bool empty = mesh.buffer.getSize() == 0 && mesh.indices.getSize() == 0 && mesh.numExternalBuffers == 0;
-            if (empty && !tilemap && (!model || model->filename.empty()) && !scene->findComponent<TerrainComponent>(entity) &&
+            if (empty && !tilemap && (!model || model->filename.empty() || !model->needUpdateModel) && !scene->findComponent<TerrainComponent>(entity) &&
                     !scene->findComponent<SpriteComponent>(entity) && !scene->findComponent<MeshPolygonComponent>(entity))
                 continue;
         }

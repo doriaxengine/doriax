@@ -120,18 +120,21 @@ namespace doriax{
         static std::string getAsyncModelLoadScenePrefix(const Scene* scene);
         static std::string getAsyncModelLoadKey(const Scene* scene, const std::string& filename);
         std::string getAsyncModelLoadKey(const std::string& filename) const;
-        static std::shared_ptr<AsyncModelLoadResult> pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj);
+        static ResourceLoadState pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result);
         static void cancelAsyncModelLoadByKey(const std::string& key);
         // ends in a few frames unless another model asks for it
         static void releaseModelLoad(const std::string& key);
-        bool isAsyncModelLoadPending(const std::string& filename) const;
+        void releaseModelLoad(ModelComponent& model);
         static bool isAsyncModelLoadPending(const Scene* scene, const std::string& filename);
         static bool isModelPreloading(const std::string& filename);
-        // false while a preload of the file runs, or if it failed
-        static bool takePreloadedModel(const std::string& filename);
+        // no result once finished means the file is in ModelPool
+        ResourceLoadState requestModelFile(const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result);
+        static bool loadOBJFile(const std::string& filename, ObjModelData& data, std::string& warn, std::string& err);
         static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token);
         static std::shared_ptr<void> poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result);
         static std::vector<std::string> getModelSourceFiles(const std::string& poolKey, const tinygltf::Model* model);
+        bool buildGLTF(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult, bool skipEntities, bool changeRootTransform);
+        bool buildOBJ(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult);
         template<typename T>
         static bool isValidGLTFIndex(int index, const std::vector<T>& values) {
             return index >= 0 && static_cast<size_t>(index) < values.size();
@@ -281,6 +284,8 @@ namespace doriax{
         // The meshes of a model with the named morph target, and its index in each
         std::vector<std::pair<MeshComponent*, int>> findMorphTargets(Entity entity, const ModelComponent& model, const std::string& name) const;
 
+        // Loading while an asynchronous load reads the file or waits for a later frame
+        ResourceLoadState loadModel(Entity entity, const std::string filename, bool obj, bool asyncLoad, bool skipEntities, bool changeRootTransform);
         bool loadGLTF(Entity entity, const std::string filename, bool asyncLoad=false, bool skipEntities=false, bool changeRootTransform=true);
         // False when the clip has no channel for that node and path
         static bool getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys);

@@ -1434,10 +1434,6 @@ std::string MeshSystem::getAsyncModelLoadKey(const std::string& filename) const{
     return getAsyncModelLoadKey(scene, filename);
 }
 
-bool MeshSystem::isAsyncModelLoadPending(const std::string& filename) const{
-    return isModelPreloading(filename) || isAsyncModelLoadPending(scene, filename);
-}
-
 bool MeshSystem::isAsyncModelLoadPending(const Scene* scene, const std::string& filename){
     const std::string key = getAsyncModelLoadKey(scene, filename);
     std::lock_guard<std::mutex> lock(getAsyncModelMutex());
@@ -1446,11 +1442,6 @@ bool MeshSystem::isAsyncModelLoadPending(const Scene* scene, const std::string& 
 
 bool MeshSystem::isModelPreloading(const std::string& filename){
     return isAsyncModelLoadPending(nullptr, filename);
-}
-
-bool MeshSystem::takePreloadedModel(const std::string& filename){
-    std::shared_ptr<void> data;
-    return !isModelPreloading(filename) || (preloadModel(filename, data) && data);
 }
 
 bool MeshSystem::hasPendingAsyncModelLoads() const{
@@ -1517,6 +1508,14 @@ void MeshSystem::releaseModelLoad(const std::string& key){
     auto it = pendingModelLoads.find(key);
     if (it != pendingModelLoads.end()) {
         it->second.release();
+    }
+}
+
+// the file it was still loading
+void MeshSystem::releaseModelLoad(ModelComponent& model){
+    if (!model.loadingFilename.empty()){
+        releaseModelLoad(getAsyncModelLoadKey(model.loadingFilename));
+        model.loadingFilename.clear();
     }
 }
 
@@ -1654,6 +1653,18 @@ void MeshSystem::setObjFileReader(){
     });
 }
 
+bool MeshSystem::loadOBJFile(const std::string& filename, ObjModelData& data, std::string& warn, std::string& err){
+    setObjFileReader();
+    const std::string baseDir = FileData::getBaseDir(filename);
+    const bool loaded = tinyobj::LoadObj(&data.attrib, &data.shapes, &data.materials, &warn, &err, filename.c_str(), baseDir.c_str());
+    // a file that cannot be read parses as an empty one
+    if (loaded && data.shapes.empty()){
+        err += "The file is missing or has no geometry";
+        return false;
+    }
+    return loaded;
+}
+
 std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token){
     // no token for a parse on the calling thread
     const uint64_t buildId = token ? token->buildId : 0;
@@ -1671,10 +1682,8 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
         ResourceProgress::updateProgress(buildId, 0.1f);
 
         if (obj){
-            setObjFileReader();
-            std::string baseDir = FileData::getBaseDir(filename);
             result->objModel = std::make_shared<ObjModelData>();
-            result->success = tinyobj::LoadObj(&result->objModel->attrib, &result->objModel->shapes, &result->objModel->materials, &result->warn, &result->err, filename.c_str(), baseDir.c_str());
+            result->success = loadOBJFile(filename, *result->objModel, result->warn, result->err);
         }else{
             result->gltfModel = std::make_shared<tinygltf::Model>();
 
@@ -1743,7 +1752,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
     return result;
 }
 
-std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj){
+ResourceLoadState MeshSystem::pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result){
     const std::string key = getAsyncModelLoadKey(scene, filename);
 
     std::shared_future<std::shared_ptr<AsyncModelLoadResult>> future;
@@ -1763,7 +1772,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
                 }
             ).share();
 
-            return nullptr;
+            return ResourceLoadState::Loading;
         }
 
         it->second.poll();
@@ -1776,14 +1785,14 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
         auto& pendingModelLoads = getPendingModelLoads();
         pendingModelLoads.erase(key);
         ResourceProgress::failBuild(buildId);
-        return nullptr;
+        return ResourceLoadState::Failed;
     }
 
     if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready || !ResourceLoadingBudget::canProcess()){
-        return nullptr;
+        return ResourceLoadState::Loading;
     }
 
-    std::shared_ptr<AsyncModelLoadResult> result = future.get();
+    result = future.get();
     {
         std::lock_guard<std::mutex> lock(getAsyncModelMutex());
         auto& pendingModelLoads = getPendingModelLoads();
@@ -1792,7 +1801,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
 
     if (!result){
         ResourceProgress::failBuild(buildId);
-        return nullptr;
+        return ResourceLoadState::Failed;
     }
 
     if (!result->warn.empty()){
@@ -1815,10 +1824,10 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
         if (!obj && result->err.empty()){
             Log::verbose("Failed to load glTF: %s", filename.c_str());
         }
-        return result;
+        return ResourceLoadState::Failed;
     }
 
-    return result;
+    return ResourceLoadState::Finished;
 }
 
 bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>& data){
@@ -1852,14 +1861,10 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
         return true;
     }
 
-    std::shared_ptr<AsyncModelLoadResult> result = pollOrStartAsyncModelLoad(nullptr, filename, obj);
-    if (!result){
-        // no result is a load still running, unless it could not start
-        return !isModelPreloading(filename);
-    }
-
-    if (!result->success){
-        return true;
+    std::shared_ptr<AsyncModelLoadResult> result;
+    const ResourceLoadState state = pollOrStartAsyncModelLoad(nullptr, filename, obj, result);
+    if (state != ResourceLoadState::Finished){
+        return state == ResourceLoadState::Failed;
     }
 
     // the worker leaves the build open for the scene that uses the model
@@ -1867,6 +1872,28 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
 
     data = poolModelResult(poolKey, *result);
     return true;
+}
+
+ResourceLoadState MeshSystem::requestModelFile(const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result){
+    // a preload of the file fills ModelPool, parsing it here too would double the work
+    if (isModelPreloading(filename)){
+        std::shared_ptr<void> data;
+        if (!preloadModel(filename, data)){
+            return ResourceLoadState::Loading;
+        }
+        if (!data){
+            return ResourceLoadState::Failed;
+        }
+    }
+
+    // If parsed data is already cached, skip the async background-thread entirely.
+    const std::string poolKey = getModelFilenameKey(filename);
+    if (obj ? ModelPool::getObj(poolKey) != nullptr : ModelPool::getGLTF(poolKey) != nullptr){
+        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
+        return ResourceLoadState::Finished;
+    }
+
+    return pollOrStartAsyncModelLoad(scene, filename, obj, result);
 }
 
 std::shared_ptr<void> MeshSystem::poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result){
@@ -5020,30 +5047,39 @@ static void fillMorphSlots(Submesh& submesh, AttributeType first, int slots){
     }
 }
 
-bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncLoad, bool skipEntities, bool changeRootTransform){
-    const std::string poolKey = getModelFilenameKey(filename);
-
+ResourceLoadState MeshSystem::loadModel(Entity entity, const std::string filename, bool obj, bool asyncLoad, bool skipEntities, bool changeRootTransform){
     failedModelLoads.erase(filename); // an explicit load is a new attempt
 
-    // a preload of the file fills ModelPool, parsing it here too would double the work
-    if (asyncLoad && !takePreloadedModel(filename)){
-        return false;
-    }
-
-    // If parsed data is already cached, skip the async background-thread entirely.
-    if (asyncLoad && ModelPool::getGLTF(poolKey)){
-        asyncLoad = false;
-        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    if (!asyncLoad || model.loadingFilename != filename){
+        releaseModelLoad(model);
     }
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
     if (asyncLoad){
-        asyncResult = pollOrStartAsyncModelLoad(scene, filename, false);
-        if (!asyncResult || !asyncResult->success || !asyncResult->gltfModel){
-            return false;
+        const ResourceLoadState state = requestModelFile(filename, obj, asyncResult);
+        model.loadingFilename = (state == ResourceLoadState::Loading) ? filename : "";
+        if (state != ResourceLoadState::Finished){
+            return state;
         }
     }
+
     ResourceLoadingBudget::Scope budget;
+    const bool built = obj ? buildOBJ(entity, filename, asyncResult) : buildGLTF(entity, filename, asyncResult, skipEntities, changeRootTransform);
+    return built ? ResourceLoadState::Finished : ResourceLoadState::Failed;
+}
+
+bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncLoad, bool skipEntities, bool changeRootTransform){
+    return loadModel(entity, filename, false, asyncLoad, skipEntities, changeRootTransform) == ResourceLoadState::Finished;
+}
+
+bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLoad){
+    return loadModel(entity, filename, true, asyncLoad, false, false) == ResourceLoadState::Finished;
+}
+
+bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult, bool skipEntities, bool changeRootTransform){
+    const std::string poolKey = getModelFilenameKey(filename);
+    const bool asyncLoad = asyncResult != nullptr;
 
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
@@ -6437,30 +6473,9 @@ static Vector3 objFaceNormal(const tinyobj::attrib_t& attrib, const std::vector<
     return (corner[1] - corner[0]).crossProduct(corner[2] - corner[0]).normalized();
 }
 
-bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLoad){
+bool MeshSystem::buildOBJ(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult){
     const std::string poolKey = getModelFilenameKey(filename);
-
-    failedModelLoads.erase(filename); // an explicit load is a new attempt
-
-    // a preload of the file fills ModelPool, parsing it here too would double the work
-    if (asyncLoad && !takePreloadedModel(filename)){
-        return false;
-    }
-
-    // If parsed data is already cached, skip the async background-thread entirely.
-    if (asyncLoad && ModelPool::getObj(poolKey)){
-        asyncLoad = false;
-        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
-    }
-
-    std::shared_ptr<AsyncModelLoadResult> asyncResult;
-    if (asyncLoad){
-        asyncResult = pollOrStartAsyncModelLoad(scene, filename, true);
-        if (!asyncResult || !asyncResult->success || !asyncResult->objModel){
-            return false;
-        }
-    }
-    ResourceLoadingBudget::Scope budget;
+    const bool asyncLoad = asyncResult != nullptr;
 
     // An OBJ always loads into the model's own mesh
     if (!scene->findComponent<MeshComponent>(entity)) {
@@ -6489,8 +6504,6 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
     std::string warn;
     std::string err;
 
-    setObjFileReader();
-
     std::string baseDir = FileData::getBaseDir(filename);
 
     bool ret = false;
@@ -6511,7 +6524,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
             ret = true;
         }else{
             model.objModel = std::make_shared<ObjModelData>();
-            ret = tinyobj::LoadObj(&model.objModel->attrib, &model.objModel->shapes, &model.objModel->materials, &warn, &err, filename.c_str(), baseDir.c_str());
+            ret = loadOBJFile(filename, *model.objModel, warn, err);
 
             if (!warn.empty()) {
                 Log::warn("Loading OBJ model (%s): %s", filename.c_str(), warn.c_str());
@@ -6840,10 +6853,7 @@ void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
 }
 
 void MeshSystem::destroyModel(ModelComponent& model){
-    // its file may still load
-    if (model.needUpdateModel){
-        releaseModelLoad(getAsyncModelLoadKey(model.filename));
-    }
+    releaseModelLoad(model);
 
     if (model.gltfModel){
         model.gltfModel.reset();
@@ -7050,25 +7060,19 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
                 return false;
             }
 
-            bool ret = false;
-            if (isObjFile(model.filename)){
-                ret = loadOBJ(entity, model.filename, asyncLoading);
-            }else{
-                ret = loadGLTF(entity, model.filename, asyncLoading, skipEntities, false);
+            const ResourceLoadState state = loadModel(entity, model.filename, isObjFile(model.filename), asyncLoading, skipEntities, false);
+            if (state == ResourceLoadState::Loading){
+                return false;
             }
 
-            if (ret){
-                model.needUpdateModel = false;
-            }else{
-                // A load still running also returns false, its key stays in the pending map.
-                if (!asyncLoading || !isAsyncModelLoadPending(model.filename)){
-                    Log::error("Model load failed, not retrying: %s", model.filename.c_str());
-                    failedModelLoads.insert(model.filename);
-                    model.needUpdateModel = false;
-                }
+            model.needUpdateModel = false;
+            if (state == ResourceLoadState::Failed){
+                Log::error("Model load failed, not retrying: %s", model.filename.c_str());
+                failedModelLoads.insert(model.filename);
                 return false;
             }
         }else{
+            releaseModelLoad(model);
             model.loadedFilename.clear();
             model.loadedMergeStaticMeshes = false;
             model.needUpdateModel = false;
