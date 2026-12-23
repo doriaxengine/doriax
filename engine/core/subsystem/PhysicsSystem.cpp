@@ -124,6 +124,14 @@ namespace {
             new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workers);
         return *instance;
     }
+    // waking the workers takes longer than a small step
+    JPH::JobSystem& sharedPhysicsSmallJobSystem(){
+        static JPH::JobSystemSingleThreaded* instance = new JPH::JobSystemSingleThreaded(JPH::cMaxPhysicsJobs);
+        return *instance;
+    }
+    // where the workers begin to pay, in active bodies
+    constexpr unsigned int MIN_BODIES_FOR_WORKERS = 48;
+    constexpr unsigned int SOFT_BODY_COST = 10;
 #endif
 
     // POSITION/INDEX buffers one submesh reads: component-level first, overridden by
@@ -7430,8 +7438,12 @@ void PhysicsSystem::fixedUpdate(double dt){
 			~StepScope() { system->steppingWorld3D = false; system->flushPendingDestroys3D(); }
 		};
 
+		const unsigned int activeBodies = world3D.GetNumActiveBodies(JPH::EBodyType::RigidBody) +
+			world3D.GetNumActiveBodies(JPH::EBodyType::SoftBody) * SOFT_BODY_COST;
+		JPH::JobSystem* stepJobs = (activeBodies < MIN_BODIES_FOR_WORKERS) ? &sharedPhysicsSmallJobSystem() : job_system;
+
 		StepScope stepScope(this);
-		JPH::EPhysicsUpdateError stepErrors = world3D.Update(fixedStep, cCollisionSteps, temp_allocator, job_system);
+		JPH::EPhysicsUpdateError stepErrors = world3D.Update(fixedStep, cCollisionSteps, temp_allocator, stepJobs);
 		// past the limits Jolt drops contacts
 		if (stepErrors != JPH::EPhysicsUpdateError::None && !warnedStepErrors3D){
 			warnedStepErrors3D = true;
