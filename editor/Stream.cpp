@@ -13,6 +13,7 @@
 #include "pool/SoundPool.h"
 #include "pool/ShaderPool.h"
 #include "subsystem/MeshSystem.h"
+#include "util/Angle.h"
 #include "util/CameraTextureLink.h"
 #include "util/ProjectUtils.h"
 #include "util/SHA1.h"
@@ -3301,7 +3302,7 @@ void editor::Stream::decodeEditorCamera(Camera* camera, const YAML::Node& node, 
     if (node["type"] && stringToCameraType(node["type"].as<std::string>()) != camComp.type) return;
     camComp.target = decodeFiniteVector3(node["target"], camComp.target);
     camComp.up = decodeFiniteVector3(node["up"], camComp.up);
-    camComp.yfov = decodePositiveFinite(node["yfov"], camComp.yfov);
+    camComp.yfov = std::clamp(decodePositiveFinite(node["yfov"], camComp.yfov), Angle::degToRad(MIN_EDITOR_CAMERA_FOV), Angle::degToRad(MAX_EDITOR_CAMERA_FOV));
     camComp.aspect = decodePositiveFinite(node["aspect"], camComp.aspect);
     camComp.nearClip = decodeFinite(node["nearClip"], camComp.nearClip);
     camComp.farClip = decodeFinite(node["farClip"], camComp.farClip);
