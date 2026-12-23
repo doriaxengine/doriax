@@ -213,16 +213,40 @@ static bool getImageFormat(ColorFormat colorFormat, sg_pixel_format& pixelFormat
     }
 }
 
-static uint32_t averageHDR(uint32_t a, uint32_t b, uint32_t c, uint32_t d){
-    float sum[3] = {0.0f, 0.0f, 0.0f};
-    for (uint32_t pixel : {a, b, c, d}){
-        float color[3];
-        HDRImage::unpack(pixel, color);
-        for (int channel = 0; channel < 3; channel++){
-            sum[channel] += color[channel] * 0.25f;
+// each pixel is the average of two by two of the source
+template<int channels>
+static void halveImage(const unsigned char* source, int source_width, int source_height, unsigned char* target, int width, int height){
+    const size_t right = source_width > 1 ? channels : 0;
+    const size_t below = source_height > 1 ? size_t(source_width) * channels : 0;
+    for (int y = 0; y < height; ++y){
+        const unsigned char* pixel = source + size_t(y) * 2 * source_width * channels;
+        for (int x = 0; x < width; ++x){
+            for (int c = 0; c < channels; ++c)
+                target[c] = (pixel[c] + pixel[c + right] + pixel[c + below] + pixel[c + right + below]) / 4;
+            pixel += 2 * channels;
+            target += channels;
         }
     }
-    return HDRImage::pack(sum);
+}
+
+// of RGB9E5 pixels, in linear color
+static void halveHDRImage(const uint32_t* source, int source_width, int source_height, uint32_t* target, int width, int height){
+    const size_t right = source_width > 1 ? 1 : 0;
+    const size_t below = source_height > 1 ? source_width : 0;
+    for (int y = 0; y < height; ++y){
+        const uint32_t* pixel = source + size_t(y) * 2 * source_width;
+        for (int x = 0; x < width; ++x){
+            float sum[3] = {0.0f, 0.0f, 0.0f};
+            for (uint32_t each : {pixel[0], pixel[right], pixel[below], pixel[right + below]}){
+                float color[3];
+                HDRImage::unpack(each, color);
+                for (int c = 0; c < 3; ++c)
+                    sum[c] += color[c] * 0.25f;
+            }
+            *target++ = HDRImage::pack(sum);
+            pixel += 2;
+        }
+    }
 }
 
 // https://github.com/floooh/sokol/issues/102
@@ -298,37 +322,12 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
             const unsigned char* srcslice = source + (slice * source_width * source_height * pixel_size);
             unsigned char* miptarget = target + (slice * target_width * target_height * pixel_size);
 
-            // row by row, as the pixels lie in memory
-            for (int y = 0; y < target_height; ++y)
-            {
-                for (int x = 0; x < target_width; ++x)
-                {
-                    const int sx = x * 2;
-                    const int sy = y * 2;
-                    const int sx1 = (sx + 1 < source_width) ? (sx + 1) : (source_width - 1);
-                    const int sy1 = (sy + 1 < source_height) ? (sy + 1) : (source_height - 1);
-
-                    if (desc.pixel_format == SG_PIXELFORMAT_RGB9E5){
-                        const uint32_t* pixels = (const uint32_t*)srcslice;
-                        ((uint32_t*)miptarget)[y * target_width + x] = averageHDR(
-                            pixels[sy * source_width + sx], pixels[sy * source_width + sx1],
-                            pixels[sy1 * source_width + sx], pixels[sy1 * source_width + sx1]);
-                        continue;
-                    }
-
-                    for (int chanell = 0; chanell < pixel_size; ++chanell)
-                    {
-                        int color = 0;
-
-                        color += srcslice[(sy * source_width + sx) * pixel_size + chanell];
-                        color += srcslice[(sy * source_width + sx1) * pixel_size + chanell];
-                        color += srcslice[(sy1 * source_width + sx1) * pixel_size + chanell];
-                        color += srcslice[(sy1 * source_width + sx) * pixel_size + chanell];
-                        color /= 4;
-                        miptarget[(y * target_width + x) * pixel_size + chanell] = (uint8_t)color;
-                    }
-                }
-            }
+            if (desc.pixel_format == SG_PIXELFORMAT_RGB9E5)
+                halveHDRImage((const uint32_t*)srcslice, source_width, source_height, (uint32_t*)miptarget, target_width, target_height);
+            else if (pixel_size == 4)
+                halveImage<4>(srcslice, source_width, source_height, miptarget, target_width, target_height);
+            else
+                halveImage<1>(srcslice, source_width, source_height, miptarget, target_width, target_height);
         }
 
         source = target;
