@@ -1827,6 +1827,12 @@ void editor::ResourcesWindow::scanDirectory(const fs::path& path) {
 
     requestSort = true;
 
+    {
+        // what a model was missing may be there now
+        std::lock_guard<std::mutex> lock(thumbnailMutex);
+        failedThumbnails.clear();
+    }
+
     // Update last write time
     ec.clear();
     lastWriteTime = fs::last_write_time(currentPath, ec);

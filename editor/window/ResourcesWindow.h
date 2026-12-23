@@ -128,7 +128,7 @@ namespace doriax::editor {
         static constexpr size_t MAX_THUMBNAIL_TEXTURES = 512;
         std::unordered_map<std::string, ThumbnailTexture> thumbnailTextures;
         std::unordered_set<std::string> pendingThumbnailRequests;
-        std::unordered_set<std::string> failedThumbnails; // until their files change
+        std::unordered_set<std::string> failedThumbnails; // until their files or the folder change
 
         int iconSize;
 
