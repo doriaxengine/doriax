@@ -17,6 +17,7 @@
 #include "util/Angle.h"
 #include "util/Color.h"
 #include "util/WaterGrid.h"
+#include "util/WaterSpectrum.h"
 #include "subsystem/ActionSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/TextLayout.h"
@@ -3776,6 +3777,18 @@ void RenderSystem::setAnimationPaused(bool animationPaused){
 
 void RenderSystem::resetAnimationTime(){
     animationTime = 0.0;
+
+    auto waters = scene->getComponentArray<WaterComponent>();
+    for (int i = 0; i < waters->size(); i++){
+        WaterComponent& water = waters->getComponentFromIndex(i);
+        std::fill_n(water.wavePhase, WATER_WAVE_COUNT, 0.0f);
+        std::fill_n(water.rippleOffset, 2, Vector2(0.0f, 0.0f));
+        water.crestTravel = 0.0f;
+        water.time = 0.0f;
+        water.pendingTime = 0.0f;
+        water.spectrum.reset(); // with its old foam
+        water.spectrumTime = 0.0f;
+    }
 }
 
 RenderSystem::SceneShading RenderSystem::getSceneShading() const{
@@ -9572,6 +9585,23 @@ namespace {
         return offset;
     }
 
+    WaterSpectrum::Settings getWaterSpectrumSettings(const WaterComponent& water){
+        WaterSpectrum::Settings settings;
+        settings.resolution = water.waveResolution;
+        settings.length = water.waveLength;
+        settings.height = water.waveHeight;
+        settings.direction = Angle::defaultToRad(water.waveDirection);
+        settings.spread = water.waveSpread;
+        settings.steepness = water.waveSteepness;
+        settings.foam = water.crestFoam;
+        return settings;
+    }
+
+    // how far the waves move the surface
+    float getWaterReach(const WaterComponent& water){
+        return std::max(water.waveHeight, 0.0f) * ((water.waveType == WaterWaveType::OCEAN) ? 1.5f : 1.0f);
+    }
+
     // local area of a hull map: the hull bounds and two texels around them
     void getWaterExclusionMapArea(const AABB& bounds, Vector3& origin, Vector3& extent){
         const float margin = 2.0f / (float)(WATER_EXCLUSION_MAP_SIZE - 4);
@@ -10004,6 +10034,25 @@ void RenderSystem::releaseWakeMap(Entity entity){
 
 // the surface offset over the world point (x, z), from the grid point the waves move onto it
 Vector3 RenderSystem::getWaterSurfaceOffset(const WaterComponent& water, float x, float z, Vector3* normal){
+    if (water.spectrum){
+        water.spectrum->finish();
+
+        Vector2 p(x, z);
+        Vector2 slope;
+        Vector3 offset = water.spectrum->getOffset(p, water.cellSize, &slope);
+        for (int i = 0; i < 8; i++){
+            const Vector2 residual(p.x + offset.x - x, p.y + offset.z - z);
+            if (residual.squaredLength() < 1.0e-4f)
+                break;
+            p -= residual;
+            offset = water.spectrum->getOffset(p, water.cellSize, &slope);
+        }
+        if (normal){
+            *normal = Vector3(-slope.x, 1.0f, -slope.y).normalized();
+        }
+        return offset;
+    }
+
     WaterWave waves[WATER_WAVE_COUNT];
     getWaterWaves(water, waves);
     const float steepness = getWaterSteepness(water, waves);
@@ -10148,7 +10197,8 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
 
     const bool receiveShadows = hasLights && hasShadows && water.receiveShadows;
     water.colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_WATER : ShaderType::WATER;
-    water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction);
+    water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction,
+        water.waveType == WaterWaveType::OCEAN);
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
     water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
@@ -10318,6 +10368,15 @@ void RenderSystem::advanceWater(WaterComponent& water, float seconds){
     }
 
     water.time = std::fmod(water.time + seconds, 10000.0f);
+
+    // the workers have until the next frame
+    if (water.spectrum){
+        const float step = seconds * water.waveSpeed;
+        water.spectrumTime = std::fmod(water.spectrumTime + step, WaterSpectrum::PERIOD);
+        if (water.spectrumTime < 0.0f)
+            water.spectrumTime += WaterSpectrum::PERIOD;
+        water.spectrum->start(getWaterSpectrumSettings(water), water.spectrumTime, std::abs(step));
+    }
 }
 
 void RenderSystem::advanceWaters(){
@@ -10339,7 +10398,7 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     // the variant follows the scene fog and shadows, and the water switches
     if (water.loaded && !water.needReload &&
             water.shaderProperties != ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection,
-                hasLights && hasShadows && water.receiveShadows, water.refraction)){
+                hasLights && hasShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN)){
         water.needReload = true;
     }
     if (water.loaded && water.adaptiveGrid && WaterGrid::getRings(water, WaterGrid::getWorldSize(water, transform.modelMatrix)) > water.gridRings){
@@ -10357,8 +10416,19 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
         loadUnderwater(water);
     }
 
-    // bounds grow by the wave height up, down and sideways
-    const float height = std::max(water.waveHeight, 0.0f);
+    if (water.waveType == WaterWaveType::OCEAN){
+        // a copied water makes its own
+        const bool made = !water.spectrum || water.spectrum.use_count() > 1;
+        if (made)
+            water.spectrum = std::make_shared<WaterSpectrum>();
+        // as time passes advanceWater() does it
+        if (made || water.pendingTime <= 0.0f)
+            water.spectrum->start(getWaterSpectrumSettings(water), water.spectrumTime, 0.0f);
+    }else if (water.spectrum){
+        water.spectrum.reset();
+    }
+
+    const float height = getWaterReach(water);
     const float halfWidth = std::abs(water.size.x) * 0.5f;
     const float halfDepth = std::abs(water.size.y) * 0.5f;
     water.aabb = AABB(-halfWidth, -height, -halfDepth, halfWidth, height, halfDepth);
@@ -10372,6 +10442,26 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     water.worldAABB.setExtents(
         water.worldAABB.getMinimum() - Vector3(height, height, height),
         water.worldAABB.getMaximum() + Vector3(height, height, height));
+}
+
+void RenderSystem::updateSpectrumTexture(WaterComponent& water){
+    if (!water.spectrum || !water.loaded)
+        return;
+
+    water.spectrum->finish();
+    const int size = (int)water.spectrum->getSettings().resolution;
+    const bool created = water.spectrumTexture.isCreated() && water.spectrumTextureSize == size;
+    if (!created){
+        water.spectrumTexture.destroyTexture();
+        water.spectrumTextureSize = size;
+        if (!water.spectrumTexture.createDynamicTextureArray("water|spectrum", size, size, WaterSpectrum::LAYERS, water.spectrum->getMipmaps(),
+                TextureFilter::LINEAR_MIPMAP_LINEAR, TextureWrap::REPEAT))
+            return;
+    }
+    if (water.spectrum->takeUpload() || !created){
+        const std::vector<uint16_t>& texels = water.spectrum->getTexels();
+        water.spectrumTexture.updateTexture(texels.data(), texels.size() * sizeof(uint16_t));
+    }
 }
 
 bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera){
@@ -10461,6 +10551,14 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     const bool wake = water.wakeActive && wakeTexture->isCreated();
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERWAKE), ShaderStageType::FRAGMENT, wake ? wakeTexture : &emptyBlack);
 
+    const bool ocean = water.shaderProperties & (1u << 5); // 'Oce'
+    if (ocean){
+        if (!water.spectrum || !water.spectrumTexture.isCreated())
+            return false;
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATEROFFSETS), ShaderStageType::VERTEX, &water.spectrumTexture);
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERSLOPES), ShaderStageType::FRAGMENT, &water.spectrumTexture);
+    }
+
     WaterWave waves[WATER_WAVE_COUNT];
     getWaterWaves(water, waves);
 
@@ -10481,7 +10579,16 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         vsParams.waves[i] = fsParams.waves[i];
         vsParams.waves[i].z *= waves[i].lift;
     }
-    vsParams.params = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    if (ocean){
+        const float texels = (float)water.spectrum->getSettings().resolution;
+        for (int i = 0; i < WaterSpectrum::TILES; i++){
+            const WaterSpectrum::Tile& tile = water.spectrum->getTile(i);
+            fsParams.waves[i] = Vector4(tile.axis.x / tile.size, tile.axis.y / tile.size, tile.size / texels, 0.5f / texels);
+            vsParams.waves[i] = fsParams.waves[i];
+        }
+        fsParams.waves[3] = Vector4(water.spectrum->getFoamLimit(), 1.0f / std::max(water.spectrum->getSlope(), 1.0e-6f), 0.0f, 0.0f);
+    }
+    vsParams.params = Vector4(steepness, water.cellSize, 0.0f, 0.0f);
     vsParams.pixelSnap = pixelSnap;
     vsParams.rings = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
     vsParams.ringSize = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -10512,7 +10619,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     fsParams.refractionRect = currentSceneCopyRect;
     fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
-    fsParams.waveParams = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    fsParams.waveParams = Vector4(steepness, transform.modelMatrix[3][1], 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
     if (wake){
         const float texel = water.wakeTexelSize;
@@ -10541,7 +10648,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     }
 
     // runs of blocks in view
-    const float height = std::max(water.waveHeight, 0.0f);
+    const float height = getWaterReach(water);
     unsigned int first = 0;
     unsigned int count = 0;
     for (const WaterGridBlock& block : water.gridBlocks){
@@ -10593,6 +10700,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
 
     releaseWakeMap(entity);
     destroyWaterWake(water);
+    water.spectrumTexture.destroyTexture();
 
     //Destroy render
     water.render.destroy();
@@ -14564,11 +14672,12 @@ void RenderSystem::draw(){
     preparePointMotion();
 
     // sokol takes one image update per frame
-    auto wakeWaters = scene->getComponentArray<WaterComponent>();
-    for (int i = 0; i < wakeWaters->size(); i++){
-        WaterComponent& water = wakeWaters->getComponentFromIndex(i);
+    auto waters = scene->getComponentArray<WaterComponent>();
+    for (int i = 0; i < waters->size(); i++){
+        WaterComponent& water = waters->getComponentFromIndex(i);
+        updateSpectrumTexture(water);
         if (!water.wakeNeedUpload) continue;
-        auto map = wakeMaps.find(wakeWaters->getEntity(i));
+        auto map = wakeMaps.find(waters->getEntity(i));
         if (map != wakeMaps.end()){
             if (!map->second->submit(wakeProgram, water)){
                 Log::warn("Water wake compute failed, using CPU wakes");
@@ -14991,7 +15100,6 @@ void RenderSystem::draw(){
         std::vector<WaterRenderData> passWaters;
         std::vector<TransparentRenderData> afterWaterRenders; // in submission order
         bool refractingWater = false;
-        auto waters = scene->getComponentArray<WaterComponent>();
         for (int w = 0; w < waters->size(); w++){
             Entity waterEntity = waters->getEntity(w);
             WaterComponent& water = waters->getComponentFromIndex(w);

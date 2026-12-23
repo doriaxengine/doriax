@@ -4,7 +4,7 @@ uniform u_vs_waterParams {
     mat4 modelMatrix;
     mat4 viewProjectionMatrix; // Y-flipped for offscreen passes on GL
     vec4 waves[4];             // as in water_waves.glsl, lower where the grid is too coarse for them
-    vec4 params;               // x = crest steepness
+    vec4 params;               // x = crest steepness, y = cell size of the plain grid
     vec4 pixelSnap;
     vec4 rings;                // xy = eye (cells), z = cell size, w = change to the next size
     vec4 ringSize;             // xy = half size of the water, z = cells across, 0 = plain grid
@@ -19,7 +19,14 @@ out vec2 v_gridPosition; // before the waves move it
 
 #include "includes/parameters_vs.glsl"
 #include "includes/pixel_snap.glsl"
-#include "includes/water_waves.glsl"
+#ifdef USE_OCEAN_WAVES
+    uniform texture2DArray u_waterOffsetMaps;
+    uniform sampler u_waterOffsetMaps_smp;
+
+    #include "includes/water_spectrum.glsl"
+#else
+    #include "includes/water_waves.glsl"
+#endif
 
 // Adaptive grid: xz = cells from the middle of a ring, y = the ring times four,
 // plus 1 or 2 for the strips around the ring inside
@@ -59,7 +66,11 @@ vec2 getRingPoint(out float cellSize){
 void main(){
     loadShaderParameters();
 
-    float cellSize = 0.0;
+    #ifdef USE_OCEAN_WAVES
+        float cellSize = waterParams.params.y;
+    #else
+        float cellSize = 0.0;
+    #endif
     vec3 position = a_position;
     if (waterParams.ringSize.z > 0.0){
         vec2 ringPoint = getRingPoint(cellSize);
@@ -70,6 +81,18 @@ void main(){
     worldPos.y = waterParams.modelMatrix[3].y; // level even when the entity is tilted
     v_gridPosition = worldPos.xz;
 
+#ifdef USE_OCEAN_WAVES
+    // as WaterSpectrum::getOffset
+    vec2 slope = vec2(0.0);
+    for (int i = 0; i < WATER_TILES; i++){
+        vec4 tile = waterParams.waves[i];
+        vec2 uv = getWaterTileUV(tile, v_gridPosition);
+        float level = max(log2(cellSize / tile.z), 0.0);
+        worldPos.xyz += textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i)), level).xyz;
+        slope += textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i + WATER_TILES)), level).xy;
+    }
+    v_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+#else
     vec3 tangent = vec3(1.0, 0.0, 0.0);
     vec3 binormal = vec3(0.0, 0.0, 1.0);
     for (int i = 0; i < 4; i++){
@@ -79,9 +102,10 @@ void main(){
         wave.z *= clamp((cells - 2.0) / 1.5, 0.0, 1.0);
         worldPos.xyz += getWaterWave(wave, v_gridPosition, waterParams.params.x, tangent, binormal);
     }
+    v_normal = normalize(cross(binormal, tangent));
+#endif
 
     v_position = worldPos.xyz;
-    v_normal = normalize(cross(binormal, tangent));
 
     gl_Position = waterParams.viewProjectionMatrix * worldPos;
     gl_Position = snapToPixel(gl_Position, waterParams.pixelSnap);

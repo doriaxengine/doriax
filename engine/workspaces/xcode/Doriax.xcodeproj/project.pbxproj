@@ -971,10 +971,13 @@
 		71ABBD382791167A001CE3AF /* UIComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 71ABBD372791167A001CE3AF /* UIComponent.h */; };
 		71ABBD3B279116E1001CE3AF /* UniqueToken.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71ABBD39279116E1001CE3AF /* UniqueToken.cpp */; };
 		D413C31EC913BEDC8EF0A69F /* WaterGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0722718A5E66707595E41219 /* WaterGrid.cpp */; };
+		CD9755186206F19E4892D885 /* WaterSpectrum.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0E06774D3674EC3A73D3683F /* WaterSpectrum.cpp */; };
 		71ABBD3C279116E1001CE3AF /* UniqueToken.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71ABBD39279116E1001CE3AF /* UniqueToken.cpp */; };
 		769B6F06FFD0DA58ABF623F4 /* WaterGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0722718A5E66707595E41219 /* WaterGrid.cpp */; };
+		2B0D2E8580B89AF12EF39A2C /* WaterSpectrum.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0E06774D3674EC3A73D3683F /* WaterSpectrum.cpp */; };
 		71ABBD3D279116E1001CE3AF /* UniqueToken.h in Headers */ = {isa = PBXBuildFile; fileRef = 71ABBD3A279116E1001CE3AF /* UniqueToken.h */; };
 		015019C0728BCC4F16E70F89 /* WaterGrid.h in Headers */ = {isa = PBXBuildFile; fileRef = 349781CF08AAE170558AB730 /* WaterGrid.h */; };
+		FE37AD06DEF49FA382719202 /* WaterSpectrum.h in Headers */ = {isa = PBXBuildFile; fileRef = 4383B6F440B3A2127FF3E38B /* WaterSpectrum.h */; };
 		71ABBD4027A879B9001CE3AF /* MeshPolygonComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 71ABBD3E27A879B9001CE3AF /* MeshPolygonComponent.h */; };
 		71ABBD4127A879B9001CE3AF /* ButtonComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 71ABBD3F27A879B9001CE3AF /* ButtonComponent.h */; };
 		71ABBD4427A879D4001CE3AF /* Button.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71ABBD4227A879D4001CE3AF /* Button.cpp */; };
@@ -2958,8 +2961,10 @@
 		71ABBD372791167A001CE3AF /* UIComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UIComponent.h; sourceTree = "<group>"; };
 		71ABBD39279116E1001CE3AF /* UniqueToken.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = UniqueToken.cpp; sourceTree = "<group>"; };
 		0722718A5E66707595E41219 /* WaterGrid.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WaterGrid.cpp; sourceTree = "<group>"; };
+		0E06774D3674EC3A73D3683F /* WaterSpectrum.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WaterSpectrum.cpp; sourceTree = "<group>"; };
 		71ABBD3A279116E1001CE3AF /* UniqueToken.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UniqueToken.h; sourceTree = "<group>"; };
 		349781CF08AAE170558AB730 /* WaterGrid.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WaterGrid.h; sourceTree = "<group>"; };
+		4383B6F440B3A2127FF3E38B /* WaterSpectrum.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WaterSpectrum.h; sourceTree = "<group>"; };
 		71ABBD3E27A879B9001CE3AF /* MeshPolygonComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MeshPolygonComponent.h; sourceTree = "<group>"; };
 		71ABBD3F27A879B9001CE3AF /* ButtonComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ButtonComponent.h; sourceTree = "<group>"; };
 		71ABBD4227A879D4001CE3AF /* Button.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Button.cpp; sourceTree = "<group>"; };
@@ -4380,8 +4385,10 @@
 				71FFE3FE2A369FE90089A6C9 /* ThreadUtils.h */,
 				71ABBD3A279116E1001CE3AF /* UniqueToken.h */,
 				349781CF08AAE170558AB730 /* WaterGrid.h */,
+				4383B6F440B3A2127FF3E38B /* WaterSpectrum.h */,
 				71ABBD39279116E1001CE3AF /* UniqueToken.cpp */,
 				0722718A5E66707595E41219 /* WaterGrid.cpp */,
+				0E06774D3674EC3A73D3683F /* WaterSpectrum.cpp */,
 				71393EE428F8EF9F0074442E /* XMLUtils.h */,
 				71393EE328F8EF9E0074442E /* XMLUtils.cpp */,
 			);
@@ -6243,6 +6250,7 @@
 				717AD98D29211976007D7DB5 /* Container.h in Headers */,
 				71ABBD3D279116E1001CE3AF /* UniqueToken.h in Headers */,
 				015019C0728BCC4F16E70F89 /* WaterGrid.h in Headers */,
+				FE37AD06DEF49FA382719202 /* WaterSpectrum.h in Headers */,
 				71E54513284D5BE000C68FAB /* MorphTracksComponent.h in Headers */,
 				711BFE3A2E6E5AE500677D11 /* ScriptComponent.h in Headers */,
 				71FCE4BE28E0FA01003C5217 /* LuaFunction.h in Headers */,
@@ -7611,6 +7619,7 @@
 				71BE623D25B1DB9E006D6E02 /* LuaScript.cpp in Sources */,
 				71ABBD3C279116E1001CE3AF /* UniqueToken.cpp in Sources */,
 				769B6F06FFD0DA58ABF623F4 /* WaterGrid.cpp in Sources */,
+				2B0D2E8580B89AF12EF39A2C /* WaterSpectrum.cpp in Sources */,
 				71CC83A726B8C54A00EEBB93 /* ShaderData.cpp in Sources */,
 				7181A0B12BC8B6CB00AC230B /* Panel.cpp in Sources */,
 				71CC839626B8C4D800EEBB93 /* Light.cpp in Sources */,
@@ -7840,6 +7849,7 @@
 				71BE623C25B1DB9E006D6E02 /* LuaScript.cpp in Sources */,
 				71ABBD3B279116E1001CE3AF /* UniqueToken.cpp in Sources */,
 				D413C31EC913BEDC8EF0A69F /* WaterGrid.cpp in Sources */,
+				CD9755186206F19E4892D885 /* WaterSpectrum.cpp in Sources */,
 				71CC83A626B8C54A00EEBB93 /* ShaderData.cpp in Sources */,
 				7181A0B02BC8B6CB00AC230B /* Panel.cpp in Sources */,
 				71CC839526B8C4D800EEBB93 /* Light.cpp in Sources */,

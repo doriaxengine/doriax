@@ -542,6 +542,12 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("WaterWaveType")
+        .addVariable("SIMPLE", WaterWaveType::SIMPLE)
+        .addVariable("OCEAN", WaterWaveType::OCEAN)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .deriveClass<Water, Object>("Water")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("load", &Water::load)
@@ -554,11 +560,14 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("deepColor", &Water::getDeepColor, (void(Water::*)(Vector3))&Water::setDeepColor)
         .addFunction("setDeepColor", (void(Water::*)(const float, const float, const float))&Water::setDeepColor)
         .addProperty("depthFade", &Water::getDepthFade, &Water::setDepthFade)
+        .addProperty("waveType", &Water::getWaveType, &Water::setWaveType)
         .addProperty("waveHeight", &Water::getWaveHeight, &Water::setWaveHeight)
         .addProperty("waveLength", &Water::getWaveLength, &Water::setWaveLength)
         .addProperty("waveSpeed", &Water::getWaveSpeed, &Water::setWaveSpeed)
         .addProperty("waveDirection", &Water::getWaveDirection, &Water::setWaveDirection)
         .addProperty("waveSteepness", &Water::getWaveSteepness, &Water::setWaveSteepness)
+        .addProperty("waveSpread", &Water::getWaveSpread, &Water::setWaveSpread)
+        .addProperty("waveResolution", &Water::getWaveResolution, &Water::setWaveResolution)
         .addFunction("setNormalTexture", &Water::setNormalTexture)
         .addProperty("normalScale", &Water::getNormalScale, &Water::setNormalScale)
         .addProperty("normalStrength", &Water::getNormalStrength, &Water::setNormalStrength)

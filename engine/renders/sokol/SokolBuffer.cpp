@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "SokolResourceCache.h"
 #include "pool/MeshLodPool.h"
+#include <algorithm>
 #include <tuple>
 #include <map>
 #include <vector>
@@ -240,7 +241,18 @@ void SokolBuffer::upload(sg_image image, sg_range data){
     sg_copy_buffer_to_image_desc copy = {};
     copy.src.buffer = writePage(data, true, false);
     copy.dst.image = image;
-    if (copy.src.buffer.id) sg_copy_buffer_to_image(copy);
+    if (!copy.src.buffer.id) return;
+    // level by level, all the slices of each
+    const sg_pixel_format format = sg_query_image_pixelformat(image);
+    int width = sg_query_image_width(image);
+    int height = sg_query_image_height(image);
+    for (int level = 0; level < sg_query_image_num_mipmaps(image); level++){
+        copy.dst.mip_level = level;
+        sg_copy_buffer_to_image(copy);
+        copy.src.offset += (size_t)sg_query_surface_pitch(format, width, height, 1) * sg_query_image_num_slices(image);
+        width = std::max(width / 2, 1);
+        height = std::max(height / 2, 1);
+    }
 }
 
 void SokolBuffer::destroyBuffer(){

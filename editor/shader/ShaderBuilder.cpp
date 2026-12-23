@@ -1215,6 +1215,7 @@ void editor::ShaderBuilder::addWaterPropertyDefinitions(std::vector<shadercompil
     if (prop & (1 << 2))  defs.push_back({"USE_PLANAR_REFLECTION", "1"});    // 'Prf'
     if (prop & (1 << 3))  defs.push_back({"USE_SHADOWS", "1"});              // 'Shw'
     if (prop & (1 << 4))  defs.push_back({"USE_REFRACTION", "1"});           // 'Rfr'
+    if (prop & (1 << 5))  defs.push_back({"USE_OCEAN_WAVES", "1"});          // 'Oce'
 }
 
 ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Project* project) {

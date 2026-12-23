@@ -341,6 +341,11 @@ static std::vector<editor::EnumEntry> entriesReflectionProbeUpdateMode = {
     { (int)ReflectionProbeUpdateMode::MANUAL, "Manual" }
 };
 
+static std::vector<editor::EnumEntry> entriesWaterWaveType = {
+    { (int)WaterWaveType::SIMPLE, "Simple" },
+    { (int)WaterWaveType::OCEAN, "Ocean" }
+};
+
 static std::vector<editor::EnumEntry> entriesWaterExclusionShape = {
     { (int)WaterExclusionShape::BOX, "Box" },
     { (int)WaterExclusionShape::SPHERE, "Sphere" },
@@ -543,6 +548,7 @@ static std::vector<int> probeResolutionValues = { 16, 32, 64, 128, 256, 512, 102
 
 static std::vector<int> waterSubdivisionValues = { 16, 32, 64, 128, 256, 512 };
 static std::vector<int> waterRingValues = { 32, 64, 128, 256 };
+static std::vector<int> waterWaveResolutionValues = { 64, 128, 256 };
 static std::vector<int> heightFieldBitsValues = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
 
 static std::vector<editor::EnumEntry> entriesActionState = {
@@ -9805,12 +9811,17 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     endTable();
 
     ImGui::SeparatorText("Waves");
-    beginTable(cpType, getLabelSize("Steepness"), "water_waves");
+    const bool ocean = water.waveType == WaterWaveType::OCEAN;
+    beginTable(cpType, getLabelSize("Resolution"), "water_waves");
+    RowSettings waveTypeSettings;
+    waveTypeSettings.enumEntries = &entriesWaterWaveType;
+    waveTypeSettings.help = "Simple sums four waves. Ocean sums thousands of them, as the wind raises them, on the worker threads.";
     RowSettings heightSettings = floatSettings;
     heightSettings.stepSize = 0.01f;
     heightSettings.help = "How far the crests rise above the water level.";
     RowSettings lengthSettings = floatSettings;
-    lengthSettings.help = "Length of the longest wave. Longer waves also travel faster.";
+    lengthSettings.help = ocean ? "Length of the main waves. Longer waves also travel faster." :
+        "Length of the longest wave. Longer waves also travel faster.";
     RowSettings directionSettings = floatSettings;
     directionSettings.stepSize = 1.0f;
     directionSettings.format = "%.0f";
@@ -9818,11 +9829,22 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     RowSettings steepnessSettings = floatSettings;
     steepnessSettings.stepSize = 0.01f;
     steepnessSettings.help = "0 gives round waves, 1 sharp crests. Lowered where the waves would fold over.";
+    RowSettings spreadSettings = floatSettings;
+    spreadSettings.stepSize = 0.01f;
+    spreadSettings.help = "How far the waves turn from the direction. 0 for long even crests, 1 for waves that run every way.";
+    RowSettings resolutionSettings;
+    resolutionSettings.sliderValues = &waterWaveResolutionValues;
+    resolutionSettings.help = "Texels across the maps of the waves. More of them repeat farther away and cost four times as much each step.";
+    propertyRow(RowPropertyType::Enum, cpType, "waveType", "Type", sceneProject, entities, waveTypeSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveHeight", "Height", sceneProject, entities, heightSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveLength", "Length", sceneProject, entities, lengthSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveSpeed", "Speed", sceneProject, entities, floatSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveDirection", "Direction", sceneProject, entities, directionSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "waveSteepness", "Steepness", sceneProject, entities, steepnessSettings);
+    if (ocean){
+        propertyRow(RowPropertyType::Float_0_1, cpType, "waveSpread", "Spread", sceneProject, entities, spreadSettings);
+        propertyRow(RowPropertyType::UIntSlider, cpType, "waveResolution", "Resolution", sceneProject, entities, resolutionSettings);
+    }
     endTable();
 
     ImGui::SeparatorText("Ripples");

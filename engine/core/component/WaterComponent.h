@@ -30,6 +30,13 @@
 
 namespace doriax{
 
+    class WaterSpectrum;
+
+    enum class WaterWaveType{
+        SIMPLE,
+        OCEAN
+    };
+
     // a run of indices of the adaptive grid
     struct WaterGridBlock{
         unsigned int first = 0;
@@ -41,7 +48,7 @@ namespace doriax{
         int16_t maxZ = 0;
     };
 
-    // Water surface at the entity height, with Gerstner waves in world space so the
+    // Water surface at the entity height, with its waves in world space so the
     // transform never stretches them
     struct DORIAX_API WaterComponent{
         bool loaded = false;
@@ -97,11 +104,14 @@ namespace doriax{
         Vector3 deepColor = Color::sRGBToLinear(Vector3(0.02f, 0.13f, 0.22f)); // linear color
         float depthFade = 3.0f; // depth where the deep color takes over
 
+        WaterWaveType waveType = WaterWaveType::SIMPLE;
         float waveHeight = 0.2f;
-        float waveLength = 6.0f; // of the longest wave
+        float waveLength = 6.0f; // of the longest wave, or an ocean's main ones
         float waveSpeed = 1.0f;
         float waveDirection = 0.0f; // around Y, 0 = +X
         float waveSteepness = 0.6f; // 0 = round, 1 = sharp crests
+        float waveSpread = 0.5f; // of an ocean, 0 = one direction, 1 = all
+        unsigned int waveResolution = 128; // of an ocean's maps
 
         Texture normalTexture; // built-in ripples when empty
         float normalScale = 4.0f; // world size of one tile
@@ -141,6 +151,12 @@ namespace doriax{
         bool wakeActive = false;
         bool wakeEmpty = false; // the last map built was all zero
         bool wakeNeedUpload = false;
+
+        // an ocean's waves and their maps
+        std::shared_ptr<WaterSpectrum> spectrum;
+        TextureRender spectrumTexture;
+        int spectrumTextureSize = 0;
+        float spectrumTime = 0.0f;
 
         // advanced by RenderSystem::advanceWaters() at the end of each frame
         float wavePhase[WATER_WAVE_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f};

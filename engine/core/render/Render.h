@@ -214,6 +214,8 @@ namespace doriax{
         WATEREXCLUSION,      // hull maps of the volumes keeping the water out
         PROBESOURCE,         // reflection probe capture read by the prefilter
         WATERWAKE,           // foam and waves left by moving water exclusions
+        WATEROFFSETS,        // maps of an ocean's waves, for the vertices
+        WATERSLOPES,         // the same maps, for the pixels
         BLOOMTEXTURE,        // the bloom level a level spreads over, or the scene under the glow
         SKYCAPTURE,          // a shader sky's last capture, which its hooks read back
         TEXTICON,            // images of a rich text

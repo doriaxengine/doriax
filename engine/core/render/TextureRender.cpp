@@ -83,6 +83,12 @@ bool TextureRender::createDynamicTexture(const std::string& label, int width, in
         backend.createDynamicTexture(label, width, height, colorFormat, filter, wrap);
 }
 
+bool TextureRender::createDynamicTextureArray(const std::string& label, int width, int height, int layers, int numMipmaps,
+        TextureFilter minFilter, TextureWrap wrap){
+    return Engine::isViewLoaded() && !isCreated() &&
+        backend.createDynamicTextureArray(label, width, height, layers, numMipmaps, minFilter, wrap);
+}
+
 void TextureRender::updateTexture(const void* data, size_t size){
     backend.updateTexture(data, size);
 }

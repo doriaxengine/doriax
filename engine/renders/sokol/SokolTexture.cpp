@@ -505,19 +505,9 @@ bool SokolTexture::canRemake(){
            (viewState == SG_RESOURCESTATE_VALID || viewState == SG_RESOURCESTATE_FAILED);
 }
 
-bool SokolTexture::createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap){
-    sg_image_desc imageDesc = {};
+bool SokolTexture::createStreamTexture(const std::string& label, sg_image_desc imageDesc, sg_sampler_desc samplerDesc){
     imageDesc.usage.copy_dst = true;
-    imageDesc.width = width;
-    imageDesc.height = height;
-    imageDesc.pixel_format = pixelFormat;
     imageDesc.label = label.c_str();
-
-    sg_sampler_desc samplerDesc = {};
-    samplerDesc.min_filter = filter;
-    samplerDesc.mag_filter = filter;
-    samplerDesc.wrap_u = wrap;
-    samplerDesc.wrap_v = wrap;
 
     if (Engine::isAsyncThread()){
         image = SokolCmdQueue::add_command_make_image(imageDesc);
@@ -531,7 +521,16 @@ bool SokolTexture::createStreamTexture(const std::string& label, int width, int 
 }
 
 bool SokolTexture::createDynamicTexture(const std::string& label, int width, int height){
-    return createStreamTexture(label, width, height, SG_PIXELFORMAT_RGBA32F, SG_FILTER_NEAREST, SG_WRAP_CLAMP_TO_EDGE);
+    sg_image_desc imageDesc = {};
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.pixel_format = SG_PIXELFORMAT_RGBA32F;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = samplerDesc.mag_filter = SG_FILTER_NEAREST;
+    samplerDesc.wrap_u = samplerDesc.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
 }
 
 bool SokolTexture::createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,
@@ -546,7 +545,36 @@ bool SokolTexture::createDynamicTexture(const std::string& label, int width, int
         return false;
     }
 
-    return createStreamTexture(label, width, height, pixelFormat, getFilter(filter), getWrap(wrap));
+    sg_image_desc imageDesc = {};
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.pixel_format = pixelFormat;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = samplerDesc.mag_filter = getFilter(filter);
+    samplerDesc.wrap_u = samplerDesc.wrap_v = getWrap(wrap);
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
+}
+
+bool SokolTexture::createDynamicTextureArray(const std::string& label, int width, int height, int layers, int numMipmaps,
+            TextureFilter minFilter, TextureWrap wrap){
+    sg_image_desc imageDesc = {};
+    imageDesc.type = SG_IMAGETYPE_ARRAY;
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.num_slices = layers;
+    imageDesc.num_mipmaps = numMipmaps;
+    imageDesc.pixel_format = SG_PIXELFORMAT_RGBA16F;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = getFilter(minFilter);
+    samplerDesc.mag_filter = SG_FILTER_LINEAR;
+    samplerDesc.mipmap_filter = getFilterMipmap(minFilter);
+    samplerDesc.max_anisotropy = getMaxAnisotropy(minFilter, TextureFilter::LINEAR);
+    samplerDesc.wrap_u = samplerDesc.wrap_v = getWrap(wrap);
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
 }
 
 void SokolTexture::updateTexture(const void* data, size_t size){

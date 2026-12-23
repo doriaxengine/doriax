@@ -218,8 +218,8 @@ namespace doriax{
 	typedef struct vs_water_t {
 		Matrix4 modelMatrix;
 		Matrix4 viewProjectionMatrix; // render matrix, Y-flipped for offscreen GL passes
-		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction times the wave number, z = amplitude, w = phase
-		Vector4 params; // x = crest steepness
+		Vector4 waves[WATER_WAVE_COUNT]; // as in water_waves.glsl or water_spectrum.glsl
+		Vector4 params; // x = crest steepness, y = cell size of the plain grid
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 		Vector4 rings;     // xy = eye (cells), z = cell size, w = change to the next size
 		Vector4 ringSize;  // xy = half size of the water, z = cells across, 0 = plain grid
@@ -243,7 +243,7 @@ namespace doriax{
 		Vector4 caustics;      // x = strength, y = 1 / cell size
 		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
-		Vector4 waveParams;    // x = crest steepness
+		Vector4 waveParams;    // x = crest steepness, y = water level
 		Vector4 exclusionCount; // x = volumes keeping the water out
 		Vector4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
 		Vector4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = shape, y = hull map layer
@@ -1173,6 +1173,7 @@ namespace doriax{
 		std::shared_ptr<TextureRender> getDefaultWaterNormalMap();
 		void updateWater(Entity entity, WaterComponent& water, Transform& transform, uint16_t pipelines, double dt);
 		void advanceWater(WaterComponent& water, float seconds);
+		void updateSpectrumTexture(WaterComponent& water);
 		bool drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera);
 		void destroyWater(Entity entity, WaterComponent& water);
 		static bool isBehindWater(const std::vector<WaterRenderData>& waters, const AABB& box);
@@ -1351,7 +1352,7 @@ namespace doriax{
 		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
-		// restarts the clock of the effect functions, the editor calls it on Stop
+		// restarts the clocks of the effects and waters, the editor calls it on Stop
 		void resetAnimationTime();
 		// moves the waves by the update time since the last call; draw() does it after drawing
 		void advanceWaters();

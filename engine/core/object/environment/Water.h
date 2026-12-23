@@ -39,6 +39,9 @@ namespace doriax{
         void setDepthFade(float depthFade);
         float getDepthFade() const;
 
+        void setWaveType(WaterWaveType waveType);
+        WaterWaveType getWaveType() const;
+
         void setWaveHeight(float waveHeight);
         float getWaveHeight() const;
 
@@ -53,6 +56,12 @@ namespace doriax{
 
         void setWaveSteepness(float waveSteepness);
         float getWaveSteepness() const;
+
+        void setWaveSpread(float waveSpread);
+        float getWaveSpread() const;
+
+        void setWaveResolution(unsigned int waveResolution);
+        unsigned int getWaveResolution() const;
 
         // an empty path restores the built-in ripples
         void setNormalTexture(const std::string& path);

@@ -22,9 +22,9 @@ uniform u_fs_waterParams {
     vec4 refraction;               // x = distortion, y = 1 when this pass has the scene copy
     vec4 refractionRect;           // xy = view origin, zw = view size, in scene copy uv
     vec4 caustics;                 // x = strength, y = 1 / cell size
-    vec4 waves[4];                 // as in water_waves.glsl
+    vec4 waves[4];                 // as in water_waves.glsl; the last of an ocean has x = foam limit, y = 1 / slope
     vec4 waveScale;                // x = longest wavelength, yz = its direction on world XZ, w = wavelengths its crests have run
-    vec4 waveParams;               // x = crest steepness
+    vec4 waveParams;               // x = crest steepness, y = water level
     vec4 exclusionCount;           // x = volumes keeping the water out
     vec4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
     vec4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = 0 box, 1 sphere, 2 hull; y = hull map layer
@@ -66,6 +66,12 @@ uniform sampler u_waterExclusionMaps_smp;
 // r = foam, g = wave height, repeating: each world texel is at its position modulo the size
 uniform texture2D u_waterWakeTexture;
 uniform sampler u_waterWake_smp;
+
+#ifdef USE_OCEAN_WAVES
+    // after the offsets: rg = slopes of a tile, b = their square, a = squeeze
+    uniform texture2DArray u_waterSlopeMaps;
+    uniform sampler u_waterSlopeMaps_smp;
+#endif
 
 #ifdef USE_PLANAR_REFLECTION
     uniform texture2D u_reflectionTexture;
@@ -114,7 +120,11 @@ float clampedDot(vec3 x, vec3 y){
 #include "includes/srgb.glsl"
 #include "includes/brdf.glsl"
 #include "includes/punctual.glsl"
-#include "includes/water_waves.glsl"
+#ifdef USE_OCEAN_WAVES
+    #include "includes/water_spectrum.glsl"
+#else
+    #include "includes/water_waves.glsl"
+#endif
 
 #ifdef USE_FRAGMENT_HOOKS
     #include "includes/hooks_water_fs.glsl"
@@ -391,6 +401,24 @@ vec3 getRippleNormal(vec2 worldXZ, float footprint, out float lost){
     return normalize(vec3(n1.xy + n2.xy, n1.z * n2.z));
 }
 
+#ifdef USE_OCEAN_WAVES
+// lost = slope variance the mipmaps average out, breaking = share with foam
+vec3 getOceanNormal(float footprint, out float lost, out float breaking){
+    vec2 slope = vec2(0.0);
+    float squeeze = 0.0;
+    lost = 0.0;
+    for (int i = 0; i < WATER_TILES; i++){
+        vec4 tile = water.waves[i];
+        vec4 tilt = texture(sampler2DArray(u_waterSlopeMaps, u_waterSlopeMaps_smp), vec3(getWaterTileUV(tile, v_gridPosition), float(i + WATER_TILES)), 0.5);
+        slope += tilt.xy;
+        lost += max(tilt.z - dot(tilt.xy, tilt.xy), 0.0) * smoothstep(0.5, 2.0, footprint / tile.z);
+        squeeze += tilt.w;
+    }
+    float around = 1.1 * sqrt(lost) * water.waves[3].y;
+    breaking = smoothstep(water.waves[3].x - around, water.waves[3].x + 0.35 + around, squeeze);
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
+}
+#else
 // also of the waves the grid is too coarse to move with
 vec3 getWaveNormal(out float height, out float detail){
     vec2 dx = dFdx(v_gridPosition);
@@ -410,6 +438,7 @@ vec3 getWaveNormal(out float height, out float detail){
     }
     return normalize(cross(binormal, tangent));
 }
+#endif
 
 // one level, so it needs no derivatives inside a branch
 vec2 sampleWake(vec2 uv){
@@ -469,20 +498,36 @@ void main(){
     // logical, so screen lookups ignore the viewport origin and the target size
     vec4 clip = water.viewProjection * vec4(v_position, 1.0);
 
-    float waveHeight;
-    float waveDetail;
-    vec3 waveNormal = getWaveNormal(waveHeight, waveDetail);
+    #ifdef USE_OCEAN_WAVES
+        float lostWaves;
+        float breaking;
+        vec3 waveNormal = getOceanNormal(footprint, lostWaves, breaking);
+        float waveHeight = v_position.y - water.waveParams.y;
+        float waveDetail = 1.0;
+        vec2 carried = v_gridPosition; // moves with the waves
+    #else
+        float waveHeight;
+        float waveDetail;
+        vec3 waveNormal = getWaveNormal(waveHeight, waveDetail);
+        vec2 carried = v_position.xz;
+    #endif
 
     vec2 wakeSlope;
     vec2 wake = getWake(v_position.xz, wakeSlope);
 
     // distant ripples fade, they would only shimmer; wake foam calms them
     float lostRipples;
-    vec3 ripple = getRippleNormal(v_position.xz, footprint, lostRipples);
+    vec3 ripple = getRippleNormal(carried, footprint, lostRipples);
     float tileSize = 1.0 / max(water.ripples.x, 0.0001);
     float rippleStrength = water.ripples.y * mix(1.0, 0.3, smoothstep(tileSize * 15.0, tileSize * 120.0, eyeDistance));
     rippleStrength *= 1.0 - 0.6 * clamp(wake.r * 3.0, 0.0, 1.0);
     vec3 n = normalize(waveNormal + vec3(ripple.x, 0.0, ripple.y) * (rippleStrength / max(ripple.z, 0.1)) - vec3(wakeSlope.x, 0.0, wakeSlope.y));
+    #ifdef USE_OCEAN_WAVES
+        // normals that change from pixel to pixel would sparkle
+        vec3 nx = dFdx(n);
+        vec3 ny = dFdy(n);
+        lostWaves += min(0.5 * (dot(nx, nx) + dot(ny, ny)), 0.12);
+    #endif
 
     // not gl_FrontFacing, which flips with the winding of offscreen passes; a grazing eye
     // above the water also sees the backs of waves facing away from it
@@ -508,6 +553,9 @@ void main(){
     float alphaRoughness = max(roughness * roughness, 0.0005);
     // the averaged ripples widen the highlight, up to a roughness of 0.3 as the waves
     alphaRoughness = sqrt(alphaRoughness * alphaRoughness + min(lostRipples * water.ripples.y * water.ripples.y, 0.0081));
+    #ifdef USE_OCEAN_WAVES
+        alphaRoughness = min(sqrt(alphaRoughness * alphaRoughness + lostWaves), 1.0);
+    #endif
     float crest = clamp(waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
 
     if (water.flags.x > 0.5){
@@ -612,11 +660,17 @@ void main(){
     float crestDetail = 0.0;
     float crestCover = 0.0;
     if (water.ripples.w > 0.001){
-        whitecaps = getWhitecaps(v_position.xz, crest, water.ripples.w, footprint, water.eyePos.w, crestDetail, crestCover);
+        #ifdef USE_OCEAN_WAVES
+            whitecaps = breaking;
+            crestDetail = 1.0 - smoothstep(0.5, 2.0, footprint / water.waves[1].z);
+            crestCover = breaking * (1.0 - crestDetail);
+        #else
+            whitecaps = getWhitecaps(v_position.xz, crest, water.ripples.w, footprint, water.eyePos.w, crestDetail, crestCover);
+        #endif
     }
     float foam = 0.0;
     if (max(max(density, shoreDensity), max(whitecaps, crestCover)) > 0.001){
-        vec2 cells = getFoamCells(v_position.xz, footprint, water.eyePos.w);
+        vec2 cells = getFoamCells(carried, footprint, water.eyePos.w);
         foam = max(getFoam(density, cells), shoreCover * getFoam(shoreDensity, cells));
         // 0.65 is a full streak
         foam = max(foam, crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
@@ -630,7 +684,13 @@ void main(){
 
     if (!underwater){
         vec2 screenTilt = getScreenTilt(n, clip);
-        vec3 r = reflect(-v, n);
+        vec3 facing = n;
+        #ifdef USE_OCEAN_WAVES
+            // the eye sees more of the facets that lean to it
+            facing = normalize(n + vec3(v.x, 0.0, v.z) * (0.5 * lostWaves / (NdotV + 0.57 * sqrt(lostWaves) + 0.0001)));
+            NdotV = clampedDot(facing, v);
+        #endif
+        vec3 r = reflect(-v, facing);
         r.y = abs(r.y); // ripples bend some rays under the horizon
         vec3 reflection = skyColor(r);
         #ifdef USE_PLANAR_REFLECTION

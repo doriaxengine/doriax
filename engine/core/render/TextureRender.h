@@ -51,6 +51,9 @@ namespace doriax {
         bool createDynamicTexture(const std::string& label, int width, int height);
         bool createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,
                 TextureFilter filter, TextureWrap wrap);
+        // RGBA16F, updated level by level
+        bool createDynamicTextureArray(const std::string& label, int width, int height, int layers, int numMipmaps,
+                TextureFilter minFilter, TextureWrap wrap);
         void updateTexture(const void* data, size_t size);
 
         void destroyTexture();
