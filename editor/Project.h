@@ -427,6 +427,7 @@ namespace doriax::editor{
         std::vector<SceneProject> scenes;
         uint64_t scenesRevision = 0;
         int sceneTypeChanges = 0;  // queued by setSceneType
+        int modelLoads = 0;        // replaced models whose file is still read
         int stopCleanups = 0;      // queued by finalizeStop
 
         // Play or Debug waits for the programs beforePlay started
@@ -1322,6 +1323,8 @@ namespace doriax::editor{
         bool isAnySceneSaving() const;
         bool isAnySceneLoading() const;
         bool isSceneTypeChanging() const;
+        bool isAnyModelLoading() const;
+        void addModelLoads(int count);
 
         void start(uint32_t sceneId);
         void pause(uint32_t sceneId);

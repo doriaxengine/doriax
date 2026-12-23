@@ -99,6 +99,7 @@ namespace doriax::editor{
         ResourceLoadState tryLoad();
         void finalizeLoad();
         void clearModel();
+        void setLoading(bool loading);
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);

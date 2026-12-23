@@ -3736,6 +3736,10 @@ void editor::Project::setFbxImportsPaused(bool paused) {
 }
 
 bool editor::Project::flushModelReloads(std::string& error) {
+    if (isAnyModelLoading()) {
+        error = "Cannot export: a model is still loading. Export again once it finishes.";
+        return false;
+    }
     checkModelFilesNow();
     for (const auto& [filename, file] : modelFiles) {
         if (file.broken) {
@@ -10373,8 +10377,8 @@ void editor::Project::updateDebuggerAccess() {
 }
 
 void editor::Project::saveSceneToPathAsync(uint32_t sceneId, const std::filesystem::path& path, std::function<void(bool)> callback) {
-    // a scene type change lands first, and Play startup saves open scenes itself
-    if (isSceneTypeChanging() || isAnySceneLoading()) {
+    // a scene type change or a new model lands first, and Play startup saves open scenes itself
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneLoading()) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId, path, callback = std::move(callback)]() mutable {
             saveSceneToPathAsync(sceneId, path, std::move(callback));
         });
@@ -13979,6 +13983,14 @@ bool editor::Project::isSceneTypeChanging() const{
     return sceneTypeChanges > 0;
 }
 
+bool editor::Project::isAnyModelLoading() const{
+    return modelLoads > 0;
+}
+
+void editor::Project::addModelLoads(int count){
+    modelLoads += count;
+}
+
 void editor::Project::failPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const std::string& message,
                                       const std::string& alertTitle, const std::string& alertMessage) {
     editor::getEditorHost().enqueueMainThreadTask([this, session, sceneId, message, alertTitle, alertMessage]() {
@@ -15069,8 +15081,8 @@ bool editor::Project::stopFromPlugin(const std::string& reason) {
 }
 
 void editor::Project::startPlay(uint32_t sceneId) {
-    // a scene type change, a save or a stop lands first
-    if (isSceneTypeChanging() || isAnySceneSaving() || stopCleanups > 0) {
+    // a scene type change, a new model, a save or a stop lands first
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneSaving() || stopCleanups > 0) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startPlay(sceneId); });
         return;
     }
@@ -15417,8 +15429,8 @@ void editor::Project::startDebug(uint32_t sceneId) {
 }
 
 void editor::Project::startDebugRun(uint32_t sceneId) {
-    // a scene type change or a save lands first
-    if (isSceneTypeChanging() || isAnySceneSaving()) {
+    // a scene type change, a new model or a save lands first
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneSaving()) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startDebugRun(sceneId); });
         return;
     }

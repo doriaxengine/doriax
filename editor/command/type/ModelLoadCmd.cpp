@@ -62,6 +62,7 @@ editor::ModelLoadCmd::~ModelLoadCmd(){
     if (asyncPending){
         Scene* scene = project->getScene(sceneId)->scene;
         scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, modelPath);
+        setLoading(false);
     }
     if (oldSubEntitiesDeleteCmd) {
         delete oldSubEntitiesDeleteCmd;
@@ -385,6 +386,12 @@ void editor::ModelLoadCmd::clearModel(){
     }
 }
 
+// saves and Play wait for it
+void editor::ModelLoadCmd::setLoading(bool loading){
+    if (asyncPending != loading) project->addModelLoads(loading ? 1 : -1);
+    asyncPending = loading;
+}
+
 void editor::ModelLoadCmd::schedulePoll(){
     auto cancel = cancelFlag;
     Backend::getApp().enqueueMainThreadTask([this, cancel]() {
@@ -392,7 +399,7 @@ void editor::ModelLoadCmd::schedulePoll(){
         // deleted, or given another file since
         const ModelComponent* model = project->getScene(sceneId)->scene->findComponent<ModelComponent>(entity);
         if (!model || model->loadingFilename != modelPath){
-            asyncPending = false;
+            setLoading(false);
             return;
         }
         const ResourceLoadState state = tryLoad();
@@ -400,7 +407,7 @@ void editor::ModelLoadCmd::schedulePoll(){
             schedulePoll();
             return;
         }
-        asyncPending = false;
+        setLoading(false);
         if (state == ResourceLoadState::Finished){
             finalizeLoad();
         }else if (isNewModel){
@@ -559,7 +566,8 @@ bool editor::ModelLoadCmd::execute(){
     if (state == ResourceLoadState::Loading){
         // Load is in progress on a worker thread — accept the command and finalize when ready
         model.filename = modelPath; // what a save or a copy meanwhile keeps
-        asyncPending = true;
+        setLoading(true);
+        sceneProject->isModified = true;
         cancelFlag = std::make_shared<std::atomic<bool>>(false);
         schedulePoll();
         return true;
@@ -689,7 +697,7 @@ void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
         }
     }
 
-    asyncPending = false;
+    setLoading(false);
 
     // Restore old components
     restoreMesh(scene);
