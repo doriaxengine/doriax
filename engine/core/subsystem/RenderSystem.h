@@ -1383,7 +1383,7 @@ namespace doriax{
 		// copies the stacked scene composite to the swapchain (Engine::endCompositeFramebuffer)
 		void presentFramebufferToSwapchain(Framebuffer* source);
 
-		// pipelines this scene's cameras need; objects reload when it changes
+		// pipelines this scene's cameras need or needed; objects reload when it grows
 		uint16_t getScenePipelines() const;
 
 		bool loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelines, InstancedMeshComponent* instmesh, TerrainComponent* terrain);

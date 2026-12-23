@@ -14055,7 +14055,9 @@ void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent
 }
 
 uint16_t RenderSystem::getScenePipelines() const{
-    uint16_t pipelines = 0;
+    // keeps the ones already baked, the destination can change back
+    uint16_t pipelines = loadedPipelines;
+    const bool bothTargets = Engine::canStackOffscreen();
 
     Entity mainCameraEntity = scene->getRenderCamera();
     auto cameras = scene->getComponentArray<CameraComponent>();
@@ -14069,12 +14071,12 @@ uint16_t RenderSystem::getScenePipelines() const{
             continue;
 
         // with an engine framebuffer (the editor) nothing draws to the swapchain
-        if (cameraEntity == mainCameraEntity && !camera.renderToTexture && !Engine::getFramebuffer()){
+        if (cameraEntity == mainCameraEntity && !camera.renderToTexture && (!Engine::getFramebuffer() || bothTargets)){
             pipelines |= camera.depthTest ? PIP_DEFAULT : PIP_DEFAULT_NODEPTH;
         }
 
         // a reflection camera, waiting or not, takes only PIP_RTT_INVERT below
-        if ((camera.renderToTexture && !camera.invertCulling) || Engine::getFramebuffer() || isFixedResolutionActive() || swapchainRedirect){
+        if ((camera.renderToTexture && !camera.invertCulling) || Engine::getFramebuffer() || bothTargets || isFixedResolutionActive() || swapchainRedirect){
             pipelines |= camera.depthTest ? PIP_RTT : PIP_RTT_NODEPTH;
         }
     }
@@ -14297,8 +14299,8 @@ void RenderSystem::update(double dt){
     bool meshLodToggled = scene->isMeshLodEnabled() != lastMeshLodEnabled;
     lastMeshLodEnabled = scene->isMeshLodEnabled();
 
-    // the destination is baked into the pipelines at load, so a scene entering or
-    // leaving a stack (or fixed resolution switching) has to reload with the new set
+    // the destination is baked into the pipelines at load, so a scene entering a stack
+    // (or fixed resolution switching) reloads the first time, with the new set
     if (pipelines != loadedPipelines){
         loadedPipelines = pipelines;
 

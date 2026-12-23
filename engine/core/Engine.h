@@ -489,6 +489,8 @@ namespace doriax {
 
         static void setFramebuffer(Framebuffer* framebuffer);
         static Framebuffer* getFramebuffer();
+        // Vulkan draws stacked scenes offscreen, and a loading scene stacks the one it covers
+        static bool canStackOffscreen();
         static void clearPools();
         // Drops pool entries no longer referenced (e.g. after scenes are destroyed on project switch)
         static void clearUnusedPools();

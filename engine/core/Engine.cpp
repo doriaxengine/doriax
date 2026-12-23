@@ -798,6 +798,14 @@ Framebuffer* Engine::getFramebuffer(){
     return Engine::framebuffer;
 }
 
+bool Engine::canStackOffscreen(){
+#if defined(SOKOL_VULKAN)
+    return framebuffer == &compositeFramebuffer || (!framebuffer && SceneManager::getLoadingSceneId() != 0);
+#else
+    return false;
+#endif
+}
+
 bool Engine::ensureCompositeFramebuffer(){
     const unsigned int width = System::instance().getScreenWidth();
     const unsigned int height = System::instance().getScreenHeight();
