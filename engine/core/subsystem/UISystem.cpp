@@ -122,6 +122,11 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     // before the first load, see RenderSystem::loadUI
     ui.texture.setAlphaBorderAuto(true);
 
+    // one on screen changes its shape with its texture
+    if (ui.loaded && ui.needUpdateTexture && Engine::isDeferredLoading() && !ui.texture.isFramebuffer() && !ui.texture.isReady()){
+        return false;
+    }
+
     unsigned int texWidth = ui.texture.getWidth();
     unsigned int texHeight = ui.texture.getHeight();
 
@@ -866,6 +871,10 @@ void UISystem::applyButtonVisual(Entity entity, ButtonComponent& button, UICompo
     if (ui.texture != targetTexture){
         ui.texture = targetTexture;
         ui.needUpdateTexture = true;
+
+        // updateButton() comes after the patches of this frame
+        ImageComponent* img = scene->findComponent<ImageComponent>(entity);
+        if (img) img->needUpdatePatches = true;
     }
 
     // the color and scale ease in update() when it is a transition
@@ -2527,7 +2536,8 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
         if (signature.test(scene->getComponentId<ImageComponent>())){
             ImageComponent& img = scene->getComponent<ImageComponent>(entity);
 
-            if (noGeometry) img.needUpdatePatches = true;
+            // the borders depend on the size of the texture
+            if (noGeometry || ui.needUpdateTexture) img.needUpdatePatches = true;
 
             if (!createOrUpdateImage(img, ui, layout)) pendingImages = true;
 
