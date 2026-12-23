@@ -81,6 +81,7 @@ bool editor::ResourcesWindow::writeImageThumbnail(const fs::path& sourcePath, co
     if (!sourceData.loadTextureFromFile(sourcePath.string().c_str()) || !sourceData.getData()) {
         return false;
     }
+    sourceData.convertHDRToRGBA();
 
     const int width = sourceData.getWidth();
     const int height = sourceData.getHeight();

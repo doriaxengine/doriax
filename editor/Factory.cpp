@@ -1838,6 +1838,7 @@ std::string editor::Factory::createSkyComponent(int indentSpaces, EntityRegistry
         code << formatTexture(indentSpaces, sky.texture, "sky.texture", projectPath);
     }
     code << ind << "sky.color = " << formatVector4(sky.color) << ";\n";
+    code << ind << "sky.intensity = " << formatFloat(sky.intensity) << ";\n";
     code << ind << "sky.rotation = " << formatFloat(sky.rotation) << ";\n";
     code << ind << "sky.visible = " << formatBool(sky.visible) << ";\n";
     if (!sky.shader.empty())

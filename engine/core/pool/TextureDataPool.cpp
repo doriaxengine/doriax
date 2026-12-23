@@ -398,6 +398,14 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
         }
     }
 
+    // a cube has one format for its faces
+    const bool allHDR = std::all_of(data.begin(), data.begin() + numFaces, [](TextureData& face) { return face.getColorFormat() == ColorFormat::RGB9E5; });
+    if (!allHDR) {
+        for (size_t f = 0; f < numFaces; f++) {
+            data[f].convertHDRToRGBA();
+        }
+    }
+
     std::string validationError = validateTextureFaces(data, numFaces);
     if (!validationError.empty()) {
         if (token) {

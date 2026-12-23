@@ -140,6 +140,18 @@ float SkyBox::getAlpha() const{
     return sky.color.w;
 }
 
+void SkyBox::setIntensity(float intensity){
+    SkyComponent& sky = getComponent<SkyComponent>();
+
+    sky.intensity = std::max(0.0f, intensity);
+}
+
+float SkyBox::getIntensity() const{
+    SkyComponent& sky = getComponent<SkyComponent>();
+
+    return sky.intensity;
+}
+
 void SkyBox::setRotation(float angle){
     SkyComponent& sky = getComponent<SkyComponent>();
 

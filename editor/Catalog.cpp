@@ -666,6 +666,7 @@ namespace {
     static const FastPropertyDescriptor kSkyProperties[] = {
         makeFastProperty<SkyComponent, Texture, &SkyComponent::texture>("texture", PropertyType::Texture, UpdateFlags_Sky_Texture),
         makeFastProperty<SkyComponent, Vector4, &SkyComponent::color>("color", PropertyType::Vector4, UpdateFlags_None),
+        makeFastProperty<SkyComponent, float, &SkyComponent::intensity>("intensity", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<SkyComponent, float, &SkyComponent::rotation>("rotation", PropertyType::Float, UpdateFlags_Sky),
         makeFastProperty<SkyComponent, bool, &SkyComponent::visible>("visible", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<SkyComponent, std::string, &SkyComponent::shader>("shader", PropertyType::String, UpdateFlags_Shader_Reload),

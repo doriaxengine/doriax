@@ -211,6 +211,9 @@ std::string editor::Stream::makeEmbeddedTextureId(){
 }
 
 const char* editor::Stream::colorFormatToString(ColorFormat format){
+    if (format == ColorFormat::RGB9E5){
+        return "rgb9e5";
+    }
     return format == ColorFormat::RED ? "red" : "rgba";
 }
 
@@ -220,6 +223,9 @@ ColorFormat editor::Stream::stringToColorFormat(const std::string& value, int ch
     }
     if (value == "rgba"){
         return ColorFormat::RGBA;
+    }
+    if (value == "rgb9e5"){
+        return ColorFormat::RGB9E5;
     }
     return channels == 1 ? ColorFormat::RED : ColorFormat::RGBA;
 }
@@ -7676,6 +7682,7 @@ YAML::Node editor::Stream::encodeSkyComponent(const SkyComponent& sky) {
     node["useDefaultTexture"] = useDefaultTexture;
     node["texture"] = encodeTexture(sky.texture);
     node["color"] = encodeVector4(sky.color);
+    node["intensity"] = sky.intensity;
     node["rotation"] = sky.rotation;
     node["visible"] = sky.visible;
 
@@ -7713,6 +7720,7 @@ SkyComponent editor::Stream::decodeSkyComponent(const YAML::Node& node, const Sk
         }
     }
     if (node["color"]) sky.color = decodeVector4(node["color"]);
+    if (node["intensity"]) sky.intensity = node["intensity"].as<float>();
     if (node["rotation"]) sky.rotation = node["rotation"].as<float>();
     if (node["visible"]) sky.visible = node["visible"].as<bool>();
 

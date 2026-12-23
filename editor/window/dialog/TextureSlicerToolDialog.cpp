@@ -163,7 +163,7 @@ bool TextureSlicerToolDialog::isCellEmpty(int x, int y, int w, int h) {
 
     const int channels = data->getChannels();
     // Only textures with an alpha channel (LA = 2, RGBA = 4) can have transparent cells
-    if (channels != 4 && channels != 2) {
+    if ((channels != 4 && channels != 2) || data->getColorFormat() == ColorFormat::RGB9E5) {
         return false;
     }
 

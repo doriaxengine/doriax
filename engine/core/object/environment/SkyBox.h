@@ -41,6 +41,9 @@ namespace doriax{
         Vector4 getColor() const;
         float getAlpha() const;
 
+        void setIntensity(float intensity);
+        float getIntensity() const;
+
         void setRotation(float angle);
         float getRotation() const;
 

@@ -2067,7 +2067,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 }
                 paths.push_back(assetPathFromAi(project, rel));
             }
-            // cubemaps: one cross image or six faces; shaders take six
+            // cubemaps: one image or six faces; shaders take six
             const bool cubeMap = (propertyName == "texture" &&
                 (component == ComponentType::SkyComponent || component == ComponentType::ReflectionProbeComponent)) ||
                 (propertyName.find("shaderTextures[") != std::string::npos && paths.size() == 6);

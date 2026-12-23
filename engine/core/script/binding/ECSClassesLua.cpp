@@ -1047,6 +1047,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("shader", &SkyComponent::shader, &SkyComponent::shader)
         .addProperty("texture", &SkyComponent::texture, &SkyComponent::texture)
         .addProperty("color", &SkyComponent::color, &SkyComponent::color)
+        .addProperty("intensity", &SkyComponent::intensity, &SkyComponent::intensity)
         .addProperty("rotation", &SkyComponent::rotation, &SkyComponent::rotation)
         .addProperty("visible", &SkyComponent::visible, &SkyComponent::visible)
         .addProperty("needUpdateEnvironment", &SkyComponent::needUpdateEnvironment, &SkyComponent::needUpdateEnvironment)

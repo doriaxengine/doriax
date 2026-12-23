@@ -36,6 +36,7 @@ namespace doriax{
 
         Texture texture;
         Vector4 color = Vector4(1.0, 1.0, 1.0, 1.0); //sRGB
+        float intensity = 1.0f; // of the texture and its light
 
         float rotation = 0;
 

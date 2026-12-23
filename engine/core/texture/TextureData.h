@@ -37,6 +37,7 @@ namespace doriax {
         static bool looksLikeSvg(Data* filedata);
         bool loadSvgTexture(Data* filedata);
         bool loadFile(const char* filename, bool heightMap);
+        static bool loadPanoramaFaces(TextureData& panorama, std::array<TextureData, 6>& data);
 
     public:
 
@@ -67,6 +68,7 @@ namespace doriax {
         // otherwise returns cleanPath unchanged.
         static std::string buildSvgScalePath(const std::string& cleanPath, float scale);
 
+        // a 2:1 panorama or a 4:3 or 3:4 cross
         static bool loadCubeMapFromSingleFile(const char* filename, std::array<TextureData, 6>& data);
 
         void releaseImageData();
@@ -82,6 +84,9 @@ namespace doriax {
         void fitSize(int xOffset, int yOffset, int newWidth, int newHeight);
 
         void flipVertical();
+
+        // to 8 bits a channel, what is above white becomes white
+        void convertHDRToRGBA();
 
         // Gives fully transparent pixels next to visible ones the color of their neighbors,
         // which linear filtering would otherwise blend in as a dark outline

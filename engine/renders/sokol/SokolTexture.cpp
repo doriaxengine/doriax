@@ -9,6 +9,7 @@ static constexpr int maxMipLevels = 16;
 #include "SokolCmdQueue.h"
 #include "SokolObject.h"
 #include "render/SystemRender.h"
+#include "texture/HDRImage.h"
 #include "Engine.h"
 
 #include <cstring>
@@ -202,6 +203,28 @@ void SokolTexture::cleanupMipmapTexture(void* data){
     free(data);
 }
 
+static bool getImageFormat(ColorFormat colorFormat, sg_pixel_format& pixelFormat){
+    switch (colorFormat){
+        case ColorFormat::RGBA: pixelFormat = SG_PIXELFORMAT_RGBA8; return true;
+        case ColorFormat::RED: pixelFormat = SG_PIXELFORMAT_R8; return true;
+        case ColorFormat::RED16: pixelFormat = SG_PIXELFORMAT_R16; return true;
+        case ColorFormat::RGB9E5: pixelFormat = SG_PIXELFORMAT_RGB9E5; return true;
+        default: return false;
+    }
+}
+
+static uint32_t averageHDR(uint32_t a, uint32_t b, uint32_t c, uint32_t d){
+    float sum[3] = {0.0f, 0.0f, 0.0f};
+    for (uint32_t pixel : {a, b, c, d}){
+        float color[3];
+        HDRImage::unpack(pixel, color);
+        for (int channel = 0; channel < 3; channel++){
+            sum[channel] += color[channel] * 0.25f;
+        }
+    }
+    return HDRImage::pack(sum);
+}
+
 // https://github.com/floooh/sokol/issues/102
 // mip-level data layout: all slices (cube faces) of a level in one contiguous block
 // returns the block to free once the image is made
@@ -211,6 +234,8 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
     if (desc.pixel_format == SG_PIXELFORMAT_RGBA8){
         pixel_size = 4;
     }else if (desc.pixel_format == SG_PIXELFORMAT_BGRA8){
+        pixel_size = 4;
+    }else if (desc.pixel_format == SG_PIXELFORMAT_RGB9E5){
         pixel_size = 4;
     }else if (desc.pixel_format == SG_PIXELFORMAT_R8){
         pixel_size = 1;
@@ -278,13 +303,22 @@ void* SokolTexture::generateMipmaps(sg_image_desc& desc){
             {
                 for (int x = 0; x < target_width; ++x)
                 {
+                    const int sx = x * 2;
+                    const int sy = y * 2;
+                    const int sx1 = (sx + 1 < source_width) ? (sx + 1) : (source_width - 1);
+                    const int sy1 = (sy + 1 < source_height) ? (sy + 1) : (source_height - 1);
+
+                    if (desc.pixel_format == SG_PIXELFORMAT_RGB9E5){
+                        const uint32_t* pixels = (const uint32_t*)srcslice;
+                        ((uint32_t*)miptarget)[y * target_width + x] = averageHDR(
+                            pixels[sy * source_width + sx], pixels[sy * source_width + sx1],
+                            pixels[sy1 * source_width + sx], pixels[sy1 * source_width + sx1]);
+                        continue;
+                    }
+
                     for (int chanell = 0; chanell < pixel_size; ++chanell)
                     {
                         int color = 0;
-                        int sx = x * 2;
-                        int sy = y * 2;
-                        const int sx1 = (sx + 1 < source_width) ? (sx + 1) : (source_width - 1);
-                        const int sy1 = (sy + 1 < source_height) ? (sy + 1) : (source_height - 1);
 
                         color += srcslice[(sy * source_width + sx) * pixel_size + chanell];
                         color += srcslice[(sy * source_width + sx1) * pixel_size + chanell];
@@ -380,14 +414,8 @@ void SokolTexture::makeTexture(
             const std::string& label, int width, int height,
             ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
 
-    sg_pixel_format pixelFormat;
-    if (colorFormat == ColorFormat::RGBA){
-        pixelFormat = SG_PIXELFORMAT_RGBA8;
-    }else if (colorFormat == ColorFormat::RED){
-        pixelFormat = SG_PIXELFORMAT_R8;
-    }else if (colorFormat == ColorFormat::RED16){
-        pixelFormat = SG_PIXELFORMAT_R16;
-    }else{
+    sg_pixel_format pixelFormat = SG_PIXELFORMAT_RGBA8;
+    if (!getImageFormat(colorFormat, pixelFormat)){
         Log::error("Renders only support 8bpp, 16bpp and 32bpp textures");
     }
 
@@ -540,11 +568,7 @@ bool SokolTexture::createTextureCubeWithMips(
             TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
 
     sg_pixel_format pixelFormat;
-    if (colorFormat == ColorFormat::RGBA){
-        pixelFormat = SG_PIXELFORMAT_RGBA8;
-    }else if (colorFormat == ColorFormat::RED){
-        pixelFormat = SG_PIXELFORMAT_R8;
-    }else{
+    if (!getImageFormat(colorFormat, pixelFormat) || pixelFormat == SG_PIXELFORMAT_R16){
         Log::error("Renders only support 8bpp and 32bpp textures");
         return false;
     }

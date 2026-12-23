@@ -4381,6 +4381,9 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Cubemap");
             ImGui::PopStyleVar();
+            ImGui::SameLine();
+            helpMarker("An image twice as wide as it is tall wraps around the scene, with -Z in its middle. "
+                "One of 4:3 or 3:4 is a cross of the six faces. A .hdr keeps what is brighter than white.");
 
             ImVec2 dragMin = ImGui::GetCursorScreenPos();
             ImVec2 dragMax = dragMin;
@@ -10636,6 +10639,10 @@ void editor::Properties::drawSkyComponent(ComponentType cpType, SceneProject* sc
     propertyRow(RowPropertyType::Bool, cpType, "visible", "Visible", sceneProject, entities, visibleSettings);
     propertyRow(RowPropertyType::TextureCube, cpType, "texture", "Texture", sceneProject, entities);
     propertyRow(RowPropertyType::Color4L, cpType, "color", "Color", sceneProject, entities);
+    RowSettings intensitySettings;
+    intensitySettings.secondColSize = 6 * ImGui::GetFontSize();
+    intensitySettings.help = "Multiplies the light of the sky, as drawn and on what it lights. It is the exposure of a .hdr image.";
+    propertyRow(RowPropertyType::FloatPositive, cpType, "intensity", "Intensity", sceneProject, entities, intensitySettings);
     propertyRow(RowPropertyType::Float, cpType, "rotation", "Rotation", sceneProject, entities);
 
     endTable();

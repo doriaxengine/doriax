@@ -78,6 +78,7 @@ bool editor::TerrainEditWindow::loadTerrainTextureDataFromPath(Project* project,
     }
 
     data.setDataOwned(true);
+    data.convertHDRToRGBA();
     return data.getData() && data.getWidth() > 0 && data.getHeight() > 0 && data.getChannels() > 0;
 }
 

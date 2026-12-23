@@ -12,7 +12,7 @@
 namespace doriax{
 
     // Generates image based lighting (IBL) environment maps on CPU from a
-    // LDR cubemap, following the maps used by glTF-Sample-Renderer:
+    // LDR or HDR cubemap, following the maps used by glTF-Sample-Renderer:
     //  - lambertian (irradiance) cubemap, cosine convolved and divided by PI
     //  - GGX prefiltered cubemap, roughness mapped to mip levels
     class DORIAX_API IBLEnvironment{

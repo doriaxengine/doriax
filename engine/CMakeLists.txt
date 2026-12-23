@@ -1034,9 +1034,11 @@ set(DORIAX_SRCS
     core/subsystem/RenderSystem.cpp
     core/subsystem/UISystem.cpp
     core/texture/Framebuffer.cpp
+    core/texture/HDRImage.cpp
     core/texture/IBLEnvironment.cpp
     core/texture/Texture.cpp
     core/texture/TextureData.cpp
+    core/thread/ParallelLoop.cpp
     core/thread/ResourceLoad.cpp
     core/thread/ResourceLoadingBudget.cpp
     core/thread/ResourceProgress.cpp

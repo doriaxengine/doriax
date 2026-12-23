@@ -440,6 +440,12 @@ namespace {
             const float gray = static_cast<float>(value) / 65535.0f;
             return Vector3(gray, gray, gray);
         }
+        if (source.getColorFormat() == ColorFormat::RGB9E5){
+            return Color::sRGBToLinear(
+                static_cast<float>(source.getColorComponent(x, y, 0)) / 255.0f,
+                static_cast<float>(source.getColorComponent(x, y, 1)) / 255.0f,
+                static_cast<float>(source.getColorComponent(x, y, 2)) / 255.0f);
+        }
 
         if (channels >= 3 && !(useAlpha && channels >= 4)){
             return Color::sRGBToLinear(
@@ -1903,7 +1909,8 @@ bool RenderSystem::isSkyCaptured(const SkyComponent& sky) const{
 
 // a capture has the tint the shader drew
 Vector4 RenderSystem::getSkyEnvironment(const SkyComponent& sky) const{
-    const Vector3 tint = isSkyCaptured(sky) ? Vector3(1.0f, 1.0f, 1.0f) : Color::sRGBToLinear(Vector3(sky.color.x, sky.color.y, sky.color.z));
+    const Vector3 tint = isSkyCaptured(sky) ? Vector3(1.0f, 1.0f, 1.0f) :
+        Color::sRGBToLinear(Vector3(sky.color.x, sky.color.y, sky.color.z)) * std::max(0.0f, sky.intensity);
     return Vector4(tint.x, tint.y, tint.z, Angle::defaultToRad(sky.rotation));
 }
 
@@ -1916,7 +1923,9 @@ Vector4 RenderSystem::getSkyLighting(const SkyComponent& sky) const{
 
 // the sky's color, and the strongest directional light as its sun
 void RenderSystem::updateSkyParams(const SkyComponent& sky){
-    fs_sky.color = sky.color;
+    // encoded, as the shaders decode the color
+    const float intensity = std::pow(std::max(0.0f, sky.intensity), 1.0f / 2.2f);
+    fs_sky.color = Vector4(sky.color.x * intensity, sky.color.y * intensity, sky.color.z * intensity, sky.color.w);
     fs_sky.sunDirection = Vector4(0.0f, 1.0f, 0.0f, 0.0f);
     fs_sky.sunColor = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
 
@@ -3385,6 +3394,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
             }
             // stb hands over the pixels, and nothing else will free them
             found->second.setDataOwned(true);
+            found->second.convertHDRToRGBA();
             width = std::max(width, found->second.getWidth());
             height = std::max(height, found->second.getHeight());
         }
