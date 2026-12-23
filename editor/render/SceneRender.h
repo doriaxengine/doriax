@@ -14,6 +14,9 @@ namespace doriax::editor{
 
     constexpr float DEFAULT_EDITOR_CAMERA_NEAR = 0.3f;
     constexpr float DEFAULT_EDITOR_CAMERA_FAR = 4000.0f;
+    constexpr float DEFAULT_EDITOR_CAMERA_FOV = 42.9718346f;
+    constexpr float MIN_EDITOR_CAMERA_FOV = 10.0f;
+    constexpr float MAX_EDITOR_CAMERA_FOV = 120.0f;
     constexpr float MIN_EDITOR_CAMERA_DISTANCE = 0.2f;
     constexpr float MAX_EDITOR_CAMERA_DISTANCE = 2000.0f;
 

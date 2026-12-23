@@ -260,6 +260,7 @@ editor::SceneRender3D::SceneRender3D(Scene* scene): SceneRender(scene, false, tr
     bodyObjects.clear();
     jointLines.clear();
 
+    camera->setYFov(DEFAULT_EDITOR_CAMERA_FOV);
     camera->setNearClip(DEFAULT_EDITOR_CAMERA_NEAR);
     camera->setFarClip(DEFAULT_EDITOR_CAMERA_FAR);
     camera->setPosition(10, 4, 10);
