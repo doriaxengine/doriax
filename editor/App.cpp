@@ -3517,7 +3517,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v127: clustered lighting shares light data across mesh draws.
     // v128: water, reflections, fog lamps and terrain shader files.
     // v129: Clustered Lighting and fog lamps need fewer registers.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v129";
+    // v130: waters with an adaptive grid.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v130";
 }
 
 void editor::App::pushTabNotificationStyle(){

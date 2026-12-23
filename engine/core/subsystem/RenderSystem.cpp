@@ -16,6 +16,7 @@
 #include "texture/IBLEnvironment.h"
 #include "util/Angle.h"
 #include "util/Color.h"
+#include "util/WaterGrid.h"
 #include "subsystem/ActionSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/TextLayout.h"
@@ -10196,8 +10197,32 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     water.needUpdateShaderUniforms = false;
 
     // grid on local XZ, kept by reloads that only change the shader
-    const unsigned int cells = std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
-    if (water.indexCount == 0 || water.gridCells != cells || water.gridSize != water.size){
+    const unsigned int cells = water.adaptiveGrid ? WaterGrid::getCells(water) :
+        std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
+    const Matrix4& modelMatrix = scene->getComponent<Transform>(entity).modelMatrix;
+    const unsigned int rings = water.adaptiveGrid ? WaterGrid::getRings(water, WaterGrid::getWorldSize(water, modelMatrix)) : 0;
+    const bool sameGrid = water.indexCount > 0 && water.gridCells == cells &&
+        (water.adaptiveGrid ? water.gridRings >= rings : water.gridRings == 0 && water.gridSize == water.size);
+    if (!sameGrid && water.adaptiveGrid){
+        std::vector<Vector3> vertices;
+        std::vector<uint32_t> indices;
+        WaterGrid::build(cells, rings, vertices, indices, water.gridBlocks);
+
+        water.buffer.clearAll();
+        water.buffer.addAttribute(AttributeType::POSITION, 3);
+        Attribute* positions = water.buffer.getAttribute(AttributeType::POSITION);
+        for (const Vector3& vertex : vertices){
+            water.buffer.addVector3(positions, vertex);
+        }
+        water.indices.clearAll();
+        water.indices.addAttribute(AttributeType::INDEX, AttributeDataType::UNSIGNED_INT, 1, 0);
+        water.indices.setStride(sizeof(uint32_t));
+        water.indices.setValues(0, water.indices.getAttribute(AttributeType::INDEX), indices.size(), (char*)indices.data(), sizeof(uint32_t));
+
+        water.indexCount = (unsigned int)indices.size();
+        water.gridCells = cells;
+        water.gridRings = rings;
+    }else if (!sameGrid){
         const unsigned int row = cells + 1;
         const float width = water.size.x;
         const float depth = water.size.y;
@@ -10237,6 +10262,8 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
 
         water.indexCount = cells * cells * 6;
         water.gridCells = cells;
+        water.gridRings = 0;
+        water.gridBlocks.clear();
         water.gridSize = water.size;
     }
     Attribute* attVertex = water.buffer.getAttribute(AttributeType::POSITION);
@@ -10315,6 +10342,9 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
                 hasLights && hasShadows && water.receiveShadows, water.refraction)){
         water.needReload = true;
     }
+    if (water.loaded && water.adaptiveGrid && WaterGrid::getRings(water, WaterGrid::getWorldSize(water, transform.modelMatrix)) > water.gridRings){
+        water.needReload = true;
+    }
 
     if (water.loaded && water.needReload){
         destroyWater(entity, water);
@@ -10333,7 +10363,8 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     const float halfDepth = std::abs(water.size.y) * 0.5f;
     water.aabb = AABB(-halfWidth, -height, -halfDepth, halfWidth, height, halfDepth);
 
-    water.cellSize = std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
+    water.cellSize = water.adaptiveGrid ? WaterGrid::getCellSize(water) :
+        std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
         (float)std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
 
     AABB flat(-halfWidth, 0.0f, -halfDepth, halfWidth, 0.0f, halfDepth);
@@ -10452,6 +10483,15 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     }
     vsParams.params = Vector4(steepness, 0.0f, 0.0f, 0.0f);
     vsParams.pixelSnap = pixelSnap;
+    vsParams.rings = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+    vsParams.ringSize = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+    WaterGrid::View ringView;
+    if (water.gridRings > 0){
+        ringView = WaterGrid::getView(water, transform.modelMatrix, camera, camTransform.worldPosition);
+        vsParams.modelMatrix = ringView.modelMatrix;
+        vsParams.rings = Vector4(ringView.eye.x, ringView.eye.y, ringView.cellSize, ringView.change);
+        vsParams.ringSize = Vector4(ringView.halfSize.x, ringView.halfSize.y, (float)water.gridCells, 0.0f);
+    }
     fsParams.viewProjection = camera.viewProjectionMatrix;
     fsParams.invViewProjection = camera.viewProjectionMatrix.inverse();
     fsParams.reflectionViewProjection = water.reflectionViewProjection;
@@ -10495,7 +10535,35 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     applyParameters(render, water.paramsVS, effectView, passResolution);
     applyParameters(render, water.paramsFS, effectView, passResolution);
 
-    render.draw(0, water.indexCount, 1);
+    if (water.gridRings == 0){
+        render.draw(0, water.indexCount, 1);
+        return true;
+    }
+
+    // runs of blocks in view
+    const float height = std::max(water.waveHeight, 0.0f);
+    unsigned int first = 0;
+    unsigned int count = 0;
+    for (const WaterGridBlock& block : water.gridBlocks){
+        AABB area = WaterGrid::getBlockArea(water, ringView, block);
+        if (area.isNull())
+            continue;
+        const float level = transform.modelMatrix[3][1];
+        area.setExtents(area.getMinimum().x - height, level - height, area.getMinimum().z - height,
+            area.getMaximum().x + height, level + height, area.getMaximum().z + height);
+        if (!isInsideCamera(camera, area))
+            continue;
+
+        if (count > 0 && first + count != block.first){
+            render.draw(first, count, 1);
+            count = 0;
+        }
+        if (count == 0)
+            first = block.first;
+        count += block.count;
+    }
+    if (count > 0)
+        render.draw(first, count, 1);
 
     return true;
 }
@@ -10538,6 +10606,8 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
         water.buffer.clearAll();
         water.indices.clearAll();
         water.indexCount = 0;
+        water.gridBlocks.clear();
+        water.gridRings = 0;
     }
     water.buffer.getRender()->destroyBuffer();
     water.indices.getRender()->destroyBuffer();

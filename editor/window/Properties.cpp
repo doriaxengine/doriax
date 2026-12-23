@@ -542,6 +542,7 @@ static std::vector<int> po2Values = { 16, 32, 64, 128, 256, 512, 1024, 2048, 409
 static std::vector<int> probeResolutionValues = { 16, 32, 64, 128, 256, 512, 1024 };
 
 static std::vector<int> waterSubdivisionValues = { 16, 32, 64, 128, 256, 512 };
+static std::vector<int> waterRingValues = { 32, 64, 128, 256 };
 static std::vector<int> heightFieldBitsValues = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
 
 static std::vector<editor::EnumEntry> entriesActionState = {
@@ -9774,17 +9775,22 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     drawCustomShaderRow(cpType, ShaderType::WATER, sceneProject, entities);
 
     ImGui::SeparatorText("Surface");
-    beginTable(cpType, getLabelSize("Subdivisions"), "water_surface");
+    beginTable(cpType, getLabelSize("Adaptive Grid"), "water_surface");
     RowSettings subdivisionSettings;
-    subdivisionSettings.sliderValues = &waterSubdivisionValues;
-    subdivisionSettings.help = "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
+    subdivisionSettings.sliderValues = water.adaptiveGrid ? &waterRingValues : &waterSubdivisionValues;
+    subdivisionSettings.help = water.adaptiveGrid ?
+        "Grid cells across each ring around the camera. With more of them the waves reach farther and cost more." :
+        "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
+    RowSettings adaptiveSettings;
+    adaptiveSettings.help = "Draws rings of cells around each camera, small enough for the waves near it and larger with the distance, so a water of any size keeps its detail.";
     propertyRow(RowPropertyType::Vector2, cpType, "size", "Size", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "adaptiveGrid", "Adaptive Grid", sceneProject, entities, adaptiveSettings);
     propertyRow(RowPropertyType::UIntSlider, cpType, "subdivisions", "Subdivisions", sceneProject, entities, subdivisionSettings);
     endTable();
     const float shortestLifted = water.cellSize * WATER_WAVE_CELLS;
     if (water.waveHeight > 0.0f && water.waveLength * WATER_SHORTEST_WAVE < shortestLifted){
-        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. The shortest one is %.1f, and more Subdivisions or a smaller Size lift it.",
-            ICON_FA_CIRCLE_INFO, shortestLifted, water.waveLength * WATER_SHORTEST_WAVE);
+        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. Adaptive Grid, more Subdivisions or a smaller Size lift them.",
+            ICON_FA_CIRCLE_INFO, shortestLifted);
     }
 
     ImGui::SeparatorText("Color");

@@ -57,6 +57,21 @@ unsigned int Water::getSubdivisions() const{
     return water.subdivisions;
 }
 
+void Water::setAdaptiveGrid(bool adaptiveGrid){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    if (water.adaptiveGrid != adaptiveGrid){
+        water.adaptiveGrid = adaptiveGrid;
+        water.needReload = true;
+    }
+}
+
+bool Water::isAdaptiveGrid() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.adaptiveGrid;
+}
+
 void Water::setShallowColor(Vector3 color){
     WaterComponent& water = getComponent<WaterComponent>();
 

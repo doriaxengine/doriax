@@ -1297,6 +1297,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("shader", &WaterComponent::shader, &WaterComponent::shader)
         .addProperty("size", &WaterComponent::size, &WaterComponent::size)
         .addProperty("subdivisions", &WaterComponent::subdivisions, &WaterComponent::subdivisions)
+        .addProperty("adaptiveGrid", &WaterComponent::adaptiveGrid, &WaterComponent::adaptiveGrid)
         // linear, unlike the Water setters which convert from sRGB
         .addProperty("shallowColor", &WaterComponent::shallowColor, &WaterComponent::shallowColor)
         .addProperty("deepColor", &WaterComponent::deepColor, &WaterComponent::deepColor)

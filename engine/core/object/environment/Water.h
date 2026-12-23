@@ -25,6 +25,9 @@ namespace doriax{
         void setSubdivisions(unsigned int subdivisions);
         unsigned int getSubdivisions() const;
 
+        void setAdaptiveGrid(bool adaptiveGrid);
+        bool isAdaptiveGrid() const;
+
         void setShallowColor(Vector3 color);
         void setShallowColor(const float r, const float g, const float b);
         Vector3 getShallowColor() const;

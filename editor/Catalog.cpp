@@ -619,6 +619,7 @@ namespace {
     static const FastPropertyDescriptor kWaterProperties[] = {
         makeFastProperty<WaterComponent, Vector2, &WaterComponent::size>("size", PropertyType::Vector2, UpdateFlags_Water),
         makeFastProperty<WaterComponent, unsigned int, &WaterComponent::subdivisions>("subdivisions", PropertyType::UInt, UpdateFlags_Water),
+        makeFastProperty<WaterComponent, bool, &WaterComponent::adaptiveGrid>("adaptiveGrid", PropertyType::Bool, UpdateFlags_Water),
         makeFastProperty<WaterComponent, Vector3, &WaterComponent::shallowColor>("shallowColor", PropertyType::Vector3, UpdateFlags_None),
         makeFastProperty<WaterComponent, Vector3, &WaterComponent::deepColor>("deepColor", PropertyType::Vector3, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::depthFade>("depthFade", PropertyType::Float, UpdateFlags_None),

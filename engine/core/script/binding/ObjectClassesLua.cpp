@@ -548,6 +548,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("size", &Water::getSize, (void(Water::*)(Vector2))&Water::setSize)
         .addFunction("setSize", (void(Water::*)(const float, const float))&Water::setSize)
         .addProperty("subdivisions", &Water::getSubdivisions, &Water::setSubdivisions)
+        .addProperty("adaptiveGrid", &Water::isAdaptiveGrid, &Water::setAdaptiveGrid)
         .addProperty("shallowColor", &Water::getShallowColor, (void(Water::*)(Vector3))&Water::setShallowColor)
         .addFunction("setShallowColor", (void(Water::*)(const float, const float, const float))&Water::setShallowColor)
         .addProperty("deepColor", &Water::getDeepColor, (void(Water::*)(Vector3))&Water::setDeepColor)

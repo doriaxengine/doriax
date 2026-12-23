@@ -30,6 +30,17 @@
 
 namespace doriax{
 
+    // a run of indices of the adaptive grid
+    struct WaterGridBlock{
+        unsigned int first = 0;
+        unsigned int count = 0;
+        unsigned int ring = 0;
+        int16_t minX = 0; // in cells from the middle of the ring
+        int16_t minZ = 0;
+        int16_t maxX = 0;
+        int16_t maxZ = 0;
+    };
+
     // Water surface at the entity height, with Gerstner waves in world space so the
     // transform never stretches them
     struct DORIAX_API WaterComponent{
@@ -42,6 +53,8 @@ namespace doriax{
         // size and cells the grid was built with
         Vector2 gridSize = Vector2(0.0f, 0.0f);
         unsigned int gridCells = 0;
+        unsigned int gridRings = 0; // 0 = plain grid
+        std::vector<WaterGridBlock> gridBlocks;
         float cellSize = 0.0f; // of the longest side, in world units
         AABB aabb;
         AABB worldAABB;
@@ -78,6 +91,7 @@ namespace doriax{
 
         Vector2 size = Vector2(50.0f, 50.0f);
         unsigned int subdivisions = 128;
+        bool adaptiveGrid = false; // rings of cells around each camera
 
         Vector3 shallowColor = Color::sRGBToLinear(Vector3(0.20f, 0.62f, 0.62f)); // linear color
         Vector3 deepColor = Color::sRGBToLinear(Vector3(0.02f, 0.13f, 0.22f)); // linear color

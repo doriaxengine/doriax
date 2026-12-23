@@ -1053,6 +1053,7 @@ set(DORIAX_SRCS
     core/util/TextLayout.cpp
     core/util/TextStyles.cpp
     core/util/UniqueToken.cpp
+    core/util/WaterGrid.cpp
     core/util/XMLUtils.cpp
 )
 

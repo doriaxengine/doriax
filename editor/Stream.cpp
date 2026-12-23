@@ -7738,6 +7738,7 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
 
     node["size"] = encodeVector2(water.size);
     node["subdivisions"] = water.subdivisions;
+    node["adaptiveGrid"] = water.adaptiveGrid;
     node["shallowColor"] = encodeVector3(water.shallowColor);
     node["deepColor"] = encodeVector3(water.deepColor);
     node["depthFade"] = water.depthFade;
@@ -7790,6 +7791,7 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
 
     if (node["size"]) water.size = decodeVector2(node["size"]);
     if (node["subdivisions"]) water.subdivisions = node["subdivisions"].as<unsigned int>();
+    if (node["adaptiveGrid"]) water.adaptiveGrid = node["adaptiveGrid"].as<bool>();
     if (node["shallowColor"]) water.shallowColor = decodeVector3(node["shallowColor"]);
     if (node["deepColor"]) water.deepColor = decodeVector3(node["deepColor"]);
     if (node["depthFade"]) water.depthFade = node["depthFade"].as<float>();

@@ -221,6 +221,8 @@ namespace doriax{
 		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction times the wave number, z = amplitude, w = phase
 		Vector4 params; // x = crest steepness
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+		Vector4 rings;     // xy = eye (cells), z = cell size, w = change to the next size
+		Vector4 ringSize;  // xy = half size of the water, z = cells across, 0 = plain grid
 	} vs_water_t;
 
 	typedef struct fs_water_t {

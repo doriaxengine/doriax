@@ -6,6 +6,8 @@ uniform u_vs_waterParams {
     vec4 waves[4];             // as in water_waves.glsl, lower where the grid is too coarse for them
     vec4 params;               // x = crest steepness
     vec4 pixelSnap;
+    vec4 rings;                // xy = eye (cells), z = cell size, w = change to the next size
+    vec4 ringSize;             // xy = half size of the water, z = cells across, 0 = plain grid
 } waterParams;
 
 in vec3 a_position;
@@ -19,17 +21,63 @@ out vec2 v_gridPosition; // before the waves move it
 #include "includes/pixel_snap.glsl"
 #include "includes/water_waves.glsl"
 
+// Adaptive grid: xz = cells from the middle of a ring, y = the ring times four,
+// plus 1 or 2 for the strips around the ring inside
+vec2 getRingPoint(out float cellSize){
+    int ring = int(a_position.y) / 4;
+    int part = int(a_position.y) - ring * 4;
+    float scale = float(1 << ring);
+    float halfCells = waterParams.ringSize.z * 0.5;
+    float quarter = waterParams.ringSize.z * 0.25;
+
+    // on even cells, so a ring only moves two at a time
+    vec2 eyeCell = floor(waterParams.rings.xy / scale);
+    vec2 middle = 2.0 * floor(eyeCell * 0.5);
+    vec2 side = eyeCell - middle;
+    vec2 p = a_position.xz;
+    if (part == 1){
+        p.x += quarter - 2.0 * quarter * side.x;
+    }else if (part == 2){
+        p += vec2(side.x, quarter - 2.0 * quarter * side.y);
+    }
+
+    // the outer cells turn into the ones of the next ring
+    vec2 away = abs(middle + p - waterParams.rings.xy / scale);
+    float turn = quarter - 5.0;
+    float change = clamp((max(away.x, away.y) - (halfCells - 2.0 - turn)) / turn + 0.001, 0.0, 1.0);
+    if (ring == 0){
+        change = max(change, waterParams.rings.w);
+    }
+    p -= mod(p, 2.0) * change;
+    cellSize = waterParams.rings.z * scale * (1.0 + change);
+
+    // whole cells times one size, so rings share their points
+    vec2 cells = (middle + p) * scale;
+    return clamp(cells * waterParams.rings.z, -waterParams.ringSize.xy, waterParams.ringSize.xy);
+}
+
 void main(){
     loadShaderParameters();
 
-    vec4 worldPos = waterParams.modelMatrix * vec4(a_position, 1.0);
+    float cellSize = 0.0;
+    vec3 position = a_position;
+    if (waterParams.ringSize.z > 0.0){
+        vec2 ringPoint = getRingPoint(cellSize);
+        position = vec3(ringPoint.x, 0.0, ringPoint.y);
+    }
+
+    vec4 worldPos = waterParams.modelMatrix * vec4(position, 1.0);
     worldPos.y = waterParams.modelMatrix[3].y; // level even when the entity is tilted
     v_gridPosition = worldPos.xz;
 
     vec3 tangent = vec3(1.0, 0.0, 0.0);
     vec3 binormal = vec3(0.0, 0.0, 1.0);
     for (int i = 0; i < 4; i++){
-        worldPos.xyz += getWaterWave(waterParams.waves[i], v_gridPosition, waterParams.params.x, tangent, binormal);
+        vec4 wave = waterParams.waves[i];
+        // as getWaterWaves in RenderSystem.cpp
+        float cells = 6.2831853 / max(length(wave.xy) * cellSize, 0.0001);
+        wave.z *= clamp((cells - 2.0) / 1.5, 0.0, 1.0);
+        worldPos.xyz += getWaterWave(wave, v_gridPosition, waterParams.params.x, tangent, binormal);
     }
 
     v_position = worldPos.xyz;

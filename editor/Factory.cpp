@@ -1859,6 +1859,7 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "WaterComponent water;\n";
     code << ind << "water.size = " << formatVector2(water.size) << ";\n";
     code << ind << "water.subdivisions = " << formatUInt(water.subdivisions) << ";\n";
+    code << ind << "water.adaptiveGrid = " << formatBool(water.adaptiveGrid) << ";\n";
     code << ind << "water.shallowColor = " << formatVector3(water.shallowColor) << ";\n";
     code << ind << "water.deepColor = " << formatVector3(water.deepColor) << ";\n";
     code << ind << "water.depthFade = " << formatFloat(water.depthFade) << ";\n";
