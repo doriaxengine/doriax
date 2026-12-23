@@ -49,7 +49,8 @@ namespace doriax{
         // a streamed file has its own entry
         static std::string getId(const std::string& filename, bool streaming);
         // streamed, the file stays compressed and is decoded while it plays
-        static SoundLoadResult loadFromFile(const std::string& id, const std::string& filename, bool streaming = false);
+        // without workers, an urgent one does not wait for a later frame
+        static SoundLoadResult loadFromFile(const std::string& id, const std::string& filename, bool streaming = false, bool urgent = false);
         static double getLength(SoLoud::AudioSource& source);
         // A failed file is not tried again until this or remove()
         static void retry(const std::string& id);

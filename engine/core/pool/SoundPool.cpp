@@ -72,7 +72,7 @@ double SoundPool::getLength(SoLoud::AudioSource& source){
     return 0;
 }
 
-SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename, bool streaming){
+SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename, bool streaming, bool urgent){
     auto& shared = getMap()[id];
 
     SoundLoadResult result;
@@ -146,7 +146,7 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
         );
     } else {
         // deferred without workers, a few per frame
-        if (!ResourceLoadingBudget::canProcess()) {
+        if (!urgent && !ResourceLoadingBudget::canProcess()) {
             result.state = ResourceLoadState::Loading;
             return result;
         }
