@@ -104,7 +104,7 @@ namespace doriax::editor {
         uint32_t sceneId = 0; // none
         float delay = 0.0f;
         float timeout = 5.0f;
-        bool asyncLoading = false;
+        bool asyncLoading = true;
         SplashSettings splash;
     };
 

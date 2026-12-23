@@ -2350,7 +2350,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (loading.sceneId != defaults.sceneId) loadingNode["sceneId"] = loading.sceneId;
         if (loading.delay != defaults.delay) loadingNode["delay"] = loading.delay;
         if (loading.timeout != defaults.timeout) loadingNode["timeout"] = loading.timeout;
-        if (loading.asyncLoading != defaults.asyncLoading) loadingNode["asyncLoading"] = loading.asyncLoading;
+        loadingNode["asyncLoading"] = loading.asyncLoading;
         const SplashSettings& splash = loading.splash;
         const SplashSettings& initial = defaults.splash;
         YAML::Node screen;
@@ -2361,7 +2361,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (splash.fadeIn != initial.fadeIn) screen["fadeIn"] = splash.fadeIn;
         if (splash.fadeOut != initial.fadeOut) screen["fadeOut"] = splash.fadeOut;
         if (screen.size()) loadingNode["splash"] = screen;
-        if (loadingNode.size()) root["loading"] = loadingNode;
+        root["loading"] = loadingNode;
     }
 
     if (!project->getStandaloneBundles().empty()) {
@@ -2733,6 +2733,8 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         project->setStartSceneId(node["startSceneId"].as<uint32_t>());
     }
 
+    // Backward compatibility: projects used to start with it off and save it only when on
+    project->getLoadingSettings().asyncLoading = false;
     if (node["loading"]) {
         const YAML::Node loadingNode = node["loading"];
         LoadingSettings& loading = project->getLoadingSettings();
