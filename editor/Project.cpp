@@ -9961,7 +9961,7 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
     auto models = sceneProject->scene->getComponentArray<ModelComponent>();
     for (size_t i = 0; keysComplete && i < models->size(); i++) {
         const ModelComponent& model = models->getComponentFromIndex(i);
-        keysComplete = model.filename.empty() || !model.loadedFilename.empty();
+        keysComplete = model.filename.empty() || model.loadedFilename == MeshSystem::getModelFilenameKey(model.filename);
     }
     return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
 }

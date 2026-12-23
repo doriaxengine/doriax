@@ -63,6 +63,7 @@ namespace doriax::editor{
         bool isNewModel = false;
         bool reuseHierarchy = false;
         bool asyncPending = false;
+        bool restored = false; // the load failed and the old model is back
         std::shared_ptr<std::atomic<bool>> cancelFlag;
 
         // Mesh children the reload keeps, so undo only removes the ones it created
@@ -101,6 +102,7 @@ namespace doriax::editor{
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);
+        void restoreModel(SceneProject* sceneProject);
         void rebuildRuntimeNodes(SceneProject* sceneProject);
 
     public:

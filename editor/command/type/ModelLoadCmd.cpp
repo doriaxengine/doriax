@@ -400,17 +400,21 @@ void editor::ModelLoadCmd::schedulePoll(){
             schedulePoll();
             return;
         }
-        // after a failure, rollback happens via the next undo
         asyncPending = false;
         if (state == ResourceLoadState::Finished){
             finalizeLoad();
         }else if (isNewModel){
             project->getScene(sceneId)->scene->getComponent<ModelComponent>(entity).filename.clear();
+        }else{
+            restoreModel(project->getScene(sceneId));
+            restored = true;
         }
     });
 }
 
 bool editor::ModelLoadCmd::execute(){
+    restored = false;
+
     // An FBX loads from its import, created here the first time
     if (!modelPath.empty() && !project->prepareModelFile(modelPath)) {
         return false;
@@ -632,12 +636,40 @@ void editor::ModelLoadCmd::undo(){
     SceneProject* sceneProject = project->getScene(sceneId);
     Scene* scene = sceneProject->scene;
 
+    if (restored) {
+        sceneProject->isModified = wasModified;
+        return;
+    }
+
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
     if (cancelFlag) cancelFlag->store(true);
     // this load, or one the scene started since
     if (!model.loadingFilename.empty()) {
         scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, model.loadingFilename);
     }
+    // not after a failed load, the user may have moved it since
+    restoreTransform(scene);
+    restoreModel(sceneProject);
+
+    sceneProject->isModified = wasModified;
+
+    if (project->isEntityInBundle(sceneId, entity)){
+        std::vector<std::string> properties = {"filename"};
+        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
+        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
+    }
+
+    if (createEntityCmd) {
+        createEntityCmd->undo();
+        entity = NULL_ENTITY;
+    }
+}
+
+// Takes out what the load built and puts back the model it replaced
+void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
+    Scene* scene = sceneProject->scene;
+    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+
     // Still in flight, it has created no sub-entities yet
     if (!asyncPending) {
         // The attached entities sit on nodes this load created, which are removed below
@@ -660,7 +692,6 @@ void editor::ModelLoadCmd::undo(){
     asyncPending = false;
 
     // Restore old components
-    restoreTransform(scene);
     restoreMesh(scene);
     scene->getComponent<ModelComponent>(entity) = Stream::decodeModelComponent(oldModel);
 
@@ -671,19 +702,6 @@ void editor::ModelLoadCmd::undo(){
     }
     rebuildRuntimeNodes(sceneProject);
     unparkEntities(sceneProject, parkedEntities);
-
-    sceneProject->isModified = wasModified;
-
-    if (project->isEntityInBundle(sceneId, entity)){
-        std::vector<std::string> properties = {"filename"};
-        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
-        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
-    }
-
-    if (createEntityCmd) {
-        createEntityCmd->undo();
-        entity = NULL_ENTITY;
-    }
 }
 
 bool editor::ModelLoadCmd::mergeWith(editor::Command* otherCommand){
