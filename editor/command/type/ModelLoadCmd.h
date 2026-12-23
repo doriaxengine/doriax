@@ -95,7 +95,7 @@ namespace doriax::editor{
         void recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts);
         void restoreArrangement(SceneProject* sceneProject, const ModelComponent& model);
 
-        bool tryLoad();
+        ResourceLoadState tryLoad();
         void finalizeLoad();
         void clearModel();
         void schedulePoll();

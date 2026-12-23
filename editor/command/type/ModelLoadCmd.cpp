@@ -310,14 +310,9 @@ void editor::ModelLoadCmd::restoreArrangement(SceneProject* sceneProject, const 
     ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
 }
 
-bool editor::ModelLoadCmd::tryLoad(){
+ResourceLoadState editor::ModelLoadCmd::tryLoad(){
     Scene* scene = project->getScene(sceneId)->scene;
-    std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
-    bool useAsync = Engine::isAsyncLoading();
-    if (MeshSystem::isObjFile(modelPath)){
-        return meshSys->loadOBJ(entity, modelPath, useAsync);
-    }
-    return meshSys->loadGLTF(entity, modelPath, useAsync, reuseHierarchy, isNewModel);
+    return scene->getSystem<MeshSystem>()->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
 }
 
 void editor::ModelLoadCmd::finalizeLoad(){
@@ -401,17 +396,21 @@ void editor::ModelLoadCmd::schedulePoll(){
     auto cancel = cancelFlag;
     Backend::getApp().enqueueMainThreadTask([this, cancel]() {
         if (cancel->load()) return;
-        if (tryLoad()){
+        // deleted, or given another file since
+        const ModelComponent* model = project->getScene(sceneId)->scene->findComponent<ModelComponent>(entity);
+        if (!model || model->loadingFilename != modelPath){
             asyncPending = false;
-            finalizeLoad();
             return;
         }
-        Scene* scene = project->getScene(sceneId)->scene;
-        if (scene->getSystem<MeshSystem>()->isAsyncModelLoadPending(entity, modelPath)){
+        const ResourceLoadState state = tryLoad();
+        if (state == ResourceLoadState::Loading){
             schedulePoll();
-        } else {
-            // Terminal worker failure — drop pending state; rollback happens via the next undo
-            asyncPending = false;
+            return;
+        }
+        // after a failure, rollback happens via the next undo
+        asyncPending = false;
+        if (state == ResourceLoadState::Finished){
+            finalizeLoad();
         }
     });
 }
@@ -439,11 +438,6 @@ bool editor::ModelLoadCmd::execute(){
     }
     if (!signature.test(scene->getComponentId<ModelComponent>())){
         Out::error("Entity %lu does not have a ModelComponent", entity);
-        return false;
-    }
-    // a load in flight would fill it again
-    if (modelPath.empty() && scene->getSystem<MeshSystem>()->hasPendingAsyncModelLoads()){
-        Out::warning("Cannot clear the model file while models of the scene are loading");
         return false;
     }
     // an instance takes its nodes from the bundle
@@ -547,26 +541,29 @@ bool editor::ModelLoadCmd::execute(){
         oldRuntimeNodesDestroyed = ProjectUtils::destroyModelNodes(scene, model);
     }
     model.mergeStaticMeshes = requestedMergeStaticMeshes;
+    model.needUpdateModel = false; // the update would load the old file
 
     if (modelPath.empty()){
         clearModel();
         return true;
     }
 
-    if (tryLoad()){
+    const ResourceLoadState state = tryLoad();
+    if (state == ResourceLoadState::Finished){
         finalizeLoad();
         return true;
     }
 
-    if (Engine::isAsyncLoading()){
+    if (state == ResourceLoadState::Loading){
         // Load is in progress on a worker thread — accept the command and finalize when ready
+        model.filename = modelPath; // what a save or a copy meanwhile keeps
         asyncPending = true;
         cancelFlag = std::make_shared<std::atomic<bool>>(false);
         schedulePoll();
         return true;
     }
 
-    // Synchronous failure — restore old state
+    // Failed at once — restore old state
     restoreTransform(scene);
     restoreMesh(scene);
     scene->getComponent<ModelComponent>(entity) = Stream::decodeModelComponent(oldModel);
@@ -637,16 +634,16 @@ void editor::ModelLoadCmd::undo(){
     SceneProject* sceneProject = project->getScene(sceneId);
     Scene* scene = sceneProject->scene;
 
-    if (asyncPending) {
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    if (cancelFlag) cancelFlag->store(true);
+    asyncPending = false;
+    if (!model.loadingFilename.empty()) {
         // Async load still in flight — cancel it; no sub-entities have been created yet
-        if (cancelFlag) cancelFlag->store(true);
-        scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, modelPath);
-        asyncPending = false;
+        scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, model.loadingFilename);
     } else {
         // The attached entities sit on nodes this load created, which are removed below
         parkEntities(sceneProject, entity, parkedEntities);
 
-        ModelComponent& model = scene->getComponent<ModelComponent>(entity);
         std::vector<Entity> newSubEntityRoots = collectModelDeleteRoots(scene, model);
         if (reuseHierarchy) {
             // The kept children stay, so only the nodes this load added are removed
