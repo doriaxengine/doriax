@@ -268,7 +268,11 @@ bool editor::Stream::setEmbeddedTextureData(Texture& texture, const std::string&
 
     std::string textureId = preferredId.empty() ? makeEmbeddedTextureId() : preferredId;
     texture.setData(textureId, data);
-    texture.getData().setDataOwned(true);
+    if (texture.getData().getData() == raw){
+        texture.getData().setDataOwned(true);
+    }else{
+        std::free(raw); // the pool had them
+    }
     return true;
 }
 
@@ -1514,10 +1518,10 @@ static std::string decodeModelTextureId(const std::string& id) {
 }
 
 // under the id of a model's image, a changed file would keep the old pixels
-static std::string getEmbeddedTextureId(const std::string& id, const void* pixels, size_t size) {
+static std::string getEmbeddedTextureId(const std::string& id, const void* pixels, size_t size, int width, const std::string& colorFormat) {
     if (id.find("|gltf-image|") == std::string::npos) return id;
 
-    return "embedded|" + editor::SHA1::hash(std::string(static_cast<const char*>(pixels), size));
+    return "embedded|" + editor::SHA1::hash(std::string(static_cast<const char*>(pixels), size)) + "|" + std::to_string(width) + colorFormat;
 }
 
 YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData) {
@@ -1553,7 +1557,7 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
             TextureData* embeddedData = nullptr;
             if (embedData && getEmbeddedTextureData(texture, embeddedData)) {
                 node["source"] = "data";
-                node["id"] = getEmbeddedTextureId(texture.getId(), embeddedData->getData(), embeddedData->getSize());
+                node["id"] = getEmbeddedTextureId(texture.getId(), embeddedData->getData(), embeddedData->getSize(), embeddedData->getWidth(), colorFormatToString(embeddedData->getColorFormat()));
                 node["width"] = embeddedData->getWidth();
                 node["height"] = embeddedData->getHeight();
                 node["channels"] = embeddedData->getChannels();
@@ -1654,7 +1658,7 @@ Texture editor::Stream::decodeTexture(const YAML::Node& node) {
                     const std::string textureId = node["id"] ? node["id"].as<std::string>() : std::string();
 
                     if (dataSize == expectedSize && decodedData.size() >= dataSize) {
-                        setEmbeddedTextureData(texture, getEmbeddedTextureId(textureId, decodedData.data(), dataSize), width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
+                        setEmbeddedTextureData(texture, getEmbeddedTextureId(textureId, decodedData.data(), dataSize, width, colorFormat), width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
                     }
                 }
             } else if (source == "id") {
