@@ -89,6 +89,7 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     anchorReferenceHeight = 0;
 
     pendingImages = false;
+    unloadedImages = false;
     pendingHighSurrogate = 0;
 }
 
@@ -2520,6 +2521,7 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
                 }
             }else if (!createOrUpdateText(text, ui, layout)){
                 pendingImages = true;
+                unloadedImages = unloadedImages || !ui.loaded;
             }
         }
 
@@ -2539,7 +2541,10 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
             // the borders depend on the size of the texture
             if (noGeometry || ui.needUpdateTexture) img.needUpdatePatches = true;
 
-            if (!createOrUpdateImage(img, ui, layout)) pendingImages = true;
+            if (!createOrUpdateImage(img, ui, layout)){
+                pendingImages = true;
+                unloadedImages = unloadedImages || !ui.loaded;
+            }
 
             // Buttons
             if (signature.test(scene->getComponentId<ButtonComponent>())){
@@ -2679,6 +2684,7 @@ void UISystem::calculateUIAABB(UIComponent& ui){
 
 void UISystem::update(double dt){
     pendingImages = false;
+    unloadedImages = false;
 
     if (paused) {
         return;
@@ -3384,6 +3390,10 @@ void UISystem::update(double dt){
 
 bool UISystem::hasPendingImages() const{
     return pendingImages;
+}
+
+bool UISystem::hasUnloadedImages() const{
+    return unloadedImages;
 }
 
 bool UISystem::isTextEditFocused(){

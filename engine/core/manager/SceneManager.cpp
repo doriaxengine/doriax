@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/AudioSystem.h"
+#include "subsystem/UISystem.h"
 #include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 
@@ -437,6 +438,11 @@ void SceneManager::getLoadCount(uint32_t id, size_t& loaded, size_t& total) {
         scene->getSystem<AudioSystem>()->getLoadCount(sceneLoaded, sceneTotal);
         loaded += sceneLoaded;
         total += sceneTotal;
+
+        // not counted above until their files tell their size
+        if (scene->getSystem<UISystem>()->hasUnloadedImages()) {
+            total++;
+        }
     }
 }
 
