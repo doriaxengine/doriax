@@ -53,6 +53,11 @@ void editor::ToolsLayer::updateCamera(CameraComponent& extCamera, Transform& ext
     // a top or bottom view looks along y, with z as up
     camera->setUp(extCamera.up);
 
+    // extCamera.needUpdate may be cleared already
+    if (cameracomp.yfov != extCamera.yfov || cameracomp.nearClip != extCamera.nearClip || cameracomp.farClip != extCamera.farClip){
+        cameracomp.needUpdate = true;
+    }
+
     cameracomp.type = extCamera.type;
     cameracomp.leftClip = extCamera.leftClip;
     cameracomp.rightClip = extCamera.rightClip;
