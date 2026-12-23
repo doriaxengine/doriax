@@ -7,6 +7,7 @@
 #include "ThreadPoolManager.h"
 
 #include <algorithm>
+#include <exception>
 
 using namespace doriax;
 
@@ -17,10 +18,17 @@ struct ParallelLoop::State {
     std::atomic<size_t> done{0};
     std::mutex mutex;
     std::condition_variable finished;
+    std::exception_ptr error; // the first one, for finish()
 
     void work() {
         for (size_t i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
-            function(i);
+            try {
+                function(i);
+            } catch (...) {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (!error)
+                    error = std::current_exception();
+            }
             if (done.fetch_add(1) + 1 == count) {
                 std::lock_guard<std::mutex> lock(mutex);
                 finished.notify_all();
@@ -33,7 +41,11 @@ ParallelLoop::ParallelLoop() {
 }
 
 ParallelLoop::~ParallelLoop() {
-    finish();
+    try {
+        finish();
+    } catch (...) {
+        // nobody is left to take it
+    }
 }
 
 void ParallelLoop::start(size_t count, std::function<void(size_t)> function) {
@@ -66,8 +78,12 @@ void ParallelLoop::finish() {
 
     std::unique_lock<std::mutex> lock(state->mutex);
     state->finished.wait(lock, [this] { return state->done.load() == state->count; });
+    const std::exception_ptr error = state->error;
     lock.unlock();
     state.reset();
+
+    if (error)
+        std::rethrow_exception(error);
 }
 
 void ParallelLoop::run(size_t count, std::function<void(size_t)> function) {

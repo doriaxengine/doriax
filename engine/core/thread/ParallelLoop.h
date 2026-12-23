@@ -11,7 +11,8 @@
 
 namespace doriax {
 
-    // Calls a function for each index on the workers, finish() helps and waits
+    // Calls a function for each index on the workers, finish() helps and waits,
+    // and throws again what a call threw
     class DORIAX_API ParallelLoop {
     private:
         struct State;
