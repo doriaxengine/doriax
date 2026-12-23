@@ -23,7 +23,6 @@
 namespace doriax{
 
     typedef std::map< std::string, std::shared_ptr<std::array<TextureData,6>> > texturesdata_t;
-    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<std::shared_ptr<std::array<TextureData,6>>>>> pending_texturesdata_t;
 
     struct TextureLoadResult {
         std::string id;
@@ -37,6 +36,8 @@ namespace doriax{
             return state == ResourceLoadState::Finished;
         }
     };
+
+    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<TextureLoadResult>>> pending_texturesdata_t;
 
     // what an id was read from, to read it again
     struct TextureFiles {
@@ -66,7 +67,7 @@ namespace doriax{
         // with the cache mutex held
         static void addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
-        static std::shared_ptr<std::array<TextureData,6>> loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token);
+        static TextureLoadResult loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token);
         static std::string getTextureDisplayName(const std::string& path);
         static std::string validateTextureFaces(std::array<TextureData,6>& data, size_t numFaces);
 

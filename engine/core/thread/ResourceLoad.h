@@ -28,8 +28,8 @@ namespace doriax {
 
         ResourceLoadToken();
 
-        // between the steps of a worker, throws once cancelled
-        void step(float progress) const;
+        // between the steps of a worker, false once cancelled
+        bool step(float progress) const;
 
         // High while a scene loads, Low inside a BackgroundScope
         static TaskPriority getRequestPriority();

@@ -5,8 +5,6 @@
 
 #include "manager/SceneManager.h"
 
-#include <stdexcept>
-
 using namespace doriax;
 
 namespace{
@@ -17,11 +15,12 @@ namespace{
 ResourceLoadToken::ResourceLoadToken(): priority(getRequestPriority()), buildId(nextBuildId++){
 }
 
-void ResourceLoadToken::step(float progress) const{
+bool ResourceLoadToken::step(float progress) const{
     if (cancelled){
-        throw std::runtime_error("Load cancelled");
+        return false;
     }
     ResourceProgress::updateProgress(buildId, progress);
+    return true;
 }
 
 TaskPriority ResourceLoadToken::getRequestPriority(){

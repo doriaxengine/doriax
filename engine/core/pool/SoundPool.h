@@ -22,7 +22,6 @@ namespace SoLoud{
 namespace doriax{
 
     typedef std::map<std::string, std::shared_ptr<SoLoud::AudioSource>> sounds_t;
-    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<std::shared_ptr<SoLoud::AudioSource>>>> pending_sounds_t;
 
     struct SoundLoadResult {
         std::string id;
@@ -31,6 +30,8 @@ namespace doriax{
         std::shared_ptr<SoLoud::AudioSource> data = nullptr;
 
     };
+
+    typedef std::unordered_map<std::string, PendingResourceLoad<std::future<SoundLoadResult>>> pending_sounds_t;
 
     class DORIAX_API SoundPool{
     private:
@@ -41,7 +42,7 @@ namespace doriax{
         static std::mutex& getCacheMutex();
         static std::atomic<bool> shutdownRequested;
 
-        static std::shared_ptr<SoLoud::AudioSource> loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token);
+        static SoundLoadResult loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token);
         static std::string getSoundDisplayName(const std::string& path);
 
     public:
