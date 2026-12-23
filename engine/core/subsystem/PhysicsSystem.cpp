@@ -2219,7 +2219,8 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
 
         Entity terrainEntity = shapeData.sourceEntity == NULL_ENTITY ? entity : shapeData.sourceEntity;
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(terrainEntity);
-        if (!terrain || !terrain->heightMapLoaded){
+        // a height map whose file is missing has no pixels
+        if (!terrain || !terrain->heightMapLoaded || !terrain->heightMap.hasData() || !terrain->heightMap.getData().getData()){
             Log::error("Cannot create heightfield shape without loaded terrain heightmap");
             return false;
         }
