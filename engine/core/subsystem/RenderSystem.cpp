@@ -3397,6 +3397,10 @@ TextureRender* RenderSystem::getLevelsRender(Texture& texture, TextureFilter min
     if (render){
         levels.releaseShown();
         levelTextures[levels.getRenderId()] = levels;
+    }else if (levels.empty()){
+        // a file that fails is not read again
+        levels.setMinFilter(texture.getMinFilter());
+        texture = levels;
     }
 
     return render;
