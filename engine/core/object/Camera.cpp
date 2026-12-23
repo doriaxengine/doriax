@@ -9,6 +9,16 @@
 
 using namespace doriax;
 
+// any side axis works right above or below the target
+static Vector3 getElevationAxis(const Vector3& view, const Vector3& up){
+    Vector3 axis = view.crossProduct(up);
+    if (axis.length() == 0){
+        return up.perpendicular();
+    }
+
+    return axis;
+}
+
 Camera::Camera(Scene* scene): Object(scene){
     addComponent<CameraComponent>();
 
@@ -413,7 +423,7 @@ void Camera::elevateView(float angle){
             if (dotUp >  ELEVATION_DOT_LIMIT && angle > 0) return;
 
             Matrix4 rotation;
-            rotation = Matrix4::rotateMatrix(angle, viewCenter.crossProduct(camera.up));
+            rotation = Matrix4::rotateMatrix(angle, getElevationAxis(viewCenter, camera.up));
             viewCenter = rotation * viewCenter;
 
             camera.target = viewCenter + transf.position;
@@ -442,7 +452,7 @@ void Camera::elevatePosition(float angle){
         if (dotUp >  ELEVATION_DOT_LIMIT && angle < 0) return;
 
         Matrix4 rotation;
-        rotation = Matrix4::rotateMatrix(angle, positionCenter.crossProduct(camera.up));
+        rotation = Matrix4::rotateMatrix(angle, getElevationAxis(positionCenter, camera.up));
         positionCenter = rotation * positionCenter;
 
         transf.position = positionCenter + camera.target;
