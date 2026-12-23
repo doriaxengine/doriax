@@ -14915,13 +14915,20 @@ void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     sceneProject->isModified = wasModified;
 }
 
-// The list Play started with, now the snapshot is back
+// The list Play started with, now the snapshot is back, plus what was added since
 void editor::Project::restorePlayBundleEntities(SceneProject* sceneProject) {
     if (!sceneProject || sceneProject->playBundleEntities.empty()) {
         return;
     }
-    sceneProject->entities = std::move(sceneProject->playBundleEntities);
+    std::vector<Entity> entities = std::move(sceneProject->playBundleEntities);
     sceneProject->playBundleEntities.clear();
+    const std::set<Entity> before(entities.begin(), entities.end());
+    for (Entity entity : sceneProject->entities) {
+        if (before.count(entity) == 0 && sceneProject->scene->isEntityCreated(entity)) {
+            entities.push_back(entity);
+        }
+    }
+    sceneProject->entities = std::move(entities);
     // the members' scripts left the scene's list with them
     updateSceneCppScripts(sceneProject);
 }
