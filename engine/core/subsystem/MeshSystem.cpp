@@ -7088,6 +7088,10 @@ bool MeshSystem::createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent&
 
 bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
     if (model.needUpdateModel){
+        if (model.loadingFilename != model.filename){
+            releaseModelLoad(model);
+        }
+
         if (!model.filename.empty()){
             if (getModelFilenameKey(model.filename) == model.loadedFilename &&
                     model.mergeStaticMeshes == model.loadedMergeStaticMeshes){
@@ -7122,7 +7126,6 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
                 return false;
             }
         }else{
-            releaseModelLoad(model);
             model.loadedFilename.clear();
             model.loadedMergeStaticMeshes = false;
             model.needUpdateModel = false;
