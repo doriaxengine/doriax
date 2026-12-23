@@ -1412,6 +1412,11 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
     size_t sceneId = sceneProject->id;
 
+    // the last release may have been outside the view or with Alt held
+    if (isMouseInWindow && ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
+        mouseLeftDown = false;
+    }
+
     bool altHeld = ImGui::IsKeyDown(ImGuiMod_Alt);
     const bool emulateThreeButtonMouse = sceneProject->sceneType == SceneType::SCENE_3D && AppSettings::getEmulateThreeButtonMouse();
     bool suppressLeftMouse = suppressLeftMouseUntilRelease[sceneId];
