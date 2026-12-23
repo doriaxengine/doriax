@@ -3736,6 +3736,10 @@ void editor::Project::setFbxImportsPaused(bool paused) {
 }
 
 bool editor::Project::flushModelReloads(std::string& error) {
+    if (isAnyModelLoading()) {
+        error = "Cannot export: a model is still loading. Export again once it finishes.";
+        return false;
+    }
     checkModelFilesNow();
     for (const auto& [filename, file] : modelFiles) {
         if (file.broken) {
@@ -4835,6 +4839,7 @@ Entity editor::Project::createRuntimeCamera3D(Scene* scene, const SceneProject* 
 
     Camera camera(scene, entity);
     camera.setType(CameraType::CAMERA_PERSPECTIVE);
+    camera.setYFov(DEFAULT_EDITOR_CAMERA_FOV);
     camera.setNearClip(DEFAULT_EDITOR_CAMERA_NEAR);
     camera.setFarClip(DEFAULT_EDITOR_CAMERA_FAR);
     camera.setPosition(Vector3(10, 4, 10));
@@ -5554,6 +5559,13 @@ std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& di
     return "";
 }
 
+// Their undo steps hold paths that moved
+void editor::Project::clearSceneHistories(){
+    for (const SceneProject& sceneProject : scenes){
+        CommandHandle::remove(sceneProject.id);
+    }
+}
+
 bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, std::string* error){
     auto fail = [&](const std::string& reason) {
         Out::error("%s", reason.c_str());
@@ -5574,8 +5586,8 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         terrainMapsDir = dir;
         return true;
     }
-    if (isAnyScenePlaying()){
-        return fail("Terrain maps directory not changed: a scene is playing, loading or saving.");
+    if (isAnyScenePlaying() || isAnyModelLoading()){
+        return fail("Terrain maps directory not changed: a scene is playing, loading or saving, or a model is loading.");
     }
 
     // pending strokes would land in the old folder
@@ -5635,6 +5647,7 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         if (failed.empty()){
             terrainMapsDir = dir;
         }
+        clearSceneHistories();
 
         // open scenes keep the new paths on disk too
         for (SceneProject& sceneProject : scenes){
@@ -5700,6 +5713,11 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         assetsDir = newAssetsDir;
         luaDir = newLuaDir;
         return true;
+    }
+
+    // a model would load from its old path, and the scenes are saved here
+    if (isAnyScenePlaying() || isAnyModelLoading()){
+        return fail("Asset directories not changed: a scene is playing, loading or saving, or a model is loading");
     }
 
     if (!canHoldDirectory(newAssetsRoot) || !canHoldDirectory(newLuaRoot)){
@@ -6163,6 +6181,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     assetsDir = newAssetsDir;
     luaDir = newLuaDir;
+    clearSceneHistories();
 
     // sheets first, so the textures rebased next find their images
     if (assetsChanged){
@@ -7102,7 +7121,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             const uint16_t shaderId = effectiveShaderId(ui.shader, ShaderType::UI);
             if (ui.loaded || ui.shaderRender) insertKeys(ShaderType::UI, ui.shaderProperties, shaderId);
             // A loaded image or text can still be drawing its previous variant.
-            insertKeys(ShaderType::UI, RenderSystem::getUIShaderProperties(text || !ui.texture.empty(),
+            insertKeys(ShaderType::UI, RenderSystem::getUIShaderProperties(text || !ui.texture.empty() || !ui.texture.getId().empty(),
                 text != nullptr, text && text->richText), shaderId);
         }
 
@@ -7141,7 +7160,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             }
             keys.insert(ShaderPool::getShaderKey(ShaderType::WATER_WAKE, 0));
             insertKeys(ShaderType::WATER, ShaderPool::getWaterProperties(sceneFog, water.depthEffects, water.planarReflection,
-                sceneShadows && water.receiveShadows, water.refraction),
+                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f),
                 effectiveShaderId(water.shader, ShaderType::WATER));
             if (water.underwater) {
                 insertKeys(ShaderType::UNDERWATER, 0, effectiveShaderId(water.shader, ShaderType::WATER));
@@ -7683,7 +7702,7 @@ bool editor::Project::loadSceneInternal(fs::path filepath, bool opened, bool isN
         }
 
         targetScene->needUpdateRender = opened;
-        targetScene->isModified = false;
+        targetScene->isModified.setSaved();
         targetScene->opened = opened;
         scenesRevision++;
         if (opened) {
@@ -8239,7 +8258,7 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
 
         childScene->expandedInline = true;
         childScene->needUpdateRender = true;
-        childScene->isModified = false;
+        childScene->isModified.setSaved();
         childScene->fileTime = fileTime;
         childScene->pendingFileTime = fileTime;
         childScene->fileHash = fileHash;
@@ -9957,6 +9976,12 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
         keysComplete = !(mesh.loaded && mesh.needReload);
     }
+    // the shaders of a model that failed to load are not known
+    auto models = sceneProject->scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; keysComplete && i < models->size(); i++) {
+        const ModelComponent& model = models->getComponentFromIndex(i);
+        keysComplete = model.filename.empty() || model.loadedFilename == MeshSystem::getModelFilenameKey(model.filename);
+    }
     return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
 }
 
@@ -10134,7 +10159,7 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
             sceneProject->isModified = true;
             return false;
         }
-        sceneProject->isModified = false;
+        sceneProject->isModified.setSaved();
     } catch (const std::exception& e) {
         Out::error("Failed to save scene file: %s", e.what());
         return false;
@@ -10367,8 +10392,8 @@ void editor::Project::updateDebuggerAccess() {
 }
 
 void editor::Project::saveSceneToPathAsync(uint32_t sceneId, const std::filesystem::path& path, std::function<void(bool)> callback) {
-    // a scene type change lands first, and Play startup saves open scenes itself
-    if (isSceneTypeChanging() || isAnySceneLoading()) {
+    // a scene type change or a new model lands first, and Play startup saves open scenes itself
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneLoading()) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId, path, callback = std::move(callback)]() mutable {
             saveSceneToPathAsync(sceneId, path, std::move(callback));
         });
@@ -10525,7 +10550,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 size = 16.0f * zoom;
             }else{
                 float dist = (transform.worldPosition - camtransform.worldPosition).length();
-                size = dist * tan(camera.yfov) * 0.01f;
+                size = dist * std::tan(camera.yfov * 0.5f) * 0.0237f;
             }
         }
         aabb = transform.modelMatrix * AABB(-size, -size, -size, size, size, size);
@@ -10556,7 +10581,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 float size;
                 if (camera.type == CameraType::CAMERA_PERSPECTIVE) {
                     float dist = (worldPos - camtransform.worldPosition).length();
-                    size = dist * std::tan(camera.yfov) * 0.01f;
+                    size = dist * std::tan(camera.yfov * 0.5f) * 0.0237f;
                 } else {
                     size = (camera.topClip - camera.bottomClip) * 0.02f;
                 }
@@ -11809,6 +11834,10 @@ bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, Comp
 }
 
 bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, ComponentType componentType, const ComponentRecovery& recovery, bool addToItself){
+    if (isScenePlaying(sceneId)) {
+        return false;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any bundle", entity, sceneId);
@@ -11895,6 +11924,10 @@ bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, Comp
 }
 
 editor::ComponentRecovery editor::Project::removeComponentFromBundle(uint32_t sceneId, Entity entity, ComponentType componentType, bool encodeComponent, bool removeToItself){
+    if (isScenePlaying(sceneId)) {
+        return {};
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any bundle", entity, sceneId);
@@ -12261,6 +12294,11 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
     sceneProject->bundleHashes[filepath.generic_string()] = SHA1::hash(YAML::Dump(node));
 
     Scene* scene = sceneProject->scene;
+
+    // new ids as in an export: a script may have destroyed whose they were
+    if (sceneProject->playState != ScenePlayState::STOPPED) {
+        node = clearEntitiesNode(node);
+    }
 
     // Decode bundle entities into the scene
     std::vector<Entity> newEntities = Stream::decodeEntitySelection(node, scene, entities);
@@ -13419,6 +13457,11 @@ void editor::Project::cleanupEntityBundlesForScene(uint32_t sceneId){
 }
 
 bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself){
+    // Stop takes back what is edited while playing
+    if (isScenePlaying(sceneId)) {
+        return true;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
 
     if (filepath.empty()) {
@@ -13521,6 +13564,10 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
 }
 
 bool editor::Project::bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself){
+    if (isScenePlaying(sceneId)) {
+        return true;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
 
     if (filepath.empty()) {
@@ -13711,6 +13758,10 @@ static bool findBundleMoveTarget(const editor::EntityBundle& bundle, uint32_t sc
 }
 
 editor::SharedMoveRecovery editor::Project::moveEntityFromBundle(uint32_t sceneId, Entity entity, Entity target, InsertionType type, bool moveItself){
+    if (isScenePlaying(sceneId)) {
+        return {};
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any entity bundle", entity, sceneId);
@@ -13887,6 +13938,11 @@ bool editor::Project::isAnyScenePlaying() const{
     return false;
 }
 
+bool editor::Project::isScenePlaying(uint32_t sceneId) const{
+    const SceneProject* sceneProject = getScene(sceneId);
+    return sceneProject && !sceneProject->playStateSnapshot.IsNull();
+}
+
 bool editor::Project::isPlaySessionActive() const{
     // No lock: the log asks this from engine calls made under playSessionMutex
     return playSessionLive.load(std::memory_order_acquire);
@@ -13940,6 +13996,14 @@ bool editor::Project::isAnySceneLoading() const{
 
 bool editor::Project::isSceneTypeChanging() const{
     return sceneTypeChanges > 0;
+}
+
+bool editor::Project::isAnyModelLoading() const{
+    return modelLoads > 0;
+}
+
+void editor::Project::addModelLoads(int count){
+    modelLoads += count;
 }
 
 void editor::Project::failPlayStartup(const std::shared_ptr<PlaySession>& session, uint32_t sceneId, const std::string& message,
@@ -14154,14 +14218,6 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         registerSceneManager();
         registerBundleManager();
 
-        YAML::Node playSnapshot = Stream::encodeSceneProject(nullptr, mainSceneProject);
-        std::unordered_map<Entity, ModelTrackKeys> playKeys = copyTrackKeys(mainSceneProject->scene);
-
-        // Play reuses the edit-time Scene, so anything alive now is authored or engine
-        // owned. Whatever appears later belongs to the play session.
-        const std::vector<Entity> aliveBeforePlay = mainSceneProject->scene->getEntityList();
-        std::set<Entity> playEntities(aliveBeforePlay.begin(), aliveBeforePlay.end());
-
         if (isCancelled()) {
             markStartupDone();
             return;
@@ -14224,7 +14280,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary]() {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -14241,9 +14297,14 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     return;
                 }
 
-                sceneProject->playStateSnapshot = std::move(playSnapshot);
-                sceneProject->playStateKeys = std::move(playKeys);
-                sceneProject->playStateEntities = std::move(playEntities);
+                // only here, the scene can be edited until now
+                sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
+                // Play reuses the edit-time Scene, so anything alive now is authored or engine
+                // owned. Whatever appears later belongs to the play session.
+                const std::vector<Entity> aliveBeforePlay = sceneProject->scene->getEntityList();
+                sceneProject->playStateEntities = std::set<Entity>(aliveBeforePlay.begin(), aliveBeforePlay.end());
+                keepPlayBundleInstances(sceneProject);
 
                 std::vector<PlayRuntimeScene> runtimeScenesToInitialize;
                 {
@@ -14789,6 +14850,25 @@ void editor::Project::registerBundleManager() {
     }
 }
 
+// Once, on the editor's scene: Play copies share its records
+void editor::Project::keepPlayBundleInstances(SceneProject* sceneProject) {
+    SceneProject* editorScene = getScene(sceneProject->id);
+    if (!editorScene) {
+        editorScene = sceneProject;
+    }
+    if (!editorScene->playBundleInstances.empty()) {
+        return;
+    }
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        auto instances = bundle.instances.find(sceneProject->id);
+        if (instances != bundle.instances.end()) {
+            editorScene->playBundleInstances[bundlePath] = instances->second;
+        }
+    }
+    // removing a camera member clears it there too
+    editorScene->playMainCamera = editorScene->mainCamera;
+}
+
 // Play starts like an export: on-demand instances are only a root
 void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     // once per Play: again, it would save the unloaded state
@@ -14812,22 +14892,7 @@ void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     }
 
     sceneProject->playBundleEntities = sceneProject->entities;
-
-    // once, on the editor's scene: Play copies share its records
-    SceneProject* editorScene = getScene(sceneProject->id);
-    if (!editorScene) {
-        editorScene = sceneProject;
-    }
-    if (editorScene->playBundleInstances.empty()) {
-        for (const auto& [bundlePath, bundle] : entityBundles) {
-            auto instances = bundle.instances.find(sceneProject->id);
-            if (instances != bundle.instances.end()) {
-                editorScene->playBundleInstances[bundlePath] = instances->second;
-            }
-        }
-        // removing a camera member clears it there too
-        editorScene->playMainCamera = editorScene->mainCamera;
-    }
+    keepPlayBundleInstances(sceneProject);
 
     // a Play copy shares the id: most members here wins
     auto findInstance = [&](const fs::path& bundlePath, Entity root) -> const EntityBundle::Instance* {
@@ -14869,15 +14934,57 @@ void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     sceneProject->isModified = wasModified;
 }
 
-// The list Play started with, now the snapshot is back
+// The list Play started with, now the snapshot is back, plus what was added since
 void editor::Project::restorePlayBundleEntities(SceneProject* sceneProject) {
     if (!sceneProject || sceneProject->playBundleEntities.empty()) {
         return;
     }
-    sceneProject->entities = std::move(sceneProject->playBundleEntities);
+    std::vector<Entity> entities = std::move(sceneProject->playBundleEntities);
     sceneProject->playBundleEntities.clear();
+    const std::set<Entity> before(entities.begin(), entities.end());
+    for (Entity entity : sceneProject->entities) {
+        if (before.count(entity) == 0 && sceneProject->scene->isEntityCreated(entity)) {
+            entities.push_back(entity);
+        }
+    }
+    sceneProject->entities = std::move(entities);
     // the members' scripts left the scene's list with them
     updateSceneCppScripts(sceneProject);
+}
+
+// Bundles that the user imported while playing stay after Stop, with the members they still have
+void editor::Project::keepImportedInstances(SceneProject* sceneProject) {
+    if (!sceneProject->scene) {
+        return;
+    }
+    std::set<Entity> oldRoots;
+    for (const auto& [bundlePath, instances] : sceneProject->playBundleInstances) {
+        for (const auto& instance : instances) {
+            oldRoots.insert(instance.rootEntity);
+        }
+    }
+    const std::set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        auto instances = bundle.instances.find(sceneProject->id);
+        if (instances == bundle.instances.end()) {
+            continue;
+        }
+        for (EntityBundle::Instance instance : instances->second) {
+            if (oldRoots.count(instance.rootEntity) > 0 || authored.count(instance.rootEntity) == 0) {
+                continue;
+            }
+            // a Play copy of the scene has its id too
+            const BundleComponent* root = sceneProject->scene->findComponent<BundleComponent>(instance.rootEntity);
+            if (!root || fs::path(root->path) != bundlePath) {
+                continue;
+            }
+            auto& members = instance.members;
+            members.erase(std::remove_if(members.begin(), members.end(), [&](const EntityBundle::EntityMember& member) {
+                return authored.count(member.localEntity) == 0;
+            }), members.end());
+            sceneProject->playBundleInstances[bundlePath].push_back(std::move(instance));
+        }
+    }
 }
 
 // The snapshot restored the members' ids: the tracking fits
@@ -14885,6 +14992,7 @@ void editor::Project::restorePlayBundleInstances(SceneProject* sceneProject) {
     if (sceneProject->playBundleInstances.empty()) {
         return;
     }
+    keepImportedInstances(sceneProject);
     for (auto& [bundlePath, bundle] : entityBundles) {
         bundle.instances.erase(sceneProject->id);
     }
@@ -14988,8 +15096,8 @@ bool editor::Project::stopFromPlugin(const std::string& reason) {
 }
 
 void editor::Project::startPlay(uint32_t sceneId) {
-    // a scene type change, a save or a stop lands first
-    if (isSceneTypeChanging() || isAnySceneSaving() || stopCleanups > 0) {
+    // a scene type change, a new model, a save or a stop lands first
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneSaving() || stopCleanups > 0) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startPlay(sceneId); });
         return;
     }
@@ -15336,8 +15444,8 @@ void editor::Project::startDebug(uint32_t sceneId) {
 }
 
 void editor::Project::startDebugRun(uint32_t sceneId) {
-    // a scene type change or a save lands first
-    if (isSceneTypeChanging() || isAnySceneSaving()) {
+    // a scene type change, a new model or a save lands first
+    if (isSceneTypeChanging() || isAnyModelLoading() || isAnySceneSaving()) {
         editor::getEditorHost().enqueueMainThreadTask([this, sceneId]() { startDebugRun(sceneId); });
         return;
     }

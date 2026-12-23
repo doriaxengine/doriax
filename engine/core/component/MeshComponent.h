@@ -136,6 +136,7 @@ namespace doriax{
         ShaderParameterBlock gbufferParamsFS;
 
         Rect textureRect = Rect(0.0, 0.0, 1.0, 1.0);
+        Rect shownRect = Rect(0.0, 0.0, 1.0, 1.0); // of the texture on screen, while a new one loads
 
         PrimitiveType primitiveType = PrimitiveType::TRIANGLES;
         unsigned int vertexCount = 0;
@@ -164,6 +165,7 @@ namespace doriax{
         bool needUpdateTexture = false;
         bool needUpdateDepthTexture = false;
         bool needUpdateGBufferTexture = false;
+        bool hideUntilTexture = false; // not on screen when it changed, so the old one is not shown
 
         bool generated = false;
 

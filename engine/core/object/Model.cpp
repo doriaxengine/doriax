@@ -59,6 +59,8 @@ bool Model::loadOBJ(const std::string& filename){
 
     if (ret){
         getComponent<MeshComponent>().needReload = true;
+    }else{
+        model.needUpdateModel = false; // the update would read it again
     }
 
     return ret;
@@ -90,6 +92,8 @@ bool Model::loadGLTF(const std::string& filename){
         if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
             mesh->needReload = true;
         }
+    }else{
+        model.needUpdateModel = false; // the update would read it again
     }
 
     return ret;

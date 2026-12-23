@@ -80,6 +80,7 @@ namespace doriax{
 		bool world3DReady = false;
 		bool steppingWorld3D = false;
 		bool warnedStepErrors3D = false;
+		bool shapesLoading3D = false; // of a body in this step
 		// in a Jolt callback that may hold bodies: what changes the world waits
 		bool insideCallback3D = false;
 
@@ -366,6 +367,8 @@ namespace doriax{
 		static uint64_t getMeshSignature(Scene* scene, Entity entity);
 		// in the entity's local space: planes xyz = outward normal and w = distance; needs 3D physics
 		static bool getMeshConvexHull(Scene* scene, Entity entity, std::vector<Vector4>& planes, std::vector<Vector3>& points);
+		// adds three corners each, moved by the matrix
+		static void getMeshTriangles(Scene* scene, Entity entity, const Matrix4& matrix, std::vector<Vector3>& corners);
 		// boxes of a tilemap shape source in local space, tiles that touch are merged
 		static std::vector<Rect> getTilemapCollisionRects(const TilemapComponent& tilemap);
 
@@ -422,6 +425,8 @@ namespace doriax{
 		void destroy() override;
 		void update(double dt) override;
 		void fixedUpdate(double dt) override;
+		// Called once per frame before the fixed steps
+		void resolveMovedTransforms();
 		// Called once per frame after the fixed steps
 		void interpolate(double alpha);
 

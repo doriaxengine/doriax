@@ -57,7 +57,7 @@ namespace doriax::editor{
         UpdateFlags_Terrain_Foliage     = (uint64_t)1 << 35,
         // shaderUniforms of Mesh/UI/Points/Lines/Sky/Water (no shader reload)
         UpdateFlags_Shader_Uniforms     = (uint64_t)1 << 36,
-        // water grid size or subdivisions
+        // water grid: its size, subdivisions and kind
         UpdateFlags_Water               = (uint64_t)1 << 37,
         UpdateFlags_Water_Texture       = (uint64_t)1 << 38,
         // button visuals, applied to its UI component

@@ -30,7 +30,26 @@
 
 namespace doriax{
 
-    // Water surface at the entity height, with Gerstner waves in world space so the
+    class WaterShore;
+    class WaterSpectrum;
+
+    enum class WaterWaveType{
+        SIMPLE,
+        OCEAN
+    };
+
+    // a run of indices of the adaptive grid
+    struct WaterGridBlock{
+        unsigned int first = 0;
+        unsigned int count = 0;
+        unsigned int ring = 0;
+        int16_t minX = 0; // in cells from the middle of the ring
+        int16_t minZ = 0;
+        int16_t maxX = 0;
+        int16_t maxZ = 0;
+    };
+
+    // Water surface at the entity height, with its waves in world space so the
     // transform never stretches them
     struct DORIAX_API WaterComponent{
         bool loaded = false;
@@ -42,6 +61,8 @@ namespace doriax{
         // size and cells the grid was built with
         Vector2 gridSize = Vector2(0.0f, 0.0f);
         unsigned int gridCells = 0;
+        unsigned int gridRings = 0; // 0 = plain grid
+        std::vector<WaterGridBlock> gridBlocks;
         float cellSize = 0.0f; // of the longest side, in world units
         AABB aabb;
         AABB worldAABB;
@@ -78,16 +99,23 @@ namespace doriax{
 
         Vector2 size = Vector2(50.0f, 50.0f);
         unsigned int subdivisions = 128;
+        bool adaptiveGrid = false; // rings of cells around each camera
 
         Vector3 shallowColor = Color::sRGBToLinear(Vector3(0.20f, 0.62f, 0.62f)); // linear color
         Vector3 deepColor = Color::sRGBToLinear(Vector3(0.02f, 0.13f, 0.22f)); // linear color
         float depthFade = 3.0f; // depth where the deep color takes over
 
+        WaterWaveType waveType = WaterWaveType::SIMPLE;
         float waveHeight = 0.2f;
-        float waveLength = 6.0f; // of the longest wave
+        float waveLength = 6.0f; // of the longest wave, or an ocean's main ones
         float waveSpeed = 1.0f;
         float waveDirection = 0.0f; // around Y, 0 = +X
         float waveSteepness = 0.6f; // 0 = round, 1 = sharp crests
+        float waveSpread = 0.5f; // of an ocean, 0 = one direction, 1 = all
+        unsigned int waveResolution = 128; // of an ocean's maps
+        float surfHeight = 0.0f; // waves that break on the beaches, 0 = none
+        float surfPeriod = 6.0f; // seconds between them
+        uint32_t groundMask = 0; // layers of beach meshes, terrains always count
 
         Texture normalTexture; // built-in ripples when empty
         float normalScale = 4.0f; // world size of one tile
@@ -127,6 +155,20 @@ namespace doriax{
         bool wakeActive = false;
         bool wakeEmpty = false; // the last map built was all zero
         bool wakeNeedUpload = false;
+
+        // an ocean's waves and their maps
+        std::shared_ptr<WaterSpectrum> spectrum;
+        TextureRender spectrumTexture;
+        int spectrumTextureSize = 0;
+        float spectrumTime = 0.0f;
+
+        // the beaches around the camera and their maps
+        std::shared_ptr<WaterShore> shore;
+        TextureRender shoreTexture;
+        uint64_t groundSignature = 0;
+        float groundTime = 0.0f; // to the next check
+        float surfTime = 0.0f; // into the last wave
+        unsigned int surfWave = 0;
 
         // advanced by RenderSystem::advanceWaters() at the end of each frame
         float wavePhase[WATER_WAVE_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f};

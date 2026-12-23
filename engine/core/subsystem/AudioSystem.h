@@ -38,7 +38,7 @@ namespace doriax{
 		Vector3 cameraLastPosition;
 		bool outputRequested = false;
 
-        bool loadSoundSample(SoundComponent& audio);
+        bool loadSoundSample(SoundComponent& audio, bool urgent = false);
         void preloadSoundAssets();
 
 	public:
@@ -58,7 +58,7 @@ namespace doriax{
 		// Platform mute, like YouTube's, that the global volume can't override
 		static void setMuted(bool muted);
 
-        bool loadSound(SoundComponent& audio);
+        bool loadSound(SoundComponent& audio, bool urgent = false);
 		void destroySound(SoundComponent& audio);
 		void getLoadCount(size_t& loaded, size_t& total) const;
 		void stopSceneSounds();

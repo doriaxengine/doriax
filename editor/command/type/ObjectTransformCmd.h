@@ -28,7 +28,7 @@ namespace doriax::editor{
 
         std::map<Entity, TransformCmdValue> props;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         ObjectTransformCmd(Project* project, size_t sceneId, Entity entity, Matrix4 localMatrix);

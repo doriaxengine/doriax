@@ -156,6 +156,7 @@ namespace doriax{
 
         bool autoSetRanges = true;
         bool heightMapLoaded = false;
+        uint64_t heightRevision = 0;
 
         Vector2 offset;
         std::vector<float> ranges;

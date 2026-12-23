@@ -46,8 +46,8 @@ void ResourcePreloader::start(ResourceList resources){
 }
 
 bool ResourcePreloader::update(){
-    // a synchronous load stalls this thread, so only one goes per frame
-    const bool oneFile = !Engine::isAsyncLoading();
+    // a load outside the budget stalls this thread, one per frame
+    const bool oneFile = !Engine::isDeferredLoading();
     // behind what the running scenes ask for
     ResourceLoadToken::BackgroundScope background;
 

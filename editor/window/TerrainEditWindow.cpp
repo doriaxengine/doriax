@@ -78,6 +78,7 @@ bool editor::TerrainEditWindow::loadTerrainTextureDataFromPath(Project* project,
     }
 
     data.setDataOwned(true);
+    data.convertHDRToRGBA();
     return data.getData() && data.getWidth() > 0 && data.getHeight() > 0 && data.getChannels() > 0;
 }
 
@@ -964,7 +965,7 @@ private:
     TerrainMapRef ref;
     TerrainMapSnapshot beforeSnapshot;
     TerrainMapSnapshot afterSnapshot;
-    bool wasModified = false;
+    ModifiedMark wasModified;
 
     void apply(const TerrainMapSnapshot& snapshot, bool restoreModifiedState){
         SceneProject* sceneProject = project->getScene(sceneId);
@@ -1111,7 +1112,7 @@ private:
     ModelLoadCmd* mergeHostCmd = nullptr;
     Entity host = NULL_ENTITY;
     size_t insertedIndex = 0;
-    bool wasModified = false;
+    ModifiedMark wasModified;
 
     bool createHost(SceneProject* sceneProject){
         Scene* scene = sceneProject->scene;
@@ -1231,7 +1232,7 @@ private:
     Entity host;
     std::vector<size_t> indices; //ascending
     std::vector<InstanceData> removed;
-    bool wasModified = false;
+    ModifiedMark wasModified;
 
 public:
     TerrainInstanceEraseCmd(Project* project, uint32_t sceneId, Entity host, const std::vector<size_t>& indices):

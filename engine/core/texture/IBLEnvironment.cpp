@@ -3,20 +3,27 @@
 
 #include "IBLEnvironment.h"
 
+#include "HDRImage.h"
 #include "Log.h"
 #include "render/SystemRender.h"
+#include "thread/ParallelLoop.h"
 
 #include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <atomic>
+#include <functional>
 
 using namespace doriax;
 
 namespace {
 
     const float IBL_PI = 3.14159265358979323846f;
+
+    const float BRIGHT_TEXEL_RATIO = 8.0f; // over the mean of the sky
+    const size_t MAX_BRIGHT_TEXELS = 512;
 
     struct Vec3f{
         float x, y, z;
@@ -33,20 +40,31 @@ namespace {
     }
 
     const float* getSRGBToLinearLUT(){
-        static float lut[256];
-        static bool initialized = false;
-        if (!initialized){
+        static const std::array<float,256> lut = []{
+            std::array<float,256> values;
             for (int i = 0; i < 256; i++){
-                lut[i] = powf(i / 255.0f, 2.2f);
+                values[i] = powf(i / 255.0f, 2.2f);
             }
-            initialized = true;
-        }
-        return lut;
+            return values;
+        }();
+        return lut.data();
     }
 
     unsigned char linearToSRGB8(float v){
         v = std::max(0.0f, std::min(1.0f, v));
         return (unsigned char)(powf(v, 1.0f / 2.2f) * 255.0f + 0.5f);
+    }
+
+    void writeTexel(unsigned char* texel, const float color[3], bool hdr){
+        if (hdr){
+            const uint32_t packed = HDRImage::pack(color);
+            memcpy(texel, &packed, sizeof(packed));
+            return;
+        }
+        texel[0] = linearToSRGB8(color[0]);
+        texel[1] = linearToSRGB8(color[1]);
+        texel[2] = linearToSRGB8(color[2]);
+        texel[3] = 255;
     }
 
     // cubemap convention (sokol/OpenGL style): 0=+X, 1=-X, 2=+Y, 3=-Y, 4=+Z, 5=-Z
@@ -172,6 +190,39 @@ namespace {
         return true;
     }
 
+    // the mean of the pixels under each texel, so a small sun keeps its light
+    bool resampleFaceHDR(TextureData& src, int dstSize, std::vector<float>& out){
+        const uint32_t* pixels = (const uint32_t*)src.getData();
+        const int srcSize = src.getWidth();
+
+        if (!pixels || srcSize <= 0 || src.getHeight() != srcSize){
+            return false;
+        }
+
+        const float scale = (float)srcSize / dstSize;
+
+        out.assign((size_t)dstSize * dstSize * 3, 0.0f);
+
+        for (int y = 0; y < srcSize; y++){
+            for (int x = 0; x < srcSize; x++){
+                float color[3];
+                HDRImage::unpack(pixels[(size_t)y * srcSize + x], color);
+
+                for (int dy = (int)(y / scale); dy < dstSize && dy * scale < y + 1; dy++){
+                    const float coverY = std::min(y + 1.0f, (dy + 1) * scale) - std::max((float)y, dy * scale);
+                    for (int dx = (int)(x / scale); dx < dstSize && dx * scale < x + 1; dx++){
+                        const float coverX = std::min(x + 1.0f, (dx + 1) * scale) - std::max((float)x, dx * scale);
+                        for (int c = 0; c < 3; c++){
+                            out[((size_t)dy * dstSize + dx) * 3 + c] += color[c] * coverX * coverY / (scale * scale);
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
     void downsampleLevel(const CubeLevel& src, CubeLevel& dst){
         dst.size = std::max(src.size / 2, 1);
         for (int f = 0; f < 6; f++){
@@ -215,6 +266,61 @@ namespace {
         bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
         bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
         return bits * 2.3283064365386963e-10f;
+    }
+
+    // the samples would miss a sun or count it twice
+    struct BrightTexel{
+        Vec3f dir;
+        float light[3]; // over the threshold, times the solid angle
+    };
+
+    std::vector<BrightTexel> takeBrightTexels(CubeLevel& level){
+        const int count = level.size * level.size;
+        std::vector<float> peaks;
+        float mean = 0.0f;
+        for (const std::vector<float>& face : level.faces){
+            for (int i = 0; i < count; i++){
+                peaks.push_back(std::max({face[i * 3], face[i * 3 + 1], face[i * 3 + 2]}));
+                mean += peaks.back() / (count * 6);
+            }
+        }
+        std::nth_element(peaks.begin(), peaks.begin() + MAX_BRIGHT_TEXELS, peaks.end(), std::greater<float>());
+        const float threshold = std::max(BRIGHT_TEXEL_RATIO * mean, peaks[MAX_BRIGHT_TEXELS]);
+
+        std::vector<BrightTexel> bright;
+        for (int f = 0; f < 6; f++){
+            for (int i = 0; i < count; i++){
+                float* color = &level.faces[f][i * 3];
+                const float peak = std::max({color[0], color[1], color[2]});
+                if (peak <= threshold)
+                    continue;
+
+                const int x = i % level.size;
+                const int y = i / level.size;
+                BrightTexel texel;
+                texel.dir = faceTexelDir(f, 2.0f * (x + 0.5f) / level.size - 1.0f, 2.0f * (y + 0.5f) / level.size - 1.0f);
+                for (int c = 0; c < 3; c++){
+                    const float kept = color[c] * threshold / peak;
+                    texel.light[c] = (color[c] - kept) * texelSolidAngle(x, y, level.size);
+                    color[c] = kept;
+                }
+                bright.push_back(texel);
+            }
+        }
+        return bright;
+    }
+
+    // through the GGX lobe around n, over the mean weight of the samples
+    void addBrightTexels(const std::vector<BrightTexel>& bright, const Vec3f& n, float roughness, float meanWeight, float color[3]){
+        const float a2 = roughness * roughness * roughness * roughness;
+        for (const BrightTexel& texel : bright){
+            const float ndotl = std::max(n.x * texel.dir.x + n.y * texel.dir.y + n.z * texel.dir.z, 0.0f);
+            const float d = (1.0f + ndotl) * 0.5f * (a2 - 1.0f) + 1.0f;
+            const float weight = ndotl * a2 / (IBL_PI * 4.0f * meanWeight * d * d);
+            for (int c = 0; c < 3; c++){
+                color[c] += texel.light[c] * weight;
+            }
+        }
     }
 
     struct GGXSample{
@@ -265,14 +371,22 @@ namespace {
 
 bool IBLEnvironment::generate(const std::string& label, std::array<TextureData,6>& faces, TextureRender& irradianceMap, TextureRender& prefilteredMap){
 
+    const bool hdr = faces[0].getColorFormat() == ColorFormat::RGB9E5;
+    const ColorFormat format = hdr ? ColorFormat::RGB9E5 : ColorFormat::RGBA;
+
     // ---- build a linear float mip chain of the environment ----
     std::vector<CubeLevel> chain(SPECULAR_MIPS);
     chain[0].size = SPECULAR_BASE_SIZE;
-    for (int f = 0; f < 6; f++){
-        if (!resampleFaceLinear(faces[f], SPECULAR_BASE_SIZE, chain[0].faces[f])){
-            Log::error("Cannot generate IBL environment of %s: invalid texture data", label.c_str());
-            return false;
-        }
+    std::atomic<bool> valid{true};
+    ParallelLoop::run(6, [&](size_t f){
+        const bool resampled = hdr ? resampleFaceHDR(faces[f], SPECULAR_BASE_SIZE, chain[0].faces[f]) :
+                                     resampleFaceLinear(faces[f], SPECULAR_BASE_SIZE, chain[0].faces[f]);
+        if (!resampled)
+            valid = false;
+    });
+    if (!valid){
+        Log::error("Cannot generate IBL environment of %s: invalid texture data", label.c_str());
+        return false;
     }
     for (int level = 1; level < SPECULAR_MIPS; level++){
         downsampleLevel(chain[level - 1], chain[level]);
@@ -306,36 +420,39 @@ bool IBLEnvironment::generate(const std::string& label, std::array<TextureData,6
 
     for (int f = 0; f < 6; f++){
         irrPixels[f].resize(IRRADIANCE_SIZE * IRRADIANCE_SIZE * 4);
-        for (int y = 0; y < IRRADIANCE_SIZE; y++){
-            for (int x = 0; x < IRRADIANCE_SIZE; x++){
-                Vec3f n = faceTexelDir(f, 2.0f * (x + 0.5f) / IRRADIANCE_SIZE - 1.0f, 2.0f * (y + 0.5f) / IRRADIANCE_SIZE - 1.0f);
-
-                float irr[3] = {0.0f, 0.0f, 0.0f};
-                for (int sf = 0; sf < 6; sf++){
-                    const float* srcData = irrSrc.faces[sf].data();
-                    for (int s = 0; s < srcSize * srcSize; s++){
-                        int idx = sf * srcSize * srcSize + s;
-                        const Vec3f& l = srcDirs[idx];
-                        float cosTheta = n.x * l.x + n.y * l.y + n.z * l.z;
-                        if (cosTheta > 0.0f){
-                            float w = cosTheta * srcOmega[idx];
-                            irr[0] += srcData[s * 3] * w;
-                            irr[1] += srcData[s * 3 + 1] * w;
-                            irr[2] += srcData[s * 3 + 2] * w;
-                        }
-                    }
-                }
-
-                unsigned char* dst = &irrPixels[f][(y * IRRADIANCE_SIZE + x) * 4];
-                dst[0] = linearToSRGB8(irr[0] / IBL_PI);
-                dst[1] = linearToSRGB8(irr[1] / IBL_PI);
-                dst[2] = linearToSRGB8(irr[2] / IBL_PI);
-                dst[3] = 255;
-            }
-        }
         irrData[f] = irrPixels[f].data();
         irrSize[f] = irrPixels[f].size();
     }
+
+    ParallelLoop::run(6 * IRRADIANCE_SIZE, [&](size_t row){
+        const int f = (int)row / IRRADIANCE_SIZE;
+        const int y = (int)row % IRRADIANCE_SIZE;
+
+        for (int x = 0; x < IRRADIANCE_SIZE; x++){
+            Vec3f n = faceTexelDir(f, 2.0f * (x + 0.5f) / IRRADIANCE_SIZE - 1.0f, 2.0f * (y + 0.5f) / IRRADIANCE_SIZE - 1.0f);
+
+            float irr[3] = {0.0f, 0.0f, 0.0f};
+            for (int sf = 0; sf < 6; sf++){
+                const float* srcData = irrSrc.faces[sf].data();
+                for (int s = 0; s < srcSize * srcSize; s++){
+                    int idx = sf * srcSize * srcSize + s;
+                    const Vec3f& l = srcDirs[idx];
+                    float cosTheta = n.x * l.x + n.y * l.y + n.z * l.z;
+                    if (cosTheta > 0.0f){
+                        float w = cosTheta * srcOmega[idx];
+                        irr[0] += srcData[s * 3] * w;
+                        irr[1] += srcData[s * 3 + 1] * w;
+                        irr[2] += srcData[s * 3 + 2] * w;
+                    }
+                }
+            }
+
+            for (float& channel : irr){
+                channel /= IBL_PI;
+            }
+            writeTexel(&irrPixels[f][(y * IRRADIANCE_SIZE + x) * 4], irr, hdr);
+        }
+    });
 
     // ---- GGX prefiltered map: one roughness per mip level ----
     const float totalOmega = 4.0f * IBL_PI / (6.0f * SPECULAR_BASE_SIZE * SPECULAR_BASE_SIZE);
@@ -345,6 +462,7 @@ bool IBLEnvironment::generate(const std::string& label, std::array<TextureData,6
     size_t specSize[SPECULAR_MIPS];
 
     std::vector<GGXSample> samples;
+    std::vector<BrightTexel> bright;
 
     for (int level = 0; level < SPECULAR_MIPS; level++){
         int size = SPECULAR_BASE_SIZE >> level;
@@ -359,10 +477,13 @@ bool IBLEnvironment::generate(const std::string& label, std::array<TextureData,6
                 unsigned char* dst = levelPixels + (size_t)f * size * size * 4;
                 const float* src = chain[0].faces[f].data();
                 for (int i = 0; i < size * size; i++){
-                    dst[i * 4] = linearToSRGB8(src[i * 3]);
-                    dst[i * 4 + 1] = linearToSRGB8(src[i * 3 + 1]);
-                    dst[i * 4 + 2] = linearToSRGB8(src[i * 3 + 2]);
-                    dst[i * 4 + 3] = 255;
+                    writeTexel(dst + i * 4, src + i * 3, hdr);
+                }
+            }
+            if (hdr){
+                bright = takeBrightTexels(chain[0]);
+                for (int l = 1; l < SPECULAR_MIPS; l++){
+                    downsampleLevel(chain[l - 1], chain[l]);
                 }
             }
             continue;
@@ -372,70 +493,70 @@ bool IBLEnvironment::generate(const std::string& label, std::array<TextureData,6
         buildGGXSamples(roughness, numSamples, samples);
 
         // pick a source mip per sample to avoid undersampling (solid angle heuristic)
+        float meanWeight = 0.0f;
         for (auto& sample : samples){
+            meanWeight += sample.weight / numSamples;
             float omegaSample = 1.0f / (numSamples * sample.pdf);
             float lod = 0.5f * log2f(omegaSample / totalOmega);
             sample.lod = std::max(0.0f, std::min(lod, (float)(SPECULAR_MIPS - 1)));
         }
 
-        for (int f = 0; f < 6; f++){
-            unsigned char* dst = levelPixels + (size_t)f * size * size * 4;
-            for (int y = 0; y < size; y++){
-                for (int x = 0; x < size; x++){
-                    Vec3f n = faceTexelDir(f, 2.0f * (x + 0.5f) / size - 1.0f, 2.0f * (y + 0.5f) / size - 1.0f);
+        ParallelLoop::run((size_t)6 * size, [&](size_t row){
+            const int f = (int)row / size;
+            const int y = (int)row % size;
+            unsigned char* dst = levelPixels + row * size * 4;
 
-                    // tangent base around n
-                    Vec3f up = (fabsf(n.z) < 0.999f)? Vec3f{0.0f, 0.0f, 1.0f} : Vec3f{1.0f, 0.0f, 0.0f};
-                    Vec3f tx = {up.y * n.z - up.z * n.y, up.z * n.x - up.x * n.z, up.x * n.y - up.y * n.x};
-                    float txLen = sqrtf(tx.x*tx.x + tx.y*tx.y + tx.z*tx.z);
-                    tx.x /= txLen; tx.y /= txLen; tx.z /= txLen;
-                    Vec3f ty = {n.y * tx.z - n.z * tx.y, n.z * tx.x - n.x * tx.z, n.x * tx.y - n.y * tx.x};
+            for (int x = 0; x < size; x++){
+                Vec3f n = faceTexelDir(f, 2.0f * (x + 0.5f) / size - 1.0f, 2.0f * (y + 0.5f) / size - 1.0f);
 
-                    float color[3] = {0.0f, 0.0f, 0.0f};
-                    float totalWeight = 0.0f;
+                // tangent base around n
+                Vec3f up = (fabsf(n.z) < 0.999f)? Vec3f{0.0f, 0.0f, 1.0f} : Vec3f{1.0f, 0.0f, 0.0f};
+                Vec3f tx = {up.y * n.z - up.z * n.y, up.z * n.x - up.x * n.z, up.x * n.y - up.y * n.x};
+                float txLen = sqrtf(tx.x*tx.x + tx.y*tx.y + tx.z*tx.z);
+                tx.x /= txLen; tx.y /= txLen; tx.z /= txLen;
+                Vec3f ty = {n.y * tx.z - n.z * tx.y, n.z * tx.x - n.x * tx.z, n.x * tx.y - n.y * tx.x};
 
-                    for (const auto& sample : samples){
-                        Vec3f l = {
-                            tx.x * sample.l.x + ty.x * sample.l.y + n.x * sample.l.z,
-                            tx.y * sample.l.x + ty.y * sample.l.y + n.y * sample.l.z,
-                            tx.z * sample.l.x + ty.z * sample.l.y + n.z * sample.l.z
-                        };
+                float color[3] = {0.0f, 0.0f, 0.0f};
+                float totalWeight = 0.0f;
 
-                        int srcLevel = (int)(sample.lod + 0.5f);
-                        float c[3];
-                        sampleCube(chain[srcLevel], l, c);
+                for (const auto& sample : samples){
+                    Vec3f l = {
+                        tx.x * sample.l.x + ty.x * sample.l.y + n.x * sample.l.z,
+                        tx.y * sample.l.x + ty.y * sample.l.y + n.y * sample.l.z,
+                        tx.z * sample.l.x + ty.z * sample.l.y + n.z * sample.l.z
+                    };
 
-                        color[0] += c[0] * sample.weight;
-                        color[1] += c[1] * sample.weight;
-                        color[2] += c[2] * sample.weight;
-                        totalWeight += sample.weight;
-                    }
+                    int srcLevel = (int)(sample.lod + 0.5f);
+                    float c[3];
+                    sampleCube(chain[srcLevel], l, c);
 
-                    if (totalWeight > 0.0f){
-                        color[0] /= totalWeight;
-                        color[1] /= totalWeight;
-                        color[2] /= totalWeight;
-                    }
-
-                    unsigned char* px = &dst[(y * size + x) * 4];
-                    px[0] = linearToSRGB8(color[0]);
-                    px[1] = linearToSRGB8(color[1]);
-                    px[2] = linearToSRGB8(color[2]);
-                    px[3] = 255;
+                    color[0] += c[0] * sample.weight;
+                    color[1] += c[1] * sample.weight;
+                    color[2] += c[2] * sample.weight;
+                    totalWeight += sample.weight;
                 }
+
+                if (totalWeight > 0.0f){
+                    color[0] /= totalWeight;
+                    color[1] /= totalWeight;
+                    color[2] /= totalWeight;
+                }
+
+                addBrightTexels(bright, n, roughness, meanWeight, color);
+                writeTexel(dst + x * 4, color, hdr);
             }
-        }
+        });
     }
 
     // ---- create GPU textures ----
     bool irrCreated = irradianceMap.createTexture(
             label + "|irradiance", IRRADIANCE_SIZE, IRRADIANCE_SIZE,
-            ColorFormat::RGBA, TextureType::TEXTURE_CUBE, 6, irrData, irrSize,
+            format, TextureType::TEXTURE_CUBE, 6, irrData, irrSize,
             TextureFilter::LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
 
     bool specCreated = prefilteredMap.createTextureCubeWithMips(
             label + "|prefiltered", SPECULAR_BASE_SIZE,
-            ColorFormat::RGBA, SPECULAR_MIPS, specData, specSize,
+            format, SPECULAR_MIPS, specData, specSize,
             TextureFilter::LINEAR_MIPMAP_LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
 
     // must come after texture creation: in the synchronous path scheduleCleanup

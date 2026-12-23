@@ -32,6 +32,10 @@ void SystemRender::shutdown(){
     SokolSystem::shutdown();
 }
 
+bool SystemRender::hasUploadRoom(size_t size){
+    return SokolSystem::hasUploadRoom(size);
+}
+
 void SystemRender::scheduleCleanup(void (*cleanupFunc)(void* cleanupData), void* cleanupData, int32_t numFramesToDefer){
     if (Engine::isAsyncThread()){
         SokolSystem::scheduleCleanup(cleanupFunc, cleanupData, numFramesToDefer);

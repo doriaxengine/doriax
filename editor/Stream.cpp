@@ -13,6 +13,7 @@
 #include "pool/SoundPool.h"
 #include "pool/ShaderPool.h"
 #include "subsystem/MeshSystem.h"
+#include "util/Angle.h"
 #include "util/CameraTextureLink.h"
 #include "util/ProjectUtils.h"
 #include "util/SHA1.h"
@@ -211,6 +212,9 @@ std::string editor::Stream::makeEmbeddedTextureId(){
 }
 
 const char* editor::Stream::colorFormatToString(ColorFormat format){
+    if (format == ColorFormat::RGB9E5){
+        return "rgb9e5";
+    }
     return format == ColorFormat::RED ? "red" : "rgba";
 }
 
@@ -220,6 +224,9 @@ ColorFormat editor::Stream::stringToColorFormat(const std::string& value, int ch
     }
     if (value == "rgba"){
         return ColorFormat::RGBA;
+    }
+    if (value == "rgb9e5"){
+        return ColorFormat::RGB9E5;
     }
     return channels == 1 ? ColorFormat::RED : ColorFormat::RGBA;
 }
@@ -262,7 +269,11 @@ bool editor::Stream::setEmbeddedTextureData(Texture& texture, const std::string&
 
     std::string textureId = preferredId.empty() ? makeEmbeddedTextureId() : preferredId;
     texture.setData(textureId, data);
-    texture.getData().setDataOwned(true);
+    if (texture.getData().getData() == raw){
+        texture.getData().setDataOwned(true);
+    }else{
+        std::free(raw); // the pool had them
+    }
     return true;
 }
 
@@ -1507,6 +1518,13 @@ static std::string decodeModelTextureId(const std::string& id) {
     return MeshSystem::getModelFilenameKey(id.substr(0, separator)) + id.substr(separator);
 }
 
+// under the id of a model's image, a changed file would keep the old pixels
+static std::string getEmbeddedTextureId(const std::string& id, const void* pixels, size_t size, int width, const std::string& colorFormat) {
+    if (id.find("|gltf-image|") == std::string::npos) return id;
+
+    return "embedded|" + editor::SHA1::hash(std::string(static_cast<const char*>(pixels), size)) + "|" + std::to_string(width) + colorFormat;
+}
+
 YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData) {
     YAML::Node node;
 
@@ -1540,7 +1558,7 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
             TextureData* embeddedData = nullptr;
             if (embedData && getEmbeddedTextureData(texture, embeddedData)) {
                 node["source"] = "data";
-                node["id"] = texture.getId();
+                node["id"] = getEmbeddedTextureId(texture.getId(), embeddedData->getData(), embeddedData->getSize(), embeddedData->getWidth(), colorFormatToString(embeddedData->getColorFormat()));
                 node["width"] = embeddedData->getWidth();
                 node["height"] = embeddedData->getHeight();
                 node["channels"] = embeddedData->getChannels();
@@ -1641,7 +1659,7 @@ Texture editor::Stream::decodeTexture(const YAML::Node& node) {
                     const std::string textureId = node["id"] ? node["id"].as<std::string>() : std::string();
 
                     if (dataSize == expectedSize && decodedData.size() >= dataSize) {
-                        setEmbeddedTextureData(texture, textureId, width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
+                        setEmbeddedTextureData(texture, getEmbeddedTextureId(textureId, decodedData.data(), dataSize, width, colorFormat), width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
                     }
                 }
             } else if (source == "id") {
@@ -2344,7 +2362,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (loading.sceneId != defaults.sceneId) loadingNode["sceneId"] = loading.sceneId;
         if (loading.delay != defaults.delay) loadingNode["delay"] = loading.delay;
         if (loading.timeout != defaults.timeout) loadingNode["timeout"] = loading.timeout;
-        if (loading.asyncLoading != defaults.asyncLoading) loadingNode["asyncLoading"] = loading.asyncLoading;
+        loadingNode["asyncLoading"] = loading.asyncLoading;
         const SplashSettings& splash = loading.splash;
         const SplashSettings& initial = defaults.splash;
         YAML::Node screen;
@@ -2355,7 +2373,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (splash.fadeIn != initial.fadeIn) screen["fadeIn"] = splash.fadeIn;
         if (splash.fadeOut != initial.fadeOut) screen["fadeOut"] = splash.fadeOut;
         if (screen.size()) loadingNode["splash"] = screen;
-        if (loadingNode.size()) root["loading"] = loadingNode;
+        root["loading"] = loadingNode;
     }
 
     if (!project->getStandaloneBundles().empty()) {
@@ -2727,6 +2745,8 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         project->setStartSceneId(node["startSceneId"].as<uint32_t>());
     }
 
+    // Backward compatibility: projects used to start with it off and save it only when on
+    project->getLoadingSettings().asyncLoading = false;
     if (node["loading"]) {
         const YAML::Node loadingNode = node["loading"];
         LoadingSettings& loading = project->getLoadingSettings();
@@ -3282,7 +3302,7 @@ void editor::Stream::decodeEditorCamera(Camera* camera, const YAML::Node& node, 
     if (node["type"] && stringToCameraType(node["type"].as<std::string>()) != camComp.type) return;
     camComp.target = decodeFiniteVector3(node["target"], camComp.target);
     camComp.up = decodeFiniteVector3(node["up"], camComp.up);
-    camComp.yfov = decodePositiveFinite(node["yfov"], camComp.yfov);
+    camComp.yfov = std::clamp(decodePositiveFinite(node["yfov"], camComp.yfov), Angle::degToRad(MIN_EDITOR_CAMERA_FOV), Angle::degToRad(MAX_EDITOR_CAMERA_FOV));
     camComp.aspect = decodePositiveFinite(node["aspect"], camComp.aspect);
     camComp.nearClip = decodeFinite(node["nearClip"], camComp.nearClip);
     camComp.farClip = decodeFinite(node["farClip"], camComp.farClip);
@@ -7676,6 +7696,7 @@ YAML::Node editor::Stream::encodeSkyComponent(const SkyComponent& sky) {
     node["useDefaultTexture"] = useDefaultTexture;
     node["texture"] = encodeTexture(sky.texture);
     node["color"] = encodeVector4(sky.color);
+    node["intensity"] = sky.intensity;
     node["rotation"] = sky.rotation;
     node["visible"] = sky.visible;
 
@@ -7713,6 +7734,7 @@ SkyComponent editor::Stream::decodeSkyComponent(const YAML::Node& node, const Sk
         }
     }
     if (node["color"]) sky.color = decodeVector4(node["color"]);
+    if (node["intensity"]) sky.intensity = node["intensity"].as<float>();
     if (node["rotation"]) sky.rotation = node["rotation"].as<float>();
     if (node["visible"]) sky.visible = node["visible"].as<bool>();
 
@@ -7730,14 +7752,21 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
 
     node["size"] = encodeVector2(water.size);
     node["subdivisions"] = water.subdivisions;
+    node["adaptiveGrid"] = water.adaptiveGrid;
     node["shallowColor"] = encodeVector3(water.shallowColor);
     node["deepColor"] = encodeVector3(water.deepColor);
     node["depthFade"] = water.depthFade;
+    node["waveType"] = (water.waveType == WaterWaveType::OCEAN) ? "ocean" : "simple";
     node["waveHeight"] = water.waveHeight;
     node["waveLength"] = water.waveLength;
     node["waveSpeed"] = water.waveSpeed;
     node["waveDirection"] = water.waveDirection;
     node["waveSteepness"] = water.waveSteepness;
+    node["waveSpread"] = water.waveSpread;
+    node["waveResolution"] = water.waveResolution;
+    node["surfHeight"] = water.surfHeight;
+    node["surfPeriod"] = water.surfPeriod;
+    node["groundMask"] = water.groundMask;
     node["normalTexture"] = encodeTexture(water.normalTexture);
     node["normalScale"] = water.normalScale;
     node["normalStrength"] = water.normalStrength;
@@ -7782,14 +7811,21 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
 
     if (node["size"]) water.size = decodeVector2(node["size"]);
     if (node["subdivisions"]) water.subdivisions = node["subdivisions"].as<unsigned int>();
+    if (node["adaptiveGrid"]) water.adaptiveGrid = node["adaptiveGrid"].as<bool>();
     if (node["shallowColor"]) water.shallowColor = decodeVector3(node["shallowColor"]);
     if (node["deepColor"]) water.deepColor = decodeVector3(node["deepColor"]);
     if (node["depthFade"]) water.depthFade = node["depthFade"].as<float>();
+    if (node["waveType"]) water.waveType = (node["waveType"].as<std::string>() == "ocean") ? WaterWaveType::OCEAN : WaterWaveType::SIMPLE;
     if (node["waveHeight"]) water.waveHeight = node["waveHeight"].as<float>();
     if (node["waveLength"]) water.waveLength = node["waveLength"].as<float>();
     if (node["waveSpeed"]) water.waveSpeed = node["waveSpeed"].as<float>();
     if (node["waveDirection"]) water.waveDirection = node["waveDirection"].as<float>();
     if (node["waveSteepness"]) water.waveSteepness = node["waveSteepness"].as<float>();
+    if (node["waveSpread"]) water.waveSpread = node["waveSpread"].as<float>();
+    if (node["waveResolution"]) water.waveResolution = node["waveResolution"].as<unsigned int>();
+    if (node["surfHeight"]) water.surfHeight = node["surfHeight"].as<float>();
+    if (node["surfPeriod"]) water.surfPeriod = node["surfPeriod"].as<float>();
+    if (node["groundMask"]) water.groundMask = node["groundMask"].as<uint32_t>();
     if (node["normalTexture"]) water.normalTexture = decodeTexture(node["normalTexture"]);
     if (node["normalScale"]) water.normalScale = node["normalScale"].as<float>();
     if (node["normalStrength"]) water.normalStrength = node["normalStrength"].as<float>();

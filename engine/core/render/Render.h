@@ -214,6 +214,10 @@ namespace doriax{
         WATEREXCLUSION,      // hull maps of the volumes keeping the water out
         PROBESOURCE,         // reflection probe capture read by the prefilter
         WATERWAKE,           // foam and waves left by moving water exclusions
+        WATEROFFSETS,        // maps of an ocean's waves, for the vertices
+        WATERSLOPES,         // the same maps, for the pixels
+        WATERBEACH,          // maps of the shores for the surf, for the vertices
+        WATERSHORE,          // the same maps, for the pixels
         BLOOMTEXTURE,        // the bloom level a level spreads over, or the scene under the glow
         SKYCAPTURE,          // a shader sky's last capture, which its hooks read back
         TEXTICON,            // images of a rich text
@@ -247,7 +251,8 @@ namespace doriax{
         RGBA,
         RED16, // single channel, 16-bit unsigned normalized (2 bytes/texel)
         RGBA16F, // four channels, 16-bit float, for HDR render targets
-        R32F // single channel, 32-bit float, for storage images
+        R32F, // single channel, 32-bit float, for storage images
+        RGB9E5 // three channels with a shared exponent, for .hdr images
     };
 
     enum class TextureFilter{

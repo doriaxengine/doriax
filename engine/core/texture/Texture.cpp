@@ -7,6 +7,7 @@
 #include "thread/ResourceLoadingBudget.h"
 #include "render/SystemRender.h"
 
+#include <algorithm>
 #include <set>
 
 using namespace doriax;
@@ -123,6 +124,7 @@ Texture::Texture(TextureWrap wrapU, TextureWrap wrapV): Texture(){
 
 Texture::Texture(const Texture& rhs){
     render = rhs.render;
+    shown = rhs.shown;
     framebuffer = rhs.framebuffer;
     type = rhs.type;
     id = rhs.id;
@@ -147,6 +149,8 @@ Texture::Texture(const Texture& rhs){
 Texture& Texture::operator=(const Texture& rhs){
     if (this != &rhs) {
         render = rhs.render;
+        // what is on screen stays until this one loads
+        if (rhs.shown) shown = rhs.shown;
         framebuffer = rhs.framebuffer;
         type = rhs.type;
         id = rhs.id;
@@ -173,6 +177,7 @@ Texture& Texture::operator=(const Texture& rhs){
 
 Texture::Texture(Texture&& rhs) noexcept{
     render = std::move(rhs.render);
+    shown = std::move(rhs.shown);
     framebuffer = rhs.framebuffer;
     lastFramebufferVersion = rhs.lastFramebufferVersion;
     type = rhs.type;
@@ -198,6 +203,7 @@ Texture::Texture(Texture&& rhs) noexcept{
 Texture& Texture::operator=(Texture&& rhs) noexcept{
     if (this != &rhs) {
         render = std::move(rhs.render);
+        if (rhs.shown) shown = std::move(rhs.shown);
         framebuffer = rhs.framebuffer;
         lastFramebufferVersion = rhs.lastFramebufferVersion;
         type = rhs.type;
@@ -279,20 +285,29 @@ void Texture::setHeightMapMode(bool enabled){
     }
     heightMap = enabled;
     if (loadFromPath && type == TextureType::TEXTURE_2D){
-        destroy();
+        changeSource();
         id = buildPathTextureId();
         needLoad = true;
-        render = TexturePool::get(getRenderId());
+        takeRender();
     }
 }
 
 void Texture::setPath(const std::string& path){
-    destroy();
-
     // Legacy form "<path>?svgScale=N" is absorbed into the svgScale field so paths[] always
     // holds a real file path. A new path resets the scale of the previous source.
-    this->svgScale = 1.0f;
-    this->paths[0] = TextureData::parseSvgScalePath(path, &this->svgScale);
+    float scale = 1.0f;
+    const std::string file = TextureData::parseSvgScalePath(path, &scale);
+
+    // scripts may set it again in every frame while it loads
+    if (render && !render->isCreated() && !framebuffer && loadFromPath && releaseDataAfterLoad && type == TextureType::TEXTURE_2D &&
+            file == paths[0] && scale == svgScale){
+        return;
+    }
+
+    changeSource();
+
+    this->svgScale = scale;
+    this->paths[0] = file;
     this->framebuffer = NULL;
     this->type = TextureType::TEXTURE_2D;
     this->numFaces = 1;
@@ -301,11 +316,11 @@ void Texture::setPath(const std::string& path){
     this->needLoad = true;
 
     this->id = buildPathTextureId();
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setData(const std::string& id, TextureData data){
-    destroy();
+    changeSource();
 
     this->id = id;
     this->framebuffer = NULL;
@@ -320,7 +335,7 @@ void Texture::setData(const std::string& id, TextureData data){
     this->data->at(0) = data;
     this->data = TextureDataPool::get(id, *this->data.get());
 
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setId(const std::string& id){
@@ -332,7 +347,7 @@ void Texture::setId(const std::string& id){
 }
 
 void Texture::setCubeMap(const std::string& path){
-    destroy();
+    changeSource();
 
     this->paths[0] = path;
 
@@ -351,7 +366,7 @@ void Texture::setCubeMap(const std::string& path){
     this->svgScale = 1.0f;
 
     this->id = "cube|" + path;
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setCubePath(size_t index, const std::string& path){
@@ -365,7 +380,7 @@ void Texture::setCubePath(size_t index, const std::string& path){
         }
     }
 
-    destroy();
+    changeSource();
 
     this->framebuffer = NULL;
     this->type = TextureType::TEXTURE_CUBE;
@@ -376,14 +391,14 @@ void Texture::setCubePath(size_t index, const std::string& path){
     this->svgScale = 1.0f;
 
     this->id = buildCubeTextureId(paths);
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setCubePaths(const std::string& front, const std::string& back,
     const std::string& left, const std::string& right,
     const std::string& up, const std::string& down){
 
-    destroy();
+    changeSource();
 
     // OpenGL-style cubemap naming:
     // Front = +Z (face index 4)
@@ -404,11 +419,11 @@ void Texture::setCubePaths(const std::string& front, const std::string& back,
     this->svgScale = 1.0f;
 
     this->id = buildCubeTextureId(paths);
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setCubeDatas(const std::string& id, TextureData front, TextureData back, TextureData left, TextureData right, TextureData up, TextureData down){
-    destroy();
+    changeSource();
 
     this->id = id;
     this->framebuffer = NULL;
@@ -431,7 +446,7 @@ void Texture::setCubeDatas(const std::string& id, TextureData front, TextureData
     this->data->at(3) = down;
     this->data = TextureDataPool::get(id, *this->data.get());
 
-    this->render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 void Texture::setFramebuffer(Framebuffer* framebuffer){
@@ -586,7 +601,11 @@ TextureLoadResult Texture::load() {
                 ? TextureData::buildSvgScalePath(paths[f], svgScale)
                 : paths[f];
         }
-        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1);
+        // kept pixels can change before the upload, which makes the levels then
+        const bool mipmaps = numFaces == 1 && releaseDataAfterLoad && usesMipmaps(minFilter);
+        // scripts may change the one on screen in every frame
+        ResourceLoadingBudget::AtOnce atOnce(shown != nullptr);
+        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1, mipmaps);
         if (result && result.data) {
             data = result.data;
             needLoad = false;
@@ -612,7 +631,31 @@ void Texture::retryLoad(){
         needLoad = true;
 }
 
+// destroy() that keeps the texture on screen until the new one loads
+void Texture::changeSource(){
+    std::shared_ptr<TextureRender> old = shown;
+    // one that waits for other maps was never on screen
+    if (!old && Engine::isDeferredLoading() && !framebuffer && render && render->isCreated()){
+        old.reset(render.get(), [held = render, renderId = getRenderId()](TextureRender*) mutable{
+            held->showing--;
+            held.reset();
+            TexturePool::remove(renderId);
+        });
+        render->showing++;
+    }
+    destroy();
+    shown = old;
+}
+
+void Texture::takeRender(){
+    render = TexturePool::get(getRenderId());
+    if (id.empty()){
+        shown.reset();
+    }
+}
+
 void Texture::destroy(){
+    shown.reset();
     if (!id.empty()){
 
         if (render) {
@@ -655,18 +698,26 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
 
     // an empty render means try again, and is kept between tries
     std::shared_ptr<TextureRender> waiting = (render && !render->isCreated()) ? render : nullptr;
-    auto wait = [&](){
-        render = waiting ? waiting : std::make_shared<TextureRender>();
-        return render.get();
-    };
 
     // Fast path: GPU texture already created and cached.
     render = TexturePool::get(getRenderId());
     if (render){
+        shown.reset();
         return render.get();
     }
 
     TextureLoadResult texResult = load();
+    // the old texture goes with the end of the wait
+    std::shared_ptr<TextureRender> old = std::move(shown);
+    auto wait = [&](){
+        shown = std::move(old);
+        // all that wait for a large one hold it, so it goes on without any of them
+        if (std::shared_ptr<TextureRender> uploading = TexturePool::getUploading(getRenderId())){
+            waiting = uploading;
+        }
+        render = waiting ? waiting : std::make_shared<TextureRender>();
+        return render.get();
+    };
     if (texResult.state == ResourceLoadState::Loading){
         return wait();
     }
@@ -676,11 +727,28 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
     }
 
     if (!id.empty()){
-        // a few per frame
-        if (!ResourceLoadingBudget::canProcess()){
+        // a few per frame, mipmaps take a third more
+        size_t uploadSize = 0;
+        for (size_t f = 0; f < numFaces; f++){
+            uploadSize += data->at(f).getSize() / 3 * 4;
+        }
+        // its object already waited for the file, other pixels are drawn in the frame that sets them
+        const bool inParts = Engine::isAsyncLoading() && numFaces == 1 && releaseDataAfterLoad &&
+            (data->at(0).hasMipmaps() || !usesMipmaps(minFilter));
+        if (inParts){
+            uploadSize = std::min(uploadSize, ResourceLoadingBudget::UPLOAD_PART);
+        }
+        // scripts may set pixels in every frame, a file read here had its turn
+        const bool readHere = !Engine::isAsyncLoading() && (old || (loadFromPath && !needLoad));
+        ResourceLoadingBudget::AtOnce atOnce(!releaseDataAfterLoad || readHere);
+        if (!ResourceLoadingBudget::canProcess(uploadSize)){
             return wait();
         }
-        render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV);
+        render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV, inParts);
+        // a large one goes on in the next frames
+        if (render && render->isUploading(data->at(0))){
+            return wait();
+        }
     }
 
     if (render && releaseDataAfterLoad && data){
@@ -696,6 +764,18 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
     }
 
     return fallBackTexture;
+}
+
+bool Texture::isReady(){
+    std::shared_ptr<TextureRender> old = shown;
+    TextureRender* loaded = getRender();
+    shown = std::move(old);
+
+    return !loaded || loaded->isCreated();
+}
+
+void Texture::releaseShown(){
+    shown.reset();
 }
 
 std::string Texture::getPath(size_t index) const{
@@ -808,6 +888,10 @@ bool Texture::isFramebufferOutdated() const{
     return false;
 }
 
+bool Texture::usesMipmaps(TextureFilter filter){
+    return filter != TextureFilter::NEAREST && filter != TextureFilter::LINEAR;
+}
+
 void Texture::setMinFilter(TextureFilter filter){
     if (framebuffer){
         framebuffer->setMinFilter(filter);
@@ -880,11 +964,11 @@ void Texture::setSvgScale(float scale){
     // The scale is part of the texture identity for SVG path sources, so changing it means
     // pointing at a different pool entry: release the old one and reload, like setPath().
     if (loadFromPath && TextureData::hasSvgExtension(paths[0].c_str())){
-        destroy();
+        changeSource();
         svgScale = scale;
         id = buildPathTextureId();
         needLoad = true;
-        render = TexturePool::get(getRenderId());
+        takeRender();
     }else{
         svgScale = scale;
     }
@@ -920,10 +1004,10 @@ void Texture::reloadAlphaBorder(bool wasFixed){
         return;
     }
 
-    destroy();
+    changeSource();
     id = buildPathTextureId();
     needLoad = true;
-    render = TexturePool::get(getRenderId());
+    takeRender();
 }
 
 TextureWrap Texture::getWrapV() const{

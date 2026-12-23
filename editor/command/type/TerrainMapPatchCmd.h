@@ -24,7 +24,7 @@ namespace doriax::editor{
         TerrainMapRef ref;
         TerrainMapPatch patch;
 
-        bool wasModified = false;
+        ModifiedMark wasModified;
 
         void apply(const std::vector<unsigned char>& regionPixels, bool restoreModifiedState);
 

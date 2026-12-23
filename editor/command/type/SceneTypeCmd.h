@@ -22,7 +22,7 @@ namespace doriax::editor{
         YAML::Node oldCamera;
         YAML::Node newCamera;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
         bool canChangeType() const;
         YAML::Node editorCamera() const;

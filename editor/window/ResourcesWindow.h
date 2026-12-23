@@ -69,6 +69,7 @@ namespace doriax::editor {
         FileType type = FileType::NONE;
         uint64_t generation = 0;
         fs::path imagePath; // what an image thumbnail is made from
+        std::string fileKey; // changes with the file
     };
 
     struct ThumbnailTexture {
@@ -127,6 +128,7 @@ namespace doriax::editor {
         static constexpr size_t MAX_THUMBNAIL_TEXTURES = 512;
         std::unordered_map<std::string, ThumbnailTexture> thumbnailTextures;
         std::unordered_set<std::string> pendingThumbnailRequests;
+        std::unordered_set<std::string> failedThumbnails; // until their files or the folder change
 
         int iconSize;
 

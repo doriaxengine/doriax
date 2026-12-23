@@ -15,7 +15,7 @@ namespace doriax::editor {
         std::vector<Entity> entities;
         ComponentType componentType;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         AddComponentCmd(Project* project, size_t sceneId, Entity entity, ComponentType componentType);

@@ -68,7 +68,14 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id){
 	return NULL;
 }
 
-std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>> &data, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
+std::shared_ptr<TextureRender> TexturePool::getUploading(const std::string& id){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
+	auto it = getMap().find(id);
+
+	return (it != getMap().end() && it->second && !it->second->isCreated()) ? it->second : nullptr;
+}
+
+std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>> &data, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool inParts){
 	std::shared_ptr<TextureRender> shared;
 	bool stale;
 	{
@@ -104,22 +111,41 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 		shared = std::make_shared<TextureRender>();
 	}
 
-	// Stale entry with fresh data: swap the backend texture now, inside a single call with
-	// no draw in between, so holders never bind a destroyed texture.
-	if (stale && shared->isCreated()){
-		shared->destroyTexture();
+	TextureData& image = data->at(0);
+	bool created = !stale && shared->isUploading(image);
+	// only the main thread sends the parts
+	if (created && Engine::isAsyncThread()){
+		return shared;
 	}
-
-	bool created;
-	{
+	if (!created){
 		ResourceLoadingBudget::Scope budget;
-		created = shared->createTexture(id, data->at(0).getWidth(), data->at(0).getHeight(), data->at(0).getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV);
+		// Stale entry with fresh data: swap the backend texture now, inside a single call with
+		// no draw in between and under the same handles, so holders never bind a destroyed texture.
+		if (stale){
+			created = shared->replaceTexture(id, image.getWidth(), image.getHeight(), image.getColorFormat(), type, numFaces, data_array, size_array, image.hasMipmaps());
+			if (!created){
+				shared->destroyTexture();
+			}
+		}
+		// holders of a stale one take the new at once
+		if (!created){
+			created = shared->createTexture(id, image.getWidth(), image.getHeight(), image.getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV, image.hasMipmaps(), inParts && !stale);
+		}
 	}
 	if (!created){
 		shared->destroyTexture();
 		std::lock_guard<std::mutex> lock(getCacheMutex());
 		getMap().erase(id);
 		return NULL;
+	}
+	// one part at least, the others while the frame has time
+	bool sent = true;
+	while (shared->isUploading(image) && sent){
+		{
+			ResourceLoadingBudget::Scope budget;
+			sent = shared->uploadPart(image);
+		}
+		sent = sent && ResourceLoadingBudget::canProcess(ResourceLoadingBudget::UPLOAD_PART);
 	}
 	//Log::debug("Create texture %s", id.c_str());
 	shared->setTransparent(data->at(0).isTransparent());
@@ -143,14 +169,21 @@ void TexturePool::remove(const std::string& id){
 	auto& map = getMap();
 	auto it = map.find(id);
 	if (it != map.end()){
-		if (!it->second || it->second.use_count() <= 1){
-			if (it->second){
-				it->second->destroyTexture();
-			}
-			//Log::debug("Remove texture %s", id.c_str());
-			map.erase(it);
-			getInvalidated().erase(id);
+		const int showing = it->second ? it->second->showing.load() : 0;
+		if (it->second && it->second.use_count() - showing > 1){
+			return;
 		}
+		// one still on screen is made again for whoever asks for it
+		if (showing > 0){
+			getInvalidated().insert(id);
+			return;
+		}
+		if (it->second){
+			it->second->destroyTexture();
+		}
+		//Log::debug("Remove texture %s", id.c_str());
+		map.erase(it);
+		getInvalidated().erase(id);
 	}else{
 		if (Engine::isViewLoaded()){
 			Log::debug("Trying to destroy a non existent texture: %s", id.c_str());

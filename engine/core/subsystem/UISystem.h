@@ -66,6 +66,7 @@ namespace doriax{
         int anchorReferenceHeight;
 
         bool pendingImages; // an image waited for its texture in the last update
+        bool unloadedImages; // one of them had nothing to draw yet
 
         // of the text being built, kept for their memory
         std::vector<TextQuad> textQuads;
@@ -239,6 +240,7 @@ namespace doriax{
 
         // an image is still waiting for its texture to build its geometry
         bool hasPendingImages() const;
+        bool hasUnloadedImages() const;
 
         Vector2 getTextMinSize(TextComponent& text);
 

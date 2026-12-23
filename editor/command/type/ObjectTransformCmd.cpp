@@ -106,7 +106,7 @@ bool editor::ObjectTransformCmd::mergeWith(editor::Command* otherCommand){
                 }
             }
 
-            wasModified = wasModified && otherCmd->wasModified;
+            wasModified = otherCmd->wasModified;
 
             return true;
         }

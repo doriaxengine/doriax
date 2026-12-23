@@ -43,7 +43,7 @@ std::vector<std::string> changedTileProps(const std::vector<TileData>& before, c
 editor::TilemapTilesCmd::TilemapTilesCmd(Project* project, uint32_t sceneId, Entity entity,
                                          std::vector<TileData> beforeTiles,
                                          std::vector<TileData> afterTiles,
-                                         bool wasModifiedBefore)
+                                         ModifiedMark wasModifiedBefore)
     : project(project),
       sceneId(sceneId),
       entity(entity),
@@ -96,7 +96,8 @@ void editor::TilemapTilesCmd::apply(const std::vector<TileData>& targetTiles, bo
     }
 
     sceneProject->needUpdateRender = true;
-    sceneProject->isModified = restoreModifiedState ? wasModified : true;
+    if (restoreModifiedState) sceneProject->isModified = wasModified;
+    else sceneProject->isModified = true;
 }
 
 bool editor::TilemapTilesCmd::execute(){
@@ -120,7 +121,7 @@ bool editor::TilemapTilesCmd::mergeWith(Command* otherCommand){
 
 editor::TilemapRectCollisionCmd::TilemapRectCollisionCmd(Project* project, uint32_t sceneId, Entity entity,
                                                          std::vector<TileRectCollisionChange> changes,
-                                                         bool wasModifiedBefore)
+                                                         ModifiedMark wasModifiedBefore)
     : project(project),
       sceneId(sceneId),
       entity(entity),
@@ -155,7 +156,8 @@ void editor::TilemapRectCollisionCmd::apply(bool useAfter, bool restoreModifiedS
     }
 
     sceneProject->needUpdateRender = true;
-    sceneProject->isModified = restoreModifiedState ? wasModified : true;
+    if (restoreModifiedState) sceneProject->isModified = wasModified;
+    else sceneProject->isModified = true;
 }
 
 bool editor::TilemapRectCollisionCmd::execute(){

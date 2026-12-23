@@ -99,6 +99,32 @@ namespace doriax::editor{
         bool startActive = true;
     };
 
+    // What a command found, for its undo
+    struct ModifiedMark {
+        bool modified = false;
+        uint64_t save = 0;
+    };
+
+    class ModifiedFlag {
+    private:
+        bool modified = false;
+        uint64_t save = 0; // the last save or load of the scene
+
+    public:
+        operator bool() const { return modified; }
+        operator ModifiedMark() const { return {modified, save}; }
+
+        ModifiedFlag& operator=(bool value) { modified = value; return *this; }
+        // after a later save the file holds something else
+        ModifiedFlag& operator=(const ModifiedMark& found) { return *this = found.modified || found.save != save; }
+
+        void setSaved() {
+            static std::atomic<uint64_t> saves{0};
+            save = ++saves;
+            modified = false;
+        }
+    };
+
     struct SceneProject{
         uint32_t id = NULL_PROJECT_SCENE;
         std::string name = "Unknown";
@@ -117,7 +143,7 @@ namespace doriax::editor{
         int renderSettleFrames = 0;
         // Bumped on structural changes so the Structure window can cache its tree.
         uint64_t structureVersion = 0;
-        bool isModified = false;
+        ModifiedFlag isModified;
         // The file as last read or written, to notice outside edits
         fs::file_time_type fileTime{};
         fs::file_time_type pendingFileTime{};
@@ -138,7 +164,7 @@ namespace doriax::editor{
         // track keys, which the snapshot may leave out
         std::unordered_map<Entity, ModelTrackKeys> playStateKeys;
         std::set<Entity> playStateEntities;
-        // what Play's on-demand unload took, on the editor's scene
+        // as Play found them, on the editor's scene
         std::map<std::filesystem::path, std::vector<EntityBundle::Instance>> playBundleInstances;
         Entity playMainCamera = NULL_ENTITY;
         // this runtime's entities before the unload
@@ -427,6 +453,7 @@ namespace doriax::editor{
         std::vector<SceneProject> scenes;
         uint64_t scenesRevision = 0;
         int sceneTypeChanges = 0;  // queued by setSceneType
+        int modelLoads = 0;        // replaced models whose file is still read
         int stopCleanups = 0;      // queued by finalizeStop
 
         // Play or Debug waits for the programs beforePlay started
@@ -631,8 +658,10 @@ namespace doriax::editor{
         void registerSceneManager();
         ResourceList collectPlaySceneResources(uint32_t sceneId);
         void registerBundleManager();
+        void keepPlayBundleInstances(SceneProject* sceneProject);
         void unloadOnDemandBundles(SceneProject* sceneProject);
         void restorePlayBundleEntities(SceneProject* sceneProject);
+        void keepImportedInstances(SceneProject* sceneProject);
         void restorePlayBundleInstances(SceneProject* sceneProject);
 
         SceneProject* findSceneProjectByScene(Scene* scene);
@@ -704,6 +733,7 @@ namespace doriax::editor{
         bool hasSceneUnsavedChangesImpl(uint32_t sceneId, std::unordered_set<uint32_t>& visited) const;
         void saveSceneListSequentially(std::vector<uint32_t> sceneIds, std::function<bool(uint32_t)> needsSave, std::function<void(bool)> callback);
         void ensureStartScene();
+        void clearSceneHistories();
 
         void collectStartActiveScenes(uint32_t sceneId, std::vector<uint32_t>& activeSceneIds);
 
@@ -1312,12 +1342,16 @@ namespace doriax::editor{
         YAML::Node changeEntitiesNode(Entity& firstEntity, YAML::Node node);
 
         bool isAnyScenePlaying() const;
+        // once it runs, with a snapshot for Stop to bring back
+        bool isScenePlaying(uint32_t sceneId) const;
         bool isPlaySessionActive() const;
         // main scene running on its game camera (not paused, detached or loading)
         bool isGameInputActive() const;
         bool isAnySceneSaving() const;
         bool isAnySceneLoading() const;
         bool isSceneTypeChanging() const;
+        bool isAnyModelLoading() const;
+        void addModelLoads(int count);
 
         void start(uint32_t sceneId);
         void pause(uint32_t sceneId);

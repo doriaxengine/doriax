@@ -73,6 +73,7 @@ namespace doriax {
         void notifyWorkers();
 
         size_t getQueueSize() const;
+        size_t getQueuedLoads() const;
         ~ThreadPoolManager();
     };
 

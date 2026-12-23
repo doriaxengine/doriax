@@ -63,7 +63,7 @@ void AudioSystem::deInit(){
     }
 }
 
-bool AudioSystem::loadSoundSample(SoundComponent& audio){
+bool AudioSystem::loadSoundSample(SoundComponent& audio, bool urgent){
     if (audio.filename.empty()) {
         return false;
     }
@@ -74,7 +74,7 @@ bool AudioSystem::loadSoundSample(SoundComponent& audio){
             SoundPool::release(SoundPool::getId(audio.filename, audio.loadedStreaming));
             audio.loadedStreaming = audio.streaming;
         }
-        SoundLoadResult result = SoundPool::loadFromFile(SoundPool::getId(audio.filename, audio.streaming), audio.filename, audio.streaming);
+        SoundLoadResult result = SoundPool::loadFromFile(SoundPool::getId(audio.filename, audio.streaming), audio.filename, audio.streaming, urgent);
         if (result.state == ResourceLoadState::Loading) {
             return false;
         }
@@ -101,8 +101,8 @@ bool AudioSystem::loadSoundSample(SoundComponent& audio){
     return true;
 }
 
-bool AudioSystem::loadSound(SoundComponent& audio){
-    if (!loadSoundSample(audio)) {
+bool AudioSystem::loadSound(SoundComponent& audio, bool urgent){
+    if (!loadSoundSample(audio, urgent)) {
         return false;
     }
 
@@ -315,6 +315,7 @@ void AudioSystem::update(double dt){
     bool hasListener = scene->findComponent<CameraComponent>(scene->getCamera()) &&
                        scene->findComponent<Transform>(scene->getCamera());
 
+    bool urgent = true;
     for (int i = 0; i < audios->size(); i++){
 		SoundComponent& audio = audios->getComponentFromIndex(i);
 
@@ -340,8 +341,9 @@ void AudioSystem::update(double dt){
         bool pendingStart = audio.startTrigger || (audio.state == SoundState::Playing && audio.handle == 0 && !audio.pauseTrigger && !audio.stopTrigger);
 
         if (audio.state == SoundState::Playing || pendingStart){
-            if (!audio.loaded){
-                loadSound(audio);
+            // one played per frame does not wait behind other loads
+            if (!audio.loaded && loadSound(audio, urgent)){
+                urgent = false;
             }
         }
 

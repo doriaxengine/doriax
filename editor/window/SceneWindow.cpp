@@ -1972,10 +1972,13 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // Base movement rate is maintained at around distanceFromTarget = 10
         float distanceScaleFactor = std::max(0.1f, distanceFromTarget / 10.0f);
 
+        // a point at the target distance follows the cursor
+        float panScale = 2.0f * std::max(1.0f, distanceFromTarget) * std::tan(Angle::defaultToRad(camera->getYFov()) / 2.0f) / (float)std::max(1, height[sceneId]);
+
         if (emulateNavActive) {
             if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
-                camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
-                camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+                camera->slide(-panScale * mouseDelta.x);
+                camera->slideUp(panScale * mouseDelta.y);
             } else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
                 sceneRender3D->zoomCamera(-0.1f * mouseDelta.y * distanceScaleFactor);
             } else {
@@ -2072,8 +2075,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
             if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
                 if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
-                    camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
-                    camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+                    camera->slide(-panScale * mouseDelta.x);
+                    camera->slideUp(panScale * mouseDelta.y);
                 } else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
                     sceneRender3D->zoomCamera(-0.1f * mouseDelta.y * distanceScaleFactor);
                 } else {
@@ -2102,8 +2105,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
 
         if (isMouseInWindow && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !altHeld && handPanEnabled) {
-            camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
-            camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+            camera->slide(-panScale * mouseDelta.x);
+            camera->slideUp(panScale * mouseDelta.y);
         }
 
         if (!walkingMode) {
@@ -3193,10 +3196,11 @@ void editor::SceneWindow::show() {
                     if (sceneProject.sceneType == SceneType::SCENE_3D && sceneProject.sceneRender && beginSection("Editor camera")) {
                         Camera* editorCamera = sceneProject.sceneRender->getCamera();
 
-                        auto drawFloatSettingRow = [&](const char* name, const char* id, float value, float defaultValue, float dragSpeed, float minValue, float maxValue, const char* format, auto validate, auto apply) {
+                        auto drawFloatSettingRow = [&](const char* name, const char* id, float value, float defaultValue, float dragSpeed, float minValue, float maxValue, const char* format, auto validate, auto apply, const char* tooltip = nullptr) {
                             ImGui::TableNextRow();
                             ImGui::TableSetColumnIndex(0);
                             ImGui::Text("%s", name);
+                            if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
 
                             bool defChanged = std::fabs(value - defaultValue) > 1e-4f;
                             if (defChanged) {
@@ -3228,6 +3232,14 @@ void editor::SceneWindow::show() {
                             }
                         };
 
+                        auto validateFov = [&]() {
+                            float fov = editorCamera->getYFov();
+                            if (fov < MIN_EDITOR_CAMERA_FOV) {
+                                editorCamera->setYFov(MIN_EDITOR_CAMERA_FOV);
+                            } else if (fov > MAX_EDITOR_CAMERA_FOV) {
+                                editorCamera->setYFov(MAX_EDITOR_CAMERA_FOV);
+                            }
+                        };
                         auto validateNearClip = [&]() {
                             if (editorCamera->getNearClip() >= editorCamera->getFarClip()) {
                                 editorCamera->setNearClip(editorCamera->getFarClip() - 0.01f);
@@ -3238,6 +3250,13 @@ void editor::SceneWindow::show() {
                                 editorCamera->setFarClip(editorCamera->getNearClip() + 1.0f);
                             }
                         };
+
+                        drawFloatSettingRow(
+                            ICON_FA_CAMERA " Editor camera FOV", "EditorCameraFOV",
+                            editorCamera->getYFov(), DEFAULT_EDITOR_CAMERA_FOV,
+                            0.5f, MIN_EDITOR_CAMERA_FOV, MAX_EDITOR_CAMERA_FOV, "%.1f", validateFov,
+                            [&](float v) { editorCamera->setYFov(v); },
+                            "Vertical field of view in degrees. Higher values widen the view and strengthen the perspective.");
 
                         drawFloatSettingRow(
                             ICON_FA_CAMERA " Editor camera near", "EditorCameraNear",

@@ -33,7 +33,7 @@ namespace doriax::editor {
         std::vector<std::unique_ptr<DeleteEntityCmd>> ownedEntityDeletes;
         bool ownedEntitiesCaptured = false;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         RemoveComponentCmd(Project* project, size_t sceneId, Entity entity, ComponentType componentType);

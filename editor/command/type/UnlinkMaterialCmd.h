@@ -20,7 +20,7 @@ namespace doriax::editor{
         ComponentType componentType;
         std::string propertyName;
         unsigned int submeshIndex;
-        bool wasModified;
+        ModifiedMark wasModified;
         std::function<void()> onValueChanged;
 
         struct EntityData {

@@ -5,6 +5,7 @@
 #include "ShaderParameterParser.h"
 
 #include "ShaderDataSerializer.h"
+#include "shaders.h"
 #include "shader/graph/ShaderGraphCompiler.h"
 #include "Generator.h"
 #include "App.h"
@@ -1214,6 +1215,8 @@ void editor::ShaderBuilder::addWaterPropertyDefinitions(std::vector<shadercompil
     if (prop & (1 << 2))  defs.push_back({"USE_PLANAR_REFLECTION", "1"});    // 'Prf'
     if (prop & (1 << 3))  defs.push_back({"USE_SHADOWS", "1"});              // 'Shw'
     if (prop & (1 << 4))  defs.push_back({"USE_REFRACTION", "1"});           // 'Rfr'
+    if (prop & (1 << 5))  defs.push_back({"USE_OCEAN_WAVES", "1"});          // 'Oce'
+    if (prop & (1 << 6))  defs.push_back({"USE_SURF", "1"});                 // 'Srf'
 }
 
 ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Project* project) {
@@ -1647,9 +1650,11 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     std::vector<shadercompiler::spirvcross_t> spirvcrossvec;
     spirvcrossvec.resize(inputs.size());
-    if (!shadercompiler::compile_to_lang(spirvcrossvec, spirvvec, inputs, args)) {
-        Out::error("Shader %s failed to cross-compile:\n%s", getShaderDisplayName(shaderKey).c_str(),
-                   compileLog.empty() ? "(no compiler output)" : compileLog.c_str());
+    try {
+        if (!shadercompiler::compile_to_lang(spirvcrossvec, spirvvec, inputs, args))
+            throw std::runtime_error(compileLog.empty() ? "(no compiler output)" : compileLog);
+    } catch (const std::exception& e) {
+        Out::error("Shader %s failed to cross-compile:\n%s", getShaderDisplayName(shaderKey).c_str(), e.what());
         throw std::runtime_error("Error cross-compiling");
     }
 

@@ -16,7 +16,6 @@ editor::SetMainCameraCmd::SetMainCameraCmd(Project* project, uint32_t sceneId, E
         this->wasModified = sceneProject->isModified;
     }else{
         this->oldMainCamera = NULL_ENTITY;
-        this->wasModified = false;
     }
 }
 

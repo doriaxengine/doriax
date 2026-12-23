@@ -59,10 +59,11 @@ namespace doriax::editor{
         bool mergeStaticMeshesOverride = false;
         bool mergeStaticMeshesChanged = false;
 
-        bool wasModified;
+        ModifiedMark wasModified;
         bool isNewModel = false;
         bool reuseHierarchy = false;
         bool asyncPending = false;
+        bool restored = false; // the load failed and the old model is back
         std::shared_ptr<std::atomic<bool>> cancelFlag;
 
         // Mesh children the reload keeps, so undo only removes the ones it created
@@ -95,12 +96,14 @@ namespace doriax::editor{
         void recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts);
         void restoreArrangement(SceneProject* sceneProject, const ModelComponent& model);
 
-        bool tryLoad();
+        ResourceLoadState tryLoad();
         void finalizeLoad();
         void clearModel();
+        void setLoading(bool loading);
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);
+        void restoreModel(SceneProject* sceneProject);
         void rebuildRuntimeNodes(SceneProject* sceneProject);
 
     public:

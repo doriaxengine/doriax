@@ -25,6 +25,9 @@ namespace doriax{
         void setSubdivisions(unsigned int subdivisions);
         unsigned int getSubdivisions() const;
 
+        void setAdaptiveGrid(bool adaptiveGrid);
+        bool isAdaptiveGrid() const;
+
         void setShallowColor(Vector3 color);
         void setShallowColor(const float r, const float g, const float b);
         Vector3 getShallowColor() const;
@@ -35,6 +38,9 @@ namespace doriax{
 
         void setDepthFade(float depthFade);
         float getDepthFade() const;
+
+        void setWaveType(WaterWaveType waveType);
+        WaterWaveType getWaveType() const;
 
         void setWaveHeight(float waveHeight);
         float getWaveHeight() const;
@@ -50,6 +56,22 @@ namespace doriax{
 
         void setWaveSteepness(float waveSteepness);
         float getWaveSteepness() const;
+
+        void setWaveSpread(float waveSpread);
+        float getWaveSpread() const;
+
+        void setWaveResolution(unsigned int waveResolution);
+        unsigned int getWaveResolution() const;
+
+        void setSurfHeight(float surfHeight);
+        float getSurfHeight() const;
+
+        void setSurfPeriod(float surfPeriod);
+        float getSurfPeriod() const;
+
+        // layers of beach meshes, terrains always count
+        void setGroundMask(uint32_t groundMask);
+        uint32_t getGroundMask() const;
 
         // an empty path restores the built-in ripples
         void setNormalTexture(const std::string& path);

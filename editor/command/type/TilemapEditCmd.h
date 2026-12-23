@@ -25,7 +25,7 @@ namespace doriax::editor{
         Entity entity;
         std::vector<TileData> beforeTiles;
         std::vector<TileData> afterTiles;
-        bool wasModified;
+        ModifiedMark wasModified;
 
         void apply(const std::vector<TileData>& targetTiles, bool restoreModifiedState);
 
@@ -33,7 +33,7 @@ namespace doriax::editor{
         TilemapTilesCmd(Project* project, uint32_t sceneId, Entity entity,
                         std::vector<TileData> beforeTiles,
                         std::vector<TileData> afterTiles,
-                        bool wasModifiedBefore);
+                        ModifiedMark wasModifiedBefore);
 
         bool execute() override;
         void undo() override;
@@ -47,14 +47,14 @@ namespace doriax::editor{
         uint32_t sceneId;
         Entity entity;
         std::vector<TileRectCollisionChange> changes;
-        bool wasModified;
+        ModifiedMark wasModified;
 
         void apply(bool useAfter, bool restoreModifiedState);
 
     public:
         TilemapRectCollisionCmd(Project* project, uint32_t sceneId, Entity entity,
                                 std::vector<TileRectCollisionChange> changes,
-                                bool wasModifiedBefore);
+                                ModifiedMark wasModifiedBefore);
 
         bool execute() override;
         void undo() override;

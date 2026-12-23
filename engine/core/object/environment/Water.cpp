@@ -57,6 +57,21 @@ unsigned int Water::getSubdivisions() const{
     return water.subdivisions;
 }
 
+void Water::setAdaptiveGrid(bool adaptiveGrid){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    if (water.adaptiveGrid != adaptiveGrid){
+        water.adaptiveGrid = adaptiveGrid;
+        water.needReload = true;
+    }
+}
+
+bool Water::isAdaptiveGrid() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.adaptiveGrid;
+}
+
 void Water::setShallowColor(Vector3 color){
     WaterComponent& water = getComponent<WaterComponent>();
 
@@ -99,6 +114,18 @@ float Water::getDepthFade() const{
     WaterComponent& water = getComponent<WaterComponent>();
 
     return water.depthFade;
+}
+
+void Water::setWaveType(WaterWaveType waveType){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.waveType = waveType;
+}
+
+WaterWaveType Water::getWaveType() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.waveType;
 }
 
 void Water::setWaveHeight(float waveHeight){
@@ -159,6 +186,66 @@ float Water::getWaveSteepness() const{
     WaterComponent& water = getComponent<WaterComponent>();
 
     return water.waveSteepness;
+}
+
+void Water::setWaveSpread(float waveSpread){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.waveSpread = waveSpread;
+}
+
+float Water::getWaveSpread() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.waveSpread;
+}
+
+void Water::setWaveResolution(unsigned int waveResolution){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.waveResolution = waveResolution;
+}
+
+unsigned int Water::getWaveResolution() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.waveResolution;
+}
+
+void Water::setSurfHeight(float surfHeight){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.surfHeight = surfHeight;
+}
+
+float Water::getSurfHeight() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.surfHeight;
+}
+
+void Water::setSurfPeriod(float surfPeriod){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.surfPeriod = surfPeriod;
+}
+
+float Water::getSurfPeriod() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.surfPeriod;
+}
+
+void Water::setGroundMask(uint32_t groundMask){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.groundMask = groundMask;
+}
+
+uint32_t Water::getGroundMask() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.groundMask;
 }
 
 void Water::setNormalTexture(const std::string& path){

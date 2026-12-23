@@ -26,7 +26,7 @@ namespace doriax::editor {
         std::string propertyName;
         ScenePropertyCmdValue<T> value;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         ScenePropertyCmd(Project* project, uint32_t sceneId, const std::string& propertyName, const T& newValue) {
@@ -36,7 +36,7 @@ namespace doriax::editor {
             this->value.newValue = newValue;
 
             SceneProject* sceneProject = project->getScene(sceneId);
-            this->wasModified = sceneProject ? sceneProject->isModified : false;
+            if (sceneProject) this->wasModified = sceneProject->isModified;
         }
 
         bool execute() override {
@@ -75,7 +75,7 @@ namespace doriax::editor {
                     // Update oldValue from the earliest command
                     value.oldValue = otherCmd->value.oldValue;
 
-                    wasModified = wasModified && otherCmd->wasModified;
+                    wasModified = otherCmd->wasModified;
 
                     return true;
                 }

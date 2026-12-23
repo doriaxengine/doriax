@@ -463,6 +463,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .beginNamespace("ColorFormat")
         .addVariable("RED", ColorFormat::RED)
         .addVariable("RGBA", ColorFormat::RGBA)
+        .addVariable("RGB9E5", ColorFormat::RGB9E5)
         .endNamespace();
 
     luabridge::getGlobalNamespace(L)
@@ -1255,6 +1256,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("crop", &TextureData::crop)
         .addFunction("fitSize", &TextureData::fitSize)
         .addFunction("flipVertical", &TextureData::flipVertical)
+        .addFunction("convertHDRToRGBA", &TextureData::convertHDRToRGBA)
         .addFunction("getColorComponent", &TextureData::getColorComponent)
         .addProperty("dataOwned", &TextureData::getDataOwned, &TextureData::setDataOwned)
         .addProperty("svgScale", &TextureData::getSVGScale, &TextureData::setSVGScale)

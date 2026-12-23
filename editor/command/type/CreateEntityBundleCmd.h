@@ -23,7 +23,7 @@ namespace doriax::editor{
         YAML::Node bundleNode; // Optional: if provided, use this instead of encoding
 
         // For undo
-        bool wasModified;
+        ModifiedMark wasModified;
         std::vector<Entity> lastSelected;
         YAML::Node savedEntityNode;
         bool wasSuccessful;

@@ -14,7 +14,7 @@ namespace doriax::editor {
         uint32_t childSceneId;
         bool newStartActive;
         bool oldStartActive;
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         SetChildSceneStartActiveCmd(Project* project, uint32_t sceneId, uint32_t childSceneId, bool startActive);

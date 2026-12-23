@@ -16,6 +16,9 @@
 #include "texture/IBLEnvironment.h"
 #include "util/Angle.h"
 #include "util/Color.h"
+#include "util/WaterGrid.h"
+#include "util/WaterShore.h"
+#include "util/WaterSpectrum.h"
 #include "subsystem/ActionSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/TextLayout.h"
@@ -29,6 +32,7 @@
 #include <utility>
 #include <array>
 #include <cfloat>
+#include <cstddef>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -382,6 +386,42 @@ namespace {
              (material.baseColorTexture.isTransparent() || material.baseColorFactor.w != 1.0f));
     }
 
+    // also a file that fails to load, drawn white: an export lacks the variant without it
+    bool hasTexture(const Texture& texture){
+        return !texture.empty() || !texture.getId().empty();
+    }
+
+    // a new texture that no draw can use yet
+    bool isLoading(const Texture& texture){
+        return Engine::isDeferredLoading() && !texture.empty() && !texture.isFramebuffer() && !TexturePool::get(texture.getRenderId());
+    }
+
+    // update() changes the color pass once all are ready, and the other passes follow
+    bool waitsTextures(const Submesh& submesh){
+        return Engine::isDeferredLoading() && submesh.needUpdateTexture;
+    }
+
+    // of the copy with mipmaps, when the shader samples them and the texture has none
+    TextureFilter getParameterMinFilter(const ShaderTextureInfo& parameter, const Texture& texture){
+        const TextureFilter own = texture.getMinFilter();
+        const bool mipmapped = parameter.filter != TextureFilter::NEAREST && parameter.filter != TextureFilter::LINEAR;
+        return mipmapped && (own == TextureFilter::NEAREST || own == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_LINEAR : own;
+    }
+
+    bool wasVisible(const Transform& transform){
+        return transform.visibleInHierarchy && !transform.appeared;
+    }
+
+    // an object on screen goes on with the old texture while its new one loads
+    bool keepsTexture(const ObjectRender& render, Framebuffer* target){
+        return render.canDraw(target ? &target->getRender().getColorTexture() : NULL);
+    }
+
+    // the old texture keeps its rect too
+    Rect* drawnRect(Submesh& submesh, bool needUpdateTexture){
+        return needUpdateTexture ? &submesh.shownRect : &submesh.textureRect;
+    }
+
     // the destination selects swapchain or RTT, a reflection pass reverses winding
     // and a canvas camera drops the depth buffer entirely
     PipelineType colorPipeline(const CameraComponent& camera, bool offscreenTarget){
@@ -439,6 +479,12 @@ namespace {
             std::memcpy(&value, pixels + pixelOffset, sizeof(value));
             const float gray = static_cast<float>(value) / 65535.0f;
             return Vector3(gray, gray, gray);
+        }
+        if (source.getColorFormat() == ColorFormat::RGB9E5){
+            return Color::sRGBToLinear(
+                static_cast<float>(source.getColorComponent(x, y, 0)) / 255.0f,
+                static_cast<float>(source.getColorComponent(x, y, 1)) / 255.0f,
+                static_cast<float>(source.getColorComponent(x, y, 2)) / 255.0f);
         }
 
         if (channels >= 3 && !(useAlpha && channels >= 4)){
@@ -1903,7 +1949,8 @@ bool RenderSystem::isSkyCaptured(const SkyComponent& sky) const{
 
 // a capture has the tint the shader drew
 Vector4 RenderSystem::getSkyEnvironment(const SkyComponent& sky) const{
-    const Vector3 tint = isSkyCaptured(sky) ? Vector3(1.0f, 1.0f, 1.0f) : Color::sRGBToLinear(Vector3(sky.color.x, sky.color.y, sky.color.z));
+    const Vector3 tint = isSkyCaptured(sky) ? Vector3(1.0f, 1.0f, 1.0f) :
+        Color::sRGBToLinear(Vector3(sky.color.x, sky.color.y, sky.color.z)) * std::max(0.0f, sky.intensity);
     return Vector4(tint.x, tint.y, tint.z, Angle::defaultToRad(sky.rotation));
 }
 
@@ -1916,7 +1963,9 @@ Vector4 RenderSystem::getSkyLighting(const SkyComponent& sky) const{
 
 // the sky's color, and the strongest directional light as its sun
 void RenderSystem::updateSkyParams(const SkyComponent& sky){
-    fs_sky.color = sky.color;
+    // encoded, as the shaders decode the color
+    const float intensity = std::pow(std::max(0.0f, sky.intensity), 1.0f / 2.2f);
+    fs_sky.color = Vector4(sky.color.x * intensity, sky.color.y * intensity, sky.color.z * intensity, sky.color.w);
     fs_sky.sunDirection = Vector4(0.0f, 1.0f, 0.0f, 0.0f);
     fs_sky.sunColor = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
 
@@ -2105,9 +2154,10 @@ void RenderSystem::updateSkyEnvironment(SkyComponent& sky){
         return; // try again next frame
     }
 
-    if (texResult.state == ResourceLoadState::Finished && texResult.data){
-        releaseSkyEnvironment(sky);
+    // one that fails leaves no light of the last one
+    releaseSkyEnvironment(sky);
 
+    if (texResult.state == ResourceLoadState::Finished && texResult.data){
         std::shared_ptr<TextureRender> irradiance = std::make_shared<TextureRender>();
         std::shared_ptr<TextureRender> prefiltered = std::make_shared<TextureRender>();
 
@@ -2878,23 +2928,114 @@ bool RenderSystem::checkPBRFrabebufferUpdate(Material& material){
 }
 
 bool RenderSystem::checkPBRTextures(const Material& material, const MeshComponent& mesh, const SceneShading& shading){
-    bool hasBaseColor = !material.baseColorTexture.empty();
+    bool hasBaseColor = hasTexture(material.baseColorTexture);
 
     // lit by lights, or by the environment alone, as getSubmeshShading decides
     const bool receiveLights = mesh.receiveLights;
     const bool lit = (shading.lights || ((shading.ibl || shading.reflectionProbes) && mesh.receiveIBL)) && receiveLights;
     bool hasOtherPBRTextures = false;
     if (lit) {
-        hasOtherPBRTextures = !material.metallicRoughnessTexture.empty() ||
-                              !material.normalTexture.empty() ||
-                              !material.occlusionTexture.empty() ||
-                              !material.emissiveTexture.empty();
+        hasOtherPBRTextures = hasTexture(material.metallicRoughnessTexture) ||
+                              hasTexture(material.normalTexture) ||
+                              hasTexture(material.occlusionTexture) ||
+                              hasTexture(material.emissiveTexture);
     } else if (shading.lights2D && receiveLights) {
         // the 2D light path samples only the normal map from the PBR set
-        hasOtherPBRTextures = !material.normalTexture.empty();
+        hasOtherPBRTextures = hasTexture(material.normalTexture);
     }
 
     return hasBaseColor || hasOtherPBRTextures;
+}
+
+// asks for all of them, so they load at the same time
+bool RenderSystem::areTexturesReady(Material& material, ShaderData& shaderData, bool terrain){
+    bool ready = true;
+    auto ask = [&](Texture& texture, TextureShaderType type){
+        const TextureFilter minFilter = terrain ? getTerrainMinFilter(texture.getMinFilter()) : texture.getMinFilter();
+        if (shaderData.getTextureIndex(type).first != -1 && !isTextureReady(texture, minFilter))
+            ready = false;
+    };
+
+    ask(material.baseColorTexture, TextureShaderType::BASECOLOR);
+    ask(material.metallicRoughnessTexture, TextureShaderType::METALLICROUGHNESS);
+    ask(material.occlusionTexture, TextureShaderType::OCCULSION);
+    ask(material.emissiveTexture, TextureShaderType::EMISSIVE);
+    ask(material.normalTexture, TextureShaderType::NORMAL);
+
+    return areShaderTexturesReady(material.shaderTextures, shaderData) && ready;
+}
+
+bool RenderSystem::areShaderTexturesReady(ShaderTextureValues& textures, ShaderData& shaderData){
+    bool ready = true;
+    for (const ShaderTextureInfo& parameter : shaderData.textureParameters){
+        for (auto& texture : textures){
+            if (texture.first == parameter.name && texture.second.getType() == parameter.type &&
+                    !isTextureReady(texture.second, getParameterMinFilter(parameter, texture.second)))
+                ready = false;
+        }
+    }
+
+    return ready;
+}
+
+// what is not a mesh changes with all of its textures too
+bool RenderSystem::updateTextures(Texture& texture, TextureShaderType type, TextureRender* fallback, ShaderTextureValues& textures, ShaderData& shaderData, ObjectRender& render, bool tiled){
+    const bool ready = isTextureReady(texture, tiled ? getTerrainMinFilter(texture.getMinFilter()) : texture.getMinFilter());
+    if (!areShaderTexturesReady(textures, shaderData) || !ready)
+        return false;
+
+    TextureRender* textureRender = getMaterialTextureRender(texture, fallback, tiled);
+    if (!textureRender || !textureRender->isCreated() || !loadShaderTextures(textures, shaderData, render))
+        return false;
+
+    render.addTexture(shaderData.getTextureIndex(type), ShaderStageType::FRAGMENT, textureRender);
+    return true;
+}
+
+// a material changes with all of its textures
+bool RenderSystem::loadMaterialTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain){
+    if (!areTexturesReady(material, shaderData, terrain) ||
+            !loadPBRTextures(material, shaderData, render, receiveLights, terrain) ||
+            !loadShaderTextures(material.shaderTextures, shaderData, render)){
+        return false;
+    }
+
+    // also those this variant does not read
+    for (Texture* texture : {&material.baseColorTexture, &material.metallicRoughnessTexture, &material.normalTexture, &material.occlusionTexture, &material.emissiveTexture}){
+        texture->releaseShown();
+    }
+    for (auto& texture : material.shaderTextures){
+        texture.second.releaseShown();
+    }
+
+    return true;
+}
+
+void RenderSystem::updateMaterialTextures(MeshComponent& mesh, Submesh& submesh, bool terrain){
+    if (loadMaterialTextures(submesh.material, submesh.shader->shaderData, submesh.render, mesh.receiveLights, terrain)){
+        // and other parameter values
+        if (submesh.needUpdateTexture)
+            mesh.needUpdateShaderUniforms = true;
+        submesh.needUpdateTexture = false;
+        submesh.hideUntilTexture = false;
+    }
+}
+
+// a new material may have other maps or another shader file
+bool RenderSystem::changesVariant(const MeshComponent& mesh, int submeshIndex, const TerrainComponent* terrain){
+    const Submesh& submesh = mesh.submeshes[submeshIndex];
+    const bool textured = (submesh.shaderProperties & ((1u << 1) | (1u << 2))) != 0; // 'Uv1' or 'Uv2'
+    bool textures = checkPBRTextures(submesh.material, mesh, getSceneShading());
+    if (terrain){
+        textures = textures || !terrain->blendMaps.empty();
+    }else if (textures && !textured){
+        // without coordinates it draws none
+        textures = getSubmeshAttributes(mesh, submeshIndex, false).texCoord1;
+    }
+    const std::string& ownShader = submesh.material.shader;
+    return textured != textures ||
+        submesh.hasNormalMap != hasTexture(submesh.material.normalTexture) ||
+        submesh.shaderFileId != ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader);
 }
 
 bool RenderSystem::loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain){
@@ -3139,27 +3280,18 @@ bool RenderSystem::loadShaderTextures(ShaderTextureValues& textures, ShaderData&
             fallback = &emptyNormal;
         }
 
-        const bool mipmapped = parameter.filter != TextureFilter::NEAREST && parameter.filter != TextureFilter::LINEAR;
         TextureRender* textureRender = NULL;
-        Texture levels; // keeps the copy alive while it loads
         for (auto& texture : textures){
             if (texture.first == parameter.name){
                 if (!texture.second.empty() && !texture.second.isFramebuffer() && texture.second.getType() != parameter.type){
                     Log::warn("Shader texture '%s' is not of the type its parameter declares", parameter.name.c_str());
                     break;
                 }
-                // a mipmapped copy for trilinear sampling
-                const TextureFilter own = texture.second.getMinFilter();
-                if (mipmapped && !texture.second.isFramebuffer() && (own == TextureFilter::NEAREST || own == TextureFilter::LINEAR)){
-                    levels = texture.second;
-                    levels.setMinFilter(TextureFilter::LINEAR_MIPMAP_LINEAR);
-                    textureRender = levels.getRender(nullptr);
-                    // nothing else holds the copy, and the pool drops what nothing holds
-                    if (textureRender)
-                        levelTextures[levels.getRenderId()] = levels;
-                }
+                textureRender = getLevelsRender(texture.second, getParameterMinFilter(parameter, texture.second));
                 if (!textureRender){
                     textureRender = texture.second.getRender(fallback);
+                }else if (textureRender->isCreated()){
+                    texture.second.releaseShown();
                 }
                 break;
             }
@@ -3253,23 +3385,47 @@ namespace {
     }
 }
 
-// a terrain or water map left at Linear binds a mipmapped copy
-TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
-    const TextureFilter minFilter = getTerrainMinFilter(texture.getMinFilter());
-    if (!tiled || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
-        return texture.getRender(fallback);
+// a copy with this filter, or null when it is the one of the texture
+TextureRender* RenderSystem::getLevelsRender(Texture& texture, TextureFilter minFilter){
+    if (texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
+        return NULL;
     }
 
     Texture levels = texture;
     levels.setMinFilter(minFilter);
     TextureRender* render = levels.getRender(nullptr);
-    if (!render){
-        return texture.getRender(fallback);
-    }
     // nothing else holds the copy, and the pool drops what nothing holds
-    levelTextures[levels.getRenderId()] = levels;
+    if (render){
+        levels.releaseShown();
+        levelTextures[levels.getRenderId()] = levels;
+    }else if (levels.empty()){
+        // a file that fails is not read again
+        levels.setMinFilter(texture.getMinFilter());
+        texture = levels;
+    }
 
     return render;
+}
+
+// a terrain or water map left at Linear binds a mipmapped copy
+TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
+    TextureRender* levels = tiled ? getLevelsRender(texture, getTerrainMinFilter(texture.getMinFilter())) : NULL;
+    if (levels && levels->isCreated()){
+        texture.releaseShown();
+    }
+    return levels ? levels : texture.getRender(fallback);
+}
+
+bool RenderSystem::isTextureReady(Texture& texture, TextureFilter minFilter){
+    if (texture.empty()){
+        return true;
+    }
+
+    TextureRender* levels = getLevelsRender(texture, minFilter);
+    const bool ready = levels ? levels->isCreated() : texture.isReady();
+    waitingTextures = waitingTextures || (!ready && !texture.isFramebuffer());
+
+    return ready;
 }
 
 // Read here rather than through Texture, which would upload a 2D image per layer on top
@@ -3385,6 +3541,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
             }
             // stb hands over the pixels, and nothing else will free them
             found->second.setDataOwned(true);
+            found->second.convertHDRToRGBA();
             width = std::max(width, found->second.getWidth());
             height = std::max(height, found->second.getHeight());
         }
@@ -3765,6 +3922,20 @@ void RenderSystem::setAnimationPaused(bool animationPaused){
 
 void RenderSystem::resetAnimationTime(){
     animationTime = 0.0;
+
+    auto waters = scene->getComponentArray<WaterComponent>();
+    for (int i = 0; i < waters->size(); i++){
+        WaterComponent& water = waters->getComponentFromIndex(i);
+        std::fill_n(water.wavePhase, WATER_WAVE_COUNT, 0.0f);
+        std::fill_n(water.rippleOffset, 2, Vector2(0.0f, 0.0f));
+        water.crestTravel = 0.0f;
+        water.time = 0.0f;
+        water.pendingTime = 0.0f;
+        water.spectrum.reset(); // with its old foam
+        water.spectrumTime = 0.0f;
+        water.surfTime = 0.0f;
+        water.surfWave = 0;
+    }
 }
 
 RenderSystem::SceneShading RenderSystem::getSceneShading() const{
@@ -3884,7 +4055,7 @@ RenderSystem::SubmeshAttributes RenderSystem::getSubmeshAttributes(const MeshCom
     if (!skinned){
         attributes.skinning = false;
     }
-    attributes.normalMap = !submesh.material.normalTexture.empty();
+    attributes.normalMap = hasTexture(submesh.material.normalTexture);
 
     return attributes;
 }
@@ -3957,7 +4128,7 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // AUTO + textureShadow preserves the legacy opt-in for editor-created
     // materials; explicit glTF modes derive the depth behavior from alphaMode.
     sh.depthAlphaMask = usesAlphaMask(material, submesh.textureShadow);
-    sh.depthTexture = sh.depthAlphaMask && attributes.texCoord1 && !material.baseColorTexture.empty();
+    sh.depthTexture = sh.depthAlphaMask && attributes.texCoord1 && hasTexture(material.baseColorTexture);
 
     // Opted in per field, not per band, so emptying the band (editor preview) neither
     // rebuilds the shader nor drops the variant from an export.
@@ -4003,10 +4174,10 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // the G-buffer shader feeds the SSR geometry pass (MRT: packed depth + view-space
     // normal/roughness/metallic). Built only when SSR is enabled (it needs normals).
     sh.gbuffer = scene->isSSREnabled();
-    bool gbufferHasBaseColorTex = !material.baseColorTexture.empty();
-    bool gbufferHasMRTex = !material.metallicRoughnessTexture.empty();
+    bool gbufferHasBaseColorTex = hasTexture(material.baseColorTexture);
+    bool gbufferHasMRTex = hasTexture(material.metallicRoughnessTexture);
     // the color pass's baked occlusion, on the same UV set
-    bool gbufferHasOcclusionTex = !terrain && sh.hasTexture1 && !material.occlusionTexture.empty();
+    bool gbufferHasOcclusionTex = !terrain && sh.hasTexture1 && hasTexture(material.occlusionTexture);
     bool gbufferOcclusionUV2 = sh.hasTexture2 && material.occlusionTexCoord == 1;
     sh.gbufferProperties = ShaderPool::getGBufferMeshProperties(
         gbufferHasBaseColorTex, attributes.normal, attributes.skinning,
@@ -4305,10 +4476,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         if (mesh.submeshes[i].hasMorphTarget){
             mesh.submeshes[i].slotVSMorphTarget = shaderData.getUniformBlockIndex(UniformBlockType::VS_MORPHTARGET);
         }
-        if (!loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL)){
-            return false;
-        }
-        if (!loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
+        if (!loadMaterialTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL)){
             return false;
         }
         loadShadowTextures(shaderData, mesh.submeshes[i].render, mesh.receiveLights, sh.receiveShadows);
@@ -4344,6 +4512,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         mesh.submeshes[i].needUpdateTexture = false;
         mesh.submeshes[i].needUpdateDepthTexture = false;
         mesh.submeshes[i].needUpdateGBufferTexture = false;
+        mesh.submeshes[i].hideUntilTexture = false;
 
         const bool alphaBlend = usesAlphaBlend(mesh.submeshes[i].material);
         mesh.submeshes[i].alphaBlend = alphaBlend;
@@ -6511,27 +6680,16 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             bool needUpdateFramebuffer = checkPBRFrabebufferUpdate(mesh.submeshes[i].material);
 
-            // a new material may bring another shader file
-            const std::string& ownShader = mesh.submeshes[i].material.shader;
-            if (mesh.submeshes[i].needUpdateTexture && mesh.submeshes[i].shaderFileId !=
-                    ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
+            if (mesh.submeshes[i].needUpdateTexture && changesVariant(mesh, i, terrain)){
                 mesh.needReload = true;
                 return false;
             }
 
             if (mesh.submeshes[i].needUpdateTexture || needUpdateFramebuffer){
-                ShaderData& shaderData = mesh.submeshes[i].shader.get()->shaderData;
-                if (loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL) &&
-                        loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
-                    // and other parameter values
-                    if (mesh.submeshes[i].needUpdateTexture)
-                        mesh.needUpdateShaderUniforms = true;
-                    mesh.submeshes[i].needUpdateTexture = false;
-                }
+                updateMaterialTextures(mesh, mesh.submeshes[i], terrain != NULL);
             }
 
-            // the new texture is still loading and the old one may be released already
-            if (mesh.submeshes[i].needUpdateTexture)
+            if (mesh.submeshes[i].hideUntilTexture)
                 continue;
 
             if (samplesTarget(currentTarget, mesh.submeshes[i]))
@@ -6610,7 +6768,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
             }
 
             if (mesh.submeshes[i].hasTextureRect){
-                render.applyUniformBlock(mesh.submeshes[i].slotVSSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+                render.applyUniformBlock(mesh.submeshes[i].slotVSSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateTexture));
             }
 
             if (mesh.submeshes[i].hasSkinning){
@@ -6657,6 +6815,10 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
             //model, normal and mvp matrix
             vs_pbr_t vsParams = {transform.modelMatrix, transform.normalMatrix, transform.modelViewProjectionMatrix, pixelSnap};
             render.applyUniformBlock(mesh.submeshes[i].slotVSParams, sizeof(vs_pbr_t), &vsParams);
+
+            // after the textures of this pass
+            if (mesh.submeshes[i].needUpdateTexture && !keepsTexture(render, currentTarget))
+                continue;
 
             if (tilemap && !tilemapDrawRanges.empty()){
                 if (instmesh){
@@ -6706,7 +6868,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
 
             ObjectRender& depthRender = mesh.submeshes[i].depthRender;
 
-            if (mesh.submeshes[i].needUpdateDepthTexture){
+            if (mesh.submeshes[i].needUpdateDepthTexture && !waitsTextures(mesh.submeshes[i])){
                 ShaderData& depthShaderData = mesh.submeshes[i].depthShader.get()->shaderData;
                 const bool depthTexture = mesh.submeshes[i].depthShaderProperties & (1u << 0);
                 if ((!depthTexture || loadDepthTexture(mesh.submeshes[i].material, depthShaderData, mesh.submeshes[i].depthRender, terrain != NULL)) &&
@@ -6715,7 +6877,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
                 }
             }
 
-            if (mesh.submeshes[i].needUpdateDepthTexture)
+            if (mesh.submeshes[i].hideUntilTexture || (mesh.submeshes[i].needUpdateDepthTexture && !keepsTexture(depthRender, currentTarget)))
                 continue;
 
             // the prepass draws into the color target, and only what the color pass draws
@@ -6739,7 +6901,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             if (mesh.submeshes[i].slotVSDepthFade != -1 && instmesh){
                 applyInstanceFadeUniform(depthRender, mesh.submeshes[i].slotVSDepthFade, *instmesh);
             }
-            depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+            depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateDepthTexture));
 
             if (mesh.submeshes[i].depthParamsVS.slot != -1 || mesh.submeshes[i].depthParamsFS.slot != -1){
                 ShaderEffectView passView = effectView;
@@ -7139,7 +7301,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
 
         ObjectRender& gbufferRender = mesh.submeshes[i].gbufferRender;
 
-        if (mesh.submeshes[i].needUpdateGBufferTexture){
+        if (mesh.submeshes[i].needUpdateGBufferTexture && !waitsTextures(mesh.submeshes[i])){
             ShaderData& gbufferShaderData = mesh.submeshes[i].gbufferShader.get()->shaderData;
             if (loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, mesh.submeshes[i].gbufferRender, terrain != NULL) &&
                     loadShaderTextures(mesh.submeshes[i].material.shaderTextures, gbufferShaderData, mesh.submeshes[i].gbufferRender)){
@@ -7147,7 +7309,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
             }
         }
 
-        if (mesh.submeshes[i].needUpdateGBufferTexture)
+        if (mesh.submeshes[i].hideUntilTexture || (mesh.submeshes[i].needUpdateGBufferTexture && !keepsTexture(gbufferRender, currentTarget)))
             continue;
 
         if (!gbufferRender.beginDraw(PIP_GBUFFER)){
@@ -7170,7 +7332,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
         const bool unlit = drawsUnlit(mesh.submeshes[i]);
         mat.emissiveFactor = unlit ? Vector4(0.0f, 0.0f, 0.0f, 1.0f) : Vector4(material.emissiveFactor.x, material.emissiveFactor.y, material.emissiveFactor.z, 0.0f);
         gbufferRender.applyUniformBlock(mesh.submeshes[i].slotFSGBufferMaterial, sizeof(fs_gbuffer_material_t), &mat);
-        gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+        gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateGBufferTexture));
 
         if (mesh.submeshes[i].hasSkinning){
             applySkinningUniform(gbufferRender, mesh.submeshes[i].slotVSGBufferSkinning, mesh, mesh.submeshes[i]);
@@ -8499,7 +8661,7 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
 
     TextComponent* text = isText ? scene->findComponent<TextComponent>(entity) : NULL;
 
-    ui.shaderProperties = getUIShaderProperties(!ui.texture.empty(), isText, text && text->richText);
+    ui.shaderProperties = getUIShaderProperties(hasTexture(ui.texture), isText, text && text->richText);
     const std::string& uiShaderSrc = ui.shader.empty() ? scene->getDefaultCustomShader(ShaderType::UI) : ui.shader;
     ui.customShaderId = ShaderPool::registerCustomShader(uiShaderSrc);
     ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, ui.customShaderId);
@@ -8653,15 +8815,11 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
     if (ui.loaded && ui.buffer.getSize() > 0){
 
         if (ui.needUpdateTexture || ui.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(ui.shaderTextures)){
-            ShaderData& shaderData = ui.shaderRender.get()->shaderData;
             ui.texture.setAlphaBorderAuto(true);
-            if (TextureRender* textureRender = ui.texture.getRender(&emptyWhite))
-                if (textureRender->isCreated() && loadShaderTextures(ui.shaderTextures, shaderData, ui.render)){
-                    ui.render.addTexture(shaderData.getTextureIndex(TextureShaderType::UI), ShaderStageType::FRAGMENT, textureRender);
-                    ui.needUpdateTexture = false;
-                }
+            ui.needUpdateTexture = !updateTextures(ui.texture, TextureShaderType::UI, &emptyWhite, ui.shaderTextures, ui.shaderRender->shaderData, ui.render);
 
-            if (ui.needUpdateTexture)
+            // the letters of a text are placed for its new atlas
+            if (ui.needUpdateTexture && (text || !keepsTexture(ui.render, currentTarget)))
                 return true;
         }
 
@@ -8730,8 +8888,8 @@ void RenderSystem::destroyUI(Entity entity, UIComponent& ui){
 }
 
 uint32_t RenderSystem::getPointsShaderProperties(const PointsComponent& points){
-    const bool hasTexture = !points.texture.empty();
-    return ShaderPool::getPointsProperties(hasTexture, false, true, hasTexture && points.hasTextureRect);
+    const bool textured = hasTexture(points.texture);
+    return ShaderPool::getPointsProperties(textured, false, true, textured && points.hasTextureRect);
 }
 
 // Cache birth attributes by slot. The CPU sends active slot/age pairs and only
@@ -9164,16 +9322,10 @@ bool RenderSystem::drawPoints(PointsComponent& points, Transform& transform, Cam
     if (points.loaded && points.numVisible > 0){
 
         if (points.needUpdateTexture || points.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(points.shaderTextures)){
-            ShaderData& shaderData = points.shaderRender.get()->shaderData;
             points.texture.setAlphaBorderAuto(true);
-            if (TextureRender* textureRender = points.texture.getRender(&emptyWhite)){
-                if (textureRender->isCreated() && loadShaderTextures(points.shaderTextures, shaderData, points.render)){
-                    points.render.addTexture(shaderData.getTextureIndex(TextureShaderType::POINTS), ShaderStageType::FRAGMENT, textureRender);
-                    points.needUpdateTexture = false;
-                }
-            }
+            points.needUpdateTexture = !updateTextures(points.texture, TextureShaderType::POINTS, &emptyWhite, points.shaderTextures, points.shaderRender->shaderData, points.render);
 
-            if (points.needUpdateTexture)
+            if (points.needUpdateTexture && !keepsTexture(points.render, currentTarget))
                 return true;
         }
 
@@ -9413,15 +9565,9 @@ bool RenderSystem::drawSky(SkyComponent& sky, PipelineType pipType){
     if (sky.loaded){
 
         if (sky.needUpdateTexture || sky.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(sky.shaderTextures)){
-            ShaderData& shaderData = sky.shaderRender.get()->shaderData;
-            if (TextureRender* textureRender = sky.texture.getRender(&emptyCubeWhite)){
-                if (textureRender->isCreated() && loadShaderTextures(sky.shaderTextures, shaderData, sky.render)){
-                    sky.render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, textureRender);
-                    sky.needUpdateTexture = false;
-                }
-            }
+            sky.needUpdateTexture = !updateTextures(sky.texture, TextureShaderType::SKYCUBE, &emptyCubeWhite, sky.shaderTextures, sky.shaderRender->shaderData, sky.render);
 
-            if (sky.needUpdateTexture)
+            if (sky.needUpdateTexture && !keepsTexture(sky.render, currentTarget))
                 return true;
         }
 
@@ -9559,6 +9705,45 @@ namespace {
         }
 
         return offset;
+    }
+
+    WaterSpectrum::Settings getWaterSpectrumSettings(const WaterComponent& water){
+        WaterSpectrum::Settings settings;
+        settings.resolution = water.waveResolution;
+        settings.length = water.waveLength;
+        settings.height = water.waveHeight;
+        settings.direction = Angle::defaultToRad(water.waveDirection);
+        settings.spread = water.waveSpread;
+        settings.steepness = water.waveSteepness;
+        settings.foam = water.crestFoam;
+        return settings;
+    }
+
+    // how far the waves move the surface, the surf over the sand too
+    float getWaterReach(const WaterComponent& water){
+        const float surf = (water.surfHeight > 0.0f) ? water.surfHeight * 2.0f + 6.0f : 0.0f;
+        return std::max(water.waveHeight, 0.0f) * ((water.waveType == WaterWaveType::OCEAN) ? 1.5f : 1.0f) + surf;
+    }
+
+    constexpr int SURF_WAVES = 4; // as in water_surf.glsl
+    constexpr unsigned int SURF_NUMBERS = 1024; // waves before they repeat
+
+    // as in water_surf.glsl
+    Vector4 getSurfTimes(const WaterComponent& water){
+        const float height = std::max(water.surfHeight, 0.01f);
+        const float start = 22.0f * height;
+        const float run = std::sqrt(height / 0.5f);
+        return Vector4(start, start / (0.7f * std::sqrt(9.81f * height)), 2.7f * run, 4.6f * run);
+    }
+
+    // no more waves than the shader draws at once
+    float getSurfPeriod(const WaterComponent& water){
+        const Vector4 times = getSurfTimes(water);
+        return std::max(water.surfPeriod, (times.y + times.z + times.w) / (float)SURF_WAVES);
+    }
+
+    float getSurfSway(const Vector2& p, const Vector2& a, const Vector2& b, float shiftA, float shiftB){
+        return 0.5f * (std::sin(p.x * a.x + p.y * a.y + shiftA) + std::sin(p.x * b.x + p.y * b.y + shiftB));
     }
 
     // local area of a hull map: the hull bounds and two texels around them
@@ -9991,11 +10176,104 @@ void RenderSystem::releaseWakeMap(Entity entity){
     wakeMaps.erase(entity);
 }
 
+namespace {
+    // as getSurf in water_surf.glsl, calm = what is left of the other waves
+    float getWaterSurf(const WaterComponent& water, const Vector2& p, Vector2& slope, float& calm){
+        slope = Vector2(0.0f, 0.0f);
+        calm = 1.0f;
+        if (!water.shore || !water.shore->isReady())
+            return 0.0f;
+
+        const WaterShore::Point shore = water.shore->getPoint(p);
+        calm = smoothstep(0.0f, 1.0f, -shore.height / std::max(2.5f * water.waveHeight, 0.001f));
+
+        const Vector4 times = getSurfTimes(water);
+        const float largest = 1.2f * water.surfHeight * shore.power;
+        const float steepness = std::max(shore.slope, 0.02f);
+        if (shore.power <= 0.0f || shore.distance < -1.1f * times.x ||
+                shore.distance > std::min(5.0f * largest, 1.2f * largest / steepness) + 0.1f * times.x)
+            return 0.0f;
+
+        const float period = getSurfPeriod(water);
+        const float angle = Angle::defaultToRad(water.waveDirection);
+        const Vector2 q = p / times.x;
+        const float now = water.surfTime - 0.03f * (p.x * std::cos(angle) - p.y * std::sin(angle)) -
+                0.27f * period * getSurfSway(q, Vector2(1.05f, 0.38f), Vector2(-0.31f, 0.66f), 0.7f, 2.9f);
+        const float inland = shore.distance - 0.04f * times.x * getSurfSway(q, Vector2(3.3f, 1.2f), Vector2(-2.4f, 5.6f), 1.3f, 4.1f);
+        float height = 0.0f;
+        float rise = 0.0f;
+        for (int i = 0; i < SURF_WAVES; i++){
+            const float last = std::floor(now / period) - (float)i;
+            const float age = now - last * period;
+            const float turn = ((float)water.surfWave + last) * WATER_TWO_PI / (float)SURF_NUMBERS;
+            const float sway = getSurfSway(q, Vector2(1.46f, 0.53f), Vector2(-0.87f, 2.11f), 391.0f * turn, 633.0f * turn);
+            const float size = water.surfHeight * shore.power * (0.8f + 0.25f * sway + 0.15f * std::sin(171.0f * turn));
+            const float top = std::min(5.0f * size, 1.2f * size / steepness);
+
+            const float comes = std::clamp(age / times.y, 0.0f, 1.0f);
+            const float runs = std::clamp((age - times.y) / times.z, 0.0f, 1.0f);
+            const float leaves = std::clamp((age - times.y - times.z) / times.w, 0.0f, 1.0f);
+            const float edge = -times.x * std::pow(1.0f - comes, 1.12f) + top * runs * (2.0f - runs) -
+                    (top + 0.13f * times.x) * std::pow(leaves, 1.55f);
+            const float behind = edge - inland;
+            if (behind <= 0.0f)
+                continue;
+
+            const float crest = size * smoothstep(0.0f, 0.5f, comes) * (1.0f - 0.55f * smoothstep(0.75f, 1.0f, comes)) *
+                    (1.0f - 0.7f * runs) * (1.0f - leaves);
+            const float face = std::max(size * (3.5f - 2.2f * smoothstep(0.3f, 0.8f, comes)), 0.01f);
+            if (behind < face){
+                const float s = behind / face;
+                height += crest * s * s * (3.0f - 2.0f * s);
+                rise -= crest * 6.0f * s * (1.0f - s) / face;
+            }else{
+                const float back = std::max(size * 4.5f, 0.01f);
+                const float s = (behind - face) / back;
+                const float kept = crest * std::exp(-s * s);
+                height += kept;
+                rise += 2.0f * s * kept / back;
+            }
+        }
+
+        const float fit = std::clamp(2.0f * water.surfHeight / std::max(water.cellSize, 0.0001f) - 0.5f, 0.0f, 1.0f);
+        slope.x = fit * rise * (water.shore->getPoint(Vector2(p.x + 1.0f, p.y)).distance - shore.distance);
+        slope.y = fit * rise * (water.shore->getPoint(Vector2(p.x, p.y + 1.0f)).distance - shore.distance);
+        return fit * height;
+    }
+}
+
 // the surface offset over the world point (x, z), from the grid point the waves move onto it
 Vector3 RenderSystem::getWaterSurfaceOffset(const WaterComponent& water, float x, float z, Vector3* normal){
+    Vector2 surfSlope;
+    float calm;
+    const float surf = getWaterSurf(water, Vector2(x, z), surfSlope, calm);
+
+    if (water.spectrum){
+        water.spectrum->finish();
+
+        Vector2 p(x, z);
+        Vector2 slope;
+        Vector3 offset = water.spectrum->getOffset(p, water.cellSize, &slope) * calm;
+        for (int i = 0; i < 8; i++){
+            const Vector2 residual(p.x + offset.x - x, p.y + offset.z - z);
+            if (residual.squaredLength() < 1.0e-4f)
+                break;
+            p -= residual;
+            offset = water.spectrum->getOffset(p, water.cellSize, &slope) * calm;
+        }
+        if (normal){
+            *normal = Vector3(-slope.x * calm - surfSlope.x, 1.0f, -slope.y * calm - surfSlope.y).normalized();
+        }
+        offset.y += surf;
+        return offset;
+    }
+
     WaterWave waves[WATER_WAVE_COUNT];
     getWaterWaves(water, waves);
     const float steepness = getWaterSteepness(water, waves);
+    for (WaterWave& wave : waves){
+        wave.lift *= calm;
+    }
 
     // Newton steps on p + offset(p) = (x, z), a map the steepness cap keeps from folding
     Vector2 p(x, z);
@@ -10018,8 +10296,12 @@ Vector3 RenderSystem::getWaterSurfaceOffset(const WaterComponent& water, float x
 
     if (normal){
         *normal = binormal.crossProduct(tangent).normalized();
+        if (surf != 0.0f){
+            *normal = Vector3(normal->x / normal->y - surfSlope.x, 1.0f, normal->z / normal->y - surfSlope.y).normalized();
+        }
     }
 
+    offset.y += surf;
     return offset;
 }
 
@@ -10137,7 +10419,8 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
 
     const bool receiveShadows = hasLights && hasShadows && water.receiveShadows;
     water.colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_WATER : ShaderType::WATER;
-    water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction);
+    water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction,
+        water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f);
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
     water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
@@ -10186,8 +10469,32 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     water.needUpdateShaderUniforms = false;
 
     // grid on local XZ, kept by reloads that only change the shader
-    const unsigned int cells = std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
-    if (water.indexCount == 0 || water.gridCells != cells || water.gridSize != water.size){
+    const unsigned int cells = water.adaptiveGrid ? WaterGrid::getCells(water) :
+        std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
+    const Matrix4& modelMatrix = scene->getComponent<Transform>(entity).modelMatrix;
+    const unsigned int rings = water.adaptiveGrid ? WaterGrid::getRings(water, WaterGrid::getWorldSize(water, modelMatrix)) : 0;
+    const bool sameGrid = water.indexCount > 0 && water.gridCells == cells &&
+        (water.adaptiveGrid ? water.gridRings >= rings : water.gridRings == 0 && water.gridSize == water.size);
+    if (!sameGrid && water.adaptiveGrid){
+        std::vector<Vector3> vertices;
+        std::vector<uint32_t> indices;
+        WaterGrid::build(cells, rings, vertices, indices, water.gridBlocks);
+
+        water.buffer.clearAll();
+        water.buffer.addAttribute(AttributeType::POSITION, 3);
+        Attribute* positions = water.buffer.getAttribute(AttributeType::POSITION);
+        for (const Vector3& vertex : vertices){
+            water.buffer.addVector3(positions, vertex);
+        }
+        water.indices.clearAll();
+        water.indices.addAttribute(AttributeType::INDEX, AttributeDataType::UNSIGNED_INT, 1, 0);
+        water.indices.setStride(sizeof(uint32_t));
+        water.indices.setValues(0, water.indices.getAttribute(AttributeType::INDEX), indices.size(), (char*)indices.data(), sizeof(uint32_t));
+
+        water.indexCount = (unsigned int)indices.size();
+        water.gridCells = cells;
+        water.gridRings = rings;
+    }else if (!sameGrid){
         const unsigned int row = cells + 1;
         const float width = water.size.x;
         const float depth = water.size.y;
@@ -10227,6 +10534,8 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
 
         water.indexCount = cells * cells * 6;
         water.gridCells = cells;
+        water.gridRings = 0;
+        water.gridBlocks.clear();
         water.gridSize = water.size;
     }
     Attribute* attVertex = water.buffer.getAttribute(AttributeType::POSITION);
@@ -10281,6 +10590,23 @@ void RenderSystem::advanceWater(WaterComponent& water, float seconds){
     }
 
     water.time = std::fmod(water.time + seconds, 10000.0f);
+
+    if (water.surfHeight > 0.0f){
+        const float period = getSurfPeriod(water);
+        const float now = water.surfTime + seconds * water.waveSpeed;
+        const float ended = std::floor(now / period);
+        water.surfTime = std::clamp(now - ended * period, 0.0f, period);
+        water.surfWave = (unsigned int)((int)water.surfWave + (int)ended) % SURF_NUMBERS;
+    }
+
+    // the workers have until the next frame
+    if (water.spectrum){
+        const float step = seconds * water.waveSpeed;
+        water.spectrumTime = std::fmod(water.spectrumTime + step, WaterSpectrum::PERIOD);
+        if (water.spectrumTime < 0.0f)
+            water.spectrumTime += WaterSpectrum::PERIOD;
+        water.spectrum->start(getWaterSpectrumSettings(water), water.spectrumTime, std::abs(step));
+    }
 }
 
 void RenderSystem::advanceWaters(){
@@ -10302,7 +10628,11 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     // the variant follows the scene fog and shadows, and the water switches
     if (water.loaded && !water.needReload &&
             water.shaderProperties != ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection,
-                hasLights && hasShadows && water.receiveShadows, water.refraction)){
+                hasLights && hasShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN,
+                water.surfHeight > 0.0f)){
+        water.needReload = true;
+    }
+    if (water.loaded && water.adaptiveGrid && WaterGrid::getRings(water, WaterGrid::getWorldSize(water, transform.modelMatrix)) > water.gridRings){
         water.needReload = true;
     }
 
@@ -10317,13 +10647,25 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
         loadUnderwater(water);
     }
 
-    // bounds grow by the wave height up, down and sideways
-    const float height = std::max(water.waveHeight, 0.0f);
+    if (water.waveType == WaterWaveType::OCEAN){
+        // a copied water makes its own
+        const bool made = !water.spectrum || water.spectrum.use_count() > 1;
+        if (made)
+            water.spectrum = std::make_shared<WaterSpectrum>();
+        // as time passes advanceWater() does it
+        if (made || water.pendingTime <= 0.0f)
+            water.spectrum->start(getWaterSpectrumSettings(water), water.spectrumTime, 0.0f);
+    }else if (water.spectrum){
+        water.spectrum.reset();
+    }
+
+    const float height = getWaterReach(water);
     const float halfWidth = std::abs(water.size.x) * 0.5f;
     const float halfDepth = std::abs(water.size.y) * 0.5f;
     water.aabb = AABB(-halfWidth, -height, -halfDepth, halfWidth, height, halfDepth);
 
-    water.cellSize = std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
+    water.cellSize = water.adaptiveGrid ? WaterGrid::getCellSize(water) :
+        std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
         (float)std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
 
     AABB flat(-halfWidth, 0.0f, -halfDepth, halfWidth, 0.0f, halfDepth);
@@ -10331,6 +10673,161 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     water.worldAABB.setExtents(
         water.worldAABB.getMinimum() - Vector3(height, height, height),
         water.worldAABB.getMaximum() + Vector3(height, height, height));
+}
+
+void RenderSystem::updateSpectrumTexture(WaterComponent& water){
+    if (!water.spectrum || !water.loaded)
+        return;
+
+    water.spectrum->finish();
+    const int size = (int)water.spectrum->getSettings().resolution;
+    const bool created = water.spectrumTexture.isCreated() && water.spectrumTextureSize == size;
+    if (!created){
+        water.spectrumTexture.destroyTexture();
+        water.spectrumTextureSize = size;
+        if (!water.spectrumTexture.createDynamicTextureArray("water|spectrum", size, size, WaterSpectrum::LAYERS, water.spectrum->getMipmaps(),
+                TextureFilter::LINEAR_MIPMAP_LINEAR, TextureWrap::REPEAT))
+            return;
+    }
+    if (water.spectrum->takeUpload() || !created){
+        const std::vector<uint16_t>& texels = water.spectrum->getTexels();
+        water.spectrumTexture.updateTexture(texels.data(), texels.size() * sizeof(uint16_t));
+    }
+}
+
+namespace {
+    // the terrains, and the meshes on these layers
+    std::vector<Entity> findWaterGround(Scene* scene, uint32_t mask){
+        std::vector<Entity> found;
+        auto terrains = scene->getComponentArray<TerrainComponent>();
+        for (int i = 0; i < terrains->size(); i++){
+            TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            Transform* transform = scene->findComponent<Transform>(terrains->getEntity(i));
+            if (transform && transform->visibleInHierarchy && terrain.heightMapLoaded && terrain.terrainSize > 0.0f &&
+                    terrain.heightMap.hasData() && terrain.heightMap.getData().getData()){
+                found.push_back(terrains->getEntity(i));
+            }
+        }
+        if (mask == 0)
+            return found;
+
+        auto meshes = scene->getComponentArray<MeshComponent>();
+        for (int i = 0; i < meshes->size(); i++){
+            const Entity entity = meshes->getEntity(i);
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (transform && transform->visibleInHierarchy && (transform->layersInHierarchy & mask) &&
+                    !scene->findComponent<TerrainComponent>(entity) && !scene->findComponent<InstancedMeshComponent>(entity)){
+                found.push_back(entity);
+            }
+        }
+        return found;
+    }
+
+    uint64_t getWaterGroundSignature(Scene* scene, const std::vector<Entity>& entities){
+        uint64_t hash = 14695981039346656037ull;
+        auto mix = [&hash](uint64_t value){
+            hash = (hash ^ value) * 1099511628211ull;
+        };
+        for (Entity entity : entities){
+            TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
+            mix(entity);
+            mix(terrain ? terrain->heightRevision : PhysicsSystem::getMeshSignature(scene, entity));
+
+            const Matrix4& matrix = scene->getComponent<Transform>(entity).modelMatrix;
+            for (int i = 0; i < 16; i++){
+                uint32_t bits;
+                std::memcpy(&bits, static_cast<const float*>(matrix) + i, sizeof(bits));
+                mix(bits);
+            }
+        }
+        return hash;
+    }
+
+    std::shared_ptr<const WaterShore::Ground> getWaterGround(Scene* scene, const std::vector<Entity>& entities){
+        auto ground = std::make_shared<WaterShore::Ground>();
+        for (Entity entity : entities){
+            const Matrix4& world = scene->getComponent<Transform>(entity).modelMatrix;
+            TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
+            if (!terrain){
+                PhysicsSystem::getMeshTriangles(scene, entity, world, ground->triangles);
+                continue;
+            }
+
+            TextureData& data = terrain->heightMap.getData();
+            const int bytes = TextureData::getBytesPerChannel(data.getColorFormat());
+            const unsigned char* texels = static_cast<const unsigned char*>(data.getData());
+            WaterShore::HeightField field;
+            field.width = data.getWidth();
+            field.depth = data.getHeight();
+            field.stride = data.getChannels() * bytes;
+            field.wide = bytes >= 2;
+            field.texels.assign(texels, texels + (size_t)field.width * field.depth * field.stride);
+            field.level = world[3][1];
+            field.height = terrain->maxHeight * world[1][1];
+
+            const Matrix4 local = Matrix4::scaleMatrix(Vector3(1.0f / terrain->terrainSize)) * world.inverse();
+            field.across = Vector3(local[0][0], local[2][0], local[1][0] * field.level + local[3][0] + 0.5f);
+            field.along = Vector3(local[0][2], local[2][2], local[1][2] * field.level + local[3][2] + 0.5f);
+            ground->fields.push_back(std::move(field));
+        }
+        return ground;
+    }
+}
+
+void RenderSystem::updateWaterShores(double dt, const Transform& cameraTransform){
+    auto waters = scene->getComponentArray<WaterComponent>();
+    for (int i = 0; i < waters->size(); i++){
+        WaterComponent& water = waters->getComponentFromIndex(i);
+        Transform* transform = scene->findComponent<Transform>(waters->getEntity(i));
+        if (water.surfHeight <= 0.0f || !transform){
+            if (water.shore){
+                water.shore.reset();
+                water.shoreTexture.destroyTexture();
+            }
+            continue;
+        }
+
+        // a copied water makes its own
+        if (!water.shore || water.shore.use_count() > 1){
+            water.shore = std::make_shared<WaterShore>();
+            water.groundSignature = 0;
+        }
+        const bool first = !water.shore->hasGround();
+        water.groundTime -= (float)dt;
+        if (first || water.groundTime <= 0.0f){
+            water.groundTime = 0.25f;
+            const std::vector<Entity> entities = findWaterGround(scene, water.groundMask);
+            const uint64_t signature = getWaterGroundSignature(scene, entities);
+            if (signature != water.groundSignature){
+                water.groundSignature = signature;
+                water.shore->setGround(getWaterGround(scene, entities));
+            }
+        }
+
+        const Vector2 eye(cameraTransform.worldPosition.x, cameraTransform.worldPosition.z);
+        const float level = transform->worldPosition.y;
+        const float room = 3.0f * getSurfTimes(water).x;
+        if (first && water.shore->hasGround()){
+            // the scene starts with its surf
+            water.shore->finish(eye, level, room);
+        }else{
+            water.shore->update(eye, level, room);
+        }
+    }
+}
+
+void RenderSystem::updateShoreTexture(WaterComponent& water){
+    if (!water.shore || !water.loaded || !water.shore->isReady())
+        return;
+
+    const bool created = water.shoreTexture.isCreated();
+    if (!created && !water.shoreTexture.createDynamicTextureArray("water|shore", WaterShore::SIZE, WaterShore::SIZE, WaterShore::LEVELS, 1,
+            TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE))
+        return;
+    if (water.shore->takeUpload() || !created){
+        const std::vector<uint16_t>& texels = water.shore->getTexels();
+        water.shoreTexture.updateTexture(texels.data(), texels.size() * sizeof(uint16_t));
+    }
 }
 
 bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera){
@@ -10345,13 +10842,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
     if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
-        if (normalRender && normalRender->isCreated() && loadShaderTextures(water.shaderTextures, shaderData, render)){
-            render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
-            water.needUpdateTexture = false;
-        }
+        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true);
 
-        if (water.needUpdateTexture)
+        if (water.needUpdateTexture && !keepsTexture(render, currentTarget))
             return false;
     }
 
@@ -10377,6 +10870,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
             TextureRender* texture = sky.texture.getRender(&emptyCubeWhite);
             if (texture && texture->isCreated()){
                 skyTexture = texture;
+            }else if (keepsTexture(render, currentTarget)){
+                // the one the sky still shows
+                skyTexture = NULL;
             }
         }
         if (hasIBL && sky.irradianceMap){
@@ -10390,7 +10886,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         Vector3 linColor = Color::sRGBToLinear(Vector3(background.x, background.y, background.z));
         envColor = Vector4(linColor.x, linColor.y, linColor.z, 0.0f);
     }
-    render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, skyTexture);
+    if (skyTexture){
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, skyTexture);
+    }
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::IRRADIANCEMAP), ShaderStageType::FRAGMENT, irradiance);
     loadSpotMaskTexture(shaderData, render);
     if (water.shaderProperties & (1u << 3)){ // 'Shw'
@@ -10420,6 +10918,21 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     const bool wake = water.wakeActive && wakeTexture->isCreated();
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERWAKE), ShaderStageType::FRAGMENT, wake ? wakeTexture : &emptyBlack);
 
+    const bool ocean = water.shaderProperties & (1u << 5); // 'Oce'
+    if (ocean){
+        if (!water.spectrum || !water.spectrumTexture.isCreated())
+            return false;
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATEROFFSETS), ShaderStageType::VERTEX, &water.spectrumTexture);
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERSLOPES), ShaderStageType::FRAGMENT, &water.spectrumTexture);
+    }
+    const bool surf = water.shaderProperties & (1u << 6); // 'Srf'
+    const bool shore = surf && water.shore && water.shore->isReady() && water.shoreTexture.isCreated();
+    if (surf){
+        TextureRender* shoreTexture = shore ? &water.shoreTexture : &emptyArrayWhite;
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERBEACH), ShaderStageType::VERTEX, shoreTexture);
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERSHORE), ShaderStageType::FRAGMENT, shoreTexture);
+    }
+
     WaterWave waves[WATER_WAVE_COUNT];
     getWaterWaves(water, waves);
 
@@ -10440,8 +10953,26 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         vsParams.waves[i] = fsParams.waves[i];
         vsParams.waves[i].z *= waves[i].lift;
     }
-    vsParams.params = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    if (ocean){
+        const float texels = (float)water.spectrum->getSettings().resolution;
+        for (int i = 0; i < WaterSpectrum::TILES; i++){
+            const WaterSpectrum::Tile& tile = water.spectrum->getTile(i);
+            fsParams.waves[i] = Vector4(tile.axis.x / tile.size, tile.axis.y / tile.size, tile.size / texels, 0.5f / texels);
+            vsParams.waves[i] = fsParams.waves[i];
+        }
+        fsParams.waves[3] = Vector4(water.spectrum->getFoamLimit(), 1.0f / std::max(water.spectrum->getSlope(), 1.0e-6f), 0.0f, 0.0f);
+    }
+    vsParams.params = Vector4(steepness, water.cellSize, 0.0f, 0.0f);
     vsParams.pixelSnap = pixelSnap;
+    vsParams.rings = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+    vsParams.ringSize = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+    WaterGrid::View ringView;
+    if (water.gridRings > 0){
+        ringView = WaterGrid::getView(water, transform.modelMatrix, camera, camTransform.worldPosition);
+        vsParams.modelMatrix = ringView.modelMatrix;
+        vsParams.rings = Vector4(ringView.eye.x, ringView.eye.y, ringView.cellSize, ringView.change);
+        vsParams.ringSize = Vector4(ringView.halfSize.x, ringView.halfSize.y, (float)water.gridCells, 0.0f);
+    }
     fsParams.viewProjection = camera.viewProjectionMatrix;
     fsParams.invViewProjection = camera.viewProjectionMatrix.inverse();
     fsParams.reflectionViewProjection = water.reflectionViewProjection;
@@ -10462,7 +10993,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     fsParams.refractionRect = currentSceneCopyRect;
     fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
-    fsParams.waveParams = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    fsParams.waveParams = Vector4(steepness, transform.modelMatrix[3][1], 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
     if (wake){
         const float texel = water.wakeTexelSize;
@@ -10471,8 +11002,23 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         fsParams.wakeParams = Vector4(0.4f / (2.0f * texel), 1.0f / (float)WATER_WAKE_MAP_SIZE, gpu ? 1.0f : 0.0f, 0.0f);
     }
 
-    render.applyUniformBlock(water.slotVSParams, sizeof(vs_water_t), &vsParams);
-    render.applyUniformBlock(water.slotFSParams, sizeof(fs_water_t), &fsParams);
+    if (surf){
+        static_assert(WaterShore::LEVELS == 3, "the shaders have an area for each map");
+        fsParams.surf = Vector4(water.surfHeight, getSurfPeriod(water), water.surfTime, (float)water.surfWave);
+        fsParams.surfTimes = getSurfTimes(water);
+        for (int i = 0; i < WaterShore::LEVELS; i++){
+            const Vector2 corner = shore ? water.shore->getCorner(i) : Vector2(0.0f, 0.0f);
+            fsParams.shoreAreas[i] = Vector4(corner.x, corner.y, shore ? 1.0f / (WaterShore::getTexel(i) * (float)WaterShore::SIZE) : 0.0f, 0.0f);
+            vsParams.shoreAreas[i] = fsParams.shoreAreas[i];
+        }
+        vsParams.surf = fsParams.surf;
+        vsParams.surfTimes = fsParams.surfTimes;
+        vsParams.surfWay = Vector4(waves[0].direction.x, waves[0].direction.y, water.waveHeight, 0.0f);
+    }
+
+    // only the surf variant has its uniforms, which end the blocks
+    render.applyUniformBlock(water.slotVSParams, surf ? sizeof(vs_water_t) : offsetof(vs_water_t, surf), &vsParams);
+    render.applyUniformBlock(water.slotFSParams, surf ? sizeof(fs_water_t) : offsetof(fs_water_t, surf), &fsParams);
     render.applyUniformBlock(water.slotFSLighting, sizeof(fs_lighting_t), &fs_lighting);
     if (water.slotFSFog != -1){
         render.applyUniformBlock(water.slotFSFog, sizeof(fs_fog_t), &fs_fog);
@@ -10485,7 +11031,35 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     applyParameters(render, water.paramsVS, effectView, passResolution);
     applyParameters(render, water.paramsFS, effectView, passResolution);
 
-    render.draw(0, water.indexCount, 1);
+    if (water.gridRings == 0){
+        render.draw(0, water.indexCount, 1);
+        return true;
+    }
+
+    // runs of blocks in view
+    const float height = getWaterReach(water);
+    unsigned int first = 0;
+    unsigned int count = 0;
+    for (const WaterGridBlock& block : water.gridBlocks){
+        AABB area = WaterGrid::getBlockArea(water, ringView, block);
+        if (area.isNull())
+            continue;
+        const float level = transform.modelMatrix[3][1];
+        area.setExtents(area.getMinimum().x - height, level - height, area.getMinimum().z - height,
+            area.getMaximum().x + height, level + height, area.getMaximum().z + height);
+        if (!isInsideCamera(camera, area))
+            continue;
+
+        if (count > 0 && first + count != block.first){
+            render.draw(first, count, 1);
+            count = 0;
+        }
+        if (count == 0)
+            first = block.first;
+        count += block.count;
+    }
+    if (count > 0)
+        render.draw(first, count, 1);
 
     return true;
 }
@@ -10515,6 +11089,8 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
 
     releaseWakeMap(entity);
     destroyWaterWake(water);
+    water.spectrumTexture.destroyTexture();
+    water.shoreTexture.destroyTexture();
 
     //Destroy render
     water.render.destroy();
@@ -10528,6 +11104,8 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
         water.buffer.clearAll();
         water.indices.clearAll();
         water.indexCount = 0;
+        water.gridBlocks.clear();
+        water.gridRings = 0;
     }
     water.buffer.getRender()->destroyBuffer();
     water.indices.getRender()->destroyBuffer();
@@ -11692,6 +12270,7 @@ void RenderSystem::updateHierarchyState(Transform& transform){
     // a write only on change keeps the cache line clean
     if (transform.visibleInHierarchy != visibleInHierarchy){
         transform.visibleInHierarchy = visibleInHierarchy;
+        transform.appeared = visibleInHierarchy;
     }
     if (transform.layersInHierarchy != layersInHierarchy){
         transform.layersInHierarchy = layersInHierarchy;
@@ -12538,6 +13117,10 @@ void RenderSystem::needReloadWater() {
     }
 }
 
+bool RenderSystem::hasPendingTextures() const{
+    return waitingTextures;
+}
+
 bool RenderSystem::isAllLoaded() const{
     size_t loaded;
     size_t total;
@@ -12569,7 +13152,7 @@ void RenderSystem::getLoadCount(size_t& loaded, size_t& total) const{
             // Nor does a mesh with no geometry and nothing to build it, until a script fills it
             const ModelComponent* model = scene->findComponent<ModelComponent>(entity);
             const bool empty = mesh.buffer.getSize() == 0 && mesh.indices.getSize() == 0 && mesh.numExternalBuffers == 0;
-            if (empty && !tilemap && (!model || model->filename.empty()) && !scene->findComponent<TerrainComponent>(entity) &&
+            if (empty && !tilemap && (!model || model->filename.empty() || !model->needUpdateModel) && !scene->findComponent<TerrainComponent>(entity) &&
                     !scene->findComponent<SpriteComponent>(entity) && !scene->findComponent<MeshPolygonComponent>(entity))
                 continue;
         }
@@ -13596,7 +14179,9 @@ void RenderSystem::updateMVP(size_t index, Transform& transform, CameraComponent
 }
 
 uint16_t RenderSystem::getScenePipelines() const{
-    uint16_t pipelines = 0;
+    // keeps the ones already baked, the destination can change back
+    uint16_t pipelines = loadedPipelines;
+    const bool bothTargets = Engine::canStackOffscreen();
 
     Entity mainCameraEntity = scene->getRenderCamera();
     auto cameras = scene->getComponentArray<CameraComponent>();
@@ -13610,12 +14195,12 @@ uint16_t RenderSystem::getScenePipelines() const{
             continue;
 
         // with an engine framebuffer (the editor) nothing draws to the swapchain
-        if (cameraEntity == mainCameraEntity && !camera.renderToTexture && !Engine::getFramebuffer()){
+        if (cameraEntity == mainCameraEntity && !camera.renderToTexture && (!Engine::getFramebuffer() || bothTargets)){
             pipelines |= camera.depthTest ? PIP_DEFAULT : PIP_DEFAULT_NODEPTH;
         }
 
         // a reflection camera, waiting or not, takes only PIP_RTT_INVERT below
-        if ((camera.renderToTexture && !camera.invertCulling) || Engine::getFramebuffer() || isFixedResolutionActive() || swapchainRedirect){
+        if ((camera.renderToTexture && !camera.invertCulling) || Engine::getFramebuffer() || bothTargets || isFixedResolutionActive() || swapchainRedirect){
             pipelines |= camera.depthTest ? PIP_RTT : PIP_RTT_NODEPTH;
         }
     }
@@ -13639,6 +14224,8 @@ uint16_t RenderSystem::getScenePipelines() const{
 }
 
 void RenderSystem::update(double dt){
+    waitingTextures = false;
+
     if (paused) {
         return;
     }
@@ -13838,8 +14425,8 @@ void RenderSystem::update(double dt){
     bool meshLodToggled = scene->isMeshLodEnabled() != lastMeshLodEnabled;
     lastMeshLodEnabled = scene->isMeshLodEnabled();
 
-    // the destination is baked into the pipelines at load, so a scene entering or
-    // leaving a stack (or fixed resolution switching) has to reload with the new set
+    // the destination is baked into the pipelines at load, so a scene entering a stack
+    // (or fixed resolution switching) reloads the first time, with the new set
     if (pipelines != loadedPipelines){
         loadedPipelines = pipelines;
 
@@ -13873,6 +14460,9 @@ void RenderSystem::update(double dt){
         if (sky.needUpdateTexture){
             if (sky.texture.empty()){
                 sky.needReload = true;
+            }
+            if (!sky.visible || !isLoading(sky.texture)){
+                sky.texture.releaseShown();
             }
             // texture changed: IBL environment maps must be regenerated (or destroyed)
             sky.needUpdateEnvironment = true;
@@ -13967,6 +14557,7 @@ void RenderSystem::update(double dt){
                     bounds.lo[0], bounds.lo[1], bounds.lo[2], bounds.hi[0], bounds.hi[1], bounds.hi[2]);
             }
             transform.needUpdate = false;
+            transform.appeared = false;
             continue;
         }
 
@@ -14054,10 +14645,22 @@ void RenderSystem::update(double dt){
                 }
             }
 
+            // in the last frame; the others load as if they were new
+            auto wasOnScreen = [&](){
+                return wasVisible(transform) && (hasMultipleCameras || (hasShadows && mesh.castShadows) ||
+                    !cullsBatch(mesh, instmesh) || isInsideCamera(mainCamera, mesh.worldAABB));
+            };
+
             bool expectedTransparent = false;
             for (int s = 0; s < mesh.numSubmeshes; s++){
                 const MaterialAlphaMode alphaMode = mesh.submeshes[s].material.alphaMode;
-                const bool alphaBlend = usesAlphaBlend(mesh.submeshes[s].material);
+                const bool loading = mesh.loaded && !mesh.needReload && mesh.submeshes[s].shader && waitsTextures(mesh.submeshes[s]) &&
+                    !areTexturesReady(mesh.submeshes[s].material, mesh.submeshes[s].shader->shaderData, terrain != NULL);
+                // instances have their own rects, already of the new one
+                if (loading && (!wasOnScreen() || (instmesh && mesh.submeshes[s].hasTextureRect))){
+                    mesh.submeshes[s].hideUntilTexture = true;
+                }
+                const bool alphaBlend = loading ? mesh.submeshes[s].alphaBlend : usesAlphaBlend(mesh.submeshes[s].material);
                 expectedTransparent = expectedTransparent || alphaBlend;
 
                 if (mesh.submeshes[s].alphaBlend != alphaBlend){
@@ -14100,8 +14703,8 @@ void RenderSystem::update(double dt){
                     const Material& material = mesh.submeshes[s].material;
                     const bool uv1 = (mesh.submeshes[s].shaderProperties & (1u << 1)) != 0; // 'Uv1'
                     const bool uv2 = (mesh.submeshes[s].shaderProperties & (1u << 2)) != 0; // 'Uv2'
-                    const uint32_t textureProperties = ShaderPool::getGBufferMeshProperties(!material.baseColorTexture.empty(), false, false, false, false, false, false, false,
-                            !material.metallicRoughnessTexture.empty(), false, !terrain && uv1 && !material.occlusionTexture.empty(), uv2 && material.occlusionTexCoord == 1);
+                    const uint32_t textureProperties = ShaderPool::getGBufferMeshProperties(hasTexture(material.baseColorTexture), false, false, false, false, false, false, false,
+                            hasTexture(material.metallicRoughnessTexture), false, !terrain && uv1 && hasTexture(material.occlusionTexture), uv2 && material.occlusionTexCoord == 1);
                     const uint32_t textureBits = (1u << 0) | (1u << 8) | (1u << 10) | (1u << 11); // Bct Mrt Occ Ou2
                     if ((mesh.submeshes[s].gbufferShaderProperties & textureBits) != textureProperties){
                         mesh.needReload = true;
@@ -14123,25 +14726,13 @@ void RenderSystem::update(double dt){
                     if (mesh.submeshes[s].gbufferShader){
                         mesh.submeshes[s].needUpdateGBufferTexture = true;
                     }
-                    if (checkPBRTextures(mesh.submeshes[s].material, mesh, getSceneShading())){
-                        if (!(mesh.submeshes[s].shaderProperties & (1 << 1)) && !(mesh.submeshes[s].shaderProperties & (1 << 2))){ // not 'Uv1' and not 'Uv2'
-                            mesh.needReload = true;
-                        }
-                    }else{
-                        if ((mesh.submeshes[s].shaderProperties & (1 << 1)) || (mesh.submeshes[s].shaderProperties & (1 << 2))){ // 'Uv1' or 'Uv2'
-                            mesh.needReload = true;
-                        }
+                    if (changesVariant(mesh, s, terrain)){
+                        mesh.needReload = true;
                     }
-                    if (!mesh.submeshes[s].material.normalTexture.empty()){
-                        if (!(mesh.submeshes[s].shaderProperties & (1 << 7))){ // not 'Nmp'
-                            mesh.needReload = true;
-                        }
-                    }else{
-                        if (mesh.submeshes[s].shaderProperties & (1 << 7)){ // 'Nmp'
-                            mesh.needReload = true;
-                        }
+                    // also what no pass draws
+                    if (mesh.loaded && !mesh.needReload && !loading && waitsTextures(mesh.submeshes[s])){
+                        updateMaterialTextures(mesh, mesh.submeshes[s], terrain != NULL);
                     }
-
                 }
             }
 
@@ -14154,6 +14745,11 @@ void RenderSystem::update(double dt){
             }
             if (!mesh.loadCalled){
                 loadMesh(entity, mesh, pipelines, instmesh, terrain);
+            }
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
+                if (mesh.submeshes[s].hasTextureRect && !mesh.submeshes[s].needUpdateTexture){
+                    mesh.submeshes[s].shownRect = mesh.submeshes[s].textureRect;
+                }
             }
             if (mesh.needUpdateAABB || transform.needUpdate){
                 updateMeshBounds(entity, signature, mesh, transform, instmesh != nullptr);
@@ -14174,8 +14770,13 @@ void RenderSystem::update(double dt){
             }
 
             if (ui.needUpdateTexture){
+                if (!isLoading(ui.texture)){
+                    ui.texture.releaseShown();
+                }else if (ui.loaded && !isText && !wasVisible(transform)){
+                    ui.needReload = true;
+                }
                 uint32_t textureProperty = isText ? (1 << 1) : (1 << 0); // 'Ftx' for texts, 'Tex' otherwise
-                if (!ui.texture.empty()){
+                if (hasTexture(ui.texture)){
                     if (!(ui.shaderProperties & textureProperty)){
                         ui.needReload = true;
                     }
@@ -14200,7 +14801,13 @@ void RenderSystem::update(double dt){
             PointsComponent& points = scene->getComponent<PointsComponent>(entity);
 
             if (points.needUpdateTexture){
-                if (!points.texture.empty()){
+                // points have their own rects, already of the new one
+                if (!isLoading(points.texture)){
+                    points.texture.releaseShown();
+                }else if (points.loaded && (points.hasTextureRect || !wasVisible(transform))){
+                    points.needReload = true;
+                }
+                if (hasTexture(points.texture)){
                     if (!(points.shaderProperties & (1 << 0))){ // not 'Tex'
                         points.needReload = true;
                     }
@@ -14352,6 +14959,7 @@ void RenderSystem::update(double dt){
         }
 
         transform.needUpdate = false;
+        transform.appeared = false;
     }
 
     updateSkins2D();
@@ -14368,6 +14976,7 @@ void RenderSystem::update(double dt){
     }
     scene->updateShaderParameters(dt, animationPaused);
 
+    updateWaterShores(dt, mainCameraTransform);
     updateWaterWakes(dt, mainCamera, mainCameraTransform);
 
     processLights(numLights, mainCamera, mainCameraTransform);
@@ -14484,11 +15093,13 @@ void RenderSystem::draw(){
     preparePointMotion();
 
     // sokol takes one image update per frame
-    auto wakeWaters = scene->getComponentArray<WaterComponent>();
-    for (int i = 0; i < wakeWaters->size(); i++){
-        WaterComponent& water = wakeWaters->getComponentFromIndex(i);
+    auto waters = scene->getComponentArray<WaterComponent>();
+    for (int i = 0; i < waters->size(); i++){
+        WaterComponent& water = waters->getComponentFromIndex(i);
+        updateSpectrumTexture(water);
+        updateShoreTexture(water);
         if (!water.wakeNeedUpload) continue;
-        auto map = wakeMaps.find(wakeWaters->getEntity(i));
+        auto map = wakeMaps.find(waters->getEntity(i));
         if (map != wakeMaps.end()){
             if (!map->second->submit(wakeProgram, water)){
                 Log::warn("Water wake compute failed, using CPU wakes");
@@ -14911,7 +15522,6 @@ void RenderSystem::draw(){
         std::vector<WaterRenderData> passWaters;
         std::vector<TransparentRenderData> afterWaterRenders; // in submission order
         bool refractingWater = false;
-        auto waters = scene->getComponentArray<WaterComponent>();
         for (int w = 0; w < waters->size(); w++){
             Entity waterEntity = waters->getEntity(w);
             WaterComponent& water = waters->getComponentFromIndex(w);

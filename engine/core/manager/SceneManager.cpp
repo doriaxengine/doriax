@@ -9,6 +9,8 @@
 #include "Log.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/AudioSystem.h"
+#include "subsystem/UISystem.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 
 #include <algorithm>
@@ -406,6 +408,9 @@ bool SceneManager::isLoadProgressing(size_t loaded, double now) {
     if (loaded != loadingCount || ResourceProgress::hasActiveBuilds()) {
         loadingCount = loaded;
         loadingProgressTime = now;
+    } else {
+        // the time spent loading on this thread is not a wait
+        loadingProgressTime += ResourceLoadingBudget::getUsed();
     }
 
     return now - loadingProgressTime < loadingTimeout;
@@ -434,6 +439,11 @@ void SceneManager::getLoadCount(uint32_t id, size_t& loaded, size_t& total) {
         scene->getSystem<AudioSystem>()->getLoadCount(sceneLoaded, sceneTotal);
         loaded += sceneLoaded;
         total += sceneTotal;
+
+        // not counted above until their files tell their size
+        if (scene->getSystem<UISystem>()->hasUnloadedImages()) {
+            total++;
+        }
     }
 }
 

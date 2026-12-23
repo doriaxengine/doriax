@@ -10,6 +10,7 @@
 #include "SokolShader.h"
 #include "Engine.h"
 #include "SokolResourceCache.h"
+#include <algorithm>
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -727,6 +728,11 @@ uint64_t SokolObject::getSortKey(PipelineType pipType) const{
 void SokolObject::resetAppliedState(){
     appliedPipeline = {};
     bindingsApplied = false;
+}
+
+bool SokolObject::canDraw(TextureRender* target) const{
+    return isReady(bind) && (!target || std::none_of(std::begin(bind.views), std::end(bind.views),
+        [&](const sg_view& view){ return view.id != SG_INVALID_ID && view.id == target->backend.getView().id; }));
 }
 
 bool SokolObject::beginDraw(PipelineType pipType){

@@ -52,7 +52,7 @@ bool editor::EntityNameCmd::mergeWith(editor::Command* otherCommand){
         if (sceneId == otherCmd->sceneId && entity == otherCmd->entity){
             this->oldName = otherCmd->oldName;
 
-            this->wasModified = this->wasModified && otherCmd->wasModified;
+            this->wasModified = otherCmd->wasModified;
             return true;
         }
     }

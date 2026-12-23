@@ -859,6 +859,10 @@ add_subdirectory(libs/stb)
 add_subdirectory(libs/soloud)
 add_subdirectory(libs/tinyobjloader)
 add_subdirectory(libs/tinygltf)
+if(EMSCRIPTEN)
+    # broken JSON would abort, web builds have no exceptions
+    target_compile_definitions(tinygltf PRIVATE TINYGLTF_NOEXCEPTION)
+endif()
 add_subdirectory(libs/tinyxml2)
 foreach(lib IN LISTS DORIAX_PHYSICS_LIBS)
     add_subdirectory(libs/${lib})
@@ -1034,9 +1038,11 @@ set(DORIAX_SRCS
     core/subsystem/RenderSystem.cpp
     core/subsystem/UISystem.cpp
     core/texture/Framebuffer.cpp
+    core/texture/HDRImage.cpp
     core/texture/IBLEnvironment.cpp
     core/texture/Texture.cpp
     core/texture/TextureData.cpp
+    core/thread/ParallelLoop.cpp
     core/thread/ResourceLoad.cpp
     core/thread/ResourceLoadingBudget.cpp
     core/thread/ResourceProgress.cpp
@@ -1051,6 +1057,9 @@ set(DORIAX_SRCS
     core/util/TextLayout.cpp
     core/util/TextStyles.cpp
     core/util/UniqueToken.cpp
+    core/util/WaterGrid.cpp
+    core/util/WaterShore.cpp
+    core/util/WaterSpectrum.cpp
     core/util/XMLUtils.cpp
 )
 
@@ -1199,7 +1208,8 @@ endif()
 # =============================================================
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
-    file(GLOB_RECURSE PROJECT_SOURCE ${PROJECT_ROOT_GLOB}/*.cpp)
+    # a new export over this one can bring new scripts
+    file(GLOB_RECURSE PROJECT_SOURCE CONFIGURE_DEPENDS ${PROJECT_ROOT_GLOB}/*.cpp)
     # Limit GCC optimization work on generated factories, including large
     # bundles. -Og keeps _FORTIFY_SOURCE enabled. Match Generator.cpp.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

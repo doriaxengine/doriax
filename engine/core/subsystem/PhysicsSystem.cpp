@@ -3,6 +3,7 @@
 
 #include "PhysicsSystem.h"
 #include "Scene.h"
+#include "manager/SceneManager.h"
 #include "subsystem/MeshSystem.h"
 #include "subsystem/RenderSystem.h"
 #include "util/Angle.h"
@@ -123,6 +124,14 @@ namespace {
             new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workers);
         return *instance;
     }
+    // waking the workers takes longer than a small step
+    JPH::JobSystem& sharedPhysicsSmallJobSystem(){
+        static JPH::JobSystemSingleThreaded* instance = new JPH::JobSystemSingleThreaded(JPH::cMaxPhysicsJobs);
+        return *instance;
+    }
+    // where the workers begin to pay, in active bodies
+    constexpr unsigned int MIN_BODIES_FOR_WORKERS = 48;
+    constexpr unsigned int SOFT_BODY_COST = 10;
 #endif
 
     // POSITION/INDEX buffers one submesh reads: component-level first, overridden by
@@ -833,6 +842,24 @@ bool PhysicsSystem::getMeshConvexHull(Scene* scene, Entity entity, std::vector<V
     Log::warn("Cannot build a convex hull for entity %u without 3D physics", entity);
     return false;
 #endif
+}
+
+void PhysicsSystem::getMeshTriangles(Scene* scene, Entity entity, const Matrix4& matrix, std::vector<Vector3>& corners){
+    for (Entity source : meshSourceEntities(scene, entity)){
+        const Matrix4 toTarget = matrix * meshToModelMatrix(scene, entity, source);
+
+        for (MeshSourceView& view : collectMeshSourceViews(scene->findComponent<MeshComponent>(source))){
+            const bool wide = view.indexBuffer && view.indexAttr.getDataType() == AttributeDataType::UNSIGNED_INT;
+            const size_t count = view.indexBuffer ? view.indexAttr.getCount() : view.vertexAttr.getCount();
+            for (size_t i = 0; i < count / 3 * 3; i++){
+                size_t index = i;
+                if (view.indexBuffer){
+                    index = wide ? view.indexBuffer->getUInt32(&view.indexAttr, i) : view.indexBuffer->getUInt16(&view.indexAttr, i);
+                }
+                corners.push_back(toTarget * view.vertexBuffer->getVector3(&view.vertexAttr, index));
+            }
+        }
+    }
 }
 
 std::vector<Rect> PhysicsSystem::getTilemapCollisionRects(const TilemapComponent& tilemap){
@@ -2192,7 +2219,8 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
 
         Entity terrainEntity = shapeData.sourceEntity == NULL_ENTITY ? entity : shapeData.sourceEntity;
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(terrainEntity);
-        if (!terrain || !terrain->heightMapLoaded){
+        // a height map whose file is missing has no pixels
+        if (!terrain || !terrain->heightMapLoaded || !terrain->heightMap.hasData() || !terrain->heightMap.getData().getData()){
             Log::error("Cannot create heightfield shape without loaded terrain heightmap");
             return false;
         }
@@ -2311,6 +2339,7 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
     for (size_t i = 0; i < body.numShapes; i++){
         // a source still loading is not a failure: fixedUpdate retries the body every step
         if (isShapeSourceLoading(entity, body.shapes[i])){
+            shapesLoading3D = true;
             return false;
         }
 
@@ -7276,6 +7305,7 @@ void PhysicsSystem::fixedUpdate(double dt){
 #ifdef DORIAX_PHYSICS_3D
     auto bodies3d = scene->getComponentArray<Body3DComponent>();
 
+	shapesLoading3D = false;
 	for (int i = 0; i < bodies3d->size(); i++){
 		Body3DComponent& body = bodies3d->getComponentFromIndex(i);
 		Entity entity = bodies3d->getEntity(i);
@@ -7323,6 +7353,21 @@ void PhysicsSystem::fixedUpdate(double dt){
         if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
             applyRagdoll3DFilter(ragdoll);
         }
+    }
+
+    // or bodies fall through a ground still loading with the scene
+    if (shapesLoading3D && SceneManager::isLoading()){
+        for (int i = 0; i < bodies3d->size(); i++){
+            // platform moves and script forces of each step would add up
+            Body3DComponent& body = bodies3d->getComponentFromIndex(i);
+            updateBody3DPosition(scene->getSignature(bodies3d->getEntity(i)), bodies3d->getEntity(i), body);
+            JPH::BodyLockWrite lock(getBodyLockInterface3D(), body.body);
+            if (lock.Succeeded() && lock.GetBody().IsDynamic()){
+                lock.GetBody().ResetForce();
+                lock.GetBody().ResetTorque();
+            }
+        }
+        return;
     }
 
     // before the step, like the bodies they push and stand on
@@ -7394,8 +7439,12 @@ void PhysicsSystem::fixedUpdate(double dt){
 			~StepScope() { system->steppingWorld3D = false; system->flushPendingDestroys3D(); }
 		};
 
+		const unsigned int activeBodies = world3D.GetNumActiveBodies(JPH::EBodyType::RigidBody) +
+			world3D.GetNumActiveBodies(JPH::EBodyType::SoftBody) * SOFT_BODY_COST;
+		JPH::JobSystem* stepJobs = (activeBodies < MIN_BODIES_FOR_WORKERS) ? &sharedPhysicsSmallJobSystem() : job_system;
+
 		StepScope stepScope(this);
-		JPH::EPhysicsUpdateError stepErrors = world3D.Update(fixedStep, cCollisionSteps, temp_allocator, job_system);
+		JPH::EPhysicsUpdateError stepErrors = world3D.Update(fixedStep, cCollisionSteps, temp_allocator, stepJobs);
 		// past the limits Jolt drops contacts
 		if (stepErrors != JPH::EPhysicsUpdateError::None && !warnedStepErrors3D){
 			warnedStepErrors3D = true;
@@ -7451,6 +7500,30 @@ void PhysicsSystem::fixedUpdate(double dt){
 
     // what woke or slept since the last step, nothing is held here
     activationListener3D->dispatchActivations();
+#endif
+}
+
+// input events and the editor move entities between frames, physics would write over them
+void PhysicsSystem::resolveMovedTransforms(){
+    if (paused){
+        return;
+    }
+
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    auto resolve = [&](auto components){
+        for (size_t i = 0; i < components->size(); i++){
+            render->updateTransformChain(components->getEntity(i));
+        }
+    };
+
+#ifdef DORIAX_PHYSICS_2D
+    resolve(scene->getComponentArray<Body2DComponent>());
+    resolve(scene->getComponentArray<Character2DComponent>());
+#endif
+
+#ifdef DORIAX_PHYSICS_3D
+    resolve(scene->getComponentArray<Body3DComponent>());
+    resolve(scene->getComponentArray<Character3DComponent>());
 #endif
 }
 

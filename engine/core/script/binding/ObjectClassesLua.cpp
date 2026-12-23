@@ -277,6 +277,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<const float, const float, const float>(&SkyBox::setColor),
             luabridge::overload<const float, const float, const float, const float>(&SkyBox::setColor))
         .addProperty("alpha", &SkyBox::getAlpha, &SkyBox::setAlpha)
+        .addProperty("intensity", &SkyBox::getIntensity, &SkyBox::setIntensity)
         .addProperty("rotation", &SkyBox::getRotation, &SkyBox::setRotation)
         .addProperty("shader", &SkyBox::getShader, &SkyBox::setShader)
         .addFunction("setShaderUniform",
@@ -541,22 +542,35 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .beginNamespace("WaterWaveType")
+        .addVariable("SIMPLE", WaterWaveType::SIMPLE)
+        .addVariable("OCEAN", WaterWaveType::OCEAN)
+        .endNamespace();
+
+    luabridge::getGlobalNamespace(L)
         .deriveClass<Water, Object>("Water")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("load", &Water::load)
         .addProperty("size", &Water::getSize, (void(Water::*)(Vector2))&Water::setSize)
         .addFunction("setSize", (void(Water::*)(const float, const float))&Water::setSize)
         .addProperty("subdivisions", &Water::getSubdivisions, &Water::setSubdivisions)
+        .addProperty("adaptiveGrid", &Water::isAdaptiveGrid, &Water::setAdaptiveGrid)
         .addProperty("shallowColor", &Water::getShallowColor, (void(Water::*)(Vector3))&Water::setShallowColor)
         .addFunction("setShallowColor", (void(Water::*)(const float, const float, const float))&Water::setShallowColor)
         .addProperty("deepColor", &Water::getDeepColor, (void(Water::*)(Vector3))&Water::setDeepColor)
         .addFunction("setDeepColor", (void(Water::*)(const float, const float, const float))&Water::setDeepColor)
         .addProperty("depthFade", &Water::getDepthFade, &Water::setDepthFade)
+        .addProperty("waveType", &Water::getWaveType, &Water::setWaveType)
         .addProperty("waveHeight", &Water::getWaveHeight, &Water::setWaveHeight)
         .addProperty("waveLength", &Water::getWaveLength, &Water::setWaveLength)
         .addProperty("waveSpeed", &Water::getWaveSpeed, &Water::setWaveSpeed)
         .addProperty("waveDirection", &Water::getWaveDirection, &Water::setWaveDirection)
         .addProperty("waveSteepness", &Water::getWaveSteepness, &Water::setWaveSteepness)
+        .addProperty("waveSpread", &Water::getWaveSpread, &Water::setWaveSpread)
+        .addProperty("waveResolution", &Water::getWaveResolution, &Water::setWaveResolution)
+        .addProperty("surfHeight", &Water::getSurfHeight, &Water::setSurfHeight)
+        .addProperty("surfPeriod", &Water::getSurfPeriod, &Water::setSurfPeriod)
+        .addProperty("groundMask", &Water::getGroundMask, &Water::setGroundMask)
         .addFunction("setNormalTexture", &Water::setNormalTexture)
         .addProperty("normalScale", &Water::getNormalScale, &Water::setNormalScale)
         .addProperty("normalStrength", &Water::getNormalStrength, &Water::setNormalStrength)

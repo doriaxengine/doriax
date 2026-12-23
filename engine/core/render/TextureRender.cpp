@@ -24,18 +24,26 @@ TextureRender::~TextureRender(){
 bool TextureRender::createTexture(
                 const std::string& label, int width, int height,
                 ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], 
-                TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
+                TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool hasMipmaps, bool inParts){
     if (Engine::isViewLoaded() && !isCreated())
-        return backend.createTexture(label, width, height, colorFormat, type, numFaces, data, size, minFilter, magFilter, wrapU, wrapV);
+        return backend.createTexture(label, width, height, colorFormat, type, numFaces, data, size, minFilter, magFilter, wrapU, wrapV, hasMipmaps, inParts);
     else
         return false;
 }
 
+bool TextureRender::isUploading(TextureData& data) const{
+    return backend.isUploading(data);
+}
+
+bool TextureRender::uploadPart(TextureData& data){
+    return Engine::isViewLoaded() && backend.uploadPart(data);
+}
+
 bool TextureRender::replaceTexture(
                 const std::string& label, int width, int height,
-                ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
+                ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], bool hasMipmaps){
     if (Engine::isViewLoaded())
-        return backend.replaceTexture(label, width, height, colorFormat, type, numFaces, data, size);
+        return backend.replaceTexture(label, width, height, colorFormat, type, numFaces, data, size, hasMipmaps);
     else
         return false;
 }
@@ -81,6 +89,12 @@ bool TextureRender::createDynamicTexture(const std::string& label, int width, in
         TextureFilter filter, TextureWrap wrap){
     return Engine::isViewLoaded() && !isCreated() &&
         backend.createDynamicTexture(label, width, height, colorFormat, filter, wrap);
+}
+
+bool TextureRender::createDynamicTextureArray(const std::string& label, int width, int height, int layers, int numMipmaps,
+        TextureFilter minFilter, TextureWrap wrap){
+    return Engine::isViewLoaded() && !isCreated() &&
+        backend.createDynamicTextureArray(label, width, height, layers, numMipmaps, minFilter, wrap);
 }
 
 void TextureRender::updateTexture(const void* data, size_t size){

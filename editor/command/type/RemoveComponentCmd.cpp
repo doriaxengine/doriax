@@ -42,6 +42,11 @@ bool hasOwnedComponent(Scene* scene, Entity entity, editor::ComponentType compon
     }
 }
 
+// None while playing: the component is back on Stop
+editor::EntityBundle* findSharedBundle(editor::Project* project, uint32_t sceneId, Entity entity) {
+    return project->isScenePlaying(sceneId) ? nullptr : project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entity));
+}
+
 // Bundle roots have no registry entity, so their components are local
 bool isSharedComponent(const editor::EntityBundle* bundle, uint32_t sceneId, Entity entity, editor::ComponentType componentType) {
     return bundle && bundle->getRegistryEntity(sceneId, entity) != NULL_ENTITY &&
@@ -82,8 +87,7 @@ bool editor::RemoveComponentCmd::execute() {
             };
 
             for (const RemoveComponentData& entityData : entities) {
-                fs::path bundlePath = project->findEntityBundlePathFor(sceneId, entityData.entity);
-                EntityBundle* bundle = project->getEntityBundle(bundlePath);
+                EntityBundle* bundle = findSharedBundle(project, sceneId, entityData.entity);
                 if (!isSharedComponent(bundle, sceneId, entityData.entity, componentType)) {
                     addOwner(sceneId, entityData.entity);
                     continue;
@@ -163,8 +167,7 @@ bool editor::RemoveComponentCmd::execute() {
 
         for (RemoveComponentData& entityData : entities){
 
-            fs::path bundlePath = project->findEntityBundlePathFor(sceneId, entityData.entity);
-            EntityBundle* bundle = project->getEntityBundle(bundlePath);
+            EntityBundle* bundle = findSharedBundle(project, sceneId, entityData.entity);
 
             if (bundle && componentType == ComponentType::Transform){
                 Out::error("Cannot remove Transform component from bundle entity '%s' in scene '%s'", scene->getEntityName(entityData.entity).c_str(), sceneProject->name.c_str());
@@ -263,7 +266,7 @@ bool editor::RemoveComponentCmd::mergeWith(Command* otherCommand){
                 entities.push_back(otherEntityData);
             }
 
-            wasModified = wasModified && otherCmd->wasModified;
+            wasModified = otherCmd->wasModified;
 
             return true;
         }

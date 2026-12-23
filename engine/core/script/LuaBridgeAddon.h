@@ -114,6 +114,7 @@ namespace luabridge
     template<> struct Stack<FogType> : EnumWrapper<FogType>{};
 
     template<> struct Stack<FogQuality> : EnumWrapper<FogQuality>{};
+    template<> struct Stack<WaterWaveType> : EnumWrapper<WaterWaveType>{};
     template<> struct Stack<WaterExclusionShape> : EnumWrapper<WaterExclusionShape>{};
     template<> struct Stack<ReflectionProbeMode> : EnumWrapper<ReflectionProbeMode>{};
     template<> struct Stack<ReflectionProbeUpdateMode> : EnumWrapper<ReflectionProbeUpdateMode>{};

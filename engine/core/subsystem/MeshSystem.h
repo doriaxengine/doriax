@@ -43,6 +43,8 @@ namespace tinygltf {
 
 namespace doriax{
 
+    struct VertexBoxes;
+
     // Keys a GLTF animation channel gives its track
     struct DORIAX_API ModelTrackKeys{
         std::string path;
@@ -120,18 +122,23 @@ namespace doriax{
         static std::string getAsyncModelLoadScenePrefix(const Scene* scene);
         static std::string getAsyncModelLoadKey(const Scene* scene, const std::string& filename);
         std::string getAsyncModelLoadKey(const std::string& filename) const;
-        static std::shared_ptr<AsyncModelLoadResult> pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj);
+        static ResourceLoadState pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result);
         static void cancelAsyncModelLoadByKey(const std::string& key);
         // ends in a few frames unless another model asks for it
         static void releaseModelLoad(const std::string& key);
-        bool isAsyncModelLoadPending(const std::string& filename) const;
+        void releaseModelLoad(ModelComponent& model);
         static bool isAsyncModelLoadPending(const Scene* scene, const std::string& filename);
         static bool isModelPreloading(const std::string& filename);
-        // false while a preload of the file runs, or if it failed
-        static bool takePreloadedModel(const std::string& filename);
+        // no result once finished means the file is in ModelPool
+        ResourceLoadState requestModelFile(const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result);
+        static bool loadOBJFile(const std::string& filename, ObjModelData& data, std::string& warn, std::string& err);
         static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token);
+        // the build then only looks up what it needs of the vertices
+        static void prepareGLTFGeometry(const std::shared_ptr<tinygltf::Model>& model);
         static std::shared_ptr<void> poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result);
         static std::vector<std::string> getModelSourceFiles(const std::string& poolKey, const tinygltf::Model* model);
+        bool buildGLTF(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult, bool skipEntities, bool changeRootTransform);
+        bool buildOBJ(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult);
         template<typename T>
         static bool isValidGLTFIndex(int index, const std::vector<T>& values) {
             return index >= 0 && static_cast<size_t>(index) < values.size();
@@ -140,6 +147,9 @@ namespace doriax{
         static void applyDefaultObjMaterial(Submesh& submesh);
         static void applySubmeshOverride(const Submesh& saved, Submesh& submesh);
         void addSubmeshAttribute(Submesh& submesh, const std::string& bufferName, AttributeType attribute, unsigned int elements, AttributeDataType dataType, size_t size, size_t offset, bool normalized);
+        // null when the view is not in the file's data
+        static unsigned char* getGLTFViewData(tinygltf::Model& model, int bufferViewIndex);
+        static bool getGLTFDataType(int componentType, AttributeDataType& dataType);
         bool loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelComponent& model, const int stride, std::vector<std::string>& loadedBuffers);
         int convertGLTFByteIndicesToShort(const tinygltf::Accessor& indexAccessor, ModelComponent& model);
         int materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, ModelComponent& model);
@@ -154,11 +164,12 @@ namespace doriax{
         Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
         bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent);
-        // Children left without a node stay in the scene, dropped from the mapping
-        void remapMeshNodesByName(ModelComponent& model, const std::vector<int>& meshNodes);
+        // Entities left without a node stay in the scene, dropped from the mapping
+        void remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const;
+        void remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const;
         void buildGLTFSkinBindings(Entity entity, ModelComponent& model);
         Entity generateSketetalStructure(Entity entity, ModelComponent& model, int nodeIndex, int skinIndex);
-        TextureFilter convertFilter(int filter);
+        static TextureFilter convertFilter(int filter);
         TextureWrap convertWrap(int wrap);
 
         // Terrain
@@ -181,6 +192,13 @@ namespace doriax{
         void updateTerrainFoliage(Entity entity, TerrainComponent& terrain, Transform& transform);
 
         void prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCamera);
+
+        struct VertexStream {
+            Buffer* buffer = nullptr;
+            Attribute attribute;
+        };
+        // of the vertices and of the ones each bone moves
+        static std::shared_ptr<const VertexBoxes> getVertexBoxes(const std::shared_ptr<tinygltf::Model>& gltfModel, VertexStream& position, const VertexStream& boneId, const VertexStream& boneWeight);
 
     public:
         // each polygon point weighed by the 2D bones near it at rest
@@ -245,10 +263,22 @@ namespace doriax{
         // Submesh edits (Submesh::overrideFields) carried across a load, keyed by the ordinal of
         // the primitive that built each one. The loaders do this themselves; it is public for the
         // editor, which destroys the generated mesh entities before reloading.
-        typedef std::map<unsigned int, Submesh> SubmeshOverrides;
+        struct SubmeshOverrides{
+            // whose the ordinals are
+            struct Part{
+                Entity entity;
+                int node;
+                std::string name;
+                unsigned int first;
+                unsigned int count;
+            };
+            std::vector<Part> parts; // none when merged
+            std::map<unsigned int, Submesh> submeshes;
+        };
         SubmeshOverrides collectSubmeshOverrides(Entity entity, const ModelComponent& model) const;
         void applySubmeshOverrides(const SubmeshOverrides& overrides, Entity entity, const ModelComponent& model) const;
         std::vector<std::pair<MeshComponent*, unsigned int>> getSubmeshRuns(Entity entity, const ModelComponent& model) const;
+        std::vector<SubmeshOverrides::Part> getSubmeshParts(const ModelComponent& model) const;
 
         // The settings of a model's meshes that its file does not give, carried across a reload
         // like the submesh edits. Keyed by each part's node index and the file's name for it, and
@@ -281,6 +311,8 @@ namespace doriax{
         // The meshes of a model with the named morph target, and its index in each
         std::vector<std::pair<MeshComponent*, int>> findMorphTargets(Entity entity, const ModelComponent& model, const std::string& name) const;
 
+        // Loading while an asynchronous load reads the file or waits for a later frame
+        ResourceLoadState loadModel(Entity entity, const std::string filename, bool obj, bool asyncLoad, bool skipEntities, bool changeRootTransform);
         bool loadGLTF(Entity entity, const std::string filename, bool asyncLoad=false, bool skipEntities=false, bool changeRootTransform=true);
         // False when the clip has no channel for that node and path
         static bool getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys);

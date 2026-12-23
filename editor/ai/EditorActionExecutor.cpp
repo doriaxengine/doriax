@@ -2067,7 +2067,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 }
                 paths.push_back(assetPathFromAi(project, rel));
             }
-            // cubemaps: one cross image or six faces; shaders take six
+            // cubemaps: one image or six faces; shaders take six
             const bool cubeMap = (propertyName == "texture" &&
                 (component == ComponentType::SkyComponent || component == ComponentType::ReflectionProbeComponent)) ||
                 (propertyName.find("shaderTextures[") != std::string::npos && paths.size() == 6);
@@ -2828,7 +2828,7 @@ ActionResult EditorActionExecutor::getProjectSummary() {
             {"name", scene.name},
             {"type", sceneTypeName(scene.sceneType)},
             {"opened", scene.opened},
-            {"modified", scene.isModified},
+            {"modified", static_cast<bool>(scene.isModified)},
             {"main_camera", scene.mainCamera},
             {"filepath", FileUtils::pathToGenericUtf8(scene.filepath)},
             {"entity_count", scene.entities.size()},
@@ -8719,7 +8719,7 @@ ActionResult EditorActionExecutor::inspectScene(const Json& arguments) {
         {"name", sceneProject->name},
         {"type", sceneTypeName(sceneProject->sceneType)},
         {"opened", sceneProject->opened},
-        {"modified", sceneProject->isModified},
+        {"modified", static_cast<bool>(sceneProject->isModified)},
         {"filepath", FileUtils::pathToGenericUtf8(sceneProject->filepath)},
         {"main_camera", sceneProject->mainCamera},
         {"entity_count", sceneProject->entities.size()},
@@ -9107,6 +9107,8 @@ ActionResult EditorActionExecutor::undoEditor(const Json& arguments) {
     }
 
     uint32_t sceneId = resolveSceneId(project, arguments);
+    const SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene is not open. Use open_scene first.");
     CommandHistory* history = CommandHandle::get(sceneId);
     if (!history || !history->canUndo()) return failResult("Nothing to undo in scene history.");
     if (!history->undo()) return failResult(kRefusedUndo);
@@ -9123,6 +9125,8 @@ ActionResult EditorActionExecutor::redoEditor(const Json& arguments) {
     }
 
     uint32_t sceneId = resolveSceneId(project, arguments);
+    const SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene is not open. Use open_scene first.");
     CommandHistory* history = CommandHandle::get(sceneId);
     if (!history || !history->canRedo()) return failResult("Nothing to redo in scene history.");
     if (!history->redo()) return failResult(kRefusedRedo);

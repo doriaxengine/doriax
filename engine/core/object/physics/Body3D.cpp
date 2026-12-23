@@ -7,6 +7,7 @@
 #include "subsystem/PhysicsSystem.h"
 #include "component/Body3DComponent.h"
 #include "util/JoltPhysicsAux.h"
+#include "Jolt/Geometry/ConvexHullBuilder.h"
 
 #include <iostream>
 #include <algorithm>
@@ -49,6 +50,36 @@ static int appendShape3D(Body3DComponent& body){
     body.needUpdateShapes = true;
 
     return static_cast<int>(index);
+}
+
+// the points farthest out, as an export holds few of them
+static std::vector<Vector3> outerPoints(const std::vector<Vector3>& vertices, size_t maxPoints){
+    JPH::ConvexHullBuilder::Positions positions;
+    for (const Vector3& vertex : vertices){
+        positions.push_back(JPH::Vec3(vertex.x, vertex.y, vertex.z));
+    }
+
+    JPH::ConvexHullBuilder builder(positions);
+    const char* error = nullptr;
+    const JPH::ConvexHullBuilder::EResult result = builder.Initialize((int)maxPoints, 1.0e-3f, error);
+    if (result != JPH::ConvexHullBuilder::EResult::Success && result != JPH::ConvexHullBuilder::EResult::MaxVerticesReached){
+        return vertices;
+    }
+
+    std::vector<Vector3> points;
+    std::vector<bool> used(vertices.size(), false);
+    for (const JPH::ConvexHullBuilder::Face* face : builder.GetFaces()){
+        const JPH::ConvexHullBuilder::Edge* edge = face->mFirstEdge;
+        do{
+            if (!used[edge->mStartIdx]){
+                used[edge->mStartIdx] = true;
+                points.push_back(vertices[edge->mStartIdx]);
+            }
+            edge = edge->mNextEdge;
+        }while (edge != face->mFirstEdge);
+    }
+
+    return points;
 }
 
 Body3D::Body3D(Scene* scene, Entity entity): Collider3D(scene, entity){
@@ -246,6 +277,9 @@ int Body3D::createConvexHullShape(Vector3 position, Quaternion rotation, std::ve
     if (index < 0) return index;
 
     Shape3D& shape = body.shapes[index];
+    if (!vertices.empty() && !shape.vertices.validIndex((int)vertices.size() - 1)){
+        vertices = outerPoints(vertices, shape.vertices.size());
+    }
     shape.type = Shape3DType::CONVEX_HULL;
     shape.position = position;
     shape.rotation = rotation;

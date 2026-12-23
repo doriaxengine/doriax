@@ -22,7 +22,7 @@ namespace doriax::editor{
         std::vector<Entity> sourceEntities;
         std::vector<Entity> createdEntities;
         std::vector<Entity> lastSelected;
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         DuplicateEntityCmd(Project* project, uint32_t sceneId, const std::vector<Entity>& entities);

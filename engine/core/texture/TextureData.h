@@ -30,6 +30,8 @@ namespace doriax {
 
         bool dataOwned;
 
+        bool mipmaps; // smaller levels follow the image in data
+
         // Rasterization scale applied to vector (.svg) sources only. Default 1.0.
         float svgScale;
 
@@ -37,6 +39,7 @@ namespace doriax {
         static bool looksLikeSvg(Data* filedata);
         bool loadSvgTexture(Data* filedata);
         bool loadFile(const char* filename, bool heightMap);
+        static bool loadPanoramaFaces(TextureData& panorama, std::array<TextureData, 6>& data);
 
     public:
 
@@ -67,6 +70,7 @@ namespace doriax {
         // otherwise returns cleanPath unchanged.
         static std::string buildSvgScalePath(const std::string& cleanPath, float scale);
 
+        // a 2:1 panorama or a 4:3 or 3:4 cross
         static bool loadCubeMapFromSingleFile(const char* filename, std::array<TextureData, 6>& data);
 
         void releaseImageData();
@@ -83,9 +87,21 @@ namespace doriax {
 
         void flipVertical();
 
+        // to 8 bits a channel, what is above white becomes white
+        void convertHDRToRGBA();
+
         // Gives fully transparent pixels next to visible ones the color of their neighbors,
         // which linear filtering would otherwise blend in as a dark outline
         void fixAlphaBorder();
+
+        // Smaller levels after the image, made by the loading threads so the upload does not.
+        // Only of owned 8-bit or .hdr pixels, which drop them when they change.
+        void generateMipmaps();
+        bool hasMipmaps() const;
+
+        // bytes of an image with its smaller levels, the slices of each one together
+        static size_t getMipmapsSize(int width, int height, ColorFormat format, int numSlices, int& numLevels);
+        static void fillMipmaps(unsigned char* image, int width, int height, ColorFormat format, int numSlices);
 
         unsigned char getColorComponent(int x, int y, int color);
         

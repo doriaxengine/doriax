@@ -23,10 +23,28 @@
 #include "nanosvg.h"
 #define NANOSVGRAST_IMPLEMENTATION
 #include "nanosvgrast.h"
+#include "HDRImage.h"
 #include "Log.h"
 #include "Texture.h"
+#include "thread/ParallelLoop.h"
 
 using namespace doriax;
+
+namespace {
+    const int MAX_MIP_LEVELS = 16; // of the renders
+    const float PI = 3.14159265f;
+    const int MAX_PANORAMA_FACE = 2048;
+
+    // axis, right and down of each cube face
+    const float CUBE_FACES[6][3][3] = {
+        {{ 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, -1.0f}, {0.0f, -1.0f,  0.0f}},
+        {{-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f,  1.0f}, {0.0f, -1.0f,  0.0f}},
+        {{ 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f,  0.0f}, {0.0f,  0.0f,  1.0f}},
+        {{ 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f,  0.0f}, {0.0f,  0.0f, -1.0f}},
+        {{ 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f,  0.0f}, {0.0f, -1.0f,  0.0f}},
+        {{ 0.0f,  0.0f, -1.0f}, {-1.0f, 0.0f,  0.0f}, {0.0f, -1.0f,  0.0f}}
+    };
+}
 
 bool TextureData::hasSvgExtension(const char* filename) {
     if (!filename) {
@@ -121,6 +139,8 @@ TextureData::TextureData() {
 
     this->dataOwned = false;
 
+    this->mipmaps = false;
+
     this->svgScale = 1.0f;
 }
 
@@ -137,6 +157,8 @@ TextureData::TextureData(int width, int height, unsigned int size, ColorFormat c
     this->transparent = false;
 
     this->dataOwned = false;
+
+    this->mipmaps = false;
 
     this->svgScale = 1.0f;
 }
@@ -194,6 +216,7 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
 
     if (dataOwned && data)
         releaseImageData();
+    mipmaps = false;
 
     if (looksLikeSvg(filedata)) {
         if (!loadSvgTexture(filedata)) {
@@ -208,6 +231,7 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
 
     const bool is16Bit = (channels == 1 || heightMap) &&
                          stbi_is_16_bit_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length());
+    const bool isHDR = !heightMap && stbi_is_hdr_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length());
     const int desired_channels = (channels == 1 || is16Bit) ? 1 : 4;
     if (is16Bit){
         color_format = ColorFormat::RED16;
@@ -223,13 +247,16 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
             }
         }
         data = pixels;
+    }else if (isHDR){
+        color_format = ColorFormat::RGB9E5;
+        data = HDRImage::decode(filedata->getMemPtr(), filedata->length(), width, height);
     }else{
         color_format = desired_channels == 1 ? ColorFormat::RED : ColorFormat::RGBA;
         data = stbi_load_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels, desired_channels);
     }
 
     if (!data){
-        Log::error("Error loading texture: %s", stbi_failure_reason());
+        Log::error("Error loading texture: %s", isHDR ? "damaged .hdr file" : stbi_failure_reason());
         return false;
     }
 
@@ -304,6 +331,7 @@ bool TextureData::loadSvgTexture(Data* filedata) {
     nsvgDelete(image);
 
     data = rasterData;
+    mipmaps = false;
     width = rasterWidth;
     height = rasterHeight;
     originalWidth = rasterWidth;
@@ -381,6 +409,9 @@ bool TextureData::loadCubeMapFromSingleFile(const char* filename, std::array<Tex
     if (!texture.loadTextureFromFile(filename))
         return false;
 
+    if (texture.getWidth() == texture.getHeight() * 2)
+        return loadPanoramaFaces(texture, data);
+
     int tileW = 0;
     int tileH = 0;
 
@@ -417,7 +448,7 @@ bool TextureData::loadCubeMapFromSingleFile(const char* filename, std::array<Tex
         front[0] = 1; front[1] = 1;
         back[0] = 1; back[1] = 3;
     }else{
-        Log::error("Failed to load cubemap: format not supported");
+        Log::error("Failed to load cubemap: not a 2:1 panorama nor a 4:3 or 3:4 cross");
         return false;
     }
 
@@ -470,6 +501,75 @@ bool TextureData::loadCubeMapFromSingleFile(const char* filename, std::array<Tex
     return true;
 }
 
+bool TextureData::loadPanoramaFaces(TextureData& panorama, std::array<TextureData, 6>& data){
+    if (panorama.getChannels() != 4){
+        Log::error("Failed to load cubemap: the panorama has no colors");
+        return false;
+    }
+
+    const int width = panorama.getWidth();
+    const int height = panorama.getHeight();
+    const bool hdr = panorama.getColorFormat() == ColorFormat::RGB9E5;
+    const uint32_t* source = (const uint32_t*)panorama.getData();
+
+    // with the detail of the panorama
+    const int size = std::clamp((int)std::round(width / PI), 1, MAX_PANORAMA_FACE);
+    const unsigned int faceBytes = (unsigned int)size * size * 4;
+    for (TextureData& face : data){
+        void* pixels = malloc(faceBytes);
+        if (!pixels){
+            Log::error("Out of memory while loading a panorama");
+            return false;
+        }
+        face = TextureData(size, size, faceBytes, ColorFormat::RGB9E5, 4, pixels);
+        face.setDataOwned(true);
+    }
+
+    float linear[256];
+    for (int i = 0; i < 256; i++){
+        linear[i] = std::pow(i / 255.0f, 2.2f);
+    }
+
+    ParallelLoop::run((size_t)6 * size, [&](size_t line){
+        const int face = (int)line / size;
+        const float (&axes)[3][3] = CUBE_FACES[face];
+        const float v = 2.0f * (line % size + 0.5f) / size - 1.0f;
+        uint32_t* pixels = (uint32_t*)data[face].getData() + (line % size) * size;
+
+        for (int x = 0; x < size; x++){
+            const float u = 2.0f * (x + 0.5f) / size - 1.0f;
+            float dir[3];
+            for (int c = 0; c < 3; c++){
+                dir[c] = axes[0][c] + axes[1][c] * u + axes[2][c] * v;
+            }
+
+            // -Z in the middle and +X to its right
+            const float column = (std::atan2(dir[0], -dir[2]) / (2.0f * PI) + 0.5f) * width - 0.5f;
+            const float row = (0.5f - std::atan2(dir[1], std::hypot(dir[0], dir[2])) / PI) * height - 0.5f;
+            const int left = (int)std::floor(column);
+            const int top = (int)std::floor(row);
+
+            float color[3] = {0.0f, 0.0f, 0.0f};
+            for (int i = 0; i < 4; i++){
+                const int sx = left + i % 2;
+                const int sy = top + i / 2;
+                const float weight = (1.0f - std::abs(column - sx)) * (1.0f - std::abs(row - sy));
+                const uint32_t pixel = source[(size_t)std::clamp(sy, 0, height - 1) * width + (sx + width) % width];
+
+                float texel[3] = {linear[pixel & 255], linear[(pixel >> 8) & 255], linear[(pixel >> 16) & 255]};
+                if (hdr)
+                    HDRImage::unpack(pixel, texel);
+                for (int c = 0; c < 3; c++){
+                    color[c] += texel[c] * weight;
+                }
+            }
+            pixels[x] = HDRImage::pack(color);
+        }
+    });
+
+    return true;
+}
+
 void TextureData::copy ( const TextureData& v ){
     if (this == &v)
         return;
@@ -487,6 +587,8 @@ void TextureData::copy ( const TextureData& v ){
 
     this->dataOwned = v.dataOwned;
 
+    this->mipmaps = v.mipmaps;
+
     this->transparent = v.transparent;
 
     this->svgScale = v.svgScale;
@@ -495,9 +597,11 @@ void TextureData::copy ( const TextureData& v ){
 
     // an owner's pixels can die with it, so its copy gets its own
     if (v.dataOwned && v.data){
-        this->data = malloc(v.size);
+        int numLevels;
+        const size_t bytes = v.mipmaps ? getMipmapsSize(v.width, v.height, v.color_format, 1, numLevels) : v.size;
+        this->data = malloc(bytes);
         if (this->data)
-            memcpy(this->data, v.data, v.size);
+            memcpy(this->data, v.data, bytes);
     }
 }
 
@@ -510,6 +614,7 @@ void TextureData::releaseImageData(){
     if (data){
         stbi_image_free(data);
         data = NULL;
+        mipmaps = false;
     }
 }
 
@@ -526,7 +631,7 @@ int TextureData::getNearestPowerOfTwo(int size){
 }
 
 bool TextureData::hasAlpha(){
-    if (channels == 4){
+    if (channels == 4 && color_format == ColorFormat::RGBA){
         for(int y = 0; y < height; y++){
             for(int x = 0; x < width; x++){
                 int pixel = (y * (width * channels)) + (x * channels);
@@ -564,6 +669,7 @@ void TextureData::crop(int xOffset, int yOffset, int newWidth, int newHeight){
     height = newHeight;
     size = bufsize;
     data = newData;
+    mipmaps = false;
 }
 
 void TextureData::resizePowerOfTwo(){
@@ -630,6 +736,7 @@ void TextureData::resize(int newWidth, int newHeight){
         height = newHeight;
         size = bufsize;
         data = newData;
+        mipmaps = false;
         
     }
 
@@ -662,6 +769,7 @@ void TextureData::fitSize(int xOffset, int yOffset, int newWidth, int newHeight)
         height = newHeight;
         size = bufsize;
         data = newData;
+        mipmaps = false;
         
     }
     
@@ -671,8 +779,9 @@ void TextureData::fixAlphaBorder(){
     // rings of transparent pixels colored around visible ones, enough for a few mip levels
     const int borderSize = 4;
 
-    if (!data || channels != 4 || getBytesPerChannel(color_format) != 1)
+    if (!data || channels != 4 || color_format != ColorFormat::RGBA)
         return;
+    mipmaps = false;
 
     unsigned char* pixels = (unsigned char*)data;
     const int count = width * height;
@@ -757,6 +866,7 @@ void TextureData::fixAlphaBorder(){
 
 void TextureData::flipVertical(){
     
+    mipmaps = false;
     int bufsize = width * channels;
     
     unsigned char* tb1 = new unsigned char[bufsize];
@@ -781,7 +891,120 @@ void TextureData::flipVertical(){
     
 }
 
+void TextureData::convertHDRToRGBA(){
+    if (!data || color_format != ColorFormat::RGB9E5)
+        return;
+
+    mipmaps = false;
+    uint32_t* pixels = (uint32_t*)data;
+    for (size_t i = 0; i < (size_t)width * height; i++){
+        HDRImage::unpackRGBA(pixels[i], (unsigned char*)&pixels[i]);
+    }
+    color_format = ColorFormat::RGBA;
+}
+
+// each pixel is the average of two by two of the source
+template<int channels>
+static void halveImage(const unsigned char* source, int sourceWidth, int sourceHeight, unsigned char* target, int width, int height){
+    const size_t right = sourceWidth > 1 ? channels : 0;
+    const size_t below = sourceHeight > 1 ? size_t(sourceWidth) * channels : 0;
+    for (int y = 0; y < height; ++y){
+        const unsigned char* pixel = source + size_t(y) * 2 * sourceWidth * channels;
+        for (int x = 0; x < width; ++x){
+            for (int c = 0; c < channels; ++c)
+                target[c] = (pixel[c] + pixel[c + right] + pixel[c + below] + pixel[c + right + below]) / 4;
+            pixel += 2 * channels;
+            target += channels;
+        }
+    }
+}
+
+// of RGB9E5 pixels, in linear color
+static void halveHDRImage(const uint32_t* source, int sourceWidth, int sourceHeight, uint32_t* target, int width, int height){
+    const size_t right = sourceWidth > 1 ? 1 : 0;
+    const size_t below = sourceHeight > 1 ? sourceWidth : 0;
+    for (int y = 0; y < height; ++y){
+        const uint32_t* pixel = source + size_t(y) * 2 * sourceWidth;
+        for (int x = 0; x < width; ++x){
+            float sum[3] = {0.0f, 0.0f, 0.0f};
+            for (uint32_t each : {pixel[0], pixel[right], pixel[below], pixel[right + below]}){
+                float color[3];
+                HDRImage::unpack(each, color);
+                for (int c = 0; c < 3; ++c)
+                    sum[c] += color[c] * 0.25f;
+            }
+            *target++ = HDRImage::pack(sum);
+            pixel += 2;
+        }
+    }
+}
+
+// of the formats with mipmaps
+static size_t getPixelSize(ColorFormat format){
+    return format == ColorFormat::RED ? 1 : 4;
+}
+
+size_t TextureData::getMipmapsSize(int width, int height, ColorFormat format, int numSlices, int& numLevels){
+    size_t pixels = size_t(width) * height;
+    for (numLevels = 1; numLevels < MAX_MIP_LEVELS && (width > 1 || height > 1); numLevels++){
+        width = std::max(width / 2, 1);
+        height = std::max(height / 2, 1);
+        pixels += size_t(width) * height;
+    }
+
+    return pixels * getPixelSize(format) * numSlices;
+}
+
+void TextureData::fillMipmaps(unsigned char* image, int width, int height, ColorFormat format, int numSlices){
+    const size_t pixelSize = getPixelSize(format);
+    for (int level = 1; level < MAX_MIP_LEVELS && (width > 1 || height > 1); level++){
+        const int halfWidth = std::max(width / 2, 1);
+        const int halfHeight = std::max(height / 2, 1);
+        const size_t sliceSize = size_t(width) * height * pixelSize;
+        unsigned char* target = image + sliceSize * numSlices;
+        for (int slice = 0; slice < numSlices; slice++){
+            const unsigned char* source = image + sliceSize * slice;
+            unsigned char* half = target + size_t(halfWidth) * halfHeight * pixelSize * slice;
+            if (format == ColorFormat::RGB9E5)
+                halveHDRImage((const uint32_t*)source, width, height, (uint32_t*)half, halfWidth, halfHeight);
+            else if (pixelSize == 4)
+                halveImage<4>(source, width, height, half, halfWidth, halfHeight);
+            else
+                halveImage<1>(source, width, height, half, halfWidth, halfHeight);
+        }
+        image = target;
+        width = halfWidth;
+        height = halfHeight;
+    }
+}
+
+void TextureData::generateMipmaps(){
+    const bool gray = color_format == ColorFormat::RED && channels == 1;
+    const bool color = (color_format == ColorFormat::RGBA || color_format == ColorFormat::RGB9E5) && channels == 4;
+    if (!data || !dataOwned || mipmaps || (!gray && !color))
+        return;
+
+    int numLevels;
+    void* levels = std::realloc(data, getMipmapsSize(width, height, color_format, 1, numLevels));
+    if (!levels)
+        return;
+
+    data = levels;
+    fillMipmaps((unsigned char*)data, width, height, color_format, 1);
+    mipmaps = true;
+}
+
+bool TextureData::hasMipmaps() const{
+    return mipmaps;
+}
+
 unsigned char TextureData::getColorComponent(int x, int y, int color){
+    if (color_format == ColorFormat::RGB9E5){
+        unsigned char rgba[4];
+        HDRImage::unpackRGBA(((uint32_t*)data)[x + y*width], rgba);
+        return rgba[color];
+    }
+
     return ((unsigned char*)data)[((x + y*width)*channels)+color];
 }
 

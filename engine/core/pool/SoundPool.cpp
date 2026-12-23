@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "Log.h"
 #include "io/Data.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 #include "util/AudioStream.h"
@@ -71,7 +72,7 @@ double SoundPool::getLength(SoLoud::AudioSource& source){
     return 0;
 }
 
-SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename, bool streaming){
+SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string& filename, bool streaming, bool urgent){
     auto& shared = getMap()[id];
 
     SoundLoadResult result;
@@ -105,20 +106,19 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
             it->second.poll();
             if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 try {
-                    shared = future.get();
-                    pendingBuilds.erase(it);
-
-                    result.state = ResourceLoadState::Finished;
-                    result.data = shared;
-                    return result;
+                    result = future.get();
                 } catch (const std::exception& e) {
-                    pendingBuilds.erase(it);
-                    getFailedBuilds().insert(id);
-
                     result.state = ResourceLoadState::Failed;
                     result.errorMessage = e.what();
-                    return result;
                 }
+                pendingBuilds.erase(it);
+
+                result.id = id;
+                shared = result.data;
+                if (!shared) {
+                    getFailedBuilds().insert(id);
+                }
+                return result;
             } else if (future.valid()) {
                 result.state = ResourceLoadState::Loading;
                 return result;
@@ -145,22 +145,27 @@ SoundLoadResult SoundPool::loadFromFile(const std::string& id, const std::string
             }
         );
     } else {
-        try {
-            shared = loadSoundInternal(filename, streaming, nullptr);
-
-            result.state = ResourceLoadState::Finished;
-            result.data = shared;
-            return result;
-        } catch (const std::exception& e) {
-            {
-                std::lock_guard<std::mutex> lock(getCacheMutex());
-                getFailedBuilds().insert(id);
-            }
-
-            result.state = ResourceLoadState::Failed;
-            result.errorMessage = e.what();
+        // deferred without workers, a few per frame
+        if (!urgent && !ResourceLoadingBudget::canProcess()) {
+            result.state = ResourceLoadState::Loading;
             return result;
         }
+
+        try {
+            ResourceLoadingBudget::Scope budget;
+            result = loadSoundInternal(filename, streaming, nullptr);
+        } catch (const std::exception& e) {
+            result.state = ResourceLoadState::Failed;
+            result.errorMessage = e.what();
+        }
+
+        result.id = id;
+        shared = result.data;
+        if (!shared) {
+            std::lock_guard<std::mutex> lock(getCacheMutex());
+            getFailedBuilds().insert(id);
+        }
+        return result;
     }
 
     result.state = ResourceLoadState::Loading;
@@ -172,22 +177,33 @@ void SoundPool::retry(const std::string& id){
     getFailedBuilds().erase(id);
 }
 
-std::shared_ptr<SoLoud::AudioSource> SoundPool::loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token){
-    const uint64_t buildId = token ? token->buildId : 0;
+SoundLoadResult SoundPool::loadSoundInternal(const std::string& filename, bool streaming, const ResourceLoadToken* token){
+    SoundLoadResult result;
+    result.state = ResourceLoadState::Failed;
 
-    if (token) token->step(0.35f);
+    // no exceptions, web builds abort on them
+    auto fail = [&](const std::string& message){
+        if (token) {
+            ResourceProgress::failBuild(token->buildId);
+        }
+        Log::error("%s", message.c_str());
+        result.errorMessage = message;
+        return result;
+    };
+
+    if (token && !token->step(0.35f)) {
+        return result;
+    }
 
     Data filedata;
 
     if (filedata.open(filename.c_str()) != FileErrors::FILEDATA_OK){
-        if (token) {
-            ResourceProgress::failBuild(buildId);
-        }
-        Log::error("Sound file not found: %s", filename.c_str());
-        throw std::runtime_error("Sound file not found: " + filename);
+        return fail("Sound file not found: " + filename);
     }
 
-    if (token) token->step(0.7f);
+    if (token && !token->step(0.7f)) {
+        return result;
+    }
 
     std::shared_ptr<SoLoud::AudioSource> sound;
     SoLoud::result res;
@@ -208,34 +224,26 @@ std::shared_ptr<SoLoud::AudioSource> SoundPool::loadSoundInternal(const std::str
     }
 
     if (res == SoLoud::SOLOUD_ERRORS::FILE_LOAD_FAILED){
-        if (token) {
-            ResourceProgress::failBuild(buildId);
-        }
-        Log::error("Sound file type of '%s' could not be loaded", filename.c_str());
-        throw std::runtime_error("Sound file type of '" + filename + "' could not be loaded");
+        return fail("Sound file type of '" + filename + "' could not be loaded");
     }else if (res == SoLoud::SOLOUD_ERRORS::OUT_OF_MEMORY){
-        if (token) {
-            ResourceProgress::failBuild(buildId);
-        }
-        Log::error("Out of memory when loading '%s'", filename.c_str());
-        throw std::runtime_error("Out of memory when loading '" + filename + "'");
+        return fail("Out of memory when loading '" + filename + "'");
     }else if (res != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR){
-        if (token) {
-            ResourceProgress::failBuild(buildId);
-        }
-        Log::error("Error %i when loading '%s'", (int)res, filename.c_str());
-        throw std::runtime_error("Error when loading '" + filename + "'");
+        return fail("Error " + std::to_string((int)res) + " when loading '" + filename + "'");
     }
 
     sound->setSingleInstance(true);
     sound->setVolume(1.0);
 
     if (token) {
-        token->step(1.0f);
-        ResourceProgress::completeBuild(buildId);
+        if (!token->step(1.0f)) {
+            return result;
+        }
+        ResourceProgress::completeBuild(token->buildId);
     }
 
-    return sound;
+    result.state = ResourceLoadState::Finished;
+    result.data = sound;
+    return result;
 }
 
 std::string SoundPool::getSoundDisplayName(const std::string& path){

@@ -2711,7 +2711,7 @@ void editor::App::engineRender(){
             if (ms && (ms->hasPendingAsyncModelLoads() || ms->hasPendingFoliageUpdates())) return true;
             // A parsed model still has per-mesh work that only runs while drawing.
             auto rs = scene->getSystem<RenderSystem>();
-            if (rs && !rs->isAllLoaded()) return true;
+            if (rs && (!rs->isAllLoaded() || rs->hasPendingTextures())) return true;
             // isAllLoaded skips empty UIs, and an image builds its geometry only once its texture loads
             auto us = scene->getSystem<UISystem>();
             return us && us->hasPendingImages();
@@ -2949,7 +2949,7 @@ void editor::App::tickBenchmark() {
     const bool loading =
         Engine::getQueuedResourceCount() > 0 ||
         (meshSystem && (meshSystem->hasPendingAsyncModelLoads() || meshSystem->hasPendingFoliageUpdates())) ||
-        (renderSystem && (!renderSystem->isAllLoaded() || renderSystem->hasPendingMeshLods())) ||
+        (renderSystem && (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures() || renderSystem->hasPendingMeshLods())) ||
         (uiSystem && uiSystem->hasPendingImages());
 
     if (benchmarkPhase == 0) {
@@ -3517,7 +3517,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v127: clustered lighting shares light data across mesh draws.
     // v128: water, reflections, fog lamps and terrain shader files.
     // v129: Clustered Lighting and fog lamps need fewer registers.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v129";
+    // v130: waters with an adaptive grid, ocean waves and surf.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v130";
 }
 
 void editor::App::pushTabNotificationStyle(){

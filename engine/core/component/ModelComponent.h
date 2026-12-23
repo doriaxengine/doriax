@@ -66,6 +66,7 @@ namespace doriax{
         bool mergeStaticMeshes = false;
 
         std::string loadedFilename;
+        std::string loadingFilename; // still being read in the background
         bool loadedMergeStaticMeshes = false;
         bool needUpdateModel = true;
     };

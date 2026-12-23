@@ -752,8 +752,10 @@ void editor::SceneRender::setOverlayScale(float scale){
 float editor::SceneRender::billboardScreenScale(const Vector3& worldPos, float logicalScale) const {
     CameraComponent& cameracomp = scene->getComponent<CameraComponent>(camera->getEntity());
     if (cameracomp.type == CameraType::CAMERA_PERSPECTIVE){
-        float dist = (worldPos - camera->getWorldPosition()).length();
-        float s = std::tan(cameracomp.yfov) * dist * (overlayPx(logicalScale) / (float)framebuffer.getHeight());
+        // depth, so the size holds away from the view centre
+        float dist = std::fabs((worldPos - camera->getWorldPosition()).dotProduct(cameracomp.worldDirection));
+        // 2.3667 keeps the size it had at the default FOV
+        float s = 2.3667f * std::tan(cameracomp.yfov * 0.5f) * dist * (overlayPx(logicalScale) / (float)framebuffer.getHeight());
         if (!std::isfinite(s) || s <= 0.0f) {
             return 1.0f;
         }

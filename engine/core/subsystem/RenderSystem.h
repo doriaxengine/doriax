@@ -218,9 +218,15 @@ namespace doriax{
 	typedef struct vs_water_t {
 		Matrix4 modelMatrix;
 		Matrix4 viewProjectionMatrix; // render matrix, Y-flipped for offscreen GL passes
-		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction times the wave number, z = amplitude, w = phase
-		Vector4 params; // x = crest steepness
+		Vector4 waves[WATER_WAVE_COUNT]; // as in water_waves.glsl or water_spectrum.glsl
+		Vector4 params; // x = crest steepness, y = cell size of the plain grid
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+		Vector4 rings;     // xy = eye (cells), z = cell size, w = change to the next size
+		Vector4 ringSize;  // xy = half size of the water, z = cells across, 0 = plain grid
+		Vector4 surf;      // from here on as in water_surf.glsl, only for the surf
+		Vector4 surfTimes;
+		Vector4 surfWay;   // xy = wave direction, z = wave height
+		Vector4 shoreAreas[3];
 	} vs_water_t;
 
 	typedef struct fs_water_t {
@@ -241,12 +247,15 @@ namespace doriax{
 		Vector4 caustics;      // x = strength, y = 1 / cell size
 		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
-		Vector4 waveParams;    // x = crest steepness
+		Vector4 waveParams;    // x = crest steepness, y = water level
 		Vector4 exclusionCount; // x = volumes keeping the water out
 		Vector4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
 		Vector4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = shape, y = hull map layer
 		Vector4 wakeArea;      // xy = world corner of the wake map, z = 1 / its world size, w = 1 when active
 		Vector4 wakeParams;    // x = wave slope scale, y = 1 / texels across
+		Vector4 surf;          // from here on only for the surf, as in vs_water_t
+		Vector4 surfTimes;
+		Vector4 shoreAreas[3];
 	} fs_water_t;
 
 	typedef struct fs_underwater_t {
@@ -389,6 +398,7 @@ namespace doriax{
 		static TextureRender shaderSamplers[9];
 		// mipmapped copies of textures sampled with another filter
 		std::unordered_map<std::string, Texture> levelTextures;
+		bool waitingTextures = false;
 
 		static bool emptyTexturesCreated;
 		
@@ -743,7 +753,7 @@ namespace doriax{
 		// the water holding the main camera, which fades the scene copy
 		WaterComponent* currentUnderwater;
 		// the framebuffer a texture can show that the color pass draws into, or null
-		const Framebuffer* currentTarget;
+		Framebuffer* currentTarget;
 
 		// size of the target being drawn, read as Engine.resolution
 		Vector2 passResolution;
@@ -937,7 +947,15 @@ namespace doriax{
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
+		TextureRender* getLevelsRender(Texture& texture, TextureFilter minFilter);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
+		bool isTextureReady(Texture& texture, TextureFilter minFilter);
+		bool areTexturesReady(Material& material, ShaderData& shaderData, bool terrain);
+		bool areShaderTexturesReady(ShaderTextureValues& textures, ShaderData& shaderData);
+		bool updateTextures(Texture& texture, TextureShaderType type, TextureRender* fallback, ShaderTextureValues& textures, ShaderData& shaderData, ObjectRender& render, bool tiled = false);
+		bool loadMaterialTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
+		void updateMaterialTextures(MeshComponent& mesh, Submesh& submesh, bool terrain);
+		bool changesVariant(const MeshComponent& mesh, int submeshIndex, const TerrainComponent* terrain);
 		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();
@@ -1171,6 +1189,9 @@ namespace doriax{
 		std::shared_ptr<TextureRender> getDefaultWaterNormalMap();
 		void updateWater(Entity entity, WaterComponent& water, Transform& transform, uint16_t pipelines, double dt);
 		void advanceWater(WaterComponent& water, float seconds);
+		void updateSpectrumTexture(WaterComponent& water);
+		void updateWaterShores(double dt, const Transform& cameraTransform);
+		void updateShoreTexture(WaterComponent& water);
 		bool drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera);
 		void destroyWater(Entity entity, WaterComponent& water);
 		static bool isBehindWater(const std::vector<WaterRenderData>& waters, const AABB& box);
@@ -1349,7 +1370,7 @@ namespace doriax{
 		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
-		// restarts the clock of the effect functions, the editor calls it on Stop
+		// restarts the clocks of the effects and waters, the editor calls it on Stop
 		void resetAnimationTime();
 		// moves the waves by the update time since the last call; draw() does it after drawing
 		void advanceWaters();
@@ -1371,7 +1392,7 @@ namespace doriax{
 		// copies the stacked scene composite to the swapchain (Engine::endCompositeFramebuffer)
 		void presentFramebufferToSwapchain(Framebuffer* source);
 
-		// pipelines this scene's cameras need; objects reload when it changes
+		// pipelines this scene's cameras need or needed; objects reload when it grows
 		uint16_t getScenePipelines() const;
 
 		bool loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelines, InstancedMeshComponent* instmesh, TerrainComponent* terrain);
@@ -1435,6 +1456,8 @@ namespace doriax{
 		void prepareMeshForDataReload(Entity entity, MeshComponent& mesh);
 
 		bool isAllLoaded() const;
+		// what the last frame drew waits for a texture
+		bool hasPendingTextures() const;
 		void getLoadCount(size_t& loaded, size_t& total) const;
 		bool hasPendingMeshLods() const;
 	

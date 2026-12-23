@@ -9,8 +9,11 @@ static constexpr int maxMipLevels = 16;
 #include "SokolCmdQueue.h"
 #include "SokolObject.h"
 #include "render/SystemRender.h"
+#include "thread/ResourceLoadingBudget.h"
+#include "texture/TextureData.h"
 #include "Engine.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cstdlib>
 
@@ -202,112 +205,42 @@ void SokolTexture::cleanupMipmapTexture(void* data){
     free(data);
 }
 
+static bool getImageFormat(ColorFormat colorFormat, sg_pixel_format& pixelFormat){
+    switch (colorFormat){
+        case ColorFormat::RGBA: pixelFormat = SG_PIXELFORMAT_RGBA8; return true;
+        case ColorFormat::RED: pixelFormat = SG_PIXELFORMAT_R8; return true;
+        case ColorFormat::RED16: pixelFormat = SG_PIXELFORMAT_R16; return true;
+        case ColorFormat::RGB9E5: pixelFormat = SG_PIXELFORMAT_RGB9E5; return true;
+        default: return false;
+    }
+}
+
 // https://github.com/floooh/sokol/issues/102
-// mip-level data layout: all slices (cube faces) of a level in one contiguous block
 // returns the block to free once the image is made
 void* SokolTexture::generateMipmaps(sg_image_desc& desc){
-    unsigned pixel_size = 0;
+    ColorFormat format = ColorFormat::RGBA;
 
-    if (desc.pixel_format == SG_PIXELFORMAT_RGBA8){
-        pixel_size = 4;
-    }else if (desc.pixel_format == SG_PIXELFORMAT_BGRA8){
-        pixel_size = 4;
+    if (desc.pixel_format == SG_PIXELFORMAT_RGB9E5){
+        format = ColorFormat::RGB9E5;
     }else if (desc.pixel_format == SG_PIXELFORMAT_R8){
-        pixel_size = 1;
-    }else{
+        format = ColorFormat::RED;
+    }else if (desc.pixel_format != SG_PIXELFORMAT_RGBA8 && desc.pixel_format != SG_PIXELFORMAT_BGRA8){
         Log::error("Undefined pixel format to generate mipmaps of %s", desc.label);
         return NULL;
     }
 
-    int num_slices = (desc.num_slices > 0)? desc.num_slices : 1;
+    const int num_slices = (desc.num_slices > 0)? desc.num_slices : 1;
+    int num_levels;
+    const size_t size = TextureData::getMipmapsSize(desc.width, desc.height, format, num_slices, num_levels);
 
-    int total_size = 0;
-    {
-        int w = desc.width;
-        int h = desc.height;
-        for (int level = 1; level < maxMipLevels; ++level) {
-            if (w == 1 && h == 1)
-                break;
+    unsigned char* levels = (unsigned char*)malloc(size);
+    if (!levels) return nullptr;
+    memcpy(levels, desc.data.ptr, std::min(desc.data.size, size));
+    TextureData::fillMipmaps(levels, desc.width, desc.height, format, num_slices);
 
-            w /= 2;
-            h /= 2;
-
-            if (w < 1)
-                w = 1;
-
-            if (h < 1)
-                h = 1;
-
-            total_size += (w * h * num_slices * pixel_size);
-        }
-    }
-
-    unsigned char *big_target = (unsigned char *)malloc(desc.data.size + total_size);
-    if (!big_target) return nullptr;
-    memcpy(big_target, desc.data.ptr, desc.data.size);
-    unsigned char *target = big_target + desc.data.size;
-
-    const unsigned char* source = (const unsigned char*)desc.data.ptr;
-    int source_width = desc.width;
-    int source_height = desc.height;
-
-    for (int level = 1; level < maxMipLevels; ++level) {
-        if (!source)
-            break;
-
-        if (source_width == 1 && source_height == 1)
-            break;
-
-        int target_width = source_width / 2;
-        int target_height = source_height / 2;
-
-        if (target_width < 1)
-            target_width = 1;
-
-        if (target_height < 1)
-            target_height = 1;
-
-        unsigned level_size = target_width * target_height * num_slices * pixel_size;
-
-        for (int slice = 0; slice < num_slices; ++slice) {
-            const unsigned char* srcslice = source + (slice * source_width * source_height * pixel_size);
-            unsigned char* miptarget = target + (slice * target_width * target_height * pixel_size);
-
-            // row by row, as the pixels lie in memory
-            for (int y = 0; y < target_height; ++y)
-            {
-                for (int x = 0; x < target_width; ++x)
-                {
-                    for (int chanell = 0; chanell < pixel_size; ++chanell)
-                    {
-                        int color = 0;
-                        int sx = x * 2;
-                        int sy = y * 2;
-                        const int sx1 = (sx + 1 < source_width) ? (sx + 1) : (source_width - 1);
-                        const int sy1 = (sy + 1 < source_height) ? (sy + 1) : (source_height - 1);
-
-                        color += srcslice[(sy * source_width + sx) * pixel_size + chanell];
-                        color += srcslice[(sy * source_width + sx1) * pixel_size + chanell];
-                        color += srcslice[(sy1 * source_width + sx1) * pixel_size + chanell];
-                        color += srcslice[(sy1 * source_width + sx) * pixel_size + chanell];
-                        color /= 4;
-                        miptarget[(y * target_width + x) * pixel_size + chanell] = (uint8_t)color;
-                    }
-                }
-            }
-        }
-
-        source = target;
-        target += level_size;
-        source_width = target_width;
-        source_height = target_height;
-
-        if (desc.num_mipmaps <= level)
-            desc.num_mipmaps = level + 1;
-    }
-
-    desc.data = {big_target, size_t(target - big_target)};
-    return big_target;
+    desc.num_mipmaps = num_levels;
+    desc.data = {levels, size};
+    return levels;
 }
 
 // R32F where float textures filter, else R16F, which always does
@@ -337,7 +270,7 @@ static void* unorm16ToFloat(sg_image_desc* desc){
 bool SokolTexture::createTexture(
             const std::string& label, int width, int height,
             ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], 
-            TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
+            TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool hasMipmaps, bool inParts){
 
     sg_sampler_desc sampler_desc = {0};
     sampler_desc.min_filter = getFilter(minFilter);
@@ -348,7 +281,7 @@ bool SokolTexture::createTexture(
     sampler_desc.wrap_v = getWrap(wrapV);
 
     mipmaps = sampler_desc.mipmap_filter == SG_FILTER_LINEAR || sampler_desc.mipmap_filter == SG_FILTER_NEAREST;
-    makeTexture(label, width, height, colorFormat, type, numFaces, data, size);
+    makeTexture(label, width, height, colorFormat, type, numFaces, data, size, hasMipmaps, inParts);
 
     // a failed texture made again keeps its sampler
     if (sampler.id == SG_INVALID_ID){
@@ -367,27 +300,26 @@ bool SokolTexture::createTexture(
 
 bool SokolTexture::replaceTexture(
             const std::string& label, int width, int height,
-            ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
+            ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], bool hasMipmaps){
     if (!canRemake())
         return false;
 
-    makeTexture(label, width, height, colorFormat, type, numFaces, data, size);
+    makeTexture(label, width, height, colorFormat, type, numFaces, data, size, hasMipmaps, false);
 
     return sg_query_view_state(view) == SG_RESOURCESTATE_VALID;
 }
 
 void SokolTexture::makeTexture(
             const std::string& label, int width, int height,
-            ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]){
+            ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], bool hasMipmaps, bool inParts){
 
-    sg_pixel_format pixelFormat;
-    if (colorFormat == ColorFormat::RGBA){
-        pixelFormat = SG_PIXELFORMAT_RGBA8;
-    }else if (colorFormat == ColorFormat::RED){
-        pixelFormat = SG_PIXELFORMAT_R8;
-    }else if (colorFormat == ColorFormat::RED16){
-        pixelFormat = SG_PIXELFORMAT_R16;
-    }else{
+    // data of another shape came before its last part
+    if (uploading){
+        destroyImage();
+    }
+
+    sg_pixel_format pixelFormat = SG_PIXELFORMAT_RGBA8;
+    if (!getImageFormat(colorFormat, pixelFormat)){
         Log::error("Renders only support 8bpp, 16bpp and 32bpp textures");
     }
 
@@ -399,17 +331,25 @@ void SokolTexture::makeTexture(
     image_desc.num_slices = (type == TextureType::TEXTURE_CUBE)? 6 : ((type == TextureType::TEXTURE_ARRAY)? numFaces : 1);
     image_desc.label = label.c_str();
 
+    // a loading thread made the levels, which follow the only face
+    hasMipmaps = hasMipmaps && mipmaps && numFaces == 1;
+    size_t firstSize = size[0];
+    if (hasMipmaps){
+        firstSize = TextureData::getMipmapsSize(width, height, colorFormat, 1, image_desc.num_mipmaps);
+    }
+
     // all faces of a mip level must be in one contiguous memory block, and a
     // queued upload reads it later, when the source can be gone
     unsigned char* combined = NULL;
     if (numFaces > 1 || Engine::isAsyncThread()){
-        size_t total_size = 0;
-        for (int f = 0; f < numFaces; f++){
+        size_t total_size = firstSize;
+        for (int f = 1; f < numFaces; f++){
             total_size += size[f];
         }
         combined = (unsigned char*)malloc(total_size);
-        size_t offset = 0;
-        for (int f = 0; f < numFaces; f++){
+        memcpy(combined, data[0], firstSize);
+        size_t offset = firstSize;
+        for (int f = 1; f < numFaces; f++){
             memcpy(combined + offset, data[f], size[f]);
             offset += size[f];
         }
@@ -417,7 +357,7 @@ void SokolTexture::makeTexture(
         image_desc.data.size = total_size;
     }else{
         image_desc.data.ptr = data[0];
-        image_desc.data.size = size[0];
+        image_desc.data.size = firstSize;
     }
 
     // sokol has no unorm16 textures on GLES3 and WebGL
@@ -426,7 +366,19 @@ void SokolTexture::makeTexture(
         converted = unorm16ToFloat(&image_desc);
     }
 
-    void* levels = mipmaps ? generateMipmaps(image_desc) : NULL;
+    // only of data that is sent as it came
+    uploading = inParts && !combined && !converted && (!mipmaps || hasMipmaps) && image.id == SG_INVALID_ID &&
+                image_desc.data.size > ResourceLoadingBudget::UPLOAD_PART;
+    if (uploading){
+        uploaded = 0;
+        image = sg_alloc_image();
+        SokolBuffer::initEmptyImage(image, image_desc);
+        createTextureView(image_desc.label);
+        uploading = sg_query_image_state(image) != SG_RESOURCESTATE_FAILED;
+        return;
+    }
+
+    void* levels = (mipmaps && !hasMipmaps) ? generateMipmaps(image_desc) : NULL;
     makeImage(image_desc);
     // must come after image creation: in the synchronous path scheduleCleanup
     // frees immediately, and the data is only consumed inside sg_make_image
@@ -441,6 +393,40 @@ void SokolTexture::makeTexture(
     }
 }
 
+bool SokolTexture::isUploading(TextureData& data) const{
+    return uploading && data.getWidth() == sg_query_image_width(image) && data.getHeight() == sg_query_image_height(image) &&
+           int(data.getSize()) == sg_query_surface_pitch(sg_query_image_pixelformat(image), data.getWidth(), data.getHeight(), 1) &&
+           (data.hasMipmaps() || !mipmaps);
+}
+
+bool SokolTexture::uploadPart(TextureData& data){
+    const sg_pixel_format format = sg_query_image_pixelformat(image);
+    const int numMipmaps = sg_query_image_num_mipmaps(image);
+    size_t room = ResourceLoadingBudget::UPLOAD_PART;
+    size_t start = 0; // of the level
+    bool sent = false;
+    for (int level = 0; level < numMipmaps; level++){
+        const int width = std::max(sg_query_image_width(image) >> level, 1);
+        const int height = std::max(sg_query_image_height(image) >> level, 1);
+        const size_t pitch = sg_query_row_pitch(format, width, 1);
+        const size_t end = start + pitch * height;
+        if (uploaded < end){
+            const int y = int((uploaded - start) / pitch);
+            const int rows = int(std::min(size_t(height - y), room / pitch));
+            const sg_range bytes = {static_cast<const char*>(data.getData()) + uploaded, rows * pitch};
+            if (rows == 0 || !SokolBuffer::writeRows(image, level, y, width, rows, bytes)) return sent;
+            uploaded += bytes.size;
+            room -= bytes.size;
+            sent = true;
+            if (uploaded < end) return true;
+        }
+        start = end;
+    }
+
+    uploading = !SokolBuffer::finishImage(image);
+    return sent;
+}
+
 // remade under the same handles, so bindings see it
 void SokolTexture::makeImage(const sg_image_desc& desc){
     if (!canRemake()){
@@ -449,7 +435,8 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
             destroyImage();
             image = SokolCmdQueue::add_command_make_image(desc);
         }else{
-            image = sg_make_image(desc);
+            image = sg_alloc_image();
+            SokolBuffer::initImage(image, desc);
         }
         createTextureView(desc.label);
         return;
@@ -461,8 +448,9 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
 
     sg_uninit_view(view);
     sg_uninit_image(image);
-    sg_init_image(image, &desc);
+    SokolBuffer::initImage(image, desc);
     sg_init_view(view, &view_desc);
+    SokolObject::resetAppliedState();
 }
 
 // made on this thread, valid or failed: not one still queued
@@ -477,19 +465,9 @@ bool SokolTexture::canRemake(){
            (viewState == SG_RESOURCESTATE_VALID || viewState == SG_RESOURCESTATE_FAILED);
 }
 
-bool SokolTexture::createStreamTexture(const std::string& label, int width, int height, sg_pixel_format pixelFormat, sg_filter filter, sg_wrap wrap){
-    sg_image_desc imageDesc = {};
+bool SokolTexture::createStreamTexture(const std::string& label, sg_image_desc imageDesc, sg_sampler_desc samplerDesc){
     imageDesc.usage.copy_dst = true;
-    imageDesc.width = width;
-    imageDesc.height = height;
-    imageDesc.pixel_format = pixelFormat;
     imageDesc.label = label.c_str();
-
-    sg_sampler_desc samplerDesc = {};
-    samplerDesc.min_filter = filter;
-    samplerDesc.mag_filter = filter;
-    samplerDesc.wrap_u = wrap;
-    samplerDesc.wrap_v = wrap;
 
     if (Engine::isAsyncThread()){
         image = SokolCmdQueue::add_command_make_image(imageDesc);
@@ -503,7 +481,16 @@ bool SokolTexture::createStreamTexture(const std::string& label, int width, int 
 }
 
 bool SokolTexture::createDynamicTexture(const std::string& label, int width, int height){
-    return createStreamTexture(label, width, height, SG_PIXELFORMAT_RGBA32F, SG_FILTER_NEAREST, SG_WRAP_CLAMP_TO_EDGE);
+    sg_image_desc imageDesc = {};
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.pixel_format = SG_PIXELFORMAT_RGBA32F;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = samplerDesc.mag_filter = SG_FILTER_NEAREST;
+    samplerDesc.wrap_u = samplerDesc.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
 }
 
 bool SokolTexture::createDynamicTexture(const std::string& label, int width, int height, ColorFormat colorFormat,
@@ -518,7 +505,36 @@ bool SokolTexture::createDynamicTexture(const std::string& label, int width, int
         return false;
     }
 
-    return createStreamTexture(label, width, height, pixelFormat, getFilter(filter), getWrap(wrap));
+    sg_image_desc imageDesc = {};
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.pixel_format = pixelFormat;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = samplerDesc.mag_filter = getFilter(filter);
+    samplerDesc.wrap_u = samplerDesc.wrap_v = getWrap(wrap);
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
+}
+
+bool SokolTexture::createDynamicTextureArray(const std::string& label, int width, int height, int layers, int numMipmaps,
+            TextureFilter minFilter, TextureWrap wrap){
+    sg_image_desc imageDesc = {};
+    imageDesc.type = SG_IMAGETYPE_ARRAY;
+    imageDesc.width = width;
+    imageDesc.height = height;
+    imageDesc.num_slices = layers;
+    imageDesc.num_mipmaps = numMipmaps;
+    imageDesc.pixel_format = SG_PIXELFORMAT_RGBA16F;
+
+    sg_sampler_desc samplerDesc = {};
+    samplerDesc.min_filter = getFilter(minFilter);
+    samplerDesc.mag_filter = SG_FILTER_LINEAR;
+    samplerDesc.mipmap_filter = getFilterMipmap(minFilter);
+    samplerDesc.max_anisotropy = getMaxAnisotropy(minFilter, TextureFilter::LINEAR);
+    samplerDesc.wrap_u = samplerDesc.wrap_v = getWrap(wrap);
+
+    return createStreamTexture(label, imageDesc, samplerDesc);
 }
 
 void SokolTexture::updateTexture(const void* data, size_t size){
@@ -540,11 +556,7 @@ bool SokolTexture::createTextureCubeWithMips(
             TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
 
     sg_pixel_format pixelFormat;
-    if (colorFormat == ColorFormat::RGBA){
-        pixelFormat = SG_PIXELFORMAT_RGBA8;
-    }else if (colorFormat == ColorFormat::RED){
-        pixelFormat = SG_PIXELFORMAT_R8;
-    }else{
+    if (!getImageFormat(colorFormat, pixelFormat) || pixelFormat == SG_PIXELFORMAT_R16){
         Log::error("Renders only support 8bpp and 32bpp textures");
         return false;
     }
@@ -586,7 +598,8 @@ bool SokolTexture::createTextureCubeWithMips(
         image = SokolCmdQueue::add_command_make_image(image_desc);
         sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
     }else{
-        image = sg_make_image(image_desc);
+        image = sg_alloc_image();
+        SokolBuffer::initImage(image, image_desc);
         sampler = sg_make_sampler(sampler_desc);
     }
 
@@ -817,6 +830,7 @@ void SokolTexture::destroyImage(){
 
     image.id = SG_INVALID_ID;
     view.id = SG_INVALID_ID;
+    uploading = false;
 }
 
 void SokolTexture::destroyTexture(){
@@ -901,7 +915,7 @@ ColorFormat SokolTexture::getColorFormat() const{
 }
 
 bool SokolTexture::isCreated(){
-    if (image.id != SG_INVALID_ID && sg_isvalid()) {
+    if (image.id != SG_INVALID_ID && !uploading && sg_isvalid()) {
         return sg_query_image_state(image) == SG_RESOURCESTATE_VALID;
     }
 

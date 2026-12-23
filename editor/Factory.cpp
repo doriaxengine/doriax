@@ -1838,6 +1838,7 @@ std::string editor::Factory::createSkyComponent(int indentSpaces, EntityRegistry
         code << formatTexture(indentSpaces, sky.texture, "sky.texture", projectPath);
     }
     code << ind << "sky.color = " << formatVector4(sky.color) << ";\n";
+    code << ind << "sky.intensity = " << formatFloat(sky.intensity) << ";\n";
     code << ind << "sky.rotation = " << formatFloat(sky.rotation) << ";\n";
     code << ind << "sky.visible = " << formatBool(sky.visible) << ";\n";
     if (!sky.shader.empty())
@@ -1858,14 +1859,21 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "WaterComponent water;\n";
     code << ind << "water.size = " << formatVector2(water.size) << ";\n";
     code << ind << "water.subdivisions = " << formatUInt(water.subdivisions) << ";\n";
+    code << ind << "water.adaptiveGrid = " << formatBool(water.adaptiveGrid) << ";\n";
     code << ind << "water.shallowColor = " << formatVector3(water.shallowColor) << ";\n";
     code << ind << "water.deepColor = " << formatVector3(water.deepColor) << ";\n";
     code << ind << "water.depthFade = " << formatFloat(water.depthFade) << ";\n";
+    code << ind << "water.waveType = WaterWaveType::" << ((water.waveType == WaterWaveType::OCEAN) ? "OCEAN" : "SIMPLE") << ";\n";
     code << ind << "water.waveHeight = " << formatFloat(water.waveHeight) << ";\n";
     code << ind << "water.waveLength = " << formatFloat(water.waveLength) << ";\n";
     code << ind << "water.waveSpeed = " << formatFloat(water.waveSpeed) << ";\n";
     code << ind << "water.waveDirection = " << formatFloat(water.waveDirection) << ";\n";
     code << ind << "water.waveSteepness = " << formatFloat(water.waveSteepness) << ";\n";
+    code << ind << "water.waveSpread = " << formatFloat(water.waveSpread) << ";\n";
+    code << ind << "water.waveResolution = " << formatUInt(water.waveResolution) << ";\n";
+    code << ind << "water.surfHeight = " << formatFloat(water.surfHeight) << ";\n";
+    code << ind << "water.surfPeriod = " << formatFloat(water.surfPeriod) << ";\n";
+    code << ind << "water.groundMask = " << formatUInt(water.groundMask) << ";\n";
     code << formatTexture(indentSpaces, water.normalTexture, "water.normalTexture", projectPath);
     code << ind << "water.normalScale = " << formatFloat(water.normalScale) << ";\n";
     code << ind << "water.normalStrength = " << formatFloat(water.normalStrength) << ";\n";

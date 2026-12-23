@@ -87,7 +87,7 @@ namespace doriax::editor{
         uint32_t sceneId;
         ComponentType type;
         std::string propertyName;
-        bool wasModified;
+        ModifiedMark wasModified;
         std::function<void()> onValueChanged;
 
         std::map<Entity,PropertyCmdValue<T>> values;
@@ -223,7 +223,7 @@ namespace doriax::editor{
                             values[otherEntity] = otherValue;
                         }
                     }
-                    wasModified = wasModified && otherCmd->wasModified;
+                    wasModified = otherCmd->wasModified;
                     // Keep the most recent callback
                     if (otherCmd->onValueChanged) {
                         onValueChanged = otherCmd->onValueChanged;

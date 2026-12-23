@@ -28,7 +28,10 @@ namespace doriax{
         static std::string getRenderId(const std::string& id, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV);
 
         static std::shared_ptr<TextureRender> get(const std::string& id);
-        static std::shared_ptr<TextureRender> get(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>> &data, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV);
+        // a large one that is still being sent in parts
+        static std::shared_ptr<TextureRender> getUploading(const std::string& id);
+        // with inParts a large one can come still uploading, and each call goes on with it
+        static std::shared_ptr<TextureRender> get(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>> &data, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool inParts = false);
         static void add(const std::string& id, std::shared_ptr<TextureRender> render);
         static void remove(const std::string& id);
         // also the id's sampler variants

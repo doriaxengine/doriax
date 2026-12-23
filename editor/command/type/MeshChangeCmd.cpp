@@ -49,7 +49,7 @@ bool editor::MeshChangeCmd::mergeWith(editor::Command* otherCommand){
         if (sceneId == otherCmd->sceneId && entity == otherCmd->entity){
             this->oldMesh = otherCmd->oldMesh;
 
-            this->wasModified = this->wasModified && otherCmd->wasModified;
+            this->wasModified = otherCmd->wasModified;
             return true;
         }
     }

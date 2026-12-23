@@ -69,7 +69,7 @@ bool editor::ComponentToBundleLocalCmd::mergeWith(Command* otherCommand){
                 entities.push_back(otherEntity);
             }
 
-            wasModified = wasModified && otherCmd->wasModified;
+            wasModified = otherCmd->wasModified;
 
             return true;
         }

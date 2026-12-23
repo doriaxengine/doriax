@@ -238,6 +238,9 @@ namespace doriax {
             uint32_t drawCalls = 0;
             uint32_t instances = 0;
             uint64_t triangles = 0;
+            // ms spent loading on the main thread, and its longest load
+            float loadingTime = 0.0f;
+            float longestLoad = 0.0f;
         };
 
     private:
@@ -466,6 +469,8 @@ namespace doriax {
 
         static void setAsyncLoading(bool enable);
         static bool isAsyncLoading();
+        // loads may wait for later frames, on workers or not
+        static bool isDeferredLoading();
 
         static void startAsyncThread();
         static void commitThreadQueue();
@@ -484,6 +489,8 @@ namespace doriax {
 
         static void setFramebuffer(Framebuffer* framebuffer);
         static Framebuffer* getFramebuffer();
+        // Vulkan draws stacked scenes offscreen, and a loading scene stacks the one it covers
+        static bool canStackOffscreen();
         static void clearPools();
         // Drops pool entries no longer referenced (e.g. after scenes are destroyed on project switch)
         static void clearUnusedPools();

@@ -5,6 +5,7 @@
 
 #include "Engine.h"
 #include "Log.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 
@@ -105,7 +106,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::strin
 	return shared;
 }
 
-TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap) {
+TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool mipmaps) {
     TextureLoadResult result;
     result.id = id;
 
@@ -140,21 +141,19 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
             if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 // Build finished, move to cache
                 try {
-                    auto& shared = getMap()[id];
-                    shared = future.get();
-                    pendingBuilds.erase(it);
-                    addFileCopy(id, shared);
-
-                    result.state = ResourceLoadState::Finished;
-                    result.data = shared;
-                    return result;
+                    result = future.get();
                 } catch (const std::exception& e) {
-                    pendingBuilds.erase(it);
-
                     result.state = ResourceLoadState::Failed;
                     result.errorMessage = e.what();
-                    return result;
                 }
+                pendingBuilds.erase(it);
+
+                result.id = id;
+                if (result.data) {
+                    getMap()[id] = result.data;
+                    addFileCopy(id, result.data);
+                }
+                return result;
             } else if (future.valid()) {
                 // Still building
                 result.state = ResourceLoadState::Loading;
@@ -180,30 +179,34 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         ResourceProgress::startBuild(load.token->buildId, ResourceType::Texture, textureName);
 
         load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
-            [paths, numFaces, fixAlphaBorder, heightMap, token = load.token]() {
-                return loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, token.get());
+            [paths, numFaces, fixAlphaBorder, heightMap, mipmaps, token = load.token]() {
+                return loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, mipmaps, token.get());
             }
         );
 
     } else {
-        // Synchronous loading remains the same
-        try {
-            auto shared = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
-            {
-                std::lock_guard<std::mutex> lock(getCacheMutex());
-                getMap()[id] = shared;
-                files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
-                addFileCopy(id, shared);
-            }
-
-            result.state = ResourceLoadState::Finished;
-            result.data = shared;
+        // deferred without workers, a few per frame
+        if (!ResourceLoadingBudget::canProcess()) {
+            result.state = ResourceLoadState::Loading;
             return result;
+        }
+
+        try {
+            ResourceLoadingBudget::Scope budget;
+            result = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, false, nullptr);
         } catch (const std::exception& e) {
             result.state = ResourceLoadState::Failed;
             result.errorMessage = e.what();
-            return result;
         }
+
+        result.id = id;
+        if (result.data) {
+            std::lock_guard<std::mutex> lock(getCacheMutex());
+            getMap()[id] = result.data;
+            files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
+            addFileCopy(id, result.data);
+        }
+        return result;
     }
 
     result.state = ResourceLoadState::Loading;
@@ -228,7 +231,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
     }
 
     try {
-        return loadTextureInternal(source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, nullptr);
+        return loadTextureInternal(source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, false, nullptr).data;
     } catch (const std::exception&) {
         // logged where it failed
         return nullptr;
@@ -294,14 +297,35 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     return changed || !found;
 }
 
-std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token) {
-    const uint64_t buildId = token ? token->buildId : 0;
+TextureLoadResult TextureDataPool::loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool mipmaps, const ResourceLoadToken* token) {
+    TextureLoadResult result;
+    result.state = ResourceLoadState::Failed;
 
-    if (token) {
-        // Calculate starting progress based on number of faces
-        // Single face: start at 0.5, Multiple faces: start proportionally
-        float startProgress = numFaces == 1 ? 0.5f : (1.0f / (numFaces * 2.0f));
-        token->step(startProgress);
+    // no exceptions, web builds abort on them
+    auto fail = [&](const std::string& message) {
+        if (token) {
+            ResourceProgress::failBuild(token->buildId);
+        }
+        Log::error("%s", message.c_str());
+        result.errorMessage = message;
+        return result;
+    };
+    auto finish = [&](const std::shared_ptr<std::array<TextureData,6>>& shared) {
+        if (token) {
+            if (!token->step(1.0f)) {
+                return result;
+            }
+            ResourceProgress::completeBuild(token->buildId);
+        }
+        result.state = ResourceLoadState::Finished;
+        result.data = shared;
+        return result;
+    };
+
+    // Calculate starting progress based on number of faces
+    // Single face: start at 0.5, Multiple faces: start proportionally
+    if (token && !token->step(numFaces == 1 ? 0.5f : (1.0f / (numFaces * 2.0f)))) {
+        return result;
     }
 
     auto shared = std::make_shared<std::array<TextureData,6>>();
@@ -319,52 +343,29 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
 
     if (numFaces == 6 && isSingleFileCube) {
         if (!TextureData::loadCubeMapFromSingleFile(paths[0].c_str(), data)){
-            if (token) {
-                ResourceProgress::failBuild(buildId);
-            }
-            Log::error("Failed to load cube texture from file: %s", paths[0].c_str());
-            throw std::runtime_error("Failed to load cube texture from file: " + paths[0]);
+            return fail("Failed to load cube texture from file: " + paths[0]);
         }
 
         std::string validationError = validateTextureFaces(data, numFaces);
         if (!validationError.empty()) {
-            if (token) {
-                ResourceProgress::failBuild(buildId);
-            }
-            Log::error("%s in cubemap: %s", validationError.c_str(), paths[0].c_str());
-            throw std::runtime_error(validationError + " in cubemap: " + paths[0]);
+            return fail(validationError + " in cubemap: " + paths[0]);
         }
 
-        if (token) {
-            token->step(1.0f);
-            ResourceProgress::completeBuild(buildId);
-        }
-
-        return shared;
+        return finish(shared);
     }
 
     for (size_t f = 0; f < numFaces; f++) {
         if (paths[f].empty()) {
-            if (token) {
-                ResourceProgress::failBuild(buildId);
-            }
-            Log::error("Texture is missing texture for face %zu", f);
-            throw std::runtime_error("Texture is missing texture for face " + std::to_string(f));
+            return fail("Texture is missing texture for face " + std::to_string(f));
         }
 
         bool success = heightMap ? data[f].loadHeightMapFromFile(paths[f].c_str())
                                  : data[f].loadTextureFromFile(paths[f].c_str());
         if (!success) {
-            if (token) {
-                ResourceProgress::failBuild(buildId);
-            }
             if (numFaces == 1){
-                Log::error("Failed to load texture from file: %s", paths[f].c_str());
-                throw std::runtime_error("Failed to load texture from file: " + paths[f]);
-            }else{
-                Log::error("Failed to load texture face %zu from file: %s", f, paths[f].c_str());
-                throw std::runtime_error("Failed to load texture face " + std::to_string(f) + " from file: " + paths[f]);
+                return fail("Failed to load texture from file: " + paths[f]);
             }
+            return fail("Failed to load texture face " + std::to_string(f) + " from file: " + paths[f]);
         }
 
         if (fixAlphaBorder) {
@@ -394,25 +395,30 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::loadTextureInternal(
                 faceProgress = startProgress + (workingRange * (f + 1) / static_cast<float>(numFaces));
             }
 
-            token->step(faceProgress);
+            if (!token->step(faceProgress)) {
+                return result;
+            }
+        }
+    }
+
+    // a cube has one format for its faces
+    const bool allHDR = std::all_of(data.begin(), data.begin() + numFaces, [](TextureData& face) { return face.getColorFormat() == ColorFormat::RGB9E5; });
+    if (!allHDR) {
+        for (size_t f = 0; f < numFaces; f++) {
+            data[f].convertHDRToRGBA();
         }
     }
 
     std::string validationError = validateTextureFaces(data, numFaces);
     if (!validationError.empty()) {
-        if (token) {
-            ResourceProgress::failBuild(buildId);
-        }
-        Log::error("%s", validationError.c_str());
-        throw std::runtime_error(validationError);
+        return fail(validationError);
     }
 
-    if (token) {
-        token->step(1.0f);  // Completing
-        ResourceProgress::completeBuild(buildId);
+    if (mipmaps) {
+        data[0].generateMipmaps();
     }
 
-    return shared;
+    return finish(shared);
 }
 
 std::string TextureDataPool::getTextureDisplayName(const std::string& path) {

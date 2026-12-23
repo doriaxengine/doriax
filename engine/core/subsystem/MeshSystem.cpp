@@ -29,6 +29,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -36,6 +37,10 @@
 #include "tiny_gltf.h"
 #include "stb_image_resize2.h"
 #include "pool/ObjModelData.h"
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+#include <emscripten/threading.h>
+#endif
 
 using namespace doriax;
 
@@ -225,6 +230,22 @@ std::vector<std::pair<MeshComponent*, unsigned int>> MeshSystem::getSubmeshRuns(
     return runs;
 }
 
+// each part under its name in the file, or the entity's
+std::vector<MeshSystem::SubmeshOverrides::Part> MeshSystem::getSubmeshParts(const ModelComponent& model) const {
+    std::vector<SubmeshOverrides::Part> parts;
+
+    unsigned int first = 0;
+    for (auto node = model.meshNodesMapping.rbegin(); node != model.meshNodesMapping.rend(); ++node) {
+        if (MeshComponent* mesh = scene->findComponent<MeshComponent>(node->second)) {
+            const std::string name = getModelNodeName(model, node->first);
+            parts.push_back({node->second, node->first, name.empty() ? scene->getEntityName(node->second) : name, first, mesh->numSubmeshes});
+            first += mesh->numSubmeshes;
+        }
+    }
+
+    return parts;
+}
+
 // Edited submeshes taken aside before a load rewrites them, under the ordinal of the primitive
 // that built each one so they are found again wherever the load puts them.
 MeshSystem::SubmeshOverrides MeshSystem::collectSubmeshOverrides(Entity entity, const ModelComponent& model) const {
@@ -233,26 +254,67 @@ MeshSystem::SubmeshOverrides MeshSystem::collectSubmeshOverrides(Entity entity, 
     for (auto const& [mesh, base] : getSubmeshRuns(entity, model)) {
         for (unsigned int i = 0; i < mesh->numSubmeshes; i++) {
             if (mesh->submeshes[i].overrideFields != 0) {
-                overrides.emplace(base + i, mesh->submeshes[i]);
+                overrides.submeshes.emplace(base + i, mesh->submeshes[i]);
             }
         }
+    }
+    if (!overrides.submeshes.empty()) {
+        overrides.parts = getSubmeshParts(model);
     }
 
     return overrides;
 }
 
+// The saved one of each part, used once: a kept entity first, then the name, then the node of a renamed part
+static std::vector<const MeshSystem::SubmeshOverrides::Part*> findSavedParts(const MeshSystem::SubmeshOverrides& overrides, const std::vector<MeshSystem::SubmeshOverrides::Part>& parts) {
+    std::set<std::string> names;
+    for (const auto& part : parts) {
+        if (!part.name.empty()) names.insert(part.name);
+    }
+
+    std::vector<const MeshSystem::SubmeshOverrides::Part*> found(parts.size(), nullptr);
+    std::set<const MeshSystem::SubmeshOverrides::Part*> used;
+    auto find = [&](auto matches) {
+        for (size_t i = 0; i < parts.size(); i++) {
+            for (size_t s = 0; !found[i] && s < overrides.parts.size(); s++) {
+                const auto& saved = overrides.parts[s];
+                if (matches(saved, parts[i]) && used.insert(&saved).second) found[i] = &saved;
+            }
+        }
+    };
+
+    find([](const auto& saved, const auto& part) { return saved.entity == part.entity; });
+    find([](const auto& saved, const auto& part) { return saved.node == part.node && saved.name == part.name; });
+    find([](const auto& saved, const auto& part) { return saved.name == part.name; });
+    find([&](const auto& saved, const auto& part) { return saved.node == part.node && names.count(saved.name) == 0; });
+    return found;
+}
+
 // Puts the edited fields back on the meshes the load rebuilt.
 void MeshSystem::applySubmeshOverrides(const SubmeshOverrides& overrides, Entity entity, const ModelComponent& model) const {
-    if (overrides.empty()) {
+    if (overrides.submeshes.empty()) {
         return;
     }
 
-    for (auto const& [mesh, base] : getSubmeshRuns(entity, model)) {
-        for (unsigned int i = 0; i < mesh->numSubmeshes; i++) {
-            auto found = overrides.find(base + i);
-            if (found != overrides.end()) {
+    auto apply = [&](Entity part, unsigned int first, unsigned int count) {
+        MeshComponent* mesh = scene->findComponent<MeshComponent>(part);
+        for (unsigned int i = 0; mesh && i < std::min(count, mesh->numSubmeshes); i++) {
+            auto found = overrides.submeshes.find(first + i);
+            if (found != overrides.submeshes.end()) {
                 applySubmeshOverride(found->second, mesh->submeshes[i]);
             }
+        }
+    };
+
+    apply(entity, 0, std::numeric_limits<unsigned int>::max());
+
+    const std::vector<SubmeshOverrides::Part> parts = getSubmeshParts(model);
+    const std::vector<const SubmeshOverrides::Part*> savedParts = findSavedParts(overrides, parts);
+    for (size_t i = 0; i < parts.size(); i++) {
+        // merged until now, only the order tells them apart
+        const SubmeshOverrides::Part* saved = overrides.parts.empty() ? &parts[i] : savedParts[i];
+        if (saved) {
+            apply(parts[i].entity, saved->first, saved->count);
         }
     }
 }
@@ -379,13 +441,13 @@ MeshSystem::MeshSettingsByNode MeshSystem::collectMeshSettings(Entity entity, co
 }
 
 // Like the restored attachments: same index and name, then the name, then the index
-static MeshSystem::MeshSettingsByNode::const_iterator findNodeSettings(const MeshSystem::MeshSettingsByNode& settings, int node, const std::string& name) {
+static MeshSystem::MeshSettingsByNode::const_iterator findNodeSettings(const MeshSystem::MeshSettingsByNode& settings, int node, const std::string& name, const std::set<std::string>& names) {
     auto found = settings.find({node, name});
     if (found == settings.end() && !name.empty()) {
         found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.second == name; });
     }
     if (found == settings.end()) {
-        found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.first == node; });
+        found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.first == node && names.count(saved.first.second) == 0; });
     }
     return found;
 }
@@ -400,9 +462,14 @@ void MeshSystem::applyMeshSettings(const MeshSettingsByNode& settings, Entity en
     if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)) {
         setMeshSettings(modelSettings->second, *mesh);
     }
+    std::set<std::string> names;
+    for (const auto& node : model.meshNodesMapping) {
+        const std::string name = getModelNodeName(model, node.first);
+        if (!name.empty()) names.insert(name);
+    }
     for (const auto& node : model.meshNodesMapping) {
         if (MeshComponent* mesh = scene->findComponent<MeshComponent>(node.second)) {
-            auto found = findNodeSettings(settings, node.first, getModelNodeName(model, node.first));
+            auto found = findNodeSettings(settings, node.first, getModelNodeName(model, node.first), names);
             setMeshSettings((found != settings.end() ? found : modelSettings)->second, *mesh);
         }
     }
@@ -1434,10 +1501,6 @@ std::string MeshSystem::getAsyncModelLoadKey(const std::string& filename) const{
     return getAsyncModelLoadKey(scene, filename);
 }
 
-bool MeshSystem::isAsyncModelLoadPending(const std::string& filename) const{
-    return isModelPreloading(filename) || isAsyncModelLoadPending(scene, filename);
-}
-
 bool MeshSystem::isAsyncModelLoadPending(const Scene* scene, const std::string& filename){
     const std::string key = getAsyncModelLoadKey(scene, filename);
     std::lock_guard<std::mutex> lock(getAsyncModelMutex());
@@ -1446,11 +1509,6 @@ bool MeshSystem::isAsyncModelLoadPending(const Scene* scene, const std::string& 
 
 bool MeshSystem::isModelPreloading(const std::string& filename){
     return isAsyncModelLoadPending(nullptr, filename);
-}
-
-bool MeshSystem::takePreloadedModel(const std::string& filename){
-    std::shared_ptr<void> data;
-    return !isModelPreloading(filename) || (preloadModel(filename, data) && data);
 }
 
 bool MeshSystem::hasPendingAsyncModelLoads() const{
@@ -1520,6 +1578,14 @@ void MeshSystem::releaseModelLoad(const std::string& key){
     }
 }
 
+// the file it was still loading
+void MeshSystem::releaseModelLoad(ModelComponent& model){
+    if (!model.loadingFilename.empty()){
+        releaseModelLoad(getAsyncModelLoadKey(model.loadingFilename));
+        model.loadingFilename.clear();
+    }
+}
+
 // Decodes one image that SetImagesAsIs left still encoded in image.image.
 void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension) {
     if (image.image.empty()) {
@@ -1574,6 +1640,12 @@ void MeshSystem::parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers) {
     if (maxWorkers > 0) {
         workers = std::min(workers, maxWorkers);
     }
+#ifdef __EMSCRIPTEN_PTHREADS__
+    // a browser starts no thread while its main one waits
+    if (emscripten_is_main_browser_thread()) {
+        workers = 1;
+    }
+#endif
 
     std::atomic<size_t> next{0};
     auto worker = [&]() {
@@ -1643,6 +1715,10 @@ std::shared_ptr<std::array<TextureData,6>> MeshSystem::buildGLTFTextureFaces(tin
     auto faces = std::make_shared<std::array<TextureData,6>>();
     faces->at(0) = TextureData(image.width, image.height, static_cast<unsigned int>(imageSize), colorFormat, image.component, imageCopy);
     faces->at(0).setDataOwned(true); // single owner; copies above are shallow with dataOwned=false
+    if (Engine::isAsyncLoading() && isValidGLTFIndex(tex.sampler, model.samplers) &&
+            Texture::usesMipmaps(convertFilter(model.samplers[tex.sampler].minFilter))) {
+        faces->at(0).generateMipmaps();
+    }
     return faces;
 }
 
@@ -1652,6 +1728,18 @@ void MeshSystem::setObjFileReader(){
     std::call_once(set, [](){
         tinyobj::FileReader::externalFunc = readFileToString;
     });
+}
+
+bool MeshSystem::loadOBJFile(const std::string& filename, ObjModelData& data, std::string& warn, std::string& err){
+    setObjFileReader();
+    const std::string baseDir = FileData::getBaseDir(filename);
+    const bool loaded = tinyobj::LoadObj(&data.attrib, &data.shapes, &data.materials, &warn, &err, filename.c_str(), baseDir.c_str());
+    // a file that cannot be read parses as an empty one
+    if (loaded && data.shapes.empty()){
+        err += "The file is missing or has no geometry";
+        return false;
+    }
+    return loaded;
 }
 
 std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token){
@@ -1671,10 +1759,8 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
         ResourceProgress::updateProgress(buildId, 0.1f);
 
         if (obj){
-            setObjFileReader();
-            std::string baseDir = FileData::getBaseDir(filename);
             result->objModel = std::make_shared<ObjModelData>();
-            result->success = tinyobj::LoadObj(&result->objModel->attrib, &result->objModel->shapes, &result->objModel->materials, &result->warn, &result->err, filename.c_str(), baseDir.c_str());
+            result->success = loadOBJFile(filename, *result->objModel, result->warn, result->err);
         }else{
             result->gltfModel = std::make_shared<tinygltf::Model>();
 
@@ -1725,6 +1811,11 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
                         result->prebuiltTextures[i] = { texKeys[i], it->second };
                     }
                 }
+
+                // on the main thread it would only move the work to this frame
+                if (Engine::isAsyncLoading() && !cancelled()) {
+                    prepareGLTFGeometry(result->gltfModel);
+                }
             }
         }
 
@@ -1743,7 +1834,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
     return result;
 }
 
-std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj){
+ResourceLoadState MeshSystem::pollOrStartAsyncModelLoad(const Scene* scene, const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result){
     const std::string key = getAsyncModelLoadKey(scene, filename);
 
     std::shared_future<std::shared_ptr<AsyncModelLoadResult>> future;
@@ -1763,7 +1854,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
                 }
             ).share();
 
-            return nullptr;
+            return ResourceLoadState::Loading;
         }
 
         it->second.poll();
@@ -1776,14 +1867,14 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
         auto& pendingModelLoads = getPendingModelLoads();
         pendingModelLoads.erase(key);
         ResourceProgress::failBuild(buildId);
-        return nullptr;
+        return ResourceLoadState::Failed;
     }
 
     if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready || !ResourceLoadingBudget::canProcess()){
-        return nullptr;
+        return ResourceLoadState::Loading;
     }
 
-    std::shared_ptr<AsyncModelLoadResult> result = future.get();
+    result = future.get();
     {
         std::lock_guard<std::mutex> lock(getAsyncModelMutex());
         auto& pendingModelLoads = getPendingModelLoads();
@@ -1792,7 +1883,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
 
     if (!result){
         ResourceProgress::failBuild(buildId);
-        return nullptr;
+        return ResourceLoadState::Failed;
     }
 
     if (!result->warn.empty()){
@@ -1815,15 +1906,15 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::pollOrStartAsyncMo
         if (!obj && result->err.empty()){
             Log::verbose("Failed to load glTF: %s", filename.c_str());
         }
-        return result;
+        return ResourceLoadState::Failed;
     }
 
-    return result;
+    return ResourceLoadState::Finished;
 }
 
 bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>& data){
     // parsing on this thread would stall the game
-    if (!Engine::isAsyncLoading()){
+    if (!Engine::isDeferredLoading()){
         return true;
     }
 
@@ -1840,14 +1931,22 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
         return true;
     }
 
-    std::shared_ptr<AsyncModelLoadResult> result = pollOrStartAsyncModelLoad(nullptr, filename, obj);
-    if (!result){
-        // no result is a load still running, unless it could not start
-        return !isModelPreloading(filename);
+    if (!Engine::isAsyncLoading()){
+        // without workers, in the frame budget
+        if (!ResourceLoadingBudget::canProcess()){
+            return false;
+        }
+        ResourceLoadingBudget::Scope budget;
+        if (const auto swap = parseModelFile(filename)){
+            data = swap();
+        }
+        return true;
     }
 
-    if (!result->success){
-        return true;
+    std::shared_ptr<AsyncModelLoadResult> result;
+    const ResourceLoadState state = pollOrStartAsyncModelLoad(nullptr, filename, obj, result);
+    if (state != ResourceLoadState::Finished){
+        return state == ResourceLoadState::Failed;
     }
 
     // the worker leaves the build open for the scene that uses the model
@@ -1855,6 +1954,67 @@ bool MeshSystem::preloadModel(const std::string& filename, std::shared_ptr<void>
 
     data = poolModelResult(poolKey, *result);
     return true;
+}
+
+ResourceLoadState MeshSystem::requestModelFile(const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result){
+    // a preload of the file fills ModelPool, parsing it here too would double the work
+    if (isModelPreloading(filename)){
+        std::shared_ptr<void> data;
+        if (!preloadModel(filename, data)){
+            return ResourceLoadState::Loading;
+        }
+        if (!data){
+            return ResourceLoadState::Failed;
+        }
+    }
+
+    // If parsed data is already cached, skip the async background-thread entirely.
+    const std::string poolKey = getModelFilenameKey(filename);
+    if (obj ? ModelPool::getObj(poolKey) != nullptr : ModelPool::getGLTF(poolKey) != nullptr){
+        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
+        return ResourceLoadState::Finished;
+    }
+
+    return pollOrStartAsyncModelLoad(scene, filename, obj, result);
+}
+
+void MeshSystem::prepareGLTFGeometry(const std::shared_ptr<tinygltf::Model>& model){
+    // as the build binds it
+    auto getStream = [&](const tinygltf::Primitive& primitive, const char* name, ExternalBuffer& buffer) -> VertexStream {
+        auto it = primitive.attributes.find(name);
+        if (it == primitive.attributes.end() || !isValidGLTFIndex(it->second, model->accessors)) return {};
+
+        const tinygltf::Accessor& accessor = model->accessors[it->second];
+        unsigned char* data = getGLTFViewData(*model, accessor.bufferView);
+        AttributeDataType dataType;
+        if (!data || !getGLTFDataType(accessor.componentType, dataType)) return {};
+
+        const tinygltf::BufferView& view = model->bufferViews[accessor.bufferView];
+        buffer.setData(data, view.byteLength);
+        buffer.setStride(accessor.ByteStride(view));
+        return {&buffer, Attribute(dataType, "", accessor.type, accessor.byteOffset, accessor.count, false, false)};
+    };
+
+    for (int i = 0; i < static_cast<int>(model->bufferViews.size()); i++){
+        if (model->bufferViews[i].target != 0 && getGLTFViewData(*model, i)){
+            ModelPool::getBufferHash(model, i);
+        }
+    }
+
+    for (const tinygltf::Node& node : model->nodes){
+        if (!isValidGLTFIndex(node.mesh, model->meshes)) continue;
+
+        const bool skinned = isValidGLTFIndex(node.skin, model->skins);
+        for (const tinygltf::Primitive& primitive : model->meshes[node.mesh].primitives){
+            ExternalBuffer buffers[3];
+            VertexStream position = getStream(primitive, "POSITION", buffers[0]);
+            if (!position.buffer || position.attribute.getDataType() != AttributeDataType::FLOAT) continue;
+
+            getVertexBoxes(model, position,
+                skinned ? getStream(primitive, "JOINTS_0", buffers[1]) : VertexStream(),
+                skinned ? getStream(primitive, "WEIGHTS_0", buffers[2]) : VertexStream());
+        }
+    }
 }
 
 std::shared_ptr<void> MeshSystem::poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result){
@@ -2006,24 +2166,44 @@ void MeshSystem::addSubmeshAttribute(Submesh& submesh, const std::string& buffer
     submesh.attributes[attribute] = attData;
 }
 
+unsigned char* MeshSystem::getGLTFViewData(tinygltf::Model& model, int bufferViewIndex){
+    if (!isValidGLTFIndex(bufferViewIndex, model.bufferViews)) {
+        return nullptr;
+    }
+
+    const tinygltf::BufferView& view = model.bufferViews[bufferViewIndex];
+    if (!isValidGLTFIndex(view.buffer, model.buffers)) {
+        return nullptr;
+    }
+
+    std::vector<unsigned char>& data = model.buffers[view.buffer].data;
+    if (view.byteOffset > data.size() || view.byteLength > data.size() - view.byteOffset) {
+        return nullptr;
+    }
+
+    return data.data() + view.byteOffset;
+}
+
+bool MeshSystem::getGLTFDataType(int componentType, AttributeDataType& dataType){
+    switch (componentType) {
+        case TINYGLTF_COMPONENT_TYPE_BYTE: dataType = AttributeDataType::BYTE; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: dataType = AttributeDataType::UNSIGNED_BYTE; return true;
+        case TINYGLTF_COMPONENT_TYPE_SHORT: dataType = AttributeDataType::SHORT; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: dataType = AttributeDataType::UNSIGNED_SHORT; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: dataType = AttributeDataType::UNSIGNED_INT; return true;
+        case TINYGLTF_COMPONENT_TYPE_FLOAT: dataType = AttributeDataType::FLOAT; return true;
+        default: return false;
+    }
+}
+
 bool MeshSystem::loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelComponent& model, const int stride, std::vector<std::string>& loadedBuffers){
-    if (!model.gltfModel || !isValidGLTFIndex(bufferViewIndex, model.gltfModel->bufferViews)) {
-        Log::error("Invalid GLTF buffer view index %i", bufferViewIndex);
+    unsigned char* data = model.gltfModel ? getGLTFViewData(*model.gltfModel, bufferViewIndex) : nullptr;
+    if (!data) {
+        Log::error("Invalid GLTF buffer view %i", bufferViewIndex);
         return false;
     }
 
     const tinygltf::BufferView &bufferView = model.gltfModel->bufferViews[bufferViewIndex];
-    if (!isValidGLTFIndex(bufferView.buffer, model.gltfModel->buffers)) {
-        Log::error("Invalid GLTF buffer index %i for buffer view %i", bufferView.buffer, bufferViewIndex);
-        return false;
-    }
-
-    std::vector<unsigned char>& bufferData = model.gltfModel->buffers[bufferView.buffer].data;
-    if (bufferView.byteOffset > bufferData.size() || bufferView.byteLength > bufferData.size() - bufferView.byteOffset) {
-        Log::error("Invalid GLTF buffer view range %i", bufferViewIndex);
-        return false;
-    }
-
     const std::string name = getBufferName(bufferViewIndex, model);
 
     if (std::find(loadedBuffers.begin(), loadedBuffers.end(), name) == loadedBuffers.end() && bufferView.target != 0) {
@@ -2040,7 +2220,7 @@ bool MeshSystem::loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelC
             mesh.eBuffers[mesh.numExternalBuffers].setType(BufferType::INDEX_BUFFER);
         }
 
-        mesh.eBuffers[mesh.numExternalBuffers].setData(bufferData.data() + bufferView.byteOffset, bufferView.byteLength);
+        mesh.eBuffers[mesh.numExternalBuffers].setData(data, bufferView.byteLength);
         mesh.eBuffers[mesh.numExternalBuffers].setStride(stride);
         mesh.eBuffers[mesh.numExternalBuffers].setName(name);
         mesh.eBuffers[mesh.numExternalBuffers].setRenderAttributes(false);
@@ -2397,23 +2577,23 @@ int MeshSystem::convertGLTFColorToVec4(const tinygltf::Accessor& accessor, Model
     return static_cast<int>(model.gltfModel->bufferViews.size()) - 1;
 }
 
-void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<int>& meshNodes) {
+void MeshSystem::remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const {
     std::map<int, Entity> previous;
-    for (const auto& node : model.meshNodesMapping) {
-        if (scene->findComponent<MeshComponent>(node.second)) {
+    for (const auto& node : mapping) {
+        if (scene->isEntityCreated(node.second)) {
             previous.insert(node);
         }
     }
-    model.meshNodesMapping.clear();
+    mapping.clear();
 
     auto claim = [&](int nodeIdx, std::map<int, Entity>::iterator entry) {
-        model.meshNodesMapping[nodeIdx] = entry->second;
+        mapping[nodeIdx] = entry->second;
         previous.erase(entry);
     };
 
     // Same index and name first, so an unchanged file keeps every pairing it had
     std::vector<int> unpaired;
-    for (int nodeIdx : meshNodes) {
+    for (int nodeIdx : nodes) {
         auto sameIndex = previous.find(nodeIdx);
         if (sameIndex != previous.end() && scene->getEntityName(sameIndex->second) == model.gltfModel->nodes[nodeIdx].name) {
             claim(nodeIdx, sameIndex);
@@ -2422,6 +2602,7 @@ void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<i
         }
     }
 
+    std::vector<int> unmatched;
     for (int nodeIdx : unpaired) {
         const std::string& nodeName = model.gltfModel->nodes[nodeIdx].name;
         auto match = previous.end();
@@ -2430,12 +2611,52 @@ void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<i
                 return scene->getEntityName(entry.second) == nodeName;
             });
         }
-        // Nodes without a name, and parts the user renamed, have only the index left
-        if (match == previous.end()) {
-            match = previous.find(nodeIdx);
-        }
         if (match != previous.end()) {
             claim(nodeIdx, match);
+        } else {
+            unmatched.push_back(nodeIdx);
+        }
+    }
+
+    // Nodes without a name, and parts the user renamed, have only the index left
+    for (int nodeIdx : unmatched) {
+        auto match = previous.find(nodeIdx);
+        if (match != previous.end()) {
+            claim(nodeIdx, match);
+        }
+    }
+
+    for (const auto& [nodeIdx, part] : previous) {
+        Log::warn("Model part '%s' is no longer in '%s' and became a plain entity",
+            scene->getEntityName(part).c_str(), model.filename.c_str());
+    }
+}
+
+void MeshSystem::remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const {
+    if (model.nodesIdMapping.empty()) {
+        remapNodesByName(model, model.meshNodesMapping, meshNodes);
+
+        std::set<int> joints; // skins can share them
+        for (const auto& skin : model.gltfModel->skins) {
+            for (int joint : skin.joints) {
+                if (isValidGLTFIndex(joint, model.gltfModel->nodes)) joints.insert(joint);
+            }
+        }
+        remapNodesByName(model, model.bonesIdMapping, {joints.begin(), joints.end()});
+        return;
+    }
+
+    std::vector<int> nodes(model.gltfModel->nodes.size());
+    std::iota(nodes.begin(), nodes.end(), 0);
+    remapNodesByName(model, model.nodesIdMapping, nodes);
+
+    // meshes and bones are some of these entities
+    for (auto* mapping : {&model.meshNodesMapping, &model.bonesIdMapping}) {
+        std::set<Entity> entities;
+        for (const auto& node : *mapping) entities.insert(node.second);
+        mapping->clear();
+        for (const auto& node : model.nodesIdMapping) {
+            if (entities.count(node.second)) mapping->insert(node);
         }
     }
 }
@@ -3091,6 +3312,58 @@ bool MeshSystem::readAttributeElement(Buffer* buffer, const Attribute& attribute
     return true;
 }
 
+std::shared_ptr<const VertexBoxes> MeshSystem::getVertexBoxes(const std::shared_ptr<tinygltf::Model>& gltfModel, VertexStream& position, const VertexStream& boneId, const VertexStream& boneWeight){
+    const unsigned int count = position.attribute.getCount();
+    unsigned int influences = 0;
+    if (boneId.buffer && boneWeight.buffer){
+        influences = std::min(boneId.attribute.getElements(), boneWeight.attribute.getElements());
+    }
+
+    auto compute = [&]() -> VertexBoxesRef {
+        auto boxes = std::make_shared<VertexBoxes>();
+        for (unsigned int v = 0; v < count; v++){
+            const Vector3 vertex = position.buffer->getVector3(&position.attribute, v);
+            boxes->all.merge(vertex);
+
+            for (unsigned int e = 0; e < influences; e++){
+                float weight = 0;
+                float bone = 0;
+                if (!readAttributeElement(boneWeight.buffer, boneWeight.attribute, v, e, weight)) continue;
+                if (weight == 0) continue; // a zero weight never moves the vertex
+                if (!readAttributeElement(boneId.buffer, boneId.attribute, v, e, bone)) continue;
+
+                if (bone >= 0 && bone <= UINT16_MAX){
+                    const size_t index = static_cast<size_t>(bone);
+                    if (index >= boxes->bones.size())
+                        boxes->bones.resize(index + 1);
+                    boxes->bones[index].merge(vertex);
+                }
+            }
+        }
+        return boxes;
+    };
+
+    if (!gltfModel){
+        return compute();
+    }
+
+    VertexRun run = {count, influences};
+    size_t used = 2;
+    auto addStream = [&](const VertexStream& stream){
+        run[used++] = (size_t)stream.buffer->getData();
+        run[used++] = stream.buffer->getSize();
+        run[used++] = stream.buffer->getStride();
+        run[used++] = stream.attribute.getOffset();
+        run[used++] = (size_t)stream.attribute.getDataType();
+    };
+    addStream(position);
+    if (influences > 0){
+        addStream(boneId);
+        addStream(boneWeight);
+    }
+    return ModelPool::getVertexBoxes(gltfModel, run, compute);
+}
+
 void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, const std::shared_ptr<tinygltf::Model>& gltfModel){
     std::map<std::string, Buffer*> buffers;
 
@@ -3101,13 +3374,11 @@ void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, con
         buffers[mesh.eBuffers[i].getName()] = &mesh.eBuffers[i];
     }
 
-    Buffer* vertexBuffer = NULL;
-    Attribute vertexAttr;
+    VertexStream position;
 
     for (auto const& buf : buffers){
         if (buf.second->getAttribute(AttributeType::POSITION)) {
-            vertexBuffer = buf.second;
-            vertexAttr = *buf.second->getAttribute(AttributeType::POSITION);
+            position = {buf.second, *buf.second->getAttribute(AttributeType::POSITION)};
         }
     }
 
@@ -3118,88 +3389,35 @@ void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, con
     mesh.skinnedAABB.setNull(); // reposed on the next RenderSystem update
 
     for (size_t i = 0; i < mesh.numSubmeshes; i++) {
-        Buffer* boneIdBuffer = NULL;
-        Attribute boneIdAttr;
-        Buffer* boneWeightBuffer = NULL;
-        Attribute boneWeightAttr;
+        VertexStream boneId;
+        VertexStream boneWeight;
 
         for (auto const& attr : mesh.submeshes[i].attributes){
             if (attr.first == AttributeType::POSITION){
-                vertexBuffer = buffers[attr.second.getBufferName()];
-                vertexAttr = attr.second;
-            }else if (attr.first == AttributeType::BONEIDS){
-                boneIdBuffer = buffers[attr.second.getBufferName()];
-                boneIdAttr = attr.second;
-            }else if (attr.first == AttributeType::BONEWEIGHTS){
-                boneWeightBuffer = buffers[attr.second.getBufferName()];
-                boneWeightAttr = attr.second;
+                position = {buffers[attr.second.getBufferName()], attr.second};
+            }else if (skin && attr.first == AttributeType::BONEIDS){
+                boneId = {buffers[attr.second.getBufferName()], attr.second};
+            }else if (skin && attr.first == AttributeType::BONEWEIGHTS){
+                boneWeight = {buffers[attr.second.getBufferName()], attr.second};
             }
         }
 
-        if (!vertexBuffer || vertexAttr.getDataType() != AttributeDataType::FLOAT){
+        if (!position.buffer || position.attribute.getDataType() != AttributeDataType::FLOAT){
             // cannot create AABB of non float position vertex
             continue;
         }
 
-        // bounds of the vertices each bone influences, posed by RenderSystem
-        unsigned int influences = 0;
-        if (skin && boneIdBuffer && boneWeightBuffer){
-            influences = std::min(boneIdAttr.getElements(), boneWeightAttr.getElements());
-        }
-        if (influences > 0 && skin->bonesAABB.empty())
-            skin->bonesAABB.resize(skin->bonesMatrix.size());
-
-        const size_t numBones = influences > 0 ? skin->bonesAABB.size() : 0;
-
-        auto compute = [&]() -> VertexBoxesRef {
-            auto boxes = std::make_shared<VertexBoxes>();
-            boxes->bones.resize(numBones);
-
-            int verticesize = int(vertexAttr.getCount());
-            for (int v = 0; v < verticesize; v++){
-                Vector3 position = vertexBuffer->getVector3(&vertexAttr, v);
-                boxes->all.merge(position);
-
-                for (unsigned int e = 0; e < influences; e++){
-                    float weight = 0;
-                    float boneId = 0;
-                    if (!readAttributeElement(boneWeightBuffer, boneWeightAttr, v, e, weight)) continue;
-                    if (weight == 0) continue; // a zero weight never moves the vertex
-                    if (!readAttributeElement(boneIdBuffer, boneIdAttr, v, e, boneId)) continue;
-
-                    int bone = (int)boneId;
-                    if (bone >= 0 && static_cast<size_t>(bone) < numBones){
-                        boxes->bones[bone].merge(position);
-                    }
-                }
-            }
-            return boxes;
-        };
-
-        VertexBoxesRef boxes;
-        if (gltfModel){
-            VertexRun run = {vertexAttr.getCount(), influences, numBones};
-            size_t used = 3;
-            auto addAttribute = [&](const Buffer* buffer, const Attribute& attribute){
-                run[used++] = (size_t)buffer->getData();
-                run[used++] = buffer->getSize();
-                run[used++] = buffer->getStride();
-                run[used++] = attribute.getOffset();
-                run[used++] = (size_t)attribute.getDataType();
-            };
-            addAttribute(vertexBuffer, vertexAttr);
-            if (influences > 0){
-                addAttribute(boneIdBuffer, boneIdAttr);
-                addAttribute(boneWeightBuffer, boneWeightAttr);
-            }
-            boxes = ModelPool::getVertexBoxes(gltfModel, run, compute);
-        }else{
-            boxes = compute();
-        }
-
+        const VertexBoxesRef boxes = getVertexBoxes(gltfModel, position, boneId, boneWeight);
         mesh.verticesAABB.merge(boxes->all);
-        for (size_t b = 0; b < numBones; b++){
-            skin->bonesAABB[b].merge(boxes->bones[b]);
+
+        // bounds of the vertices each bone influences, posed by RenderSystem
+        if (boneId.buffer && boneWeight.buffer){
+            if (skin->bonesAABB.empty())
+                skin->bonesAABB.resize(skin->bonesMatrix.size());
+            const size_t numBones = std::min(skin->bonesAABB.size(), boxes->bones.size());
+            for (size_t b = 0; b < numBones; b++){
+                skin->bonesAABB[b].merge(boxes->bones[b]);
+            }
         }
     }
 
@@ -3679,7 +3897,9 @@ bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
     mesh.verticesAABB = AABB(min, max);
     mesh.aabb = mesh.verticesAABB;
 
+    static std::atomic<uint64_t> revisions{0};
     terrain.heightMapLoaded = true;
+    terrain.heightRevision = ++revisions;
 
     return true;
 }
@@ -5006,30 +5226,39 @@ static void fillMorphSlots(Submesh& submesh, AttributeType first, int slots){
     }
 }
 
-bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncLoad, bool skipEntities, bool changeRootTransform){
-    const std::string poolKey = getModelFilenameKey(filename);
-
+ResourceLoadState MeshSystem::loadModel(Entity entity, const std::string filename, bool obj, bool asyncLoad, bool skipEntities, bool changeRootTransform){
     failedModelLoads.erase(filename); // an explicit load is a new attempt
 
-    // a preload of the file fills ModelPool, parsing it here too would double the work
-    if (asyncLoad && !takePreloadedModel(filename)){
-        return false;
-    }
-
-    // If parsed data is already cached, skip the async background-thread entirely.
-    if (asyncLoad && ModelPool::getGLTF(poolKey)){
-        asyncLoad = false;
-        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    if (!asyncLoad || model.loadingFilename != filename){
+        releaseModelLoad(model);
     }
 
     std::shared_ptr<AsyncModelLoadResult> asyncResult;
     if (asyncLoad){
-        asyncResult = pollOrStartAsyncModelLoad(scene, filename, false);
-        if (!asyncResult || !asyncResult->success || !asyncResult->gltfModel){
-            return false;
+        const ResourceLoadState state = requestModelFile(filename, obj, asyncResult);
+        model.loadingFilename = (state == ResourceLoadState::Loading) ? filename : "";
+        if (state != ResourceLoadState::Finished){
+            return state;
         }
     }
+
     ResourceLoadingBudget::Scope budget;
+    const bool built = obj ? buildOBJ(entity, filename, asyncResult) : buildGLTF(entity, filename, asyncResult, skipEntities, changeRootTransform);
+    return built ? ResourceLoadState::Finished : ResourceLoadState::Failed;
+}
+
+bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncLoad, bool skipEntities, bool changeRootTransform){
+    return loadModel(entity, filename, false, asyncLoad, skipEntities, changeRootTransform) == ResourceLoadState::Finished;
+}
+
+bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLoad){
+    return loadModel(entity, filename, true, asyncLoad, false, false) == ResourceLoadState::Finished;
+}
+
+bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult, bool skipEntities, bool changeRootTransform){
+    const std::string poolKey = getModelFilenameKey(filename);
+    const bool asyncLoad = asyncResult != nullptr;
 
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
@@ -5304,10 +5533,10 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
         }
     }
 
-    // A reload can hit a file whose nodes moved, so pair the children by name before the
-    // index-keyed lookup below sends them to another node's geometry.
-    if (skipEntities && useChildEntities && model.nodesIdMapping.empty()) {
-        remapMeshNodesByName(model, meshNodes);
+    // A reload can hit a file whose nodes moved, so pair the entities by name before the
+    // index-keyed lookups below send them to another node.
+    if (skipEntities) {
+        remapModelNodes(model, useChildEntities ? meshNodes : std::vector<int>());
     }
 
     if (useNodeHierarchy && !skipEntities &&
@@ -5652,22 +5881,13 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
                 int elements = (accessor.type != TINYGLTF_TYPE_SCALAR) ? accessor.type : 1;
 
                 AttributeDataType dataType;
-                if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_BYTE) {
-                    dataType = AttributeDataType::BYTE;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                    dataType = AttributeDataType::UNSIGNED_BYTE;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_SHORT) {
-                    dataType = AttributeDataType::SHORT;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                    dataType = AttributeDataType::UNSIGNED_SHORT;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
+                if (!getGLTFDataType(accessor.componentType, dataType)) {
+                    Log::error("Unknown data type %i of %s", accessor.componentType, attrib.first.c_str());
+                    continue;
+                }
+                if (dataType == AttributeDataType::UNSIGNED_INT) {
                     // no vertex format binds a 32-bit integer (indices take their own path)
                     Log::warn("Not supported unsigned int of: %s", attrib.first.c_str());
-                    continue;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
-                    dataType = AttributeDataType::FLOAT;
-                } else {
-                    Log::error("Unknown data type %i of %s", accessor.componentType, attrib.first.c_str());
                     continue;
                 }
 
@@ -5800,19 +6020,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
                     int elements = (accessor.type != TINYGLTF_TYPE_SCALAR) ? accessor.type : 1;
 
                     AttributeDataType dataType;
-                    if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_BYTE) {
-                        dataType = AttributeDataType::BYTE;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                        dataType = AttributeDataType::UNSIGNED_BYTE;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_SHORT) {
-                        dataType = AttributeDataType::SHORT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                        dataType = AttributeDataType::UNSIGNED_SHORT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-                        dataType = AttributeDataType::UNSIGNED_INT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
-                        dataType = AttributeDataType::FLOAT;
-                    } else {
+                    if (!getGLTFDataType(accessor.componentType, dataType)) {
                         Log::error("Unknown data type %i of morph target %s", accessor.componentType, attribMorph.first.c_str());
                         continue;
                     }
@@ -5958,7 +6166,7 @@ bool MeshSystem::loadGLTF(Entity entity, const std::string filename, bool asyncL
                 // for update. This also covers reopening a saved project (skipEntities), where the
                 // skeleton already exists from the deserialized scene; without it the skinning is left
                 // stale and the mesh renders invisible until it is moved or the game is played and stopped.
-                transform.needUpdate = true;
+                scene->getComponent<Transform>(entity).needUpdate = true; // the bones moved it
                 for (const auto& boneEntry : model.bonesIdMapping) {
                     Transform* boneTransform = scene->findComponent<Transform>(boneEntry.second);
                     if (boneTransform) {
@@ -6423,30 +6631,9 @@ static Vector3 objFaceNormal(const tinyobj::attrib_t& attrib, const std::vector<
     return (corner[1] - corner[0]).crossProduct(corner[2] - corner[0]).normalized();
 }
 
-bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLoad){
+bool MeshSystem::buildOBJ(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult){
     const std::string poolKey = getModelFilenameKey(filename);
-
-    failedModelLoads.erase(filename); // an explicit load is a new attempt
-
-    // a preload of the file fills ModelPool, parsing it here too would double the work
-    if (asyncLoad && !takePreloadedModel(filename)){
-        return false;
-    }
-
-    // If parsed data is already cached, skip the async background-thread entirely.
-    if (asyncLoad && ModelPool::getObj(poolKey)){
-        asyncLoad = false;
-        releaseModelLoad(getAsyncModelLoadKey(filename)); // another scene's ended first
-    }
-
-    std::shared_ptr<AsyncModelLoadResult> asyncResult;
-    if (asyncLoad){
-        asyncResult = pollOrStartAsyncModelLoad(scene, filename, true);
-        if (!asyncResult || !asyncResult->success || !asyncResult->objModel){
-            return false;
-        }
-    }
-    ResourceLoadingBudget::Scope budget;
+    const bool asyncLoad = asyncResult != nullptr;
 
     // An OBJ always loads into the model's own mesh
     if (!scene->findComponent<MeshComponent>(entity)) {
@@ -6475,8 +6662,6 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
     std::string warn;
     std::string err;
 
-    setObjFileReader();
-
     std::string baseDir = FileData::getBaseDir(filename);
 
     bool ret = false;
@@ -6497,7 +6682,7 @@ bool MeshSystem::loadOBJ(Entity entity, const std::string filename, bool asyncLo
             ret = true;
         }else{
             model.objModel = std::make_shared<ObjModelData>();
-            ret = tinyobj::LoadObj(&model.objModel->attrib, &model.objModel->shapes, &model.objModel->materials, &warn, &err, filename.c_str(), baseDir.c_str());
+            ret = loadOBJFile(filename, *model.objModel, warn, err);
 
             if (!warn.empty()) {
                 Log::warn("Loading OBJ model (%s): %s", filename.c_str(), warn.c_str());
@@ -6826,10 +7011,7 @@ void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
 }
 
 void MeshSystem::destroyModel(ModelComponent& model){
-    // its file may still load
-    if (model.needUpdateModel){
-        releaseModelLoad(getAsyncModelLoadKey(model.filename));
-    }
+    releaseModelLoad(model);
 
     if (model.gltfModel){
         model.gltfModel.reset();
@@ -7014,6 +7196,10 @@ bool MeshSystem::createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent&
 
 bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
     if (model.needUpdateModel){
+        if (model.loadingFilename != model.filename){
+            releaseModelLoad(model);
+        }
+
         if (!model.filename.empty()){
             if (getModelFilenameKey(model.filename) == model.loadedFilename &&
                     model.mergeStaticMeshes == model.loadedMergeStaticMeshes){
@@ -7030,28 +7216,21 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
             bool skipEntities = !model.filename.empty() && (!model.bonesIdMapping.empty() || !model.animations.empty() || !model.meshNodesMapping.empty());
             bool asyncLoading = Engine::isAsyncLoading();
 
-            // a few built per frame, while the others load
+            // a few per frame, the parse too without workers
             const std::string poolKey = getModelFilenameKey(model.filename);
-            if (!ResourceLoadingBudget::canProcess() && (ModelPool::getGLTF(poolKey) || ModelPool::getObj(poolKey))){
+            if (!ResourceLoadingBudget::canProcess() && (!asyncLoading || ModelPool::getGLTF(poolKey) || ModelPool::getObj(poolKey))){
                 return false;
             }
 
-            bool ret = false;
-            if (isObjFile(model.filename)){
-                ret = loadOBJ(entity, model.filename, asyncLoading);
-            }else{
-                ret = loadGLTF(entity, model.filename, asyncLoading, skipEntities, false);
+            const ResourceLoadState state = loadModel(entity, model.filename, isObjFile(model.filename), asyncLoading, skipEntities, false);
+            if (state == ResourceLoadState::Loading){
+                return false;
             }
 
-            if (ret){
-                model.needUpdateModel = false;
-            }else{
-                // A load still running also returns false, its key stays in the pending map.
-                if (!asyncLoading || !isAsyncModelLoadPending(model.filename)){
-                    Log::error("Model load failed, not retrying: %s", model.filename.c_str());
-                    failedModelLoads.insert(model.filename);
-                    model.needUpdateModel = false;
-                }
+            model.needUpdateModel = false;
+            if (state == ResourceLoadState::Failed){
+                Log::error("Model load failed, not retrying: %s", model.filename.c_str());
+                failedModelLoads.insert(model.filename);
                 return false;
             }
         }else{

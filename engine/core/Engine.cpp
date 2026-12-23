@@ -683,6 +683,8 @@ float Engine::getDeltatime(){
 
 void Engine::beginFrameStats(){
     frameStats = currentFrameStats;
+    frameStats.loadingTime = (float)(ResourceLoadingBudget::getLastUsed() * 1000.0);
+    frameStats.longestLoad = (float)(ResourceLoadingBudget::getLastLongest() * 1000.0);
     currentFrameStats = FrameStats();
 }
 
@@ -710,14 +712,8 @@ double Engine::getSystemTime(){
 }
 
 void Engine::setAsyncLoading(bool enable){
-    #ifndef NO_THREAD_SUPPORT
-        asyncLoading = enable;
-    #else
-        if (enable){
-            Log::warn("Threads are not available");
-        }
-        asyncLoading = false;
-    #endif
+    // without threads, loads wait for later frames
+    asyncLoading = enable;
 }
 
 bool Engine::isAsyncLoading(){
@@ -726,6 +722,10 @@ bool Engine::isAsyncLoading(){
     #else
         return false;
     #endif
+}
+
+bool Engine::isDeferredLoading(){
+    return asyncLoading;
 }
 
 void Engine::startAsyncThread(){
@@ -776,7 +776,7 @@ void Engine::setMaxResourceLoadingThreads(size_t maxThreads) {
 
 size_t Engine::getQueuedResourceCount() {
     #ifndef NO_THREAD_SUPPORT
-        return ThreadPoolManager::getInstance().getQueueSize();
+        return ThreadPoolManager::getInstance().getQueuedLoads();
     #else
         return 0;
     #endif
@@ -796,6 +796,15 @@ void Engine::setFramebuffer(Framebuffer* framebuffer){
 
 Framebuffer* Engine::getFramebuffer(){
     return Engine::framebuffer;
+}
+
+bool Engine::canStackOffscreen(){
+#if defined(SOKOL_VULKAN)
+    const bool stacks = scenes.size() > 1 || SceneManager::getLoadingSceneId() != 0;
+    return framebuffer == &compositeFramebuffer || (!framebuffer && stacks);
+#else
+    return false;
+#endif
 }
 
 bool Engine::ensureCompositeFramebuffer(){
@@ -1402,6 +1411,10 @@ void Engine::runFrame(bool draw){
         if (updateTime > 0.0) {
             updateTimeCount += frameDelta;
 
+            for (int i = 0; i < scenes.size(); i++) {
+                scenes[i]->getSystem<PhysicsSystem>()->resolveMovedTransforms();
+            }
+
             int fixedLoops = 0;
             while (updateTimeCount >= updateTime && fixedLoops < MAX_UPDATES_PER_FRAME) {
                 // counted like this loop, so its last step sees 1
@@ -1490,7 +1503,8 @@ void Engine::runFrame(bool draw){
         for (auto it = oneTimeScenes.begin(); it != oneTimeScenes.end(); ) {
             Scene* scene = *it;
 
-            if (!scene->getSystem<RenderSystem>()->isAllLoaded()) {
+            auto renderSystem = scene->getSystem<RenderSystem>();
+            if (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures() || scene->getSystem<UISystem>()->hasUnloadedImages()) {
                 ++it;
                 continue;
             }

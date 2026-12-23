@@ -61,6 +61,7 @@
 #include "component/ParticlesComponent.h"
 #include "component/LinesComponent.h"
 #include "util/TextLayout.h"
+#include "util/WaterShore.h"
 #include "component/PointsComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/MeshPolygonComponent.h"
@@ -341,6 +342,11 @@ static std::vector<editor::EnumEntry> entriesReflectionProbeUpdateMode = {
     { (int)ReflectionProbeUpdateMode::MANUAL, "Manual" }
 };
 
+static std::vector<editor::EnumEntry> entriesWaterWaveType = {
+    { (int)WaterWaveType::SIMPLE, "Simple" },
+    { (int)WaterWaveType::OCEAN, "Ocean" }
+};
+
 static std::vector<editor::EnumEntry> entriesWaterExclusionShape = {
     { (int)WaterExclusionShape::BOX, "Box" },
     { (int)WaterExclusionShape::SPHERE, "Sphere" },
@@ -542,6 +548,8 @@ static std::vector<int> po2Values = { 16, 32, 64, 128, 256, 512, 1024, 2048, 409
 static std::vector<int> probeResolutionValues = { 16, 32, 64, 128, 256, 512, 1024 };
 
 static std::vector<int> waterSubdivisionValues = { 16, 32, 64, 128, 256, 512 };
+static std::vector<int> waterRingValues = { 32, 64, 128, 256 };
+static std::vector<int> waterWaveResolutionValues = { 64, 128, 256 };
 static std::vector<int> heightFieldBitsValues = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
 
 static std::vector<editor::EnumEntry> entriesActionState = {
@@ -4381,6 +4389,9 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Cubemap");
             ImGui::PopStyleVar();
+            ImGui::SameLine();
+            helpMarker("An image twice as wide as it is tall wraps around the scene, with -Z in its middle. "
+                "One of 4:3 or 3:4 is a cross of the six faces. A .hdr keeps what is brighter than white.");
 
             ImVec2 dragMin = ImGui::GetCursorScreenPos();
             ImVec2 dragMax = dragMin;
@@ -9771,17 +9782,22 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     drawCustomShaderRow(cpType, ShaderType::WATER, sceneProject, entities);
 
     ImGui::SeparatorText("Surface");
-    beginTable(cpType, getLabelSize("Subdivisions"), "water_surface");
+    beginTable(cpType, getLabelSize("Adaptive Grid"), "water_surface");
     RowSettings subdivisionSettings;
-    subdivisionSettings.sliderValues = &waterSubdivisionValues;
-    subdivisionSettings.help = "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
+    subdivisionSettings.sliderValues = water.adaptiveGrid ? &waterRingValues : &waterSubdivisionValues;
+    subdivisionSettings.help = water.adaptiveGrid ?
+        "Grid cells across each ring around the camera. With more of them the waves reach farther and cost more." :
+        "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
+    RowSettings adaptiveSettings;
+    adaptiveSettings.help = "Draws rings of cells around each camera, small enough for the waves near it and larger with the distance, so a water of any size keeps its detail.";
     propertyRow(RowPropertyType::Vector2, cpType, "size", "Size", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "adaptiveGrid", "Adaptive Grid", sceneProject, entities, adaptiveSettings);
     propertyRow(RowPropertyType::UIntSlider, cpType, "subdivisions", "Subdivisions", sceneProject, entities, subdivisionSettings);
     endTable();
     const float shortestLifted = water.cellSize * WATER_WAVE_CELLS;
     if (water.waveHeight > 0.0f && water.waveLength * WATER_SHORTEST_WAVE < shortestLifted){
-        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. The shortest one is %.1f, and more Subdivisions or a smaller Size lift it.",
-            ICON_FA_CIRCLE_INFO, shortestLifted, water.waveLength * WATER_SHORTEST_WAVE);
+        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. Adaptive Grid, more Subdivisions or a smaller Size lift them.",
+            ICON_FA_CIRCLE_INFO, shortestLifted);
     }
 
     ImGui::SeparatorText("Color");
@@ -9796,12 +9812,17 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     endTable();
 
     ImGui::SeparatorText("Waves");
-    beginTable(cpType, getLabelSize("Steepness"), "water_waves");
+    const bool ocean = water.waveType == WaterWaveType::OCEAN;
+    beginTable(cpType, getLabelSize("Resolution"), "water_waves");
+    RowSettings waveTypeSettings;
+    waveTypeSettings.enumEntries = &entriesWaterWaveType;
+    waveTypeSettings.help = "Simple sums four waves. Ocean sums thousands of them, as the wind raises them, on the worker threads.";
     RowSettings heightSettings = floatSettings;
     heightSettings.stepSize = 0.01f;
     heightSettings.help = "How far the crests rise above the water level.";
     RowSettings lengthSettings = floatSettings;
-    lengthSettings.help = "Length of the longest wave. Longer waves also travel faster.";
+    lengthSettings.help = ocean ? "Length of the main waves. Longer waves also travel faster." :
+        "Length of the longest wave. Longer waves also travel faster.";
     RowSettings directionSettings = floatSettings;
     directionSettings.stepSize = 1.0f;
     directionSettings.format = "%.0f";
@@ -9809,12 +9830,42 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     RowSettings steepnessSettings = floatSettings;
     steepnessSettings.stepSize = 0.01f;
     steepnessSettings.help = "0 gives round waves, 1 sharp crests. Lowered where the waves would fold over.";
+    RowSettings spreadSettings = floatSettings;
+    spreadSettings.stepSize = 0.01f;
+    spreadSettings.help = "How far the waves turn from the direction. 0 for long even crests, 1 for waves that run every way.";
+    RowSettings resolutionSettings;
+    resolutionSettings.sliderValues = &waterWaveResolutionValues;
+    resolutionSettings.help = "Texels across the maps of the waves. More of them repeat farther away and cost four times as much each step.";
+    propertyRow(RowPropertyType::Enum, cpType, "waveType", "Type", sceneProject, entities, waveTypeSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveHeight", "Height", sceneProject, entities, heightSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveLength", "Length", sceneProject, entities, lengthSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveSpeed", "Speed", sceneProject, entities, floatSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveDirection", "Direction", sceneProject, entities, directionSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "waveSteepness", "Steepness", sceneProject, entities, steepnessSettings);
+    if (ocean){
+        propertyRow(RowPropertyType::Float_0_1, cpType, "waveSpread", "Spread", sceneProject, entities, spreadSettings);
+        propertyRow(RowPropertyType::UIntSlider, cpType, "waveResolution", "Resolution", sceneProject, entities, resolutionSettings);
+    }
     endTable();
+
+    ImGui::SeparatorText("Surf");
+    beginTable(cpType, getLabelSize("Ground Layers"), "water_surf");
+    RowSettings surfHeightSettings = floatSettings;
+    surfHeightSettings.help = "Height of the waves that come in, break and run up the beaches of the terrains, wetting the sand. 0 for none. Best with Depth Effects and Refraction.";
+    RowSettings surfPeriodSettings = floatSettings;
+    surfPeriodSettings.help = "Seconds between two waves. High ones take longer, as they come from farther away.";
+    propertyRow(RowPropertyType::FloatPositive, cpType, "surfHeight", "Height", sceneProject, entities, surfHeightSettings);
+    if (water.surfHeight > 0.0f){
+        propertyRow(RowPropertyType::FloatPositive, cpType, "surfPeriod", "Period", sceneProject, entities, surfPeriodSettings);
+        layerMaskRow(cpType, "groundMask", "Ground Layers", sceneProject, entities, 0, "The entity layers whose meshes are ground for the surf, besides the terrains. For what stands still, not for boats.");
+    }
+    endTable();
+    if (water.surfHeight > 0.0f && water.shore && !water.shore->hasGround()){
+        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::WarningText);
+        ImGui::TextWrapped("%s The scene has no ground for the surf. Add a terrain, or put the beach on a layer of its own, in its Transform, and turn it on in Ground Layers.",
+            ICON_FA_TRIANGLE_EXCLAMATION);
+        ImGui::PopStyleColor();
+    }
 
     ImGui::SeparatorText("Ripples");
     beginTable(cpType, getLabelSize("Normal Map"), "water_ripples");
@@ -10636,6 +10687,10 @@ void editor::Properties::drawSkyComponent(ComponentType cpType, SceneProject* sc
     propertyRow(RowPropertyType::Bool, cpType, "visible", "Visible", sceneProject, entities, visibleSettings);
     propertyRow(RowPropertyType::TextureCube, cpType, "texture", "Texture", sceneProject, entities);
     propertyRow(RowPropertyType::Color4L, cpType, "color", "Color", sceneProject, entities);
+    RowSettings intensitySettings;
+    intensitySettings.secondColSize = 6 * ImGui::GetFontSize();
+    intensitySettings.help = "Multiplies the light of the sky, as drawn and on what it lights. It is the exposure of a .hdr image.";
+    propertyRow(RowPropertyType::FloatPositive, cpType, "intensity", "Intensity", sceneProject, entities, intensitySettings);
     propertyRow(RowPropertyType::Float, cpType, "rotation", "Rotation", sceneProject, entities);
 
     endTable();
