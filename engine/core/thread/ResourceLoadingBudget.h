@@ -33,7 +33,9 @@ namespace doriax {
         // the first of a frame always, the next ones while time is left
         static bool canProcess();
 
-        // of the last frame, in seconds
+        // of this frame so far, in seconds
+        static double getUsed();
+        // of the last frame
         static double getLastUsed();
         static double getLastLongest();
     };

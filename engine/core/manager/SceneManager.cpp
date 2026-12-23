@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "subsystem/RenderSystem.h"
 #include "subsystem/AudioSystem.h"
+#include "thread/ResourceLoadingBudget.h"
 #include "thread/ResourceProgress.h"
 
 #include <algorithm>
@@ -407,6 +408,8 @@ bool SceneManager::isLoadProgressing(size_t loaded, double now) {
         loadingCount = loaded;
         loadingProgressTime = now;
     }
+    // the time spent loading on this thread is not a wait
+    loadingProgressTime += ResourceLoadingBudget::getUsed();
 
     return now - loadingProgressTime < loadingTimeout;
 }

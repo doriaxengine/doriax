@@ -60,6 +60,10 @@ bool ResourceLoadingBudget::canProcess(){
     return !Engine::isDeferredLoading() || Engine::isAsyncThread() || budget < 0.0 || used < budget;
 }
 
+double ResourceLoadingBudget::getUsed(){
+    return used;
+}
+
 double ResourceLoadingBudget::getLastUsed(){
     return lastUsed;
 }
