@@ -34,6 +34,8 @@ namespace doriax{
         // On Vulkan the data of new buffers and images waits for copyStaged(), before the next pass.
         static void initImage(sg_image image, sg_image_desc desc);
         static void copyStaged();
+        // one made while a pass draws may be drawn by it, so its data goes at once
+        static void setInsidePass(bool inside);
         static bool hasUploadRoom(size_t size);
         static void finishUploads();
         void destroyBuffer();

@@ -15,6 +15,7 @@ using namespace doriax;
 
 static void beginPass(const sg_pass& pass){
     SokolBuffer::copyStaged(); // no copies inside a pass
+    SokolBuffer::setInsidePass(true);
     sg_begin_pass(pass);
 }
 
@@ -133,6 +134,7 @@ void SokolCamera::applyScissor(Rect rect){
 void SokolCamera::endRenderPass(){
     //SokolCmdQueue::add_command_end_pass();
     sg_end_pass();
+    SokolBuffer::setInsidePass(false);
     SokolObject::resetAppliedState();
     SokolObject::setPassColorFormat(ColorFormat::RGBA);
 

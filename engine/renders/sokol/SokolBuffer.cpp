@@ -227,14 +227,16 @@ namespace {
     // what the frame has no room for, one more page that waits for the queue once
     constexpr size_t maxOverflow = 64 * 1024 * 1024;
     std::vector<unsigned char> overflow;
+    bool insidePass = false;
 
     bool hasStageRoom(size_t size){
         // the last quarter stays for the updates of the frame
         return transientBytes + size <= size_t(sg_query_desc().vulkan.transient_staging_buffer_size) / 4 * 3;
     }
 
-    // The overflow has no page until the copy. Returns false when it is full too.
+    // The overflow has no page until the copy. Returns false when it is full too, or inside a pass.
     bool stageData(sg_range data, sg_buffer& page, size_t& offset){
+        if (insidePass) return false;
         const size_t aligned = (data.size + 15) & ~size_t(15);
         if (!hasStageRoom(aligned)){
             if (overflow.size() + aligned > maxOverflow) return false;
@@ -327,6 +329,14 @@ void SokolBuffer::copyStaged(){
     stagedImages.clear();
     std::vector<unsigned char>().swap(overflow);
     stagePage = {}; // a page takes no more data once copied
+#endif
+}
+
+void SokolBuffer::setInsidePass(bool inside){
+#if defined(SOKOL_VULKAN)
+    insidePass = inside;
+#else
+    (void)inside;
 #endif
 }
 
