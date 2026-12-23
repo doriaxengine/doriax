@@ -11815,6 +11815,10 @@ bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, Comp
 }
 
 bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, ComponentType componentType, const ComponentRecovery& recovery, bool addToItself){
+    if (isScenePlaying(sceneId)) {
+        return false;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any bundle", entity, sceneId);
@@ -11901,6 +11905,10 @@ bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, Comp
 }
 
 editor::ComponentRecovery editor::Project::removeComponentFromBundle(uint32_t sceneId, Entity entity, ComponentType componentType, bool encodeComponent, bool removeToItself){
+    if (isScenePlaying(sceneId)) {
+        return {};
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any bundle", entity, sceneId);
@@ -13425,6 +13433,11 @@ void editor::Project::cleanupEntityBundlesForScene(uint32_t sceneId){
 }
 
 bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself){
+    // Stop takes back what is edited while playing
+    if (isScenePlaying(sceneId)) {
+        return true;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
 
     if (filepath.empty()) {
@@ -13527,6 +13540,10 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
 }
 
 bool editor::Project::bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself){
+    if (isScenePlaying(sceneId)) {
+        return true;
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
 
     if (filepath.empty()) {
@@ -13717,6 +13734,10 @@ static bool findBundleMoveTarget(const editor::EntityBundle& bundle, uint32_t sc
 }
 
 editor::SharedMoveRecovery editor::Project::moveEntityFromBundle(uint32_t sceneId, Entity entity, Entity target, InsertionType type, bool moveItself){
+    if (isScenePlaying(sceneId)) {
+        return {};
+    }
+
     fs::path filepath = findEntityBundlePathFor(sceneId, entity);
     if (filepath.empty()) {
         Out::error("Entity %u in scene %u is not part of any entity bundle", entity, sceneId);
@@ -13891,6 +13912,11 @@ bool editor::Project::isAnyScenePlaying() const{
         }
     }
     return false;
+}
+
+bool editor::Project::isScenePlaying(uint32_t sceneId) const{
+    const SceneProject* sceneProject = getScene(sceneId);
+    return sceneProject && !sceneProject->playStateSnapshot.IsNull();
 }
 
 bool editor::Project::isPlaySessionActive() const{
@@ -14160,6 +14186,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         registerSceneManager();
         registerBundleManager();
 
+        const uint64_t playRevision = CommandHistory::getTotalRevision();
         YAML::Node playSnapshot = Stream::encodeSceneProject(nullptr, mainSceneProject);
         std::unordered_map<Entity, ModelTrackKeys> playKeys = copyTrackKeys(mainSceneProject->scene);
 
@@ -14230,7 +14257,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, usesLibrary, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary, playRevision, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -14247,9 +14274,18 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     return;
                 }
 
+                // what was edited while it loaded stays
+                if (CommandHistory::getTotalRevision() != playRevision) {
+                    playSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                    playKeys = copyTrackKeys(sceneProject->scene);
+                    const std::vector<Entity> alive = sceneProject->scene->getEntityList();
+                    playEntities = std::set<Entity>(alive.begin(), alive.end());
+                }
+
                 sceneProject->playStateSnapshot = std::move(playSnapshot);
                 sceneProject->playStateKeys = std::move(playKeys);
                 sceneProject->playStateEntities = std::move(playEntities);
+                keepPlayBundleInstances(sceneProject);
 
                 std::vector<PlayRuntimeScene> runtimeScenesToInitialize;
                 {
@@ -14795,6 +14831,25 @@ void editor::Project::registerBundleManager() {
     }
 }
 
+// Once, on the editor's scene: Play copies share its records
+void editor::Project::keepPlayBundleInstances(SceneProject* sceneProject) {
+    SceneProject* editorScene = getScene(sceneProject->id);
+    if (!editorScene) {
+        editorScene = sceneProject;
+    }
+    if (!editorScene->playBundleInstances.empty()) {
+        return;
+    }
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        auto instances = bundle.instances.find(sceneProject->id);
+        if (instances != bundle.instances.end()) {
+            editorScene->playBundleInstances[bundlePath] = instances->second;
+        }
+    }
+    // removing a camera member clears it there too
+    editorScene->playMainCamera = editorScene->mainCamera;
+}
+
 // Play starts like an export: on-demand instances are only a root
 void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     // once per Play: again, it would save the unloaded state
@@ -14818,22 +14873,7 @@ void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
     }
 
     sceneProject->playBundleEntities = sceneProject->entities;
-
-    // once, on the editor's scene: Play copies share its records
-    SceneProject* editorScene = getScene(sceneProject->id);
-    if (!editorScene) {
-        editorScene = sceneProject;
-    }
-    if (editorScene->playBundleInstances.empty()) {
-        for (const auto& [bundlePath, bundle] : entityBundles) {
-            auto instances = bundle.instances.find(sceneProject->id);
-            if (instances != bundle.instances.end()) {
-                editorScene->playBundleInstances[bundlePath] = instances->second;
-            }
-        }
-        // removing a camera member clears it there too
-        editorScene->playMainCamera = editorScene->mainCamera;
-    }
+    keepPlayBundleInstances(sceneProject);
 
     // a Play copy shares the id: most members here wins
     auto findInstance = [&](const fs::path& bundlePath, Entity root) -> const EntityBundle::Instance* {

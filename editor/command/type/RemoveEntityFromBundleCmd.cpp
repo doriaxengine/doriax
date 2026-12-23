@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "RemoveEntityFromBundleCmd.h"
+#include "Out.h"
 
 using namespace doriax;
 
@@ -15,6 +16,11 @@ editor::RemoveEntityFromBundleCmd::RemoveEntityFromBundleCmd(Project* project, u
 }
 
 bool editor::RemoveEntityFromBundleCmd::execute(){
+    if (project->isScenePlaying(sceneId)){
+        Out::warning("Stop the scene to change the members of a bundle");
+        return false;
+    }
+
     recovery = project->removeEntityFromBundle(sceneId, entity, false);
 
     bool result = !recovery.empty();

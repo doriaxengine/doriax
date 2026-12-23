@@ -138,7 +138,7 @@ namespace doriax::editor{
         // track keys, which the snapshot may leave out
         std::unordered_map<Entity, ModelTrackKeys> playStateKeys;
         std::set<Entity> playStateEntities;
-        // what Play's on-demand unload took, on the editor's scene
+        // as Play found them, on the editor's scene
         std::map<std::filesystem::path, std::vector<EntityBundle::Instance>> playBundleInstances;
         Entity playMainCamera = NULL_ENTITY;
         // this runtime's entities before the unload
@@ -631,6 +631,7 @@ namespace doriax::editor{
         void registerSceneManager();
         ResourceList collectPlaySceneResources(uint32_t sceneId);
         void registerBundleManager();
+        void keepPlayBundleInstances(SceneProject* sceneProject);
         void unloadOnDemandBundles(SceneProject* sceneProject);
         void restorePlayBundleEntities(SceneProject* sceneProject);
         void restorePlayBundleInstances(SceneProject* sceneProject);
@@ -1312,6 +1313,8 @@ namespace doriax::editor{
         YAML::Node changeEntitiesNode(Entity& firstEntity, YAML::Node node);
 
         bool isAnyScenePlaying() const;
+        // once it runs, with a snapshot for Stop to bring back
+        bool isScenePlaying(uint32_t sceneId) const;
         bool isPlaySessionActive() const;
         // main scene running on its game camera (not paused, detached or loading)
         bool isGameInputActive() const;

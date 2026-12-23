@@ -409,6 +409,10 @@ void editor::DeleteEntityCmd::snapshotEntities(){
             entityData.isBundleRoot = entityData.entity == bundle->getRootEntity(sceneId, entityData.entity);
             if (entityData.isBundleRoot) {
                 entityData.data = Stream::encodeEntity(entityData.entity, sceneProject->scene, project, sceneProject);
+            } else if (project->isScenePlaying(sceneId)) {
+                // a plain entity until Stop brings it back
+                entityData.bundlePath.clear();
+                entityData.data = Stream::encodeEntity(entityData.entity, sceneProject->scene);
             }
         } else {
             entityData.data = Stream::encodeEntity(entityData.entity, sceneProject->scene, project, sceneProject);

@@ -809,6 +809,7 @@ bool editor::CreateEntityCmd::execute(){
 
     sceneProject->isModified = true;
 
+    addToBundle = addToBundle && !project->isScenePlaying(sceneId);
     if (addToBundle){
         project->addEntityToBundle(sceneId, entity, parent, false);
         for (const auto& child : childEntities){

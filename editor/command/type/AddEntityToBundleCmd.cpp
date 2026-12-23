@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "AddEntityToBundleCmd.h"
+#include "Out.h"
 #include "util/ProjectUtils.h"
 
 using namespace doriax;
@@ -29,6 +30,11 @@ editor::AddEntityToBundleCmd::AddEntityToBundleCmd(Project* project, uint32_t sc
 }
 
 bool editor::AddEntityToBundleCmd::execute(){
+    if (project->isScenePlaying(sceneId)){
+        Out::warning("Stop the scene to change the members of a bundle");
+        return false;
+    }
+
     bool result = project->addEntityToBundle(sceneId, entity, parent, false);
 
     if (result){
