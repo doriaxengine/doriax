@@ -634,6 +634,7 @@ namespace doriax::editor{
         void keepPlayBundleInstances(SceneProject* sceneProject);
         void unloadOnDemandBundles(SceneProject* sceneProject);
         void restorePlayBundleEntities(SceneProject* sceneProject);
+        void keepImportedInstances(SceneProject* sceneProject);
         void restorePlayBundleInstances(SceneProject* sceneProject);
 
         SceneProject* findSceneProjectByScene(Scene* scene);

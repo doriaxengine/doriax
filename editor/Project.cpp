@@ -14925,11 +14925,47 @@ void editor::Project::restorePlayBundleEntities(SceneProject* sceneProject) {
     updateSceneCppScripts(sceneProject);
 }
 
+// Bundles that the user imported while playing stay after Stop, with the members they still have
+void editor::Project::keepImportedInstances(SceneProject* sceneProject) {
+    if (!sceneProject->scene) {
+        return;
+    }
+    std::set<Entity> oldRoots;
+    for (const auto& [bundlePath, instances] : sceneProject->playBundleInstances) {
+        for (const auto& instance : instances) {
+            oldRoots.insert(instance.rootEntity);
+        }
+    }
+    const std::set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        auto instances = bundle.instances.find(sceneProject->id);
+        if (instances == bundle.instances.end()) {
+            continue;
+        }
+        for (EntityBundle::Instance instance : instances->second) {
+            if (oldRoots.count(instance.rootEntity) > 0 || authored.count(instance.rootEntity) == 0) {
+                continue;
+            }
+            // a Play copy of the scene has its id too
+            const BundleComponent* root = sceneProject->scene->findComponent<BundleComponent>(instance.rootEntity);
+            if (!root || fs::path(root->path) != bundlePath) {
+                continue;
+            }
+            auto& members = instance.members;
+            members.erase(std::remove_if(members.begin(), members.end(), [&](const EntityBundle::EntityMember& member) {
+                return authored.count(member.localEntity) == 0;
+            }), members.end());
+            sceneProject->playBundleInstances[bundlePath].push_back(std::move(instance));
+        }
+    }
+}
+
 // The snapshot restored the members' ids: the tracking fits
 void editor::Project::restorePlayBundleInstances(SceneProject* sceneProject) {
     if (sceneProject->playBundleInstances.empty()) {
         return;
     }
+    keepImportedInstances(sceneProject);
     for (auto& [bundlePath, bundle] : entityBundles) {
         bundle.instances.erase(sceneProject->id);
     }
