@@ -14593,16 +14593,10 @@ void RenderSystem::update(double dt){
                             mesh.needReload = true;
                         }
                     }
-                    if (!mesh.submeshes[s].material.normalTexture.empty()){
-                        if (!(mesh.submeshes[s].shaderProperties & (1 << 7))){ // not 'Nmp'
-                            mesh.needReload = true;
-                        }
-                    }else{
-                        if (mesh.submeshes[s].shaderProperties & (1 << 7)){ // 'Nmp'
-                            mesh.needReload = true;
-                        }
+                    // an unlit variant has none either way
+                    if (mesh.submeshes[s].hasNormalMap == mesh.submeshes[s].material.normalTexture.empty()){
+                        mesh.needReload = true;
                     }
-
                 }
             }
 
