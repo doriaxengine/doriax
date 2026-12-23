@@ -164,8 +164,9 @@ namespace doriax{
         Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
         bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent);
-        // Children left without a node stay in the scene, dropped from the mapping
-        void remapMeshNodesByName(ModelComponent& model, const std::vector<int>& meshNodes);
+        // Entities left without a node stay in the scene, dropped from the mapping
+        void remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const;
+        void remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const;
         void buildGLTFSkinBindings(Entity entity, ModelComponent& model);
         Entity generateSketetalStructure(Entity entity, ModelComponent& model, int nodeIndex, int skinIndex);
         static TextureFilter convertFilter(int filter);
@@ -262,10 +263,22 @@ namespace doriax{
         // Submesh edits (Submesh::overrideFields) carried across a load, keyed by the ordinal of
         // the primitive that built each one. The loaders do this themselves; it is public for the
         // editor, which destroys the generated mesh entities before reloading.
-        typedef std::map<unsigned int, Submesh> SubmeshOverrides;
+        struct SubmeshOverrides{
+            // whose the ordinals are
+            struct Part{
+                Entity entity;
+                int node;
+                std::string name;
+                unsigned int first;
+                unsigned int count;
+            };
+            std::vector<Part> parts; // none when merged
+            std::map<unsigned int, Submesh> submeshes;
+        };
         SubmeshOverrides collectSubmeshOverrides(Entity entity, const ModelComponent& model) const;
         void applySubmeshOverrides(const SubmeshOverrides& overrides, Entity entity, const ModelComponent& model) const;
         std::vector<std::pair<MeshComponent*, unsigned int>> getSubmeshRuns(Entity entity, const ModelComponent& model) const;
+        std::vector<SubmeshOverrides::Part> getSubmeshParts(const ModelComponent& model) const;
 
         // The settings of a model's meshes that its file does not give, carried across a reload
         // like the submesh edits. Keyed by each part's node index and the file's name for it, and

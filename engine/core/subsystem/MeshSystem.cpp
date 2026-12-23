@@ -29,6 +29,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -229,6 +230,22 @@ std::vector<std::pair<MeshComponent*, unsigned int>> MeshSystem::getSubmeshRuns(
     return runs;
 }
 
+// each part under its name in the file, or the entity's
+std::vector<MeshSystem::SubmeshOverrides::Part> MeshSystem::getSubmeshParts(const ModelComponent& model) const {
+    std::vector<SubmeshOverrides::Part> parts;
+
+    unsigned int first = 0;
+    for (auto node = model.meshNodesMapping.rbegin(); node != model.meshNodesMapping.rend(); ++node) {
+        if (MeshComponent* mesh = scene->findComponent<MeshComponent>(node->second)) {
+            const std::string name = getModelNodeName(model, node->first);
+            parts.push_back({node->second, node->first, name.empty() ? scene->getEntityName(node->second) : name, first, mesh->numSubmeshes});
+            first += mesh->numSubmeshes;
+        }
+    }
+
+    return parts;
+}
+
 // Edited submeshes taken aside before a load rewrites them, under the ordinal of the primitive
 // that built each one so they are found again wherever the load puts them.
 MeshSystem::SubmeshOverrides MeshSystem::collectSubmeshOverrides(Entity entity, const ModelComponent& model) const {
@@ -237,26 +254,59 @@ MeshSystem::SubmeshOverrides MeshSystem::collectSubmeshOverrides(Entity entity, 
     for (auto const& [mesh, base] : getSubmeshRuns(entity, model)) {
         for (unsigned int i = 0; i < mesh->numSubmeshes; i++) {
             if (mesh->submeshes[i].overrideFields != 0) {
-                overrides.emplace(base + i, mesh->submeshes[i]);
+                overrides.submeshes.emplace(base + i, mesh->submeshes[i]);
             }
         }
+    }
+    if (!overrides.submeshes.empty()) {
+        overrides.parts = getSubmeshParts(model);
     }
 
     return overrides;
 }
 
+// a kept entity first, then the name, then the node of a renamed part
+static const MeshSystem::SubmeshOverrides::Part* findSavedPart(const MeshSystem::SubmeshOverrides& overrides, const MeshSystem::SubmeshOverrides::Part& part, const std::set<std::string>& names) {
+    auto find = [&](auto matches) {
+        auto found = std::find_if(overrides.parts.begin(), overrides.parts.end(), matches);
+        return found != overrides.parts.end() ? &*found : nullptr;
+    };
+
+    auto found = find([&](const auto& saved) { return saved.entity == part.entity; });
+    if (!found) found = find([&](const auto& saved) { return saved.node == part.node && saved.name == part.name; });
+    if (!found) found = find([&](const auto& saved) { return saved.name == part.name; });
+    if (!found) found = find([&](const auto& saved) { return saved.node == part.node && names.count(saved.name) == 0; });
+    return found;
+}
+
 // Puts the edited fields back on the meshes the load rebuilt.
 void MeshSystem::applySubmeshOverrides(const SubmeshOverrides& overrides, Entity entity, const ModelComponent& model) const {
-    if (overrides.empty()) {
+    if (overrides.submeshes.empty()) {
         return;
     }
 
-    for (auto const& [mesh, base] : getSubmeshRuns(entity, model)) {
-        for (unsigned int i = 0; i < mesh->numSubmeshes; i++) {
-            auto found = overrides.find(base + i);
-            if (found != overrides.end()) {
+    auto apply = [&](Entity part, unsigned int first, unsigned int count) {
+        MeshComponent* mesh = scene->findComponent<MeshComponent>(part);
+        for (unsigned int i = 0; mesh && i < std::min(count, mesh->numSubmeshes); i++) {
+            auto found = overrides.submeshes.find(first + i);
+            if (found != overrides.submeshes.end()) {
                 applySubmeshOverride(found->second, mesh->submeshes[i]);
             }
+        }
+    };
+
+    apply(entity, 0, std::numeric_limits<unsigned int>::max());
+
+    const std::vector<SubmeshOverrides::Part> parts = getSubmeshParts(model);
+    std::set<std::string> names;
+    for (const auto& part : parts) {
+        if (!part.name.empty()) names.insert(part.name);
+    }
+    for (const auto& part : parts) {
+        // merged until now, only the order tells them apart
+        const SubmeshOverrides::Part* saved = overrides.parts.empty() ? &part : findSavedPart(overrides, part, names);
+        if (saved) {
+            apply(part.entity, saved->first, saved->count);
         }
     }
 }
@@ -383,13 +433,13 @@ MeshSystem::MeshSettingsByNode MeshSystem::collectMeshSettings(Entity entity, co
 }
 
 // Like the restored attachments: same index and name, then the name, then the index
-static MeshSystem::MeshSettingsByNode::const_iterator findNodeSettings(const MeshSystem::MeshSettingsByNode& settings, int node, const std::string& name) {
+static MeshSystem::MeshSettingsByNode::const_iterator findNodeSettings(const MeshSystem::MeshSettingsByNode& settings, int node, const std::string& name, const std::set<std::string>& names) {
     auto found = settings.find({node, name});
     if (found == settings.end() && !name.empty()) {
         found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.second == name; });
     }
     if (found == settings.end()) {
-        found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.first == node; });
+        found = std::find_if(settings.begin(), settings.end(), [&](const auto& saved) { return saved.first.first == node && names.count(saved.first.second) == 0; });
     }
     return found;
 }
@@ -404,9 +454,14 @@ void MeshSystem::applyMeshSettings(const MeshSettingsByNode& settings, Entity en
     if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)) {
         setMeshSettings(modelSettings->second, *mesh);
     }
+    std::set<std::string> names;
+    for (const auto& node : model.meshNodesMapping) {
+        const std::string name = getModelNodeName(model, node.first);
+        if (!name.empty()) names.insert(name);
+    }
     for (const auto& node : model.meshNodesMapping) {
         if (MeshComponent* mesh = scene->findComponent<MeshComponent>(node.second)) {
-            auto found = findNodeSettings(settings, node.first, getModelNodeName(model, node.first));
+            auto found = findNodeSettings(settings, node.first, getModelNodeName(model, node.first), names);
             setMeshSettings((found != settings.end() ? found : modelSettings)->second, *mesh);
         }
     }
@@ -2514,23 +2569,23 @@ int MeshSystem::convertGLTFColorToVec4(const tinygltf::Accessor& accessor, Model
     return static_cast<int>(model.gltfModel->bufferViews.size()) - 1;
 }
 
-void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<int>& meshNodes) {
+void MeshSystem::remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const {
     std::map<int, Entity> previous;
-    for (const auto& node : model.meshNodesMapping) {
-        if (scene->findComponent<MeshComponent>(node.second)) {
+    for (const auto& node : mapping) {
+        if (scene->isEntityCreated(node.second)) {
             previous.insert(node);
         }
     }
-    model.meshNodesMapping.clear();
+    mapping.clear();
 
     auto claim = [&](int nodeIdx, std::map<int, Entity>::iterator entry) {
-        model.meshNodesMapping[nodeIdx] = entry->second;
+        mapping[nodeIdx] = entry->second;
         previous.erase(entry);
     };
 
     // Same index and name first, so an unchanged file keeps every pairing it had
     std::vector<int> unpaired;
-    for (int nodeIdx : meshNodes) {
+    for (int nodeIdx : nodes) {
         auto sameIndex = previous.find(nodeIdx);
         if (sameIndex != previous.end() && scene->getEntityName(sameIndex->second) == model.gltfModel->nodes[nodeIdx].name) {
             claim(nodeIdx, sameIndex);
@@ -2539,6 +2594,7 @@ void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<i
         }
     }
 
+    std::vector<int> unmatched;
     for (int nodeIdx : unpaired) {
         const std::string& nodeName = model.gltfModel->nodes[nodeIdx].name;
         auto match = previous.end();
@@ -2547,12 +2603,52 @@ void MeshSystem::remapMeshNodesByName(ModelComponent& model, const std::vector<i
                 return scene->getEntityName(entry.second) == nodeName;
             });
         }
-        // Nodes without a name, and parts the user renamed, have only the index left
-        if (match == previous.end()) {
-            match = previous.find(nodeIdx);
-        }
         if (match != previous.end()) {
             claim(nodeIdx, match);
+        } else {
+            unmatched.push_back(nodeIdx);
+        }
+    }
+
+    // Nodes without a name, and parts the user renamed, have only the index left
+    for (int nodeIdx : unmatched) {
+        auto match = previous.find(nodeIdx);
+        if (match != previous.end()) {
+            claim(nodeIdx, match);
+        }
+    }
+
+    for (const auto& [nodeIdx, part] : previous) {
+        Log::warn("Model part '%s' is no longer in '%s' and became a plain entity",
+            scene->getEntityName(part).c_str(), model.filename.c_str());
+    }
+}
+
+void MeshSystem::remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const {
+    if (model.nodesIdMapping.empty()) {
+        remapNodesByName(model, model.meshNodesMapping, meshNodes);
+
+        std::set<int> joints; // skins can share them
+        for (const auto& skin : model.gltfModel->skins) {
+            for (int joint : skin.joints) {
+                if (isValidGLTFIndex(joint, model.gltfModel->nodes)) joints.insert(joint);
+            }
+        }
+        remapNodesByName(model, model.bonesIdMapping, {joints.begin(), joints.end()});
+        return;
+    }
+
+    std::vector<int> nodes(model.gltfModel->nodes.size());
+    std::iota(nodes.begin(), nodes.end(), 0);
+    remapNodesByName(model, model.nodesIdMapping, nodes);
+
+    // meshes and bones are some of these entities
+    for (auto* mapping : {&model.meshNodesMapping, &model.bonesIdMapping}) {
+        std::set<Entity> entities;
+        for (const auto& node : *mapping) entities.insert(node.second);
+        mapping->clear();
+        for (const auto& node : model.nodesIdMapping) {
+            if (entities.count(node.second)) mapping->insert(node);
         }
     }
 }
@@ -5429,10 +5525,10 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
         }
     }
 
-    // A reload can hit a file whose nodes moved, so pair the children by name before the
-    // index-keyed lookup below sends them to another node's geometry.
-    if (skipEntities && useChildEntities && model.nodesIdMapping.empty()) {
-        remapMeshNodesByName(model, meshNodes);
+    // A reload can hit a file whose nodes moved, so pair the entities by name before the
+    // index-keyed lookups below send them to another node.
+    if (skipEntities) {
+        remapModelNodes(model, useChildEntities ? meshNodes : std::vector<int>());
     }
 
     if (useNodeHierarchy && !skipEntities &&

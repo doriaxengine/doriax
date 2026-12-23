@@ -340,13 +340,6 @@ void editor::ModelLoadCmd::finalizeLoad(){
     // Nodes come in file order, which often lists children before their parents
     ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
 
-    for (Entity reused : reusedEntities) {
-        if (!isMappedMeshNode(newModel, reused)) {
-            Out::warning("Mesh part '%s' is no longer in '%s' and became a plain entity",
-                scene->getEntityName(reused).c_str(), newModel.filename.c_str());
-        }
-    }
-
     if (sameModelFile) {
         restoreArrangement(sceneProject, newModel);
     }
