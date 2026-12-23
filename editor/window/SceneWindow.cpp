@@ -92,7 +92,6 @@ void editor::SceneWindow::resetProjectState() {
     mouseLeftDown = false;
     mouseLeftDraggedInside = false;
     draggingMouse.clear();
-    emulateThreeButtonDrag.clear();
     suppressLeftMouseUntilRelease.clear();
     subSelectionClickConsumesRelease.clear();
     resyncLookDelta.clear();
@@ -123,7 +122,6 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
         endLook(sceneId);
     }
     draggingMouse.erase(sceneId);
-    emulateThreeButtonDrag.erase(sceneId);
     suppressLeftMouseUntilRelease.erase(sceneId);
     subSelectionClickConsumesRelease.erase(sceneId);
     resyncLookDelta.erase(sceneId);
@@ -1170,7 +1168,6 @@ void editor::SceneWindow::releasePlayKeys(int mods){
 // this has to run even when the viewport that armed it is no longer drawn.
 void editor::SceneWindow::endLook(uint32_t sceneId){
     draggingMouse[sceneId] = false;
-    emulateThreeButtonDrag[sceneId] = false;
     lookActive[sceneId] = false;
     resyncLookDelta[sceneId] = false;
     Backend::enableMouseCursor();
@@ -1447,7 +1444,6 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
     bool disableSelection = 
         altHeld ||
-        emulateThreeButtonDrag[sceneId] ||
         handPanEnabled || 
         terrainEditing ||
         tilemapEditing ||
@@ -1792,11 +1788,11 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
-        if (!(ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || emulateThreeButtonDrag[sceneId])){
+        if (!(ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || draggingMouse[sceneId])){
             sceneProject->sceneRender->mouseHoverEvent(x, y);
         }
 
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !emulateThreeButtonDrag[sceneId] && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !draggingMouse[sceneId] && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
             if (!mouseLeftDown){
                 mouseLeftStartPos = Vector2(logicalX, logicalY);
                 mouseLeftDown = true;
@@ -1815,7 +1811,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
         }
 
-        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !emulateThreeButtonDrag[sceneId] && !suppressLeftMouse){
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse){
             bool consumeSelectionRelease = subSelectionClickConsumesRelease[sceneId];
             if (!mouseLeftDraggedInside && mouseLeftDown && !disableSelection && !consumeSelectionRelease){
                 // Remember sub-selection anchors BEFORE re-selecting, so we can tell
@@ -1916,17 +1912,13 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
     }
 
-    const bool emulateNavClick = emulateThreeButtonMouse && altHeld &&
-        (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right));
     if (isMouseInWindow && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || (!tilemapRightErase && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) ||
             (altHeld && (!gizmoSideActive || emulateThreeButtonMouse) && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !suppressLeftMouse))) {
         draggingMouse[sceneId] = true;
 
-        if (emulateNavClick) {
-            emulateThreeButtonDrag[sceneId] = true;
-        } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-            // X11 still delivers motion queued before the pointer was warped to the centre,
-            // which converts to one huge delta, so the first motion of a look is discarded.
+        // X11 still delivers motion queued before the pointer was warped to the centre,
+        // which converts to one huge delta, so the first motion of a look is discarded.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
             resyncLookDelta[sceneId] = true;
             // Remember where the look began so we can restore it on release (see below)
             lookActive[sceneId] = true;
@@ -1937,9 +1929,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     }
 
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Middle) || ImGui::IsMouseReleased(ImGuiMouseButton_Right) ||
-            ((altHeld || emulateThreeButtonDrag[sceneId]) && ImGui::IsMouseReleased(ImGuiMouseButton_Left))){
+            (altHeld && ImGui::IsMouseReleased(ImGuiMouseButton_Left))){
         draggingMouse[sceneId] = false;
-        emulateThreeButtonDrag[sceneId] = false;
         Backend::enableMouseCursor();
         io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
@@ -1976,11 +1967,11 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // a point at the target distance follows the cursor
         float panScale = 2.0f * std::max(1.0f, distanceFromTarget) * std::tan(Angle::defaultToRad(camera->getYFov()) / 2.0f) / (float)std::max(1, height[sceneId]);
 
-        const bool emulatedDrag = emulateThreeButtonDrag[sceneId];
+        const bool emulatedMiddle = emulateThreeButtonMouse && altHeld && ImGui::IsMouseDown(ImGuiMouseButton_Left);
 
         // Check for mouse clicks
-        if (draggingMouse[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || emulatedDrag)) {
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !emulatedDrag) {
+        if (draggingMouse[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || emulatedMiddle)) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
                 walkingMode = true;
 
                 float lookDeltaX = mouseDelta.x;
@@ -2045,7 +2036,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
                 Backend::disableMouseCursor();
             }
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || emulatedDrag) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || emulatedMiddle) {
                 if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
                     camera->slide(-panScale * mouseDelta.x);
                     camera->slideUp(panScale * mouseDelta.y);
@@ -2065,7 +2056,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
 
         // Alt+LMB orbit
-        if (!emulatedDrag && draggingMouse[sceneId] && altHeld && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (!emulateThreeButtonMouse && draggingMouse[sceneId] && altHeld && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             camera->rotatePosition(-0.1 * mouseDelta.x);
             camera->elevatePosition(0.1 * mouseDelta.y);
 

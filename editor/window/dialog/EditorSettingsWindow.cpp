@@ -488,7 +488,7 @@ void EditorSettingsWindow::drawGeneralSettings() {
         ImGui::Checkbox("##EditorVSync", &m_editorVSyncEnabled);
 
         if (beginSettingsRow("Emulate 3 Button Mouse",
-                             "Alt + drag with the left or right mouse button works as the middle button in the 3D view: it orbits, pans with Shift and zooms with Ctrl. Alt + drag on a gizmo no longer duplicates.",
+                             "Alt + left button works as the middle button in 3D scenes: drag to orbit, with Shift to pan and with Ctrl to zoom. On a gizmo it no longer duplicates.",
                              m_emulateThreeButtonMouse)) {
             m_emulateThreeButtonMouse = false;
         }

@@ -40,7 +40,6 @@ namespace doriax::editor {
         bool mouseLeftDraggedInside;
 
         std::map<uint32_t, bool> draggingMouse;
-        std::map<uint32_t, bool> emulateThreeButtonDrag;
         std::map<uint32_t, bool> suppressLeftMouseUntilRelease;
         std::map<uint32_t, bool> subSelectionClickConsumesRelease;
         std::map<uint32_t, bool> resyncLookDelta;
