@@ -7349,8 +7349,10 @@ void PhysicsSystem::fixedUpdate(double dt){
     // or bodies fall through a ground still loading with the scene
     if (shapesLoading3D && SceneManager::isLoading()){
         for (int i = 0; i < bodies3d->size(); i++){
-            // what scripts apply each step would add up
-            JPH::BodyLockWrite lock(getBodyLockInterface3D(), bodies3d->getComponentFromIndex(i).body);
+            // platform moves and script forces of each step would add up
+            Body3DComponent& body = bodies3d->getComponentFromIndex(i);
+            updateBody3DPosition(scene->getSignature(bodies3d->getEntity(i)), bodies3d->getEntity(i), body);
+            JPH::BodyLockWrite lock(getBodyLockInterface3D(), body.body);
             if (lock.Succeeded() && lock.GetBody().IsDynamic()){
                 lock.GetBody().ResetForce();
                 lock.GetBody().ResetTorque();
