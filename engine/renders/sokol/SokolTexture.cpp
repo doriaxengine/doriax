@@ -19,6 +19,10 @@ static constexpr int maxMipLevels = 16;
 
 #include "meshoptimizer.h"
 
+// the graphics headers include windows.h
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #if defined(SOKOL_D3D11)
 #include <d3d11.h>
 #elif defined(SOKOL_GLCORE) && !defined(__APPLE__)
