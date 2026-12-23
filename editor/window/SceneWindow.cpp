@@ -1424,7 +1424,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     // For the 2D gizmo, only the center move area duplicates; resize handles
     // keep editing the current selection. Alt + click on empty space keeps its
     // camera-orbit behavior, so the guard is gated on a hovered/active gizmo side.
-    bool altGizmoDrag = altHeld && gizmoSideActive && !emulateNavActive;
+    bool altGizmoDrag = altHeld && gizmoSideActive && !emulateThreeButtonMouse && !emulateNavActive;
     bool altGizmoDuplicate = altGizmoDrag &&
         (gizmoSelected != GizmoSelected::OBJECT2D || gizmo2DSide == Gizmo2DSideSelected::CENTER);
 
@@ -1914,7 +1914,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     const bool emulateNavClick = emulateThreeButtonMouse && altHeld &&
         (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right));
     if (isMouseInWindow && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || (!tilemapRightErase && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) ||
-            (altHeld && !gizmoSideActive && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !suppressLeftMouse))) {
+            (altHeld && (!gizmoSideActive || emulateThreeButtonMouse) && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !suppressLeftMouse))) {
         draggingMouse[sceneId] = true;
 
         if (emulateNavClick) {
@@ -1979,42 +1979,21 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             } else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
                 sceneRender3D->zoomCamera(-0.1f * mouseDelta.y * distanceScaleFactor);
             } else {
-                Vector3 gizmoPosition = Vector3::ZERO;
-                int gizmoCount = 0;
+                Vector3 pivot = camera->getTarget();
+                Vector3 selectionCenter = Vector3::ZERO;
+                int selectionCount = 0;
                 for (Entity entity : project->getSelectedEntities(sceneId)) {
                     if (Transform* transform = sceneProject->scene->findComponent<Transform>(entity)) {
-                        gizmoPosition += transform->worldPosition;
-                        gizmoCount++;
+                        selectionCenter += transform->worldPosition;
+                        selectionCount++;
                     }
                 }
-                if (gizmoCount > 0) {
-                    gizmoPosition /= gizmoCount;
-                    Vector3 pivot = gizmoPosition;
-                    Vector3 positionOffset = camera->getPosition() - pivot;
-                    Vector3 targetOffset = camera->getTarget() - pivot;
-                    const float yaw = -0.1f * mouseDelta.x;
-                    const float pitch = 0.1f * mouseDelta.y;
-                    if (yaw != 0.0f) {
-                        Matrix4 rotation = Matrix4::rotateMatrix(yaw, camera->getUp());
-                        positionOffset = rotation * positionOffset;
-                        targetOffset = rotation * targetOffset;
-                    }
-                    if (pitch != 0.0f) {
-                        Vector3 positionCenter = positionOffset - targetOffset;
-                        Vector3 dirNorm = (-positionCenter).normalize();
-                        float dotUp = dirNorm.dotProduct(camera->getUp());
-                        if (!((dotUp < -0.9998477f && pitch > 0) || (dotUp > 0.9998477f && pitch < 0))) {
-                            Matrix4 rotation = Matrix4::rotateMatrix(pitch, positionCenter.crossProduct(camera->getUp()));
-                            positionOffset = rotation * positionOffset;
-                            targetOffset = rotation * targetOffset;
-                        }
-                    }
-                    camera->setPosition(positionOffset + pivot);
-                    camera->setTarget(targetOffset + pivot);
-                } else {
-                    camera->rotatePosition(-0.1 * mouseDelta.x);
-                    camera->elevatePosition(0.1 * mouseDelta.y);
+                if (selectionCount > 0) {
+                    pivot = selectionCenter / selectionCount;
+                    camera->setTarget(pivot);
                 }
+                camera->rotatePosition(-0.1f * mouseDelta.x);
+                camera->elevatePosition(0.1f * mouseDelta.y);
 
                 // Restore up vector after orbit (fixes Y-snap leaving Z as up)
                 Vector3 dir = camera->getWorldDirection().normalize();
