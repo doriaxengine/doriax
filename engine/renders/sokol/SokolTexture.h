@@ -32,7 +32,7 @@ namespace doriax{
         void* generateMipmaps(sg_image_desc& desc);
         void makeTexture(
                     const std::string& label, int width, int height,
-                    ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]);
+                    ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], bool hasMipmaps);
         void makeImage(const sg_image_desc& desc);
         bool canRemake();
         void destroyImage();
@@ -50,10 +50,11 @@ namespace doriax{
         SokolTexture(const SokolTexture& rhs) noexcept;
         SokolTexture& operator=(const SokolTexture& rhs) noexcept;
 
+        // with hasMipmaps the smaller levels already follow the image in its data
         bool createTexture(
                     const std::string& label, int width, int height,
                     ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[],
-                    TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV);
+                    TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool hasMipmaps = false);
         // new pixels under the same handles and sampler
         bool replaceTexture(
                     const std::string& label, int width, int height,

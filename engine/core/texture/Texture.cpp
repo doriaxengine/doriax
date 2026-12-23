@@ -586,7 +586,9 @@ TextureLoadResult Texture::load() {
                 ? TextureData::buildSvgScalePath(paths[f], svgScale)
                 : paths[f];
         }
-        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1);
+        // kept pixels can change before the upload, which makes the levels then
+        const bool mipmaps = numFaces == 1 && releaseDataAfterLoad && usesMipmaps(minFilter);
+        result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1, mipmaps);
         if (result && result.data) {
             data = result.data;
             needLoad = false;
@@ -810,6 +812,10 @@ bool Texture::isFramebufferOutdated() const{
     }
 
     return false;
+}
+
+bool Texture::usesMipmaps(TextureFilter filter){
+    return filter != TextureFilter::NEAREST && filter != TextureFilter::LINEAR;
 }
 
 void Texture::setMinFilter(TextureFilter filter){

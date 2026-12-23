@@ -31,6 +31,7 @@
 using namespace doriax;
 
 namespace {
+    const int MAX_MIP_LEVELS = 16; // of the renders
     const float PI = 3.14159265f;
     const int MAX_PANORAMA_FACE = 2048;
 
@@ -138,6 +139,8 @@ TextureData::TextureData() {
 
     this->dataOwned = false;
 
+    this->mipmaps = false;
+
     this->svgScale = 1.0f;
 }
 
@@ -154,6 +157,8 @@ TextureData::TextureData(int width, int height, unsigned int size, ColorFormat c
     this->transparent = false;
 
     this->dataOwned = false;
+
+    this->mipmaps = false;
 
     this->svgScale = 1.0f;
 }
@@ -211,6 +216,7 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
 
     if (dataOwned && data)
         releaseImageData();
+    mipmaps = false;
 
     if (looksLikeSvg(filedata)) {
         if (!loadSvgTexture(filedata)) {
@@ -325,6 +331,7 @@ bool TextureData::loadSvgTexture(Data* filedata) {
     nsvgDelete(image);
 
     data = rasterData;
+    mipmaps = false;
     width = rasterWidth;
     height = rasterHeight;
     originalWidth = rasterWidth;
@@ -580,6 +587,8 @@ void TextureData::copy ( const TextureData& v ){
 
     this->dataOwned = v.dataOwned;
 
+    this->mipmaps = v.mipmaps;
+
     this->transparent = v.transparent;
 
     this->svgScale = v.svgScale;
@@ -588,9 +597,11 @@ void TextureData::copy ( const TextureData& v ){
 
     // an owner's pixels can die with it, so its copy gets its own
     if (v.dataOwned && v.data){
-        this->data = malloc(v.size);
+        int numLevels;
+        const size_t bytes = v.mipmaps ? getMipmapsSize(v.width, v.height, v.color_format, 1, numLevels) : v.size;
+        this->data = malloc(bytes);
         if (this->data)
-            memcpy(this->data, v.data, v.size);
+            memcpy(this->data, v.data, bytes);
     }
 }
 
@@ -603,6 +614,7 @@ void TextureData::releaseImageData(){
     if (data){
         stbi_image_free(data);
         data = NULL;
+        mipmaps = false;
     }
 }
 
@@ -657,6 +669,7 @@ void TextureData::crop(int xOffset, int yOffset, int newWidth, int newHeight){
     height = newHeight;
     size = bufsize;
     data = newData;
+    mipmaps = false;
 }
 
 void TextureData::resizePowerOfTwo(){
@@ -723,6 +736,7 @@ void TextureData::resize(int newWidth, int newHeight){
         height = newHeight;
         size = bufsize;
         data = newData;
+        mipmaps = false;
         
     }
 
@@ -755,6 +769,7 @@ void TextureData::fitSize(int xOffset, int yOffset, int newWidth, int newHeight)
         height = newHeight;
         size = bufsize;
         data = newData;
+        mipmaps = false;
         
     }
     
@@ -766,6 +781,7 @@ void TextureData::fixAlphaBorder(){
 
     if (!data || channels != 4 || color_format != ColorFormat::RGBA)
         return;
+    mipmaps = false;
 
     unsigned char* pixels = (unsigned char*)data;
     const int count = width * height;
@@ -850,6 +866,7 @@ void TextureData::fixAlphaBorder(){
 
 void TextureData::flipVertical(){
     
+    mipmaps = false;
     int bufsize = width * channels;
     
     unsigned char* tb1 = new unsigned char[bufsize];
@@ -878,11 +895,107 @@ void TextureData::convertHDRToRGBA(){
     if (!data || color_format != ColorFormat::RGB9E5)
         return;
 
+    mipmaps = false;
     uint32_t* pixels = (uint32_t*)data;
     for (size_t i = 0; i < (size_t)width * height; i++){
         HDRImage::unpackRGBA(pixels[i], (unsigned char*)&pixels[i]);
     }
     color_format = ColorFormat::RGBA;
+}
+
+// each pixel is the average of two by two of the source
+template<int channels>
+static void halveImage(const unsigned char* source, int sourceWidth, int sourceHeight, unsigned char* target, int width, int height){
+    const size_t right = sourceWidth > 1 ? channels : 0;
+    const size_t below = sourceHeight > 1 ? size_t(sourceWidth) * channels : 0;
+    for (int y = 0; y < height; ++y){
+        const unsigned char* pixel = source + size_t(y) * 2 * sourceWidth * channels;
+        for (int x = 0; x < width; ++x){
+            for (int c = 0; c < channels; ++c)
+                target[c] = (pixel[c] + pixel[c + right] + pixel[c + below] + pixel[c + right + below]) / 4;
+            pixel += 2 * channels;
+            target += channels;
+        }
+    }
+}
+
+// of RGB9E5 pixels, in linear color
+static void halveHDRImage(const uint32_t* source, int sourceWidth, int sourceHeight, uint32_t* target, int width, int height){
+    const size_t right = sourceWidth > 1 ? 1 : 0;
+    const size_t below = sourceHeight > 1 ? sourceWidth : 0;
+    for (int y = 0; y < height; ++y){
+        const uint32_t* pixel = source + size_t(y) * 2 * sourceWidth;
+        for (int x = 0; x < width; ++x){
+            float sum[3] = {0.0f, 0.0f, 0.0f};
+            for (uint32_t each : {pixel[0], pixel[right], pixel[below], pixel[right + below]}){
+                float color[3];
+                HDRImage::unpack(each, color);
+                for (int c = 0; c < 3; ++c)
+                    sum[c] += color[c] * 0.25f;
+            }
+            *target++ = HDRImage::pack(sum);
+            pixel += 2;
+        }
+    }
+}
+
+// of the formats with mipmaps
+static size_t getPixelSize(ColorFormat format){
+    return format == ColorFormat::RED ? 1 : 4;
+}
+
+size_t TextureData::getMipmapsSize(int width, int height, ColorFormat format, int numSlices, int& numLevels){
+    size_t pixels = size_t(width) * height;
+    for (numLevels = 1; numLevels < MAX_MIP_LEVELS && (width > 1 || height > 1); numLevels++){
+        width = std::max(width / 2, 1);
+        height = std::max(height / 2, 1);
+        pixels += size_t(width) * height;
+    }
+
+    return pixels * getPixelSize(format) * numSlices;
+}
+
+void TextureData::fillMipmaps(unsigned char* image, int width, int height, ColorFormat format, int numSlices){
+    const size_t pixelSize = getPixelSize(format);
+    for (int level = 1; level < MAX_MIP_LEVELS && (width > 1 || height > 1); level++){
+        const int halfWidth = std::max(width / 2, 1);
+        const int halfHeight = std::max(height / 2, 1);
+        const size_t sliceSize = size_t(width) * height * pixelSize;
+        unsigned char* target = image + sliceSize * numSlices;
+        for (int slice = 0; slice < numSlices; slice++){
+            const unsigned char* source = image + sliceSize * slice;
+            unsigned char* half = target + size_t(halfWidth) * halfHeight * pixelSize * slice;
+            if (format == ColorFormat::RGB9E5)
+                halveHDRImage((const uint32_t*)source, width, height, (uint32_t*)half, halfWidth, halfHeight);
+            else if (pixelSize == 4)
+                halveImage<4>(source, width, height, half, halfWidth, halfHeight);
+            else
+                halveImage<1>(source, width, height, half, halfWidth, halfHeight);
+        }
+        image = target;
+        width = halfWidth;
+        height = halfHeight;
+    }
+}
+
+void TextureData::generateMipmaps(){
+    const bool gray = color_format == ColorFormat::RED && channels == 1;
+    const bool color = (color_format == ColorFormat::RGBA || color_format == ColorFormat::RGB9E5) && channels == 4;
+    if (!data || !dataOwned || mipmaps || (!gray && !color))
+        return;
+
+    int numLevels;
+    void* levels = std::realloc(data, getMipmapsSize(width, height, color_format, 1, numLevels));
+    if (!levels)
+        return;
+
+    data = levels;
+    fillMipmaps((unsigned char*)data, width, height, color_format, 1);
+    mipmaps = true;
+}
+
+bool TextureData::hasMipmaps() const{
+    return mipmaps;
 }
 
 unsigned char TextureData::getColorComponent(int x, int y, int color){

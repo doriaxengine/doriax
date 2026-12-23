@@ -67,7 +67,7 @@ namespace doriax{
         // with the cache mutex held
         static void addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data);
 
-        static TextureLoadResult loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token);
+        static TextureLoadResult loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool mipmaps, const ResourceLoadToken* token);
         static std::string getTextureDisplayName(const std::string& path);
         static std::string validateTextureFaces(std::array<TextureData,6>& data, size_t numFaces);
 
@@ -78,7 +78,8 @@ namespace doriax{
         // textures to the pool). No-op if the id is already cached with pixels.
         static void put(const std::string& id, std::shared_ptr<std::array<TextureData,6>> data);
 
-        static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false, bool heightMap = false);
+        // mipmaps: a loading thread makes them too, for a 2D texture
+        static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false, bool heightMap = false, bool mipmaps = false);
         static std::map<std::string, TextureFiles> getFiles();
         // null when the id was not read from files or they fail now
         static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);

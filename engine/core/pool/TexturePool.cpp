@@ -113,7 +113,7 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 	bool created;
 	{
 		ResourceLoadingBudget::Scope budget;
-		created = shared->createTexture(id, data->at(0).getWidth(), data->at(0).getHeight(), data->at(0).getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV);
+		created = shared->createTexture(id, data->at(0).getWidth(), data->at(0).getHeight(), data->at(0).getColorFormat(), type, numFaces, data_array, size_array, minFilter, magFilter, wrapU, wrapV, data->at(0).hasMipmaps());
 	}
 	if (!created){
 		shared->destroyTexture();

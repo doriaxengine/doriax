@@ -106,7 +106,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::strin
 	return shared;
 }
 
-TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap) {
+TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool mipmaps) {
     TextureLoadResult result;
     result.id = id;
 
@@ -179,8 +179,8 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
         ResourceProgress::startBuild(load.token->buildId, ResourceType::Texture, textureName);
 
         load.future = ThreadPoolManager::getInstance().enqueueLoad(load.token,
-            [paths, numFaces, fixAlphaBorder, heightMap, token = load.token]() {
-                return loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, token.get());
+            [paths, numFaces, fixAlphaBorder, heightMap, mipmaps, token = load.token]() {
+                return loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, mipmaps, token.get());
             }
         );
 
@@ -193,7 +193,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
 
         try {
             ResourceLoadingBudget::Scope budget;
-            result = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
+            result = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, false, nullptr);
         } catch (const std::exception& e) {
             result.state = ResourceLoadState::Failed;
             result.errorMessage = e.what();
@@ -231,7 +231,7 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
     }
 
     try {
-        return loadTextureInternal(source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, nullptr).data;
+        return loadTextureInternal(source.paths, source.numFaces, source.fixAlphaBorder, source.heightMap, false, nullptr).data;
     } catch (const std::exception&) {
         // logged where it failed
         return nullptr;
@@ -297,7 +297,7 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     return changed || !found;
 }
 
-TextureLoadResult TextureDataPool::loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, const ResourceLoadToken* token) {
+TextureLoadResult TextureDataPool::loadTextureInternal(const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap, bool mipmaps, const ResourceLoadToken* token) {
     TextureLoadResult result;
     result.state = ResourceLoadState::Failed;
 
@@ -412,6 +412,10 @@ TextureLoadResult TextureDataPool::loadTextureInternal(const std::array<std::str
     std::string validationError = validateTextureFaces(data, numFaces);
     if (!validationError.empty()) {
         return fail(validationError);
+    }
+
+    if (mipmaps) {
+        data[0].generateMipmaps();
     }
 
     return finish(shared);

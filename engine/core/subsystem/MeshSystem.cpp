@@ -1652,6 +1652,10 @@ std::shared_ptr<std::array<TextureData,6>> MeshSystem::buildGLTFTextureFaces(tin
     auto faces = std::make_shared<std::array<TextureData,6>>();
     faces->at(0) = TextureData(image.width, image.height, static_cast<unsigned int>(imageSize), colorFormat, image.component, imageCopy);
     faces->at(0).setDataOwned(true); // single owner; copies above are shallow with dataOwned=false
+    if (Engine::isAsyncLoading() && isValidGLTFIndex(tex.sampler, model.samplers) &&
+            Texture::usesMipmaps(convertFilter(model.samplers[tex.sampler].minFilter))) {
+        faces->at(0).generateMipmaps();
+    }
     return faces;
 }
 
