@@ -411,6 +411,8 @@ void editor::ModelLoadCmd::schedulePoll(){
         asyncPending = false;
         if (state == ResourceLoadState::Finished){
             finalizeLoad();
+        }else if (isNewModel){
+            project->getScene(sceneId)->scene->getComponent<ModelComponent>(entity).filename.clear();
         }
     });
 }
@@ -464,10 +466,13 @@ bool editor::ModelLoadCmd::execute(){
         }
     }
 
-    isNewModel = model.filename.empty();
-
     // Save old component state
     const bool firstExecution = !oldModel.IsMap();
+    if (firstExecution) {
+        // also while its first file still loads
+        isNewModel = model.filename.empty() ||
+            (!model.needUpdateModel && model.loadedFilename.empty() && !model.loadingFilename.empty());
+    }
     oldTransform = Stream::encodeTransform(transform);
     oldMesh = mesh ? Stream::encodeMeshComponent(*mesh, false, false) : YAML::Node();
     oldModel = Stream::encodeModelComponent(model);
