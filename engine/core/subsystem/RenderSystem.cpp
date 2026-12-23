@@ -2910,6 +2910,15 @@ bool RenderSystem::checkPBRTextures(const Material& material, const MeshComponen
     return hasBaseColor || hasOtherPBRTextures;
 }
 
+// a new material may have other maps or another shader file
+bool RenderSystem::changesVariant(const MeshComponent& mesh, const Submesh& submesh, bool terrain){
+    const bool textured = (submesh.shaderProperties & ((1u << 1) | (1u << 2))) != 0; // 'Uv1' or 'Uv2'
+    const std::string& ownShader = submesh.material.shader;
+    return textured != checkPBRTextures(submesh.material, mesh, getSceneShading()) ||
+        submesh.hasNormalMap == submesh.material.normalTexture.empty() ||
+        submesh.shaderFileId != ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader);
+}
+
 bool RenderSystem::loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain){
     // the textures the variant declares, as lights, the environment or 2D lights make it read them
     auto bind = [&](Texture& texture, TextureShaderType type, TextureRender* fallback){
@@ -6539,10 +6548,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             bool needUpdateFramebuffer = checkPBRFrabebufferUpdate(mesh.submeshes[i].material);
 
-            // a new material may bring another shader file
-            const std::string& ownShader = mesh.submeshes[i].material.shader;
-            if (mesh.submeshes[i].needUpdateTexture && mesh.submeshes[i].shaderFileId !=
-                    ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
+            if (mesh.submeshes[i].needUpdateTexture && changesVariant(mesh, mesh.submeshes[i], terrain != NULL)){
                 mesh.needReload = true;
                 return false;
             }
@@ -14584,17 +14590,7 @@ void RenderSystem::update(double dt){
                     if (mesh.submeshes[s].gbufferShader){
                         mesh.submeshes[s].needUpdateGBufferTexture = true;
                     }
-                    if (checkPBRTextures(mesh.submeshes[s].material, mesh, getSceneShading())){
-                        if (!(mesh.submeshes[s].shaderProperties & (1 << 1)) && !(mesh.submeshes[s].shaderProperties & (1 << 2))){ // not 'Uv1' and not 'Uv2'
-                            mesh.needReload = true;
-                        }
-                    }else{
-                        if ((mesh.submeshes[s].shaderProperties & (1 << 1)) || (mesh.submeshes[s].shaderProperties & (1 << 2))){ // 'Uv1' or 'Uv2'
-                            mesh.needReload = true;
-                        }
-                    }
-                    // an unlit variant has none either way
-                    if (mesh.submeshes[s].hasNormalMap == mesh.submeshes[s].material.normalTexture.empty()){
+                    if (changesVariant(mesh, mesh.submeshes[s], terrain != NULL)){
                         mesh.needReload = true;
                     }
                 }

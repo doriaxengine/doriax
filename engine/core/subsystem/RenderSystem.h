@@ -947,6 +947,7 @@ namespace doriax{
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
+		bool changesVariant(const MeshComponent& mesh, const Submesh& submesh, bool terrain);
 		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();
