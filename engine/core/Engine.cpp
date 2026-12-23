@@ -776,7 +776,7 @@ void Engine::setMaxResourceLoadingThreads(size_t maxThreads) {
 
 size_t Engine::getQueuedResourceCount() {
     #ifndef NO_THREAD_SUPPORT
-        return ThreadPoolManager::getInstance().getQueueSize();
+        return ThreadPoolManager::getInstance().getQueuedLoads();
     #else
         return 0;
     #endif

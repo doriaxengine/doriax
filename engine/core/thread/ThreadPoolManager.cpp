@@ -101,6 +101,11 @@ size_t ThreadPoolManager::getQueueSize() const {
     return tasks.size();
 }
 
+size_t ThreadPoolManager::getQueuedLoads() const {
+    std::lock_guard<std::mutex> lock(queueMutex);
+    return std::count_if(tasks.begin(), tasks.end(), [](const Task& task) { return task.token != nullptr; });
+}
+
 void ThreadPoolManager::shutdown() {
     std::unique_ptr<ThreadPoolManager> closing;
     {
