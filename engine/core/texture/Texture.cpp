@@ -293,12 +293,21 @@ void Texture::setHeightMapMode(bool enabled){
 }
 
 void Texture::setPath(const std::string& path){
-    changeSource();
-
     // Legacy form "<path>?svgScale=N" is absorbed into the svgScale field so paths[] always
     // holds a real file path. A new path resets the scale of the previous source.
-    this->svgScale = 1.0f;
-    this->paths[0] = TextureData::parseSvgScalePath(path, &this->svgScale);
+    float scale = 1.0f;
+    const std::string file = TextureData::parseSvgScalePath(path, &scale);
+
+    // scripts may set it again in every frame while it loads
+    if (render && !render->isCreated() && !framebuffer && loadFromPath && releaseDataAfterLoad && type == TextureType::TEXTURE_2D &&
+            file == paths[0] && scale == svgScale){
+        return;
+    }
+
+    changeSource();
+
+    this->svgScale = scale;
+    this->paths[0] = file;
     this->framebuffer = NULL;
     this->type = TextureType::TEXTURE_2D;
     this->numFaces = 1;
