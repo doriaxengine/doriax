@@ -4169,10 +4169,10 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // the G-buffer shader feeds the SSR geometry pass (MRT: packed depth + view-space
     // normal/roughness/metallic). Built only when SSR is enabled (it needs normals).
     sh.gbuffer = scene->isSSREnabled();
-    bool gbufferHasBaseColorTex = !material.baseColorTexture.empty();
-    bool gbufferHasMRTex = !material.metallicRoughnessTexture.empty();
+    bool gbufferHasBaseColorTex = hasTexture(material.baseColorTexture);
+    bool gbufferHasMRTex = hasTexture(material.metallicRoughnessTexture);
     // the color pass's baked occlusion, on the same UV set
-    bool gbufferHasOcclusionTex = !terrain && sh.hasTexture1 && !material.occlusionTexture.empty();
+    bool gbufferHasOcclusionTex = !terrain && sh.hasTexture1 && hasTexture(material.occlusionTexture);
     bool gbufferOcclusionUV2 = sh.hasTexture2 && material.occlusionTexCoord == 1;
     sh.gbufferProperties = ShaderPool::getGBufferMeshProperties(
         gbufferHasBaseColorTex, attributes.normal, attributes.skinning,
@@ -14698,8 +14698,8 @@ void RenderSystem::update(double dt){
                     const Material& material = mesh.submeshes[s].material;
                     const bool uv1 = (mesh.submeshes[s].shaderProperties & (1u << 1)) != 0; // 'Uv1'
                     const bool uv2 = (mesh.submeshes[s].shaderProperties & (1u << 2)) != 0; // 'Uv2'
-                    const uint32_t textureProperties = ShaderPool::getGBufferMeshProperties(!material.baseColorTexture.empty(), false, false, false, false, false, false, false,
-                            !material.metallicRoughnessTexture.empty(), false, !terrain && uv1 && !material.occlusionTexture.empty(), uv2 && material.occlusionTexCoord == 1);
+                    const uint32_t textureProperties = ShaderPool::getGBufferMeshProperties(hasTexture(material.baseColorTexture), false, false, false, false, false, false, false,
+                            hasTexture(material.metallicRoughnessTexture), false, !terrain && uv1 && hasTexture(material.occlusionTexture), uv2 && material.occlusionTexCoord == 1);
                     const uint32_t textureBits = (1u << 0) | (1u << 8) | (1u << 10) | (1u << 11); // Bct Mrt Occ Ou2
                     if ((mesh.submeshes[s].gbufferShaderProperties & textureBits) != textureProperties){
                         mesh.needReload = true;
