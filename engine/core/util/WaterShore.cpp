@@ -16,6 +16,7 @@ namespace {
 
     constexpr float LEASH = 24.0f; // texels the point goes before a map follows it
     constexpr float STEP = 8.0f; // texels a map moves by
+    constexpr float FARTHEST = 1.0e8f; // world units
     constexpr float FADE = 0.06f; // of a map into the next one, as in water_surf.glsl
     constexpr float BEACH = 3.0f; // the slope is of so much ground each way
     constexpr float STEEP = 0.35f; // slope where the surf starts to shrink
@@ -306,7 +307,9 @@ void WaterShore::update(const Vector2& center, float level, float room) {
         pendingUpload = true;
     }
 
-    if (!ground)
+    // a map can't follow a NaN or what no int holds, and finish() would wait for it
+    const float reach = std::abs(center.x) + std::abs(center.y) + std::abs(level) + std::abs(room);
+    if (!ground || !(reach < FARTHEST))
         return;
 
     // the larger ones first, the smaller look into them
