@@ -17,7 +17,7 @@ namespace doriax {
         const uint32_t size = bits & 0x7fffffffu;
         const uint32_t half = (size - (112u << 23) + 0x1000u) >> 13;
         const uint32_t kept = size < (113u << 23) ? 0u : half;
-        return (uint16_t)(sign | (size >= (143u << 23) ? 0x7bffu : kept));
+        return (uint16_t)(sign | (size >= 0x477ff000u ? 0x7bffu : kept));
     }
 
 }
