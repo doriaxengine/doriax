@@ -1956,6 +1956,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         // Base movement rate is maintained at around distanceFromTarget = 10
         float distanceScaleFactor = std::max(0.1f, distanceFromTarget / 10.0f);
 
+        // a point at the target distance follows the cursor
+        float panScale = 2.0f * std::max(1.0f, distanceFromTarget) * std::tan(Angle::defaultToRad(camera->getYFov()) / 2.0f) / (float)std::max(1, height[sceneId]);
+
         // Check for mouse clicks
         if (draggingMouse[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right))) {
             if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
@@ -2025,8 +2028,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
             if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
                 if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
-                    camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
-                    camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+                    camera->slide(-panScale * mouseDelta.x);
+                    camera->slideUp(panScale * mouseDelta.y);
                 } else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
                     sceneRender3D->zoomCamera(-0.1f * mouseDelta.y * distanceScaleFactor);
                 } else {
@@ -2055,8 +2058,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
 
         if (isMouseInWindow && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !altHeld && handPanEnabled) {
-            camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
-            camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+            camera->slide(-panScale * mouseDelta.x);
+            camera->slideUp(panScale * mouseDelta.y);
         }
 
         if (!walkingMode) {
