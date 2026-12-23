@@ -1500,7 +1500,7 @@ void Engine::runFrame(bool draw){
             Scene* scene = *it;
 
             auto renderSystem = scene->getSystem<RenderSystem>();
-            if (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures()) {
+            if (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures() || scene->getSystem<UISystem>()->hasUnloadedImages()) {
                 ++it;
                 continue;
             }
