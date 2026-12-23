@@ -112,7 +112,7 @@ namespace doriax{
         float ssrThickness = 0.5f;     // depth-compare tolerance (view-space units)
         int ssrMaxSteps = 48;          // linear march sample count
         float ssrIntensity = 1.0f;     // reflection strength multiplier
-        float ssrBlur = 0.0f;          // glossy blur amount [0..1] (0 = sharp/mirror)
+        float ssrBlur = 0.0f;          // glossy blur past the least a rough surface needs [0..1]
         int ssrDebugMode = 0;          // 0=off,1=reflection,2=normal,3=roughness,4=metallic,5=albedo,6=IBL specular
 
         // glow around the bright parts of the image, run ahead of the post-process chain

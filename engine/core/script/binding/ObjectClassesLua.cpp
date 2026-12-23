@@ -255,6 +255,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("volumetricTemporal", &Fog::getVolumetricTemporal, &Fog::setVolumetricTemporal)
         .addProperty("volumetricDistance", &Fog::getVolumetricDistance, &Fog::setVolumetricDistance)
         .addProperty("volumetricAnisotropy", &Fog::getVolumetricAnisotropy, &Fog::setVolumetricAnisotropy)
+        .addProperty("volumetricQuality", &Fog::getVolumetricQuality, &Fog::setVolumetricQuality)
         .addFunction("getFogComponent", &Fog::getComponent<FogComponent>)
         .endClass();
 
@@ -446,6 +447,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setShadows", &Light::setShadows)
         .addProperty("bias", &Light::getBias, &Light::setBias)
         .addFunction("setBias", &Light::setBias)
+        .addProperty("normalBias", &Light::getNormalBias, &Light::setNormalBias)
+        .addFunction("setNormalBias", &Light::setNormalBias)
         .addProperty("shadowMapSize", &Light::getShadowMapSize, &Light::setShadowMapSize)
         .addFunction("setShadowMapSize", &Light::setShadowMapSize)
         .addFunction("setShadowCameraNearFar", &Light::setShadowCameraNearFar)

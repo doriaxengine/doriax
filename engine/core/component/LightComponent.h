@@ -46,7 +46,7 @@ namespace doriax{
         float innerConeCos = 0.766044438f; // cos(Angle::defaultToRad(80 / 2));
         float outerConeCos = 0.642787635f; // cos(Angle::defaultToRad(100 / 2));
 
-        // Optional projected grayscale/alpha mask. An empty mask keeps the default
+        // Optional projected mask, by its colors or its alpha. An empty mask keeps the default
         // circular angular attenuation; a loaded mask defines the complete spot shape.
         Texture spotMask;
 
@@ -85,6 +85,8 @@ namespace doriax{
         // base slot in the shadow atlas (projective for directional/spot, point atlas
         // for omni); -1 when the light has no shadow allocation this frame
         int shadowMapIndex = -1;
+        // share drawn as it takes or loses a shader slot, negative while unlit
+        float slotFade = -1.0f;
 
         bool needUpdateShadowCamera = false;
         bool needUpdateShadowMap = false; // framebuffers

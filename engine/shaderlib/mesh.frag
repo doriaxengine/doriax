@@ -413,6 +413,16 @@ void main() {
 
     #ifdef HOOK_SURFACE
         Surface surface = getMaterialSurface(baseColor);
+        #if defined(HAS_TERRAIN_PBR) && !defined(MATERIAL_UNLIT)
+            // the hook changes the surface the painted layers give
+            TerrainSurface terrainSurface = getTerrainSurface(baseColor, surface.normal, surface.roughness, surface.metallic);
+            surface.baseColor = terrainSurface.color.rgb;
+            surface.alpha = terrainSurface.color.a;
+            surface.normal = terrainSurface.normal;
+            surface.metallic = terrainSurface.metallic;
+            surface.roughness = terrainSurface.roughness;
+            surface.occlusion *= terrainSurface.occlusion;
+        #endif
         #ifdef USE_SURFACE
             getSurface(context, surface);
         #endif
@@ -473,7 +483,7 @@ void main() {
             materialInfo = getMetallicRoughnessInfo(materialInfo, f0_ior);
         #endif
 
-        #ifdef HAS_TERRAIN_PBR
+        #if defined(HAS_TERRAIN_PBR) && !defined(HOOK_SURFACE)
             // painted layers own the whole surface, so it is evaluated once and applied here
             TerrainSurface terrainSurface = getTerrainSurface(baseColor, n, materialInfo.perceptualRoughness, materialInfo.metallic);
             baseColor = terrainSurface.color;
@@ -531,7 +541,7 @@ void main() {
             f_specular = mix(f_specular, f_specular * ao, occlusionStrength);
         #endif
 
-        #ifdef HAS_TERRAIN_PBR
+        #if defined(HAS_TERRAIN_PBR) && !defined(HOOK_SURFACE)
             f_diffuse *= terrainSurface.occlusion;
             f_specular *= terrainSurface.occlusion;
         #endif
@@ -555,27 +565,8 @@ void main() {
 
         // Apply light sources
         #ifdef USE_PUNCTUAL
-            #ifdef HAS_CLUSTERS
-            uint pending = clusterBits(v_position);
-            for (int i = 0; i < MAX_LIGHTS + 32; ++i){
-                Light light;
-                if (i >= MAX_LIGHTS){
-                    if (pending == 0u) break;
-                    bool present = (pending & 1u) != 0u;
-                    pending >>= 1u;
-                    if (!present) continue;
-                    int j = i - MAX_LIGHTS;
-                    vec4 pos = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 0), 0);
-                    vec4 rad = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 1), 0);
-                    vec4 dir = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(j, 2), 0);
-                    light = Light(rad.w < -1.0 ? LightType_Point : LightType_Spot,
-                        dir.xyz, rad.xyz, pos.xyz, pos.w, 1.0, dir.w, rad.w, vec3(0), 0.0, false, -1, 0);
-                }else{
-                    light = Light(
-            #else
             for (int i = 0; i < MAX_LIGHTS; ++i){
                 Light light = Light(
-            #endif
                     #ifdef DIRECTIONAL_LIGHTS_ONLY
                     LightType_Directional, // constant: the point and spot paths compile out
                     #else
@@ -594,9 +585,6 @@ void main() {
                     int(lighting.inCone_ouCone_shadows_cascades[i].z),
                     int(lighting.inCone_ouCone_shadows_cascades[i].w)
                 );
-                #ifdef HAS_CLUSTERS
-                }
-                #endif
 
                 if (light.intensity > 0.0){
 
@@ -664,6 +652,38 @@ void main() {
                     #endif
                 }
             }
+
+            #ifdef HAS_CLUSTERS
+            // apart from the lights above, as these have no shadows or masks: a single loop
+            // needs more registers than there are, which hangs the GPU on Intel
+            uint pending = clusterBits(v_position);
+            for (int i = 0; i < 32 && pending != 0u; ++i, pending >>= 1u){
+                if ((pending & 1u) == 0u) continue;
+                vec4 pos = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(i, 0), 0);
+                vec4 rad = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(i, 1), 0);
+                vec4 dir = texelFetch(sampler2D(u_clusterData, u_clusterData_smp), ivec2(i, 2), 0);
+
+                vec3 pointToLight = pos.xyz - v_position;
+                vec3 intensity = rad.xyz * getRangeAttenuation(pos.w, length(pointToLight));
+                if (rad.w >= -1.0){
+                    intensity *= getSpotAttenuation(pointToLight, dir.xyz, rad.w, dir.w);
+                }
+
+                vec3 l = normalize(pointToLight);
+                vec3 h = normalize(l + v);
+                float NdotL = clampedDot(n, l);
+                float VdotH = clampedDot(v, h);
+
+                if (pbrParams.foliageTransmission > 0.0){
+                    float backlight = max(dot(-n, l), 0.0);
+                    float forwardScatter = 0.35 + 0.65 * pow(max(dot(-l, v), 0.0), 3.0);
+                    f_diffuse += intensity * materialInfo.albedoColor * clamp(pbrParams.foliageTransmission, 0.0, 1.0)
+                        * backlight * forwardScatter;
+                }
+                f_diffuse += intensity * NdotL * BRDF_lambertian(materialInfo.f0, materialInfo.f90, materialInfo.albedoColor, VdotH);
+                f_specular += intensity * NdotL * BRDF_specularGGX(materialInfo.f0, materialInfo.f90, materialInfo.alphaRoughness, VdotH, NdotL, clampedDot(n, v), clampedDot(n, h));
+            }
+            #endif
         #endif
 
         #ifdef HOOK_SURFACE

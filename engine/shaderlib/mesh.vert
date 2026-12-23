@@ -236,7 +236,7 @@ void main() {
         #ifndef HAS_TERRAIN
             v_uv1 = getTextureRectUV(a_texcoord1);
         #else
-            v_uv1 = getTerrainTiledTexture(pos.xyz);
+            v_uv1 = getTerrainTiledTexture(localPos.xyz);
         #endif
     #endif
 

@@ -4,8 +4,8 @@
 // Reconstructs the view-space position from the G-buffer packed depth
 // (u_depthTexture) and reads the view-space surface normal from the G-buffer
 // (u_gbufferTexture), reflects the view vector about the normal, marches the
-// reflected ray in view space and samples the offscreen scene color where the
-// ray hits screen geometry.
+// reflected ray across the screen, the same number of pixels a step, and samples
+// the offscreen scene color where the ray hits screen geometry.
 // Output: rgb = reflected color, a = reflection coverage/mask in [0,1]. The
 // physical reflectance (Fresnel / GGX BRDF) is applied later by the composite.
 //
@@ -20,7 +20,6 @@
 #endif
 
 #define SSR_BINARY_STEPS 6
-#define SSR_MAX_ROUGHNESS 0.6 // rougher surfaces are left to the IBL
 
 in vec2 v_texcoord;
 out vec4 frag_color;
@@ -42,6 +41,7 @@ uniform u_fs_ssrParams {
 #include "includes/depth_util.glsl"
 #include "includes/octahedral.glsl"
 #include "includes/valid_color.glsl"
+#include "includes/reflection_spread.glsl"
 
 float sampleDepth(vec2 uv){
     // Explicit LOD keeps the D3D11 ray-march loop dynamic.
@@ -57,13 +57,10 @@ vec3 reconstructViewPos(vec2 uv, float depth01){
     return view.xyz / view.w;
 }
 
-// project a view-space position to depth-space uv [0,1]; w<=0 => behind camera
-bool projectToUV(vec3 viewPos, out vec2 uv){
-    vec4 clip = ssr.projection * vec4(viewPos, 1.0);
-    if (clip.w <= 0.0) return false;
-    vec2 ndc = clip.xy / clip.w;
-    uv = vec2(ndc.x * 0.5 + 0.5, ndcYToDepthUV(ndc.y));
-    return true;
+// normal at a view-space position, oriented toward the camera
+vec3 readNormal(vec4 gbuffer, vec3 viewPos){
+    vec3 n = octDecode(gbuffer.rg);
+    return (dot(n, viewPos) > 0.0) ? -n : n;
 }
 
 void main(){
@@ -85,8 +82,7 @@ void main(){
     // geometric/shading normal of the surface rather than one reconstructed from the
     // depth gradient, so reflections follow curvature and detail correctly.
     vec4 g = texture(sampler2D(u_gbufferTexture, u_gbuffer_smp), d);
-    vec3 n = octDecode(g.rg);
-    if (dot(n, P) > 0.0) n = -n; // orient toward the camera
+    vec3 n = readNormal(g, P);
 
     float roughness = g.b;
     if (roughness >= SSR_MAX_ROUGHNESS){ // too rough
@@ -100,59 +96,75 @@ void main(){
 
     float maxDistance = ssr.params.x;
     float thickness = ssr.params.y;
-    int steps = int(ssr.params.w);
-    float stepLen = maxDistance / float(max(steps, 1));
 
-    // Jitter the ray start within one step to break up the visible stepping/banding
-    // of the linear march. Scaled by misc.w (the glossy-blur amount) so sharp mirror
-    // reflections (blur = 0) are left byte-identical and the dither is only added in
-    // glossy mode, where the blur pass smooths it out.
-    float jitterAmt = ssr.misc.w;
+    // a ray toward the camera stops before it
+    float reach = (R.z > 0.0) ? min(maxDistance, max(-0.95 * P.z / R.z, 0.0)) : maxDistance;
+    vec3 rayEnd = P + R * reach;
+    vec4 startClip = ssr.projection * vec4(P, 1.0);
+    vec4 endClip = ssr.projection * vec4(rayEnd, 1.0);
+
+    // values over w change evenly along the screen
+    float startK = 1.0 / startClip.w;
+    float endK = 1.0 / endClip.w;
+    vec3 startQ = P * startK;
+    vec3 endQ = rayEnd * endK;
+    vec2 endUV = vec2(endClip.x * endK * 0.5 + 0.5, ndcYToDepthUV(endClip.y * endK));
+
+    // up to the screen edge, the steps spread over the pixels it crosses
+    vec2 path = endUV - d;
+    vec2 toEdge = (step(vec2(0.0), path) - d) / (path + vec2(equal(path, vec2(0.0))) * 1.0e-6);
+    float span = clamp(min(toEdge.x, toEdge.y), 0.0, 1.0);
+    float pixels = length(path * span / ssr.misc.xy);
+    int steps = int(min(ceil(pixels), min(ssr.params.w, float(SSR_MAX_STEPS))));
+
+    // Glossy reflections start within the first step, which breaks up the banding of
+    // the march and the blur smooths out; sharp ones keep every pixel of it.
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float startOffset = stepLen * ign * jitterAmt;
+    float jitter = ign * clamp(0.25 * reflectionSpread(roughness, ssr.misc.w), 0.0, 1.0);
 
     bool hit = false;
     vec2 hitUV = vec2(0.0);
     float hitTravel = 0.0;
+    float hitDepth = 0.0; // how far behind the surface
 
-    vec3 prevPos = P;
-    vec3 rayPos = P + R * startOffset;
+    float previous = 0.0;
+    float previousZ = P.z;
     for (int i = 0; i < SSR_MAX_STEPS; ++i){
         if (i >= steps) break;
-        prevPos = rayPos;
-        rayPos += R * stepLen;
+        float current = span * (float(i + 1) - jitter) / float(steps);
+        float rayZ = mix(startQ.z, endQ.z, current) / mix(startK, endK, current);
 
-        if (rayPos.z >= 0.0) break; // ray went behind the camera
-
-        vec2 uv;
-        if (!projectToUV(rayPos, uv)) break;
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
-
+        vec2 uv = mix(d, endUV, current);
         float sd = sampleDepth(uv);
-        if (sd >= 1.0) continue; // background, keep marching
+        float surfaceZ = reconstructViewPos(uv, sd).z;
 
-        vec3 storedPos = reconstructViewPos(uv, sd);
-        float delta = storedPos.z - rayPos.z; // >0: ray is behind the stored surface
-
-        if (delta > 0.0 && delta < thickness){
-            // binary search between prevPos (in front) and rayPos (behind) to
+        // some of this step lies behind the surface, no farther than the thickness
+        if (sd < 1.0 && rayZ < surfaceZ && max(rayZ, previousZ) > surfaceZ - thickness){
+            // binary search between the last step (in front) and this one (behind) to
             // refine the intersection
-            vec3 a = prevPos;
-            vec3 b = rayPos;
+            float a = previous;
+            float b = current;
             for (int j = 0; j < SSR_BINARY_STEPS; ++j){
-                vec3 mid = (a + b) * 0.5;
-                vec2 muv;
-                if (!projectToUV(mid, muv)){ break; }
-                float md = sampleDepth(muv);
-                vec3 ms = reconstructViewPos(muv, md);
-                if (ms.z - mid.z > 0.0) b = mid; else a = mid;
-                uv = muv;
+                float middle = 0.5 * (a + b);
+                vec2 muv = mix(d, endUV, middle);
+                float mz = mix(startQ.z, endQ.z, middle) / mix(startK, endK, middle);
+                if (reconstructViewPos(muv, sampleDepth(muv)).z > mz) b = middle; else a = middle;
             }
-            hitUV = uv;
-            hitTravel = length(((a + b) * 0.5) - P);
-            hit = true;
-            break;
+            hitUV = mix(d, endUV, b);
+            vec3 rayPos = mix(startQ, endQ, b) / mix(startK, endK, b);
+            vec3 surfacePos = reconstructViewPos(hitUV, sampleDepth(hitUV));
+
+            // from behind it is not what the camera sees, as when a bump sends the ray into its own surface
+            vec3 hitNormal = readNormal(textureLod(sampler2D(u_gbufferTexture, u_gbuffer_smp), hitUV, 0.0), surfacePos);
+            if (dot(hitNormal, R) < 0.0){
+                hitDepth = surfacePos.z - rayPos.z;
+                hitTravel = length(rayPos - P);
+                hit = true;
+                break;
+            }
         }
+        previous = current;
+        previousZ = rayZ;
     }
 
     if (!hit){
@@ -180,10 +192,13 @@ void main(){
     // ray-length fade: confidence drops as the ray travels further
     float distFade = 1.0 - smoothstep(0.0, maxDistance, hitTravel);
 
+    // a ray that passes behind a surface may miss it, less certain the deeper it goes
+    float depthFade = 1.0 - smoothstep(0.25 * thickness, thickness, hitDepth);
+
     // roughness fade: hands rough surfaces over to the IBL
     float roughnessFade = 1.0 - smoothstep(0.5 * SSR_MAX_ROUGHNESS, SSR_MAX_ROUGHNESS, roughness);
 
-    float mask = edgeFade * distFade * roughnessFade;
+    float mask = edgeFade * distFade * depthFade * roughnessFade;
 
     frag_color = vec4(reflColor, mask);
 }

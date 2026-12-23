@@ -26,6 +26,7 @@
 #include "math/Ray.h"
 #include "thread/ResourceLoad.h"
 
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -106,6 +107,7 @@ namespace doriax{
 
         // Model
         static std::string readFileToString(const char* filename);
+        static void setObjFileReader();
         static bool fileExists(const std::string &abs_filename, void *);
         static bool readWholeFile(std::vector<unsigned char> *out, std::string *err, const std::string &filepath, void *);
         static bool getFileSizeInBytes(size_t *filesize_out, std::string *err, const std::string &filepath, void *userdata);
@@ -129,6 +131,7 @@ namespace doriax{
         static bool takePreloadedModel(const std::string& filename);
         static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token);
         static std::shared_ptr<void> poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result);
+        static std::vector<std::string> getModelSourceFiles(const std::string& poolKey, const tinygltf::Model* model);
         template<typename T>
         static bool isValidGLTFIndex(int index, const std::vector<T>& values) {
             return index >= 0 && static_cast<size_t>(index) < values.size();
@@ -235,6 +238,7 @@ namespace doriax{
 
         // Canonical form of a model path: the same file spelled in different ways maps to one key.
         static std::string getModelFilenameKey(const std::string& filename);
+        static bool isObjFile(const std::string& filename);
         // The .glb the editor imports an FBX into
         static std::string getImportedModelPath(const std::string& filename);
 
@@ -293,6 +297,11 @@ namespace doriax{
         static void invalidateModelFile(const std::string& filename);
         // Parses a changed file in place of its cached model, which stays when the parse fails
         static bool reparseModelFile(const std::string& filename);
+        // The same parse on any thread: returns the swap for the main one, which gives the cached model,
+        // or nothing when it fails. files gets what it was read from.
+        static std::function<std::shared_ptr<void>()> parseModelFile(const std::string& filename, std::vector<std::string>* files = nullptr);
+        // What a cached model was read from: its file, and the buffers and images a .gltf links
+        static std::vector<std::string> getModelSourceFiles(const std::string& filename);
 
         // Caps the resolution glTF images are decoded to on the CALLING thread (0 = full resolution).
         // Used by the thumbnail worker so previews don't decode/upload full-size 4K maps.

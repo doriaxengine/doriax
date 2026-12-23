@@ -71,6 +71,7 @@
 #include "texture/Texture.h"
 #include "io/FileData.h"
 #include "Engine.h"
+#include "pool/ModelPool.h"
 #include "pool/ShaderPool.h"
 #include "shader/ShaderBuilder.h"
 #include "SceneManager.h"
@@ -1027,7 +1028,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
     }
 
     // alphaBorderAuto is part of the pool id, so it is set like the system drawing it does
-    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto, bool terrain = false) {
+    auto addTexture = [&resources](const Texture& texture, bool alphaBorderAuto, bool tiled = false) {
         if (texture.getPath(0).empty() || texture.isFramebuffer()) {
             return;
         }
@@ -1036,8 +1037,8 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
         if (alphaBorderAuto) {
             file.setAlphaBorderAuto(true);
         }
-        // the copy a terrain draws its maps with
-        if (terrain) {
+        // the copy a terrain or a water draws its maps with
+        if (tiled) {
             file.setMinFilter(getTerrainMinFilter(file.getMinFilter()));
         }
 
@@ -1110,7 +1111,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
     });
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
-        addTexture(water.normalTexture, false);
+        addTexture(water.normalTexture, false, true);
         for (auto& texture : water.shaderTextures) {
             addTexture(texture.second, false);
         }
@@ -3500,17 +3501,130 @@ bool editor::Project::prepareModelFile(const std::string& modelPath) {
     return !FbxImporter::isFbxFile(modelPath) || importFbxModel(resolveAssetPath(FileUtils::pathFromUtf8(modelPath)));
 }
 
-void editor::Project::queueModelReload(const fs::path& fbxPath) {
-    std::lock_guard<std::mutex> lock(fbxImportMutex);
-    modelReloads.insert(fbxPath.lexically_normal());
+std::map<std::string, editor::Project::ModelFile> editor::Project::collectModelFiles() const {
+    std::set<std::string> filenames = ModelPool::getIds();
+    // one that failed to load is in no pool, and loads once its file is there or mended
+    for (const SceneProject& sceneProject : scenes) {
+        if (!sceneProject.scene) {
+            continue;
+        }
+        auto models = sceneProject.scene->getComponentArray<ModelComponent>();
+        for (size_t i = 0; i < models->size(); i++) {
+            const ModelComponent& model = models->getComponentFromIndex(i);
+            if (!model.filename.empty() && !model.needUpdateModel && !model.gltfModel && !model.objModel) {
+                filenames.insert(MeshSystem::getModelFilenameKey(model.filename));
+            }
+        }
+    }
+
+    std::map<std::string, ModelFile> models;
+    for (const std::string& filename : filenames) {
+        if (FbxImporter::isFbxFile(filename)) {
+            continue;
+        }
+        std::shared_ptr<const void> model = ModelPool::getGLTF(filename);
+        if (!model) {
+            model = ModelPool::getObj(filename);
+        }
+        auto known = modelFiles.find(filename);
+        if (known != modelFiles.end() && known->second.model.lock() == model) {
+            models[filename] = known->second;
+            continue;
+        }
+        ModelFile& file = models[filename];
+        file.model = model;
+        for (const std::string& path : MeshSystem::getModelSourceFiles(filename)) {
+            file.hashes.emplace(path, "");
+        }
+    }
+    return models;
 }
 
-bool editor::Project::reloadModelFile(const fs::path& fbxPath, bool synchronous) {
-    const std::string filename = FileUtils::pathToUtf8(fbxPath);
-    const std::string key = MeshSystem::getModelFilenameKey(filename);
-    const fs::path glbPath = getImportedModelPath(fbxPath);
+void editor::Project::checkModelFiles(std::map<std::string, ModelFile>& models, bool now) {
+    for (auto& [filename, file] : models) {
+        std::map<std::string, std::string> hashes = file.hashes;
+        bool writing = false;
+        for (auto& [path, hash] : hashes) {
+            const fs::path source = FileUtils::pathFromUtf8(path);
+            std::error_code ec;
+            const fs::file_time_type time = fs::last_write_time(source, ec);
+            if (file.known && !now && !ec && FileUtils::isBeingWritten(time)) {
+                writing = true;
+                break;
+            }
+            hash = hashFile(source);
+        }
 
-    // A parsed model of another import reloads to keep its part arrangement, unloaded ones read the
+        if (!file.known) {
+            file.known = true;
+            file.hashes = std::move(hashes);
+            continue;
+        }
+        if (writing || hashes == file.hashes) {
+            continue;
+        }
+        // gone, or being replaced
+        if (hashes[filename].empty()) {
+            file.broken = false;
+            continue;
+        }
+
+        std::vector<std::string> sources;
+        auto swap = MeshSystem::parseModelFile(filename, &sources);
+        file.broken = !swap;
+        // a broken file keeps the model, or the change before it
+        if (swap) {
+            file.swap = std::move(swap);
+            file.hashes.clear();
+            for (const std::string& path : sources) {
+                auto read = hashes.find(path);
+                file.hashes[path] = read != hashes.end() ? read->second : hashFile(FileUtils::pathFromUtf8(path));
+            }
+        } else {
+            file.hashes = std::move(hashes);
+        }
+    }
+}
+
+void editor::Project::takeModelFileScan(ModelFileScan&& scan) {
+    for (const auto& [fbxPath, failure] : scan.failedImports) {
+        failedFbxImports[fbxPath] = failure;
+    }
+    modelFiles = std::move(scan.models);
+    for (const auto& [filename, file] : modelFiles) {
+        if (file.swap) {
+            queueModelReload(FileUtils::pathFromUtf8(filename));
+        }
+    }
+}
+
+void editor::Project::checkModelFilesNow() {
+    if (modelFileScan.valid()) {
+        takeModelFileScan(modelFileScan.get());
+    }
+    ModelFileScan scan;
+    scan.models = collectModelFiles();
+    checkModelFiles(scan.models, true);
+    takeModelFileScan(std::move(scan));
+}
+
+void editor::Project::queueModelReload(const fs::path& modelPath) {
+    std::lock_guard<std::mutex> lock(fbxImportMutex);
+    modelReloads.insert(modelPath.lexically_normal());
+}
+
+bool editor::Project::reloadModelFile(const fs::path& modelPath, bool synchronous) {
+    const std::string filename = FileUtils::pathToUtf8(modelPath);
+    const std::string key = MeshSystem::getModelFilenameKey(filename);
+    const bool fbx = FbxImporter::isFbxFile(modelPath);
+    const fs::path glbPath = getImportedModelPath(modelPath);
+    // an FBX has no entry, the loads read its import
+    auto changed = modelFiles.find(key);
+    if (!fbx && (changed == modelFiles.end() || !changed->second.swap)) {
+        return true;
+    }
+
+    // A parsed model of another file or import reloads to keep its part arrangement, unloaded ones read the
     // new file anyway. A load in flight would put the old file back in the pool, so the reload waits.
     std::vector<std::pair<SceneProject*, std::vector<Entity>>> reloads;
     for (SceneProject& sceneProject : scenes) {
@@ -3530,14 +3644,24 @@ bool editor::Project::reloadModelFile(const fs::path& fbxPath, bool synchronous)
             if (meshSystem->isAsyncModelLoadPending(entity, model.filename)) {
                 return false;
             }
-            if (model.gltfModel && sceneEntities.count(entity) && !FbxImporter::isCurrentImport(*model.gltfModel, glbPath)) {
+            const bool outdated = fbx ? model.gltfModel && !FbxImporter::isCurrentImport(*model.gltfModel, glbPath)
+                                      : model.gltfModel || model.objModel;
+            if (outdated && sceneEntities.count(entity)) {
                 users.push_back(entity);
             }
         }
         reloads.emplace_back(&sceneProject, users);
     }
 
-    MeshSystem::invalidateModelFile(filename);
+    std::shared_ptr<void> swapped; // destroying the old models drops an unused one from the pool
+    if (fbx) {
+        MeshSystem::invalidateModelFile(filename);
+    } else {
+        // known by the hashes it was read with, so a change made since is found
+        swapped = changed->second.swap();
+        changed->second.model = swapped;
+        changed->second.swap = nullptr;
+    }
     const bool wasAsync = Engine::isAsyncLoading();
     if (synchronous) {
         Engine::setAsyncLoading(false);
@@ -3555,6 +3679,12 @@ bool editor::Project::reloadModelFile(const fs::path& fbxPath, bool synchronous)
         }
     }
     Engine::setAsyncLoading(wasAsync);
+    // one drawn since the change may show the old model
+    if (ResourcesWindow* resources = editor::getEditorHost().getResourcesWindow()) {
+        resources->requestThumbnailGeneration(modelPath, true);
+    }
+    // an idle loop draws only when asked
+    editor::getEditorHost().requestFrame();
     return true;
 }
 
@@ -3565,10 +3695,10 @@ fs::path editor::Project::applyModelReloads(bool synchronous) {
         reloads.swap(modelReloads);
     }
     fs::path waiting;
-    for (const fs::path& fbxPath : reloads) {
-        if (!reloadModelFile(fbxPath, synchronous)) {
-            queueModelReload(fbxPath);
-            waiting = fbxPath;
+    for (const fs::path& modelPath : reloads) {
+        if (!reloadModelFile(modelPath, synchronous)) {
+            queueModelReload(modelPath);
+            waiting = modelPath;
         }
     }
     return waiting;
@@ -3605,10 +3735,12 @@ void editor::Project::setFbxImportsPaused(bool paused) {
     }
 }
 
-bool editor::Project::flushFbxReloads(std::string& error) {
-    if (fbxImportScan.valid()) {
-        for (const auto& [fbxPath, failure] : fbxImportScan.get()) {
-            failedFbxImports[fbxPath] = failure;
+bool editor::Project::flushModelReloads(std::string& error) {
+    checkModelFilesNow();
+    for (const auto& [filename, file] : modelFiles) {
+        if (file.broken) {
+            error = "Cannot export: " + FileUtils::pathToUtf8(FileUtils::pathFromUtf8(filename).filename()) + " cannot be read";
+            return false;
         }
     }
     // An import started before the pause queues its reload when it returns
@@ -3772,11 +3904,9 @@ bool editor::Project::prepareFbxModelsForExport(std::string& error, std::map<std
     return true;
 }
 
-void editor::Project::refreshFbxImports() {
-    if (fbxImportScan.valid() && fbxImportScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        for (const auto& [fbxPath, failure] : fbxImportScan.get()) {
-            failedFbxImports[fbxPath] = failure;
-        }
+void editor::Project::refreshModelFiles() {
+    if (modelFileScan.valid() && modelFileScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        takeModelFileScan(modelFileScan.get());
     }
 
     // A playing scene would restore its snapshot over the reload on Stop
@@ -3784,28 +3914,31 @@ void editor::Project::refreshFbxImports() {
         return;
     }
 
-    applyModelReloads(false);
+    const bool waiting = !applyModelReloads(false).empty();
 
     const auto now = std::chrono::steady_clock::now();
-    if (fbxImportScan.valid() || projectPath.empty() ||
-        std::chrono::duration<double>(now - lastFbxImportCheck).count() < fbxImportCheckIntervalSec) {
+    if (waiting || modelFileScan.valid() || projectPath.empty() ||
+        std::chrono::duration<double>(now - lastModelFileCheck).count() < modelFileCheckIntervalSec) {
         return;
     }
-    lastFbxImportCheck = now;
+    lastModelFileCheck = now;
 
     // FBX -> its .glb
     std::map<fs::path, fs::path> files;
     for (const auto& entry : collectSceneModelFiles()) {
         files[entry.first] = getImportedModelPath(entry.first);
     }
-    if (files.empty()) {
+    std::map<std::string, ModelFile> models = collectModelFiles();
+    if (files.empty() && models.empty()) {
         return;
     }
 
     // Hashing and converting can take seconds, so the check runs off the main thread
-    fbxImportScan = std::async(std::launch::async,
-        [this, files, assetsRoot = getAssetsPath(), known = failedFbxImports]() {
-            std::map<fs::path, FbxImportFailure> failures;
+    modelFileScan = std::async(std::launch::async,
+        [this, files, models, assetsRoot = getAssetsPath(), known = failedFbxImports]() {
+            ModelFileScan scan;
+            scan.models = models;
+            checkModelFiles(scan.models, false);
             for (const auto& [fbxPath, glbPath] : files) {
                 std::error_code ec;
                 FbxImportFailure stamp;
@@ -3829,10 +3962,10 @@ void editor::Project::refreshFbxImports() {
                 if (written) {
                     queueModelReload(fbxPath);
                 } else {
-                    failures[fbxPath] = stamp;
+                    scan.failedImports[fbxPath] = stamp;
                 }
             }
-            return failures;
+            return scan;
         });
 }
 
@@ -4346,7 +4479,7 @@ void editor::Project::refreshSpriteSheets() {
 }
 
 bool editor::Project::hasPendingImports() const {
-    return fbxImportScan.valid() || sheetImportScan.valid();
+    return sheetImportScan.valid();
 }
 
 bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const fs::path& assetsSource) {
@@ -8563,7 +8696,18 @@ void editor::Project::resetConfigs() {
     textureChecks.clear();
     nextTextureRound = std::chrono::steady_clock::time_point{};
     projectHistory.clear();
-    // the scan writes to this project
+    // the scans write to this project
+    if (modelFileScan.valid()) {
+        modelFileScan.wait();
+    }
+    modelFileScan = {};
+    modelFiles.clear();
+    failedFbxImports.clear();
+    lastModelFileCheck = std::chrono::steady_clock::time_point{};
+    {
+        std::lock_guard<std::mutex> lock(fbxImportMutex);
+        modelReloads.clear();
+    }
     if (sheetImportScan.valid()) {
         sheetImportScan.wait();
     }
@@ -13885,6 +14029,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
             auto reloaded = std::make_shared<std::promise<fs::path>>();
             std::future<fs::path> reloadedFuture = reloaded->get_future();
             editor::getEditorHost().enqueueMainThreadTask([this, reloaded]() {
+                checkModelFilesNow();
                 reloaded->set_value(applyModelReloads(true));
             });
             while (reloadedFuture.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {

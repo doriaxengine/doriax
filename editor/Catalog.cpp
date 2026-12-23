@@ -493,6 +493,7 @@ namespace {
         makeFastProperty<LightComponent, float, &LightComponent::outerConeCos>("outerConeCos", PropertyType::Float, UpdateFlags_LightShadowCamera),
         makeFastProperty<LightComponent, Texture, &LightComponent::spotMask>("spotMask", PropertyType::Texture, UpdateFlags_LightShadowCamera),
         makeFastProperty<LightComponent, float, &LightComponent::shadowBias>("shadowBias", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<LightComponent, float, &LightComponent::shadowNormalBias>("shadowNormalBias", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<LightComponent, unsigned int, &LightComponent::mapResolution>("mapResolution", PropertyType::UInt, UpdateFlags_LightShadowMap | UpdateFlags_Scene_Mesh_Reload),
         makeFastProperty<LightComponent, bool, &LightComponent::automaticShadowCamera>("automaticShadowCamera", PropertyType::Bool, UpdateFlags_LightShadowCamera),
         makeCustomProperty("shadowCameraNear", PropertyType::Float, UpdateFlags_LightShadowCamera, &nullPropertyPtr, &getLightShadowNearRef),
@@ -534,6 +535,7 @@ namespace {
         makeFastProperty<FogComponent, bool, &FogComponent::volumetricTemporal>("volumetricTemporal", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricDistance>("volumetricDistance", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<FogComponent, float, &FogComponent::volumetricAnisotropy>("volumetricAnisotropy", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<FogComponent, FogQuality, &FogComponent::volumetricQuality>("volumetricQuality", PropertyType::Enum, UpdateFlags_None),
     };
 
     static const FastPropertyDescriptor kMirrorProperties[] = {
@@ -4703,11 +4705,15 @@ bool editor::Catalog::isCustomShaderBuildFailed(Scene* scene, Entity entity, Com
 
     switch (component) {
         case ComponentType::MeshComponent:
-            // a model root is drawn by its parts; terrain takes no shader
-            if (MeshComponent* mesh = scene->findComponent<TerrainComponent>(entity) ? nullptr : scene->findComponent<MeshComponent>(entity)) {
+            // a model root is drawn by its parts
+            if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)) {
+                const bool terrain = scene->findComponent<TerrainComponent>(entity);
                 for (unsigned int i = 0; i < mesh->numSubmeshes; i++) {
-                    if (failed(mesh->submeshes[i].material.shader, ShaderType::MESH,
-                               mesh->loaded, mesh->needReload, mesh->submeshes[i].customShaderId))
+                    const std::string& shader = mesh->submeshes[i].material.shader;
+                    // a terrain takes no scene default
+                    if (terrain && shader.empty())
+                        continue;
+                    if (failed(shader, ShaderType::MESH, mesh->loaded, mesh->needReload, mesh->submeshes[i].customShaderId))
                         return true;
                 }
             }

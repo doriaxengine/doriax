@@ -3,7 +3,6 @@
 
 #include "Model.h"
 
-#include "io/FileData.h"
 #include "io/Data.h"
 #include "texture/TextureData.h"
 #include "pool/TexturePool.h"
@@ -36,9 +35,7 @@ Model::~Model(){
 }
 
 bool Model::loadModel(const std::string& filename){
-    std::string ext = FileData::getFilePathExtension(filename);
-
-    if (ext.compare("obj") == 0) {
+    if (MeshSystem::isObjFile(filename)) {
         if (!loadOBJ(filename))
             return false;
     }else{

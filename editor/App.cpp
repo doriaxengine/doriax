@@ -2018,7 +2018,7 @@ void editor::App::show(){
         return;
     }
 
-    // shader, image and scene files edited outside the editor, before a window draws them
+    // shader, image, scene and model files edited outside the editor, before a window draws them
     bool filesChanged = project.reloadChangedTextures();
     if (ImGui::GetTime() >= fileCheckAt) {
         fileCheckAt = ImGui::GetTime() + 1.0;
@@ -2029,6 +2029,7 @@ void editor::App::show(){
         filesChanged = imageViewerWindow->reloadChangedFiles() || filesChanged;
     }
     filesChanged = project.refreshChangedSceneFiles() || filesChanged;
+    project.refreshModelFiles();
     // an idle loop draws only when asked
     if (filesChanged)
         requestFrame();
@@ -2671,7 +2672,6 @@ void editor::App::engineRender(){
 
     processMainThreadTasks();
     project.refreshLinkedMaterials();
-    project.refreshFbxImports();
     project.refreshSpriteSheets();
     project.applyPendingRenames();
     project.updateGeneratedSources();
@@ -3511,12 +3511,13 @@ std::filesystem::path editor::App::getUserCacheBaseDir() {
 std::filesystem::path editor::App::getUserShaderCacheDir(){
     // Bump on shader source changes. Generated builds read .sdat files directly
     // without the editor's source signature check. Keep the latest five entries.
-    // v123: point motion interpolates rotation and selects sprite frames.
     // v124: scalar point rotations preserve full turns.
     // v125: mesh particle draws reuse the full instance records.
     // v126: vertex shaders can reuse deformed vertices.
     // v127: clustered lighting shares light data across mesh draws.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v127";
+    // v128: water, reflections, fog lamps and terrain shader files.
+    // v129: Clustered Lighting and fog lamps need fewer registers.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v129";
 }
 
 void editor::App::pushTabNotificationStyle(){

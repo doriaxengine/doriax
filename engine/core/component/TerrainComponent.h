@@ -220,7 +220,7 @@ namespace doriax{
         return (layer.shader.empty() && layer.windSway > 0.0f) ? std::string("shaders/wind.glsl") : layer.shader;
     }
 
-    // Terrain maps tile, so one left at Linear is drawn mipmapped and anisotropic
+    // Terrain maps tile, as water ripples do, so one left at Linear is drawn mipmapped and anisotropic
     inline TextureFilter getTerrainMinFilter(TextureFilter filter){
         return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
     }

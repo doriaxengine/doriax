@@ -529,16 +529,29 @@ namespace doriax::editor{
             uintmax_t size = 0;
             std::filesystem::file_time_type time;
         };
+        // A glTF or OBJ model as it was read, by its file
+        struct ModelFile {
+            std::weak_ptr<const void> model;
+            std::map<std::string, std::string> hashes; // of its file and the ones it links
+            bool known = false; // the hashes were taken
+            bool broken = false;
+            std::function<std::shared_ptr<void>()> swap; // puts what was read again in the place of the model
+        };
+        struct ModelFileScan {
+            std::map<std::filesystem::path, FbxImportFailure> failedImports;
+            std::map<std::string, ModelFile> models;
+        };
         std::mutex fbxImportMutex;
         std::mutex fbxImportCallMutex; // held for a whole importFbxModel call
         std::atomic<bool> fbxImportsPaused{false};
         std::set<std::filesystem::path> exportedImports; // FBX an export's scenes use, kept as they are
-        std::set<std::filesystem::path> modelReloads; // FBX whose loaded models may be out of date
+        std::set<std::filesystem::path> modelReloads; // files whose loaded models may be out of date
         std::map<std::filesystem::path, FbxImportFailure> failedFbxImports;
-        std::chrono::steady_clock::time_point lastFbxImportCheck;
-        static constexpr double fbxImportCheckIntervalSec = 1.0;
+        std::map<std::string, ModelFile> modelFiles;
+        std::chrono::steady_clock::time_point lastModelFileCheck;
+        static constexpr double modelFileCheckIntervalSec = 1.0;
         // Declared last, so it waits for the scan before the members it uses go
-        std::future<std::map<std::filesystem::path, FbxImportFailure>> fbxImportScan;
+        std::future<ModelFileScan> modelFileScan;
 
         struct SheetImport {
             PackedSheet packed;
@@ -574,10 +587,17 @@ namespace doriax::editor{
         void moveSheetImports(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative);
         bool visitAssetPathsInSheetFiles(const std::function<bool(std::string&)>& transform, std::vector<std::filesystem::path>* failed = nullptr);
 
-        void queueModelReload(const std::filesystem::path& fbxPath);
-        // Reloads the models loaded from an older import; false while one of them is still loading
-        bool reloadModelFile(const std::filesystem::path& fbxPath, bool synchronous = false);
-        // Applies the queued reloads and returns an FBX left waiting for a model still loading
+        // The glTF and OBJ models in memory, with what is known of their files
+        std::map<std::string, ModelFile> collectModelFiles() const;
+        // Reads the changed ones again, on any thread; one still being written waits, unless it has to be now
+        static void checkModelFiles(std::map<std::string, ModelFile>& models, bool now);
+        void takeModelFileScan(ModelFileScan&& scan);
+        // Finds what changed since the last scan
+        void checkModelFilesNow();
+        void queueModelReload(const std::filesystem::path& modelPath);
+        // Reloads the models loaded from an older file or import; false while one of them is still loading
+        bool reloadModelFile(const std::filesystem::path& modelPath, bool synchronous = false);
+        // Applies the queued reloads and returns a file left waiting for a model still loading
         std::filesystem::path applyModelReloads(bool synchronous);
         // FBX files the loaded scenes use, with the scenes where a model of one is not loaded
         std::map<std::filesystem::path, std::vector<const SceneProject*>> collectSceneModelFiles() const;
@@ -685,7 +705,6 @@ namespace doriax::editor{
         void saveSceneListSequentially(std::vector<uint32_t> sceneIds, std::function<bool(uint32_t)> needsSave, std::function<void(bool)> callback);
         void ensureStartScene();
 
-        void collectInvolvedScenes(uint32_t sceneId, std::vector<uint32_t>& involvedSceneIds);
         void collectStartActiveScenes(uint32_t sceneId, std::vector<uint32_t>& activeSceneIds);
 
         uint32_t createNewSceneInternal(std::string sceneName, SceneType type, uint32_t previousSceneId);
@@ -943,8 +962,8 @@ namespace doriax::editor{
         void refreshLinkedMaterials(bool force = false);
         // Reloads scenes changed on disk, asking first over unsaved edits
         bool refreshChangedSceneFiles();
-        // Reimports changed FBX files of the scenes' models and reloads them
-        void refreshFbxImports();
+        // Reloads the models whose file changed on disk, an FBX after it is imported again
+        void refreshModelFiles();
         // Imports an FBX into its .glb when that is missing or stale, or always when forced. Any thread.
         bool importFbxModel(const std::filesystem::path& fbxPath, bool force = false);
         // An FBX model is imported when needed; false when it has nothing to load
@@ -954,8 +973,8 @@ namespace doriax::editor{
         // Stops the reimports while an export reads the scenes
         void setFbxImportsPaused(bool paused);
         bool areFbxImportsPaused() const;
-        // For exports: applies the reloads of imports done before, fails while one of their models loads
-        bool flushFbxReloads(std::string& error);
+        // For exports: applies the reloads of files changed before, fails while one of their models loads
+        bool flushModelReloads(std::string& error);
         // For exports, with all scenes loaded: makes the imports of their FBX models current or fails
         // sceneModels gets each FBX of the scenes and bundles, by
         // its shipped path, with the source id it was saved from
@@ -1096,6 +1115,8 @@ namespace doriax::editor{
         bool isChildSceneStartActive(uint32_t sceneId, uint32_t childSceneId) const;
         void setChildSceneStartActive(uint32_t sceneId, uint32_t childSceneId, bool startActive);
         std::vector<uint32_t> getChildScenes(uint32_t sceneId) const;
+        // The scene and every scene below it
+        void collectInvolvedScenes(uint32_t sceneId, std::vector<uint32_t>& involvedSceneIds);
         // A loaded inline child is drawn in the scene's view only while both are stopped
         bool isInlineChildDrawn(const SceneProject* sceneProject, const SceneProject* childScene) const;
         // One of the scene's type is drawn from its editor camera

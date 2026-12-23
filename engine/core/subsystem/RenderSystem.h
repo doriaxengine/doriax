@@ -21,6 +21,7 @@
 #include "component/PointsComponent.h"
 #include "component/LinesComponent.h"
 #include "component/TerrainComponent.h"
+#include "component/FogComponent.h"
 #include "component/TextComponent.h"
 #include "component/TilemapComponent.h"
 #include "component/SpriteComponent.h"
@@ -183,7 +184,7 @@ namespace doriax{
 	} fs_ssr_t;
 
 	typedef struct fs_ssr_blur_t {
-		Vector4 params; // xy=1/textureSize, z=max radius(pixels), w=flip G-buffer Y
+		Vector4 params; // xy=one pixel along the pass, z=glossy-blur amount, w=flip G-buffer Y
 	} fs_ssr_blur_t;
 
 	typedef struct fs_composite_t {
@@ -217,8 +218,7 @@ namespace doriax{
 	typedef struct vs_water_t {
 		Matrix4 modelMatrix;
 		Matrix4 viewProjectionMatrix; // render matrix, Y-flipped for offscreen GL passes
-		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction, z = amplitude, w = wavelength
-		Vector4 phases;
+		Vector4 waves[WATER_WAVE_COUNT]; // xy = direction times the wave number, z = amplitude, w = phase
 		Vector4 params; // x = crest steepness
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 	} vs_water_t;
@@ -239,7 +239,9 @@ namespace doriax{
 		Vector4 refraction;    // x = distortion, y = 1 when this pass has the scene copy
 		Vector4 refractionRect; // xy = view origin, zw = view size, in scene copy uv
 		Vector4 caustics;      // x = strength, y = 1 / cell size
+		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
+		Vector4 waveParams;    // x = crest steepness
 		Vector4 exclusionCount; // x = volumes keeping the water out
 		Vector4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
 		Vector4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = shape, y = hull map layer
@@ -681,7 +683,8 @@ namespace doriax{
 		bool froxelTemporal = false;
 		float froxelDistance = 0.0f;
 		float froxelAnisotropy = 0.0f;
-		void updateFroxels(bool enabled);
+		FogQuality froxelQuality = FogQuality::LOW;
+		void updateFroxels(bool enabled, FogQuality quality);
 		// The integrated texture stays bound to materials. Only local light visibility alternates.
 		struct FroxelHistory {
 			ComputeRender program;
@@ -761,7 +764,7 @@ namespace doriax{
 		Framebuffer ssrFramebuffer;        // reflection color + mask (logical orientation)
 		Framebuffer ssrBlurFramebuffer;    // glossy blur fragment fallback
 		ComputeRender ssrBlurCompute;
-		TextureRender ssrBlurImage;
+		TextureRender ssrBlurImages[2];
 		bool ssrComputeReady = false;
 		bool ssrComputeFailed = false;
 		CameraRender gbufferPassRender;    // drives the MRT G-buffer geometry pass
@@ -773,7 +776,7 @@ namespace doriax{
 		std::shared_ptr<ShaderRender> ssrBlurShader;
 		std::shared_ptr<ShaderRender> compositeShader;
 		fs_ssr_t fs_ssr;
-		fs_ssr_blur_t fs_ssr_blur;
+		fs_ssr_blur_t fs_ssr_blur[2];      // across, then down
 		fs_composite_t fs_composite;
 		int ssrSlotParams;
 		int ssrBlurSlotParams;
@@ -878,9 +881,10 @@ namespace doriax{
 		Matrix4 getSnappedModel(Entity entity, const Transform& transform, const CameraComponent& camera);
 
 		void createEmptyTextures();
-		std::vector<size_t> chooseLights(const Vector3& eye, const std::vector<size_t>& inUse);
-		void selectLights(const Vector3& eye);
-		void applyViewLights(const Vector3& eye);
+		bool isLightInView(size_t index, const CameraComponent& camera);
+		std::vector<size_t> chooseLights(const CameraComponent* camera, const Vector3& eye, const std::vector<size_t>& inUse);
+		void selectLights(const CameraComponent& camera, const Vector3& eye, float dt);
+		void applyViewLights(const CameraComponent* camera, const Vector3& eye);
 		void setLightSlot(int slot, size_t index);
 		void checkLightsAndShadow();
 		bool loadLights(int numLights);
@@ -933,7 +937,7 @@ namespace doriax{
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
-		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain);
+		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
 		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();
@@ -1061,7 +1065,7 @@ namespace doriax{
 		void drawSubmeshGeometry(ObjectRender& render, MeshComponent& mesh, unsigned int submeshIndex, InstancedMeshComponent* instmesh, int instanceView, unsigned int lod, unsigned int instanceCount);
 
 		// terrain
-		bool terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex);
+		bool terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex, float offsetReach);
 		AABB getTerrainNodeAABB(Transform& transform, TerrainNode& terrainNode);
 		bool isTerrainNodeInSphere(Vector3 position, float radius, const AABB& box);
 
@@ -1234,7 +1238,7 @@ namespace doriax{
 		Matrix4 getSkyViewProjection(const CameraComponent& camera, float rotation) const;
 		void updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform);
 		void updatePoints(PointsComponent& points, Transform& transform, CameraComponent& camera, Transform& camTransform);
-		void updateTerrain(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex);
+		void updateTerrain(TerrainComponent& terrain, const MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex);
 		void updateCameraFrustumPlanes(const Matrix4 viewProjectionMatrix, Plane* frustumPlanes);
 		// NULL_ENTITY: no view parameters, the declared defaults apply
 		void setEffectView(Entity cameraEntity, const CameraComponent& camera, const Transform& cameraTransform);

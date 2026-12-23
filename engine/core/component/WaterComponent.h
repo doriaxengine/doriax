@@ -23,6 +23,8 @@
 #include <vector>
 
 #define WATER_WAVE_COUNT 4
+#define WATER_SHORTEST_WAVE 0.24f // of the wave length
+#define WATER_WAVE_CELLS 3.5f // grid cells a wave needs to move the surface at its full height
 #define MAX_WATER_SUBDIVISIONS 512
 #define WATER_WAKE_MAP_SIZE 256
 
@@ -40,6 +42,7 @@ namespace doriax{
         // size and cells the grid was built with
         Vector2 gridSize = Vector2(0.0f, 0.0f);
         unsigned int gridCells = 0;
+        float cellSize = 0.0f; // of the longest side, in world units
         AABB aabb;
         AABB worldAABB;
 

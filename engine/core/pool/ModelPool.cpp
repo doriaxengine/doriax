@@ -142,6 +142,23 @@ std::shared_ptr<ObjModelData> ModelPool::addObj(const std::string& id, std::shar
     return shared;
 }
 
+std::set<std::string> ModelPool::getIds(){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    std::set<std::string> ids;
+    for (const auto& model : getMap()){
+        if (model.second){
+            ids.insert(model.first);
+        }
+    }
+    for (const auto& model : getObjMap()){
+        if (model.second){
+            ids.insert(model.first);
+        }
+    }
+
+    return ids;
+}
+
 void ModelPool::removeGLTF(const std::string& id){
     std::lock_guard<std::mutex> lock(getCacheMutex());
     if (getMap().count(id)){

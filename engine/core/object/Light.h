@@ -48,6 +48,9 @@ namespace doriax{
         void setBias(float bias);
         float getBias() const;
 
+        void setNormalBias(float normalBias);
+        float getNormalBias() const;
+
         void setShadowMapSize(unsigned int size);
         unsigned int getShadowMapSize() const;
 

@@ -676,10 +676,12 @@ std::string editor::ProjectUtils::getComponentShader(Scene* scene, ComponentType
     // meshes directly, a scene can hold thousands
     if (cpType == ComponentType::MeshComponent) {
         const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
-        // terrain takes no shader file
-        if (!mesh || submesh < 0 || submesh >= (int)mesh->numSubmeshes || scene->findComponent<TerrainComponent>(entity))
+        if (!mesh || submesh < 0 || submesh >= (int)mesh->numSubmeshes)
             return "";
         shader = mesh->submeshes[submesh].material.shader;
+        // a terrain takes no scene default
+        if (scene->findComponent<TerrainComponent>(entity))
+            return shader;
     } else if (const std::string* own = Catalog::getPropertyRef<std::string>(scene, entity, cpType, "shader")) {
         shader = *own;
     } else {

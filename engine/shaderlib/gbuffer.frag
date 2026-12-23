@@ -171,7 +171,7 @@ void main() {
             surface.baseColor *= context.color.rgb;
             surface.alpha *= context.color.a;
         #endif
-        #ifdef HOOK_FRAGMENT_NORMAL
+        #if defined(HOOK_FRAGMENT_NORMAL) && !defined(HAS_TERRAIN_PBR)
             vec3 normal = context.normal;
         #elif defined(HAS_NORMALS)
             vec3 normal = n * mat3(paramsFS.effect_worldToView);

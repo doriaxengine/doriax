@@ -35,11 +35,13 @@
 #include <map>
 #include <cstdint>
 #include <cstring>
+#include <tuple>
 
 using namespace doriax;
 
 namespace {
     constexpr int SPOT_MASK_TILE_SIZE = 256;
+    constexpr int SPOT_MASK_CHANNELS = 4;
     // Settling a sprite costs about what a few frames drawn from its copy save, so one written
     // again within SPRITE_SETTLE_HOLD updates waits before settling again, twice as long each time
     constexpr uint32_t SPRITE_SETTLE_HOLD = 4;
@@ -48,6 +50,8 @@ namespace {
     // a shader sky's capture size, and how often a sky that keeps changing is captured again
     constexpr int SKY_CAPTURE_SIZE = 256;
     constexpr float SKY_CAPTURE_INTERVAL = 0.1f;
+    // seconds a light in view takes to give up its slot, and the next one to light up
+    constexpr float LIGHT_SWAP_TIME = 0.25f;
 
     // the sprite batches move vertices on the CPU with w = 1; a projective model matrix keeps its w on the GPU
     bool hasAffineModel(const Transform& transform){
@@ -419,7 +423,7 @@ namespace {
         return std::isnan(depth) ? 0.0f : depth;
     }
 
-    float readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
+    Vector3 readSpotMaskTexel(TextureData& source, int x, int y, bool useAlpha){
         x = std::clamp(x, 0, source.getWidth() - 1);
         y = std::clamp(y, 0, source.getHeight() - 1);
 
@@ -433,22 +437,19 @@ namespace {
         if (source.getColorFormat() == ColorFormat::RED16){
             uint16_t value = 0;
             std::memcpy(&value, pixels + pixelOffset, sizeof(value));
-            return static_cast<float>(value) / 65535.0f;
+            const float gray = static_cast<float>(value) / 65535.0f;
+            return Vector3(gray, gray, gray);
         }
 
-        if (useAlpha && channels >= 4){
-            return static_cast<float>(pixels[pixelOffset + 3]) / 255.0f;
-        }
-
-        if (channels >= 3){
-            Vector3 color = Color::sRGBToLinear(
+        if (channels >= 3 && !(useAlpha && channels >= 4)){
+            return Color::sRGBToLinear(
                 static_cast<float>(pixels[pixelOffset]) / 255.0f,
                 static_cast<float>(pixels[pixelOffset + 1]) / 255.0f,
                 static_cast<float>(pixels[pixelOffset + 2]) / 255.0f);
-            return 0.2126f * color.x + 0.7152f * color.y + 0.0722f * color.z;
         }
 
-        return static_cast<float>(pixels[pixelOffset]) / 255.0f;
+        const float gray = static_cast<float>(pixels[pixelOffset + ((useAlpha && channels >= 4) ? 3 : 0)]) / 255.0f;
+        return Vector3(gray, gray, gray);
     }
 
     void rasterizeSpotMaskTile(TextureData& source, int tileIndex, int atlasWidth, std::vector<unsigned char>& atlas){
@@ -468,15 +469,18 @@ namespace {
                 const int x1 = x0 + 1;
                 const float fx = sourceX - static_cast<float>(x0);
 
-                const float top = readSpotMaskTexel(source, x0, y0, useAlpha) * (1.0f - fx) +
-                                  readSpotMaskTexel(source, x1, y0, useAlpha) * fx;
-                const float bottom = readSpotMaskTexel(source, x0, y1, useAlpha) * (1.0f - fx) +
-                                     readSpotMaskTexel(source, x1, y1, useAlpha) * fx;
-                const float value = top * (1.0f - fy) + bottom * fy;
+                const Vector3 top = readSpotMaskTexel(source, x0, y0, useAlpha) * (1.0f - fx) +
+                                    readSpotMaskTexel(source, x1, y0, useAlpha) * fx;
+                const Vector3 bottom = readSpotMaskTexel(source, x0, y1, useAlpha) * (1.0f - fx) +
+                                       readSpotMaskTexel(source, x1, y1, useAlpha) * fx;
+                const Vector3 value = top * (1.0f - fy) + bottom * fy;
 
-                const int atlasX = tileIndex * SPOT_MASK_TILE_SIZE + x;
-                atlas[static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) + static_cast<size_t>(atlasX)] =
-                    static_cast<unsigned char>(std::round(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+                const size_t texel = static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) +
+                                     static_cast<size_t>(tileIndex * SPOT_MASK_TILE_SIZE + x);
+                for (int c = 0; c < 3; c++){
+                    atlas[texel * SPOT_MASK_CHANNELS + c] =
+                        static_cast<unsigned char>(std::round(std::clamp(value[c], 0.0f, 1.0f) * 255.0f));
+                }
             }
         }
     }
@@ -898,24 +902,54 @@ void RenderSystem::createEmptyTextures(){
     }
 }
 
-// Past MAX_LIGHTS lit lights, directional ones go first, then the nearest to the eye.
-// One in use counts as 10% nearer, so close ones do not swap every frame.
-std::vector<size_t> RenderSystem::chooseLights(const Vector3& eye, const std::vector<size_t>& inUse){
+// a light without a range reaches everything
+bool RenderSystem::isLightInView(size_t index, const CameraComponent& camera){
+    auto lights = scene->getComponentArray<LightComponent>();
+    const LightComponent& light = lights->getComponentFromIndex(index);
+    if (light.type == LightType::DIRECTIONAL || light.range <= 0.0f)
+        return true;
+
+    Transform* transform = scene->findComponent<Transform>(lights->getEntity(index));
+    return isInsideCamera(camera.farClip, camera.frustumPlanes, transform ? transform->worldPosition : Vector3::ZERO, light.range);
+}
+
+// how far a position is outside the planes of the view, 0 between them
+static float getDistanceToView(const CameraComponent& camera, const Vector3& position){
+    float distance = 0.0f;
+    for (int plane = 0; plane < 6; ++plane){
+        if (plane != FRUSTUM_PLANE_FAR || camera.farClip != 0)
+            distance = std::max(distance, -camera.frustumPlanes[plane].getDistance(position));
+    }
+    return distance;
+}
+
+// Past MAX_LIGHTS, directional ones go first, then those that fill more of the view, each taken
+// as bright up to half its range. One in use counts as 10% nearer.
+std::vector<size_t> RenderSystem::chooseLights(const CameraComponent* camera, const Vector3& eye, const std::vector<size_t>& inUse){
     auto lights = scene->getComponentArray<LightComponent>();
 
-    std::vector<std::pair<float, size_t>> candidates;
+    std::vector<std::tuple<int, float, float, size_t>> candidates;
     for (size_t i = 0; i < lights->size(); i++){
         const LightComponent& light = lights->getComponentFromIndex(i);
         if (light.intensity <= 0.0f)
             continue;
-        float score = -1.0f;
+        int rank = 0;
+        float share = 0.0f;
+        float distance = 0.0f;
         if (light.type != LightType::DIRECTIONAL){
             Transform* transform = scene->findComponent<Transform>(lights->getEntity(i));
-            score = ((transform ? transform->worldPosition : Vector3::ZERO) - eye).squaredLength();
-            if (std::binary_search(inUse.begin(), inUse.end(), i))
-                score *= 0.81f;
+            rank = (!camera || isLightInView(i, *camera)) ? 1 : 2;
+            const Vector3 position = transform ? transform->worldPosition : Vector3::ZERO;
+            const float nearer = std::binary_search(inUse.begin(), inUse.end(), i) ? 0.9f : 1.0f;
+            const float outside = camera ? getDistanceToView(*camera, position) * nearer : 0.0f;
+            distance = (position - eye).length() * nearer;
+            // one without a range counts as a new one of the editor
+            const float range = (light.range > 0.0f) ? light.range : 10.0f;
+            const float size = std::min(0.5f * range / std::max(distance, 0.0001f), 1.0f);
+            share = size * size * std::max(1.0f - outside / (0.4f * range), 0.0f);
+            distance += 4.0f * outside;
         }
-        candidates.push_back({score, i});
+        candidates.push_back({rank, -share, distance, i});
     }
     if (candidates.size() > (size_t)MAX_LIGHTS){
         std::nth_element(candidates.begin(), candidates.begin() + MAX_LIGHTS, candidates.end());
@@ -925,28 +959,71 @@ std::vector<size_t> RenderSystem::chooseLights(const Vector3& eye, const std::ve
     // component order, so a light keeps its slot while the set stays the same
     std::vector<size_t> chosen;
     for (const auto& candidate : candidates){
-        chosen.push_back(candidate.second);
+        chosen.push_back(std::get<3>(candidate));
     }
     std::sort(chosen.begin(), chosen.end());
     return chosen;
 }
 
-void RenderSystem::selectLights(const Vector3& eye){
-    std::vector<size_t> chosen = chooseLights(eye, activeLights);
+// A light in view that loses its slot fades out before the next one fades in.
+// Those just lit, or that came into view, start at full.
+void RenderSystem::selectLights(const CameraComponent& camera, const Vector3& eye, float dt){
+    auto lights = scene->getComponentArray<LightComponent>();
+    const std::vector<size_t> chosen = chooseLights(&camera, eye, activeLights);
+    auto isIn = [](const std::vector<size_t>& list, size_t index){
+        return std::binary_search(list.begin(), list.end(), index);
+    };
+
+    // the clusters draw a light without a slot, and paused scenes change at once
+    const float step = (scene->isClusteredLighting() || animationPaused) ? 1.0f : dt / LIGHT_SWAP_TIME;
+
+    std::vector<size_t> slots;
+    std::vector<size_t> entering;
+    for (size_t index : chosen){
+        const bool justLit = lights->getComponentFromIndex(index).slotFade < 0.0f;
+        (justLit || isIn(activeLights, index) ? slots : entering).push_back(index);
+    }
+    for (size_t index : activeLights){
+        if (slots.size() >= (size_t)MAX_LIGHTS || index >= lights->size() || isIn(chosen, index))
+            continue;
+        const LightComponent& light = lights->getComponentFromIndex(index);
+        if (light.intensity > 0.0f && light.slotFade > step && isLightInView(index, camera)){
+            slots.push_back(index);
+        }
+    }
+    for (size_t index : entering){
+        if (slots.size() < (size_t)MAX_LIGHTS)
+            slots.push_back(index);
+    }
+    std::sort(slots.begin(), slots.end());
+
+    for (size_t i = 0; i < lights->size(); i++){
+        LightComponent& light = lights->getComponentFromIndex(i);
+        if (light.intensity <= 0.0f){
+            light.slotFade = -1.0f;
+        }else if (light.slotFade < 0.0f || !isLightInView(i, camera)){
+            light.slotFade = 1.0f;
+        }else if (!isIn(slots, i)){
+            light.slotFade = 0.0f;
+        }else{
+            light.slotFade = std::min(light.slotFade + (isIn(chosen, i) ? step : -step), 1.0f);
+        }
+    }
+
     // shadow slots have their own culled instances
-    if (chosen != activeLights){
+    if (slots != activeLights){
         instanceViewsDirty = true;
     }
-    activeLights = std::move(chosen);
+    activeLights = std::move(slots);
 }
 
 // A view other than the main camera's picks its own lights. The main ones it keeps stay in
-// their slots, with shadows and masks; the other slots go to nearer lights, without them.
-void RenderSystem::applyViewLights(const Vector3& eye){
+// their slots, with shadows and masks; the other slots go to other lights, without them.
+void RenderSystem::applyViewLights(const CameraComponent* camera, const Vector3& eye){
     if (activeLights.size() < (size_t)MAX_LIGHTS)
         return;
 
-    std::vector<size_t> chosen = chooseLights(eye, activeLights);
+    std::vector<size_t> chosen = chooseLights(camera, eye, activeLights);
     std::vector<size_t> nearer;
     std::set_difference(chosen.begin(), chosen.end(), activeLights.begin(), activeLights.end(), std::back_inserter(nearer));
     size_t next = 0;
@@ -1252,8 +1329,10 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
     }
 
     const int atlasWidth = SPOT_MASK_TILE_SIZE * MAX_LIGHTS;
-    const size_t atlasSize =
-        static_cast<size_t>(atlasWidth) * static_cast<size_t>(SPOT_MASK_TILE_SIZE);
+    // bytes across the atlas, and across a tile
+    const size_t rowSize = static_cast<size_t>(atlasWidth) * SPOT_MASK_CHANNELS;
+    const size_t tileSize = static_cast<size_t>(SPOT_MASK_TILE_SIZE) * SPOT_MASK_CHANNELS;
+    const size_t atlasSize = rowSize * static_cast<size_t>(SPOT_MASK_TILE_SIZE);
     std::vector<unsigned char> newPixels = spotMaskAtlasPixels;
     const bool rebuildAllTiles = newPixels.size() != atlasSize;
     if (rebuildAllTiles){
@@ -1266,20 +1345,17 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
             rasterizeSpotMaskTile(*sources[i], i, atlasWidth, newPixels);
         }else if (committedSlots[i] >= 0 && committedSlots[i] != i){
             for (int y = 0; y < SPOT_MASK_TILE_SIZE; y++){
-                const size_t row = static_cast<size_t>(y) * static_cast<size_t>(atlasWidth);
+                const size_t row = static_cast<size_t>(y) * rowSize;
                 std::copy_n(
-                    spotMaskAtlasPixels.begin() + row + static_cast<size_t>(committedSlots[i] * SPOT_MASK_TILE_SIZE),
-                    SPOT_MASK_TILE_SIZE,
-                    newPixels.begin() + row + static_cast<size_t>(i * SPOT_MASK_TILE_SIZE));
+                    spotMaskAtlasPixels.begin() + row + static_cast<size_t>(committedSlots[i]) * tileSize,
+                    tileSize,
+                    newPixels.begin() + row + static_cast<size_t>(i) * tileSize);
             }
         }else if (newEntries[i].empty() &&
                   (rebuildAllTiles || !spotMaskAtlasEntries[i].empty())){
-            const int tileStart = i * SPOT_MASK_TILE_SIZE;
             for (int y = 0; y < SPOT_MASK_TILE_SIZE; y++){
-                auto row = newPixels.begin() +
-                    static_cast<size_t>(y) * static_cast<size_t>(atlasWidth) +
-                    static_cast<size_t>(tileStart);
-                std::fill(row, row + SPOT_MASK_TILE_SIZE, 255);
+                auto row = newPixels.begin() + static_cast<size_t>(y) * rowSize + static_cast<size_t>(i) * tileSize;
+                std::fill(row, row + tileSize, 255);
             }
         }
     }
@@ -1294,7 +1370,7 @@ void RenderSystem::updateSpotMaskAtlas(int numLights){
         "spot-mask-atlas",
         atlasWidth,
         SPOT_MASK_TILE_SIZE,
-        ColorFormat::RED,
+        ColorFormat::RGBA,
         TextureType::TEXTURE_2D,
         1,
         data,
@@ -1382,6 +1458,8 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
         }
 
         setLightSlot(i, activeLights[i]);
+        // squared, for even steps on the screen
+        fs_lighting.color_intensity[i].w *= light.slotFade * light.slotFade;
     }
 
     // PCF tap radius of the 3D shadow filter, packed into cameraDir.w
@@ -1543,8 +1621,17 @@ void RenderSystem::processLights2D(){
 }
 
 namespace {
-    // 4.5 MiB, independent of screen resolution. One 8x8 workgroup per tile.
-    constexpr int fogColumns = 128, fogRows = 72, fogSlices = 64;
+    // independent of screen resolution, one 8x8 workgroup per tile
+    struct FroxelGrid {
+        int columns, rows, slices;
+    };
+    FroxelGrid getFroxelGrid(FogQuality quality){
+        switch (quality){
+            case FogQuality::MEDIUM: return {192, 108, 96}; // 15 MiB
+            case FogQuality::HIGH:   return {256, 144, 128}; // 36 MiB
+            default:                 return {128, 72, 64};  // 4.5 MiB
+        }
+    }
     struct FroxelParams {
         Matrix4 inverseVP;
         Vector4 eye, forwardRange, medium, heightPhase, toSun, radiance;
@@ -1571,9 +1658,10 @@ void RenderSystem::ensureFroxelHistory(){
     }
     const auto result = ShaderPool::getComputeData(ShaderType::FROXEL, 1);
     if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
+    const FroxelGrid grid = getFroxelGrid(froxelQuality);
     if (result.state == ResourceLoadState::Finished && history.program.create(result.data) &&
-        history.visibility[0].createStorageImage3D("Fog visibility A", fogColumns, fogRows, fogSlices, ColorFormat::RGBA) &&
-        history.visibility[1].createStorageImage3D("Fog visibility B", fogColumns, fogRows, fogSlices, ColorFormat::RGBA)){
+        history.visibility[0].createStorageImage3D("Fog visibility A", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA) &&
+        history.visibility[1].createStorageImage3D("Fog visibility B", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA)){
         history.ready = true;
         return;
     }
@@ -1590,16 +1678,18 @@ void RenderSystem::destroyFroxels(){
     froxelFailed = false;
 }
 
-void RenderSystem::updateFroxels(bool enabled){
+void RenderSystem::updateFroxels(bool enabled, FogQuality quality){
     if ((!enabled && !froxelReady && !froxelFailed) || Engine::isAsyncThread()) return;
     const bool wasReady = froxelReady;
-    if (!enabled){
-        if (froxelReady || froxelFailed) destroyFroxels();
-    }else if (!froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
+    const bool resized = quality != froxelQuality;
+    if ((!enabled || resized) && (froxelReady || froxelFailed)) destroyFroxels();
+    froxelQuality = quality;
+    if (enabled && !froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
         const auto result = ShaderPool::getComputeData(ShaderType::FROXEL);
         if (result.state == ResourceLoadState::Finished){
+            const FroxelGrid grid = getFroxelGrid(quality);
             froxelReady = froxelProgram.create(result.data) &&
-                froxelTexture.createStorageImage3D("Volumetric fog", fogColumns, fogRows, fogSlices, ColorFormat::RGBA16F);
+                froxelTexture.createStorageImage3D("Volumetric fog", grid.columns, grid.rows, grid.slices, ColorFormat::RGBA16F);
             if (!froxelReady) froxelProgram.destroy();
             froxelFailed = !froxelReady;
         }else if (result.state == ResourceLoadState::Failed){
@@ -1607,7 +1697,8 @@ void RenderSystem::updateFroxels(bool enabled){
         }
         if (froxelFailed) Log::warn("Volumetric fog unavailable, using analytic fog");
     }
-    if (wasReady != froxelReady){
+    // materials keep the volume they loaded with
+    if (wasReady != froxelReady || (wasReady && resized)){
         needReloadMeshes();
         needReloadWater();
     }
@@ -1616,21 +1707,23 @@ void RenderSystem::updateFroxels(bool enabled){
 void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camera){
     if (!froxelReady || !hasFog || camera.type == CameraType::CAMERA_UI || currentUnderwater) return;
     // All materials in this view use world distances, including analytic fallbacks
-    // and frames where no directional light contributes to the volume.
+    // and frames where no light contributes to the volume.
     fs_fog.height.z = 1.0f;
     if (!hasLights) return;
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent* sun = nullptr;
     Entity sunEntity = NULL_ENTITY;
+    bool lamps = clusterLights.params.w > 0.0f;
     for (size_t index : activeLights){
         const auto& light = lights->getComponentFromIndex(index);
-        if (light.type == LightType::DIRECTIONAL && light.intensity > 0.0f){
+        if (light.type != LightType::DIRECTIONAL){
+            lamps = true;
+        }else if (!sun && light.intensity > 0.0f && light.worldDirection != Vector3::ZERO){
             sun = &light;
             sunEntity = lights->getEntity(index);
-            break;
         }
     }
-    if (!sun || sun->worldDirection == Vector3::ZERO) return;
+    if (!sun && !lamps) return;
     const float extent = std::min(froxelDistance, camera.farClip - (effectView.perspective ? 0.0f : camera.nearClip));
     if (extent <= 0.0f) return;
     FroxelParams params = {};
@@ -1641,12 +1734,12 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     params.medium = Vector4(fs_fog.color_type.w, std::max(0.0f, fs_fog.density_start_end.x),
                             fs_fog.density_start_end.z, fs_fog.density_start_end.w);
     params.heightPhase = Vector4(fs_fog.height.x, fs_fog.height.y, froxelAnisotropy, 0.0f);
-    const Vector3 direction = -sun->worldDirection.normalized();
+    const Vector3 direction = sun ? -sun->worldDirection.normalized() : Vector3::ZERO;
     params.toSun = Vector4(direction.x, direction.y, direction.z, 0.0f);
-    params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
-    TextureRender* atlas = &emptyShadowDepth;
-    if (hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
-        atlas = &shadowAtlasFramebuffer.getDepthTexture();
+    if (sun){
+        params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
+    }
+    if (sun && hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
         for (unsigned int c = 0; c < sun->numShadowCascades && c < 4; ++c){
             const int slot = sun->shadowMapIndex + c;
             if (slot >= MAX_SHADOW_ATLAS_SLOTS) break;
@@ -1656,6 +1749,18 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
             params.heightPhase.w += 1.0f;
         }
     }
+    // lamps have shadows and masks too, those of the clusters do not
+    const std::vector<ComputeRender::Uniforms> lampUniforms = {
+        {"u_fs_lighting", &fs_lighting, sizeof(fs_lighting)},
+        {"u_fs_shadows", &fs_shadows, sizeof(fs_shadows)},
+        {"ClusterLamps", &clusterLights, sizeof(clusterLights)}};
+    const std::vector<ComputeRender::Image> lampTextures = {
+        {"u_shadowAtlas", (hasShadows && hasShadowAtlas) ? &shadowAtlasFramebuffer.getDepthTexture() : &emptyShadowDepth},
+        {"u_shadowPointAtlas", hasShadowPointAtlas ? &shadowPointAtlasFramebuffer.getColorTexture() : &emptyWhite},
+        {"u_spotMaskAtlas", spotMaskAtlasCreated ? &spotMaskAtlas : &emptyWhite}};
+    const FroxelGrid grid = getFroxelGrid(froxelQuality);
+    const int groupsX = (grid.columns + 7) / 8;
+    const int groupsY = (grid.rows + 7) / 8;
     auto& history = froxelHistory;
     bool submitted = false;
     const bool temporalShadows = froxelTemporal && params.heightPhase.w > 0.0f;
@@ -1687,10 +1792,13 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
                                       stationary ? 2.0f : 1.0f);
         }
         const unsigned int write = history.frame % 2;
-        submitted = history.program.dispatch(fogColumns / 8, fogRows / 8, 1, {},
-            {{"Froxels", &params, sizeof(params)}, {"History", &temporal, sizeof(temporal)}},
-            {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}},
-            {{"u_shadowAtlas", atlas}, {"previousVisibility", &history.visibility[1 - write]}});
+        auto uniforms = lampUniforms;
+        uniforms.push_back({"Froxels", &params, sizeof(params)});
+        uniforms.push_back({"History", &temporal, sizeof(temporal)});
+        auto textures = lampTextures;
+        textures.push_back({"previousVisibility", &history.visibility[1 - write]});
+        submitted = history.program.dispatch(groupsX, groupsY, 1, {}, uniforms,
+            {{"volume", &froxelTexture}, {"nextVisibility", &history.visibility[write]}}, textures);
         // A failed attempt still needs the textures for retry. Only a successful
         // dispatch leaves a nonzero frame that can be reprojected.
         history.lastDraw = froxelDraw;
@@ -1709,8 +1817,9 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
     }
     if (!submitted){
         history.frame = 0;
-        submitted = froxelProgram.dispatch(fogColumns / 8, fogRows / 8, 1, {}, {{"Froxels", &params, sizeof(params)}},
-                                           {{"volume", &froxelTexture}}, {{"u_shadowAtlas", atlas}});
+        auto uniforms = lampUniforms;
+        uniforms.push_back({"Froxels", &params, sizeof(params)});
+        submitted = froxelProgram.dispatch(groupsX, groupsY, 1, {}, uniforms, {{"volume", &froxelTexture}}, lampTextures);
     }
     if (submitted){
         fs_volume.viewProjection = camera.viewProjectionMatrix;
@@ -1750,7 +1859,7 @@ bool RenderSystem::loadAndProcessFog(){
         needReloadMeshes();
     }
 
-    updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f);
+    updateFroxels(fog && fog->volumetricEnabled && fog->volumetricDistance > 0.0f, fog ? fog->volumetricQuality : FogQuality::LOW);
     // Keep the textures across brief gaps in shadow coverage, then reclaim them.
     constexpr unsigned int historyIdleFrames = 60;
     if (!Engine::isAsyncThread() && (froxelHistory.ready || froxelHistory.failed) &&
@@ -2332,7 +2441,8 @@ void RenderSystem::renderReflectionProbeCapture(){
     // GTAO is the main camera's, not last frame's in a probe
     fs_lighting.viewportInfo.z = 0.0f;
     currentGTAOTexture = &emptyWhite;
-    applyViewLights(capturePosition);
+    // the faces share their lights, or a seam would show between them
+    applyViewLights(nullptr, capturePosition);
 
     capturingReflectionProbe = true;
     // no camera owns a capture, so view parameters read their declared defaults
@@ -3143,10 +3253,10 @@ namespace {
     }
 }
 
-// a terrain map left at Linear binds a mipmapped copy
-TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool terrain){
+// a terrain or water map left at Linear binds a mipmapped copy
+TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
     const TextureFilter minFilter = getTerrainMinFilter(texture.getMinFilter());
-    if (!terrain || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
+    if (!tiled || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
         return texture.getRender(fallback);
     }
 
@@ -3852,10 +3962,8 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // Opted in per field, not per band, so emptying the band (editor preview) neither
     // rebuilds the shader nor drops the variant from an export.
     sh.instanceFade = instmesh && instmesh->distanceFade;
-    // the material's shader, else the scene's; none for terrain
-    if (!terrain){
-        sh.materialShader = material.shader.empty() ? scene->getDefaultCustomShader(ShaderType::MESH) : material.shader;
-    }
+    // the material's shader, else the scene's; a terrain takes only its own
+    sh.materialShader = material.shader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : material.shader;
     sh.shaderFileId = ShaderPool::registerCustomShader(sh.materialShader);
     // what its hooks can read of the mesh, the same in every pass
     const bool hooks = !sh.materialShader.empty();
@@ -5442,7 +5550,7 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
         if (terrainView){
             auto* transform = scene->findComponent<Transform>(entity);
             if (!transform || !isVisibleTo(*transform, *camera)) continue;
-            updateTerrain(terrain, *transform, *camera, *eye, terrainView);
+            updateTerrain(terrain, *mesh, *transform, *camera, *eye, terrainView);
         }
         updateTerrainNodesBuffer(terrain, terrainView);
     }
@@ -6405,8 +6513,8 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             // a new material may bring another shader file
             const std::string& ownShader = mesh.submeshes[i].material.shader;
-            if (mesh.submeshes[i].needUpdateTexture && !terrain && mesh.submeshes[i].shaderFileId !=
-                    ShaderPool::registerCustomShader(ownShader.empty() ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
+            if (mesh.submeshes[i].needUpdateTexture && mesh.submeshes[i].shaderFileId !=
+                    ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader)){
                 mesh.needReload = true;
                 return false;
             }
@@ -7255,7 +7363,7 @@ void RenderSystem::destroySSR(){
     sceneColorFramebuffer.destroy();
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
     ssrBlurCompute.destroy();
     ssrComputeReady = ssrComputeFailed = false;
 
@@ -7314,7 +7422,7 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
     }
     ssrFramebuffer.destroy();
     ssrBlurFramebuffer.destroy();
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
 
     // reflection color + mask
     ssrFramebuffer.setColorAttachments(1, &format);
@@ -7326,7 +7434,7 @@ bool RenderSystem::ensureSSRFramebuffers(unsigned int width, unsigned int height
     ssrFramebuffer.setWrapV(TextureWrap::CLAMP_TO_EDGE);
     ssrFramebuffer.create();
 
-    // glossy-blurred reflection (sampled by the composite when blur > 0)
+    // the reflection blurred across, on its way back to ssrFramebuffer
     ssrBlurFramebuffer.setColorAttachments(1, &format);
     ssrBlurFramebuffer.setWidth(width);
     ssrBlurFramebuffer.setHeight(height);
@@ -7360,18 +7468,22 @@ bool RenderSystem::computeSSRBlur(){
         ssrComputeReady = true;
     }
 
-    if ((ssrBlurImage.isCreated() || ssrBlurImage.createStorageImage("SSR blur", ssrWidth, ssrHeight, format)) &&
-        ssrBlurCompute.dispatch((ssrWidth + 15) / 16, (ssrHeight + 7) / 8, 1, {},
-            {{"u_fs_ssrBlurParams", &fs_ssr_blur, sizeof(fs_ssr_blur)}},
-            {{"blurredSSR", &ssrBlurImage}},
-            {{"u_ssrTexture", &ssrFramebuffer.getRender().getColorTexture()},
-             {"u_gbufferTexture", &gbufferFramebuffer.getRender().getColorAttachmentTexture(1)}})){
+    auto blur = [&](int pass, TextureRender& source){
+        TextureRender& image = ssrBlurImages[pass];
+        return (image.isCreated() || image.createStorageImage("SSR blur", ssrWidth, ssrHeight, format)) &&
+            ssrBlurCompute.dispatch((ssrWidth + 15) / 16, (ssrHeight + 7) / 8, 1, {},
+                {{"u_fs_ssrBlurParams", &fs_ssr_blur[pass], sizeof(fs_ssr_blur_t)}},
+                {{"blurredSSR", &image}},
+                {{"u_ssrTexture", &source},
+                 {"u_gbufferTexture", &gbufferFramebuffer.getRender().getColorAttachmentTexture(1)}});
+    };
+    if (blur(0, ssrFramebuffer.getRender().getColorTexture()) && blur(1, ssrBlurImages[0])){
         if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
         return true;
     }
 
     Log::warn("SSR compute blur failed, using fragment blur");
-    ssrBlurImage.destroyTexture();
+    for (TextureRender& image : ssrBlurImages) image.destroyTexture();
     ssrBlurCompute.destroy();
     ssrComputeReady = false;
     ssrComputeFailed = true;
@@ -7394,7 +7506,7 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
     fs_ssr.projection = renderProj;
     fs_ssr.invProjection = renderProj.inverse();
     fs_ssr.params = Vector4(scene->getSSRMaxDistance(), scene->getSSRThickness(), scene->getSSRIntensity(), (float)scene->getSSRMaxSteps());
-    // misc.w = glossy-blur amount, used only to scale the march jitter (0 => sharp, no jitter)
+    // misc.w = glossy-blur amount, used only to scale the march jitter
     fs_ssr.misc = Vector4(1.0f / (float)w, 1.0f / (float)h, flipGL, scene->getSSRBlur());
 
     ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
@@ -7409,39 +7521,39 @@ void RenderSystem::renderSSR(CameraComponent& camera, FramebufferRender* destina
     }
     ssrPassRender.endRenderPass();
 
-    // --- 2. optional glossy blur pass (premultiplied) ---
-    // ssrBlur in [0..1] maps to a pixel spread radius; 0 keeps sharp mirror
-    // reflections and skips the pass entirely. The blur ramps smoothly with the
-    // radius (the shader scales its tap offsets by it), so there is no hard step.
-    const float ssrBlurMaxRadius = 24.0f;
-    float blurRadius = scene->getSSRBlur() * ssrBlurMaxRadius;
+    // --- 2. glossy blur, a pass across and one down (premultiplied) ---
+    // The shader takes the radius from the G-buffer roughness of each pixel, so mirrors
+    // stay sharp. It ramps smoothly (the tap offsets scale with it), without a hard step.
     TextureRender* reflectionTexture = &ssrFramebuffer.getRender().getColorTexture();
-    if (scene->getSSRBlur() > 0.001f && scene->getSSRDebugMode() == 0){
-        // blurRadius is the MAX radius (full roughness); the blur shader scales it
-        // per-pixel by the G-buffer roughness. w = flip (gbuffer is in depth space).
-        fs_ssr_blur.params = Vector4(1.0f / (float)w, 1.0f / (float)h, blurRadius, flipGL);
+    if (scene->getSSRDebugMode() == 0){
+        // w = flip (gbuffer is in depth space)
+        fs_ssr_blur[0].params = Vector4(1.0f / (float)w, 0.0f, scene->getSSRBlur(), flipGL);
+        fs_ssr_blur[1].params = Vector4(0.0f, 1.0f / (float)h, scene->getSSRBlur(), flipGL);
 
         if (computeSSRBlur()){
-            reflectionTexture = &ssrBlurImage;
+            reflectionTexture = &ssrBlurImages[1];
         }else{
             if (!ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.create();
             if (ssrBlurFramebuffer.isCreated()){
-                ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
-                ssrPassRender.startRenderPass(&ssrBlurFramebuffer.getRender());
-                if (ssrBlurRender.beginDraw(PIP_RTT)){
-                    ShaderData& bd = ssrBlurShader.get()->shaderData;
-                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &ssrFramebuffer.getRender().getColorTexture());
-                    ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
-                    ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur);
-                    ssrBlurRender.draw(0, 3, 1);
+                FramebufferRender* targets[2] = {&ssrBlurFramebuffer.getRender(), &ssrFramebuffer.getRender()};
+                for (int pass = 0; pass < 2; pass++){
+                    ssrPassRender.setClearColor(Vector4(0.0, 0.0, 0.0, 0.0));
+                    ssrPassRender.startRenderPass(targets[pass]);
+                    if (ssrBlurRender.beginDraw(PIP_RTT)){
+                        ShaderData& bd = ssrBlurShader.get()->shaderData;
+                        ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::SSRTEXTURE), ShaderStageType::FRAGMENT, &targets[1 - pass]->getColorTexture());
+                        ssrBlurRender.addTexture(bd.getTextureIndex(TextureShaderType::GBUFFERTEXTURE), ShaderStageType::FRAGMENT, &gbufferFramebuffer.getRender().getColorAttachmentTexture(1));
+                        ssrBlurRender.applyUniformBlock(ssrBlurSlotParams, sizeof(fs_ssr_blur_t), &fs_ssr_blur[pass]);
+                        ssrBlurRender.draw(0, 3, 1);
+                    }
+                    ssrPassRender.endRenderPass();
                 }
-                ssrPassRender.endRenderPass();
-
-                reflectionTexture = &ssrBlurFramebuffer.getRender().getColorTexture();
             }
         }
     }else{
-        if (ssrBlurImage.isCreated()) ssrBlurImage.destroyTexture();
+        for (TextureRender& image : ssrBlurImages){
+            if (image.isCreated()) image.destroyTexture();
+        }
         if (ssrBlurFramebuffer.isCreated()) ssrBlurFramebuffer.destroy();
     }
 
@@ -9381,11 +9493,12 @@ namespace {
         Vector2 direction; // on world XZ
         float amplitude;
         float wavelength;
+        float lift; // share of the amplitude that moves the grid, the rest only shades it
     };
 
     // the waves water.vert sums, from the authored wave settings
     void getWaterWaves(const WaterComponent& water, WaterWave (&waves)[WATER_WAVE_COUNT]){
-        static const float lengthScale[WATER_WAVE_COUNT] = {1.0f, 0.61f, 0.38f, 0.24f};
+        static const float lengthScale[WATER_WAVE_COUNT] = {1.0f, 0.61f, 0.38f, WATER_SHORTEST_WAVE};
         static const float angleOffset[WATER_WAVE_COUNT] = {0.0f, 0.47f, -0.39f, 0.83f}; // radians
 
         float scaleSum = 0.0f;
@@ -9402,6 +9515,9 @@ namespace {
             waves[i].direction = Vector2(std::cos(angle), -std::sin(angle)); // +X rotated around Y
             waves[i].wavelength = length * lengthScale[i];
             waves[i].amplitude = height * lengthScale[i] / scaleSum; // crests in phase reach waveHeight
+            // under two cells the grid would show another wave, a longer one that runs faster
+            const float cells = waves[i].wavelength / std::max(water.cellSize, 0.0001f);
+            waves[i].lift = std::clamp((cells - 2.0f) / (WATER_WAVE_CELLS - 2.0f), 0.0f, 1.0f);
         }
     }
 
@@ -9430,7 +9546,7 @@ namespace {
 
         for (int i = 0; i < WATER_WAVE_COUNT; i++){
             const Vector2& d = waves[i].direction;
-            const float a = waves[i].amplitude;
+            const float a = waves[i].amplitude * waves[i].lift;
             const float k = WATER_TWO_PI / waves[i].wavelength;
             const float f = k * (d.x * p.x + d.y * p.y) - water.wavePhase[i];
             const float s = std::sin(f);
@@ -10043,7 +10159,7 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     if (!water.defaultNormalMap || !water.defaultNormalMap->isCreated()){
         water.defaultNormalMap = getDefaultWaterNormalMap();
     }
-    TextureRender* normalRender = water.normalTexture.getRender(water.defaultNormalMap.get());
+    TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
     if (!normalRender || !normalRender->isCreated())
         return false;
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
@@ -10207,6 +10323,9 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     const float halfDepth = std::abs(water.size.y) * 0.5f;
     water.aabb = AABB(-halfWidth, -height, -halfDepth, halfWidth, height, halfDepth);
 
+    water.cellSize = std::max(std::abs(water.size.x * transform.worldScale.x), std::abs(water.size.y * transform.worldScale.z)) /
+        (float)std::clamp(water.subdivisions, 1u, (unsigned int)MAX_WATER_SUBDIVISIONS);
+
     AABB flat(-halfWidth, 0.0f, -halfDepth, halfWidth, 0.0f, halfDepth);
     water.worldAABB = transform.modelMatrix * flat;
     water.worldAABB.setExtents(
@@ -10226,7 +10345,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
     if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        TextureRender* normalRender = water.normalTexture.getRender(water.defaultNormalMap.get());
+        TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
         if (normalRender && normalRender->isCreated() && loadShaderTextures(water.shaderTextures, shaderData, render)){
             render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
             water.needUpdateTexture = false;
@@ -10313,14 +10432,16 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     if (isRenderingFlipped(camera)){
         vsParams.viewProjectionMatrix = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * vsParams.viewProjectionMatrix;
     }
-    for (int i = 0; i < WATER_WAVE_COUNT; i++){
-        vsParams.waves[i] = Vector4(waves[i].direction.x, waves[i].direction.y, waves[i].amplitude, waves[i].wavelength);
-    }
-    vsParams.phases = Vector4(water.wavePhase[0], water.wavePhase[1], water.wavePhase[2], water.wavePhase[3]);
-    vsParams.params = Vector4(getWaterSteepness(water, waves), 0.0f, 0.0f, 0.0f);
-    vsParams.pixelSnap = pixelSnap;
-
+    const float steepness = getWaterSteepness(water, waves);
     fs_water_t fsParams;
+    for (int i = 0; i < WATER_WAVE_COUNT; i++){
+        const Vector2 waveNumber = waves[i].direction * (WATER_TWO_PI / waves[i].wavelength);
+        fsParams.waves[i] = Vector4(waveNumber.x, waveNumber.y, waves[i].amplitude, water.wavePhase[i]);
+        vsParams.waves[i] = fsParams.waves[i];
+        vsParams.waves[i].z *= waves[i].lift;
+    }
+    vsParams.params = Vector4(steepness, 0.0f, 0.0f, 0.0f);
+    vsParams.pixelSnap = pixelSnap;
     fsParams.viewProjection = camera.viewProjectionMatrix;
     fsParams.invViewProjection = camera.viewProjectionMatrix.inverse();
     fsParams.reflectionViewProjection = water.reflectionViewProjection;
@@ -10341,6 +10462,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     fsParams.refractionRect = currentSceneCopyRect;
     fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
+    fsParams.waveParams = Vector4(steepness, 0.0f, 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
     if (wake){
         const float texel = water.wakeTexelSize;
@@ -12143,14 +12265,15 @@ void RenderSystem::sortPoints(PointsComponent& points, Transform& transform, Cam
         points.needUpdateBuffer = true;
 }
 
-void RenderSystem::updateTerrain(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex){
+void RenderSystem::updateTerrain(TerrainComponent& terrain, const MeshComponent& mesh, Transform& transform, CameraComponent& camera, Transform& cameraTransform, int viewIndex){
     if (terrain.heightMapLoaded){
+        const float offsetReach = meshOffsetReach(mesh);
         for (int s = 0; s < 2; s++){
             terrain.views[viewIndex].nodesbuffer[s].clear();
         }
 
         for (int i = 0; i < (terrain.rootGridSize*terrain.rootGridSize); i++){
-            terrainNodeLODSelect(terrain, transform, camera, cameraTransform, terrain.nodes[terrain.grid[i]], terrain.levels-1, viewIndex);
+            terrainNodeLODSelect(terrain, transform, camera, cameraTransform, terrain.nodes[terrain.grid[i]], terrain.levels-1, viewIndex, offsetReach);
         }
 
         terrain.views[viewIndex].needUpdateNodesBuffer = true;
@@ -12196,7 +12319,7 @@ static void appendTerrainNode(InterleavedBuffer& buffer, const TerrainNode& node
     buffer.addFloat(AttributeType::TERRAINNODERESOLUTION, node.resolution);
 }
 
-bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex){
+bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& transform, CameraComponent& camera, Transform& cameraTransform, TerrainNode& terrainNode, int lodLevel, int viewIndex, float offsetReach){
     // The root range only controls visibility. There is no coarser surface
     // to morph into, including for half-resolution children drawn in its place.
     terrainNode.currentRange = lodLevel == terrain.levels - 1 ? 0.0f : terrain.ranges[lodLevel];
@@ -12208,7 +12331,9 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
         return false;
     }
 
-    if (!isInsideCamera(camera, box)) {
+    // the vertex offset moves the patch only after its level is chosen
+    const Vector3 reach(offsetReach, offsetReach, offsetReach);
+    if (!isInsideCamera(camera, AABB(box.getMinimum() - reach, box.getMaximum() + reach))) {
         // return true to parent node does not select itself over area
         return true;
     }
@@ -12228,7 +12353,7 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
         } else {
             for (int i = 0; i < 4; i++) {
                 TerrainNode& child = terrain.nodes[terrainNode.childs[i]];
-                if (!terrainNodeLODSelect(terrain, transform, camera, cameraTransform, child, lodLevel-1, viewIndex)){
+                if (!terrainNodeLODSelect(terrain, transform, camera, cameraTransform, child, lodLevel-1, viewIndex, offsetReach)){
                     //Half resolution
                     child.resolution = terrain.resolution / 2;
                     child.currentRange = terrainNode.currentRange;
@@ -13726,7 +13851,7 @@ void RenderSystem::update(double dt){
         needReloadWater();
     }
 
-    selectLights(mainCameraTransform.worldPosition);
+    selectLights(mainCamera, mainCameraTransform.worldPosition, (float)dt);
     int numLights = (int)activeLights.size();
     loadLights(numLights);
     updateSpotMaskAtlas(numLights);
@@ -14033,6 +14158,10 @@ void RenderSystem::update(double dt){
             if (mesh.needUpdateAABB || transform.needUpdate){
                 updateMeshBounds(entity, signature, mesh, transform, instmesh != nullptr);
                 mesh.needUpdateAABB = false;
+                // chooses its patches again, which reach as far
+                if (terrain){
+                    transform.needUpdate = true;
+                }
             }
 
             settleSprite(entity, signature, mesh, transform);
@@ -14156,10 +14285,10 @@ void RenderSystem::update(double dt){
             // Select the main camera's CDLOD cut (view 0) once per frame; both the
             // shadow depth pass and the main color pass use it. Render-to-texture
             // cameras select their own views (1..N-1) during draw().
-            if (signature.test(scene->getComponentId<TerrainComponent>())){
+            if (signature.test(scene->getComponentId<TerrainComponent>()) && signature.test(scene->getComponentId<MeshComponent>())){
                 TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
 
-                updateTerrain(terrain, transform, mainCamera, mainCameraTransform, 0);
+                updateTerrain(terrain, scene->getComponent<MeshComponent>(entity), transform, mainCamera, mainCameraTransform, 0);
             }
             
             if (signature.test(scene->getComponentId<SoundComponent>())){
@@ -14652,7 +14781,7 @@ void RenderSystem::draw(){
 
         fs_lighting = mainLighting;
         if (!isMainCamera){
-            applyViewLights(cameraTransform.worldPosition);
+            applyViewLights(&camera, cameraTransform.worldPosition);
         }
 
         // effect functions see this camera, with its own view parameters

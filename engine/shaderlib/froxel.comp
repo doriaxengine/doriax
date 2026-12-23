@@ -24,6 +24,48 @@ layout(std140) uniform Froxels {
     vec4 splits[4];     // bias, resolution, near, far
 } f;
 
+// the lights with a slot, as in mesh.frag
+layout(std140) uniform u_fs_lighting {
+    vec4 direction_range[MAX_LIGHTS];
+    vec4 color_intensity[MAX_LIGHTS];
+    vec4 position_type[MAX_LIGHTS];
+    vec4 inCone_ouCone_shadows_cascades[MAX_LIGHTS];
+    vec4 spotUp_maskAspect[MAX_LIGHTS];
+    vec4 eyePos;
+    vec4 cameraDir;
+    vec4 globalIllum;
+    vec4 envColor;
+    vec4 viewportInfo;
+    vec4 viewportOrigin;
+} lighting;
+
+layout(std140) uniform u_fs_shadows {
+    mat4 lightVPMatrix[MAX_SHADOW_ATLAS_SLOTS];
+    vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS];
+    vec4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
+    vec4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
+    vec4 pointBias_texSize_nearFar[MAX_POINT_SHADOW_ATLAS_SLOTS];
+    vec4 pointAtlasRect[MAX_POINT_SHADOW_ATLAS_SLOTS];
+} uShadows;
+
+// the lights Clustered Lighting adds to them
+layout(std140) uniform ClusterLamps {
+    vec4 planes[4];
+    vec4 params; // count in w
+    vec4 positionRange[32];
+    vec4 radianceOuter[32];
+    vec4 directionInner[32];
+} clustered;
+
+uniform texture2D u_spotMaskAtlas;
+uniform sampler u_spotMaskAtlas_smp;
+uniform texture2D u_shadowPointAtlas;
+uniform sampler u_shadowPointAtlas_smp;
+
+#include "includes/depth_util.glsl"
+#include "includes/punctual.glsl"
+#include "includes/shadow_atlas.glsl"
+
 #ifdef TEMPORAL_FOG
 layout(std140) uniform History {
     mat4 previousVP;
@@ -76,21 +118,70 @@ float accumulate(ivec3 cell, vec3 size, vec3 point, float centre, float current)
 }
 #endif
 
+float atlasVisibility(vec4 clip, vec4 rect, vec2 biasSize){
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (any(lessThan(p, vec3(0))) || any(greaterThan(p, vec3(1)))) return 1.0;
+    float inset = 0.5 / max(biasSize.y, 1.0);
+    vec2 uv = getShadowAtlasUV(rect, clamp(p.xy, inset, 1.0 - inset));
+    return textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), vec3(uv, p.z - biasSize.x), 0.0);
+}
+
 float visibility(vec3 point, float depth){
     for (int i = 0; i < 4; ++i){
         if (float(i) >= f.heightPhase.w) break;
         if (depth < f.splits[i].z || depth > f.splits[i].w) continue;
-        vec4 clip = f.lightVP[i] * vec4(point, 1.0);
-        vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
-        if (any(lessThan(p, vec3(0))) || any(greaterThan(p, vec3(1)))) return 1.0;
-        float inset = 0.5 / max(f.splits[i].y, 1.0);
-        vec2 uv = f.atlas[i].xy + clamp(p.xy, inset, 1.0 - inset) * f.atlas[i].zw;
-        #ifndef IS_GLSL
-            uv.y = 1.0 - uv.y;
-        #endif
-        return textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), vec3(uv, p.z - f.splits[i].x), 0.0);
+        return atlasVisibility(f.lightVP[i] * vec4(point, 1.0), f.atlas[i], f.splits[i].xy);
     }
     return 1.0;
+}
+
+float lampVisibility(Light light, vec3 point){
+    if (!light.shadows) return 1.0;
+    int slot = light.shadowMapIndex;
+    if (light.type == LightType_Spot)
+        return atlasVisibility(uShadows.lightVPMatrix[slot] * vec4(point, 1.0), uShadows.atlasRect[slot], uShadows.bias_texSize_nearFar[slot].xy);
+    vec4 bias = uShadows.pointBias_texSize_nearFar[slot];
+    vec3 toPoint = point - light.position;
+    return 1.0 - shadowCubeCompare(slot, distanceToDepthValue(toPoint, bias.zw), bias.x, toPoint);
+}
+
+Light getLamp(int i){
+    if (i >= MAX_LIGHTS){
+        int j = i - MAX_LIGHTS;
+        vec4 radiance = clustered.radianceOuter[j];
+        vec4 direction = clustered.directionInner[j];
+        return Light(radiance.w < -1.5 ? LightType_Point : LightType_Spot, direction.xyz, radiance.rgb,
+            clustered.positionRange[j].xyz, clustered.positionRange[j].w, 1.0, direction.w, radiance.w, vec3(0.0), 0.0, false, -1, 0);
+    }
+    vec4 cones = lighting.inCone_ouCone_shadows_cascades[i];
+    return Light(int(lighting.position_type[i].w), lighting.direction_range[i].xyz, lighting.color_intensity[i].xyz,
+        lighting.position_type[i].xyz, lighting.direction_range[i].w, lighting.color_intensity[i].w, cones.x, cones.y,
+        lighting.spotUp_maskAspect[i].xyz, lighting.spotUp_maskAspect[i].w, cones.z >= 0.0, int(cones.z), 0);
+}
+
+float phaseFunction(float g, float mu){
+    return (1.0 - g*g) / (12.5663706 * pow(max(1.0 + g*g - 2.0*g*mu, 0.0001), 1.5));
+}
+
+// what the air of a stretch of the ray turns toward the eye, narrowest where the ray passes the lamp
+vec3 lampLight(int i, vec3 origin, vec3 dir, float from, float to, float width){
+    Light light = getLamp(i);
+    float middle = 0.5 * (from + to);
+    vec3 point = origin + dir * middle;
+    vec3 pointToLight = light.position - point;
+    float reach = light.range + 0.5 * (to - from);
+    if (light.range > 0.0 && dot(pointToLight, pointToLight) > reach * reach) return vec3(0.0);
+
+    // the inverse square of the distance averaged over the stretch: next to a lamp one sample would miss its peak
+    vec3 toLamp = light.position - origin;
+    float along = dot(toLamp, dir);
+    float away = max(length(toLamp - dir * along), width);
+    float inverseSquare = (atan((to - along) / away) - atan((from - along) / away)) / (away * max(to - from, 0.0001));
+
+    float squared = max(dot(pointToLight, pointToLight), 0.0001);
+    vec3 radiance = getLighIntensity(light, pointToLight + vec3(0.0, 0.0001, 0.0), i) * squared * inverseSquare;
+    if (all(lessThanEqual(radiance, vec3(0.0)))) return vec3(0.0);
+    return radiance * phaseFunction(f.heightPhase.z, dot(dir, pointToLight / sqrt(squared))) * lampVisibility(light, point);
 }
 
 float transmission(float path){
@@ -110,10 +201,26 @@ void main(){
     vec3 origin = perspective ? f.eye.xyz : nearPoint.xyz / nearPoint.w;
     vec3 dir = perspective ? normalize(nearPoint.xyz / nearPoint.w - origin) : f.forwardRange.xyz;
     float axial = max(dot(dir, f.forwardRange.xyz), 0.0001);
-    float g = f.heightPhase.z;
-    float mu = clamp(dot(dir, f.toSun.xyz), -1.0, 1.0);
-    float phase = (1.0 - g*g) / (12.5663706 * pow(max(1.0 + g*g - 2.0*g*mu, 0.0001), 1.5));
+    float phase = phaseFunction(f.heightPhase.z, clamp(dot(dir, f.toSun.xyz), -1.0, 1.0));
     float start = dot(origin - f.eye.xyz, f.forwardRange.xyz);
+
+    // half a column, a fixed width for parallel rays and one that grows from the eye for the others
+    vec4 besidePoint = f.inverseVP * vec4(ndc + vec2(1.0 / float(size.x), 0.0), -1.0, 1.0);
+    vec3 beside = besidePoint.xyz / besidePoint.w - origin;
+    float halfColumn = perspective ? length(normalize(beside) - dir) : length(beside);
+
+    // only the lamps this ray comes near, a bit each: a list needs more registers than there are
+    uint nearSlots = 0u;
+    uint nearClustered = 0u;
+    for (int i = 0; i < MAX_LIGHTS + int(clustered.params.w); ++i){
+        Light light = getLamp(i);
+        if (light.type == LightType_Directional || light.intensity <= 0.0) continue;
+        vec3 toLamp = light.position - origin;
+        vec3 away = toLamp - dir * max(dot(toLamp, dir), 0.0);
+        if (light.range > 0.0 && dot(away, away) > light.range * light.range) continue;
+        if (i < MAX_LIGHTS) nearSlots |= 1u << i;
+        else nearClustered |= 1u << (i - MAX_LIGHTS);
+    }
     #ifdef TEMPORAL_FOG
         vec2 offset = history.jitter.xy * (2.0 / vec2(size.xy));
         vec4 sampleNear = f.inverseVP * vec4(ndc + offset, -1.0, 1.0);
@@ -127,6 +234,7 @@ void main(){
     float path = 0.0;
     float trans = 1.0;
     float scattering = 0.0;
+    vec3 lampScattering = vec3(0.0);
     imageStore(volume, ivec3(cell, 0), vec4(0.0, 0.0, 0.0, 1.0));
     for (int z = 1; z < size.z; ++z){
         float t = float(z) / float(size.z - 1);
@@ -145,7 +253,15 @@ void main(){
             lit = accumulate(ivec3(cell, z), vec3(size), point, lit, shifted);
         #endif
         scattering += (trans - nextTrans) * lit;
-        imageStore(volume, ivec3(cell, z), vec4(f.radiance.rgb * phase * scattering, nextTrans));
+        uint slots = nearSlots;
+        uint others = nearClustered;
+        while ((slots | others) != 0u){
+            int i = slots != 0u ? findLSB(slots) : MAX_LIGHTS + findLSB(others);
+            if (slots != 0u) slots &= slots - 1u;
+            else others &= others - 1u;
+            lampScattering += (trans - nextTrans) * lampLight(i, origin, dir, previous, distance, halfColumn * (perspective ? mid : 1.0));
+        }
+        imageStore(volume, ivec3(cell, z), vec4(f.radiance.rgb * phase * scattering + lampScattering, nextTrans));
         previous = distance;
         trans = nextTrans;
     }

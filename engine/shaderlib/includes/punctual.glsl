@@ -50,14 +50,15 @@ float getSpotAttenuation(vec3 pointToLight, vec3 spotDirection, float outerConeC
 }
 
 #ifndef DIRECTIONAL_LIGHTS_ONLY
-float getSpotMaskAttenuation(Light light, vec3 pointToLight, int lightIndex)
+// a colored mask lets each channel through on its own
+vec3 getSpotMaskAttenuation(Light light, vec3 pointToLight, int lightIndex)
 {
     vec3 forward = normalize(light.direction);
     vec3 up = light.spotUp - forward * dot(light.spotUp, forward);
     float upLength = length(up);
     if (upLength <= 0.0001)
     {
-        return 0.0;
+        return vec3(0.0);
     }
     up /= upLength;
     vec3 right = normalize(cross(forward, up));
@@ -66,7 +67,7 @@ float getSpotMaskAttenuation(Light light, vec3 pointToLight, int lightIndex)
     float forwardDistance = dot(ray, forward);
     if (forwardDistance <= 0.0)
     {
-        return 0.0;
+        return vec3(0.0);
     }
 
     float outerSin = sqrt(max(1.0 - light.outerConeCos * light.outerConeCos, 0.0));
@@ -77,7 +78,7 @@ float getSpotMaskAttenuation(Light light, vec3 pointToLight, int lightIndex)
 
     if (any(greaterThan(abs(maskPosition), vec2(1.0))))
     {
-        return 0.0;
+        return vec3(0.0);
     }
 
     // Doriax texture coordinates already match the uploaded image orientation.
@@ -94,14 +95,14 @@ float getSpotMaskAttenuation(Light light, vec3 pointToLight, int lightIndex)
         (float(lightIndex) + localUV.x) / float(MAX_LIGHTS),
         localUV.y
     );
-    return texture(sampler2D(u_spotMaskAtlas, u_spotMaskAtlas_smp), atlasUV).r;
+    return textureLod(sampler2D(u_spotMaskAtlas, u_spotMaskAtlas_smp), atlasUV, 0.0).rgb;
 }
 #endif
 
 vec3 getLighIntensity(Light light, vec3 pointToLight, int lightIndex)
 {
     float rangeAttenuation = 1.0;
-    float spotAttenuation = 1.0;
+    vec3 spotAttenuation = vec3(1.0);
 
     if (light.type != LightType_Directional)
     {
@@ -116,7 +117,7 @@ vec3 getLighIntensity(Light light, vec3 pointToLight, int lightIndex)
         }
         else
         {
-            spotAttenuation = getSpotAttenuation(pointToLight, light.direction, light.outerConeCos, light.innerConeCos);
+            spotAttenuation = vec3(getSpotAttenuation(pointToLight, light.direction, light.outerConeCos, light.innerConeCos));
         }
     }
     #endif

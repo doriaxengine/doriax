@@ -1145,6 +1145,20 @@ static ToneMapping stringToToneMapping(const std::string& str) {
     return ToneMapping::NONE;
 }
 
+static std::string fogQualityToString(FogQuality quality) {
+    switch (quality) {
+        case FogQuality::MEDIUM: return "medium";
+        case FogQuality::HIGH: return "high";
+        default: return "low";
+    }
+}
+
+static FogQuality stringToFogQuality(const std::string& str) {
+    if (str == "medium") return FogQuality::MEDIUM;
+    if (str == "high") return FogQuality::HIGH;
+    return FogQuality::LOW;
+}
+
 static ShadowQuality stringToShadowQuality(const std::string& str) {
     if (str == "none") return ShadowQuality::NONE;
     if (str == "medium") return ShadowQuality::MEDIUM;
@@ -7162,6 +7176,7 @@ YAML::Node editor::Stream::encodeLightComponent(const LightComponent& light) {
     node["shadows"] = light.shadows;
     node["automaticShadowCamera"] = light.automaticShadowCamera;
     node["shadowBias"] = light.shadowBias;
+    node["shadowNormalBias"] = light.shadowNormalBias;
     node["mapResolution"] = light.mapResolution;
     node["shadowCameraNearFar"] = encodeVector2(light.shadowCameraNearFar);
     node["numShadowCascades"] = light.numShadowCascades;
@@ -7190,6 +7205,7 @@ LightComponent editor::Stream::decodeLightComponent(const YAML::Node& node, cons
     if (node["shadows"]) light.shadows = node["shadows"].as<bool>();
     if (node["automaticShadowCamera"]) light.automaticShadowCamera = node["automaticShadowCamera"].as<bool>();
     if (node["shadowBias"]) light.shadowBias = node["shadowBias"].as<float>();
+    if (node["shadowNormalBias"]) light.shadowNormalBias = node["shadowNormalBias"].as<float>();
     if (node["mapResolution"]) light.mapResolution = node["mapResolution"].as<unsigned int>();
     if (node["shadowCameraNearFar"]) light.shadowCameraNearFar = decodeVector2(node["shadowCameraNearFar"]);
     if (node["numShadowCascades"]) light.numShadowCascades = node["numShadowCascades"].as<unsigned int>();
@@ -7300,6 +7316,7 @@ YAML::Node editor::Stream::encodeFogComponent(const FogComponent& fog) {
     node["volumetricTemporal"] = fog.volumetricTemporal;
     node["volumetricDistance"] = fog.volumetricDistance;
     node["volumetricAnisotropy"] = fog.volumetricAnisotropy;
+    node["volumetricQuality"] = fogQualityToString(fog.volumetricQuality);
 
     return node;
 }
@@ -7324,6 +7341,7 @@ FogComponent editor::Stream::decodeFogComponent(const YAML::Node& node, const Fo
     if (node["volumetricTemporal"]) fog.volumetricTemporal = node["volumetricTemporal"].as<bool>();
     if (node["volumetricDistance"]) fog.volumetricDistance = node["volumetricDistance"].as<float>();
     if (node["volumetricAnisotropy"]) fog.volumetricAnisotropy = node["volumetricAnisotropy"].as<float>();
+    if (node["volumetricQuality"]) fog.volumetricQuality = stringToFogQuality(node["volumetricQuality"].as<std::string>());
 
     return fog;
 }

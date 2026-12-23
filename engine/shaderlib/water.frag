@@ -2,7 +2,7 @@
 
 in vec3 v_position;
 in vec3 v_normal;
-in float v_waveHeight;
+in vec2 v_gridPosition;
 
 out vec4 g_finalColor;
 
@@ -22,7 +22,9 @@ uniform u_fs_waterParams {
     vec4 refraction;               // x = distortion, y = 1 when this pass has the scene copy
     vec4 refractionRect;           // xy = view origin, zw = view size, in scene copy uv
     vec4 caustics;                 // x = strength, y = 1 / cell size
+    vec4 waves[4];                 // as in water_waves.glsl
     vec4 waveScale;                // x = longest wavelength, yz = its direction on world XZ, w = wavelengths its crests have run
+    vec4 waveParams;               // x = crest steepness
     vec4 exclusionCount;           // x = volumes keeping the water out
     vec4 exclusionRows[MAX_WATER_EXCLUSIONS * 3]; // world to 0-1 across the volume, three rows each
     vec4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = 0 box, 1 sphere, 2 hull; y = hull map layer
@@ -112,6 +114,7 @@ float clampedDot(vec3 x, vec3 y){
 #include "includes/srgb.glsl"
 #include "includes/brdf.glsl"
 #include "includes/punctual.glsl"
+#include "includes/water_waves.glsl"
 
 #ifdef USE_FRAGMENT_HOOKS
     #include "includes/hooks_water_fs.glsl"
@@ -304,6 +307,61 @@ vec4 getSceneBehind(vec2 screenTilt, vec4 clip, float through, out vec4 floorPoi
 #endif
 }
 
+#if defined(USE_REFRACTION) && defined(USE_SCENE_DEPTH)
+#define TRACE_STEPS 24
+
+// from the eye, far away where there is only the sky
+float getSceneDistance(vec2 ndc){
+    float depth = decodeDepth(textureLod(sampler2D(u_depthTexture, u_depth_smp), vec2(ndc.x * 0.5 + 0.5, ndcYToDepthUV(ndc.y)), 0.0));
+    if (depth >= 0.9999)
+        return 1.0e6;
+    vec4 hit = water.invViewProjection * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    return length(hit.xyz / hit.w - water.eyePos.xyz);
+}
+
+// what a ray from the surface meets, in the scene copy; a = 0 when it finds nothing there,
+// travel is the way to it
+vec4 traceScene(vec3 direction, vec4 clip, out float travel){
+    travel = 0.0;
+    vec4 toward = water.viewProjection * vec4(direction, 0.0);
+    if (water.refraction.y < 0.5 || water.deepColor.w < 0.5 || toward.w <= 0.0)
+        return vec4(0.0);
+
+    // even steps on the screen, to its edge or to where the ray vanishes
+    vec2 start = clip.xy / clip.w;
+    vec2 path = toward.xy / toward.w - start;
+    vec2 toEdge = (sign(path) - start) / (path + vec2(equal(path, vec2(0.0))) * 1.0e-6);
+    float span = clamp(min(toEdge.x, toEdge.y), 0.0, 1.0);
+    float previous = 0.0;
+    float previousDistance = length(v_position - water.eyePos.xyz);
+    for (int i = 1; i <= TRACE_STEPS; i++){
+        float current = span * float(i) / float(TRACE_STEPS + 1);
+        travel = clip.w / toward.w * current / (1.0 - current);
+        float rayDistance = length(v_position + direction * travel - water.eyePos.xyz);
+        float behind = rayDistance - getSceneDistance(start + path * current);
+        // things are taken as a tenth as deep as they are far
+        if (behind > 0.0 && behind < max(rayDistance - previousDistance, 0.0) + 0.1 * rayDistance){
+            float a = previous;
+            float b = current;
+            for (int j = 0; j < 4; j++){
+                float middle = 0.5 * (a + b);
+                travel = clip.w / toward.w * middle / (1.0 - middle);
+                rayDistance = length(v_position + direction * travel - water.eyePos.xyz);
+                if (rayDistance > getSceneDistance(start + path * middle)) b = middle; else a = middle;
+            }
+            vec2 ndc = start + path * b;
+            travel = clip.w / toward.w * b / (1.0 - b);
+            vec2 uv = water.refractionRect.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * water.refractionRect.zw;
+            vec2 edge = smoothstep(vec2(0.0), vec2(0.15), 1.0 - abs(ndc));
+            return vec4(sRGBToLinear(textureLod(sampler2D(u_refractionTexture, u_refraction_smp), uv, 0.0).rgb), edge.x * edge.y);
+        }
+        previous = current;
+        previousDistance = rayDistance;
+    }
+    return vec4(0.0);
+}
+#endif
+
 #ifdef USE_SHADOWS
 // share of the light the shadow maps let through, as in mesh.frag
 float getShadowVisibility(Light light, vec3 pointToLight, float NdotL){
@@ -320,13 +378,37 @@ float getShadowVisibility(Light light, vec3 pointToLight, float NdotL){
 }
 #endif
 
-// two drifting ripple layers, blended in tangent space (z up)
-vec3 getRippleNormal(vec2 worldXZ){
+// two drifting ripple layers, blended in tangent space (z up);
+// lost is the variance of the slopes their mipmaps average out
+vec3 getRippleNormal(vec2 worldXZ, float footprint, out float lost){
     vec2 uv = worldXZ * water.ripples.x;
     vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.71;
     vec3 n1 = texture(sampler2D(u_waterNormalTexture, u_waterNormal_smp), uv + water.rippleOffsets.xy).xyz * 2.0 - 1.0;
     vec3 n2 = texture(sampler2D(u_waterNormalTexture, u_waterNormal_smp), uv2 + water.rippleOffsets.zw).xyz * 2.0 - 1.0;
+    // averaged normals are shorter, past the rounding of 8 bits; so are those between magnified texels
+    float texels = footprint * water.ripples.x * float(textureSize(sampler2D(u_waterNormalTexture, u_waterNormal_smp), 0).x);
+    lost = clamp(1.98 - dot(n1, n1) - dot(n2, n2), 0.0, 1.0) * smoothstep(1.0, 3.0, texels);
     return normalize(vec3(n1.xy + n2.xy, n1.z * n2.z));
+}
+
+// also of the waves the grid is too coarse to move with
+vec3 getWaveNormal(out float height, out float detail){
+    vec2 dx = dFdx(v_gridPosition);
+    vec2 dy = dFdy(v_gridPosition);
+    vec3 tangent = vec3(1.0, 0.0, 0.0);
+    vec3 binormal = vec3(0.0, 0.0, 1.0);
+    height = 0.0;
+    detail = 0.0;
+    for (int i = 0; i < 4; i++){
+        vec4 wave = water.waves[i];
+        // narrower than a few pixels they would only sparkle, the roughness takes them over
+        float perPixel = length(vec2(dot(wave.xy, dx), dot(wave.xy, dy))) / (2.0 * M_PI);
+        float kept = 1.0 - smoothstep(0.08, 0.4, perPixel);
+        wave.z *= kept;
+        height += getWaterWave(wave, v_gridPosition, water.waveParams.x, tangent, binormal).y;
+        detail += 0.25 * kept;
+    }
+    return normalize(cross(binormal, tangent));
 }
 
 // one level, so it needs no derivatives inside a branch
@@ -387,15 +469,16 @@ void main(){
     // logical, so screen lookups ignore the viewport origin and the target size
     vec4 clip = water.viewProjection * vec4(v_position, 1.0);
 
-    // waves narrower than a few pixels would only sparkle, the roughness takes them over
-    float waveDetail = 1.0 - smoothstep(0.04, 0.35, footprint / max(water.waveScale.x, 0.01));
-    vec3 waveNormal = normalize(mix(vec3(0.0, 1.0, 0.0), v_normal, waveDetail));
+    float waveHeight;
+    float waveDetail;
+    vec3 waveNormal = getWaveNormal(waveHeight, waveDetail);
 
     vec2 wakeSlope;
     vec2 wake = getWake(v_position.xz, wakeSlope);
 
     // distant ripples fade, they would only shimmer; wake foam calms them
-    vec3 ripple = getRippleNormal(v_position.xz);
+    float lostRipples;
+    vec3 ripple = getRippleNormal(v_position.xz, footprint, lostRipples);
     float tileSize = 1.0 / max(water.ripples.x, 0.0001);
     float rippleStrength = water.ripples.y * mix(1.0, 0.3, smoothstep(tileSize * 15.0, tileSize * 120.0, eyeDistance));
     rippleStrength *= 1.0 - 0.6 * clamp(wake.r * 3.0, 0.0, 1.0);
@@ -423,7 +506,9 @@ void main(){
     float sunlight = 0.0; // directional light on the surface, for the caustics
     float roughness = mix(max(water.surface.z, 0.3), water.surface.z, waveDetail);
     float alphaRoughness = max(roughness * roughness, 0.0005);
-    float crest = clamp(v_waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
+    // the averaged ripples widen the highlight, up to a roughness of 0.3 as the waves
+    alphaRoughness = sqrt(alphaRoughness * alphaRoughness + min(lostRipples * water.ripples.y * water.ripples.y, 0.0081));
+    float crest = clamp(waveHeight / max(water.ripples.z, 0.001), 0.0, 1.0);
 
     if (water.flags.x > 0.5){
         for (int i = 0; i < MAX_LIGHTS; ++i){
@@ -512,12 +597,17 @@ void main(){
     vec3 body = mix(water.shallowColor.rgb, water.deepColor.rgb, deepness);
 
     // foam density from the shore, whitecaps and wake
-    float density = 0.0;
+    float shoreDensity = 0.0;
+    float shoreCover = 0.0;
+    float shoreStep = min(footprint, fwidth(pathDepth));
     if (hasDepth && water.foamColor.w > 0.0){
-        float shore = 1.0 - clamp(pathDepth / water.foamColor.w, 0.0, 1.0);
-        density = shore * shore;
+        // a line thinner than two pixels breaks into dots, it spreads over them
+        float band = max(water.foamColor.w, 2.0 * shoreStep);
+        float shore = 1.0 - clamp(pathDepth / band, 0.0, 1.0);
+        shoreDensity = shore * shore;
+        shoreCover = water.foamColor.w / band;
     }
-    density = max(density, min(wake.r * 1.5, 1.0) * smoothstep(0.0, 0.03, wake.r));
+    float density = min(wake.r * 1.5, 1.0) * smoothstep(0.0, 0.03, wake.r);
     float whitecaps = 0.0;
     float crestDetail = 0.0;
     float crestCover = 0.0;
@@ -525,10 +615,11 @@ void main(){
         whitecaps = getWhitecaps(v_position.xz, crest, water.ripples.w, footprint, water.eyePos.w, crestDetail, crestCover);
     }
     float foam = 0.0;
-    if (max(density, max(whitecaps, crestCover)) > 0.001){
+    if (max(max(density, shoreDensity), max(whitecaps, crestCover)) > 0.001){
         vec2 cells = getFoamCells(v_position.xz, footprint, water.eyePos.w);
+        foam = max(getFoam(density, cells), shoreCover * getFoam(shoreDensity, cells));
         // 0.65 is a full streak
-        foam = max(getFoam(density, cells), crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
+        foam = max(foam, crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
     }
 
     vec3 color;
@@ -596,14 +687,28 @@ void main(){
             color = (alpha > 0.0001) ? emitted / alpha : vec3(0.0);
         }
     }else{
-        // from below the sky shows only through Snell's window, the rest mirrors the depths
-        vec3 below = normalize(mix(-v_normal, n, 0.35));
+        // from below what is above shows only through Snell's window, the rest mirrors the depths
+        vec3 below = normalize(mix(-waveNormal, n, 0.35));
         float cosView = clampedDot(below, v);
         float window = smoothstep(0.62, 0.72, cosView);
         vec3 refracted = refract(-v, below, 1.33);
         vec3 overhead = (dot(refracted, refracted) > 0.0) ? skyColor(normalize(refracted)) : water.envColor.rgb;
         vec3 depths = water.deepColor.rgb * bodyLight;
-        color = mix(depths, overhead * mix(vec3(1.0), water.shallowColor.rgb, 0.4), window);
+        vec3 mirrored = depths;
+        #if defined(USE_REFRACTION) && defined(USE_SCENE_DEPTH)
+            float travel;
+            if (window > 0.0 && dot(refracted, refracted) > 0.0){
+                vec4 met = traceScene(normalize(refracted), clip, travel);
+                overhead = mix(overhead, met.rgb, met.a);
+            }
+            if (window < 1.0){
+                vec3 r = reflect(-v, below);
+                r.y = -abs(r.y);
+                vec4 met = traceScene(r, clip, travel);
+                mirrored = mix(depths, met.rgb, met.a * exp(-getExtinction(depthFade) * travel));
+            }
+        #endif
+        color = mix(mirrored, overhead * mix(vec3(1.0), water.shallowColor.rgb, 0.4), window);
         color = mix(color, water.foamColor.rgb * bodyLight, foam * 0.3);
         alpha = 1.0;
     }

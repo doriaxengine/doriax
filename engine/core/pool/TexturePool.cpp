@@ -7,11 +7,18 @@
 #include "Log.h"
 #include "thread/ResourceLoadingBudget.h"
 
+#include <mutex>
 #include <vector>
 
 using namespace doriax;
 
 namespace{
+    // the editor's thumbnails load models on their own thread
+    std::mutex& getCacheMutex(){
+        static std::mutex* mutex = new std::mutex();
+        return *mutex;
+    }
+
     // false when a face has no pixels
     bool getFaces(std::array<TextureData,6>& data, int numFaces, void* faces[], size_t sizes[]){
         for (int f = 0; f < numFaces; f++){
@@ -50,6 +57,7 @@ std::string TexturePool::getRenderId(const std::string& id, TextureFilter minFil
 }
 
 std::shared_ptr<TextureRender> TexturePool::get(const std::string& id){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	auto& map = getMap();
 	auto it = map.find(id);
 
@@ -61,11 +69,15 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id){
 }
 
 std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureType type, const std::shared_ptr<std::array<TextureData,6>> &data, TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV){
-	auto& map = getMap();
-	auto it = map.find(id);
-	std::shared_ptr<TextureRender> shared = (it != map.end()) ? it->second : nullptr;
-
-	bool stale = getInvalidated().count(id) > 0;
+	std::shared_ptr<TextureRender> shared;
+	bool stale;
+	{
+		std::lock_guard<std::mutex> lock(getCacheMutex());
+		auto& map = getMap();
+		auto it = map.find(id);
+		shared = (it != map.end()) ? it->second : nullptr;
+		stale = getInvalidated().count(id) > 0;
+	}
 
 	if (shared && shared->isCreated() && !stale){
 		return shared;
@@ -105,15 +117,15 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 	}
 	if (!created){
 		shared->destroyTexture();
-		if (it != map.end()){
-			map.erase(it);
-		}
+		std::lock_guard<std::mutex> lock(getCacheMutex());
+		getMap().erase(id);
 		return NULL;
 	}
 	//Log::debug("Create texture %s", id.c_str());
 	shared->setTransparent(data->at(0).isTransparent());
 
-	map[id] = shared;
+	std::lock_guard<std::mutex> lock(getCacheMutex());
+	getMap()[id] = shared;
 	getInvalidated().erase(id);
 
 	return shared;
@@ -121,11 +133,13 @@ std::shared_ptr<TextureRender> TexturePool::get(const std::string& id, TextureTy
 
 void TexturePool::add(const std::string& id, std::shared_ptr<TextureRender> render){
 	if (!id.empty() && render){
+		std::lock_guard<std::mutex> lock(getCacheMutex());
 		getMap()[id] = render;
 	}
 }
 
 void TexturePool::remove(const std::string& id){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	auto& map = getMap();
 	auto it = map.find(id);
 	if (it != map.end()){
@@ -152,6 +166,7 @@ void TexturePool::remove(const std::string& id){
 // the same shared object, letting every holder pick up the rebuilt texture. Unreferenced
 // entries are destroyed and erased immediately, like remove().
 void TexturePool::invalidate(const std::string& id){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	auto& map = getMap();
 
 	for (const std::string& key : getKeys(id)){
@@ -184,6 +199,7 @@ std::vector<std::string> TexturePool::getKeys(const std::string& id){
 }
 
 bool TexturePool::contains(const std::string& id){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	auto& map = getMap();
 	// keys that start with the id sort right after it
 	for (auto it = map.lower_bound(id); it != map.end() && it->first.compare(0, id.size(), id) == 0; ++it){
@@ -205,6 +221,7 @@ bool TexturePool::replace(const std::string& id, TextureType type, const std::sh
 		return false;
 	}
 
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	bool replaced = false;
 	TextureData& face = data->at(0);
 	for (const std::string& key : getKeys(id)){
@@ -220,6 +237,7 @@ bool TexturePool::replace(const std::string& id, TextureType type, const std::sh
 }
 
 void TexturePool::clear(){
+	std::lock_guard<std::mutex> lock(getCacheMutex());
 	for (auto& it: getMap()) {
 		if (it.second)
 			it.second->destroyTexture();
@@ -231,9 +249,12 @@ void TexturePool::clear(){
 
 void TexturePool::clearUnused(){
 	std::vector<std::string> ids;
-	ids.reserve(getMap().size());
-	for (const auto& [id, _] : getMap()) {
-		ids.push_back(id);
+	{
+		std::lock_guard<std::mutex> lock(getCacheMutex());
+		ids.reserve(getMap().size());
+		for (const auto& [id, _] : getMap()) {
+			ids.push_back(id);
+		}
 	}
 	for (const auto& id : ids) {
 		remove(id);

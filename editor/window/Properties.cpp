@@ -223,7 +223,7 @@ static bool isDefaultMaterialShaderFailed(Scene* scene) {
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (size_t i = 0; i < meshes->size(); i++) {
         const MeshComponent& mesh = meshes->getComponentFromIndex(i);
-        // terrain takes no shader file
+        // terrain takes no scene default
         if (!mesh.loaded || mesh.needReload || scene->findComponent<TerrainComponent>(meshes->getEntity(i)))
             continue;
         for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
@@ -321,6 +321,12 @@ static std::vector<editor::EnumEntry> entriesFogType = {
     { (int)FogType::LINEAR, "Linear" },
     { (int)FogType::EXPONENTIAL, "Exponential" },
     { (int)FogType::EXPONENTIALSQUARED, "Exponential Squared" }
+};
+
+static std::vector<editor::EnumEntry> entriesFogQuality = {
+    { (int)FogQuality::LOW, "Low" },
+    { (int)FogQuality::MEDIUM, "Medium" },
+    { (int)FogQuality::HIGH, "High" }
 };
 
 static std::vector<editor::EnumEntry> entriesReflectionProbeMode = {
@@ -6633,6 +6639,14 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
 
     endTable();
 
+    bool metallic = false;
+    for (unsigned int s = 0; s < firstMesh.numSubmeshes; s++){
+        metallic = metallic || firstMesh.submeshes[s].material.metallicFactor >= 0.5f;
+    }
+    if (metallic && firstMesh.receiveLights && !firstMesh.receiveIBL){
+        ImGui::TextWrapped("%s Metal shows what is around it, so without Receive IBL its metallic parts stay dark.", ICON_FA_CIRCLE_INFO);
+    }
+
     drawCustomShaderRow(cpType, ShaderType::MESH, sceneProject, entities);
 
     unsigned int numSubmeshes = sceneProject->scene->getComponent<MeshComponent>(entities[0]).numSubmeshes;
@@ -9369,8 +9383,23 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
 void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     LightComponent& light = sceneProject->scene->getComponent<LightComponent>(entities[0]);
 
+    int lit = 0; // the others take no slot
+    auto lights = sceneProject->scene->getComponentArray<LightComponent>();
+    for (size_t i = 0; i < lights->size(); i++){
+        lit += lights->getComponentFromIndex(i).intensity > 0.0f ? 1 : 0;
+    }
+    if (lit > MAX_LIGHTS && !sceneProject->scene->isClusteredLighting()){
+        ImGui::TextWrapped("%s %d lights are on, and a view draws the %d that light the most of it. Clustered Lighting, in the scene's Advanced Settings, adds more to its built-in materials.",
+            ICON_FA_CIRCLE_INFO, lit, MAX_LIGHTS);
+    }
+
     RowSettings settingsFloat;
     settingsFloat.secondColSize = 6 * ImGui::GetFontSize();
+
+    RowSettings settingsRange = settingsFloat;
+    if (light.type == LightType::DIRECTIONAL){
+        settingsRange.help = "How far its shadows reach while the shadow camera is Automatic. 0 reaches the camera's far plane.";
+    }
 
     RowSettings settingsCone;
     settingsCone.secondColSize = 6 * ImGui::GetFontSize();
@@ -9382,7 +9411,7 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Inner cone"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Type", sceneProject, entities, settingsLightType);
     propertyRow(RowPropertyType::Float, cpType, "intensity", "Intensity", sceneProject, entities, settingsFloat);
-    propertyRow(RowPropertyType::Float, cpType, "range", "Range", sceneProject, entities, settingsFloat);
+    propertyRow(RowPropertyType::Float, cpType, "range", "Range", sceneProject, entities, settingsRange);
     propertyRow(RowPropertyType::Color3L, cpType, "color", "Color", sceneProject, entities);
     if (light.type != LightType::POINT){
         propertyRow(RowPropertyType::Direction, cpType, "direction", "Direction", sceneProject, entities);
@@ -9391,7 +9420,7 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
         RowSettings settingsMask;
         settingsMask.allowCameraTexture = false;
         settingsMask.allowTextureSettings = false;
-        settingsMask.help = "Optional image projected by the spotlight. Alpha controls intensity when transparency is present; otherwise luminance is used. Empty uses the default circular cone.";
+        settingsMask.help = "Optional image projected by the spotlight, with its colors. Where it has transparency, alpha alone sets the intensity. Empty uses the default circular cone.";
         propertyRow(RowPropertyType::Texture, cpType, "spotMask", "Mask", sceneProject, entities, settingsMask);
         if (light.spotMask.empty()){
             propertyRow(RowPropertyType::HalfCone, cpType, "innerConeCos", "Inner Cone", sceneProject, entities, settingsCone);
@@ -9409,6 +9438,9 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     settingsBias.secondColSize = 6 * ImGui::GetFontSize();
     settingsBias.format = "%.6f";
 
+    RowSettings settingsNormalBias = settingsFloat;
+    settingsNormalBias.help = "Moves the shadow lookup along the surface normal, in shadow map texels. Raise it when slanted surfaces show stripes.";
+
     RowSettings settingsMapRes;
     settingsMapRes.sliderValues = &po2Values;
 
@@ -9418,6 +9450,9 @@ void editor::Properties::drawLightComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Map Resolution"), "shadow_settings_table");
     propertyRow(RowPropertyType::Bool, cpType, "shadows", "Enabled", sceneProject, entities);
     propertyRow(RowPropertyType::Float, cpType, "shadowBias", "Bias", sceneProject, entities, settingsBias);
+    if (light.type != LightType::POINT){
+        propertyRow(RowPropertyType::Float, cpType, "shadowNormalBias", "Normal Bias", sceneProject, entities, settingsNormalBias);
+    }
     propertyRow(RowPropertyType::UIntSlider, cpType, "mapResolution", "Map Resolution", sceneProject, entities, settingsMapRes);
     propertyRow(RowPropertyType::UIntSlider, cpType, "numShadowCascades", "Num Cascades", sceneProject, entities, settingsCascade);
     propertyRow(RowPropertyType::Bool, cpType, "shadowCascadeBlend", "Cascade Blend", sceneProject, entities);
@@ -9621,18 +9656,22 @@ void editor::Properties::drawFogComponent(ComponentType cpType, SceneProject* sc
         propertyRow(RowPropertyType::FloatPositive, cpType, "heightFalloff", "Height Falloff", sceneProject, entities, falloff);
     }
     RowSettings volume;
-    volume.help = "Add light scattering from the first active directional light, including its shadows. Requires compute shaders. Applies to the main camera except in UI and underwater views.";
+    volume.help = "Light scattered by the air: shafts from the first active directional light, halos and beams from the point and spot lights that light the view, with their shadows and masks. Requires compute shaders. Applies to the main camera except in UI and underwater views.";
     propertyRow(RowPropertyType::Bool, cpType, "volumetricEnabled", "Volumetric Fog", sceneProject, entities, volume);
     if (fog.volumetricEnabled) {
         RowSettings temporal;
-        temporal.help = "Reuse shadow samples from previous frames to smooth light shafts. Uses 4.5 MiB of additional GPU memory.";
+        temporal.help = "Reuse shadow samples from previous frames to smooth the shafts of the directional light. Takes as much GPU memory as the volume.";
         propertyRow(RowPropertyType::Bool, cpType, "volumetricTemporal", "Temporal Reprojection", sceneProject, entities, temporal);
         RowSettings distance = settingsFloat;
         distance.help = "Distance along the camera axis covered by the volume. Analytic fog continues beyond it.";
         propertyRow(RowPropertyType::FloatPositive, cpType, "volumetricDistance", "Volume Distance", sceneProject, entities, distance);
         RowSettings phase = settingsDensity;
-        phase.help = "Zero scatters equally in all directions. Higher values concentrate light toward the sun. The renderer caps this at 0.95.";
+        phase.help = "Zero scatters equally in all directions. Higher values concentrate it around the sun and the lamps. The renderer caps this at 0.95.";
         propertyRow(RowPropertyType::Float_0_1, cpType, "volumetricAnisotropy", "Anisotropy", sceneProject, entities, phase);
+        RowSettings quality;
+        quality.enumEntries = &entriesFogQuality;
+        quality.help = "Cells of the volume. More of them show finer shafts, through leaves or a window's bars: 128 x 72 x 64 (4.5 MiB), 192 x 108 x 96 (15 MiB) or 256 x 144 x 128 (36 MiB).";
+        propertyRow(RowPropertyType::Enum, cpType, "volumetricQuality", "Volume Quality", sceneProject, entities, quality);
     }
     endTable();
 }
@@ -9735,10 +9774,15 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Subdivisions"), "water_surface");
     RowSettings subdivisionSettings;
     subdivisionSettings.sliderValues = &waterSubdivisionValues;
-    subdivisionSettings.help = "Grid cells along each side. Short waves need more cells to keep their shape.";
+    subdivisionSettings.help = "Grid cells along each side. A wave needs about four of them to move the surface, a shorter one only shades it.";
     propertyRow(RowPropertyType::Vector2, cpType, "size", "Size", sceneProject, entities);
     propertyRow(RowPropertyType::UIntSlider, cpType, "subdivisions", "Subdivisions", sceneProject, entities, subdivisionSettings);
     endTable();
+    const float shortestLifted = water.cellSize * WATER_WAVE_CELLS;
+    if (water.waveHeight > 0.0f && water.waveLength * WATER_SHORTEST_WAVE < shortestLifted){
+        ImGui::TextWrapped("%s Waves shorter than %.1f do not move this grid at their full height, they shade it. The shortest one is %.1f, and more Subdivisions or a smaller Size lift it.",
+            ICON_FA_CIRCLE_INFO, shortestLifted, water.waveLength * WATER_SHORTEST_WAVE);
+    }
 
     ImGui::SeparatorText("Color");
     beginTable(cpType, getLabelSize("Shallow Color"), "water_color");
@@ -9776,7 +9820,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Normal Map"), "water_ripples");
     RowSettings normalSettings;
     normalSettings.allowCameraTexture = false;
-    normalSettings.help = "Tiling normal map of the small ripples, the built-in one when empty. Use a mipmap filter so distant ripples do not shimmer.";
+    normalSettings.help = "Tiling normal map of the small ripples, the built-in one when empty. One left at Linear is sampled with mipmaps, so distant ripples do not shimmer.";
     RowSettings tileSettings = floatSettings;
     tileSettings.help = "World size of one tile of the normal map.";
     RowSettings strengthSettings = floatSettings;

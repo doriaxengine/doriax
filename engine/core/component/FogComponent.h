@@ -14,6 +14,13 @@ namespace doriax{
 		EXPONENTIALSQUARED
     };
 
+    // cells of the volumetric fog
+    enum class FogQuality{
+        LOW,
+        MEDIUM,
+        HIGH
+    };
+
     struct DORIAX_API FogComponent{
         FogType type = FogType::LINEAR;
 		Vector3 color = Color::sRGBToLinear(Vector3(0.8f, 0.8f, 0.8f)); // linear color
@@ -28,6 +35,7 @@ namespace doriax{
 		bool volumetricTemporal = true;
 		float volumetricDistance = 100.0f;
 		float volumetricAnisotropy = 0.5f;
+		FogQuality volumetricQuality = FogQuality::LOW;
     };
     
 }

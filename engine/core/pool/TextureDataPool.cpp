@@ -16,6 +16,7 @@ using namespace doriax;
 
 std::map<std::string, TextureFiles> TextureDataPool::files;
 std::unordered_map<std::string, std::vector<std::weak_ptr<std::array<TextureData,6>>>> TextureDataPool::fileCopies;
+std::unordered_map<std::string, std::function<std::shared_ptr<std::array<TextureData,6>>()>> TextureDataPool::sources;
 std::atomic<bool> TextureDataPool::shutdownRequested{false};
 
 texturesdata_t& TextureDataPool::getMap(){
@@ -61,6 +62,7 @@ size_t TextureDataPool::getTextureFaces(std::array<TextureData,6>& data) {
 }
 
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto& map = getMap();
     auto it = map.find(id);
 
@@ -76,9 +78,10 @@ void TextureDataPool::put(const std::string& id, std::shared_ptr<std::array<Text
         return;
     }
 
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto& map = getMap();
     auto it = map.find(id);
-    if (it != map.end() && hasTexturePixels(it->second, getTextureFaces(*it->second))){
+    if (it != map.end() && it->second && hasTexturePixels(it->second, getTextureFaces(*it->second))){
         return; // already cached with pixels; keep the existing entry
     }
 
@@ -86,6 +89,7 @@ void TextureDataPool::put(const std::string& id, std::shared_ptr<std::array<Text
 }
 
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::string& id, std::array<TextureData,6> data){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     auto& map = getMap();
     auto it = map.find(id);
     std::shared_ptr<std::array<TextureData,6>> shared = (it != map.end()) ? it->second : nullptr;
@@ -102,15 +106,17 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::get(const std::strin
 }
 
 TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder, bool heightMap) {
-    auto& shared = getMap()[id];
-
     TextureLoadResult result;
     result.id = id;
 
-    if (shared && shared.use_count() > 0 && hasTexturePixels(shared, numFaces)) {
-        result.state = ResourceLoadState::Finished;
-        result.data = shared;
-        return result;
+    {
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto& shared = getMap()[id];
+        if (shared && shared.use_count() > 0 && hasTexturePixels(shared, numFaces)) {
+            result.state = ResourceLoadState::Finished;
+            result.data = shared;
+            return result;
+        }
     }
 
     // The pool entry may still exist while other Texture instances hold the old
@@ -134,6 +140,7 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
             if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 // Build finished, move to cache
                 try {
+                    auto& shared = getMap()[id];
                     shared = future.get();
                     pendingBuilds.erase(it);
                     addFileCopy(id, shared);
@@ -181,9 +188,10 @@ TextureLoadResult TextureDataPool::loadFromFile(const std::string& id, const std
     } else {
         // Synchronous loading remains the same
         try {
-            shared = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
+            auto shared = loadTextureInternal(paths, numFaces, fixAlphaBorder, heightMap, nullptr);
             {
                 std::lock_guard<std::mutex> lock(getCacheMutex());
+                getMap()[id] = shared;
                 files[id] = {paths, numFaces, fixAlphaBorder, heightMap};
                 addFileCopy(id, shared);
             }
@@ -227,6 +235,32 @@ std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const
     }
 }
 
+void TextureDataPool::setSource(const std::string& id, std::function<std::shared_ptr<std::array<TextureData,6>>()> source) {
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    sources[id] = std::move(source);
+}
+
+std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromSource(const std::string& id) {
+    std::shared_ptr<std::array<TextureData,6>> data = get(id);
+    if (data && hasTexturePixels(data, getTextureFaces(*data))) {
+        return data; // another copy did it
+    }
+
+    std::function<std::shared_ptr<std::array<TextureData,6>>()> source;
+    {
+        std::lock_guard<std::mutex> lock(getCacheMutex());
+        auto it = sources.find(id);
+        if (it == sources.end()) {
+            return nullptr;
+        }
+        source = it->second;
+    }
+
+    data = source();
+    put(id, data);
+    return data;
+}
+
 void TextureDataPool::addFileCopy(const std::string& id, const std::shared_ptr<std::array<TextureData,6>>& data) {
     auto& copies = fileCopies[id];
     copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& copy) { return copy.expired(); }), copies.end());
@@ -250,8 +284,9 @@ bool TextureDataPool::updateFileCopies(const std::string& id, const std::shared_
     }
 
     // copies with no data of their own read it here
-    if (!get(id)) {
-        getMap()[id] = data;
+    auto& shared = getMap()[id];
+    if (!shared) {
+        shared = data;
         addFileCopy(id, data);
     }
 
@@ -459,15 +494,13 @@ void TextureDataPool::cancelReleased(){
 }
 
 void TextureDataPool::remove(const std::string& id){
+    std::lock_guard<std::mutex> lock(getCacheMutex());
     bool removedPending = false;
-    {
-        std::lock_guard<std::mutex> lock(getCacheMutex());
-        auto& pendingBuilds = getPendingBuilds();
-        auto pendingIt = pendingBuilds.find(id);
-        if (pendingIt != pendingBuilds.end()) {
-            pendingIt->second.release();
-            removedPending = true;
-        }
+    auto& pendingBuilds = getPendingBuilds();
+    auto pendingIt = pendingBuilds.find(id);
+    if (pendingIt != pendingBuilds.end()) {
+        pendingIt->second.release();
+        removedPending = true;
     }
 
     auto& map = getMap();
@@ -475,6 +508,7 @@ void TextureDataPool::remove(const std::string& id){
     if (it != map.end()){
         if (!it->second || it->second.use_count() <= 1){
             map.erase(it);
+            sources.erase(id);
         }
 	}else if (!removedPending){
 		if (Engine::isViewLoaded()){
@@ -484,26 +518,24 @@ void TextureDataPool::remove(const std::string& id){
 }
 
 void TextureDataPool::invalidate(const std::string& id){
-    {
-        std::lock_guard<std::mutex> lock(getCacheMutex());
-        auto& pendingBuilds = getPendingBuilds();
-        auto pendingIt = pendingBuilds.find(id);
-        if (pendingIt != pendingBuilds.end()) {
-            // the files changed, a new load reads them again
-            pendingIt->second.cancel();
-            pendingBuilds.erase(pendingIt);
-        }
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+    auto& pendingBuilds = getPendingBuilds();
+    auto pendingIt = pendingBuilds.find(id);
+    if (pendingIt != pendingBuilds.end()) {
+        // the files changed, a new load reads them again
+        pendingIt->second.cancel();
+        pendingBuilds.erase(pendingIt);
     }
+    sources.erase(id);
     getMap().erase(id);
 }
 
 void TextureDataPool::clear(){
     cancelAllLoads(getPendingBuilds(), getCacheMutex());
-    {
-		std::lock_guard<std::mutex> lock(getCacheMutex());
-		files.clear();
-		fileCopies.clear();
-	}
+	std::lock_guard<std::mutex> lock(getCacheMutex());
+	files.clear();
+	fileCopies.clear();
+	// the sources stay, a recreated view takes the pixels from them
 	getMap().clear();
 }
 
@@ -511,9 +543,12 @@ void TextureDataPool::clearUnused(){
     cancelAllLoads(getPendingBuilds(), getCacheMutex());
 
 	std::vector<std::string> ids;
-	ids.reserve(getMap().size());
-	for (const auto& [id, _] : getMap()) {
-		ids.push_back(id);
+	{
+		std::lock_guard<std::mutex> lock(getCacheMutex());
+		ids.reserve(getMap().size());
+		for (const auto& [id, _] : getMap()) {
+			ids.push_back(id);
+		}
 	}
 	for (const auto& id : ids) {
 		remove(id);
