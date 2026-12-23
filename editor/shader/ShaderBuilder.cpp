@@ -1648,9 +1648,11 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
 
     std::vector<shadercompiler::spirvcross_t> spirvcrossvec;
     spirvcrossvec.resize(inputs.size());
-    if (!shadercompiler::compile_to_lang(spirvcrossvec, spirvvec, inputs, args)) {
-        Out::error("Shader %s failed to cross-compile:\n%s", getShaderDisplayName(shaderKey).c_str(),
-                   compileLog.empty() ? "(no compiler output)" : compileLog.c_str());
+    try {
+        if (!shadercompiler::compile_to_lang(spirvcrossvec, spirvvec, inputs, args))
+            throw std::runtime_error(compileLog.empty() ? "(no compiler output)" : compileLog);
+    } catch (const std::exception& e) {
+        Out::error("Shader %s failed to cross-compile:\n%s", getShaderDisplayName(shaderKey).c_str(), e.what());
         throw std::runtime_error("Error cross-compiling");
     }
 
