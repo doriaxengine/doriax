@@ -209,16 +209,17 @@ void main(){
     vec3 beside = besidePoint.xyz / besidePoint.w - origin;
     float halfColumn = perspective ? length(normalize(beside) - dir) : length(beside);
 
-    // only the lamps this ray comes near
-    int lamps[MAX_LIGHTS + 32];
-    int lampCount = 0;
+    // only the lamps this ray comes near, a bit each: a list needs more registers than there are
+    uint nearSlots = 0u;
+    uint nearClustered = 0u;
     for (int i = 0; i < MAX_LIGHTS + int(clustered.params.w); ++i){
         Light light = getLamp(i);
         if (light.type == LightType_Directional || light.intensity <= 0.0) continue;
         vec3 toLamp = light.position - origin;
         vec3 away = toLamp - dir * max(dot(toLamp, dir), 0.0);
         if (light.range > 0.0 && dot(away, away) > light.range * light.range) continue;
-        lamps[lampCount++] = i;
+        if (i < MAX_LIGHTS) nearSlots |= 1u << i;
+        else nearClustered |= 1u << (i - MAX_LIGHTS);
     }
     #ifdef TEMPORAL_FOG
         vec2 offset = history.jitter.xy * (2.0 / vec2(size.xy));
@@ -252,8 +253,13 @@ void main(){
             lit = accumulate(ivec3(cell, z), vec3(size), point, lit, shifted);
         #endif
         scattering += (trans - nextTrans) * lit;
-        for (int i = 0; i < lampCount; ++i){
-            lampScattering += (trans - nextTrans) * lampLight(lamps[i], origin, dir, previous, distance, halfColumn * (perspective ? mid : 1.0));
+        uint slots = nearSlots;
+        uint others = nearClustered;
+        while ((slots | others) != 0u){
+            int i = slots != 0u ? findLSB(slots) : MAX_LIGHTS + findLSB(others);
+            if (slots != 0u) slots &= slots - 1u;
+            else others &= others - 1u;
+            lampScattering += (trans - nextTrans) * lampLight(i, origin, dir, previous, distance, halfColumn * (perspective ? mid : 1.0));
         }
         imageStore(volume, ivec3(cell, z), vec4(f.radiance.rgb * phase * scattering + lampScattering, nextTrans));
         previous = distance;

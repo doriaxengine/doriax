@@ -3516,7 +3516,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v126: vertex shaders can reuse deformed vertices.
     // v127: clustered lighting shares light data across mesh draws.
     // v128: water, reflections, fog lamps and terrain shader files.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v128";
+    // v129: Clustered Lighting and fog lamps need fewer registers.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v129";
 }
 
 void editor::App::pushTabNotificationStyle(){
