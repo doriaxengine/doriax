@@ -1871,6 +1871,9 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.waveSteepness = " << formatFloat(water.waveSteepness) << ";\n";
     code << ind << "water.waveSpread = " << formatFloat(water.waveSpread) << ";\n";
     code << ind << "water.waveResolution = " << formatUInt(water.waveResolution) << ";\n";
+    code << ind << "water.surfHeight = " << formatFloat(water.surfHeight) << ";\n";
+    code << ind << "water.surfPeriod = " << formatFloat(water.surfPeriod) << ";\n";
+    code << ind << "water.groundMask = " << formatUInt(water.groundMask) << ";\n";
     code << formatTexture(indentSpaces, water.normalTexture, "water.normalTexture", projectPath);
     code << ind << "water.normalScale = " << formatFloat(water.normalScale) << ";\n";
     code << ind << "water.normalStrength = " << formatFloat(water.normalStrength) << ";\n";

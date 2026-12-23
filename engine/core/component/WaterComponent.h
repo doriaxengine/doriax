@@ -30,6 +30,7 @@
 
 namespace doriax{
 
+    class WaterShore;
     class WaterSpectrum;
 
     enum class WaterWaveType{
@@ -112,6 +113,9 @@ namespace doriax{
         float waveSteepness = 0.6f; // 0 = round, 1 = sharp crests
         float waveSpread = 0.5f; // of an ocean, 0 = one direction, 1 = all
         unsigned int waveResolution = 128; // of an ocean's maps
+        float surfHeight = 0.0f; // waves that break on the beaches, 0 = none
+        float surfPeriod = 6.0f; // seconds between them
+        uint32_t groundMask = 0; // layers of beach meshes, terrains always count
 
         Texture normalTexture; // built-in ripples when empty
         float normalScale = 4.0f; // world size of one tile
@@ -157,6 +161,14 @@ namespace doriax{
         TextureRender spectrumTexture;
         int spectrumTextureSize = 0;
         float spectrumTime = 0.0f;
+
+        // the beaches around the camera and their maps
+        std::shared_ptr<WaterShore> shore;
+        TextureRender shoreTexture;
+        uint64_t groundSignature = 0;
+        float groundTime = 0.0f; // to the next check
+        float surfTime = 0.0f; // into the last wave
+        unsigned int surfWave = 0;
 
         // advanced by RenderSystem::advanceWaters() at the end of each frame
         float wavePhase[WATER_WAVE_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f};

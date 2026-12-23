@@ -63,6 +63,16 @@ namespace doriax{
         void setWaveResolution(unsigned int waveResolution);
         unsigned int getWaveResolution() const;
 
+        void setSurfHeight(float surfHeight);
+        float getSurfHeight() const;
+
+        void setSurfPeriod(float surfPeriod);
+        float getSurfPeriod() const;
+
+        // layers of beach meshes, terrains always count
+        void setGroundMask(uint32_t groundMask);
+        uint32_t getGroundMask() const;
+
         // an empty path restores the built-in ripples
         void setNormalTexture(const std::string& path);
 

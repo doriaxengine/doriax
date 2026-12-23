@@ -835,6 +835,24 @@ bool PhysicsSystem::getMeshConvexHull(Scene* scene, Entity entity, std::vector<V
 #endif
 }
 
+void PhysicsSystem::getMeshTriangles(Scene* scene, Entity entity, const Matrix4& matrix, std::vector<Vector3>& corners){
+    for (Entity source : meshSourceEntities(scene, entity)){
+        const Matrix4 toTarget = matrix * meshToModelMatrix(scene, entity, source);
+
+        for (MeshSourceView& view : collectMeshSourceViews(scene->findComponent<MeshComponent>(source))){
+            const bool wide = view.indexBuffer && view.indexAttr.getDataType() == AttributeDataType::UNSIGNED_INT;
+            const size_t count = view.indexBuffer ? view.indexAttr.getCount() : view.vertexAttr.getCount();
+            for (size_t i = 0; i < count / 3 * 3; i++){
+                size_t index = i;
+                if (view.indexBuffer){
+                    index = wide ? view.indexBuffer->getUInt32(&view.indexAttr, i) : view.indexBuffer->getUInt16(&view.indexAttr, i);
+                }
+                corners.push_back(toTarget * view.vertexBuffer->getVector3(&view.vertexAttr, index));
+            }
+        }
+    }
+}
+
 std::vector<Rect> PhysicsSystem::getTilemapCollisionRects(const TilemapComponent& tilemap){
     std::vector<Rect> rects;
     for (unsigned int i = 0; i < tilemap.numTiles; i++){

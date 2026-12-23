@@ -502,7 +502,7 @@ int ShaderPool::getShaderPropertyCount(ShaderType shaderType){
         case ShaderType::SHADOW2D: return 0;
         case ShaderType::BLIT:   return 0;
         case ShaderType::VOLUME_WATER:
-        case ShaderType::WATER: return 6;
+        case ShaderType::WATER: return 7;
         default:                 return 0;
     }
 }
@@ -618,6 +618,7 @@ std::string ShaderPool::getShaderPropertyName(ShaderType shaderType, int bit, bo
             case 3: return shortName ? "Shw" : "Shadows";
             case 4: return shortName ? "Rfr" : "Refraction";
             case 5: return shortName ? "Oce" : "Ocean Waves";
+            case 6: return shortName ? "Srf" : "Surf";
         }
     }
     return shortName ? "?" : "Unknown";
@@ -1057,7 +1058,7 @@ uint32_t ShaderPool::getLinesProperties(bool vertexColorVec3, bool vertexColorVe
     return prop;
 }
 
-uint32_t ShaderPool::getWaterProperties(bool fog, bool sceneDepth, bool planarReflection, bool shadows, bool refraction, bool ocean){
+uint32_t ShaderPool::getWaterProperties(bool fog, bool sceneDepth, bool planarReflection, bool shadows, bool refraction, bool ocean, bool surf){
     uint32_t prop = 0;
 
     prop |= fog              ? (1 <<  0) : 0;
@@ -1066,6 +1067,7 @@ uint32_t ShaderPool::getWaterProperties(bool fog, bool sceneDepth, bool planarRe
     prop |= shadows          ? (1 <<  3) : 0;
     prop |= refraction       ? (1 <<  4) : 0;
     prop |= ocean            ? (1 <<  5) : 0;
+    prop |= surf             ? (1 <<  6) : 0;
 
     return prop;
 }

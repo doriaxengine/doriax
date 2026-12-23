@@ -212,6 +212,42 @@ unsigned int Water::getWaveResolution() const{
     return water.waveResolution;
 }
 
+void Water::setSurfHeight(float surfHeight){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.surfHeight = surfHeight;
+}
+
+float Water::getSurfHeight() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.surfHeight;
+}
+
+void Water::setSurfPeriod(float surfPeriod){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.surfPeriod = surfPeriod;
+}
+
+float Water::getSurfPeriod() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.surfPeriod;
+}
+
+void Water::setGroundMask(uint32_t groundMask){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.groundMask = groundMask;
+}
+
+uint32_t Water::getGroundMask() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.groundMask;
+}
+
 void Water::setNormalTexture(const std::string& path){
     WaterComponent& water = getComponent<WaterComponent>();
 

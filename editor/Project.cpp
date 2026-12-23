@@ -7141,7 +7141,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             }
             keys.insert(ShaderPool::getShaderKey(ShaderType::WATER_WAKE, 0));
             insertKeys(ShaderType::WATER, ShaderPool::getWaterProperties(sceneFog, water.depthEffects, water.planarReflection,
-                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN),
+                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f),
                 effectiveShaderId(water.shader, ShaderType::WATER));
             if (water.underwater) {
                 insertKeys(ShaderType::UNDERWATER, 0, effectiveShaderId(water.shader, ShaderType::WATER));

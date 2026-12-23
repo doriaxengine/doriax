@@ -7750,6 +7750,9 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["waveSteepness"] = water.waveSteepness;
     node["waveSpread"] = water.waveSpread;
     node["waveResolution"] = water.waveResolution;
+    node["surfHeight"] = water.surfHeight;
+    node["surfPeriod"] = water.surfPeriod;
+    node["groundMask"] = water.groundMask;
     node["normalTexture"] = encodeTexture(water.normalTexture);
     node["normalScale"] = water.normalScale;
     node["normalStrength"] = water.normalStrength;
@@ -7806,6 +7809,9 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["waveSteepness"]) water.waveSteepness = node["waveSteepness"].as<float>();
     if (node["waveSpread"]) water.waveSpread = node["waveSpread"].as<float>();
     if (node["waveResolution"]) water.waveResolution = node["waveResolution"].as<unsigned int>();
+    if (node["surfHeight"]) water.surfHeight = node["surfHeight"].as<float>();
+    if (node["surfPeriod"]) water.surfPeriod = node["surfPeriod"].as<float>();
+    if (node["groundMask"]) water.groundMask = node["groundMask"].as<uint32_t>();
     if (node["normalTexture"]) water.normalTexture = decodeTexture(node["normalTexture"]);
     if (node["normalScale"]) water.normalScale = node["normalScale"].as<float>();
     if (node["normalStrength"]) water.normalStrength = node["normalStrength"].as<float>();

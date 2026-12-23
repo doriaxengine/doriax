@@ -223,6 +223,10 @@ namespace doriax{
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
 		Vector4 rings;     // xy = eye (cells), z = cell size, w = change to the next size
 		Vector4 ringSize;  // xy = half size of the water, z = cells across, 0 = plain grid
+		Vector4 surf;      // from here on as in water_surf.glsl, only for the surf
+		Vector4 surfTimes;
+		Vector4 surfWay;   // xy = wave direction, z = wave height
+		Vector4 shoreAreas[3];
 	} vs_water_t;
 
 	typedef struct fs_water_t {
@@ -249,6 +253,9 @@ namespace doriax{
 		Vector4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = shape, y = hull map layer
 		Vector4 wakeArea;      // xy = world corner of the wake map, z = 1 / its world size, w = 1 when active
 		Vector4 wakeParams;    // x = wave slope scale, y = 1 / texels across
+		Vector4 surf;          // from here on only for the surf, as in vs_water_t
+		Vector4 surfTimes;
+		Vector4 shoreAreas[3];
 	} fs_water_t;
 
 	typedef struct fs_underwater_t {
@@ -1174,6 +1181,8 @@ namespace doriax{
 		void updateWater(Entity entity, WaterComponent& water, Transform& transform, uint16_t pipelines, double dt);
 		void advanceWater(WaterComponent& water, float seconds);
 		void updateSpectrumTexture(WaterComponent& water);
+		void updateWaterShores(double dt, const Transform& cameraTransform);
+		void updateShoreTexture(WaterComponent& water);
 		bool drawWater(Entity entity, WaterComponent& water, Transform& transform, CameraComponent& camera, Transform& camTransform, PipelineType pipType, bool mainCamera);
 		void destroyWater(Entity entity, WaterComponent& water);
 		static bool isBehindWater(const std::vector<WaterRenderData>& waters, const AABB& box);

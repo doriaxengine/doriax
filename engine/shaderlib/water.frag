@@ -3,6 +3,9 @@
 in vec3 v_position;
 in vec3 v_normal;
 in vec2 v_gridPosition;
+#ifdef USE_SURF
+    in vec2 v_cover;
+#endif
 
 out vec4 g_finalColor;
 
@@ -30,6 +33,11 @@ uniform u_fs_waterParams {
     vec4 exclusionShapes[MAX_WATER_EXCLUSIONS];   // x = 0 box, 1 sphere, 2 hull; y = hull map layer
     vec4 wakeArea;                 // xy = world corner of the wake map, z = 1 / its world size, w = 1 when active
     vec4 wakeParams;               // x = wave slope scale, y = 1 / texels across
+#ifdef USE_SURF
+    vec4 surf;                     // as in water_surf.glsl
+    vec4 surfTimes;
+    vec4 shoreAreas[3];
+#endif
 } water;
 
 // same layout as fs_lighting_t (RenderSystem.h) and mesh.frag
@@ -71,6 +79,13 @@ uniform sampler u_waterWake_smp;
     // after the offsets: rg = slopes of a tile, b = their square, a = squeeze
     uniform texture2DArray u_waterSlopeMaps;
     uniform sampler u_waterSlopeMaps_smp;
+#endif
+
+#ifdef USE_SURF
+    uniform texture2DArray u_waterShoreMaps;
+    // the sampler of the hull maps, 16 is the limit
+    #define SHORE_SAMPLER sampler2DArray(u_waterShoreMaps, u_waterExclusionMaps_smp)
+    #define SHORE_AREAS water.shoreAreas
 #endif
 
 #ifdef USE_PLANAR_REFLECTION
@@ -124,6 +139,9 @@ float clampedDot(vec3 x, vec3 y){
     #include "includes/water_spectrum.glsl"
 #else
     #include "includes/water_waves.glsl"
+#endif
+#ifdef USE_SURF
+    #include "includes/water_surf.glsl"
 #endif
 
 #ifdef USE_FRAGMENT_HOOKS
@@ -250,6 +268,85 @@ float getFoam(float density, vec2 cells){
     return smoothstep(cells.x - cells.y, cells.x + cells.y, density * 1.12) * mix(0.45, 0.95, density) * smoothstep(0.0, 0.3, density);
 }
 
+#ifdef USE_SURF
+struct SurfLook {
+    float rise;  // slope toward the land
+    float foam;  // density, as for getFoam
+    float thick; // of the foam
+    float film;  // moving water on the sand
+    float wet;   // sand it left wet
+};
+
+SurfLook getSurfLook(vec2 p, vec4 shore, vec2 toLand, float footprint){
+    SurfLook look = SurfLook(0.0, 0.0, 1.0, 0.0, 0.0);
+    vec4 times = water.surfTimes;
+    if (shore.b <= 0.0 || shore.r < -1.1 * times.x || shore.r > getSurfReach(shore, water.surf) + 0.1 * times.x)
+        return look;
+
+    // the patterns are for waves of half a meter
+    float unit = water.surf.x / 0.5;
+    vec2 q = p / unit;
+    float now = getSurfTime(p, water.surf, times, water.waveScale.yz);
+    float inland = shore.r - getSurfBulge(p, times);
+    float uneven = unit * (0.5 * (valueNoise(q * 0.55) - 0.5) + 0.2 * (valueNoise(q * 1.9 + 3.1) - 0.5));
+    float breadth = 0.55 + 0.9 * valueNoise(q * 0.9 + 7.7);
+    vec2 carried = q;
+    for (int i = 0; i < SURF_WAVES; i++){
+        SurfWave wave = getSurfWave(i, p, shore, now, water.surf, times);
+        float behind = wave.edge - inland;
+        look.rise += getSurfShape(wave, behind).y;
+        behind += uneven;
+
+        // it breaks from the crest down, sooner in some places
+        float share = wave.size / water.surf.x;
+        float early = valueNoise(q * 0.11 + wave.number * 5.7) + 0.35 * (valueNoise(q * 0.4 + wave.number * 2.3) - 0.5);
+        float broken = wave.comes - mix(0.85, 0.5, early);
+        float white = smoothstep(0.0, 0.1, broken) * mix(0.45, 1.0, smoothstep(0.25, 0.6, early)) * (1.0 - wave.leaves);
+        float face = getSurfFace(wave);
+        float low = 0.7 * face * (1.0 - smoothstep(0.0, 0.2, broken));
+        float broad = mix(1.3 * face, unit * (0.2 + 0.3 * share) * breadth, smoothstep(0.9, 1.0, wave.comes));
+        float lip = smoothstep(low - 0.08 * unit, low + 0.08 * unit, behind) * (1.0 - smoothstep(0.6 * broad, 1.7 * broad, behind));
+        float trail = smoothstep(low, low + 0.25 * unit, behind) * exp(-max(behind - 0.6 * broad, 0.0) / (unit * (1.0 + 1.1 * share)));
+        float foam = 1.05 * lip + 0.62 * trail;
+
+        // the line it leaves where it stopped
+        float stopped = wave.top - inland + uneven;
+        if (wave.leaves > 0.0){
+            foam = max(foam, 0.72 * smoothstep(-0.03 * unit, 0.03 * unit, stopped) * (1.0 - smoothstep(0.05 * unit, 0.2 * unit, stopped)));
+        }
+        foam *= white;
+        if (foam > look.foam){
+            look.foam = foam;
+            carried = q - toLand * wave.edge / unit + 17.0 * mod(wave.number, 31.0);
+        }
+
+        if (wave.comes >= 1.0){
+            float reached = (wave.leaves > 0.0) ? stopped : behind;
+            float dry = smoothstep(times.y + times.z, float(SURF_WAVES) * water.surf.y, wave.age);
+            look.film = max(look.film, smoothstep(0.0, 0.1 * unit, behind) * (1.0 - 0.6 * wave.leaves));
+            look.wet = max(look.wet, smoothstep(-0.02 * unit, 0.1 * unit, reached) * (1.0 - dry));
+        }
+    }
+    // lumps that come in with the wave
+    if (look.foam > 0.0){
+        float lumps = 0.6 * valueNoise(carried * 1.7) + 0.4 * valueNoise(carried * 4.6 + 2.9);
+        look.thick = mix(0.6, smoothstep(0.28, 0.68, lumps), noiseDetail(footprint * 1.7 / unit));
+        look.foam = min(look.foam * mix(0.82, 1.12, look.thick), 1.0);
+    }
+    // less near a cliff
+    float share = smoothstep(0.0, 0.2, shore.b);
+    look.foam *= share;
+    look.film *= share;
+    look.wet *= share;
+    return look;
+}
+
+vec3 getWetColor(vec3 color, float wet){
+    vec3 tint = color / max(max(color.r, max(color.g, color.b)), 0.0001);
+    return color * mix(vec3(1.0), 0.62 * sqrt(tint), wet);
+}
+#endif
+
 // a web of light where drifting cells meet, in [0, 1]
 float causticCells(vec2 p, float time){
     return 1.0 - smoothstep(0.0, 0.2, cellEdge(p, time * 0.8, 0.4));
@@ -372,11 +469,35 @@ vec4 traceScene(vec3 direction, vec4 clip, out float travel){
 }
 #endif
 
+Light getSceneLight(int i){
+    return Light(
+        int(lighting.position_type[i].w),
+        lighting.direction_range[i].xyz,
+        lighting.color_intensity[i].xyz,
+        lighting.position_type[i].xyz,
+        lighting.direction_range[i].w,
+        lighting.color_intensity[i].w,
+        lighting.inCone_ouCone_shadows_cascades[i].x,
+        lighting.inCone_ouCone_shadows_cascades[i].y,
+        lighting.spotUp_maskAspect[i].xyz,
+        lighting.spotUp_maskAspect[i].w,
+        (lighting.inCone_ouCone_shadows_cascades[i].z < 0.0) ? false : true,
+        int(lighting.inCone_ouCone_shadows_cascades[i].z),
+        int(lighting.inCone_ouCone_shadows_cascades[i].w)
+    );
+}
+
+vec3 getPointToLight(Light light){
+    return (light.type != LightType_Directional) ? light.position - v_position : -light.direction;
+}
+
 #ifdef USE_SHADOWS
 // share of the light the shadow maps let through, as in mesh.frag
-float getShadowVisibility(Light light, vec3 pointToLight, float NdotL){
+float getShadowVisibility(Light light, vec3 pointToLight){
     if (!light.shadows)
         return 1.0;
+    // biased by the wave normal, the ripples would speckle the shadow edge
+    float NdotL = clampedDot(normalize(v_normal), normalize(pointToLight));
     if (light.type == LightType_Spot)
         return 1.0 - shadowCalculationPCF(light.shadowMapIndex, NdotL);
     if (light.type == LightType_Directional){
@@ -490,6 +611,18 @@ bool isExcluded(vec3 position){
 void main(){
     loadShaderParameters();
 
+    #if defined(USE_SHADOWS) && defined(USE_SURF)
+        // first, or the surf would need more registers than some GPUs have
+        float visibility[MAX_LIGHTS];
+        for (int i = 0; i < MAX_LIGHTS; ++i){
+            Light light = getSceneLight(i);
+            visibility[i] = 1.0;
+            if (water.flags.x > 0.5 && light.intensity > 0.0){
+                visibility[i] = getShadowVisibility(light, getPointToLight(light));
+            }
+        }
+    #endif
+
     vec3 toEye = water.eyePos.xyz - v_position;
     float eyeDistance = length(toEye);
     // pixel size on the surface, taken before any branch
@@ -512,6 +645,53 @@ void main(){
         vec2 carried = v_position.xz;
     #endif
 
+    #ifdef USE_SURF
+        // over the beach the mesh is above the water and the sand
+        float toWater = v_cover.x / max(v.y, 0.001);
+        float toFloor = 1.0e4;
+        vec3 surfFloor = v_position;
+        #ifdef USE_SCENE_DEPTH
+            if (water.deepColor.w > 0.5){
+                vec2 screen = clip.xy / clip.w;
+                float floorDepth = decodeDepth(texture(sampler2D(u_depthTexture, u_depth_smp), vec2(screen.x * 0.5 + 0.5, ndcYToDepthUV(screen.y))));
+                if (floorDepth < 0.9999){
+                    vec4 hit = water.invViewProjection * vec4(screen, floorDepth * 2.0 - 1.0, 1.0);
+                    surfFloor = hit.xyz / hit.w;
+                    toFloor = length(surfFloor - v_position);
+                }
+            }else
+        #endif
+        if (v_cover.x > 0.0){
+            // the ground of the maps, where the pass has no depth
+            toFloor = max(v_position.y - water.waveParams.y - getShore(v_position.xz).g, 0.0) / max(v.y, 0.001);
+            surfFloor = v_position - v * toFloor;
+        }
+        bool onSand = v_cover.x > 0.0 && toFloor < toWater;
+        vec3 spot = onSand ? surfFloor : v_position - v * toWater;
+
+        vec4 shore = getShore(spot.xz);
+        // over the top of a beach, the mesh shows the rest farther on
+        bool passes = v_cover.x > 0.0 && !onSand && (v.y < 0.001 || -shore.g > 6.0 * v_cover.y);
+        float calm = getCalm(shore.g, water.ripples.z);
+        vec2 inland = vec2(0.0);
+        float beach = 0.0; // share of ground, not of things on it
+        float washed = 0.0;
+        if (shore.b > 0.0 && shore.r > -1.1 * water.surfTimes.x){
+            inland = getInland(spot.xz, shore.r);
+            float over = surfFloor.y - water.waveParams.y - getShore(surfFloor.xz).g;
+            float close = 0.08 + 0.006 * eyeDistance;
+            beach = (1.0 - smoothstep(close, 2.0 * close, over)) * smoothstep(-1.1 * water.surfTimes.x, -0.5 * water.surfTimes.x, shore.r);
+            washed = beach * smoothstep(0.0, 0.2, shore.b);
+        }
+        SurfLook look = getSurfLook(spot.xz, shore, inland, footprint);
+        waveNormal = normalize(vec3(waveNormal.x / waveNormal.y * calm - inland.x * look.rise, 1.0, waveNormal.z / waveNormal.y * calm - inland.y * look.rise));
+        if (onSand){
+            waveNormal = normalize(vec3(-inland.x * shore.a, 1.0, -inland.y * shore.a));
+        }
+        waveHeight = onSand ? 0.0 : v_position.y - v_cover.x - water.waveParams.y;
+        carried = onSand ? spot.xz : carried - v.xz * toWater;
+    #endif
+
     vec2 wakeSlope;
     vec2 wake = getWake(v_position.xz, wakeSlope);
 
@@ -521,6 +701,9 @@ void main(){
     float tileSize = 1.0 / max(water.ripples.x, 0.0001);
     float rippleStrength = water.ripples.y * mix(1.0, 0.3, smoothstep(tileSize * 15.0, tileSize * 120.0, eyeDistance));
     rippleStrength *= 1.0 - 0.6 * clamp(wake.r * 3.0, 0.0, 1.0);
+    #ifdef USE_SURF
+        rippleStrength *= onSand ? 0.2 : mix(0.5, 1.0, calm);
+    #endif
     vec3 n = normalize(waveNormal + vec3(ripple.x, 0.0, ripple.y) * (rippleStrength / max(ripple.z, 0.1)) - vec3(wakeSlope.x, 0.0, wakeSlope.y));
     #ifdef USE_OCEAN_WAVES
         // normals that change from pixel to pixel would sparkle
@@ -532,6 +715,9 @@ void main(){
     // not gl_FrontFacing, which flips with the winding of offscreen passes; a grazing eye
     // above the water also sees the backs of waves facing away from it
     bool underwater = dot(v_normal, toEye) < 0.0 && water.eyePos.y < v_position.y;
+    #ifdef USE_SURF
+        underwater = underwater && v_cover.x <= 0.0;
+    #endif
     if (underwater){
         n = -n;
     }
@@ -546,6 +732,9 @@ void main(){
     }
 
     vec3 bodyLight = ambient;
+    #ifdef USE_SURF
+        vec3 surfLight = ambient; // on the tilted surface
+    #endif
     vec3 specular = vec3(0.0);
     vec3 scatter = vec3(0.0);
     float sunlight = 0.0; // directional light on the surface, for the caustics
@@ -560,41 +749,25 @@ void main(){
 
     if (water.flags.x > 0.5){
         for (int i = 0; i < MAX_LIGHTS; ++i){
-            Light light = Light(
-                int(lighting.position_type[i].w),
-                lighting.direction_range[i].xyz,
-                lighting.color_intensity[i].xyz,
-                lighting.position_type[i].xyz,
-                lighting.direction_range[i].w,
-                lighting.color_intensity[i].w,
-                lighting.inCone_ouCone_shadows_cascades[i].x,
-                lighting.inCone_ouCone_shadows_cascades[i].y,
-                lighting.spotUp_maskAspect[i].xyz,
-                lighting.spotUp_maskAspect[i].w,
-                (lighting.inCone_ouCone_shadows_cascades[i].z < 0.0) ? false : true,
-                int(lighting.inCone_ouCone_shadows_cascades[i].z),
-                int(lighting.inCone_ouCone_shadows_cascades[i].w)
-            );
+            Light light = getSceneLight(i);
 
             if (light.intensity <= 0.0){
                 continue;
             }
 
-            vec3 pointToLight;
-            if (light.type != LightType_Directional){
-                pointToLight = light.position - v_position;
-            }else{
-                pointToLight = -light.direction;
-            }
-
+            vec3 pointToLight = getPointToLight(light);
             vec3 l = normalize(pointToLight);
             vec3 intensity = getLighIntensity(light, pointToLight, i);
-            #ifdef USE_SHADOWS
-                // biased by the wave normal, the ripples would speckle the shadow edge
-                intensity *= getShadowVisibility(light, pointToLight, clampedDot(normalize(v_normal), l));
+            #if defined(USE_SHADOWS) && defined(USE_SURF)
+                intensity *= visibility[i];
+            #elif defined(USE_SHADOWS)
+                intensity *= getShadowVisibility(light, pointToLight);
             #endif
 
             bodyLight += intensity * max(l.y, 0.0) / M_PI;
+            #ifdef USE_SURF
+                surfLight += intensity * clampedDot(n, l) / M_PI;
+            #endif
             if (light.type == LightType_Directional){
                 sunlight += dot(intensity, vec3(0.2126, 0.7152, 0.0722)) * max(l.y, 0.0);
             }
@@ -614,6 +787,9 @@ void main(){
         specular *= water.surface.y;
     }else{
         bodyLight = vec3(1.0);
+        #ifdef USE_SURF
+            surfLight = vec3(1.0);
+        #endif
     }
 
     // water crossed along the view ray before the opaque scene
@@ -629,6 +805,13 @@ void main(){
             }
             hasDepth = true;
         }
+    #endif
+
+    #ifdef USE_SURF
+        // a thin sheet on the sand
+        pathDepth = onSand ? 0.12 * look.film : max(pathDepth - toWater, 0.0);
+        hasDepth = hasDepth || onSand;
+        float surfShare = onSand ? look.film : 1.0; // of the pixel under water
     #endif
 
     float depthFade = max(water.shallowColor.w, 0.001);
@@ -654,6 +837,10 @@ void main(){
         float shore = 1.0 - clamp(pathDepth / band, 0.0, 1.0);
         shoreDensity = shore * shore;
         shoreCover = water.foamColor.w / band;
+        #ifdef USE_SURF
+            // the surf brings its own to a beach
+            shoreDensity *= onSand ? 0.0 : 1.0 - washed;
+        #endif
     }
     float density = min(wake.r * 1.5, 1.0) * smoothstep(0.0, 0.03, wake.r);
     float whitecaps = 0.0;
@@ -668,12 +855,22 @@ void main(){
             whitecaps = getWhitecaps(v_position.xz, crest, water.ripples.w, footprint, water.eyePos.w, crestDetail, crestCover);
         #endif
     }
+    #ifdef USE_SURF
+        whitecaps *= calm;
+        crestCover *= calm;
+        density = max(density, look.foam);
+    #endif
     float foam = 0.0;
+    vec3 foamLight = bodyLight;
     if (max(max(density, shoreDensity), max(whitecaps, crestCover)) > 0.001){
         vec2 cells = getFoamCells(carried, footprint, water.eyePos.w);
         foam = max(getFoam(density, cells), shoreCover * getFoam(shoreDensity, cells));
         // 0.65 is a full streak
         foam = max(foam, crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));
+        #ifdef USE_SURF
+            surfLight *= mix(0.5, 1.0, look.thick);
+            foamLight = mix(bodyLight, surfLight, clamp(4.0 * look.foam, 0.0, 1.0));
+        #endif
     }
 
     vec3 color;
@@ -706,6 +903,13 @@ void main(){
 
         float fresnel = WATER_F0 + (1.0 - WATER_F0) * pow(1.0 - NdotV, 5.0);
         fresnel = clamp(fresnel * water.surface.x, 0.0, 1.0);
+        #ifdef USE_SURF
+            // wet sand shines a little
+            float shine = mix(0.35 * look.wet, 1.0, surfShare);
+            fresnel *= shine;
+            specular *= shine;
+            scatter *= surfShare;
+        #endif
 
         if (water.refraction.y > 0.5){
             // the scene behind fades as the water gets deeper
@@ -715,11 +919,26 @@ void main(){
             if (floorPoint.w > 0.5 && water.caustics.x > 0.0){
                 // brightest in shallow water, gone where the cells would be under a pixel
                 float below = v_position.y - floorPoint.y;
+                #ifdef USE_SURF
+                    below -= v_cover.x;
+                #endif
                 float cellsPerPixel = footprint * length(floorPoint.xyz - water.eyePos.xyz) / max(eyeDistance, 0.001) * water.caustics.y;
                 float fade = smoothstep(0.05, 0.6, below) * exp(-below * 0.1) * (1.0 - smoothstep(0.08, 0.35, cellsPerPixel));
                 float pattern = getCaustics(floorPoint.xz * water.caustics.y, water.eyePos.w);
                 behind.rgb *= 1.0 + water.caustics.x * pattern * fade * clamp(sunlight * 0.5, 0.0, 1.0);
             }
+            #ifdef USE_SURF
+                behind.w = min(behind.w, pathDepth);
+                float wetness = beach * (onSand ? look.wet : 1.0);
+                if (wetness > 0.0){
+                    // under the fog in front of it
+                    vec3 haze = vec3(0.0);
+                    #ifdef HAS_FOG
+                        haze = min(getFogColor(vec3(0.0), vec3(1.0)), behind.rgb);
+                    #endif
+                    behind.rgb = getWetColor(behind.rgb - haze, wetness) + haze;
+                }
+            #endif
             vec3 transmittance = exp(-getExtinction(depthFade) * behind.w);
 
             vec3 transmission = transmittance * (1.0 - fresnel) * (1.0 - foam);
@@ -730,16 +949,19 @@ void main(){
                             + water.shallowColor.rgb * scatter
                             + reflection * fresnel
                             + specular;
-            color = mix(waterLight, water.foamColor.rgb * bodyLight, foam);
+            color = mix(waterLight, water.foamColor.rgb * foamLight, foam);
             alpha = 1.0;
         }else{
             vec3 waterLight = body * bodyLight * opacity * (1.0 - fresnel)
                             + water.shallowColor.rgb * scatter
                             + reflection * fresnel
                             + specular;
-            vec3 emitted = mix(waterLight, water.foamColor.rgb * bodyLight, foam);
+            vec3 emitted = mix(waterLight, water.foamColor.rgb * foamLight, foam);
 
             float seeThrough = (1.0 - opacity) * (1.0 - fresnel) * (1.0 - foam);
+            #ifdef USE_SURF
+                seeThrough *= 1.0 - 0.42 * beach * (onSand ? look.wet : 1.0);
+            #endif
             alpha = 1.0 - seeThrough;
             // raise alpha so blending does not clip bright highlights
             vec3 clampedEmitted = clamp(emitted, 0.0, 1.0);
@@ -790,6 +1012,12 @@ void main(){
     if (isExcluded(v_position)){
         discard;
     }
+    #ifdef USE_SURF
+        // dry, or something that stands on the sand
+        if (passes || (onSand && max(foam, max(look.film, look.wet)) * beach < 0.004)){
+            discard;
+        }
+    #endif
 
     #ifdef USE_FRAGMENT_HOOKS
         FragmentContext context;

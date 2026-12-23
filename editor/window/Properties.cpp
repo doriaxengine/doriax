@@ -9847,6 +9847,19 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     }
     endTable();
 
+    ImGui::SeparatorText("Surf");
+    beginTable(cpType, getLabelSize("Ground Layers"), "water_surf");
+    RowSettings surfHeightSettings = floatSettings;
+    surfHeightSettings.help = "Height of the waves that come in, break and run up the beaches of the terrains, wetting the sand. 0 for none. Best with Depth Effects and Refraction.";
+    RowSettings surfPeriodSettings = floatSettings;
+    surfPeriodSettings.help = "Seconds between two waves. High ones take longer, as they come from farther away.";
+    propertyRow(RowPropertyType::FloatPositive, cpType, "surfHeight", "Height", sceneProject, entities, surfHeightSettings);
+    if (water.surfHeight > 0.0f){
+        propertyRow(RowPropertyType::FloatPositive, cpType, "surfPeriod", "Period", sceneProject, entities, surfPeriodSettings);
+        layerMaskRow(cpType, "groundMask", "Ground Layers", sceneProject, entities, 0, "The entity layers whose meshes are ground for the surf, besides the terrains. For what stands still, not for boats.");
+    }
+    endTable();
+
     ImGui::SeparatorText("Ripples");
     beginTable(cpType, getLabelSize("Normal Map"), "water_ripples");
     RowSettings normalSettings;

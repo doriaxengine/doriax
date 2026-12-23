@@ -3679,7 +3679,9 @@ bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
     mesh.verticesAABB = AABB(min, max);
     mesh.aabb = mesh.verticesAABB;
 
+    static std::atomic<uint64_t> revisions{0};
     terrain.heightMapLoaded = true;
+    terrain.heightRevision = ++revisions;
 
     return true;
 }

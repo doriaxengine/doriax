@@ -404,6 +404,10 @@ std::pair<int, int> ShaderData::getTextureIndex(TextureShaderType type){
         texstr = "u_waterOffsetMaps";
     }else if (type == TextureShaderType::WATERSLOPES){
         texstr = "u_waterSlopeMaps";
+    }else if (type == TextureShaderType::WATERBEACH){
+        texstr = "u_waterBeachMaps";
+    }else if (type == TextureShaderType::WATERSHORE){
+        texstr = "u_waterShoreMaps";
     }else if (type == TextureShaderType::SKYCAPTURE){
         texstr = "u_skyCaptureTexture";
     }else if (type == TextureShaderType::TEXTICON){

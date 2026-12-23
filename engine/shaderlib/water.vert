@@ -8,6 +8,12 @@ uniform u_vs_waterParams {
     vec4 pixelSnap;
     vec4 rings;                // xy = eye (cells), z = cell size, w = change to the next size
     vec4 ringSize;             // xy = half size of the water, z = cells across, 0 = plain grid
+#ifdef USE_SURF
+    vec4 surf;                 // as in water_surf.glsl
+    vec4 surfTimes;
+    vec4 surfWay;              // xy = wave direction, z = wave height
+    vec4 shoreAreas[3];
+#endif
 } waterParams;
 
 in vec3 a_position;
@@ -16,6 +22,9 @@ in vec3 a_position;
 out vec3 v_position;
 out vec3 v_normal;
 out vec2 v_gridPosition; // before the waves move it
+#ifdef USE_SURF
+    out vec2 v_cover; // x = lift over the water to cover the sand, y = gap over the sand
+#endif
 
 #include "includes/parameters_vs.glsl"
 #include "includes/pixel_snap.glsl"
@@ -26,6 +35,14 @@ out vec2 v_gridPosition; // before the waves move it
     #include "includes/water_spectrum.glsl"
 #else
     #include "includes/water_waves.glsl"
+#endif
+#ifdef USE_SURF
+    uniform texture2DArray u_waterBeachMaps;
+    uniform sampler u_waterBeachMaps_smp;
+    #define SHORE_SAMPLER sampler2DArray(u_waterBeachMaps, u_waterBeachMaps_smp)
+    #define SHORE_AREAS waterParams.shoreAreas
+
+    #include "includes/water_surf.glsl"
 #endif
 
 // Adaptive grid: xz = cells from the middle of a ring, y = the ring times four,
@@ -81,6 +98,12 @@ void main(){
     worldPos.y = waterParams.modelMatrix[3].y; // level even when the entity is tilted
     v_gridPosition = worldPos.xz;
 
+#ifdef USE_SURF
+    vec4 shore = getShore(v_gridPosition);
+    float calm = getCalm(shore.g, waterParams.surfWay.z);
+#else
+    const float calm = 1.0;
+#endif
 #ifdef USE_OCEAN_WAVES
     // as WaterSpectrum::getOffset
     vec2 slope = vec2(0.0);
@@ -88,8 +111,8 @@ void main(){
         vec4 tile = waterParams.waves[i];
         vec2 uv = getWaterTileUV(tile, v_gridPosition);
         float level = max(log2(cellSize / tile.z), 0.0);
-        worldPos.xyz += textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i)), level).xyz;
-        slope += textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i + WATER_TILES)), level).xy;
+        worldPos.xyz += calm * textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i)), level).xyz;
+        slope += calm * textureLod(sampler2DArray(u_waterOffsetMaps, u_waterOffsetMaps_smp), vec3(uv, float(i + WATER_TILES)), level).xy;
     }
     v_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
 #else
@@ -99,10 +122,29 @@ void main(){
         vec4 wave = waterParams.waves[i];
         // as getWaterWaves in RenderSystem.cpp
         float cells = 6.2831853 / max(length(wave.xy) * cellSize, 0.0001);
-        wave.z *= clamp((cells - 2.0) / 1.5, 0.0, 1.0);
+        wave.z *= calm * clamp((cells - 2.0) / 1.5, 0.0, 1.0);
         worldPos.xyz += getWaterWave(wave, v_gridPosition, waterParams.params.x, tangent, binormal);
     }
     v_normal = normalize(cross(binormal, tangent));
+#endif
+
+#ifdef USE_SURF
+    float gridCell = (waterParams.ringSize.z > 0.0) ? cellSize : waterParams.params.y;
+    v_cover = vec2(0.0, 0.12 + 0.12 * gridCell);
+    if (shore.b > 0.0 && shore.r > -1.1 * waterParams.surfTimes.x){
+        vec2 surf = getSurf(v_gridPosition, shore, waterParams.surf, waterParams.surfTimes, waterParams.surfWay.xy);
+        surf *= clamp(2.0 * waterParams.surf.x / gridCell - 0.5, 0.0, 1.0);
+        worldPos.y += surf.x;
+        vec2 rise = surf.y * getInland(v_gridPosition, shore.r);
+        v_normal = normalize(vec3(v_normal.x / v_normal.y - rise.x, 1.0, v_normal.z / v_normal.y - rise.y));
+
+        // cover the sand, the pixels find the water behind
+        if (shore.r < getSurfReach(shore, waterParams.surf) + 6.0){
+            float ground = waterParams.modelMatrix[3].y + shore.g;
+            v_cover.x = max(ground + v_cover.y - worldPos.y, 0.0);
+            worldPos.y += v_cover.x;
+        }
+    }
 #endif
 
     v_position = worldPos.xyz;
