@@ -1499,7 +1499,8 @@ void Engine::runFrame(bool draw){
         for (auto it = oneTimeScenes.begin(); it != oneTimeScenes.end(); ) {
             Scene* scene = *it;
 
-            if (!scene->getSystem<RenderSystem>()->isAllLoaded()) {
+            auto renderSystem = scene->getSystem<RenderSystem>();
+            if (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures()) {
                 ++it;
                 continue;
             }

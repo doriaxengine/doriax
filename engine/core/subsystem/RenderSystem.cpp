@@ -386,6 +386,42 @@ namespace {
              (material.baseColorTexture.isTransparent() || material.baseColorFactor.w != 1.0f));
     }
 
+    // also a file that fails to load, drawn white: an export lacks the variant without it
+    bool hasTexture(const Texture& texture){
+        return !texture.empty() || !texture.getId().empty();
+    }
+
+    // a new texture that no draw can use yet
+    bool isLoading(const Texture& texture){
+        return Engine::isDeferredLoading() && !texture.empty() && !texture.isFramebuffer() && !TexturePool::get(texture.getRenderId());
+    }
+
+    // update() changes the color pass once all are ready, and the other passes follow
+    bool waitsTextures(const Submesh& submesh){
+        return Engine::isDeferredLoading() && submesh.needUpdateTexture;
+    }
+
+    // of the copy with mipmaps, when the shader samples them and the texture has none
+    TextureFilter getParameterMinFilter(const ShaderTextureInfo& parameter, const Texture& texture){
+        const TextureFilter own = texture.getMinFilter();
+        const bool mipmapped = parameter.filter != TextureFilter::NEAREST && parameter.filter != TextureFilter::LINEAR;
+        return mipmapped && (own == TextureFilter::NEAREST || own == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_LINEAR : own;
+    }
+
+    bool wasVisible(const Transform& transform){
+        return transform.visibleInHierarchy && !transform.appeared;
+    }
+
+    // an object on screen goes on with the old texture while its new one loads
+    bool keepsTexture(const ObjectRender& render, Framebuffer* target){
+        return render.canDraw(target ? &target->getRender().getColorTexture() : NULL);
+    }
+
+    // the old texture keeps its rect too
+    Rect* drawnRect(Submesh& submesh, bool needUpdateTexture){
+        return needUpdateTexture ? &submesh.shownRect : &submesh.textureRect;
+    }
+
     // the destination selects swapchain or RTT, a reflection pass reverses winding
     // and a canvas camera drops the depth buffer entirely
     PipelineType colorPipeline(const CameraComponent& camera, bool offscreenTarget){
@@ -2891,31 +2927,113 @@ bool RenderSystem::checkPBRFrabebufferUpdate(Material& material){
 }
 
 bool RenderSystem::checkPBRTextures(const Material& material, const MeshComponent& mesh, const SceneShading& shading){
-    bool hasBaseColor = !material.baseColorTexture.empty();
+    bool hasBaseColor = hasTexture(material.baseColorTexture);
 
     // lit by lights, or by the environment alone, as getSubmeshShading decides
     const bool receiveLights = mesh.receiveLights;
     const bool lit = (shading.lights || ((shading.ibl || shading.reflectionProbes) && mesh.receiveIBL)) && receiveLights;
     bool hasOtherPBRTextures = false;
     if (lit) {
-        hasOtherPBRTextures = !material.metallicRoughnessTexture.empty() ||
-                              !material.normalTexture.empty() ||
-                              !material.occlusionTexture.empty() ||
-                              !material.emissiveTexture.empty();
+        hasOtherPBRTextures = hasTexture(material.metallicRoughnessTexture) ||
+                              hasTexture(material.normalTexture) ||
+                              hasTexture(material.occlusionTexture) ||
+                              hasTexture(material.emissiveTexture);
     } else if (shading.lights2D && receiveLights) {
         // the 2D light path samples only the normal map from the PBR set
-        hasOtherPBRTextures = !material.normalTexture.empty();
+        hasOtherPBRTextures = hasTexture(material.normalTexture);
     }
 
     return hasBaseColor || hasOtherPBRTextures;
 }
 
+// asks for all of them, so they load at the same time
+bool RenderSystem::areTexturesReady(Material& material, ShaderData& shaderData, bool terrain){
+    bool ready = true;
+    auto ask = [&](Texture& texture, TextureShaderType type){
+        const TextureFilter minFilter = terrain ? getTerrainMinFilter(texture.getMinFilter()) : texture.getMinFilter();
+        if (shaderData.getTextureIndex(type).first != -1 && !isTextureReady(texture, minFilter))
+            ready = false;
+    };
+
+    ask(material.baseColorTexture, TextureShaderType::BASECOLOR);
+    ask(material.metallicRoughnessTexture, TextureShaderType::METALLICROUGHNESS);
+    ask(material.occlusionTexture, TextureShaderType::OCCULSION);
+    ask(material.emissiveTexture, TextureShaderType::EMISSIVE);
+    ask(material.normalTexture, TextureShaderType::NORMAL);
+
+    return areShaderTexturesReady(material.shaderTextures, shaderData) && ready;
+}
+
+bool RenderSystem::areShaderTexturesReady(ShaderTextureValues& textures, ShaderData& shaderData){
+    bool ready = true;
+    for (const ShaderTextureInfo& parameter : shaderData.textureParameters){
+        for (auto& texture : textures){
+            if (texture.first == parameter.name && texture.second.getType() == parameter.type &&
+                    !isTextureReady(texture.second, getParameterMinFilter(parameter, texture.second)))
+                ready = false;
+        }
+    }
+
+    return ready;
+}
+
+// what is not a mesh changes with all of its textures too
+bool RenderSystem::updateTextures(Texture& texture, TextureShaderType type, TextureRender* fallback, ShaderTextureValues& textures, ShaderData& shaderData, ObjectRender& render, bool tiled){
+    const bool ready = isTextureReady(texture, tiled ? getTerrainMinFilter(texture.getMinFilter()) : texture.getMinFilter());
+    if (!areShaderTexturesReady(textures, shaderData) || !ready)
+        return false;
+
+    TextureRender* textureRender = getMaterialTextureRender(texture, fallback, tiled);
+    if (!textureRender || !textureRender->isCreated() || !loadShaderTextures(textures, shaderData, render))
+        return false;
+
+    render.addTexture(shaderData.getTextureIndex(type), ShaderStageType::FRAGMENT, textureRender);
+    return true;
+}
+
+// a material changes with all of its textures
+bool RenderSystem::loadMaterialTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain){
+    if (!areTexturesReady(material, shaderData, terrain) ||
+            !loadPBRTextures(material, shaderData, render, receiveLights, terrain) ||
+            !loadShaderTextures(material.shaderTextures, shaderData, render)){
+        return false;
+    }
+
+    // also those this variant does not read
+    for (Texture* texture : {&material.baseColorTexture, &material.metallicRoughnessTexture, &material.normalTexture, &material.occlusionTexture, &material.emissiveTexture}){
+        texture->releaseShown();
+    }
+    for (auto& texture : material.shaderTextures){
+        texture.second.releaseShown();
+    }
+
+    return true;
+}
+
+void RenderSystem::updateMaterialTextures(MeshComponent& mesh, Submesh& submesh, bool terrain){
+    if (loadMaterialTextures(submesh.material, submesh.shader->shaderData, submesh.render, mesh.receiveLights, terrain)){
+        // and other parameter values
+        if (submesh.needUpdateTexture)
+            mesh.needUpdateShaderUniforms = true;
+        submesh.needUpdateTexture = false;
+        submesh.hideUntilTexture = false;
+    }
+}
+
 // a new material may have other maps or another shader file
-bool RenderSystem::changesVariant(const MeshComponent& mesh, const Submesh& submesh, bool terrain){
+bool RenderSystem::changesVariant(const MeshComponent& mesh, int submeshIndex, const TerrainComponent* terrain){
+    const Submesh& submesh = mesh.submeshes[submeshIndex];
     const bool textured = (submesh.shaderProperties & ((1u << 1) | (1u << 2))) != 0; // 'Uv1' or 'Uv2'
+    bool textures = checkPBRTextures(submesh.material, mesh, getSceneShading());
+    if (terrain){
+        textures = textures || !terrain->blendMaps.empty();
+    }else if (textures && !textured){
+        // without coordinates it draws none
+        textures = getSubmeshAttributes(mesh, submeshIndex, false).texCoord1;
+    }
     const std::string& ownShader = submesh.material.shader;
-    return textured != checkPBRTextures(submesh.material, mesh, getSceneShading()) ||
-        submesh.hasNormalMap == submesh.material.normalTexture.empty() ||
+    return textured != textures ||
+        submesh.hasNormalMap != hasTexture(submesh.material.normalTexture) ||
         submesh.shaderFileId != ShaderPool::registerCustomShader(ownShader.empty() && !terrain ? scene->getDefaultCustomShader(ShaderType::MESH) : ownShader);
 }
 
@@ -3161,27 +3279,18 @@ bool RenderSystem::loadShaderTextures(ShaderTextureValues& textures, ShaderData&
             fallback = &emptyNormal;
         }
 
-        const bool mipmapped = parameter.filter != TextureFilter::NEAREST && parameter.filter != TextureFilter::LINEAR;
         TextureRender* textureRender = NULL;
-        Texture levels; // keeps the copy alive while it loads
         for (auto& texture : textures){
             if (texture.first == parameter.name){
                 if (!texture.second.empty() && !texture.second.isFramebuffer() && texture.second.getType() != parameter.type){
                     Log::warn("Shader texture '%s' is not of the type its parameter declares", parameter.name.c_str());
                     break;
                 }
-                // a mipmapped copy for trilinear sampling
-                const TextureFilter own = texture.second.getMinFilter();
-                if (mipmapped && !texture.second.isFramebuffer() && (own == TextureFilter::NEAREST || own == TextureFilter::LINEAR)){
-                    levels = texture.second;
-                    levels.setMinFilter(TextureFilter::LINEAR_MIPMAP_LINEAR);
-                    textureRender = levels.getRender(nullptr);
-                    // nothing else holds the copy, and the pool drops what nothing holds
-                    if (textureRender)
-                        levelTextures[levels.getRenderId()] = levels;
-                }
+                textureRender = getLevelsRender(texture.second, getParameterMinFilter(parameter, texture.second));
                 if (!textureRender){
                     textureRender = texture.second.getRender(fallback);
+                }else if (textureRender->isCreated()){
+                    texture.second.releaseShown();
                 }
                 break;
             }
@@ -3275,23 +3384,43 @@ namespace {
     }
 }
 
-// a terrain or water map left at Linear binds a mipmapped copy
-TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
-    const TextureFilter minFilter = getTerrainMinFilter(texture.getMinFilter());
-    if (!tiled || texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
-        return texture.getRender(fallback);
+// a copy with this filter, or null when it is the one of the texture
+TextureRender* RenderSystem::getLevelsRender(Texture& texture, TextureFilter minFilter){
+    if (texture.empty() || texture.isFramebuffer() || minFilter == texture.getMinFilter()){
+        return NULL;
     }
 
     Texture levels = texture;
     levels.setMinFilter(minFilter);
     TextureRender* render = levels.getRender(nullptr);
-    if (!render){
-        return texture.getRender(fallback);
-    }
     // nothing else holds the copy, and the pool drops what nothing holds
-    levelTextures[levels.getRenderId()] = levels;
+    if (render){
+        levels.releaseShown();
+        levelTextures[levels.getRenderId()] = levels;
+    }
 
     return render;
+}
+
+// a terrain or water map left at Linear binds a mipmapped copy
+TextureRender* RenderSystem::getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled){
+    TextureRender* levels = tiled ? getLevelsRender(texture, getTerrainMinFilter(texture.getMinFilter())) : NULL;
+    if (levels && levels->isCreated()){
+        texture.releaseShown();
+    }
+    return levels ? levels : texture.getRender(fallback);
+}
+
+bool RenderSystem::isTextureReady(Texture& texture, TextureFilter minFilter){
+    if (texture.empty()){
+        return true;
+    }
+
+    TextureRender* levels = getLevelsRender(texture, minFilter);
+    const bool ready = levels ? levels->isCreated() : texture.isReady();
+    waitingTextures = waitingTextures || (!ready && !texture.isFramebuffer());
+
+    return ready;
 }
 
 // Read here rather than through Texture, which would upload a 2D image per layer on top
@@ -3921,7 +4050,7 @@ RenderSystem::SubmeshAttributes RenderSystem::getSubmeshAttributes(const MeshCom
     if (!skinned){
         attributes.skinning = false;
     }
-    attributes.normalMap = !submesh.material.normalTexture.empty();
+    attributes.normalMap = hasTexture(submesh.material.normalTexture);
 
     return attributes;
 }
@@ -3994,7 +4123,7 @@ RenderSystem::SubmeshShading RenderSystem::getSubmeshShading(Entity entity, cons
     // AUTO + textureShadow preserves the legacy opt-in for editor-created
     // materials; explicit glTF modes derive the depth behavior from alphaMode.
     sh.depthAlphaMask = usesAlphaMask(material, submesh.textureShadow);
-    sh.depthTexture = sh.depthAlphaMask && attributes.texCoord1 && !material.baseColorTexture.empty();
+    sh.depthTexture = sh.depthAlphaMask && attributes.texCoord1 && hasTexture(material.baseColorTexture);
 
     // Opted in per field, not per band, so emptying the band (editor preview) neither
     // rebuilds the shader nor drops the variant from an export.
@@ -4342,10 +4471,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         if (mesh.submeshes[i].hasMorphTarget){
             mesh.submeshes[i].slotVSMorphTarget = shaderData.getUniformBlockIndex(UniformBlockType::VS_MORPHTARGET);
         }
-        if (!loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL)){
-            return false;
-        }
-        if (!loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
+        if (!loadMaterialTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL)){
             return false;
         }
         loadShadowTextures(shaderData, mesh.submeshes[i].render, mesh.receiveLights, sh.receiveShadows);
@@ -4381,6 +4507,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         mesh.submeshes[i].needUpdateTexture = false;
         mesh.submeshes[i].needUpdateDepthTexture = false;
         mesh.submeshes[i].needUpdateGBufferTexture = false;
+        mesh.submeshes[i].hideUntilTexture = false;
 
         const bool alphaBlend = usesAlphaBlend(mesh.submeshes[i].material);
         mesh.submeshes[i].alphaBlend = alphaBlend;
@@ -6548,24 +6675,16 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
 
             bool needUpdateFramebuffer = checkPBRFrabebufferUpdate(mesh.submeshes[i].material);
 
-            if (mesh.submeshes[i].needUpdateTexture && changesVariant(mesh, mesh.submeshes[i], terrain != NULL)){
+            if (mesh.submeshes[i].needUpdateTexture && changesVariant(mesh, i, terrain)){
                 mesh.needReload = true;
                 return false;
             }
 
             if (mesh.submeshes[i].needUpdateTexture || needUpdateFramebuffer){
-                ShaderData& shaderData = mesh.submeshes[i].shader.get()->shaderData;
-                if (loadPBRTextures(mesh.submeshes[i].material, shaderData, mesh.submeshes[i].render, mesh.receiveLights, terrain != NULL) &&
-                        loadShaderTextures(mesh.submeshes[i].material.shaderTextures, shaderData, mesh.submeshes[i].render)){
-                    // and other parameter values
-                    if (mesh.submeshes[i].needUpdateTexture)
-                        mesh.needUpdateShaderUniforms = true;
-                    mesh.submeshes[i].needUpdateTexture = false;
-                }
+                updateMaterialTextures(mesh, mesh.submeshes[i], terrain != NULL);
             }
 
-            // the new texture is still loading and the old one may be released already
-            if (mesh.submeshes[i].needUpdateTexture)
+            if (mesh.submeshes[i].hideUntilTexture)
                 continue;
 
             if (samplesTarget(currentTarget, mesh.submeshes[i]))
@@ -6644,7 +6763,7 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
             }
 
             if (mesh.submeshes[i].hasTextureRect){
-                render.applyUniformBlock(mesh.submeshes[i].slotVSSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+                render.applyUniformBlock(mesh.submeshes[i].slotVSSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateTexture));
             }
 
             if (mesh.submeshes[i].hasSkinning){
@@ -6691,6 +6810,10 @@ bool RenderSystem::drawMesh(Entity entity, MeshComponent& mesh, Transform& trans
             //model, normal and mvp matrix
             vs_pbr_t vsParams = {transform.modelMatrix, transform.normalMatrix, transform.modelViewProjectionMatrix, pixelSnap};
             render.applyUniformBlock(mesh.submeshes[i].slotVSParams, sizeof(vs_pbr_t), &vsParams);
+
+            // after the textures of this pass
+            if (mesh.submeshes[i].needUpdateTexture && !keepsTexture(render, currentTarget))
+                continue;
 
             if (tilemap && !tilemapDrawRanges.empty()){
                 if (instmesh){
@@ -6740,7 +6863,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
 
             ObjectRender& depthRender = mesh.submeshes[i].depthRender;
 
-            if (mesh.submeshes[i].needUpdateDepthTexture){
+            if (mesh.submeshes[i].needUpdateDepthTexture && !waitsTextures(mesh.submeshes[i])){
                 ShaderData& depthShaderData = mesh.submeshes[i].depthShader.get()->shaderData;
                 const bool depthTexture = mesh.submeshes[i].depthShaderProperties & (1u << 0);
                 if ((!depthTexture || loadDepthTexture(mesh.submeshes[i].material, depthShaderData, mesh.submeshes[i].depthRender, terrain != NULL)) &&
@@ -6749,7 +6872,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
                 }
             }
 
-            if (mesh.submeshes[i].needUpdateDepthTexture)
+            if (mesh.submeshes[i].hideUntilTexture || (mesh.submeshes[i].needUpdateDepthTexture && !keepsTexture(depthRender, currentTarget)))
                 continue;
 
             // the prepass draws into the color target, and only what the color pass draws
@@ -6773,7 +6896,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             if (mesh.submeshes[i].slotVSDepthFade != -1 && instmesh){
                 applyInstanceFadeUniform(depthRender, mesh.submeshes[i].slotVSDepthFade, *instmesh);
             }
-            depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+            depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateDepthTexture));
 
             if (mesh.submeshes[i].depthParamsVS.slot != -1 || mesh.submeshes[i].depthParamsFS.slot != -1){
                 ShaderEffectView passView = effectView;
@@ -7173,7 +7296,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
 
         ObjectRender& gbufferRender = mesh.submeshes[i].gbufferRender;
 
-        if (mesh.submeshes[i].needUpdateGBufferTexture){
+        if (mesh.submeshes[i].needUpdateGBufferTexture && !waitsTextures(mesh.submeshes[i])){
             ShaderData& gbufferShaderData = mesh.submeshes[i].gbufferShader.get()->shaderData;
             if (loadGBufferTextures(mesh.submeshes[i].material, gbufferShaderData, mesh.submeshes[i].gbufferRender, terrain != NULL) &&
                     loadShaderTextures(mesh.submeshes[i].material.shaderTextures, gbufferShaderData, mesh.submeshes[i].gbufferRender)){
@@ -7181,7 +7304,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
             }
         }
 
-        if (mesh.submeshes[i].needUpdateGBufferTexture)
+        if (mesh.submeshes[i].hideUntilTexture || (mesh.submeshes[i].needUpdateGBufferTexture && !keepsTexture(gbufferRender, currentTarget)))
             continue;
 
         if (!gbufferRender.beginDraw(PIP_GBUFFER)){
@@ -7204,7 +7327,7 @@ bool RenderSystem::drawMeshGBuffer(Entity entity, MeshComponent& mesh, Transform
         const bool unlit = drawsUnlit(mesh.submeshes[i]);
         mat.emissiveFactor = unlit ? Vector4(0.0f, 0.0f, 0.0f, 1.0f) : Vector4(material.emissiveFactor.x, material.emissiveFactor.y, material.emissiveFactor.z, 0.0f);
         gbufferRender.applyUniformBlock(mesh.submeshes[i].slotFSGBufferMaterial, sizeof(fs_gbuffer_material_t), &mat);
-        gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferSprite, sizeof(float) * 4, &mesh.submeshes[i].textureRect);
+        gbufferRender.applyUniformBlock(mesh.submeshes[i].slotVSGBufferSprite, sizeof(float) * 4, drawnRect(mesh.submeshes[i], mesh.submeshes[i].needUpdateGBufferTexture));
 
         if (mesh.submeshes[i].hasSkinning){
             applySkinningUniform(gbufferRender, mesh.submeshes[i].slotVSGBufferSkinning, mesh, mesh.submeshes[i]);
@@ -8533,7 +8656,7 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
 
     TextComponent* text = isText ? scene->findComponent<TextComponent>(entity) : NULL;
 
-    ui.shaderProperties = getUIShaderProperties(!ui.texture.empty(), isText, text && text->richText);
+    ui.shaderProperties = getUIShaderProperties(hasTexture(ui.texture), isText, text && text->richText);
     const std::string& uiShaderSrc = ui.shader.empty() ? scene->getDefaultCustomShader(ShaderType::UI) : ui.shader;
     ui.customShaderId = ShaderPool::registerCustomShader(uiShaderSrc);
     ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, ui.customShaderId);
@@ -8687,15 +8810,11 @@ bool RenderSystem::drawUI(UIComponent& ui, Transform& transform, PipelineType pi
     if (ui.loaded && ui.buffer.getSize() > 0){
 
         if (ui.needUpdateTexture || ui.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(ui.shaderTextures)){
-            ShaderData& shaderData = ui.shaderRender.get()->shaderData;
             ui.texture.setAlphaBorderAuto(true);
-            if (TextureRender* textureRender = ui.texture.getRender(&emptyWhite))
-                if (textureRender->isCreated() && loadShaderTextures(ui.shaderTextures, shaderData, ui.render)){
-                    ui.render.addTexture(shaderData.getTextureIndex(TextureShaderType::UI), ShaderStageType::FRAGMENT, textureRender);
-                    ui.needUpdateTexture = false;
-                }
+            ui.needUpdateTexture = !updateTextures(ui.texture, TextureShaderType::UI, &emptyWhite, ui.shaderTextures, ui.shaderRender->shaderData, ui.render);
 
-            if (ui.needUpdateTexture)
+            // the letters of a text are placed for its new atlas
+            if (ui.needUpdateTexture && (text || !keepsTexture(ui.render, currentTarget)))
                 return true;
         }
 
@@ -8764,8 +8883,8 @@ void RenderSystem::destroyUI(Entity entity, UIComponent& ui){
 }
 
 uint32_t RenderSystem::getPointsShaderProperties(const PointsComponent& points){
-    const bool hasTexture = !points.texture.empty();
-    return ShaderPool::getPointsProperties(hasTexture, false, true, hasTexture && points.hasTextureRect);
+    const bool textured = hasTexture(points.texture);
+    return ShaderPool::getPointsProperties(textured, false, true, textured && points.hasTextureRect);
 }
 
 // Cache birth attributes by slot. The CPU sends active slot/age pairs and only
@@ -9198,16 +9317,10 @@ bool RenderSystem::drawPoints(PointsComponent& points, Transform& transform, Cam
     if (points.loaded && points.numVisible > 0){
 
         if (points.needUpdateTexture || points.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(points.shaderTextures)){
-            ShaderData& shaderData = points.shaderRender.get()->shaderData;
             points.texture.setAlphaBorderAuto(true);
-            if (TextureRender* textureRender = points.texture.getRender(&emptyWhite)){
-                if (textureRender->isCreated() && loadShaderTextures(points.shaderTextures, shaderData, points.render)){
-                    points.render.addTexture(shaderData.getTextureIndex(TextureShaderType::POINTS), ShaderStageType::FRAGMENT, textureRender);
-                    points.needUpdateTexture = false;
-                }
-            }
+            points.needUpdateTexture = !updateTextures(points.texture, TextureShaderType::POINTS, &emptyWhite, points.shaderTextures, points.shaderRender->shaderData, points.render);
 
-            if (points.needUpdateTexture)
+            if (points.needUpdateTexture && !keepsTexture(points.render, currentTarget))
                 return true;
         }
 
@@ -9447,15 +9560,9 @@ bool RenderSystem::drawSky(SkyComponent& sky, PipelineType pipType){
     if (sky.loaded){
 
         if (sky.needUpdateTexture || sky.texture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(sky.shaderTextures)){
-            ShaderData& shaderData = sky.shaderRender.get()->shaderData;
-            if (TextureRender* textureRender = sky.texture.getRender(&emptyCubeWhite)){
-                if (textureRender->isCreated() && loadShaderTextures(sky.shaderTextures, shaderData, sky.render)){
-                    sky.render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, textureRender);
-                    sky.needUpdateTexture = false;
-                }
-            }
+            sky.needUpdateTexture = !updateTextures(sky.texture, TextureShaderType::SKYCUBE, &emptyCubeWhite, sky.shaderTextures, sky.shaderRender->shaderData, sky.render);
 
-            if (sky.needUpdateTexture)
+            if (sky.needUpdateTexture && !keepsTexture(sky.render, currentTarget))
                 return true;
         }
 
@@ -10730,13 +10837,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
     if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        TextureRender* normalRender = getMaterialTextureRender(water.normalTexture, water.defaultNormalMap.get(), true);
-        if (normalRender && normalRender->isCreated() && loadShaderTextures(water.shaderTextures, shaderData, render)){
-            render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
-            water.needUpdateTexture = false;
-        }
+        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true);
 
-        if (water.needUpdateTexture)
+        if (water.needUpdateTexture && !keepsTexture(render, currentTarget))
             return false;
     }
 
@@ -10762,6 +10865,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
             TextureRender* texture = sky.texture.getRender(&emptyCubeWhite);
             if (texture && texture->isCreated()){
                 skyTexture = texture;
+            }else if (keepsTexture(render, currentTarget)){
+                // the one the sky still shows
+                skyTexture = NULL;
             }
         }
         if (hasIBL && sky.irradianceMap){
@@ -10775,7 +10881,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
         Vector3 linColor = Color::sRGBToLinear(Vector3(background.x, background.y, background.z));
         envColor = Vector4(linColor.x, linColor.y, linColor.z, 0.0f);
     }
-    render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, skyTexture);
+    if (skyTexture){
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::SKYCUBE), ShaderStageType::FRAGMENT, skyTexture);
+    }
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::IRRADIANCEMAP), ShaderStageType::FRAGMENT, irradiance);
     loadSpotMaskTexture(shaderData, render);
     if (water.shaderProperties & (1u << 3)){ // 'Shw'
@@ -12157,6 +12265,7 @@ void RenderSystem::updateHierarchyState(Transform& transform){
     // a write only on change keeps the cache line clean
     if (transform.visibleInHierarchy != visibleInHierarchy){
         transform.visibleInHierarchy = visibleInHierarchy;
+        transform.appeared = visibleInHierarchy;
     }
     if (transform.layersInHierarchy != layersInHierarchy){
         transform.layersInHierarchy = layersInHierarchy;
@@ -13001,6 +13110,10 @@ void RenderSystem::needReloadWater() {
         WaterComponent& water = waters->getComponentFromIndex(i);
         water.needReload = true;
     }
+}
+
+bool RenderSystem::hasPendingTextures() const{
+    return waitingTextures;
 }
 
 bool RenderSystem::isAllLoaded() const{
@@ -14106,6 +14219,8 @@ uint16_t RenderSystem::getScenePipelines() const{
 }
 
 void RenderSystem::update(double dt){
+    waitingTextures = false;
+
     if (paused) {
         return;
     }
@@ -14341,6 +14456,9 @@ void RenderSystem::update(double dt){
             if (sky.texture.empty()){
                 sky.needReload = true;
             }
+            if (!sky.visible || !isLoading(sky.texture)){
+                sky.texture.releaseShown();
+            }
             // texture changed: IBL environment maps must be regenerated (or destroyed)
             sky.needUpdateEnvironment = true;
         }
@@ -14434,6 +14552,7 @@ void RenderSystem::update(double dt){
                     bounds.lo[0], bounds.lo[1], bounds.lo[2], bounds.hi[0], bounds.hi[1], bounds.hi[2]);
             }
             transform.needUpdate = false;
+            transform.appeared = false;
             continue;
         }
 
@@ -14521,10 +14640,22 @@ void RenderSystem::update(double dt){
                 }
             }
 
+            // in the last frame; the others load as if they were new
+            auto wasOnScreen = [&](){
+                return wasVisible(transform) && (hasMultipleCameras || (hasShadows && mesh.castShadows) ||
+                    !cullsBatch(mesh, instmesh) || isInsideCamera(mainCamera, mesh.worldAABB));
+            };
+
             bool expectedTransparent = false;
             for (int s = 0; s < mesh.numSubmeshes; s++){
                 const MaterialAlphaMode alphaMode = mesh.submeshes[s].material.alphaMode;
-                const bool alphaBlend = usesAlphaBlend(mesh.submeshes[s].material);
+                const bool loading = mesh.loaded && !mesh.needReload && mesh.submeshes[s].shader && waitsTextures(mesh.submeshes[s]) &&
+                    !areTexturesReady(mesh.submeshes[s].material, mesh.submeshes[s].shader->shaderData, terrain != NULL);
+                // instances have their own rects, already of the new one
+                if (loading && (!wasOnScreen() || (instmesh && mesh.submeshes[s].hasTextureRect))){
+                    mesh.submeshes[s].hideUntilTexture = true;
+                }
+                const bool alphaBlend = loading ? mesh.submeshes[s].alphaBlend : usesAlphaBlend(mesh.submeshes[s].material);
                 expectedTransparent = expectedTransparent || alphaBlend;
 
                 if (mesh.submeshes[s].alphaBlend != alphaBlend){
@@ -14590,8 +14721,12 @@ void RenderSystem::update(double dt){
                     if (mesh.submeshes[s].gbufferShader){
                         mesh.submeshes[s].needUpdateGBufferTexture = true;
                     }
-                    if (changesVariant(mesh, mesh.submeshes[s], terrain != NULL)){
+                    if (changesVariant(mesh, s, terrain)){
                         mesh.needReload = true;
+                    }
+                    // also what no pass draws
+                    if (mesh.loaded && !mesh.needReload && !loading && waitsTextures(mesh.submeshes[s])){
+                        updateMaterialTextures(mesh, mesh.submeshes[s], terrain != NULL);
                     }
                 }
             }
@@ -14605,6 +14740,11 @@ void RenderSystem::update(double dt){
             }
             if (!mesh.loadCalled){
                 loadMesh(entity, mesh, pipelines, instmesh, terrain);
+            }
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
+                if (mesh.submeshes[s].hasTextureRect && !mesh.submeshes[s].needUpdateTexture){
+                    mesh.submeshes[s].shownRect = mesh.submeshes[s].textureRect;
+                }
             }
             if (mesh.needUpdateAABB || transform.needUpdate){
                 updateMeshBounds(entity, signature, mesh, transform, instmesh != nullptr);
@@ -14625,8 +14765,13 @@ void RenderSystem::update(double dt){
             }
 
             if (ui.needUpdateTexture){
+                if (!isLoading(ui.texture)){
+                    ui.texture.releaseShown();
+                }else if (ui.loaded && !isText && !wasVisible(transform)){
+                    ui.needReload = true;
+                }
                 uint32_t textureProperty = isText ? (1 << 1) : (1 << 0); // 'Ftx' for texts, 'Tex' otherwise
-                if (!ui.texture.empty()){
+                if (hasTexture(ui.texture)){
                     if (!(ui.shaderProperties & textureProperty)){
                         ui.needReload = true;
                     }
@@ -14651,7 +14796,13 @@ void RenderSystem::update(double dt){
             PointsComponent& points = scene->getComponent<PointsComponent>(entity);
 
             if (points.needUpdateTexture){
-                if (!points.texture.empty()){
+                // points have their own rects, already of the new one
+                if (!isLoading(points.texture)){
+                    points.texture.releaseShown();
+                }else if (points.loaded && (points.hasTextureRect || !wasVisible(transform))){
+                    points.needReload = true;
+                }
+                if (hasTexture(points.texture)){
                     if (!(points.shaderProperties & (1 << 0))){ // not 'Tex'
                         points.needReload = true;
                     }
@@ -14803,6 +14954,7 @@ void RenderSystem::update(double dt){
         }
 
         transform.needUpdate = false;
+        transform.appeared = false;
     }
 
     updateSkins2D();

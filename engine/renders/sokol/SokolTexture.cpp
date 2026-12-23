@@ -450,6 +450,7 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
     sg_uninit_image(image);
     SokolBuffer::initImage(image, desc);
     sg_init_view(view, &view_desc);
+    SokolObject::resetAppliedState();
 }
 
 // made on this thread, valid or failed: not one still queued

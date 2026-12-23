@@ -7102,7 +7102,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             const uint16_t shaderId = effectiveShaderId(ui.shader, ShaderType::UI);
             if (ui.loaded || ui.shaderRender) insertKeys(ShaderType::UI, ui.shaderProperties, shaderId);
             // A loaded image or text can still be drawing its previous variant.
-            insertKeys(ShaderType::UI, RenderSystem::getUIShaderProperties(text || !ui.texture.empty(),
+            insertKeys(ShaderType::UI, RenderSystem::getUIShaderProperties(text || !ui.texture.empty() || !ui.texture.getId().empty(),
                 text != nullptr, text && text->richText), shaderId);
         }
 

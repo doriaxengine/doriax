@@ -398,6 +398,7 @@ namespace doriax{
 		static TextureRender shaderSamplers[9];
 		// mipmapped copies of textures sampled with another filter
 		std::unordered_map<std::string, Texture> levelTextures;
+		bool waitingTextures = false;
 
 		static bool emptyTexturesCreated;
 		
@@ -752,7 +753,7 @@ namespace doriax{
 		// the water holding the main camera, which fades the scene copy
 		WaterComponent* currentUnderwater;
 		// the framebuffer a texture can show that the color pass draws into, or null
-		const Framebuffer* currentTarget;
+		Framebuffer* currentTarget;
 
 		// size of the target being drawn, read as Engine.resolution
 		Vector2 passResolution;
@@ -946,8 +947,15 @@ namespace doriax{
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
 		bool checkPBRFrabebufferUpdate(Material& material);
+		TextureRender* getLevelsRender(Texture& texture, TextureFilter minFilter);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
-		bool changesVariant(const MeshComponent& mesh, const Submesh& submesh, bool terrain);
+		bool isTextureReady(Texture& texture, TextureFilter minFilter);
+		bool areTexturesReady(Material& material, ShaderData& shaderData, bool terrain);
+		bool areShaderTexturesReady(ShaderTextureValues& textures, ShaderData& shaderData);
+		bool updateTextures(Texture& texture, TextureShaderType type, TextureRender* fallback, ShaderTextureValues& textures, ShaderData& shaderData, ObjectRender& render, bool tiled = false);
+		bool loadMaterialTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
+		void updateMaterialTextures(MeshComponent& mesh, Submesh& submesh, bool terrain);
+		bool changesVariant(const MeshComponent& mesh, int submeshIndex, const TerrainComponent* terrain);
 		bool loadPBRTextures(Material& material, ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool terrain);
 		void loadShadowTextures(ShaderData& shaderData, ObjectRender& render, bool receiveLights, bool receiveShadow);
 		void updateShadowBindings();
@@ -1448,6 +1456,8 @@ namespace doriax{
 		void prepareMeshForDataReload(Entity entity, MeshComponent& mesh);
 
 		bool isAllLoaded() const;
+		// what the last frame drew waits for a texture
+		bool hasPendingTextures() const;
 		void getLoadCount(size_t& loaded, size_t& total) const;
 		bool hasPendingMeshLods() const;
 	

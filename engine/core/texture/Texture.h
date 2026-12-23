@@ -25,6 +25,7 @@ namespace doriax{
             std::string buildPathTextureId() const;
 
             std::shared_ptr<TextureRender> render = NULL;
+            std::shared_ptr<TextureRender> shown; // of the last source, while a new one loads
             Framebuffer* framebuffer;
             unsigned long lastFramebufferVersion = 0;
 
@@ -57,6 +58,8 @@ namespace doriax{
 
             void reloadAlphaBorder(bool wasFixed);
             void takePooledRender();
+            void changeSource();
+            void takeRender();
 
         public:
             Texture();
@@ -105,6 +108,10 @@ namespace doriax{
             void invalidateRender();
 
             TextureRender* getRender(TextureRender* fallBackTexture = NULL);
+            // loads it too, but the last source stays on screen until getRender()
+            bool isReady();
+            // for one that no draw asks for
+            void releaseShown();
             std::string getPath(size_t index = 0) const;
             TextureData& getData(size_t index = 0) const;
             // True when the backing data array exists, so getData() can be dereferenced.

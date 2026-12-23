@@ -82,6 +82,10 @@ uint64_t ObjectRender::getSortKey(PipelineType pipType) const{
     return backend.getSortKey(pipType);
 }
 
+bool ObjectRender::canDraw(TextureRender* target) const{
+    return backend.canDraw(target);
+}
+
 bool ObjectRender::beginDraw(PipelineType pipType){
     return backend.beginDraw(pipType);
 }

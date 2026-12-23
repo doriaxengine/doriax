@@ -6,6 +6,7 @@
 
 #include "Render.h"
 #include "sokol/SokolTexture.h"
+#include <atomic>
 
 namespace doriax {
 
@@ -15,6 +16,9 @@ namespace doriax {
         //***Backend***
         SokolTexture backend;
         //***
+
+        // textures that only keep it on screen while they load another
+        std::atomic<int> showing{0};
 
         TextureRender();
         TextureRender(const TextureRender& rhs) noexcept;

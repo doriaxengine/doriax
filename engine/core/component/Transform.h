@@ -34,6 +34,8 @@ namespace doriax{
         bool visible = true;
         // visible and every ancestor visible, set by RenderSystem
         bool visibleInHierarchy = true;
+        // was hidden in the last frame, set by RenderSystem
+        bool appeared = false;
         // cameras sharing one draw it; 0 follows the parent
         uint32_t layers = 0;
         // layers once followed, set by RenderSystem

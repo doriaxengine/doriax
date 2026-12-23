@@ -2711,7 +2711,7 @@ void editor::App::engineRender(){
             if (ms && (ms->hasPendingAsyncModelLoads() || ms->hasPendingFoliageUpdates())) return true;
             // A parsed model still has per-mesh work that only runs while drawing.
             auto rs = scene->getSystem<RenderSystem>();
-            if (rs && !rs->isAllLoaded()) return true;
+            if (rs && (!rs->isAllLoaded() || rs->hasPendingTextures())) return true;
             // isAllLoaded skips empty UIs, and an image builds its geometry only once its texture loads
             auto us = scene->getSystem<UISystem>();
             return us && us->hasPendingImages();
@@ -2949,7 +2949,7 @@ void editor::App::tickBenchmark() {
     const bool loading =
         Engine::getQueuedResourceCount() > 0 ||
         (meshSystem && (meshSystem->hasPendingAsyncModelLoads() || meshSystem->hasPendingFoliageUpdates())) ||
-        (renderSystem && (!renderSystem->isAllLoaded() || renderSystem->hasPendingMeshLods())) ||
+        (renderSystem && (!renderSystem->isAllLoaded() || renderSystem->hasPendingTextures() || renderSystem->hasPendingMeshLods())) ||
         (uiSystem && uiSystem->hasPendingImages());
 
     if (benchmarkPhase == 0) {
