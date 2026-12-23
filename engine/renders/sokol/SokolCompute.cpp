@@ -4,6 +4,7 @@
 #include "render/ComputeRender.h"
 #include "Engine.h"
 #include "render/TextureRender.h"
+#include "SokolBuffer.h"
 #include "SokolCmdQueue.h"
 #include "SokolShader.h"
 #include "shader/ShaderDataSerializer.h"
@@ -188,6 +189,7 @@ bool ComputeRender::dispatch(int x, int y, int z, const std::vector<Storage>& bu
 
     sg_pass pass = {};
     pass.compute = true;
+    SokolBuffer::copyStaged();
     sg_begin_pass(pass);
     sg_apply_pipeline(impl->pipeline);
     if (!impl->buffers.empty() || !impl->images.empty() || !textures.empty())

@@ -112,6 +112,7 @@ void SokolSystem::executeQueue(){
 }
 
 void SokolSystem::commit(){
+    SokolBuffer::copyStaged();
     sg_commit();
     SokolBuffer::finishUploads();
 }
@@ -123,6 +124,10 @@ void SokolSystem::shutdown(){
     SokolObject::clearSharedPipelines();
     SokolBuffer::clearSharedBuffers();
     sg_shutdown();
+}
+
+bool SokolSystem::hasUploadRoom(size_t size){
+    return SokolBuffer::hasUploadRoom(size);
 }
 
 void SokolSystem::scheduleCleanup(void (*cleanupFunc)(void* cleanupData), void* cleanupData, int32_t numFramesToDefer){

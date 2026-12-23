@@ -676,8 +676,12 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
     }
 
     if (!id.empty()){
-        // a few per frame
-        if (!ResourceLoadingBudget::canProcess()){
+        // a few per frame, mipmaps take a third more
+        size_t uploadSize = 0;
+        for (size_t f = 0; f < numFaces; f++){
+            uploadSize += data->at(f).getSize() / 3 * 4;
+        }
+        if (!ResourceLoadingBudget::canProcess(uploadSize)){
             return wait();
         }
         render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV);

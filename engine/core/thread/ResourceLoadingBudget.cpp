@@ -5,6 +5,7 @@
 
 #include "Engine.h"
 #include "manager/SceneManager.h"
+#include "render/SystemRender.h"
 
 #include <algorithm>
 
@@ -55,9 +56,12 @@ void ResourceLoadingBudget::beginFrame(){
     }
 }
 
-bool ResourceLoadingBudget::canProcess(){
+bool ResourceLoadingBudget::canProcess(size_t uploadSize){
     // a worker only queues its work, a negative budget has no limit
-    return !Engine::isDeferredLoading() || Engine::isAsyncThread() || budget < 0.0 || used < budget;
+    if (!Engine::isDeferredLoading() || Engine::isAsyncThread() || budget < 0.0 || used == 0.0)
+        return true;
+
+    return used < budget && SystemRender::hasUploadRoom(uploadSize);
 }
 
 double ResourceLoadingBudget::getUsed(){

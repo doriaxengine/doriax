@@ -5,6 +5,7 @@
 #define RESOURCELOADINGBUDGET_H
 
 #include "Export.h"
+#include <stddef.h>
 
 namespace doriax {
 
@@ -30,8 +31,8 @@ namespace doriax {
         };
 
         static void beginFrame();
-        // the first of a frame always, the next ones while time is left
-        static bool canProcess();
+        // the first of a frame always, the next ones while time and GPU upload room are left
+        static bool canProcess(size_t uploadSize = 0);
 
         // of this frame so far, in seconds
         static double getUsed();

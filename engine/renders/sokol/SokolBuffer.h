@@ -31,6 +31,10 @@ namespace doriax{
         static SokolBuffer transient(BufferType type, unsigned int size, const void* data);
         static void upload(sg_buffer buffer, sg_range data);
         static void upload(sg_image image, sg_range data);
+        // On Vulkan the data of new buffers and images waits for copyStaged(), before the next pass.
+        static void initImage(sg_image image, sg_image_desc desc);
+        static void copyStaged();
+        static bool hasUploadRoom(size_t size);
         static void finishUploads();
         void destroyBuffer();
         bool isCreated();

@@ -476,7 +476,8 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
             destroyImage();
             image = SokolCmdQueue::add_command_make_image(desc);
         }else{
-            image = sg_make_image(desc);
+            image = sg_alloc_image();
+            SokolBuffer::initImage(image, desc);
         }
         createTextureView(desc.label);
         return;
@@ -488,7 +489,7 @@ void SokolTexture::makeImage(const sg_image_desc& desc){
 
     sg_uninit_view(view);
     sg_uninit_image(image);
-    sg_init_image(image, &desc);
+    SokolBuffer::initImage(image, desc);
     sg_init_view(view, &view_desc);
 }
 
@@ -637,7 +638,8 @@ bool SokolTexture::createTextureCubeWithMips(
         image = SokolCmdQueue::add_command_make_image(image_desc);
         sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
     }else{
-        image = sg_make_image(image_desc);
+        image = sg_alloc_image();
+        SokolBuffer::initImage(image, image_desc);
         sampler = sg_make_sampler(sampler_desc);
     }
 
