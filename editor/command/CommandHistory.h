@@ -16,6 +16,7 @@ namespace doriax::editor{
     private:
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
+        size_t savedIndex = 0; // of the last save
         static uint64_t totalRevision;
         size_t sceneId = 0;
 
@@ -33,6 +34,10 @@ namespace doriax::editor{
         // The commands added since the history was at start become one
         size_t getIndex() const;
         void groupFrom(size_t start);
+
+        void setSaved();
+        // undone past the last save, so the file is another one
+        bool isBeforeSave() const;
 
         // false when the history did not move, also when the command refused
         bool undo();

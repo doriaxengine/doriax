@@ -67,6 +67,14 @@ size_t editor::CommandHistory::getIndex() const{
     return index;
 }
 
+void editor::CommandHistory::setSaved(){
+    savedIndex = index;
+}
+
+bool editor::CommandHistory::isBeforeSave() const{
+    return index < savedIndex;
+}
+
 void editor::CommandHistory::groupFrom(size_t start){
     if (index != list.size() || start >= index) return;
 
@@ -141,5 +149,6 @@ void editor::CommandHistory::clear(){
     }
     list.clear();
     index = 0;
+    savedIndex = 0;
     totalRevision++;
 }
