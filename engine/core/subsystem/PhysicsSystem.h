@@ -425,6 +425,8 @@ namespace doriax{
 		void destroy() override;
 		void update(double dt) override;
 		void fixedUpdate(double dt) override;
+		// Called once per frame before the fixed steps
+		void resolveMovedTransforms();
 		// Called once per frame after the fixed steps
 		void interpolate(double alpha);
 

@@ -7503,6 +7503,30 @@ void PhysicsSystem::fixedUpdate(double dt){
 #endif
 }
 
+// input events and the editor move entities between frames, physics would write over them
+void PhysicsSystem::resolveMovedTransforms(){
+    if (paused){
+        return;
+    }
+
+    RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    auto resolve = [&](auto components){
+        for (size_t i = 0; i < components->size(); i++){
+            render->updateTransformChain(components->getEntity(i));
+        }
+    };
+
+#ifdef DORIAX_PHYSICS_2D
+    resolve(scene->getComponentArray<Body2DComponent>());
+    resolve(scene->getComponentArray<Character2DComponent>());
+#endif
+
+#ifdef DORIAX_PHYSICS_3D
+    resolve(scene->getComponentArray<Body3DComponent>());
+    resolve(scene->getComponentArray<Character3DComponent>());
+#endif
+}
+
 void PhysicsSystem::interpolate(double alpha){
     if (paused || !interpolation){
         return;

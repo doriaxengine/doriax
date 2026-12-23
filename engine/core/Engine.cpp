@@ -1411,6 +1411,10 @@ void Engine::runFrame(bool draw){
         if (updateTime > 0.0) {
             updateTimeCount += frameDelta;
 
+            for (int i = 0; i < scenes.size(); i++) {
+                scenes[i]->getSystem<PhysicsSystem>()->resolveMovedTransforms();
+            }
+
             int fixedLoops = 0;
             while (updateTimeCount >= updateTime && fixedLoops < MAX_UPDATES_PER_FRAME) {
                 // counted like this loop, so its last step sees 1
