@@ -23,14 +23,19 @@ namespace doriax {
         virtual ~TextureRender();
 
         // with hasMipmaps the smaller levels already follow the image in its data
+        // with inParts a large one is left for uploadPart()
         bool createTexture(
                 const std::string& label, int width, int height,
                 ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[],
-                TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool hasMipmaps = false);
+                TextureFilter minFilter, TextureFilter magFilter, TextureWrap wrapU, TextureWrap wrapV, bool hasMipmaps = false, bool inParts = false);
+        // pixels read again go on with it when they have the same shape
+        bool isUploading(TextureData& data) const;
+        // false when the frame takes no more
+        bool uploadPart(TextureData& data);
         // new pixels under the same handles and sampler
         bool replaceTexture(
                 const std::string& label, int width, int height,
-                ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[]);
+                ColorFormat colorFormat, TextureType type, int numFaces, void* data[], size_t size[], bool hasMipmaps = false);
 
         // creates a cubemap with custom (pre-filtered) mipmap data,
         // data[level] must contain all 6 faces in one contiguous block

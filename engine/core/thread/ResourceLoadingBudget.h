@@ -30,6 +30,9 @@ namespace doriax {
             ~Scope();
         };
 
+        // a larger texture is sent in parts, over several frames
+        static constexpr size_t UPLOAD_PART = 8 * 1024 * 1024;
+
         static void beginFrame();
         // the first of a frame always, the next ones while time and GPU upload room are left
         static bool canProcess(size_t uploadSize = 0);

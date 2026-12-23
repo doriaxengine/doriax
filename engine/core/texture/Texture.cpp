@@ -7,6 +7,7 @@
 #include "thread/ResourceLoadingBudget.h"
 #include "render/SystemRender.h"
 
+#include <algorithm>
 #include <set>
 
 using namespace doriax;
@@ -658,6 +659,10 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
     // an empty render means try again, and is kept between tries
     std::shared_ptr<TextureRender> waiting = (render && !render->isCreated()) ? render : nullptr;
     auto wait = [&](){
+        // all that wait for a large one hold it, so it goes on without any of them
+        if (std::shared_ptr<TextureRender> uploading = TexturePool::getUploading(getRenderId())){
+            waiting = uploading;
+        }
         render = waiting ? waiting : std::make_shared<TextureRender>();
         return render.get();
     };
@@ -683,10 +688,20 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
         for (size_t f = 0; f < numFaces; f++){
             uploadSize += data->at(f).getSize() / 3 * 4;
         }
+        // its object already waited for the file, other pixels are drawn in the frame that sets them
+        const bool inParts = Engine::isAsyncLoading() && numFaces == 1 && releaseDataAfterLoad &&
+            (data->at(0).hasMipmaps() || !usesMipmaps(minFilter));
+        if (inParts){
+            uploadSize = std::min(uploadSize, ResourceLoadingBudget::UPLOAD_PART);
+        }
         if (!ResourceLoadingBudget::canProcess(uploadSize)){
             return wait();
         }
-        render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV);
+        render = TexturePool::get(getRenderId(), type, data, minFilter, magFilter, wrapU, wrapV, inParts);
+        // a large one goes on in the next frames
+        if (render && render->isUploading(data->at(0))){
+            return wait();
+        }
     }
 
     if (render && releaseDataAfterLoad && data){

@@ -234,9 +234,8 @@ namespace {
         return transientBytes + size <= size_t(sg_query_desc().vulkan.transient_staging_buffer_size) / 4 * 3;
     }
 
-    // The overflow has no page until the copy. Returns false when it is full too, or inside a pass.
+    // The overflow has no page until the copy. Returns false when it is full too.
     bool stageData(sg_range data, sg_buffer& page, size_t& offset){
-        if (insidePass) return false;
         const size_t aligned = (data.size + 15) & ~size_t(15);
         if (!hasStageRoom(aligned)){
             if (overflow.size() + aligned > maxOverflow) return false;
@@ -265,7 +264,7 @@ namespace {
     sg_buffer makeImmutable(sg_buffer_desc desc){
 #if defined(SOKOL_VULKAN)
         sg_copy_buffer_to_buffer_desc copy = {};
-        if (stageData(desc.data, copy.src.buffer, copy.src.offset)){
+        if (!insidePass && stageData(desc.data, copy.src.buffer, copy.src.offset)){
             copy.size = desc.data.size;
             desc.data = {};
             desc.usage.copy_dst = true;
@@ -285,7 +284,7 @@ void SokolBuffer::initImage(sg_image image, sg_image_desc desc){
         [&](const auto& copy){ return copy.dst.image.id == image.id; }), stagedImages.end());
 
     sg_copy_buffer_to_image_desc copy = {};
-    if (desc.data.size > 0 && stageData(desc.data, copy.src.buffer, copy.src.offset)){
+    if (desc.data.size > 0 && !insidePass && stageData(desc.data, copy.src.buffer, copy.src.offset)){
         copy.dst.image = image;
         for (int level = 0; level < std::max(desc.num_mipmaps, 1); level++){
             const int width = std::max(desc.width >> level, 1);
@@ -299,6 +298,49 @@ void SokolBuffer::initImage(sg_image image, sg_image_desc desc){
     }
 #endif
     sg_init_image(image, desc);
+}
+
+void SokolBuffer::initEmptyImage(sg_image image, sg_image_desc desc){
+    desc.data = {};
+#if defined(SOKOL_VULKAN)
+    desc.usage.copy_dst = true;
+#else
+    desc.usage.write_unsealed = true;
+#endif
+    sg_init_image(image, desc);
+}
+
+bool SokolBuffer::writeRows(sg_image image, int level, int y, int width, int rows, sg_range data){
+#if defined(SOKOL_VULKAN)
+    sg_copy_buffer_to_image_desc write = {};
+    if (!stageData(data, write.src.buffer, write.src.offset)) return false;
+#else
+    sg_write_image_desc write = {};
+    write.src.data = data;
+#endif
+    write.src.bytes_per_row = int(data.size / rows);
+    write.src.bytes_per_slice = int(data.size);
+    write.dst.image = image;
+    write.dst.mip_level = level;
+    write.dst.y = y;
+    write.size = {width, rows, 1};
+#if defined(SOKOL_VULKAN)
+    stagedImages.push_back(write);
+#else
+    sg_write_image_unsealed(write);
+#endif
+    return true;
+}
+
+bool SokolBuffer::finishImage(sg_image image){
+#if defined(SOKOL_VULKAN)
+    // the copies come before the next pass
+    return !insidePass || std::none_of(stagedImages.begin(), stagedImages.end(),
+        [&](const auto& copy){ return copy.dst.image.id == image.id; });
+#else
+    sg_seal_image(image);
+    return true;
+#endif
 }
 
 bool SokolBuffer::hasUploadRoom(size_t size){

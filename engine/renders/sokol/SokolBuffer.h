@@ -33,6 +33,12 @@ namespace doriax{
         static void upload(sg_image image, sg_range data);
         // On Vulkan the data of new buffers and images waits for copyStaged(), before the next pass.
         static void initImage(sg_image image, sg_image_desc desc);
+        // an image made without data gets it as rows, over several frames
+        static void initEmptyImage(sg_image image, sg_image_desc desc);
+        // false when this frame takes no more
+        static bool writeRows(sg_image image, int level, int y, int width, int rows, sg_range data);
+        // after the last rows, true once it can be drawn
+        static bool finishImage(sg_image image);
         static void copyStaged();
         // one made while a pass draws may be drawn by it, so its data goes at once
         static void setInsidePass(bool inside);
