@@ -253,6 +253,7 @@ void editor::ResourcesWindow::cancelThumbnailWork(){
         std::queue<ThumbnailRequest> empty;
         std::swap(thumbnailQueue, empty);
         pendingThumbnailRequests.clear();
+        failedThumbnails.clear();
 
         // The worker publishes pending preview state before clearing busy, so
         // after this wait all of its state can be invalidated atomically.
@@ -2496,9 +2497,10 @@ void editor::ResourcesWindow::queueThumbnailGeneration(const fs::path& filePath,
             return;
         }
     }
+    thumbFile.fileKey = project->getThumbnailPath(imagePath).string();
     {
         std::lock_guard<std::mutex> lock(thumbnailMutex);
-        if (thumbnailWorkSuspended) {
+        if (thumbnailWorkSuspended || (!forceRegenerate && failedThumbnails.count(thumbFile.fileKey))) {
             return;
         }
         if (!pendingThumbnailRequests.insert(requestKey).second) {
@@ -2583,6 +2585,9 @@ void editor::ResourcesWindow::thumbnailWorker() {
             {
                 std::lock_guard<std::mutex> lock(thumbnailMutex);
                 pendingThumbnailRequests.erase(thumbnailRequestKey(thumbFile.path));
+                if (!thumbnailWritten) {
+                    failedThumbnails.insert(thumbFile.fileKey);
+                }
             }
         } else if (thumbFile.type == FileType::MATERIAL) {
             try {
@@ -2663,6 +2668,7 @@ void editor::ResourcesWindow::thumbnailWorker() {
                     Out::error("Failed to load model for thumbnail: %s", thumbFile.path.string().c_str());
                     std::lock_guard<std::mutex> lock(thumbnailMutex);
                     pendingThumbnailRequests.erase(thumbnailRequestKey(thumbFile.path));
+                    failedThumbnails.insert(thumbFile.fileKey);
                 }
             } catch (const std::exception& e) {
                 MeshSystem::setImageDecodeMaxDimension(0);
