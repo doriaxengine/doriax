@@ -37,6 +37,10 @@
 #include "stb_image_resize2.h"
 #include "pool/ObjModelData.h"
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+#include <emscripten/threading.h>
+#endif
+
 using namespace doriax;
 
 namespace {
@@ -1573,6 +1577,12 @@ void MeshSystem::parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers) {
     if (maxWorkers > 0) {
         workers = std::min(workers, maxWorkers);
     }
+#ifdef __EMSCRIPTEN_PTHREADS__
+    // a browser starts no thread while its main one waits
+    if (emscripten_is_main_browser_thread()) {
+        workers = 1;
+    }
+#endif
 
     std::atomic<size_t> next{0};
     auto worker = [&]() {
