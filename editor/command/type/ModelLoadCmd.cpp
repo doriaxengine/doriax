@@ -641,11 +641,12 @@ void editor::ModelLoadCmd::undo(){
 
     ModelComponent& model = scene->getComponent<ModelComponent>(entity);
     if (cancelFlag) cancelFlag->store(true);
-    asyncPending = false;
+    // this load, or one the scene started since
     if (!model.loadingFilename.empty()) {
-        // Async load still in flight — cancel it; no sub-entities have been created yet
         scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, model.loadingFilename);
-    } else {
+    }
+    // Still in flight, it has created no sub-entities yet
+    if (!asyncPending) {
         // The attached entities sit on nodes this load created, which are removed below
         parkEntities(sceneProject, entity, parkedEntities);
 
@@ -662,6 +663,8 @@ void editor::ModelLoadCmd::undo(){
             newSubEntitiesDeleteCmd.execute();
         }
     }
+
+    asyncPending = false;
 
     // Restore old components
     restoreTransform(scene);
