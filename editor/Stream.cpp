@@ -1513,6 +1513,13 @@ static std::string decodeModelTextureId(const std::string& id) {
     return MeshSystem::getModelFilenameKey(id.substr(0, separator)) + id.substr(separator);
 }
 
+// under the id of a model's image, a changed file would keep the old pixels
+static std::string getEmbeddedTextureId(const std::string& id, const void* pixels, size_t size) {
+    if (id.find("|gltf-image|") == std::string::npos) return id;
+
+    return "embedded|" + editor::SHA1::hash(std::string(static_cast<const char*>(pixels), size));
+}
+
 YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData) {
     YAML::Node node;
 
@@ -1546,7 +1553,7 @@ YAML::Node editor::Stream::encodeTexture(const Texture& texture, bool embedData)
             TextureData* embeddedData = nullptr;
             if (embedData && getEmbeddedTextureData(texture, embeddedData)) {
                 node["source"] = "data";
-                node["id"] = texture.getId();
+                node["id"] = getEmbeddedTextureId(texture.getId(), embeddedData->getData(), embeddedData->getSize());
                 node["width"] = embeddedData->getWidth();
                 node["height"] = embeddedData->getHeight();
                 node["channels"] = embeddedData->getChannels();
@@ -1647,7 +1654,7 @@ Texture editor::Stream::decodeTexture(const YAML::Node& node) {
                     const std::string textureId = node["id"] ? node["id"].as<std::string>() : std::string();
 
                     if (dataSize == expectedSize && decodedData.size() >= dataSize) {
-                        setEmbeddedTextureData(texture, textureId, width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
+                        setEmbeddedTextureData(texture, getEmbeddedTextureId(textureId, decodedData.data(), dataSize), width, height, stringToColorFormat(colorFormat, channels), channels, decodedData);
                     }
                 }
             } else if (source == "id") {
