@@ -17,7 +17,6 @@
 #include <filesystem>
 
 #include "shadercompiler.h"
-#include "shaders.h"
 
 namespace shadercompiler {
     struct spirvcross_t;

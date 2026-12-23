@@ -5,6 +5,7 @@
 #include "ShaderParameterParser.h"
 
 #include "ShaderDataSerializer.h"
+#include "shaders.h"
 #include "shader/graph/ShaderGraphCompiler.h"
 #include "Generator.h"
 #include "App.h"
