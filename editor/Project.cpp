@@ -14191,15 +14191,6 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         registerSceneManager();
         registerBundleManager();
 
-        const uint64_t playRevision = CommandHistory::getTotalRevision();
-        YAML::Node playSnapshot = Stream::encodeSceneProject(nullptr, mainSceneProject);
-        std::unordered_map<Entity, ModelTrackKeys> playKeys = copyTrackKeys(mainSceneProject->scene);
-
-        // Play reuses the edit-time Scene, so anything alive now is authored or engine
-        // owned. Whatever appears later belongs to the play session.
-        const std::vector<Entity> aliveBeforePlay = mainSceneProject->scene->getEntityList();
-        std::set<Entity> playEntities(aliveBeforePlay.begin(), aliveBeforePlay.end());
-
         if (isCancelled()) {
             markStartupDone();
             return;
@@ -14262,7 +14253,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         // constructors observing a current GL context behave correctly,
         // and so that finalizeStart is invoked from the UI thread.
         editor::getEditorHost().enqueueMainThreadTask(
-            [this, session, sceneId, usesLibrary, playRevision, playSnapshot = std::move(playSnapshot), playKeys = std::move(playKeys), playEntities = std::move(playEntities)]() mutable {
+            [this, session, sceneId, usesLibrary]() {
                 if (session->cancelled.load(std::memory_order_acquire)) {
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
@@ -14279,17 +14270,13 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     return;
                 }
 
-                // what was edited while it loaded stays
-                if (CommandHistory::getTotalRevision() != playRevision) {
-                    playSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
-                    playKeys = copyTrackKeys(sceneProject->scene);
-                    const std::vector<Entity> alive = sceneProject->scene->getEntityList();
-                    playEntities = std::set<Entity>(alive.begin(), alive.end());
-                }
-
-                sceneProject->playStateSnapshot = std::move(playSnapshot);
-                sceneProject->playStateKeys = std::move(playKeys);
-                sceneProject->playStateEntities = std::move(playEntities);
+                // only here, the scene can be edited until now
+                sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
+                // Play reuses the edit-time Scene, so anything alive now is authored or engine
+                // owned. Whatever appears later belongs to the play session.
+                const std::vector<Entity> aliveBeforePlay = sceneProject->scene->getEntityList();
+                sceneProject->playStateEntities = std::set<Entity>(aliveBeforePlay.begin(), aliveBeforePlay.end());
                 keepPlayBundleInstances(sceneProject);
 
                 std::vector<PlayRuntimeScene> runtimeScenesToInitialize;
