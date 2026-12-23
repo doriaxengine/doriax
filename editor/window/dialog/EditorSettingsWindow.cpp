@@ -212,6 +212,7 @@ void EditorSettingsWindow::open(Project* project, std::optional<Tab> tab, bool e
     m_detectedEditor.reset();
     m_debugInfo = projectBuildSettings().debugInfo;
     m_editorVSyncEnabled = AppSettings::getEditorVSyncEnabled();
+    m_emulateThreeButtonMouse = AppSettings::getEmulateThreeButtonMouse();
     m_uiScalePercent = static_cast<int>(std::lround(AppSettings::getUiScale() * 100.0f));
     m_defaultExportDirectory = AppSettings::getDefaultExportDirectory();
 
@@ -485,6 +486,13 @@ void EditorSettingsWindow::drawGeneralSettings() {
             m_editorVSyncEnabled = true;
         }
         ImGui::Checkbox("##EditorVSync", &m_editorVSyncEnabled);
+
+        if (beginSettingsRow("Emulate 3 Button Mouse",
+                             "Blender style 3D view navigation. Alt + drag with the left or right mouse button orbits around the selected object or the camera target, Shift + Alt + drag pans and Ctrl + Alt + drag zooms.",
+                             m_emulateThreeButtonMouse)) {
+            m_emulateThreeButtonMouse = false;
+        }
+        ImGui::Checkbox("##EditorEmulateThreeButtonMouse", &m_emulateThreeButtonMouse);
 
         if (beginSettingsRow("UI Scale",
                              "Size of the editor text and panels, on top of the display scale the system reports.",
@@ -1095,6 +1103,7 @@ void EditorSettingsWindow::drawAdvancedSettings() {
 
 bool EditorSettingsWindow::applySettings() {
     AppSettings::setEditorVSyncEnabled(m_editorVSyncEnabled);
+    AppSettings::setEmulateThreeButtonMouse(m_emulateThreeButtonMouse);
     AppSettings::setUiScale(m_uiScalePercent / 100.0f);
     AppSettings::setDefaultExportDirectory(m_defaultExportDirectory);
     AppSettings::setCMakePath(m_cmakeOverride);
