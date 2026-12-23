@@ -80,6 +80,7 @@ namespace doriax{
 		bool world3DReady = false;
 		bool steppingWorld3D = false;
 		bool warnedStepErrors3D = false;
+		bool shapesLoading3D = false; // of a body in this step
 		// in a Jolt callback that may hold bodies: what changes the world waits
 		bool insideCallback3D = false;
 

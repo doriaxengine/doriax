@@ -3,6 +3,7 @@
 
 #include "PhysicsSystem.h"
 #include "Scene.h"
+#include "manager/SceneManager.h"
 #include "subsystem/MeshSystem.h"
 #include "subsystem/RenderSystem.h"
 #include "util/Angle.h"
@@ -2329,6 +2330,7 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
     for (size_t i = 0; i < body.numShapes; i++){
         // a source still loading is not a failure: fixedUpdate retries the body every step
         if (isShapeSourceLoading(entity, body.shapes[i])){
+            shapesLoading3D = true;
             return false;
         }
 
@@ -7294,6 +7296,7 @@ void PhysicsSystem::fixedUpdate(double dt){
 #ifdef DORIAX_PHYSICS_3D
     auto bodies3d = scene->getComponentArray<Body3DComponent>();
 
+	shapesLoading3D = false;
 	for (int i = 0; i < bodies3d->size(); i++){
 		Body3DComponent& body = bodies3d->getComponentFromIndex(i);
 		Entity entity = bodies3d->getEntity(i);
@@ -7341,6 +7344,19 @@ void PhysicsSystem::fixedUpdate(double dt){
         if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
             applyRagdoll3DFilter(ragdoll);
         }
+    }
+
+    // or bodies fall through a ground still loading with the scene
+    if (shapesLoading3D && SceneManager::isLoading()){
+        for (int i = 0; i < bodies3d->size(); i++){
+            // what scripts apply each step would add up
+            JPH::BodyLockWrite lock(getBodyLockInterface3D(), bodies3d->getComponentFromIndex(i).body);
+            if (lock.Succeeded() && lock.GetBody().IsDynamic()){
+                lock.GetBody().ResetForce();
+                lock.GetBody().ResetTorque();
+            }
+        }
+        return;
     }
 
     // before the step, like the bodies they push and stand on
