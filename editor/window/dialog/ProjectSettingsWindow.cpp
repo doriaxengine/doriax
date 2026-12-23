@@ -1190,7 +1190,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
             SplashSettings& splash = m_loadingSettings.splash;
             if (beginSettingsRow("Enabled", splash.enabled != defaults.enabled)) splash.enabled = defaults.enabled;
             ImGui::Checkbox("##SplashEnabled", &splash.enabled);
-            endSettingsRow("Show a logo at startup in Play and exported games. Later transitions use the Loading Scene.");
+            endSettingsRow("Show a logo at startup in Play and in exports. Later transitions use the Loading Scene.");
 
             if (splash.enabled) {
                 drawProjectFilePathSetting(m_project, "Logo", "Clear to use the Doriax logo. Images are embedded at up to 1024 pixels on the longest side.",
@@ -1238,7 +1238,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
                 loading.asyncLoading = defaults.asyncLoading;
             }
             ImGui::Checkbox("##AsyncLoading", &loading.asyncLoading);
-            endSettingsRow("Exported games load resources on worker threads, or over several frames on the Web without threads. The editor always does.");
+            endSettingsRow("Exports load resources on worker threads, or over several frames on the Web without threads. The editor always does.");
 
             ImGui::EndTable();
         }
@@ -1497,7 +1497,7 @@ void ProjectSettingsWindow::drawBuildSettings() {
 
             drawComboSetting("C++ Standard", "##CxxStandard", cxxStandardNames, cxxStandardCount, m_cxxStandardIndex,
                 findCxxStandardIndex(Project::defaultCxxStandard),
-                "Language standard for C++ scripts in Play and exported games. Saved with the project. "
+                "Language standard for C++ scripts in Play and in exports. Saved with the project. "
                 "Exports also compile the engine with this standard. "
                 "Choose a compatible compiler in Editor Settings > Desktop.");
 
