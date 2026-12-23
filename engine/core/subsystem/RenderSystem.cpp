@@ -2154,9 +2154,10 @@ void RenderSystem::updateSkyEnvironment(SkyComponent& sky){
         return; // try again next frame
     }
 
-    if (texResult.state == ResourceLoadState::Finished && texResult.data){
-        releaseSkyEnvironment(sky);
+    // one that fails leaves no light of the last one
+    releaseSkyEnvironment(sky);
 
+    if (texResult.state == ResourceLoadState::Finished && texResult.data){
         std::shared_ptr<TextureRender> irradiance = std::make_shared<TextureRender>();
         std::shared_ptr<TextureRender> prefiltered = std::make_shared<TextureRender>();
 
