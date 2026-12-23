@@ -410,12 +410,16 @@ void editor::ModelLoadCmd::schedulePoll(){
         setLoading(false);
         if (state == ResourceLoadState::Finished){
             finalizeLoad();
-        }else if (isNewModel){
-            project->getScene(sceneId)->scene->getComponent<ModelComponent>(entity).filename.clear();
+            return;
+        }
+        SceneProject* sceneProject = project->getScene(sceneId);
+        if (isNewModel){
+            sceneProject->scene->getComponent<ModelComponent>(entity).filename.clear();
         }else{
-            restoreModel(project->getScene(sceneId));
+            restoreModel(sceneProject);
             restored = true;
         }
+        sceneProject->isModified = true;
     });
 }
 

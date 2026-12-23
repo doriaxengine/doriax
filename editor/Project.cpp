@@ -5578,8 +5578,8 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         terrainMapsDir = dir;
         return true;
     }
-    if (isAnyScenePlaying()){
-        return fail("Terrain maps directory not changed: a scene is playing, loading or saving.");
+    if (isAnyScenePlaying() || isAnyModelLoading()){
+        return fail("Terrain maps directory not changed: a scene is playing, loading or saving, or a model is loading.");
     }
 
     // pending strokes would land in the old folder
@@ -5704,6 +5704,11 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
         assetsDir = newAssetsDir;
         luaDir = newLuaDir;
         return true;
+    }
+
+    // a model would load from its old path, and the scenes are saved here
+    if (isAnyScenePlaying() || isAnyModelLoading()){
+        return fail("Asset directories not changed: a scene is playing, loading or saving, or a model is loading");
     }
 
     if (!canHoldDirectory(newAssetsRoot) || !canHoldDirectory(newLuaRoot)){
