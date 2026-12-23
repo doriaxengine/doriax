@@ -265,17 +265,28 @@ MeshSystem::SubmeshOverrides MeshSystem::collectSubmeshOverrides(Entity entity, 
     return overrides;
 }
 
-// a kept entity first, then the name, then the node of a renamed part
-static const MeshSystem::SubmeshOverrides::Part* findSavedPart(const MeshSystem::SubmeshOverrides& overrides, const MeshSystem::SubmeshOverrides::Part& part, const std::set<std::string>& names) {
+// The saved one of each part, used once: a kept entity first, then the name, then the node of a renamed part
+static std::vector<const MeshSystem::SubmeshOverrides::Part*> findSavedParts(const MeshSystem::SubmeshOverrides& overrides, const std::vector<MeshSystem::SubmeshOverrides::Part>& parts) {
+    std::set<std::string> names;
+    for (const auto& part : parts) {
+        if (!part.name.empty()) names.insert(part.name);
+    }
+
+    std::vector<const MeshSystem::SubmeshOverrides::Part*> found(parts.size(), nullptr);
+    std::set<const MeshSystem::SubmeshOverrides::Part*> used;
     auto find = [&](auto matches) {
-        auto found = std::find_if(overrides.parts.begin(), overrides.parts.end(), matches);
-        return found != overrides.parts.end() ? &*found : nullptr;
+        for (size_t i = 0; i < parts.size(); i++) {
+            for (size_t s = 0; !found[i] && s < overrides.parts.size(); s++) {
+                const auto& saved = overrides.parts[s];
+                if (matches(saved, parts[i]) && used.insert(&saved).second) found[i] = &saved;
+            }
+        }
     };
 
-    auto found = find([&](const auto& saved) { return saved.entity == part.entity; });
-    if (!found) found = find([&](const auto& saved) { return saved.node == part.node && saved.name == part.name; });
-    if (!found) found = find([&](const auto& saved) { return saved.name == part.name; });
-    if (!found) found = find([&](const auto& saved) { return saved.node == part.node && names.count(saved.name) == 0; });
+    find([](const auto& saved, const auto& part) { return saved.entity == part.entity; });
+    find([](const auto& saved, const auto& part) { return saved.node == part.node && saved.name == part.name; });
+    find([](const auto& saved, const auto& part) { return saved.name == part.name; });
+    find([&](const auto& saved, const auto& part) { return saved.node == part.node && names.count(saved.name) == 0; });
     return found;
 }
 
@@ -298,15 +309,12 @@ void MeshSystem::applySubmeshOverrides(const SubmeshOverrides& overrides, Entity
     apply(entity, 0, std::numeric_limits<unsigned int>::max());
 
     const std::vector<SubmeshOverrides::Part> parts = getSubmeshParts(model);
-    std::set<std::string> names;
-    for (const auto& part : parts) {
-        if (!part.name.empty()) names.insert(part.name);
-    }
-    for (const auto& part : parts) {
+    const std::vector<const SubmeshOverrides::Part*> savedParts = findSavedParts(overrides, parts);
+    for (size_t i = 0; i < parts.size(); i++) {
         // merged until now, only the order tells them apart
-        const SubmeshOverrides::Part* saved = overrides.parts.empty() ? &part : findSavedPart(overrides, part, names);
+        const SubmeshOverrides::Part* saved = overrides.parts.empty() ? &parts[i] : savedParts[i];
         if (saved) {
-            apply(part.entity, saved->first, saved->count);
+            apply(parts[i].entity, saved->first, saved->count);
         }
     }
 }
