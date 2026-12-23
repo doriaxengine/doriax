@@ -10550,7 +10550,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 size = 16.0f * zoom;
             }else{
                 float dist = (transform.worldPosition - camtransform.worldPosition).length();
-                size = dist * std::tan(camera.yfov * 0.5f) * 0.024f;
+                size = dist * std::tan(camera.yfov * 0.5f) * 0.0237f;
             }
         }
         aabb = transform.modelMatrix * AABB(-size, -size, -size, size, size, size);
@@ -10581,7 +10581,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 float size;
                 if (camera.type == CameraType::CAMERA_PERSPECTIVE) {
                     float dist = (worldPos - camtransform.worldPosition).length();
-                    size = dist * std::tan(camera.yfov * 0.5f) * 0.024f;
+                    size = dist * std::tan(camera.yfov * 0.5f) * 0.0237f;
                 } else {
                     size = (camera.topClip - camera.bottomClip) * 0.02f;
                 }
