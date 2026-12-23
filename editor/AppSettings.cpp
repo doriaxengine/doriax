@@ -200,6 +200,7 @@ std::string AppSettings::scriptEditorCommand;
 bool AppSettings::multiViewportEnabled = false;
 bool AppSettings::editorVSyncEnabled = true;
 bool AppSettings::outputClearOnPlay = false;
+bool AppSettings::emulateThreeButtonMouse = false;
 float AppSettings::uiScale = 1.0f;
 PanelVisibilitySettings AppSettings::panelVisibility;
 ai::Settings AppSettings::aiSettings;
@@ -407,6 +408,9 @@ bool AppSettings::loadSettings() {
             if (editorNode["output_clear_on_play"]) {
                 outputClearOnPlay = editorNode["output_clear_on_play"].as<bool>();
             }
+            if (editorNode["emulate_three_button_mouse"]) {
+                emulateThreeButtonMouse = editorNode["emulate_three_button_mouse"].as<bool>();
+            }
             if (editorNode["ui_scale"]) {
                 setUiScale(editorNode["ui_scale"].as<float>());
             }
@@ -564,6 +568,7 @@ bool AppSettings::saveSettings() {
         editorNode["multi_viewport"] = multiViewportEnabled;
         editorNode["vsync"] = editorVSyncEnabled;
         editorNode["output_clear_on_play"] = outputClearOnPlay;
+        editorNode["emulate_three_button_mouse"] = emulateThreeButtonMouse;
         editorNode["ui_scale"] = uiScale;
         YAML::Node panelsNode;
         panelsNode["structure"] = panelVisibility.structure;
@@ -868,6 +873,14 @@ bool AppSettings::getOutputClearOnPlay() {
 
 void AppSettings::setOutputClearOnPlay(bool enabled) {
     outputClearOnPlay = enabled;
+}
+
+bool AppSettings::getEmulateThreeButtonMouse() {
+    return emulateThreeButtonMouse;
+}
+
+void AppSettings::setEmulateThreeButtonMouse(bool enabled) {
+    emulateThreeButtonMouse = enabled;
 }
 
 float AppSettings::getUiScale() {

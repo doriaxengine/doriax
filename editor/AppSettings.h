@@ -124,6 +124,7 @@ private:
     static bool multiViewportEnabled;
     static bool editorVSyncEnabled;
     static bool outputClearOnPlay;
+    static bool emulateThreeButtonMouse;
     static float uiScale;
     static PanelVisibilitySettings panelVisibility;
 
@@ -235,6 +236,10 @@ public:
     // Output window is emptied when Play starts
     static bool getOutputClearOnPlay();
     static void setOutputClearOnPlay(bool enabled);
+
+    // Blender style 3D view navigation with Alt + right mouse drag
+    static bool getEmulateThreeButtonMouse();
+    static void setEmulateThreeButtonMouse(bool enabled);
 
     // Multiplies the display scale the system reports
     static float getUiScale();

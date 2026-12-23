@@ -45,6 +45,8 @@ namespace doriax::editor {
         std::map<uint32_t, bool> resyncLookDelta;
         std::map<uint32_t, bool> lookActive;
         std::map<uint32_t, ImVec2> lookReturnPos;
+        std::map<uint32_t, bool> blenderNavDrag;
+        std::map<uint32_t, Vector3> orbitPivotPending;
         std::map<uint32_t, bool> focusCanvasOnNextFrame;
         // the child window each scene draws its view in
         std::map<uint32_t, ImGuiID> canvasWindowId;
@@ -147,6 +149,7 @@ namespace doriax::editor {
 
         // Each entity comes with its scene: the one in view or an inline child that shares it
         void focusOnEntities(SceneProject* sceneProject, const std::vector<std::pair<Scene*, Entity>>& entities);
+        bool getSelectionCenter(SceneProject* sceneProject, Vector3& center) const;
         bool viewThroughCamera(uint32_t sceneId, Entity cameraEntity);
         void stopViewingCamera(uint32_t sceneId);
 

@@ -96,6 +96,8 @@ void editor::SceneWindow::resetProjectState() {
     resyncLookDelta.clear();
     lookActive.clear();
     lookReturnPos.clear();
+    blenderNavDrag.clear();
+    orbitPivotPending.clear();
     focusCanvasOnNextFrame.clear();
     canvasWindowId.clear();
     playFocusFrame.clear();
@@ -126,6 +128,8 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     resyncLookDelta.erase(sceneId);
     lookActive.erase(sceneId);
     lookReturnPos.erase(sceneId);
+    blenderNavDrag.erase(sceneId);
+    orbitPivotPending.erase(sceneId);
     focusCanvasOnNextFrame.erase(sceneId);
     canvasWindowId.erase(sceneId);
     playFocusFrame.erase(sceneId);
@@ -1169,6 +1173,8 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
     draggingMouse[sceneId] = false;
     lookActive[sceneId] = false;
     resyncLookDelta[sceneId] = false;
+    blenderNavDrag[sceneId] = false;
+    orbitPivotPending.erase(sceneId);
     Backend::enableMouseCursor();
     ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 }
@@ -1409,6 +1415,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     size_t sceneId = sceneProject->id;
 
     bool altHeld = ImGui::IsKeyDown(ImGuiMod_Alt);
+    bool emulateThreeButtonMouse = AppSettings::getEmulateThreeButtonMouse();
+    bool blenderNavClick = emulateThreeButtonMouse && sceneProject->sceneType == SceneType::SCENE_3D && altHeld;
     bool suppressLeftMouse = suppressLeftMouseUntilRelease[sceneId];
     bool handPanEnabled = sceneProject->sceneRender->getCursorSelected() == CursorSelected::HAND;
     GizmoSelected gizmoSelected = sceneProject->sceneRender->getToolsLayer()->getGizmoSelected();
@@ -1910,11 +1918,19 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         // X11 still delivers motion queued before the pointer was warped to the centre,
         // which converts to one huge delta, so the first motion of a look is discarded.
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-            resyncLookDelta[sceneId] = true;
-            // Remember where the look began so we can restore it on release (see below)
-            lookActive[sceneId] = true;
-            lookReturnPos[sceneId] = mousePos;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (blenderNavClick) {
+                blenderNavDrag[sceneId] = true;
+                Vector3 center;
+                if (getSelectionCenter(sceneProject, center)) {
+                    orbitPivotPending[sceneId] = center;
+                }
+            } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                resyncLookDelta[sceneId] = true;
+                // Remember where the look began so we can restore it on release (see below)
+                lookActive[sceneId] = true;
+                lookReturnPos[sceneId] = mousePos;
+            }
         }
 
         ImGui::SetWindowFocus();
@@ -1923,6 +1939,10 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Middle) || ImGui::IsMouseReleased(ImGuiMouseButton_Right) ||
             (altHeld && ImGui::IsMouseReleased(ImGuiMouseButton_Left))){
         draggingMouse[sceneId] = false;
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            blenderNavDrag[sceneId] = false;
+            orbitPivotPending.erase(sceneId);
+        }
         Backend::enableMouseCursor();
         io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
@@ -1957,8 +1977,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         float distanceScaleFactor = std::max(0.1f, distanceFromTarget / 10.0f);
 
         // Check for mouse clicks
-        if (draggingMouse[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right))) {
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+        const bool blenderNav = blenderNavDrag[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Left));
+        if (draggingMouse[sceneId] && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right) || blenderNav)) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !blenderNav) {
                 walkingMode = true;
 
                 float lookDeltaX = mouseDelta.x;
@@ -2039,11 +2060,31 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                         camera->setUp(0, 1, 0);
                     }
                 }
+            } else if (blenderNav) {
+                if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
+                    camera->slide(-0.01 * mouseDelta.x * distanceScaleFactor);
+                    camera->slideUp(0.01 * mouseDelta.y * distanceScaleFactor);
+                } else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
+                    sceneRender3D->zoomCamera(-0.1f * mouseDelta.y * distanceScaleFactor);
+                } else {
+                    auto pivotIt = orbitPivotPending.find(sceneId);
+                    if (pivotIt != orbitPivotPending.end() && (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f)) {
+                        camera->setTarget(pivotIt->second);
+                        orbitPivotPending.erase(pivotIt);
+                    }
+                    camera->rotatePosition(-0.1 * mouseDelta.x);
+                    camera->elevatePosition(0.1 * mouseDelta.y);
+
+                    Vector3 dir = camera->getWorldDirection().normalize();
+                    if (std::abs(dir.y) < 0.99f && camera->getUp() != Vector3(0, 1, 0)) {
+                        camera->setUp(0, 1, 0);
+                    }
+                }
             }
         }
 
         // Alt+LMB orbit
-        if (draggingMouse[sceneId] && altHeld && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (draggingMouse[sceneId] && altHeld && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !blenderNavDrag[sceneId]) {
             camera->rotatePosition(-0.1 * mouseDelta.x);
             camera->elevatePosition(0.1 * mouseDelta.y);
 
@@ -2262,6 +2303,24 @@ void editor::SceneWindow::focusOnEntities(SceneProject* sceneProject, const std:
     camera->setPosition(newPos.x, newPos.y, newPos.z);
     camera->setTarget(center.x, center.y, center.z);
     sceneProject->needUpdateRender = true;
+}
+
+bool editor::SceneWindow::getSelectionCenter(SceneProject* sceneProject, Vector3& center) const {
+    if (!sceneProject || !sceneProject->sceneRender) return false;
+
+    AABB aabb;
+    for (Entity entity : project->getSelectedEntities(sceneProject->id)) {
+        AABB entityAABB = sceneProject->sceneRender->getEntityAABB(sceneProject->scene, entity);
+        if (!entityAABB.isNull() && !entityAABB.isInfinite()) {
+            aabb.merge(entityAABB);
+        } else if (Transform* transform = sceneProject->scene->findComponent<Transform>(entity)) {
+            aabb.merge(transform->worldPosition);
+        }
+    }
+    if (aabb.isNull() || aabb.isInfinite()) return false;
+
+    center = aabb.getCenter();
+    return true;
 }
 
 void editor::SceneWindow::snapCameraToDirection(Camera* camera, const Vector3& direction) {
