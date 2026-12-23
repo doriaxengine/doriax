@@ -408,9 +408,10 @@ bool SceneManager::isLoadProgressing(size_t loaded, double now) {
     if (loaded != loadingCount || ResourceProgress::hasActiveBuilds()) {
         loadingCount = loaded;
         loadingProgressTime = now;
+    } else {
+        // the time spent loading on this thread is not a wait
+        loadingProgressTime += ResourceLoadingBudget::getUsed();
     }
-    // the time spent loading on this thread is not a wait
-    loadingProgressTime += ResourceLoadingBudget::getUsed();
 
     return now - loadingProgressTime < loadingTimeout;
 }
