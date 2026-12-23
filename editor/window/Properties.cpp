@@ -61,6 +61,7 @@
 #include "component/ParticlesComponent.h"
 #include "component/LinesComponent.h"
 #include "util/TextLayout.h"
+#include "util/WaterShore.h"
 #include "component/PointsComponent.h"
 #include "component/PolygonComponent.h"
 #include "component/MeshPolygonComponent.h"
@@ -9859,6 +9860,12 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
         layerMaskRow(cpType, "groundMask", "Ground Layers", sceneProject, entities, 0, "The entity layers whose meshes are ground for the surf, besides the terrains. For what stands still, not for boats.");
     }
     endTable();
+    if (water.surfHeight > 0.0f && water.shore && !water.shore->hasGround()){
+        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::WarningText);
+        ImGui::TextWrapped("%s The scene has no ground for the surf. Add a terrain, or put the beach on a layer of its own, in its Transform, and turn it on in Ground Layers.",
+            ICON_FA_TRIANGLE_EXCLAMATION);
+        ImGui::PopStyleColor();
+    }
 
     ImGui::SeparatorText("Ripples");
     beginTable(cpType, getLabelSize("Normal Map"), "water_ripples");
