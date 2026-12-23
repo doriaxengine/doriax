@@ -4702,6 +4702,7 @@ Entity editor::Project::createRuntimeCamera3D(Scene* scene, const SceneProject* 
 
     Camera camera(scene, entity);
     camera.setType(CameraType::CAMERA_PERSPECTIVE);
+    camera.setYFov(DEFAULT_EDITOR_CAMERA_FOV);
     camera.setNearClip(DEFAULT_EDITOR_CAMERA_NEAR);
     camera.setFarClip(DEFAULT_EDITOR_CAMERA_FAR);
     camera.setPosition(Vector3(10, 4, 10));
