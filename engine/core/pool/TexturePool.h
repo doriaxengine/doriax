@@ -20,7 +20,7 @@ namespace doriax{
     private:
         static textures_t& getMap();
         static std::set<std::string>& getInvalidated();
-        // the id and its sampler variants
+        // the id and its sampler variants, with the mutex held
         static std::vector<std::string> getKeys(const std::string& id);
 
     public:
