@@ -800,7 +800,8 @@ Framebuffer* Engine::getFramebuffer(){
 
 bool Engine::canStackOffscreen(){
 #if defined(SOKOL_VULKAN)
-    return framebuffer == &compositeFramebuffer || (!framebuffer && SceneManager::getLoadingSceneId() != 0);
+    const bool stacks = scenes.size() > 1 || SceneManager::getLoadingSceneId() != 0;
+    return framebuffer == &compositeFramebuffer || (!framebuffer && stacks);
 #else
     return false;
 #endif
