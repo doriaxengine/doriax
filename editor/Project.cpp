@@ -5558,6 +5558,13 @@ std::string editor::Project::checkTerrainMapsDir(const std::filesystem::path& di
     return "";
 }
 
+// Their undo steps hold paths that moved
+void editor::Project::clearSceneHistories(){
+    for (const SceneProject& sceneProject : scenes){
+        CommandHandle::remove(sceneProject.id);
+    }
+}
+
 bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, std::string* error){
     auto fail = [&](const std::string& reason) {
         Out::error("%s", reason.c_str());
@@ -5639,6 +5646,7 @@ bool editor::Project::changeTerrainMapsDir(const std::filesystem::path& newDir, 
         if (failed.empty()){
             terrainMapsDir = dir;
         }
+        clearSceneHistories();
 
         // open scenes keep the new paths on disk too
         for (SceneProject& sceneProject : scenes){
@@ -6172,6 +6180,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
     assetsDir = newAssetsDir;
     luaDir = newLuaDir;
+    clearSceneHistories();
 
     // sheets first, so the textures rebased next find their images
     if (assetsChanged){
