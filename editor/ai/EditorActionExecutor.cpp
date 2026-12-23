@@ -9107,6 +9107,8 @@ ActionResult EditorActionExecutor::undoEditor(const Json& arguments) {
     }
 
     uint32_t sceneId = resolveSceneId(project, arguments);
+    const SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene is not open. Use open_scene first.");
     CommandHistory* history = CommandHandle::get(sceneId);
     if (!history || !history->canUndo()) return failResult("Nothing to undo in scene history.");
     if (!history->undo()) return failResult(kRefusedUndo);
@@ -9123,6 +9125,8 @@ ActionResult EditorActionExecutor::redoEditor(const Json& arguments) {
     }
 
     uint32_t sceneId = resolveSceneId(project, arguments);
+    const SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene is not open. Use open_scene first.");
     CommandHistory* history = CommandHandle::get(sceneId);
     if (!history || !history->canRedo()) return failResult("Nothing to redo in scene history.");
     if (!history->redo()) return failResult(kRefusedRedo);
