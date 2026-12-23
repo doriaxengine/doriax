@@ -18,6 +18,8 @@ namespace doriax {
         static double lastLongest;
         static double budget;
         static double frameTime;
+        static bool turnTaken;
+        static int atOnce;
 
     public:
         // spends the time it lives
@@ -28,6 +30,16 @@ namespace doriax {
         public:
             Scope();
             ~Scope();
+        };
+
+        // the loads of its life do not wait, nor take the turn of others
+        class DORIAX_API AtOnce {
+        private:
+            const bool active;
+
+        public:
+            AtOnce(bool active);
+            ~AtOnce();
         };
 
         // a larger texture is sent in parts, over several frames

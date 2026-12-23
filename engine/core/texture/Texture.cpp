@@ -594,6 +594,8 @@ TextureLoadResult Texture::load() {
         }
         // kept pixels can change before the upload, which makes the levels then
         const bool mipmaps = numFaces == 1 && releaseDataAfterLoad && usesMipmaps(minFilter);
+        // scripts may change the one on screen in every frame
+        ResourceLoadingBudget::AtOnce atOnce(shown != nullptr);
         result = TextureDataPool::loadFromFile(id, aPaths, numFaces, isAlphaBorderFixed(), heightMap && numFaces == 1, mipmaps);
         if (result && result.data) {
             data = result.data;
@@ -687,6 +689,15 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
 
     // an empty render means try again, and is kept between tries
     std::shared_ptr<TextureRender> waiting = (render && !render->isCreated()) ? render : nullptr;
+
+    // Fast path: GPU texture already created and cached.
+    render = TexturePool::get(getRenderId());
+    if (render){
+        shown.reset();
+        return render.get();
+    }
+
+    TextureLoadResult texResult = load();
     // the old texture goes with the end of the wait
     std::shared_ptr<TextureRender> old = std::move(shown);
     auto wait = [&](){
@@ -698,14 +709,6 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
         render = waiting ? waiting : std::make_shared<TextureRender>();
         return render.get();
     };
-
-    // Fast path: GPU texture already created and cached.
-    render = TexturePool::get(getRenderId());
-    if (render){
-        return render.get();
-    }
-
-    TextureLoadResult texResult = load();
     if (texResult.state == ResourceLoadState::Loading){
         return wait();
     }
@@ -726,6 +729,9 @@ TextureRender* Texture::getRender(TextureRender* fallBackTexture){
         if (inParts){
             uploadSize = std::min(uploadSize, ResourceLoadingBudget::UPLOAD_PART);
         }
+        // scripts may set pixels in every frame, a file read here had its turn
+        const bool readHere = !Engine::isAsyncLoading() && (old || (loadFromPath && !needLoad));
+        ResourceLoadingBudget::AtOnce atOnce(!releaseDataAfterLoad || readHere);
         if (!ResourceLoadingBudget::canProcess(uploadSize)){
             return wait();
         }
