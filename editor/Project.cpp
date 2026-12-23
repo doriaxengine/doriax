@@ -12276,6 +12276,11 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
 
     Scene* scene = sceneProject->scene;
 
+    // new ids as in an export: a script may have destroyed whose they were
+    if (sceneProject->playState != ScenePlayState::STOPPED) {
+        node = clearEntitiesNode(node);
+    }
+
     // Decode bundle entities into the scene
     std::vector<Entity> newEntities = Stream::decodeEntitySelection(node, scene, entities);
 
