@@ -43,6 +43,8 @@ namespace tinygltf {
 
 namespace doriax{
 
+    struct VertexBoxes;
+
     // Keys a GLTF animation channel gives its track
     struct DORIAX_API ModelTrackKeys{
         std::string path;
@@ -131,6 +133,8 @@ namespace doriax{
         ResourceLoadState requestModelFile(const std::string& filename, bool obj, std::shared_ptr<AsyncModelLoadResult>& result);
         static bool loadOBJFile(const std::string& filename, ObjModelData& data, std::string& warn, std::string& err);
         static std::shared_ptr<AsyncModelLoadResult> loadModelFileOnWorker(const std::string& filename, bool obj, const ResourceLoadToken* token);
+        // the build then only looks up what it needs of the vertices
+        static void prepareGLTFGeometry(const std::shared_ptr<tinygltf::Model>& model);
         static std::shared_ptr<void> poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result);
         static std::vector<std::string> getModelSourceFiles(const std::string& poolKey, const tinygltf::Model* model);
         bool buildGLTF(Entity entity, const std::string& filename, const std::shared_ptr<AsyncModelLoadResult>& asyncResult, bool skipEntities, bool changeRootTransform);
@@ -143,6 +147,9 @@ namespace doriax{
         static void applyDefaultObjMaterial(Submesh& submesh);
         static void applySubmeshOverride(const Submesh& saved, Submesh& submesh);
         void addSubmeshAttribute(Submesh& submesh, const std::string& bufferName, AttributeType attribute, unsigned int elements, AttributeDataType dataType, size_t size, size_t offset, bool normalized);
+        // null when the view is not in the file's data
+        static unsigned char* getGLTFViewData(tinygltf::Model& model, int bufferViewIndex);
+        static bool getGLTFDataType(int componentType, AttributeDataType& dataType);
         bool loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelComponent& model, const int stride, std::vector<std::string>& loadedBuffers);
         int convertGLTFByteIndicesToShort(const tinygltf::Accessor& indexAccessor, ModelComponent& model);
         int materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, ModelComponent& model);
@@ -184,6 +191,13 @@ namespace doriax{
         void updateTerrainFoliage(Entity entity, TerrainComponent& terrain, Transform& transform);
 
         void prepareMeshBounds(Entity entity, MeshComponent& mesh, bool uiCamera);
+
+        struct VertexStream {
+            Buffer* buffer = nullptr;
+            Attribute attribute;
+        };
+        // of the vertices and of the ones each bone moves
+        static std::shared_ptr<const VertexBoxes> getVertexBoxes(const std::shared_ptr<tinygltf::Model>& gltfModel, VertexStream& position, const VertexStream& boneId, const VertexStream& boneWeight);
 
     public:
         // each polygon point weighed by the 2D bones near it at rest

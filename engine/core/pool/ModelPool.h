@@ -25,8 +25,8 @@ namespace doriax{
         AABB all;
         std::vector<AABB> bones; // the vertices each one moves
     };
-    // everything the boxes come from: three counts, then five values of each attribute
-    typedef std::array<size_t, 18> VertexRun;
+    // everything the boxes come from: two counts, then five values of each attribute
+    typedef std::array<size_t, 17> VertexRun;
     typedef std::shared_ptr<const VertexBoxes> VertexBoxesRef;
 
     typedef std::map< std::string, std::shared_ptr<tinygltf::Model> > models_t;

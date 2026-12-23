@@ -1734,6 +1734,11 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
                         result->prebuiltTextures[i] = { texKeys[i], it->second };
                     }
                 }
+
+                // on the main thread it would only move the work to this frame
+                if (Engine::isAsyncLoading() && !cancelled()) {
+                    prepareGLTFGeometry(result->gltfModel);
+                }
             }
         }
 
@@ -1896,6 +1901,45 @@ ResourceLoadState MeshSystem::requestModelFile(const std::string& filename, bool
     return pollOrStartAsyncModelLoad(scene, filename, obj, result);
 }
 
+void MeshSystem::prepareGLTFGeometry(const std::shared_ptr<tinygltf::Model>& model){
+    // as the build binds it
+    auto getStream = [&](const tinygltf::Primitive& primitive, const char* name, ExternalBuffer& buffer) -> VertexStream {
+        auto it = primitive.attributes.find(name);
+        if (it == primitive.attributes.end() || !isValidGLTFIndex(it->second, model->accessors)) return {};
+
+        const tinygltf::Accessor& accessor = model->accessors[it->second];
+        unsigned char* data = getGLTFViewData(*model, accessor.bufferView);
+        AttributeDataType dataType;
+        if (!data || !getGLTFDataType(accessor.componentType, dataType)) return {};
+
+        const tinygltf::BufferView& view = model->bufferViews[accessor.bufferView];
+        buffer.setData(data, view.byteLength);
+        buffer.setStride(accessor.ByteStride(view));
+        return {&buffer, Attribute(dataType, "", accessor.type, accessor.byteOffset, accessor.count, false, false)};
+    };
+
+    for (int i = 0; i < static_cast<int>(model->bufferViews.size()); i++){
+        if (model->bufferViews[i].target != 0 && getGLTFViewData(*model, i)){
+            ModelPool::getBufferHash(model, i);
+        }
+    }
+
+    for (const tinygltf::Node& node : model->nodes){
+        if (!isValidGLTFIndex(node.mesh, model->meshes)) continue;
+
+        const bool skinned = isValidGLTFIndex(node.skin, model->skins);
+        for (const tinygltf::Primitive& primitive : model->meshes[node.mesh].primitives){
+            ExternalBuffer buffers[3];
+            VertexStream position = getStream(primitive, "POSITION", buffers[0]);
+            if (!position.buffer || position.attribute.getDataType() != AttributeDataType::FLOAT) continue;
+
+            getVertexBoxes(model, position,
+                skinned ? getStream(primitive, "JOINTS_0", buffers[1]) : VertexStream(),
+                skinned ? getStream(primitive, "WEIGHTS_0", buffers[2]) : VertexStream());
+        }
+    }
+}
+
 std::shared_ptr<void> MeshSystem::poolModelResult(const std::string& poolKey, const AsyncModelLoadResult& result){
     if (result.obj){
         return ModelPool::addObj(poolKey, result.objModel);
@@ -2045,24 +2089,44 @@ void MeshSystem::addSubmeshAttribute(Submesh& submesh, const std::string& buffer
     submesh.attributes[attribute] = attData;
 }
 
+unsigned char* MeshSystem::getGLTFViewData(tinygltf::Model& model, int bufferViewIndex){
+    if (!isValidGLTFIndex(bufferViewIndex, model.bufferViews)) {
+        return nullptr;
+    }
+
+    const tinygltf::BufferView& view = model.bufferViews[bufferViewIndex];
+    if (!isValidGLTFIndex(view.buffer, model.buffers)) {
+        return nullptr;
+    }
+
+    std::vector<unsigned char>& data = model.buffers[view.buffer].data;
+    if (view.byteOffset > data.size() || view.byteLength > data.size() - view.byteOffset) {
+        return nullptr;
+    }
+
+    return data.data() + view.byteOffset;
+}
+
+bool MeshSystem::getGLTFDataType(int componentType, AttributeDataType& dataType){
+    switch (componentType) {
+        case TINYGLTF_COMPONENT_TYPE_BYTE: dataType = AttributeDataType::BYTE; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: dataType = AttributeDataType::UNSIGNED_BYTE; return true;
+        case TINYGLTF_COMPONENT_TYPE_SHORT: dataType = AttributeDataType::SHORT; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: dataType = AttributeDataType::UNSIGNED_SHORT; return true;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: dataType = AttributeDataType::UNSIGNED_INT; return true;
+        case TINYGLTF_COMPONENT_TYPE_FLOAT: dataType = AttributeDataType::FLOAT; return true;
+        default: return false;
+    }
+}
+
 bool MeshSystem::loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelComponent& model, const int stride, std::vector<std::string>& loadedBuffers){
-    if (!model.gltfModel || !isValidGLTFIndex(bufferViewIndex, model.gltfModel->bufferViews)) {
-        Log::error("Invalid GLTF buffer view index %i", bufferViewIndex);
+    unsigned char* data = model.gltfModel ? getGLTFViewData(*model.gltfModel, bufferViewIndex) : nullptr;
+    if (!data) {
+        Log::error("Invalid GLTF buffer view %i", bufferViewIndex);
         return false;
     }
 
     const tinygltf::BufferView &bufferView = model.gltfModel->bufferViews[bufferViewIndex];
-    if (!isValidGLTFIndex(bufferView.buffer, model.gltfModel->buffers)) {
-        Log::error("Invalid GLTF buffer index %i for buffer view %i", bufferView.buffer, bufferViewIndex);
-        return false;
-    }
-
-    std::vector<unsigned char>& bufferData = model.gltfModel->buffers[bufferView.buffer].data;
-    if (bufferView.byteOffset > bufferData.size() || bufferView.byteLength > bufferData.size() - bufferView.byteOffset) {
-        Log::error("Invalid GLTF buffer view range %i", bufferViewIndex);
-        return false;
-    }
-
     const std::string name = getBufferName(bufferViewIndex, model);
 
     if (std::find(loadedBuffers.begin(), loadedBuffers.end(), name) == loadedBuffers.end() && bufferView.target != 0) {
@@ -2079,7 +2143,7 @@ bool MeshSystem::loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelC
             mesh.eBuffers[mesh.numExternalBuffers].setType(BufferType::INDEX_BUFFER);
         }
 
-        mesh.eBuffers[mesh.numExternalBuffers].setData(bufferData.data() + bufferView.byteOffset, bufferView.byteLength);
+        mesh.eBuffers[mesh.numExternalBuffers].setData(data, bufferView.byteLength);
         mesh.eBuffers[mesh.numExternalBuffers].setStride(stride);
         mesh.eBuffers[mesh.numExternalBuffers].setName(name);
         mesh.eBuffers[mesh.numExternalBuffers].setRenderAttributes(false);
@@ -3130,6 +3194,58 @@ bool MeshSystem::readAttributeElement(Buffer* buffer, const Attribute& attribute
     return true;
 }
 
+std::shared_ptr<const VertexBoxes> MeshSystem::getVertexBoxes(const std::shared_ptr<tinygltf::Model>& gltfModel, VertexStream& position, const VertexStream& boneId, const VertexStream& boneWeight){
+    const unsigned int count = position.attribute.getCount();
+    unsigned int influences = 0;
+    if (boneId.buffer && boneWeight.buffer){
+        influences = std::min(boneId.attribute.getElements(), boneWeight.attribute.getElements());
+    }
+
+    auto compute = [&]() -> VertexBoxesRef {
+        auto boxes = std::make_shared<VertexBoxes>();
+        for (unsigned int v = 0; v < count; v++){
+            const Vector3 vertex = position.buffer->getVector3(&position.attribute, v);
+            boxes->all.merge(vertex);
+
+            for (unsigned int e = 0; e < influences; e++){
+                float weight = 0;
+                float bone = 0;
+                if (!readAttributeElement(boneWeight.buffer, boneWeight.attribute, v, e, weight)) continue;
+                if (weight == 0) continue; // a zero weight never moves the vertex
+                if (!readAttributeElement(boneId.buffer, boneId.attribute, v, e, bone)) continue;
+
+                if (bone >= 0 && bone <= UINT16_MAX){
+                    const size_t index = static_cast<size_t>(bone);
+                    if (index >= boxes->bones.size())
+                        boxes->bones.resize(index + 1);
+                    boxes->bones[index].merge(vertex);
+                }
+            }
+        }
+        return boxes;
+    };
+
+    if (!gltfModel){
+        return compute();
+    }
+
+    VertexRun run = {count, influences};
+    size_t used = 2;
+    auto addStream = [&](const VertexStream& stream){
+        run[used++] = (size_t)stream.buffer->getData();
+        run[used++] = stream.buffer->getSize();
+        run[used++] = stream.buffer->getStride();
+        run[used++] = stream.attribute.getOffset();
+        run[used++] = (size_t)stream.attribute.getDataType();
+    };
+    addStream(position);
+    if (influences > 0){
+        addStream(boneId);
+        addStream(boneWeight);
+    }
+    return ModelPool::getVertexBoxes(gltfModel, run, compute);
+}
+
 void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, const std::shared_ptr<tinygltf::Model>& gltfModel){
     std::map<std::string, Buffer*> buffers;
 
@@ -3140,13 +3256,11 @@ void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, con
         buffers[mesh.eBuffers[i].getName()] = &mesh.eBuffers[i];
     }
 
-    Buffer* vertexBuffer = NULL;
-    Attribute vertexAttr;
+    VertexStream position;
 
     for (auto const& buf : buffers){
         if (buf.second->getAttribute(AttributeType::POSITION)) {
-            vertexBuffer = buf.second;
-            vertexAttr = *buf.second->getAttribute(AttributeType::POSITION);
+            position = {buf.second, *buf.second->getAttribute(AttributeType::POSITION)};
         }
     }
 
@@ -3157,88 +3271,35 @@ void MeshSystem::calculateMeshAABB(MeshComponent& mesh, SkinComponent* skin, con
     mesh.skinnedAABB.setNull(); // reposed on the next RenderSystem update
 
     for (size_t i = 0; i < mesh.numSubmeshes; i++) {
-        Buffer* boneIdBuffer = NULL;
-        Attribute boneIdAttr;
-        Buffer* boneWeightBuffer = NULL;
-        Attribute boneWeightAttr;
+        VertexStream boneId;
+        VertexStream boneWeight;
 
         for (auto const& attr : mesh.submeshes[i].attributes){
             if (attr.first == AttributeType::POSITION){
-                vertexBuffer = buffers[attr.second.getBufferName()];
-                vertexAttr = attr.second;
-            }else if (attr.first == AttributeType::BONEIDS){
-                boneIdBuffer = buffers[attr.second.getBufferName()];
-                boneIdAttr = attr.second;
-            }else if (attr.first == AttributeType::BONEWEIGHTS){
-                boneWeightBuffer = buffers[attr.second.getBufferName()];
-                boneWeightAttr = attr.second;
+                position = {buffers[attr.second.getBufferName()], attr.second};
+            }else if (skin && attr.first == AttributeType::BONEIDS){
+                boneId = {buffers[attr.second.getBufferName()], attr.second};
+            }else if (skin && attr.first == AttributeType::BONEWEIGHTS){
+                boneWeight = {buffers[attr.second.getBufferName()], attr.second};
             }
         }
 
-        if (!vertexBuffer || vertexAttr.getDataType() != AttributeDataType::FLOAT){
+        if (!position.buffer || position.attribute.getDataType() != AttributeDataType::FLOAT){
             // cannot create AABB of non float position vertex
             continue;
         }
 
-        // bounds of the vertices each bone influences, posed by RenderSystem
-        unsigned int influences = 0;
-        if (skin && boneIdBuffer && boneWeightBuffer){
-            influences = std::min(boneIdAttr.getElements(), boneWeightAttr.getElements());
-        }
-        if (influences > 0 && skin->bonesAABB.empty())
-            skin->bonesAABB.resize(skin->bonesMatrix.size());
-
-        const size_t numBones = influences > 0 ? skin->bonesAABB.size() : 0;
-
-        auto compute = [&]() -> VertexBoxesRef {
-            auto boxes = std::make_shared<VertexBoxes>();
-            boxes->bones.resize(numBones);
-
-            int verticesize = int(vertexAttr.getCount());
-            for (int v = 0; v < verticesize; v++){
-                Vector3 position = vertexBuffer->getVector3(&vertexAttr, v);
-                boxes->all.merge(position);
-
-                for (unsigned int e = 0; e < influences; e++){
-                    float weight = 0;
-                    float boneId = 0;
-                    if (!readAttributeElement(boneWeightBuffer, boneWeightAttr, v, e, weight)) continue;
-                    if (weight == 0) continue; // a zero weight never moves the vertex
-                    if (!readAttributeElement(boneIdBuffer, boneIdAttr, v, e, boneId)) continue;
-
-                    int bone = (int)boneId;
-                    if (bone >= 0 && static_cast<size_t>(bone) < numBones){
-                        boxes->bones[bone].merge(position);
-                    }
-                }
-            }
-            return boxes;
-        };
-
-        VertexBoxesRef boxes;
-        if (gltfModel){
-            VertexRun run = {vertexAttr.getCount(), influences, numBones};
-            size_t used = 3;
-            auto addAttribute = [&](const Buffer* buffer, const Attribute& attribute){
-                run[used++] = (size_t)buffer->getData();
-                run[used++] = buffer->getSize();
-                run[used++] = buffer->getStride();
-                run[used++] = attribute.getOffset();
-                run[used++] = (size_t)attribute.getDataType();
-            };
-            addAttribute(vertexBuffer, vertexAttr);
-            if (influences > 0){
-                addAttribute(boneIdBuffer, boneIdAttr);
-                addAttribute(boneWeightBuffer, boneWeightAttr);
-            }
-            boxes = ModelPool::getVertexBoxes(gltfModel, run, compute);
-        }else{
-            boxes = compute();
-        }
-
+        const VertexBoxesRef boxes = getVertexBoxes(gltfModel, position, boneId, boneWeight);
         mesh.verticesAABB.merge(boxes->all);
-        for (size_t b = 0; b < numBones; b++){
-            skin->bonesAABB[b].merge(boxes->bones[b]);
+
+        // bounds of the vertices each bone influences, posed by RenderSystem
+        if (boneId.buffer && boneWeight.buffer){
+            if (skin->bonesAABB.empty())
+                skin->bonesAABB.resize(skin->bonesMatrix.size());
+            const size_t numBones = std::min(skin->bonesAABB.size(), boxes->bones.size());
+            for (size_t b = 0; b < numBones; b++){
+                skin->bonesAABB[b].merge(boxes->bones[b]);
+            }
         }
     }
 
@@ -5702,22 +5763,13 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
                 int elements = (accessor.type != TINYGLTF_TYPE_SCALAR) ? accessor.type : 1;
 
                 AttributeDataType dataType;
-                if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_BYTE) {
-                    dataType = AttributeDataType::BYTE;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                    dataType = AttributeDataType::UNSIGNED_BYTE;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_SHORT) {
-                    dataType = AttributeDataType::SHORT;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                    dataType = AttributeDataType::UNSIGNED_SHORT;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
+                if (!getGLTFDataType(accessor.componentType, dataType)) {
+                    Log::error("Unknown data type %i of %s", accessor.componentType, attrib.first.c_str());
+                    continue;
+                }
+                if (dataType == AttributeDataType::UNSIGNED_INT) {
                     // no vertex format binds a 32-bit integer (indices take their own path)
                     Log::warn("Not supported unsigned int of: %s", attrib.first.c_str());
-                    continue;
-                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
-                    dataType = AttributeDataType::FLOAT;
-                } else {
-                    Log::error("Unknown data type %i of %s", accessor.componentType, attrib.first.c_str());
                     continue;
                 }
 
@@ -5850,19 +5902,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
                     int elements = (accessor.type != TINYGLTF_TYPE_SCALAR) ? accessor.type : 1;
 
                     AttributeDataType dataType;
-                    if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_BYTE) {
-                        dataType = AttributeDataType::BYTE;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                        dataType = AttributeDataType::UNSIGNED_BYTE;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_SHORT) {
-                        dataType = AttributeDataType::SHORT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                        dataType = AttributeDataType::UNSIGNED_SHORT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-                        dataType = AttributeDataType::UNSIGNED_INT;
-                    } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
-                        dataType = AttributeDataType::FLOAT;
-                    } else {
+                    if (!getGLTFDataType(accessor.componentType, dataType)) {
                         Log::error("Unknown data type %i of morph target %s", accessor.componentType, attribMorph.first.c_str());
                         continue;
                     }
