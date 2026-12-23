@@ -6058,7 +6058,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
                 // for update. This also covers reopening a saved project (skipEntities), where the
                 // skeleton already exists from the deserialized scene; without it the skinning is left
                 // stale and the mesh renders invisible until it is moved or the game is played and stopped.
-                transform.needUpdate = true;
+                scene->getComponent<Transform>(entity).needUpdate = true; // the bones moved it
                 for (const auto& boneEntry : model.bonesIdMapping) {
                     Transform* boneTransform = scene->findComponent<Transform>(boneEntry.second);
                     if (boneTransform) {
