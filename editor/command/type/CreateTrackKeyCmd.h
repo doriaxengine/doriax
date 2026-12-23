@@ -33,7 +33,7 @@ namespace doriax::editor {
         std::unique_ptr<CreateEntityCmd> createCmd;
         Entity trackEntity = NULL_ENTITY;
         std::vector<ActionFrame> oldActions;
-        bool wasModified = false;
+        ModifiedMark wasModified;
 
     public:
         CreateTrackKeyCmd(Project* project, uint32_t sceneId, Entity animEntity, Entity target,

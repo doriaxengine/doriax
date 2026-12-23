@@ -99,6 +99,32 @@ namespace doriax::editor{
         bool startActive = true;
     };
 
+    // What a command found, for its undo
+    struct ModifiedMark {
+        bool modified = false;
+        uint64_t save = 0;
+    };
+
+    class ModifiedFlag {
+    private:
+        bool modified = false;
+        uint64_t save = 0; // the last save or load of the scene
+
+    public:
+        operator bool() const { return modified; }
+        operator ModifiedMark() const { return {modified, save}; }
+
+        ModifiedFlag& operator=(bool value) { modified = value; return *this; }
+        // after a later save the file holds something else
+        ModifiedFlag& operator=(const ModifiedMark& found) { return *this = found.modified || found.save != save; }
+
+        void setSaved() {
+            static std::atomic<uint64_t> saves{0};
+            save = ++saves;
+            modified = false;
+        }
+    };
+
     struct SceneProject{
         uint32_t id = NULL_PROJECT_SCENE;
         std::string name = "Unknown";
@@ -117,7 +143,7 @@ namespace doriax::editor{
         int renderSettleFrames = 0;
         // Bumped on structural changes so the Structure window can cache its tree.
         uint64_t structureVersion = 0;
-        bool isModified = false;
+        ModifiedFlag isModified;
         // The file as last read or written, to notice outside edits
         fs::file_time_type fileTime{};
         fs::file_time_type pendingFileTime{};

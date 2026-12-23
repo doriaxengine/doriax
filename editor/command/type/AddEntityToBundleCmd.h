@@ -18,7 +18,7 @@ namespace doriax::editor{
         Entity entity;
         Entity parent;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
         Entity originalParent;
         size_t originalTransformIndex;

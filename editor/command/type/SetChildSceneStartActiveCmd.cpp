@@ -13,7 +13,7 @@ editor::SetChildSceneStartActiveCmd::SetChildSceneStartActiveCmd(Project* projec
     this->oldStartActive = project->isChildSceneStartActive(sceneId, childSceneId);
 
     SceneProject* sceneProject = project->getScene(sceneId);
-    this->wasModified = sceneProject ? sceneProject->isModified : false;
+    if (sceneProject) this->wasModified = sceneProject->isModified;
 }
 
 bool editor::SetChildSceneStartActiveCmd::execute() {

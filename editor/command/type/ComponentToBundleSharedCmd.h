@@ -33,7 +33,7 @@ namespace doriax::editor {
 
         std::vector<ComponentToBundleSharedData> entities;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
         void rebuildModel(ComponentToBundleSharedData& entityData, const ModelComponent& shared);
 

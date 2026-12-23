@@ -15,7 +15,7 @@ namespace doriax::editor{
         uint32_t sceneId;
         Entity newMainCamera;
         Entity oldMainCamera;
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         SetMainCameraCmd(Project* project, uint32_t sceneId, Entity newMainCamera);

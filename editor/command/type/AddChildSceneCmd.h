@@ -13,7 +13,7 @@ namespace doriax::editor {
         uint32_t sceneId;
         uint32_t childSceneId;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         AddChildSceneCmd(Project* project, uint32_t sceneId, uint32_t childSceneId);

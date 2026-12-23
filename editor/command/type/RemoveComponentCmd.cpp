@@ -266,7 +266,7 @@ bool editor::RemoveComponentCmd::mergeWith(Command* otherCommand){
                 entities.push_back(otherEntityData);
             }
 
-            wasModified = wasModified && otherCmd->wasModified;
+            wasModified = otherCmd->wasModified;
 
             return true;
         }

@@ -96,7 +96,7 @@ namespace doriax::editor{
         std::vector<Entity> lastSelected;
         bool addToBundle;
         bool quiet = false;
-        bool wasModified;
+        ModifiedMark wasModified;
         bool wasMainCamera;
 
         // Component type -> property name -> property setter function

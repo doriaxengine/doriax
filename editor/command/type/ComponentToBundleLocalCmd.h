@@ -16,7 +16,7 @@ namespace doriax::editor {
         std::vector<Entity> entities;
         ComponentType componentType;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         ComponentToBundleLocalCmd(Project* project, uint32_t sceneId, Entity entity, ComponentType componentType);

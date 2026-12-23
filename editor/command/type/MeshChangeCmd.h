@@ -20,7 +20,7 @@ namespace doriax::editor{
         uint32_t sceneId;
         Entity entity;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         MeshChangeCmd(Project* project, uint32_t sceneId, Entity entity, MeshComponent mesh);

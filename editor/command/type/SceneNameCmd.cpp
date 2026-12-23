@@ -38,7 +38,7 @@ bool editor::SceneNameCmd::mergeWith(editor::Command* otherCommand){
         if (sceneId == otherCmd->sceneId){
             this->oldName = otherCmd->oldName;
 
-            this->wasModified = this->wasModified && otherCmd->wasModified;
+            this->wasModified = otherCmd->wasModified;
             return true;
         }
     }

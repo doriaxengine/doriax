@@ -48,7 +48,7 @@ namespace doriax::editor{
             Entity entity = NULL_ENTITY;
             TilemapTool effectiveTool = TilemapTool::Brush;
             std::vector<TileData> beforeTiles;
-            bool wasModifiedBefore = false;
+            ModifiedMark wasModifiedBefore;
             int startCellX = 0;
             int startCellY = 0;
             int currentCellX = 0;
@@ -101,7 +101,7 @@ namespace doriax::editor{
 
         bool collisionDragging = false;
         bool collisionDragValue = true;
-        bool collisionDragWasModified = false;
+        ModifiedMark collisionDragWasModified;
         uint32_t collisionDragSceneId = NULL_PROJECT_SCENE;
         Entity collisionDragEntity = NULL_ENTITY;
         std::map<int, bool> collisionDragBefore;

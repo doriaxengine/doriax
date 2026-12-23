@@ -15,7 +15,7 @@ namespace doriax::editor {
         ChildSceneRef childSceneRef;
         int index;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         RemoveChildSceneCmd(Project* project, uint32_t sceneId, uint32_t childSceneId);

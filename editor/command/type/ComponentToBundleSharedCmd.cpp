@@ -138,7 +138,7 @@ bool editor::ComponentToBundleSharedCmd::mergeWith(Command* otherCommand){
                 entities.push_back(otherEntityData);
             }
 
-            wasModified = wasModified && otherCmd->wasModified;
+            wasModified = otherCmd->wasModified;
 
             return true;
         }

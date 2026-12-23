@@ -7687,7 +7687,7 @@ bool editor::Project::loadSceneInternal(fs::path filepath, bool opened, bool isN
         }
 
         targetScene->needUpdateRender = opened;
-        targetScene->isModified = false;
+        targetScene->isModified.setSaved();
         targetScene->opened = opened;
         scenesRevision++;
         if (opened) {
@@ -8243,7 +8243,7 @@ bool editor::Project::loadChildSceneInline(uint32_t childSceneId) {
 
         childScene->expandedInline = true;
         childScene->needUpdateRender = true;
-        childScene->isModified = false;
+        childScene->isModified.setSaved();
         childScene->fileTime = fileTime;
         childScene->pendingFileTime = fileTime;
         childScene->fileHash = fileHash;
@@ -10144,7 +10144,7 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
             sceneProject->isModified = true;
             return false;
         }
-        sceneProject->isModified = false;
+        sceneProject->isModified.setSaved();
     } catch (const std::exception& e) {
         Out::error("Failed to save scene file: %s", e.what());
         return false;
@@ -10154,7 +10154,6 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
 }
 
 bool editor::Project::saveSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews) {
-    CommandHandle::get(sceneId)->setSaved();
     if (!writeSceneToPath(sceneId, path, stopTransientPreviews)) {
         return false;
     }
@@ -10192,7 +10191,6 @@ bool editor::Project::saveScenesForExport(const std::function<bool(size_t)>& bef
                 break;
             }
             updateAllScriptsProperties(scene.id);
-            CommandHandle::get(scene.id)->setSaved();
             if (!writeSceneToPath(scene.id, scene.filepath, true, true)) {
                 error = "Failed to save scene " + scene.name + ", see Output for details";
                 break;
@@ -10402,7 +10400,6 @@ void editor::Project::saveSceneToPathAsync(uint32_t sceneId, const std::filesyst
     editor::getEditorHost().stopTransientPreviews();
 
     sceneProject->playState = ScenePlayState::SAVING;
-    CommandHandle::get(sceneId)->setSaved();
     fs::path savePath = path;
 
     std::thread([this, sceneId, savePath, callback = std::move(callback)]() mutable {
@@ -15169,10 +15166,8 @@ void editor::Project::startPlay(uint32_t sceneId) {
     sceneProject->playState = ScenePlayState::LOADING;
     editor::getEditorHost().requestScenePlayFocus(sceneId);
 
-    // the startup saves the modified ones, and
     // runtime clones of 3D scenes without a camera start from these viewports
     for (SceneProject& openScene : scenes) {
-        CommandHandle::get(openScene.id)->setSaved();
         if (openScene.sceneType == SceneType::SCENE_3D) {
             storeEditorCameraState(&openScene);
         }

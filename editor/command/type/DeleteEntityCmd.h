@@ -61,7 +61,7 @@ namespace doriax::editor{
         std::vector<DeleteEntityData> entities;
         std::vector<BundleInstanceSnapshot> bundleInstanceSnapshots;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
         bool appendEntityData(Entity entity);
         std::vector<size_t> prepareDeleteSet();

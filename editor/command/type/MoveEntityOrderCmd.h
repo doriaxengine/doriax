@@ -29,7 +29,7 @@ namespace doriax::editor{
 
         SharedMoveRecovery bundleMoveRecovery;
 
-        bool wasModified;
+        ModifiedMark wasModified;
 
     public:
         MoveEntityOrderCmd(Project* project, uint32_t sceneId, Entity source, Entity target, InsertionType type);

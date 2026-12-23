@@ -2476,9 +2476,6 @@ void editor::App::engineInit(int argc, char** argv) {
     CommandHistory::onSceneModified = [this](size_t sceneId, bool structural){
         if (SceneProject* sceneProject = project.getScene((uint32_t)sceneId)){
             sceneProject->needUpdateRender = true;
-            if (CommandHandle::get(sceneId)->isBeforeSave()){
-                sceneProject->isModified = true;
-            }
             // Only structural commands, so a gizmo drag doesn't rebuild the tree each frame.
             if (structural){
                 sceneProject->structureVersion++;

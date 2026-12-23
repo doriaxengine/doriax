@@ -59,7 +59,7 @@ namespace doriax::editor{
         bool mergeStaticMeshesOverride = false;
         bool mergeStaticMeshesChanged = false;
 
-        bool wasModified;
+        ModifiedMark wasModified;
         bool isNewModel = false;
         bool reuseHierarchy = false;
         bool asyncPending = false;
