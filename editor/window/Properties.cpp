@@ -15676,6 +15676,48 @@ void editor::Properties::drawSkinComponent(ComponentType cpType, SceneProject* s
     endTable();
 }
 
+// Keep Hermite tangents (GLTF CUBICSPLINE) mirrored with values across key
+// add/remove so cubic playback survives editing. A new key gets zero tangents:
+// its two adjacent segments flatten toward it, the rest of the clip keeps its
+// imported shape. If one tangent array is missing or short (corrupt state) it
+// is zero-padded back to a valid pair, matching writeTrackKey's repair policy.
+template<typename Component, typename ValueType>
+static void addTangentAlignCmds(editor::Project* project, uint32_t sceneId, editor::ComponentType cpType,
+                                Entity entity, Component* trackComp, editor::MultiPropertyCmd* multiCmd,
+                                const ValueType& zeroTangent, long removedIndex /* -1 appends */){
+    if (trackComp->inTangents.empty() && trackComp->outTangents.empty()) return;
+
+    auto align = [&](const std::vector<ValueType>& tangents, const char* property){
+        std::vector<ValueType> newTangents = tangents;
+        if (newTangents.size() < trackComp->values.size()){
+            newTangents.resize(trackComp->values.size(), zeroTangent);
+        }
+        if (removedIndex < 0){
+            newTangents.push_back(zeroTangent);
+        }else if ((size_t)removedIndex < newTangents.size()){
+            newTangents.erase(newTangents.begin() + removedIndex);
+        }
+        if (newTangents != tangents){
+            multiCmd->addPropertyCmd<std::vector<ValueType>>(project, sceneId, entity, cpType, property, newTangents);
+        }
+    };
+    align(trackComp->inTangents, "inTangents");
+    align(trackComp->outTangents, "outTangents");
+}
+
+// The value of a removed key, where every key has one
+template<typename Component, typename ValueType>
+static void removeKeyValue(editor::Project* project, editor::SceneProject* sceneProject, editor::ComponentType cpType, Entity entity,
+                           editor::MultiPropertyCmd* multiCmd, const ValueType& zeroTangent, size_t keys, size_t removedIndex){
+    Component* trackComp = sceneProject->scene->findComponent<Component>(entity);
+    if (!trackComp || trackComp->values.size() != keys) return;
+
+    std::vector<ValueType> newValues = trackComp->values;
+    newValues.erase(newValues.begin() + (long int)removedIndex);
+    multiCmd->addPropertyCmd<std::vector<ValueType>>(project, sceneProject->id, entity, cpType, "values", newValues);
+    addTangentAlignCmds<Component, ValueType>(project, sceneProject->id, cpType, entity, trackComp, multiCmd, zeroTangent, (long)removedIndex);
+}
+
 void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     KeyframeTracksComponent& comp = sceneProject->scene->getComponent<KeyframeTracksComponent>(entities[0]);
 
@@ -15702,7 +15744,13 @@ void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, Scene
 
     // Keep easings aligned when a key is removed: removing key k removes one
     // segment (a middle removal merges its neighbors, keeping the leading ease)
-    auto reconcileEasings = [this, sceneProject, cpType](MultiPropertyCmd* multiCmd, Entity entity, KeyframeTracksComponent* trackComp, size_t removedIndex){
+    auto reconcileKey = [this, sceneProject, cpType](MultiPropertyCmd* multiCmd, Entity entity, KeyframeTracksComponent* trackComp, size_t removedIndex){
+        const size_t keys = trackComp->times.size();
+        removeKeyValue<TranslateTracksComponent, Vector3>(project, sceneProject, ComponentType::TranslateTracksComponent, entity, multiCmd, Vector3::ZERO, keys, removedIndex);
+        removeKeyValue<RotateTracksComponent, Quaternion>(project, sceneProject, ComponentType::RotateTracksComponent, entity, multiCmd, Quaternion(0.0f, 0.0f, 0.0f, 0.0f), keys, removedIndex);
+        removeKeyValue<ScaleTracksComponent, Vector3>(project, sceneProject, ComponentType::ScaleTracksComponent, entity, multiCmd, Vector3::ZERO, keys, removedIndex);
+        removeKeyValue<MorphTracksComponent, std::vector<float>>(project, sceneProject, ComponentType::MorphTracksComponent, entity, multiCmd, {}, keys, removedIndex);
+
         size_t oldSegments = trackComp->times.size() > 1 ? trackComp->times.size() - 1 : 0;
         if (oldSegments == 0 || trackComp->easings.empty()){
             return;
@@ -15722,7 +15770,7 @@ void editor::Properties::drawKeyframeTracksComponent(ComponentType cpType, Scene
         }
     };
 
-    drawTrackValues<KeyframeTracksComponent, float>(cpType, sceneProject, entities, RowPropertyType::Float, 0.0f, "keyframe", &KeyframeTracksComponent::times, "times", reconcileEasings);
+    drawTrackValues<KeyframeTracksComponent, float>(cpType, sceneProject, entities, RowPropertyType::Float, 0.0f, "keyframe", &KeyframeTracksComponent::times, "times", reconcileKey);
 
     // Per-segment easing: easing i shapes the interpolation from key i to key i+1.
     // Missing entries mean linear, so the list cannot grow past the segment count.
@@ -16025,35 +16073,6 @@ void editor::Properties::drawTrackValues(ComponentType cpType, SceneProject* sce
     }
 
     endTable();
-}
-
-// Keep Hermite tangents (GLTF CUBICSPLINE) mirrored with values across key
-// add/remove so cubic playback survives editing. A new key gets zero tangents:
-// its two adjacent segments flatten toward it, the rest of the clip keeps its
-// imported shape. If one tangent array is missing or short (corrupt state) it
-// is zero-padded back to a valid pair, matching writeTrackKey's repair policy.
-template<typename Component, typename ValueType>
-static void addTangentAlignCmds(editor::Project* project, uint32_t sceneId, editor::ComponentType cpType,
-                                Entity entity, Component* trackComp, editor::MultiPropertyCmd* multiCmd,
-                                const ValueType& zeroTangent, long removedIndex /* -1 appends */){
-    if (trackComp->inTangents.empty() && trackComp->outTangents.empty()) return;
-
-    auto align = [&](const std::vector<ValueType>& tangents, const char* property){
-        std::vector<ValueType> newTangents = tangents;
-        if (newTangents.size() < trackComp->values.size()){
-            newTangents.resize(trackComp->values.size(), zeroTangent);
-        }
-        if (removedIndex < 0){
-            newTangents.push_back(zeroTangent);
-        }else if ((size_t)removedIndex < newTangents.size()){
-            newTangents.erase(newTangents.begin() + removedIndex);
-        }
-        if (newTangents != tangents){
-            multiCmd->addPropertyCmd<std::vector<ValueType>>(project, sceneId, entity, cpType, property, newTangents);
-        }
-    };
-    align(trackComp->inTangents, "inTangents");
-    align(trackComp->outTangents, "outTangents");
 }
 
 // drawTrackValues companion callbacks that keep a track's tangents aligned on
