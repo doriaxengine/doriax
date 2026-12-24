@@ -10685,6 +10685,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     for (auto& entity : entities) {
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
+        if (!scene->getComponent<Transform>(entity).visibleInHierarchy) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         // a scene drawn inside another shows no guides
         if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
@@ -10736,6 +10737,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     bool found = false;
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
+        if (!scene->getComponent<Transform>(entity).visibleInHierarchy) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 

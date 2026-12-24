@@ -2749,6 +2749,7 @@ OBB editor::SceneRender::getBody2DPointOBB(Entity entity, int shapeIndex, int po
 int editor::SceneRender::hitTestTile(Entity entity, float x, float y){
     if (!scene->getComponentArray<TilemapComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
 
     TilemapComponent& tilemap = scene->getComponent<TilemapComponent>(entity);
     Transform& transform = scene->getComponent<Transform>(entity);
@@ -2845,6 +2846,7 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
 
