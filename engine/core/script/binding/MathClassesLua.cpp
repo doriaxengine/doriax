@@ -480,9 +480,7 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addFunction("__mul", &multiply<Quaternion>, &multiply<Quaternion, Vector3>)
         .addFunction("__unm", (Quaternion (Quaternion::*)() const)&Quaternion::operator-)
         .addFunction("fromEulerAngles", &Quaternion::fromEulerAngles)
-        .addFunction("fromAxes", 
-            luabridge::overload<const Vector3*>(&Quaternion::fromAxes),
-            luabridge::overload<const Vector3&, const Vector3&, const Vector3&>(&Quaternion::fromAxes))
+        .addFunction("fromAxes", (void(Quaternion::*)(const Vector3&, const Vector3&, const Vector3&))&Quaternion::fromAxes)
         .addFunction("fromRotationMatrix", 
             luabridge::overload<const Matrix3&>(&Quaternion::fromRotationMatrix),
             luabridge::overload<const Matrix4&>(&Quaternion::fromRotationMatrix))
