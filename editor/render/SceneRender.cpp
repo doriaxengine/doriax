@@ -103,12 +103,24 @@ static float getLargestScale(const Vector3& scale){
     return std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
 }
 
-// shrunk to nothing by the distance fade, the eye in model space
-static bool isInstanceFadedOut(const InstancedMeshComponent& instmesh, const InstanceData& inst, const Vector3& localEye){
+// where the distance fade ends, negative without one
+static float getFadeEnd(const InstancedMeshComponent& instmesh, const MeshComponent& mesh){
+    if (!instmesh.distanceFade || !(instmesh.fadeEnd > instmesh.fadeStart) || instmesh.fadeEnd < 0.0f ||
+        !std::isfinite(instmesh.fadeStart) || !std::isfinite(instmesh.fadeEnd)){
+        return -1.0f;
+    }
+    for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
+        const PrimitiveType primitive = mesh.submeshes[s].primitiveType;
+        if (primitive != PrimitiveType::TRIANGLES && primitive != PrimitiveType::TRIANGLE_STRIP) return -1.0f;
+    }
+    return instmesh.fadeEnd;
+}
+
+// past the end of the distance fade, the eye in model space
+static bool isInstanceFadedOut(float fadeEnd, const InstanceData& inst, const Vector3& localEye){
     const float dx = inst.position.x - localEye.x;
     const float dz = inst.position.z - localEye.z;
-    const float end = instmesh.lastFadeCullEnd; // negative without a fade
-    return end >= 0.0f && dx * dx + dz * dz > end * end;
+    return fadeEnd >= 0.0f && dx * dx + dz * dz > fadeEnd * fadeEnd;
 }
 
 AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const CameraComponent& view, bool local){
@@ -119,11 +131,12 @@ AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const C
     const Vector3 localEye = transform.modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
     const Matrix4 rotation = (transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view)).getRotationMatrix();
     const size_t count = std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
+    const float fadeEnd = getFadeEnd(instmesh, mesh);
 
     AABB aabb;
     for (size_t i = 0; i < count; i++){
         const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || isInstanceFadedOut(instmesh, inst, localEye)) continue;
+        if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
         aabb.merge(Matrix4::translateMatrix(inst.position) * rotation * Matrix4::scaleMatrix(inst.scale) * mesh.verticesAABB);
     }
     if (local || aabb.isNull()) return aabb;
@@ -2906,7 +2919,9 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     const Vector3 eye = scene->getComponent<Transform>(camera->getEntity()).worldPosition;
     const Vector3 localEye = transform.modelMatrix.inverse() * eye;
     const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
-    const float radius = scene->getComponent<MeshComponent>(entity).verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
+    const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+    const float radius = mesh.verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
+    const float fadeEnd = getFadeEnd(instmesh, mesh);
 
     // Only instances within maxInstances are actually rendered, so restrict picking to them.
     int renderedCount = (int)std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
@@ -2915,7 +2930,7 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     float bestDistance = FLT_MAX;
     for (int i = 0; i < renderedCount; i++){
         const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || isInstanceFadedOut(instmesh, inst, localEye)) continue;
+        if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
         OBB instOBB = getInstanceOBB(entity, i);
         if (instOBB.isNull()) continue;
         if (limitDistance && (instOBB.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
