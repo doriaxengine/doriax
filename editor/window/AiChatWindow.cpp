@@ -2615,10 +2615,12 @@ void AiChatWindow::drawCustomModelPopup() {
     }
 
     ImGui::SetNextItemWidth(320.0f);
-    ImGui::InputText("##AiCustomModelInput", customModelBuffer.data(), customModelBuffer.size());
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool entered = ImGui::InputText("##AiCustomModelInput", customModelBuffer.data(), customModelBuffer.size(), ImGuiInputTextFlags_EnterReturnsTrue);
 
-    ImGui::BeginDisabled(customModelBuffer[0] == '\0');
-    if (ImGui::Button("Use", ImVec2(90, 0))) {
+    const bool canUse = customModelBuffer[0] != '\0';
+    ImGui::BeginDisabled(!canUse);
+    if (ImGui::Button("Use", ImVec2(90, 0)) || (entered && canUse)) {
         ai::Settings next = service.getSettings();
         next.provider = customModelProvider;
         next.endpointId = customModelEndpointId;

@@ -117,7 +117,8 @@ void SceneSaveDialog::show() {
         // File name input
         ImGui::Text("Scene File Name:");
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputText("##fileName", m_fileNameBuffer, sizeof(m_fileNameBuffer));
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool entered = ImGui::InputText("##fileName", m_fileNameBuffer, sizeof(m_fileNameBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
 
         // Show current selected directory path
         ImGui::TextWrapped("Save to: %s", FileUtils::pathToUtf8(fs::relative(m_selectedPath, m_projectPath)).c_str());
@@ -162,7 +163,7 @@ void SceneSaveDialog::show() {
 
         // Buttons
         ImGui::BeginDisabled(!canSave);
-        if (ImGui::Button("Save", ImVec2(120, 0))) {
+        if (ImGui::Button("Save", ImVec2(120, 0)) || (entered && canSave)) {
             auto onSave = std::exchange(m_onSave, nullptr);
             m_onCancel = nullptr;
             m_fileOwner = nullptr;

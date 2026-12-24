@@ -55,7 +55,8 @@ void ProjectSaveDialog::show() {
         // Project name input
         ImGui::Text("Project Name:");
         ImGui::SetNextItemWidth(popupWidth);
-        ImGui::InputText("##projectName", m_projectNameBuffer, sizeof(m_projectNameBuffer));
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool entered = ImGui::InputText("##projectName", m_projectNameBuffer, sizeof(m_projectNameBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
 
         // Project path display and button
         ImGui::Text("Path:");
@@ -109,7 +110,7 @@ void ProjectSaveDialog::show() {
 
         // Buttons
         ImGui::BeginDisabled(!canSave);
-        if (ImGui::Button("Save", ImVec2(120, 0))) {
+        if (ImGui::Button("Save", ImVec2(120, 0)) || (entered && canSave)) {
             auto onSave = std::exchange(m_onSave, nullptr);
             m_onCancel = nullptr;
             if (onSave) {
