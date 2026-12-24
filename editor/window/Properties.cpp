@@ -688,8 +688,6 @@ void editor::Properties::drawScenePropertyRow(SceneProject* sceneProject, const 
     T value = Catalog::getSceneProperty<T>(sceneProject->scene, propertyName);
     bool changed = false;
 
-    Command* cmd = nullptr;
-
     // Detect whether the value differs from the factory default so we can show the
     // "reset to default" arrow next to the label (like component property rows).
     T defaultValue = Catalog::getScenePropertyDefault<T>(propertyName);
@@ -6104,7 +6102,7 @@ void editor::Properties::drawSceneShaderRow(SceneProject* sceneProject, ShaderTy
 
     auto setShader = [&](const std::string& value) {
         Command* shaderCmd = new ScenePropertyCmd<std::string>(project, sceneProject->id, scenePropertyName, value);
-        CommandHandle::get(sceneProject->id)->addCommand(shaderCmd);
+        CommandHandle::get(sceneProject->id)->addCommandNoMerge(shaderCmd);
     };
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
@@ -9564,14 +9562,12 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
     if (occluder.shape == Occluder2DShape::POLYGON && entities.size() == 1){
         Entity entity = entities[0];
 
-        Command* pointsCmd = nullptr;
         auto setPoints = [&](const std::vector<Vector2>& newPoints, bool merge){
-            editor::PropertyCmd<std::vector<Vector2>>* cmd = new editor::PropertyCmd<std::vector<Vector2>>(project, sceneProject->id, entity, cpType, "points", newPoints);
+            cmd = new editor::PropertyCmd<std::vector<Vector2>>(project, sceneProject->id, entity, cpType, "points", newPoints);
             if (!merge){
                 editor::Command::seal(cmd);
             }
             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-            pointsCmd = cmd;
         };
 
         ImGui::SeparatorText("Points");
@@ -9602,12 +9598,6 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
                 std::vector<Vector2> newPoints = occluder.points;
                 newPoints[i] = Vector2(value[0], value[1]);
                 setPoints(newPoints, true);
-            }
-            if (ImGui::IsItemDeactivatedAfterEdit()){
-                if (pointsCmd){
-                    editor::Command::seal(pointsCmd);
-                    pointsCmd = nullptr;
-                }
             }
 
             ImGui::SameLine();
@@ -15255,7 +15245,8 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
                     }
                 }
             }
-            CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+            cmd = multiCmd;
+            CommandHandle::get(sceneProject->id)->addCommand(cmd);
         }
         endTable();
     }
@@ -16199,7 +16190,8 @@ void editor::Properties::drawMorphTracksComponent(ComponentType cpType, ScenePro
                             }
                         }
                     }
-                    CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+                    cmd = multiCmd;
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                 }
             }
         }
@@ -17116,6 +17108,12 @@ void editor::Properties::show(){
         }
     }
     usedPreviewIds.clear();
+
+    // combos and color popups do not tell when an edit ends
+    if (cmd && !ImGui::IsAnyItemActive()) {
+        editor::Command::seal(cmd);
+        cmd = nullptr;
+    }
 
     scriptCreateDialog.show();
     textureSlicerToolDialog.show();
