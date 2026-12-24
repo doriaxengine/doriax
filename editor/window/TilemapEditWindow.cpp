@@ -1893,11 +1893,9 @@ bool editor::TilemapEditWindow::handleShortcutKeys(Scene* scene){
         return false;
     }
 
-    // Esc cancels a drag first and pauses only with no button held, or the drag becomes a selection box
+    // Esc pauses only with no button held, or the drag becomes a selection box
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)){
-        if (stroke.active){
-            cancelStroke();
-        }else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)){
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)){
             paintActive = false;
         }
         return true;

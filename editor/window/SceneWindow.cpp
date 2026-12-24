@@ -2146,6 +2146,13 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
     }
 
+    // a tile drag holds the view, which keeps the shortcuts below out
+    if (TilemapEditWindow* tilemapEditWindow = Backend::getApp().getTilemapEditWindow()){
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)){
+            tilemapEditWindow->cancelStroke();
+        }
+    }
+
     // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
     if (!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput){
         if (project->getSelectedSceneId() == sceneId){
