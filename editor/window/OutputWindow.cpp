@@ -357,6 +357,12 @@ void OutputWindow::rebuildBuffer(float wrapWidth) {
         const char* s = log.message.data();
         const char* e = s + log.message.size();
 
+        // the text filter takes a whole line, not its wrapped rows
+        auto isLineAllowed = [&](const char* start, const std::string& lead) {
+            return typeAllowed && (!filter.IsActive() || passTextFilter((lead + std::string(start, std::find(start, e, '\n'))).c_str()));
+        };
+        bool lineAllowed = isLineAllowed(s, prefix);
+
         while (s < e) {
             unsigned int cp = 0;
             int c_len = ImTextCharFromUtf8(&cp, s, e);
@@ -378,7 +384,7 @@ void OutputWindow::rebuildBuffer(float wrapWidth) {
             }
 
             if (cp == '\n') {
-                if (typeAllowed && passTextFilter(currentLine.c_str())) {
+                if (lineAllowed) {
                     buf.append(currentLine.c_str());
                     bool addNewline = ((s + c_len) < e) || (logIndex < logs.size() - 1);
                     if (addNewline) buf.append("\n");
@@ -391,6 +397,7 @@ void OutputWindow::rebuildBuffer(float wrapWidth) {
                 currentLineWidth = 0.0f;
                 isFirstLine = false;
                 s += c_len;
+                lineAllowed = isLineAllowed(s, indentation);
                 continue;
             }
 
@@ -399,7 +406,7 @@ void OutputWindow::rebuildBuffer(float wrapWidth) {
 
             // Wrap before adding this codepoint if it overflows
             if (currentLineWidth + cw > wrapWidth && !currentLine.empty()) {
-                if (typeAllowed && passTextFilter(currentLine.c_str())) {
+                if (lineAllowed) {
                     buf.append(currentLine.c_str());
                     buf.append("\n");
                     lineOffsets.push_back(buf.size());
@@ -420,7 +427,7 @@ void OutputWindow::rebuildBuffer(float wrapWidth) {
         }
 
         if (!currentLine.empty()) {
-            if (typeAllowed && passTextFilter(currentLine.c_str())) {
+            if (lineAllowed) {
                 buf.append(currentLine.c_str());
                 bool appendNewlineBetweenLogs = (logIndex < logs.size() - 1);
                 if (appendNewlineBetweenLogs) {
