@@ -2055,6 +2055,7 @@ void editor::GraphEditorWindow::drawCanvas(Instance& instance) {
             if (!added.empty()) {
                 instance.canvas.select(added);
                 edit(instance);
+                ImGui::SetWindowFocus();
             }
         }
         ImGui::EndDragDropTarget();
