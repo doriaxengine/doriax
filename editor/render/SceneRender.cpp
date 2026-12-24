@@ -1287,8 +1287,8 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
 
                 OBB instOBB = getInstanceOBB(selectedInstanceEntity, selectedInstanceIndex);
                 if (!instOBB.isNull()){
-                    // Gizmo is centered on the instance OBB center (world space); its
-                    // orientation must match getInstanceOBB (see getInstanceWorldRotation).
+                    // Gizmo is centered on the instance OBB center (world space), with
+                    // the orientation of getInstanceWorldRotation.
                     gizmoStartPosition = instOBB.getCenter();
                     cursorStartOffset = gizmoStartPosition - rretrun.point;
                     rotationStartOffset = getInstanceWorldRotation(*instTransform, *instmesh, inst);
@@ -2803,8 +2803,8 @@ void editor::SceneRender::clearInstanceSelection(){
 }
 
 Quaternion editor::SceneRender::getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const{
-    // Billboard mode overrides per-instance rotation at render time, so mirror that
-    // here by not composing inst.rotation into the picking/gizmo orientation.
+    // Billboard mode overrides per-instance rotation at render time. The gizmo keeps
+    // the entity's axes, or they would turn with the camera.
     if (instmesh.instancedBillboard){
         return transform.worldRotation;
     }
@@ -2823,13 +2823,15 @@ OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool v
     if (instanceIndex < 0 || instanceIndex >= (int)instmesh.instances.size()) return OBB();
 
     const InstanceData& inst = instmesh.instances[instanceIndex];
-    // For billboard meshes the per-instance rotation is ignored at render time, so
-    // skip it here too to keep the OBB aligned with what is actually drawn.
-    Matrix4 rotMatrix = instmesh.instancedBillboard
-        ? Matrix4()
-        : inst.rotation.getRotationMatrix();
+    Quaternion rotation = inst.rotation;
+    if (instmesh.instancedBillboard){
+        // turned to the camera as it is drawn
+        if (const CameraComponent* renderCamera = scene->findComponent<CameraComponent>(scene->getRenderCamera())){
+            rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, *renderCamera);
+        }
+    }
     Matrix4 instanceMatrix = Matrix4::translateMatrix(inst.position)
-                             * rotMatrix
+                             * rotation.getRotationMatrix()
                              * Matrix4::scaleMatrix(inst.scale);
 
     AABB localAABB = mesh.verticesAABB;

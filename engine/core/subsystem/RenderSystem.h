@@ -1389,6 +1389,9 @@ namespace doriax{
 		// near/far as rendered, perspective keeps 0 < near < far
 		static Vector2 getCameraNearFar(const CameraComponent& camera);
 
+		// world rotation of billboard instances
+		static Quaternion getInstancedBillboardRotation(const InstancedMeshComponent& instmesh, const CameraComponent& camera);
+
 		// copies the stacked scene composite to the swapchain (Engine::endCompositeFramebuffer)
 		void presentFramebufferToSwapchain(Framebuffer* source);
 

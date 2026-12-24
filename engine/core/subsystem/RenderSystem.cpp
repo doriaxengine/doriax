@@ -13309,18 +13309,7 @@ void RenderSystem::updateInstancedMesh(InstancedMeshComponent& instmesh, MeshCom
 
     Quaternion bRotation;
     if (instmesh.instancedBillboard){
-        Matrix4 m1 = camera.viewMatrix.inverse();
-        if (instmesh.instancedCylindricalBillboard){
-            // around Y only, to the camera's back, its right looking down
-            Vector3 back(m1.get(2, 0), 0.0f, m1.get(2, 2));
-            if (back.normalizeL() <= 0.0001f){
-                back = Vector3(m1.get(0, 0), 0.0f, m1.get(0, 2)).normalized().crossProduct(Vector3(0, 1, 0));
-            }
-            bRotation = Quaternion(Vector3(0, 1, 0).crossProduct(back), Vector3(0, 1, 0), back);
-        }else{
-            bRotation.fromRotationMatrix(m1);
-        }
-        bRotation = transform.worldRotation.inverse() * bRotation;
+        bRotation = transform.worldRotation.inverse() * getInstancedBillboardRotation(instmesh, camera);
     }
 
     // Not AABB::ZERO: that is a finite box at the origin, so merging into it stretches every
@@ -13412,6 +13401,23 @@ void RenderSystem::sortInstancedMesh(InstancedMeshComponent& instmesh, MeshCompo
 
     if (mesh.loaded)
         instmesh.needUpdateBuffer = true;
+}
+
+Quaternion RenderSystem::getInstancedBillboardRotation(const InstancedMeshComponent& instmesh, const CameraComponent& camera){
+    Matrix4 m1 = camera.viewMatrix.inverse();
+    if (instmesh.instancedCylindricalBillboard){
+        // around Y only, to the camera's back, its right looking down
+        Vector3 back(m1.get(2, 0), 0.0f, m1.get(2, 2));
+        if (back.normalizeL() <= 0.0001f){
+            back = Vector3(m1.get(0, 0), 0.0f, m1.get(0, 2)).normalized().crossProduct(Vector3(0, 1, 0));
+        }
+        return Quaternion(Vector3(0, 1, 0).crossProduct(back), Vector3(0, 1, 0), back);
+    }
+
+    Quaternion rotation;
+    rotation.fromRotationMatrix(m1);
+
+    return rotation;
 }
 
 Vector2 RenderSystem::getCameraNearFar(const CameraComponent& camera){
