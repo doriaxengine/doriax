@@ -589,6 +589,13 @@ bool editor::CodeEditor::loadFileContent(EditorInstance& instance) {
 
         std::string content;
         if (!readFile(fullPath, content, &instance.crlf)) return false;
+        instance.lastWriteTime = fs::last_write_time(fullPath);
+
+        // binary, as git tells it: a save would break it
+        if (content.find('\0') < 8000) {
+            Out::warning("'%s' is not a text file", FileUtils::pathToGenericUtf8(instance.filepath).c_str());
+            return false;
+        }
 
         instance.editor->SetText(content);
         instance.savedUndoIndex = instance.editor->GetUndoIndex();
