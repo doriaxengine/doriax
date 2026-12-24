@@ -1792,7 +1792,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             sceneProject->sceneRender->mouseHoverEvent(x, y);
         }
 
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !draggingMouse[sceneId] && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
+        // moving the view starts no left drag, but one under way goes on
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && (mouseLeftDown || !draggingMouse[sceneId]) && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
             if (!mouseLeftDown){
                 mouseLeftStartPos = Vector2(logicalX, logicalY);
                 mouseLeftDown = true;
