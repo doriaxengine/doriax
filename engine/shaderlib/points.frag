@@ -6,6 +6,8 @@ out vec4 g_finalColor;
     in float v_pointrotation;
 #endif
 
+in float v_pointflip;
+
 #ifdef HAS_VERTEX_COLOR_VEC3
     in vec3 v_color;
 #endif
@@ -45,22 +47,27 @@ vec4 getVertexColor(){
    return color;
 }
 
+// from the top left corner, also in a Y-flipped pass
+vec2 getPointCoord(){
+    vec2 coord = gl_PointCoord;
+    if (v_pointflip > 0.5)
+        coord.y = 1.0 - coord.y;
+    #ifdef HAS_TEXTURE
+        if (v_pointrotation != 0.0){
+            coord = vec2(cos(v_pointrotation) * (coord.x - 0.5) + sin(v_pointrotation) * (coord.y - 0.5) + 0.5,
+                         cos(v_pointrotation) * (coord.y - 0.5) - sin(v_pointrotation) * (coord.x - 0.5) + 0.5);
+        }
+        #ifdef HAS_TEXTURERECT
+            coord = coord * v_texturerect.zw + v_texturerect.xy;
+        #endif
+    #endif
+    return coord;
+}
+
 vec4 getBaseColor(){
     vec4 baseColor = vec4(1.0, 1.0, 1.0, 1.0);
     #ifdef HAS_TEXTURE
-
-        vec2 resultCoord = gl_PointCoord;
-
-        if (v_pointrotation != 0.0){
-            resultCoord = vec2(cos(v_pointrotation) * (resultCoord.x - 0.5) + sin(v_pointrotation) * (resultCoord.y - 0.5) + 0.5,
-                            cos(v_pointrotation) * (resultCoord.y - 0.5) - sin(v_pointrotation) * (resultCoord.x - 0.5) + 0.5);
-        }
-
-        #ifdef HAS_TEXTURERECT
-            resultCoord = resultCoord * v_texturerect.zw + v_texturerect.xy;
-        #endif
-
-        baseColor *= sRGBToLinear(texture(sampler2D(u_pointsTexture, u_points_smp), resultCoord));
+        baseColor *= sRGBToLinear(texture(sampler2D(u_pointsTexture, u_points_smp), getPointCoord()));
     #endif
     return baseColor * getVertexColor();
 }
@@ -73,16 +80,7 @@ vec4 getBaseColor(){
         #ifdef HOOK_FRAGMENT_POSITION
             context.worldPosition = v_hookPosition;
         #endif
-        context.uv1 = gl_PointCoord;
-        #ifdef HAS_TEXTURE
-            if (v_pointrotation != 0.0){
-                context.uv1 = vec2(cos(v_pointrotation) * (gl_PointCoord.x - 0.5) + sin(v_pointrotation) * (gl_PointCoord.y - 0.5) + 0.5,
-                                   cos(v_pointrotation) * (gl_PointCoord.y - 0.5) - sin(v_pointrotation) * (gl_PointCoord.x - 0.5) + 0.5);
-            }
-            #ifdef HAS_TEXTURERECT
-                context.uv1 = context.uv1 * v_texturerect.zw + v_texturerect.xy;
-            #endif
-        #endif
+        context.uv1 = getPointCoord();
         context.color = getVertexColor();
         context.textureColor = vec4(1.0);
         #ifdef HAS_TEXTURE
