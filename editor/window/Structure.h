@@ -93,7 +93,7 @@ namespace doriax::editor{
         std::unordered_set<const TreeNode*> revealOpenNodes;
         const TreeNode* revealTargetNode = nullptr;
 
-        std::vector<Entity> getTopLevelSelectedEntities(Entity draggedEntity);
+        std::vector<Entity> getTopLevelSelectedEntities(Entity draggedEntity, bool skipPlayCreated = false);
         std::vector<Entity> getMovableDraggedEntities(Entity draggedEntity, const TreeNode& targetNode, InsertionType type);
         void moveDraggedEntitiesToTarget(const std::vector<Entity>& draggedEntities, Entity target, InsertionType type);
         void moveDraggedEntitiesToRootLevel(const std::vector<Entity>& draggedEntities, const std::unordered_set<Entity>& entitiesSet);

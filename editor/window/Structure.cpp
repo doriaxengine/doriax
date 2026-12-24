@@ -73,13 +73,22 @@ static std::string getNodeLabel(const editor::TreeNode& node) {
     return node.name.empty() ? "(" + std::to_string(node.id) + ")" : node.name;
 }
 
-std::vector<Entity> editor::Structure::getTopLevelSelectedEntities(Entity draggedEntity) {
+std::vector<Entity> editor::Structure::getTopLevelSelectedEntities(Entity draggedEntity, bool skipPlayCreated) {
     SceneProject* sceneProject = project->getSelectedScene();
     if (!sceneProject || !sceneProject->scene) {
         return {draggedEntity};
     }
 
+    std::unordered_set<Entity> sceneEntitiesSet(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> selection = project->getSelectedEntities(sceneProject->id);
+    if (skipPlayCreated) {
+        selection.erase(
+            std::remove_if(selection.begin(), selection.end(), [&sceneEntitiesSet](Entity entity) {
+                return sceneEntitiesSet.count(entity) == 0;
+            }),
+            selection.end()
+        );
+    }
     if (selection.empty() || std::find(selection.begin(), selection.end(), draggedEntity) == selection.end()) {
         return {draggedEntity};
     }
@@ -90,7 +99,6 @@ std::vector<Entity> editor::Structure::getTopLevelSelectedEntities(Entity dragge
         result.push_back(draggedEntity);
     }
 
-    std::unordered_set<Entity> sceneEntitiesSet(sceneProject->entities.begin(), sceneProject->entities.end());
     std::unordered_map<Entity, size_t> entityOrder;
     size_t order = 0;
 
@@ -1725,16 +1733,8 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                 }
             }
             if (ImGui::MenuItem(ICON_FA_TRASH"  Delete", "Del / Backspace", false, !node.isScene && !node.isLocked)){
-                std::vector<Entity> entitiesToDelete = getTopLevelSelectedEntities(node.id);
-                // runtime entities are locked
-                entitiesToDelete.erase(
-                    std::remove_if(entitiesToDelete.begin(), entitiesToDelete.end(), [this](Entity entity) {
-                        return cachedPlayCreatedEntities.count(entity) > 0;
-                    }),
-                    entitiesToDelete.end()
-                );
-                CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DeleteEntityCmd(project, project->getSelectedSceneId(), entitiesToDelete));
-                entityDeleted = true;
+                std::vector<Entity> entitiesToDelete = getTopLevelSelectedEntities(node.id, true);
+                entityDeleted = CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DeleteEntityCmd(project, project->getSelectedSceneId(), entitiesToDelete));
             }
             if (!entityDeleted && !node.isScene && node.hasTransform) {
                 SceneProject* selectedScene = project->getSelectedScene();
