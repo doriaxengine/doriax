@@ -1251,7 +1251,9 @@ void editor::App::showAlert(){
                 ImGui::EndPopup();
                 return;
             }
+            ImGui::PushTextWrapPos(Theme::dpi(800.0f));
             ImGui::Text("%s", alert.message.c_str());
+            ImGui::PopTextWrapPos();
             if (!alert.note.empty()) {
                 ImGui::Spacing();
                 ImGui::TextColored(Theme::Colors::WarningText, "%s", alert.note.c_str());
@@ -2211,14 +2213,17 @@ void editor::App::show(){
 
     showAlert();
 
-    sceneSaveDialog.show();
-    projectSaveDialog.show();
-    exportWindow.show();
-    editorSettingsWindow.show();
-    aboutWindow.show();
-    projectSettingsWindow.show();
-    bundlesWindow.show();
-    scenesWindow.show();
+    // two modals would close each other, the dialogs wait
+    if (!isAlertOpen()) {
+        sceneSaveDialog.show();
+        projectSaveDialog.show();
+        exportWindow.show();
+        editorSettingsWindow.show();
+        aboutWindow.show();
+        projectSettingsWindow.show();
+        bundlesWindow.show();
+        scenesWindow.show();
+    }
 
     if (!projectLoading && !pendingProjectChange) {
         extensions.update(&project, resourcesWindow);
@@ -3290,6 +3295,10 @@ bool editor::App::recordsRecentProjects() const {
 
 bool editor::App::locksProjects() const {
     return !benchmarkEnabled && !instanceEnabled;
+}
+
+bool editor::App::isAlertOpen() const {
+    return alert.needShow;
 }
 
 bool editor::App::hasOpenDialog() const {

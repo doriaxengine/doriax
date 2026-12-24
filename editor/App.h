@@ -339,6 +339,7 @@ namespace doriax::editor{
         bool shouldSyncEngineApi() const override;
         bool recordsRecentProjects() const override;
         bool locksProjects() const override;
+        bool isAlertOpen() const;
         bool hasOpenDialog() const override;
         void updateResourcesPath() override;
         void requestDockspaceRebuild();

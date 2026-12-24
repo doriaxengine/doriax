@@ -117,7 +117,7 @@ void SpriteFromImagesDialog::drawPreview(float size) {
 }
 
 void SpriteFromImagesDialog::show() {
-    if (!m_isOpen) return;
+    if (!m_isOpen || Backend::getApp().isAlertOpen()) return;
 
     const char* popupName = ICON_FA_IMAGES " Create Sprite from Images##SpriteFromImagesModal";
     ImGui::OpenPopup(popupName);

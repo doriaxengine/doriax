@@ -269,7 +269,7 @@ TextureSlicerToolDialog::SliceResult TextureSlicerToolDialog::buildResult() {
 }
 
 void TextureSlicerToolDialog::show() {
-    if (!m_isOpen) return;
+    if (!m_isOpen || Backend::getApp().isAlertOpen()) return;
 
     const bool isTileset = (m_mode == Mode::TILESET);
     const char* popupTitle = isTileset

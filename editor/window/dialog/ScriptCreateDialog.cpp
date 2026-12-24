@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ScriptCreateDialog.h"
+#include "Backend.h"
 #include "logic/LogicNodes.h"
 #include "external/IconsFontAwesome6.h"
 #include "Scene.h"
@@ -397,7 +398,7 @@ void ScriptCreateDialog::selectExistingFile(bool selectHeader) {
 }
 
 void ScriptCreateDialog::show() {
-    if (!m_isOpen) return;
+    if (!m_isOpen || Backend::getApp().isAlertOpen()) return;
 
     const char* popupName = "Create Script##CreateScriptModal";
     ImGui::OpenPopup(popupName);

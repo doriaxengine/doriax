@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ComponentAddDialog.h"
+#include "Backend.h"
 #include "external/IconsFontAwesome6.h"
 #include "util/UIUtils.h"
 #include <cctype>
@@ -117,7 +118,7 @@ void ComponentAddDialog::open(
 }
 
 void ComponentAddDialog::show() {
-    if (!m_isOpen) return;
+    if (!m_isOpen || Backend::getApp().isAlertOpen()) return;
 
     ImGui::OpenPopup("Add new component##ComponentAddModal");
 

@@ -35,7 +35,9 @@ void LoadingWindow::show() {
     bool playing = app.getProject()->isPlaySessionActive();
     bool modal = progress.hasActiveBuilds && !ImGui::IsDragDropActive() && !playing;
 
-    if (modal && !wasShowing) {
+    // it would close the menu or dialog the user is in
+    const ImGuiPopupFlags anyPopup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+    if (modal && !wasShowing && !ImGui::IsPopupOpen(nullptr, anyPopup)) {
         ImGui::OpenPopup("Loading");
         wasShowing = true;
     }
