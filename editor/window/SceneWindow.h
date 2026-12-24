@@ -89,6 +89,8 @@ namespace doriax::editor {
         std::unordered_map<uint32_t, std::unordered_map<Entity, Entity>> structureSelectionParents;
 
         std::vector<uint32_t> closeSceneQueue;
+        // closed while it ran or was saved
+        uint32_t closeWhenStopped = NULL_PROJECT_SCENE;
 
         void handleCloseScene(uint32_t sceneId);
         void closeSceneInternal(uint32_t sceneId);

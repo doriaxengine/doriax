@@ -51,6 +51,13 @@ editor::SceneWindow::SceneWindow(Project* project) {
 
 void editor::SceneWindow::handleCloseScene(uint32_t sceneId) {
     SceneProject* sceneProject = project->getScene(sceneId);
+    if (sceneProject && sceneProject->playState != ScenePlayState::STOPPED) {
+        closeWhenStopped = sceneId;
+        if (sceneProject->playState != ScenePlayState::SAVING) {
+            project->stop(sceneId);
+        }
+        return;
+    }
     if (sceneProject) {
         project->checkUnsavedAndExecute(sceneId, [this, sceneId]() {
             closeSceneInternal(sceneId);
@@ -108,6 +115,7 @@ void editor::SceneWindow::resetProjectState() {
     hasNotification.clear();
     structureSelectionParents.clear();
     closeSceneQueue.clear();
+    closeWhenStopped = NULL_PROJECT_SCENE;
 }
 
 void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
@@ -2814,6 +2822,11 @@ void editor::SceneWindow::show() {
     if (!ImGui::GetDragDropPayload()) project->clearInnerHitMeshes();
 
     spriteFromImagesDialog.show();
+    if (closeWhenStopped != NULL_PROJECT_SCENE && !project->isAnyScenePlaying() && !project->isAnySceneLoading()) {
+        const uint32_t sceneId = closeWhenStopped;
+        closeWhenStopped = NULL_PROJECT_SCENE;
+        handleCloseScene(sceneId);
+    }
     for (uint32_t sceneId: closeSceneQueue){
         project->closeScene(sceneId);
     }
