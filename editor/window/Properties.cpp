@@ -3920,7 +3920,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
         char formatStr[32];
         snprintf(formatStr, sizeof(formatStr), "%d", (*sliderValues)[currentIndex]);
 
-        if (UIUtils::sliderInt(("##intslider_"+id).c_str(), &currentIndex, 0, static_cast<int>(sliderValues->size() - 1), formatStr)) {
+        // typed text would be the position in the list
+        if (UIUtils::sliderInt(("##intslider_"+id).c_str(), &currentIndex, 0, static_cast<int>(sliderValues->size() - 1), formatStr, ImGuiSliderFlags_NoInput)) {
             int newSliderValue = (*sliderValues)[currentIndex];
             for (Entity& entity : entities){
                 if (type == RowPropertyType::IntSlider) {
