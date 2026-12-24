@@ -108,6 +108,9 @@ namespace {
 
         for (const auto& keyNode : node) {
             if (!keyNode.IsMap()) {
+                // Backward compatibility: scenes saved before v0.8 stored the packed key.
+                // Remove this branch with support for them.
+                shaderKeys.push_back(ShaderPool::normalizeKey(ShaderPool::getStorageKey(keyNode.as<uint64_t>())));
                 continue;
             }
             ShaderType shaderType;
