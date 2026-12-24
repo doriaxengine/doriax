@@ -2774,7 +2774,8 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
         ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoDocking |
-        ImGuiWindowFlags_NoSavedSettings;
+        ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoNavInputs;
 
     ImGui::Begin("##SceneFullscreen", nullptr, flags);
     ImGui::PopStyleVar(3);
@@ -2868,7 +2869,9 @@ void editor::SceneWindow::show() {
         if (hasNotification[sceneProject.id]) {
             App::pushTabNotificationStyle();
         }
-        ImGuiWindowFlags windowFlags = hasNotification[sceneProject.id] ? ImGuiWindowFlags_UnsavedDocument : 0;
+        // keys belong to the scene, Space would press a focused Play button
+        ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoNavInputs;
+        if (hasNotification[sceneProject.id]) windowFlags |= ImGuiWindowFlags_UnsavedDocument;
         ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), ImVec2(FLT_MAX, FLT_MAX));
         // docked tabs keep the colors pushed at Begin, so scenes stand out from file tabs
         ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::SceneTabText);
