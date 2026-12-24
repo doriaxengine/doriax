@@ -1723,13 +1723,8 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
             ImGui::Separator();
             bool entityDeleted = false;
             if (ImGui::MenuItem(ICON_FA_COPY"  Duplicate", "Ctrl+D", false, !node.isScene && !node.isLocked)){
-                if (!node.isScene){
-                    std::vector<Entity> entitiesToDuplicate = project->getSelectedEntities(project->getSelectedSceneId());
-                    if (entitiesToDuplicate.empty() || !project->isSelectedEntity(project->getSelectedSceneId(), node.id)){
-                        entitiesToDuplicate = {node.id};
-                    }
-                    CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DuplicateEntityCmd(project, project->getSelectedSceneId(), entitiesToDuplicate));
-                }
+                std::vector<Entity> entitiesToDuplicate = getTopLevelSelectedEntities(node.id, true);
+                CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DuplicateEntityCmd(project, project->getSelectedSceneId(), entitiesToDuplicate));
             }
             if (ImGui::MenuItem(ICON_FA_TRASH"  Delete", "Del / Backspace", false, !node.isScene && !node.isLocked)){
                 std::vector<Entity> entitiesToDelete = getTopLevelSelectedEntities(node.id, true);
