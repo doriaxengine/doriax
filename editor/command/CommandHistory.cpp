@@ -10,13 +10,19 @@ using namespace doriax;
 
 std::function<void(size_t, bool)> editor::CommandHistory::onSceneModified = nullptr;
 
+static void deleteFrom(std::vector<editor::Command*>& list, size_t start){
+    for (size_t i = start; i < list.size(); i++){
+        delete list[i];
+    }
+    list.resize(start);
+}
+
 editor::CommandHistory::CommandHistory(size_t sceneId): sceneId(sceneId){
 }
 
 editor::CommandHistory::~CommandHistory(){
-    for (int i = 0; i < list.size(); i++){
-        delete list[i];
-    }
+    deleteFrom(list, 0);
+    deleteFrom(editList, 0);
 }
 
 bool editor::CommandHistory::addCommand(editor::Command* cmd){
@@ -28,13 +34,7 @@ bool editor::CommandHistory::addCommand(editor::Command* cmd){
         return true;
     }
     if (cmd->execute()){
-        if (index < list.size()){
-            for (auto it = list.begin() + index; it != list.end(); ++it) {
-                delete *it;
-            }
-
-            list.erase(list.begin() + index, list.end());
-        }
+        deleteFrom(list, index);
 
         if (list.size() > 0 && list.back()->canMerge() && cmd->canMerge()){
             if (cmd->mergeWith(list.back())){
@@ -130,16 +130,38 @@ bool editor::CommandHistory::canRedo() const{
 }
 
 void editor::CommandHistory::forEach(const std::function<void(Command*)>& function) const{
-    for (Command* command : list){
-        function(command);
+    for (const std::vector<Command*>* commands : {&editList, &list}){
+        for (Command* command : *commands){
+            function(command);
+        }
     }
 }
 
 void editor::CommandHistory::clear(){
-    for (int i = 0; i < list.size(); i++){
-        delete list[i];
-    }
-    list.clear();
+    deleteFrom(list, 0);
     index = 0;
+    totalRevision++;
+}
+
+void editor::CommandHistory::beginPlay(){
+    if (playing) return;
+
+    playing = true;
+    list.swap(editList);
+    std::swap(index, editIndex);
+}
+
+void editor::CommandHistory::endPlay(){
+    if (!playing) return;
+
+    playing = false;
+    // an entity made in Play stays, a redo could need its id
+    if (!list.empty()){
+        deleteFrom(editList, editIndex);
+    }
+    deleteFrom(list, 0);
+    list.swap(editList);
+    std::swap(index, editIndex);
+    editIndex = 0;
     totalRevision++;
 }

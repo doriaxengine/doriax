@@ -9315,6 +9315,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
             // an assignment would keep the old snapshot in memory
             sceneProject->playStateSnapshot.reset();
+            CommandHandle::get(sceneProject->id)->endPlay();
             sceneProject->playStateKeys.clear();
             sceneProject->playStateEntities.clear();
         }
@@ -14548,6 +14549,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
                 // only here, the scene can be edited until now
                 sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                CommandHandle::get(sceneId)->beginPlay();
                 sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
                 // Play reuses the edit-time Scene, so anything alive now is authored or engine
                 // owned. Whatever appears later belongs to the play session.

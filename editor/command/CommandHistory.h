@@ -16,6 +16,10 @@ namespace doriax::editor{
     private:
         std::vector<Command*> list;
         size_t index = 0; // real index is (index-1)
+        // the ones from before Play, while it runs
+        std::vector<Command*> editList;
+        size_t editIndex = 0;
+        bool playing = false;
         static uint64_t totalRevision;
         size_t sceneId = 0;
 
@@ -43,6 +47,10 @@ namespace doriax::editor{
         bool canRedo() const;
 
         void clear();
+
+        // Play has steps of its own, gone at Stop
+        void beginPlay();
+        void endPlay();
 
         // every command it keeps, done or undone
         void forEach(const std::function<void(Command*)>& function) const;
