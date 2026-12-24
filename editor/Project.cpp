@@ -10509,6 +10509,15 @@ editor::SceneDisplaySettings editor::Project::getDisplaySettings(const Scene* sc
     return SceneDisplaySettings();
 }
 
+// a light, camera or sound the display options leave with an icon to click
+bool editor::Project::hasShownIcon(Scene* scene, Entity entity) const{
+    const SceneDisplaySettings settings = getDisplaySettings(scene);
+    return scene->findComponent<Light2DComponent>(entity) ||
+        (scene->findComponent<LightComponent>(entity) && !settings.hideLightIcons) ||
+        (scene->findComponent<CameraComponent>(entity) && !settings.hideCameraView) ||
+        (scene->findComponent<SoundComponent>(entity) && !settings.hideSoundIcons);
+}
+
 AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
@@ -10535,10 +10544,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
         const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
         aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
-    }else if (signature.test(scene->getComponentId<LightComponent>()) ||
-              signature.test(scene->getComponentId<Light2DComponent>()) ||
-              signature.test(scene->getComponentId<CameraComponent>()) ||
-              signature.test(scene->getComponentId<SoundComponent>())){
+    }else if (hasShownIcon(scene, entity)){
         Transform& transform = scene->getComponent<Transform>(entity);
         float size = 16.0f;
         SceneRender* editorRender = nullptr;
@@ -10562,7 +10568,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
             }
         }
         aabb = transform.modelMatrix * AABB(-size, -size, -size, size, size, size);
-    }else if (signature.test(scene->getComponentId<Occluder2DComponent>())){
+    }else if (signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
         const Occluder2DComponent& occluder = scene->getComponent<Occluder2DComponent>(entity);
         Transform& transform = scene->getComponent<Transform>(entity);
 
@@ -10645,12 +10651,9 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
         const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
         aabb = AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
-    }else if (signature.test(scene->getComponentId<LightComponent>()) ||
-              signature.test(scene->getComponentId<Light2DComponent>()) ||
-              signature.test(scene->getComponentId<CameraComponent>()) ||
-              signature.test(scene->getComponentId<SoundComponent>())){
+    }else if (hasShownIcon(scene, entity)){
         aabb = AABB::ZERO;
-    }else if (signature.test(scene->getComponentId<Occluder2DComponent>())){
+    }else if (signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
         const Occluder2DComponent& occluder = scene->getComponent<Occluder2DComponent>(entity);
         aabb.setNull();
         if (occluder.shape == Occluder2DShape::POLYGON && occluder.points.size() > 0){

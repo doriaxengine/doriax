@@ -519,6 +519,7 @@ namespace doriax::editor{
         void warnChildSceneCamera(const SceneProject* runtime) const;
         Ray screenToRayFromCamera(const CameraComponent& camera, float x, float y) const;
         SceneDisplaySettings getDisplaySettings(const Scene* scene) const;
+        bool hasShownIcon(Scene* scene, Entity entity) const;
         AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const;
         AABB getEntityLocalAABB(Scene* scene, Entity entity) const;
         // render: the scene's view, whose hidden gizmos are skipped
