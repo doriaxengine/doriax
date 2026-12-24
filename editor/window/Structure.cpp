@@ -79,18 +79,22 @@ std::vector<Entity> editor::Structure::getTopLevelSelectedEntities(Entity dragge
         return {draggedEntity};
     }
 
-    std::unordered_set<Entity> sceneEntitiesSet(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> selection = project->getSelectedEntities(sceneProject->id);
+    if (std::find(selection.begin(), selection.end(), draggedEntity) == selection.end()) {
+        return {draggedEntity};
+    }
+
+    std::unordered_set<Entity> sceneEntitiesSet(sceneProject->entities.begin(), sceneProject->entities.end());
     if (skipPlayCreated) {
+        if (sceneEntitiesSet.count(draggedEntity) == 0) {
+            return {draggedEntity};
+        }
         selection.erase(
             std::remove_if(selection.begin(), selection.end(), [&sceneEntitiesSet](Entity entity) {
                 return sceneEntitiesSet.count(entity) == 0;
             }),
             selection.end()
         );
-    }
-    if (selection.empty() || std::find(selection.begin(), selection.end(), draggedEntity) == selection.end()) {
-        return {draggedEntity};
     }
 
     std::vector<Entity> result = Project::getTopLevelEntities(sceneProject->scene, selection);
