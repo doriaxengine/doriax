@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1794,66 +1795,63 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                     (selectedScene->sceneType == SceneType::SCENE_2D || selectedScene->sceneType == SceneType::SCENE_3D);
 
                 if (allowPhysicsBody) {
-                    ComponentType bodyType = selectedScene->sceneType == SceneType::SCENE_3D ? ComponentType::Body3DComponent : ComponentType::Body2DComponent;
-                    Signature signature = selectedScene->scene->getSignature(node.id);
-                    bool hasBody = false;
+                    Scene* scene = selectedScene->scene;
+                    const uint32_t sceneId = selectedScene->id;
+                    const bool is3D = selectedScene->sceneType == SceneType::SCENE_3D;
 
-                    if (bodyType == ComponentType::Body3DComponent) {
-                        hasBody = signature.test(selectedScene->scene->getComponentId<Body3DComponent>());
+                    // the clicked entity goes with its selection
+                    std::vector<Entity> targets = {node.id};
+                    if (project->isSelectedEntity(sceneId, node.id)) targets = project->getSelectedEntities(sceneId);
+
+                    auto has = [scene](Entity entity, ComponentId component) {
+                        return scene->getSignature(entity).test(component);
+                    };
+                    auto addItem = [&](const char* label, ComponentType type, const std::function<bool(Entity)>& canAdd) {
+                        if (!ImGui::MenuItem(label, nullptr, false, !node.isLocked && canAdd(node.id))) return;
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                        for (Entity entity : targets) {
+                            if (!scene->findComponent<Transform>(entity) || !canAdd(entity)) continue;
+                            if (cachedPlayCreatedEntities.count(entity) || ProjectUtils::isEntityLocked(scene, entity)) continue;
+                            multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, type));
+                            if (type == ComponentType::InstancedMeshComponent) {
+                                std::vector<InstanceData> initialInstances = { InstanceData() };
+                                multiCmd->addPropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, type, "instances", initialInstances);
+                            }
+                        }
+                        CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd);
+                    };
+
+                    if (is3D) {
+                        addItem(ICON_FA_DUMBBELL "  Add Physics Body", ComponentType::Body3DComponent, [&](Entity entity) {
+                            return !has(entity, scene->getComponentId<Body3DComponent>());
+                        });
+                        addItem(ICON_FA_PERSON_WALKING "  Add 3D Character", ComponentType::Character3DComponent, [&](Entity entity) {
+                            return !has(entity, scene->getComponentId<Character3DComponent>());
+                        });
+                        addItem(ICON_FA_SHIRT "  Add 3D Soft Body", ComponentType::SoftBody3DComponent, [&](Entity entity) {
+                            return has(entity, scene->getComponentId<MeshComponent>()) && !has(entity, scene->getComponentId<SoftBody3DComponent>());
+                        });
+                        addItem(ICON_FA_PERSON_FALLING "  Add 3D Ragdoll", ComponentType::Ragdoll3DComponent, [&](Entity entity) {
+                            const ModelComponent* ragdollModel = scene->findComponent<ModelComponent>(entity);
+                            return ragdollModel && !ragdollModel->bonesNameMapping.empty() && !has(entity, scene->getComponentId<Ragdoll3DComponent>());
+                        });
                     } else {
                         // a 2D character has no body of its own
-                        hasBody = signature.test(selectedScene->scene->getComponentId<Body2DComponent>())
-                            || signature.test(selectedScene->scene->getComponentId<Character2DComponent>());
+                        auto canAddBody2D = [&](Entity entity) {
+                            return !has(entity, scene->getComponentId<Body2DComponent>()) && !has(entity, scene->getComponentId<Character2DComponent>());
+                        };
+                        addItem(ICON_FA_DUMBBELL "  Add Physics Body", ComponentType::Body2DComponent, canAddBody2D);
+                        addItem(ICON_FA_PERSON_WALKING "  Add 2D Character", ComponentType::Character2DComponent, canAddBody2D);
+                        addItem(ICON_FA_CIRCLE_HALF_STROKE "  Add 2D Occluder", ComponentType::Occluder2DComponent, [&](Entity entity) {
+                            return !has(entity, scene->getComponentId<Occluder2DComponent>())
+                                && (has(entity, scene->getComponentId<SpriteComponent>()) || has(entity, scene->getComponentId<TilemapComponent>()));
+                        });
                     }
 
-                    if (ImGui::MenuItem(ICON_FA_DUMBBELL "  Add Physics Body", nullptr, false, !node.isLocked && !hasBody)) {
-                        CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, bodyType));
-                    }
-
-                    if (selectedScene->sceneType == SceneType::SCENE_3D) {
-                        bool hasCharacter = signature.test(selectedScene->scene->getComponentId<Character3DComponent>());
-                        if (ImGui::MenuItem(ICON_FA_PERSON_WALKING "  Add 3D Character", nullptr, false, !node.isLocked && !hasCharacter)) {
-                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Character3DComponent));
-                        }
-
-                        bool canAddSoftBody = signature.test(selectedScene->scene->getComponentId<MeshComponent>())
-                            && !signature.test(selectedScene->scene->getComponentId<SoftBody3DComponent>());
-                        if (ImGui::MenuItem(ICON_FA_SHIRT "  Add 3D Soft Body", nullptr, false, !node.isLocked && canAddSoftBody)) {
-                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::SoftBody3DComponent));
-                        }
-
-                        ModelComponent* ragdollModel = selectedScene->scene->findComponent<ModelComponent>(node.id);
-                        bool canAddRagdoll = ragdollModel && !ragdollModel->bonesNameMapping.empty()
-                            && !signature.test(selectedScene->scene->getComponentId<Ragdoll3DComponent>());
-                        if (ImGui::MenuItem(ICON_FA_PERSON_FALLING "  Add 3D Ragdoll", nullptr, false, !node.isLocked && canAddRagdoll)) {
-                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Ragdoll3DComponent));
-                        }
-                    }
-
-                    if (selectedScene->sceneType == SceneType::SCENE_2D) {
-                        bool canAddCharacter = !signature.test(selectedScene->scene->getComponentId<Character2DComponent>())
-                            && !signature.test(selectedScene->scene->getComponentId<Body2DComponent>());
-                        if (ImGui::MenuItem(ICON_FA_PERSON_WALKING "  Add 2D Character", nullptr, false, !node.isLocked && canAddCharacter)) {
-                            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Character2DComponent));
-                        }
-                    }
-
-                    bool canAddOccluder2D = selectedScene->sceneType == SceneType::SCENE_2D
-                        && !signature.test(selectedScene->scene->getComponentId<Occluder2DComponent>())
-                        && (signature.test(selectedScene->scene->getComponentId<SpriteComponent>())
-                            || signature.test(selectedScene->scene->getComponentId<TilemapComponent>()));
-                    if (ImGui::MenuItem(ICON_FA_CIRCLE_HALF_STROKE "  Add 2D Occluder", nullptr, false, !node.isLocked && canAddOccluder2D)) {
-                        CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new AddComponentCmd(project, project->getSelectedSceneId(), node.id, ComponentType::Occluder2DComponent));
-                    }
-
-                    bool hasMesh = signature.test(selectedScene->scene->getComponentId<MeshComponent>());
-                    bool hasInstanced = signature.test(selectedScene->scene->getComponentId<InstancedMeshComponent>());
-                    if (hasMesh && ImGui::MenuItem(ICON_FA_LAYER_GROUP "  Add Instanced Mesh", nullptr, false, !node.isLocked && !hasInstanced)) {
-                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
-                        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, project->getSelectedSceneId(), node.id, ComponentType::InstancedMeshComponent));
-                        std::vector<InstanceData> initialInstances = { InstanceData() };
-                        multiCmd->addPropertyCmd<std::vector<InstanceData>>(project, project->getSelectedSceneId(), node.id, ComponentType::InstancedMeshComponent, "instances", initialInstances);
-                        CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(multiCmd);
+                    if (has(node.id, scene->getComponentId<MeshComponent>())) {
+                        addItem(ICON_FA_LAYER_GROUP "  Add Instanced Mesh", ComponentType::InstancedMeshComponent, [&](Entity entity) {
+                            return has(entity, scene->getComponentId<MeshComponent>()) && !has(entity, scene->getComponentId<InstancedMeshComponent>());
+                        });
                     }
                 }
             }
