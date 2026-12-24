@@ -441,7 +441,7 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
                         (unsigned int)spriteanim.frameTimeIndex < spriteanim.framesTimeSize){
                     // shown again, another animation may have changed the frame meanwhile
                     setSpriteTextureRect(mesh, sprite, spriteanim);
-                }else{
+                }else if (newRun){
                     spriteActionStart(mesh, sprite, spriteanim);
                     // the first update skips the frames before the start time
                     spriteanim.spriteFrameCount = startTime * 1000;
@@ -647,6 +647,8 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 const float duration = getFrameDuration(animcomp->actions[i]);
                 if (isignature.test(scene->getComponentId<AnimationComponent>())){
                     setNestedTime(child, *iaction, duration);
+                }else if (isignature.test(scene->getComponentId<SpriteAnimationComponent>())){
+                    scene->getComponent<SpriteAnimationComponent>(child).timeSet = true;
                 }
 
                 float frameDuration = duration / iaction->speed;
@@ -856,6 +858,11 @@ void ActionSystem::spriteActionStop(SpriteAnimationComponent& spriteanim){
 }
 
 bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+    if (spriteanim.timeSet){
+        spriteanim.timeSet = false;
+        return spriteActionSeek(entity, action, mesh, sprite, spriteanim);
+    }
+
     // a negative speed holds the frame, zero time frames included
     double step = dt * action.speed * action.parentSpeed;
     if (step <= 0){
@@ -896,6 +903,42 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
             break;
     }
 
+    return false;
+}
+
+// the frame of the action's time, which an animation can hold or take back
+bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+    if (spriteanim.framesSize == 0 || spriteanim.framesTimeSize == 0){
+        return false;
+    }
+
+    auto frameTime = [&](unsigned int frame){
+        return std::max(0, spriteanim.framesTime[frame % spriteanim.framesTimeSize]);
+    };
+
+    double time = std::max(0.0, action.timecount * 1000.0);
+    if (spriteanim.loop){
+        double total = 0;
+        for (unsigned int i = 0; i < spriteanim.framesSize; i++){
+            total += frameTime(i);
+        }
+        time = (total > 0) ? std::fmod(time, total) : 0;
+    }
+
+    unsigned int frame = 0;
+    while (frame + 1 < spriteanim.framesSize && time >= frameTime(frame)){
+        time -= frameTime(frame++);
+    }
+
+    spriteanim.frameIndex = frame;
+    spriteanim.frameTimeIndex = frame % spriteanim.framesTimeSize;
+    spriteanim.spriteFrameCount = (float)time;
+    setSpriteTextureRect(mesh, sprite, spriteanim);
+
+    if (!spriteanim.loop && frame == spriteanim.framesSize - 1){
+        actionStop(entity);
+        return true;
+    }
     return false;
 }
 

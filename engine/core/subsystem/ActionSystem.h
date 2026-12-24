@@ -107,6 +107,8 @@ namespace doriax{
 		// true when it stopped the action: onStop ran
 		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
 
+		bool spriteActionSeek(Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
+
 		void timedActionStop(TimedActionComponent& timedaction);
 		// true when a non-looping action reached its end
 		bool timedActionUpdate(double dt, Entity entity, ActionComponent& action, TimedActionComponent& timedaction);

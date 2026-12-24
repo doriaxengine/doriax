@@ -1314,6 +1314,11 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
         frameRect = normalizeTileRect(frameRect, texture.getWidth(), texture.getHeight());
     }
 
+    // a held frame is written every update
+    if (!sprite.needUpdateFrameRect && mesh.submeshes[0].textureRect == frameRect){
+        return;
+    }
+
     if (changesSpriteInset(sprite, mesh.submeshes[0].textureRect, frameRect)){
         sprite.needUpdateSprite = true;
     }

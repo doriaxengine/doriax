@@ -22,6 +22,7 @@ namespace doriax{
         int frameTimeIndex = 0;
 
         float spriteFrameCount = 0; // ms into the current frame, fractions kept between updates
+        bool timeSet = false; // an animation set the time of this update
     };
     
 }
