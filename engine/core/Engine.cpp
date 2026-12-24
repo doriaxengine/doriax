@@ -1920,6 +1920,14 @@ static bool isSubmitKey(int key){
     return key == D_KEY_ENTER || key == D_KEY_KP_ENTER || key == D_KEY_SPACE;
 }
 
+// a text field gets these as characters
+static bool isTypedKey(int key, int mods){
+    if ((mods & (D_MODIFIER_CONTROL | D_MODIFIER_SUPER)) && !(mods & D_MODIFIER_ALT))
+        return false;
+    return (key >= D_KEY_SPACE && key <= D_KEY_WORLD_2) || (key >= D_KEY_KP_0 && key <= D_KEY_KP_ADD) ||
+        key == D_KEY_KP_EQUAL || key == D_KEY_BACKSPACE;
+}
+
 static NavigationDirection getKeyNavigation(int key, int mods){
     switch (key){
         case D_KEY_UP: return NavigationDirection::UP;
@@ -2118,6 +2126,8 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
 
     if (isSubmitKey(key)){
         uiEventReceived = pressSubmit(UI_KEYBOARD, key, repeat);
+        if (!repeat)
+            navigationSources.erase({UI_KEYBOARD, key});
     }else{
         uiEventReceived = navigateUI(getKeyNavigation(key, mods));
         // a key held since before the menu still lets go in gameplay;
@@ -2136,11 +2146,12 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
         taken = canSendUIEvents(*it) && (*it)->getSystem<UISystem>()->eventOnKeyDown(key, repeat, mods);
     }
     // and their release, as for the navigation
-    if (taken && !repeat)
+    if (!repeat && (taken || (isTypedKey(key, mods) && isTypingInUI())))
         navigationSources.insert({UI_KEYBOARD, key});
-    const bool owned = repeat && navigationSources.count({UI_KEYBOARD, key}) > 0;
+    if (taken || navigationSources.count({UI_KEYBOARD, key}) > 0)
+        uiEventReceived = true;
 
-    if (!ignoreEventsHandledByUI || !(uiEventReceived || taken || owned))
+    if (!ignoreEventsHandledByUI || !uiEventReceived)
         Engine::onKeyDown.call(key, repeat, mods);
     uiEventReceived = false;
     //-----------------
@@ -2153,10 +2164,9 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
     Input::setModifiers(mods); // Now it can be 0
     if (SceneManager::hasSplashScreen()) return;
 
-    if (isSubmitKey(key))
-        uiEventReceived = releaseSubmit(UI_KEYBOARD, key, true);
-    else
-        uiEventReceived = navigationSources.erase({UI_KEYBOARD, key}) > 0;
+    uiEventReceived = navigationSources.erase({UI_KEYBOARD, key}) > 0;
+    if (isSubmitKey(key) && releaseSubmit(UI_KEYBOARD, key, true))
+        uiEventReceived = true;
 
     if (!ignoreEventsHandledByUI || !uiEventReceived)
         Engine::onKeyUp.call(key, repeat, mods);
