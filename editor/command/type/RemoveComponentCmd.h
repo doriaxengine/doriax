@@ -33,6 +33,9 @@ namespace doriax::editor {
         std::vector<std::unique_ptr<DeleteEntityCmd>> ownedEntityDeletes;
         bool ownedEntitiesCaptured = false;
 
+        std::vector<Entity> transformOrder; // before the removal
+        std::vector<Entity> transformParents;
+
         ModifiedMark wasModified;
 
     public:

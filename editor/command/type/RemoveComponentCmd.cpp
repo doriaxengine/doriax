@@ -165,6 +165,14 @@ bool editor::RemoveComponentCmd::execute() {
             ownedDelete->execute();
         }
 
+        if (componentType == ComponentType::Transform){
+            transformOrder = ProjectUtils::getTransformOrder(scene);
+            transformParents.clear();
+            for (Entity entity : transformOrder){
+                transformParents.push_back(scene->getComponent<Transform>(entity).parent);
+            }
+        }
+
         for (RemoveComponentData& entityData : entities){
 
             EntityBundle* bundle = findSharedBundle(project, sceneId, entityData.entity);
@@ -230,6 +238,16 @@ void editor::RemoveComponentCmd::undo() {
             }
         }
 
+        if (componentType == ComponentType::Transform){
+            for (size_t i = 0; i < transformOrder.size(); i++){
+                if (scene->findComponent<Transform>(transformOrder[i])){
+                    scene->addEntityChild(transformParents[i], transformOrder[i], false);
+                }
+            }
+            ProjectUtils::sortTransformsByEntityOrder(scene, transformOrder);
+            ProjectUtils::sortEntitiesByTransformOrder(scene, sceneProject->entities);
+        }
+
         // Restore owned entities after their owner components are back. DeleteEntityCmd then
         // also repairs those components if an occupied ID forced a replacement allocation.
         for (auto ownedDelete = ownedEntityDeletes.rbegin();
@@ -266,6 +284,8 @@ bool editor::RemoveComponentCmd::mergeWith(Command* otherCommand){
                 entities.push_back(otherEntityData);
             }
 
+            transformOrder = otherCmd->transformOrder;
+            transformParents = otherCmd->transformParents;
             wasModified = otherCmd->wasModified;
 
             return true;
