@@ -363,10 +363,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_definitions("-DWITH_MINIAUDIO")
 
         if(EXISTS "${PROJECT_ROOT}/assets")
-            set(ASSETS_DEST_DIR ${CMAKE_BINARY_DIR}/$<CONFIG>/assets)
+            set(ASSETS_DEST_DIR $<TARGET_FILE_DIR:${APP_NAME}>/assets)
         endif()
         if(EXISTS "${PROJECT_ROOT}/lua")
-            set(LUA_DEST_DIR ${CMAKE_BINARY_DIR}/$<CONFIG>/lua)
+            set(LUA_DEST_DIR $<TARGET_FILE_DIR:${APP_NAME}>/lua)
         endif()
 
         set(PLATFORM_EXEC_FLAGS WIN32)
