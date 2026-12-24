@@ -3553,7 +3553,7 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v129: Clustered Lighting and fog lamps need fewer registers.
     // v130: waters with an adaptive grid, ocean waves and surf.
     // v131: SSR Intensity above 1, fog on a water seen from inside.
-    // v132: GTAO on Direct3D 11.
+    // v132: GTAO and shadow lookups on Direct3D 11.
     return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v132";
 }
 

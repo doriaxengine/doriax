@@ -58,10 +58,13 @@ Shadow getShadowCubeConf(int baseIndex){
 
 float shadowCompare(int shadowMapIndex, float currentDepth, float bias, vec2 texCoords){
     vec4 rect = uShadows.atlasRect[shadowMapIndex];
-    vec2 atlasUV = getShadowAtlasUV(rect, texCoords);
-    float visibility = texture(
-        sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp),
-        vec3(atlasUV, currentDepth - bias));
+    vec3 atlasPos = vec3(getShadowAtlasUV(rect, texCoords), currentDepth - bias);
+    #ifdef IS_HLSL
+        // without a gradient the loops stay loops, which compiles 5x faster
+        float visibility = textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), atlasPos, 0.0);
+    #else
+        float visibility = texture(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), atlasPos);
+    #endif
     return 1.0 - visibility;
 }
 
