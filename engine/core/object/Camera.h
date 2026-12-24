@@ -15,6 +15,9 @@ namespace doriax{
     private:
         static constexpr float ELEVATION_DOT_LIMIT = 0.9998477f; // sin(89 degrees)
 
+        // the part of the angle that does not turn the view over a pole
+        static float limitElevation(float angle, float dotUp);
+
         void applyOrthoDefaults(CameraComponent& cameraComponent);
         void applyPerspectiveDefaults(CameraComponent& cameraComponent);
 

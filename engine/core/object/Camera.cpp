@@ -19,6 +19,19 @@ static Vector3 getElevationAxis(const Vector3& view, const Vector3& up){
     return axis;
 }
 
+float Camera::limitElevation(float angle, float dotUp){
+    float limit = std::asin(ELEVATION_DOT_LIMIT);
+    float elevation = std::asin(std::clamp(dotUp, -1.0f, 1.0f));
+    float target = elevation + Angle::defaultToRad(angle);
+    if (angle > 0){
+        target = std::min(target, std::max(limit, elevation));
+    }else{
+        target = std::max(target, std::min(-limit, elevation));
+    }
+
+    return Angle::radToDefault(target - elevation);
+}
+
 Camera::Camera(Scene* scene): Object(scene){
     addComponent<CameraComponent>();
 
@@ -418,9 +431,7 @@ void Camera::elevateView(float angle){
             Vector3 dirNorm = viewCenter.normalized();
 
             // Clamp elevation to prevent flipping over the poles (~89 degrees)
-            float dotUp = dirNorm.dotProduct(camera.up);
-            if (dotUp < -ELEVATION_DOT_LIMIT && angle < 0) return;
-            if (dotUp >  ELEVATION_DOT_LIMIT && angle > 0) return;
+            angle = limitElevation(angle, dirNorm.dotProduct(camera.up));
 
             Matrix4 rotation;
             rotation = Matrix4::rotateMatrix(angle, getElevationAxis(viewCenter, camera.up));
@@ -447,9 +458,7 @@ void Camera::elevatePosition(float angle){
         Vector3 dirNorm = (-positionCenter).normalize();
 
         // Clamp elevation to prevent flipping over the poles (~89 degrees)
-        float dotUp = dirNorm.dotProduct(camera.up);
-        if (dotUp < -ELEVATION_DOT_LIMIT && angle > 0) return;
-        if (dotUp >  ELEVATION_DOT_LIMIT && angle < 0) return;
+        angle = -limitElevation(-angle, dirNorm.dotProduct(camera.up));
 
         Matrix4 rotation;
         rotation = Matrix4::rotateMatrix(angle, getElevationAxis(positionCenter, camera.up));
