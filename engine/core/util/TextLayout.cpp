@@ -729,6 +729,7 @@ void TextLayout::build(STBText& font, const Options& options, std::vector<TextQu
     lines.clear();
     links.clear();
     hints.clear();
+    placeholderColor.reset();
     charPositions.assign(text.codepoints.size(), Vector2(0, 0));
     charExtents.assign(text.codepoints.size(), CharExtent());
 

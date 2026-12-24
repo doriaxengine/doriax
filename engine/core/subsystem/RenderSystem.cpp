@@ -8804,7 +8804,7 @@ void RenderSystem::drawText(TextComponent& text, UIComponent& ui){
         if (visible == 0)
             continue;
 
-        Vector4 color = ui.color;
+        Vector4 color = text.layout->placeholderColor.value_or(ui.color);
         if (range.layer == TextLayer::SHADOW){
             color = text.shadowColor;
         }else if (range.layer == TextLayer::OUTLINE){

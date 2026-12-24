@@ -1629,14 +1629,12 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     textEditClampCursor(textedit, StringUtils::countCodepoints(text.text));
 
     std::string storedText = text.text;
-    Vector4 storedColor = textui.color;
     const unsigned int storedMaxSize = text.maxTextSize;
     bool showingPlaceholder = storedText.empty() && !textedit.placeholder.empty() && !ui.focused;
     bool showingPassword = textedit.password && !storedText.empty();
 
     if (showingPlaceholder){
         text.text = textedit.placeholder;
-        textui.color = textedit.placeholderColor;
     }else if (showingPassword){
         text.text = textEditMaskText(storedText, textedit.passwordChar);
     }
@@ -1647,10 +1645,11 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     createOrUpdateText(text, textui, textlayout);
 
     text.text = storedText;
-    textui.color = storedColor;
-    // a long placeholder leaves the limit as it was
-    if (showingPlaceholder)
+    if (showingPlaceholder){
+        text.layout->placeholderColor = textedit.placeholderColor;
+        // a long placeholder leaves the limit as it was
         text.maxTextSize = storedMaxSize;
+    }
 
     if (layout.height == 0){
         layout.height = textlayout.height + img.patchMarginTop + img.patchMarginBottom;

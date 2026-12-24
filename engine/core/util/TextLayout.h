@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -225,6 +226,9 @@ namespace doriax {
         unsigned int height = 0;
         //from the top to the first baseline
         float ascent = 0.0f;
+
+        //of the letters while a text edit shows its placeholder
+        std::optional<Vector4> placeholderColor;
 
         void build(STBText& font, const Options& options, std::vector<TextQuad>& quads);
 
