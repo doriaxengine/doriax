@@ -10521,15 +10521,15 @@ bool editor::Project::hasShownIcon(Scene* scene, Entity entity) const{
         (scene->findComponent<SoundComponent>(entity) && !settings.hideSoundIcons);
 }
 
-AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent& view) const{
+AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent* billboardView) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
     const bool showsGuides = (scene == mainScene);
 
     if (signature.test(scene->getComponentId<MeshComponent>())){
         const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
-        if (instmesh && instmesh->instancedBillboard){
-            aabb = SceneRender::getBillboardsWorldAABB(scene, entity, view);
+        if (billboardView && instmesh && instmesh->instancedBillboard){
+            aabb = SceneRender::getBillboardsAABB(scene, entity, *billboardView, false);
         }else{
             aabb = scene->getComponent<MeshComponent>(entity).worldAABB;
         }
@@ -10637,12 +10637,17 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
     return aabb;
 }
 
-AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity, bool showsGuides) const{
+AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity, bool showsGuides, const CameraComponent* billboardView) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
 
     if (signature.test(scene->getComponentId<MeshComponent>())){
-        aabb = SceneRender::getMeshLocalAABB(scene->getComponent<MeshComponent>(entity));
+        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
+        if (billboardView && instmesh && instmesh->instancedBillboard){
+            aabb = SceneRender::getBillboardsAABB(scene, entity, *billboardView, true);
+        }else{
+            aabb = SceneRender::getMeshLocalAABB(scene->getComponent<MeshComponent>(entity));
+        }
     }else if (signature.test(scene->getComponentId<WaterComponent>())){
         aabb = scene->getComponent<WaterComponent>(entity).aabb;
     }else if (signature.test(scene->getComponentId<WaterExclusionComponent>())){
@@ -10770,6 +10775,10 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     float rayLengthSq = rayDirection.dotProduct(rayDirection);
     if (rayLengthSq <= std::numeric_limits<float>::epsilon()) return NULL_ENTITY;
 
+    // drawn inside another scene too, whose view may be the last
+    const SceneProject* edited = getEditedScene(scene);
+    const CameraComponent* billboardView = (edited && edited->expandedInline) ? &view : nullptr;
+
     for (auto& entity : entities) {
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
@@ -10796,7 +10805,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
             continue;
         }
 
-        AABB aabb = getEntityWorldAABB(scene, entity, mainScene, view);
+        AABB aabb = getEntityWorldAABB(scene, entity, mainScene, billboardView);
 
         if (!aabb.isNull() && !aabb.isInfinite()){
             RayReturn rreturn = ray.intersects(aabb);
@@ -10825,6 +10834,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     // a hidden gizmo is not boxed either
     const SceneProject* rectScene = getScene(sceneId);
     const SceneRender* render = rectScene ? rectScene->sceneRender : nullptr;
+    const CameraComponent* billboardView = (rectScene && rectScene->expandedInline) ? &view : nullptr;
 
     bool found = false;
     for (auto& entity : entities) {
@@ -10833,7 +10843,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
-        AABB aabb = getEntityLocalAABB(scene, entity, !inlineChild);
+        AABB aabb = getEntityLocalAABB(scene, entity, !inlineChild, billboardView);
 
         if (!aabb.isNull() && !aabb.isInfinite()){
             Transform& transform = scene->getComponent<Transform>(entity);

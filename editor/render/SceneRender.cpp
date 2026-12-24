@@ -111,7 +111,7 @@ static bool isInstanceFadedOut(const InstancedMeshComponent& instmesh, const Ins
     return end >= 0.0f && dx * dx + dz * dz > end * end;
 }
 
-AABB editor::SceneRender::getBillboardsWorldAABB(Scene* scene, Entity entity, const CameraComponent& view){
+AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const CameraComponent& view, bool local){
     const InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
     const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
     const Transform& transform = scene->getComponent<Transform>(entity);
@@ -126,7 +126,7 @@ AABB editor::SceneRender::getBillboardsWorldAABB(Scene* scene, Entity entity, co
         if (!inst.visible || isInstanceFadedOut(instmesh, inst, localEye)) continue;
         aabb.merge(Matrix4::translateMatrix(inst.position) * rotation * Matrix4::scaleMatrix(inst.scale) * mesh.verticesAABB);
     }
-    if (aabb.isNull()) return aabb;
+    if (local || aabb.isNull()) return aabb;
 
     aabb = transform.modelMatrix * aabb;
     const Vector3 reach(instmesh.viewSettings.offsetReach);

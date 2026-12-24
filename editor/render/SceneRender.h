@@ -228,8 +228,8 @@ namespace doriax::editor{
 
         // bounds as drawn: a skinned mesh is posed by its bones, so skinnedAABB and not aabb
         static AABB getMeshLocalAABB(const MeshComponent& mesh);
-        // bounds of billboard instances facing the view, the mesh has those of the last view drawn
-        static AABB getBillboardsWorldAABB(Scene* scene, Entity entity, const CameraComponent& view);
+        // billboard instances as they face the view
+        static AABB getBillboardsAABB(Scene* scene, Entity entity, const CameraComponent& view, bool local);
 
         virtual void hideAllGizmos();
         // per-entity icons and lines, rebuilt by the next update()
