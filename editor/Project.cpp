@@ -9204,9 +9204,11 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
             // entities are still live, so the decode also removes components added during play
             auto entitiesNode = sceneProject->playStateSnapshot["entities"];
+            std::vector<Entity> playStartOrder;
             size_t insertAt = 0;
             for (const auto& entityNode : entitiesNode) {
                 std::vector<Entity> restored = Stream::decodeEntity(entityNode, sceneProject->scene, nullptr, nullptr, sceneProject, NULL_ENTITY, false, true);
+                playStartOrder.insert(playStartOrder.end(), restored.begin(), restored.end());
 
                 // A script can destroy entities while playing and the decode recreates them, but
                 // only the tracked list makes them visible to the editor again
@@ -9222,6 +9224,9 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
                     insertAt++;
                 }
             }
+            // a node a script destroyed or moved comes back last
+            ProjectUtils::sortTransformsByEntityOrder(sceneProject->scene, playStartOrder);
+            ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
             restoreTrackKeys(sceneProject->scene, sceneProject->playStateKeys);
 
             // the cleanup below would destroy overlays a detached view made while playing

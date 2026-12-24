@@ -1254,6 +1254,27 @@ void editor::ProjectUtils::sortEntitiesByTransformOrder(EntityRegistry* registry
     );
 }
 
+void editor::ProjectUtils::sortTransformsByEntityOrder(EntityRegistry* registry, const std::vector<Entity>& entities) {
+    auto transforms = registry->getComponentArray<Transform>();
+    std::unordered_map<Entity, Entity> nextSibling;
+
+    registry->deferSort(true);
+    // backwards: each one only has to precede its next sibling
+    for (auto it = entities.rbegin(); it != entities.rend(); ++it) {
+        Transform* transform = registry->findComponent<Transform>(*it);
+        if (!transform) {
+            continue;
+        }
+        const Entity parent = transform->parent;
+        auto next = nextSibling.find(parent);
+        if (next != nextSibling.end() && transforms->getIndex(*it) > transforms->getIndex(next->second)) {
+            registry->moveChildToIndex(*it, transforms->getIndex(next->second));
+        }
+        nextSibling[parent] = *it;
+    }
+    registry->deferSort(false);
+}
+
 bool editor::ProjectUtils::moveEntityOrderByTarget(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity target, InsertionType type, Entity& oldParent, size_t& oldIndex, bool& hasTransform) {
     Transform* transformSource = registry->findComponent<Transform>(source);
     Transform* transformTarget = registry->findComponent<Transform>(target);
