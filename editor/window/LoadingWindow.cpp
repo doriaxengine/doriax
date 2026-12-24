@@ -134,7 +134,8 @@ void LoadingWindow::drawProgressModal(const OverallBuildProgress& progress, bool
         } else {
             // Create a formatted string first, then use it with TreeNode
             char buildingText[256];
-            snprintf(buildingText, sizeof(buildingText), "Building %d %s", progress.totalBuilds, progress.totalBuilds == 1 ? "resource" : "resources");
+            const int building = progress.totalBuilds - progress.completedBuilds;
+            snprintf(buildingText, sizeof(buildingText), "Building %d %s", building, building == 1 ? "resource" : "resources");
 
             if (ImGui::TreeNode("resource_list", "%s", buildingText)) {
                 // Get all active builds for the dropdown

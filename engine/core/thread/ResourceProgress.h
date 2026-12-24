@@ -31,7 +31,7 @@ namespace doriax {
     struct OverallBuildProgress {
         float totalProgress = 0.0f;  // 0.0 to 1.0
         int totalBuilds = 0;
-        int completedBuilds = 0;
+        int completedBuilds = 0;     // finished or failed in this load
         std::string currentBuildName;  // Name of the most recently started build
         ResourceType currentBuildType; // Type of the most recently started build
         bool hasActiveBuilds = false;
@@ -44,6 +44,7 @@ namespace doriax {
         static std::mutex& getProgressMutex();
         static resource_builds_t& getActiveBuilds();
         static uint64_t& getMostRecentBuildId();
+        static int& getCompletedBuilds();
 
     public:
         static void startBuild(uint64_t id, ResourceType type, const std::string& name);

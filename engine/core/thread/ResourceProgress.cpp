@@ -23,6 +23,11 @@ uint64_t& ResourceProgress::getMostRecentBuildId(){
     return *buildId;
 }
 
+int& ResourceProgress::getCompletedBuilds(){
+    static int completed = 0;
+    return completed;
+}
+
 void ResourceProgress::startBuild(uint64_t id, ResourceType type, const std::string& name) {
     Log::debug("Loading started [%s]: %s", getResourceTypeName(type).c_str(), name.c_str());
     std::lock_guard<std::mutex> lock(getProgressMutex());
@@ -35,6 +40,10 @@ void ResourceProgress::startBuild(uint64_t id, ResourceType type, const std::str
     info.progress = 0.0f;
     info.isActive = true;
     info.startTime = std::chrono::steady_clock::now();
+
+    // the first of a new load
+    if (activeBuilds.empty())
+        getCompletedBuilds() = 0;
 
     activeBuilds[id] = info;
     mostRecentBuildId = id;
@@ -57,6 +66,7 @@ void ResourceProgress::completeBuild(uint64_t id) {
     if (it != activeBuilds.end()) {
         Log::debug("Loading completed [%s]: %s", getResourceTypeName(it->second.type).c_str(), it->second.name.c_str());
         activeBuilds.erase(it);
+        getCompletedBuilds()++;
         return;
     }
     Log::debug("Loading completed [Resource]: <unknown>");
@@ -69,6 +79,7 @@ void ResourceProgress::failBuild(uint64_t id) {
     if (it != activeBuilds.end()) {
         Log::debug("Loading failed [%s]: %s", getResourceTypeName(it->second.type).c_str(), it->second.name.c_str());
         activeBuilds.erase(it);
+        getCompletedBuilds()++;
         return;
     }
     Log::debug("Loading failed [Resource]: <unknown>");
@@ -92,10 +103,11 @@ OverallBuildProgress ResourceProgress::getOverallProgress() {
     }
 
     overall.hasActiveBuilds = true;
-    overall.totalBuilds = static_cast<int>(activeBuilds.size());
+    overall.completedBuilds = getCompletedBuilds();
+    overall.totalBuilds = overall.completedBuilds + static_cast<int>(activeBuilds.size());
 
     // Calculate total progress across all builds
-    float totalProgress = 0.0f;
+    float totalProgress = static_cast<float>(overall.completedBuilds);
     for (const auto& [id, build] : activeBuilds) {
         totalProgress += build.progress;
     }
