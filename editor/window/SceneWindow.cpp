@@ -2186,6 +2186,10 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 }
 
                 if (!tilemapHandledShortcut && sceneProject->sceneType != SceneType::SCENE_UI){
+                    if (sceneProject->sceneType == SceneType::SCENE_2D && ImGui::IsKeyPressed(ImGuiKey_Q)) {
+                        sceneProject->sceneRender->getToolsLayer()->enableObject2DGizmo();
+                    }
+
                     if (ImGui::IsKeyPressed(ImGuiKey_W)) {
                         sceneProject->sceneRender->getToolsLayer()->enableTranslateGizmo();
                     }
