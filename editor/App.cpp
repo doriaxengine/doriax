@@ -783,6 +783,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 project.getScenes().size() > 1) {
                 project.checkUnsavedAndExecute(sceneId, [this, sceneId]() {
                     project.removeScene(sceneId);
+                    project.saveProjectFile();
                 });
             }
             break;
