@@ -12013,7 +12013,8 @@ bool editor::Project::removeEntityBundle(const std::filesystem::path& filepath) 
     entityBundles.erase(it);
 
     for (SceneProject& sceneProject : scenes) {
-        updateSceneBundles(&sceneProject);
+        // a closed scene keeps the list of its file
+        if (sceneProject.scene) updateSceneBundles(&sceneProject);
     }
 
     editor::Out::info("Removed entity bundle: %s", filepath.string().c_str());

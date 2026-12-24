@@ -62,18 +62,7 @@ void editor::CreateEntityBundleCmd::undo(){
         return;
     }
 
-    // Delete the shared entity file from disk if it exists
-    try {
-        fs::path fullPath = project->getProjectPath() / filepath;
-        if (fs::exists(fullPath)) {
-            fs::remove(fullPath);
-            editor::Out::info("Removed shared entity file: %s", fullPath.string().c_str());
-        }
-    } catch (const std::exception& e) {
-        editor::Out::warning("Failed to remove shared entity file: %s", e.what());
-    }
-
-    // Remove the bundle and its scene root entities
+    // Remove the bundle and its scene root entities, a saved scene may use the file
     project->removeEntityBundle(filepath);
 
     // Restore previous selection
