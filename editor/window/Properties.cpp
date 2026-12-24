@@ -7398,8 +7398,14 @@ bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, cons
     if (button(ICON_FA_UNDERLINE, "Underline"))
         wrap("[u]", "[/u]");
     ImGui::SameLine();
-    if (button(ICON_FA_PALETTE, "Color"))
+    // a value typed in the popup takes the state of the box
+    static size_t colorStart = 0;
+    static size_t colorEnd = 0;
+    if (button(ICON_FA_PALETTE, "Color")){
+        colorStart = start;
+        colorEnd = end;
         ImGui::OpenPopup("text_color");
+    }
     ImGui::SameLine();
     if (button(ICON_FA_LINK, "Link"))
         wrap("[url=link]", "[/url]");
@@ -7420,6 +7426,8 @@ bool editor::Properties::drawTagButtons(ImGuiID inputId, std::string& text, cons
         if (ImGui::Button("Apply", ImVec2(-FLT_MIN, 0))){
             char hex[16];
             snprintf(hex, sizeof(hex), "#%02x%02x%02x", (int)std::lround(color[0] * 255), (int)std::lround(color[1] * 255), (int)std::lround(color[2] * 255));
+            start = std::min(colorStart, text.size());
+            end = std::min(colorEnd, text.size());
             wrap(std::string("[color=") + hex + "]", "[/color]");
             ImGui::CloseCurrentPopup();
         }
