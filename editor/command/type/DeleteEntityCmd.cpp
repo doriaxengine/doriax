@@ -318,6 +318,14 @@ std::vector<size_t> editor::DeleteEntityCmd::prepareDeleteSet(){
         return coveredRoots.count(data.entity) != 0;
     }), entities.end());
 
+    // undo puts them back in this order, each at the index it has now
+    for (DeleteEntityData& data : entities) {
+        data.entityIndex = ProjectUtils::getEntityOrderIndex(scene, sceneProject->entities, data.entity);
+    }
+    std::stable_sort(entities.begin(), entities.end(), [](const DeleteEntityData& a, const DeleteEntityData& b) {
+        return a.entityIndex < b.entityIndex;
+    });
+
     // owner root -> dependency roots that must be deleted first.
     DeleteCoverage coverage = collectCoverage(rootEntities());
 

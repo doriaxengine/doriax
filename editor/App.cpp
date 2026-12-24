@@ -1954,22 +1954,14 @@ void editor::App::deleteSelection() {
     if (!tileDeleted && !instanceDeleted) {
         const std::vector<Entity>& selectedEntities = project.getSelectedEntities(targetSceneId);
 
-        Command* lastCmd = nullptr;
         if (!selectedEntities.empty()) {
-            for (const Entity& entity : selectedEntities){
-                lastCmd = new DeleteEntityCmd(&project, targetSceneId, entity);
-                CommandHandle::get(sceneId)->addCommand(lastCmd);
-            }
+            CommandHandle::get(sceneId)->addCommandNoMerge(new DeleteEntityCmd(&project, targetSceneId, selectedEntities));
         } else {
             if (selectedSceneForProperties != NULL_PROJECT_SCENE &&
                 selectedSceneForProperties != sceneId &&
                 project.hasChildScene(sceneId, selectedSceneForProperties)) {
-                    lastCmd = new RemoveChildSceneCmd(&project, sceneId, selectedSceneForProperties);
-                    CommandHandle::get(sceneId)->addCommand(lastCmd);
+                    CommandHandle::get(sceneId)->addCommandNoMerge(new RemoveChildSceneCmd(&project, sceneId, selectedSceneForProperties));
             }
-        }
-        if (lastCmd) {
-            editor::Command::seal(lastCmd);
         }
     }
 }
