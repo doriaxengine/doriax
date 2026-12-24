@@ -4313,8 +4313,10 @@ ActionResult EditorActionExecutor::deleteResource(const Json& arguments) {
     }
 
     fs::path full = project->getProjectPath() / rel;
-    project->getProjectCommandHistory()->addCommandNoMerge(
-        new DeleteFileCmd(project, std::vector<fs::path>{full}, project->getProjectPath()));
+    if (!project->getProjectCommandHistory()->addCommandNoMerge(
+            new DeleteFileCmd(project, std::vector<fs::path>{full}, project->getProjectPath()))) {
+        return failResult("Could not delete the resource.");
+    }
     if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
     return okResult("Deleted resource through the project command history.");
 }

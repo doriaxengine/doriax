@@ -3,6 +3,8 @@
 
 #include "RenameFileCmd.h"
 
+#include "Out.h"
+#include "util/FileUtils.h"
 #include "util/Util.h"
 #include "util/SpriteSheet.h"
 
@@ -55,7 +57,7 @@ bool editor::RenameFileCmd::execute(){
             }
         }
     } catch (const fs::filesystem_error& e) {
-        printf("Error: Renaming %s: %s\n", sourceFs.string().c_str(), e.what());
+        Out::error("Cannot rename \"%s\": %s", FileUtils::pathToUtf8(oldFilename).c_str(), e.code().message().c_str());
         return false;
     }
 
@@ -82,7 +84,7 @@ void editor::RenameFileCmd::undo(){
             }
         }
     } catch (const fs::filesystem_error& e) {
-        printf("Error: Undo renaming %s: %s\n", sourceFs.string().c_str(), e.what());
+        Out::error("Cannot undo the rename of \"%s\": %s", FileUtils::pathToUtf8(oldFilename).c_str(), e.code().message().c_str());
     }
 }
 

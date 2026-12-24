@@ -3,6 +3,8 @@
 
 #include "DeleteFileCmd.h"
 
+#include "Out.h"
+#include "util/FileUtils.h"
 #include "util/Util.h"
 #include "util/TerrainMapFileWriter.h"
 
@@ -39,9 +41,6 @@ fs::path editor::DeleteFileCmd::generateUniqueTrashPath(const fs::path& trashDir
 }
 
 bool editor::DeleteFileCmd::execute(){
-    if (!fs::exists(trash)) {
-        fs::create_directory(trash);
-    }
     TerrainMapFileWriter::get().flushAll();
 
     std::vector<fs::path> deletedPaths;
@@ -75,8 +74,7 @@ bool editor::DeleteFileCmd::execute(){
                 deletedPaths.push_back(file.originalFile);
             }
         } catch (const fs::filesystem_error& e) {
-            printf("Error: Deleting %s: %s\n", file.originalFile.string().c_str(), e.what());
-            return false;
+            Out::error("Cannot delete \"%s\": %s", FileUtils::pathToUtf8(file.originalFile.filename()).c_str(), e.code().message().c_str());
         }
     }
 
@@ -97,7 +95,7 @@ bool editor::DeleteFileCmd::execute(){
             project->invalidateCustomShaders();
     }
 
-    return true;
+    return !deletedPaths.empty();
 }
 
 void editor::DeleteFileCmd::undo(){
@@ -107,13 +105,16 @@ void editor::DeleteFileCmd::undo(){
         try {
             // Only attempt to restore if the file was moved to trash (not permanently deleted)
             if (!file.trashFile.empty() && fs::exists(file.trashFile)) {
+                if (fs::exists(file.originalFile)) {
+                    throw fs::filesystem_error("cannot restore", file.originalFile, std::make_error_code(std::errc::file_exists));
+                }
                 fs::rename(file.trashFile, file.originalFile);
                 TerrainMapFileWriter::get().moved(file.trashFile, file.originalFile);
                 restoredShaderSource |= fs::is_directory(file.originalFile) ||
                                         Util::isShaderFile(file.originalFile.string());
             }
         } catch (const fs::filesystem_error& e) {
-            printf("Error: Restoring %s: %s\n", file.originalFile.string().c_str(), e.what());
+            Out::error("Cannot restore \"%s\": %s", FileUtils::pathToUtf8(file.originalFile.filename()).c_str(), e.code().message().c_str());
         }
     }
     if (project && restoredShaderSource)

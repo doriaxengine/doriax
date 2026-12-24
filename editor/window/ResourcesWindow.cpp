@@ -1600,6 +1600,13 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
             }
 
             project->getProjectCommandHistory()->addCommand(new DeleteFileCmd(project, pathsToDelete, project->getProjectPath()));
+            const bool left = std::any_of(pathsToDelete.begin(), pathsToDelete.end(), [](const fs::path& path) {
+                std::error_code ec;
+                return fs::exists(path, ec);
+            });
+            if (left) {
+                Backend::getApp().registerAlert("Delete", "Some items could not be deleted. The Output window has the reason.");
+            }
             selectedFiles.clear();
             scanDirectory(currentPath);
             showDeleteConfirmation = false;
@@ -2341,10 +2348,13 @@ void editor::ResourcesWindow::handleRename(){
                         ImGui::OpenPopup("File Already Exists");
                     } else {
                         // the command moves open tabs, undo included
-                        project->getProjectCommandHistory()->addCommand(new RenameFileCmd(project, fileBeingRenamed, newName.string(), currentPath.string()));
+                        if (project->getProjectCommandHistory()->addCommand(new RenameFileCmd(project, fileBeingRenamed, newName.string(), currentPath.string()))) {
+                            isRenaming = false;
+                            ImGui::CloseCurrentPopup();
+                        } else {
+                            ImGui::OpenPopup("Rename Error");
+                        }
                         scanDirectory(currentPath);
-                        isRenaming = false;
-                        ImGui::CloseCurrentPopup();
                     }
                 } catch (const fs::filesystem_error& e) {
                     ImGui::OpenPopup("Rename Error");
@@ -2379,7 +2389,7 @@ void editor::ResourcesWindow::handleRename(){
 
         // Error popup for rename failure
         if (ImGui::BeginPopupModal("Rename Error", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Failed to rename the file.");
+            ImGui::Text("Failed to rename the file. The Output window has the reason.");
             ImGui::Separator();
 
             float popupWidth = ImGui::GetWindowSize().x;

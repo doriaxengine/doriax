@@ -3,6 +3,9 @@
 
 #include "CreateFileCmd.h"
 
+#include "Out.h"
+#include "util/FileUtils.h"
+
 #include <fstream>
 
 using namespace doriax;
@@ -19,6 +22,7 @@ bool editor::CreateFileCmd::execute(){
 
     std::ofstream out(file, std::ios::binary);
     if (!out.is_open()){
+        Out::error("Cannot create \"%s\"", FileUtils::pathToUtf8(file.filename()).c_str());
         return false;
     }
 
