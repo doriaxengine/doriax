@@ -23,7 +23,8 @@ bool editor::ComponentToBundleLocalCmd::execute() {
         if (sceneProject && !filepath.empty()) {
             EntityBundle* bundle = project->getEntityBundle(filepath);
 
-            if (bundle->hasComponentOverride(sceneId, entity, componentType)){
+            // the components of a bundle root are its own already
+            if (bundle->getRegistryEntity(sceneId, entity) == NULL_ENTITY || bundle->hasComponentOverride(sceneId, entity, componentType)){
                 return false;
             }
 
