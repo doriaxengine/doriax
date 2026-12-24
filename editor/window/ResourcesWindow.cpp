@@ -2301,7 +2301,15 @@ void editor::ResourcesWindow::handleRename(){
         bool confirmed = ImGui::Button("OK", ImVec2(buttonWidth, 0)) || enterPressed;
         if (confirmed) {
             fs::path newName = FileUtils::pathFromUtf8(nameBuffer);
-            if (!newName.empty() && newName != fs::path(fileBeingRenamed)) {
+            // a name typed without the extension keeps it
+            std::error_code ec;
+            if (!newName.empty() && !newName.has_extension() && !fs::is_directory(currentPath / fileBeingRenamed, ec)) {
+                newName += fs::path(fileBeingRenamed).extension();
+            }
+            if (newName == fs::path(fileBeingRenamed)) {
+                isRenaming = false;
+                ImGui::CloseCurrentPopup();
+            } else if (!newName.empty()) {
                 try {
                     fs::path newPath = currentPath / newName;
 
