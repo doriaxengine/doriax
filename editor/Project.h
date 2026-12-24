@@ -518,7 +518,8 @@ namespace doriax::editor{
         Entity createRuntimeCamera3D(Scene* scene, const SceneProject* source) const;
         void warnChildSceneCamera(const SceneProject* runtime) const;
         Ray screenToRayFromCamera(const CameraComponent& camera, float x, float y) const;
-        SceneDisplaySettings getDisplaySettings(const Scene* scene) const;
+        // one of the open scenes, not a copy made for Play
+        const SceneProject* getEditedScene(const Scene* scene) const;
         bool hasShownIcon(Scene* scene, Entity entity) const;
         // view: the camera the scene is seen from
         AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent& view) const;

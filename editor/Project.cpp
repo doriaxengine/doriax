@@ -10504,16 +10504,17 @@ Ray editor::Project::screenToRayFromCamera(const CameraComponent& camera, float 
     return Ray(ray_origin, ray_direction);
 }
 
-editor::SceneDisplaySettings editor::Project::getDisplaySettings(const Scene* scene) const{
+const editor::SceneProject* editor::Project::getEditedScene(const Scene* scene) const{
     for (const SceneProject& sceneProject : scenes){
-        if (sceneProject.scene == scene) return sceneProject.displaySettings;
+        if (sceneProject.scene == scene) return &sceneProject;
     }
-    return SceneDisplaySettings();
+    return nullptr;
 }
 
-// a light, camera or sound the display options leave with an icon to click
+// a light, camera or sound whose icon is not hidden
 bool editor::Project::hasShownIcon(Scene* scene, Entity entity) const{
-    const SceneDisplaySettings settings = getDisplaySettings(scene);
+    const SceneProject* edited = getEditedScene(scene);
+    const SceneDisplaySettings settings = edited ? edited->displaySettings : SceneDisplaySettings();
     return scene->findComponent<Light2DComponent>(entity) ||
         (scene->findComponent<LightComponent>(entity) && !settings.hideLightIcons) ||
         (scene->findComponent<CameraComponent>(entity) && !settings.hideCameraView) ||
@@ -10717,9 +10718,10 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
 
     size_t count = 0;
     for (unsigned int s = 0; s < mesh->numSubmeshes; s++){
-        // posed on the GPU, or not a triangle list
-        if (mesh->submeshes[s].hasSkinning || mesh->submeshes[s].primitiveType != PrimitiveType::TRIANGLES) return exit;
-        count += mesh->submeshes[s].vertexCount / 3 * 3;
+        // shaped on the GPU, or not a triangle list
+        const Submesh& submesh = mesh->submeshes[s];
+        if (submesh.hasSkinning || submesh.hasMorphTarget || submesh.primitiveType != PrimitiveType::TRIANGLES) return exit;
+        count += submesh.vertexCount / 3 * 3;
     }
 
     // a drag asks every frame
@@ -10732,7 +10734,9 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
     const std::vector<Vector3>& corners = hitMesh.corners;
     if (corners.size() != count) return exit;
 
-    const bool cullingOff = getDisplaySettings(scene).disableFaceCulling;
+    // Play draws with the culling of each mesh
+    const SceneProject* edited = getEditedScene(scene);
+    const bool cullingOff = edited && edited->displaySettings.disableFaceCulling && edited->playState == ScenePlayState::STOPPED;
     const float front = ((mesh->windingOrder == WindingOrder::CCW) == (mesh->cullingMode == CullingMode::BACK)) ? 1.0f : -1.0f;
     float nearest = FLT_MAX;
     size_t c = 0;
