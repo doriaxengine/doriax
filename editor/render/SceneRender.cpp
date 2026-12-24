@@ -2945,8 +2945,7 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
 }
 
 void editor::SceneRender::setupCameraIcon(CameraObjects& co){
-    TextureData iconData;
-    iconData.loadTextureFromMemory(camera_icon_png, camera_icon_png_len);
+    static TextureData iconData(camera_icon_png, camera_icon_png_len);
     co.icon->setTexture("editor:resources:camera_icon", iconData);
     co.icon->setSize(128, 128);
     co.icon->setReceiveLights(false);
@@ -2956,8 +2955,7 @@ void editor::SceneRender::setupCameraIcon(CameraObjects& co){
 }
 
 void editor::SceneRender::setupSoundIcon(SoundObjects& so){
-    TextureData iconData;
-    iconData.loadTextureFromMemory(audio_source_icon_png, audio_source_icon_png_len);
+    static TextureData iconData(audio_source_icon_png, audio_source_icon_png_len);
     so.icon->setTexture("editor:resources:sound_icon", iconData);
     so.icon->setSize(128, 128);
     so.icon->setReceiveLights(false);
@@ -2967,8 +2965,7 @@ void editor::SceneRender::setupSoundIcon(SoundObjects& so){
 }
 
 void editor::SceneRender::setupLight2DIcon(Light2DObjects& lo){
-    TextureData iconData;
-    iconData.loadTextureFromMemory(bulb_icon_png, bulb_icon_png_len);
+    static TextureData iconData(bulb_icon_png, bulb_icon_png_len);
     lo.icon->setTexture("editor:resources:bulb_icon", iconData);
     lo.icon->setSize(128, 128);
     lo.icon->setReceiveLights(false);

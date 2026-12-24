@@ -9263,8 +9263,8 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             // snapshot decode leaves camera-linked textures unresolved (no framebuffer)
             CameraTextureLink::resolve(sceneProject->scene);
 
-            // Clear the snapshot
-            sceneProject->playStateSnapshot = YAML::Node();
+            // an assignment would keep the old snapshot in memory
+            sceneProject->playStateSnapshot.reset();
             sceneProject->playStateKeys.clear();
             sceneProject->playStateEntities.clear();
         }

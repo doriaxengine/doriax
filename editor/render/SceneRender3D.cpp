@@ -1899,15 +1899,14 @@ void editor::SceneRender3D::createOrUpdateLightIcon(Entity entity, const Transfo
     LightObjects& lo = lightObjects[entity];
 
     if (newLight) {
-        TextureData iconData;
         if (lightType == LightType::DIRECTIONAL) {
-            iconData.loadTextureFromMemory(sun_icon_png, sun_icon_png_len);
+            static TextureData iconData(sun_icon_png, sun_icon_png_len);
             lo.icon->setTexture("editor:resources:sun_icon", iconData);
         } else if (lightType == LightType::POINT) {
-            iconData.loadTextureFromMemory(bulb_icon_png, bulb_icon_png_len);
+            static TextureData iconData(bulb_icon_png, bulb_icon_png_len);
             lo.icon->setTexture("editor:resources:bulb_icon", iconData);
         } else if (lightType == LightType::SPOT) {
-            iconData.loadTextureFromMemory(spot_icon_png, spot_icon_png_len);
+            static TextureData iconData(spot_icon_png, spot_icon_png_len);
             lo.icon->setTexture("editor:resources:spot_icon", iconData);
         }
 
