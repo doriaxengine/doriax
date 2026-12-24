@@ -463,7 +463,7 @@ static bool finishedTyping(const NumberField& field, std::string& text) {
     return true;
 }
 
-// Returns true when the typed text was math and replaced what ImGui parsed
+// Returns true when the typed text replaced what ImGui parsed
 static bool applyTypedMath(const NumberField& field) {
     std::string text;
     if (!finishedTyping(field, text))
@@ -473,11 +473,13 @@ static bool applyTypedMath(const NumberField& field) {
     // Drag and slider text boxes already show the number without decorations
     const std::string number = field.tempInput ? text : stripDecorations(text, field.format);
     const TypedValue typed = evaluateTyped(number.c_str(), result);
-    if (typed == TypedValue::Number)
+    // ImGui cuts the decimals of an integer and wraps a large one
+    const bool integer = field.type <= ImGuiDataType_U32;
+    if (typed == TypedValue::Number && !integer)
         return false;
 
     const size_t size = ImGui::DataTypeGetInfo(field.type)->Size;
-    if (typed == TypedValue::Expression && storeNumber(field.type, field.data, result)) {
+    if (typed != TypedValue::Invalid && storeNumber(field.type, field.data, result)) {
         if (field.minValue || field.maxValue)
             ImGui::DataTypeClamp(field.type, field.data, field.minValue, field.maxValue);
     } else {
