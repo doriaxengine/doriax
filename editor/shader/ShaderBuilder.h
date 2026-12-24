@@ -8,6 +8,7 @@
 #include "shader/ShaderBuildTypes.h"
 #include "ShaderData.h"
 #include "ShaderParameterParser.h"
+#include "graph/GraphResult.h"
 #include "graph/NodeRegistry.h"
 #include <vector>
 #include <set>
@@ -128,6 +129,8 @@ namespace doriax::editor {
         // an open graph's edits, built until saved or closed
         static void setGraphSource(const std::string& shader, const std::string& text);
         static void clearGraphSource(const std::string& shader);
+        // what the compiler said of the code it built, by node
+        static std::vector<GraphMessage> getGraphErrors(const std::string& shader);
         // open graphs build pin numbers as parameters; true when changed
         static bool setGraphLive(const std::string& shader, bool live);
         // writes a graph's code to the generated files

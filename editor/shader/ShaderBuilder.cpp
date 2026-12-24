@@ -69,6 +69,8 @@ std::unordered_map<std::string, std::string> graphSources;
 std::unordered_set<std::string> liveGraphs;
 // the graphs each function graph is inlined into
 std::unordered_map<std::string, std::unordered_set<std::string>> graphDependents;
+// what the compiler says of the code of each graph, until it is invalidated
+std::unordered_map<std::string, std::vector<editor::GraphMessage>> graphErrors;
 std::atomic<uint32_t> customShaderGeneration{0};
 
 // Subgraph pins, read again after invalidation
@@ -294,8 +296,9 @@ std::shared_ptr<const CustomSourceSnapshot> resolveCustomSources(editor::Project
     return snapshot;
 }
 
-// a compiler error on a graph's code names the node the line came from
-std::string nameGraphNodes(editor::Project* project, uint16_t customId, const std::string& log) {
+// a compiler error on a graph's code names the node the line came from;
+// kept for its window, unless the graph changed since the build began
+std::string nameGraphNodes(editor::Project* project, uint16_t customId, const std::string& log, uint32_t generation) {
     const std::string shader = ShaderPool::getCustomShaderName(customId);
     if (customId == 0 || !editor::Util::isShaderGraphFile(shader))
         return log;
@@ -303,15 +306,22 @@ std::string nameGraphNodes(editor::Project* project, uint16_t customId, const st
     const std::string marker = "/" + shader + ":";
     std::istringstream lines(log);
     std::string named;
+    std::vector<editor::GraphMessage> errors;
     for (std::string line; std::getline(lines, line);) {
         const size_t at = line.find(marker);
         if (at != std::string::npos) {
             const int number = std::atoi(line.c_str() + at + marker.size());
-            if (number > 0 && number <= (int)sources->graphLines.size() && sources->graphLines[number - 1] != 0)
-                line += " (node " + std::to_string(sources->graphLines[number - 1]) + ")";
+            const int node = number > 0 && number <= (int)sources->graphLines.size() ? sources->graphLines[number - 1] : 0;
+            const size_t text = line.find(": ", at + marker.size());
+            errors.push_back({node, text != std::string::npos ? line.substr(text + 2) : line});
+            if (node != 0)
+                line += " (node " + std::to_string(node) + ")";
         }
         named += line + "\n";
     }
+    std::lock_guard<std::mutex> lock(customSourceCacheMutex);
+    if (generation == customShaderGeneration)
+        graphErrors[shader] = std::move(errors);
     return named;
 }
 
@@ -351,6 +361,7 @@ void clearCustomSourceCache() {
     std::lock_guard<std::mutex> lock(customSourceCacheMutex);
     customSourceCache.clear();
     graphDependents.clear();
+    graphErrors.clear();
     sourceFiles.clear();
 }
 
@@ -1586,6 +1597,7 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     if (shutdownRequested) {
         throw std::runtime_error("Shutdown requested");
     }
+    const uint32_t generation = customShaderGeneration;
     if (trackProgress) {
         ResourceProgress::updateProgress(shaderKey, 0.1f); // Starting
     }
@@ -1637,7 +1649,7 @@ ShaderData editor::ShaderBuilder::buildShaderInternal(ShaderKey shaderKey, Proje
     spirvvec.resize(inputs.size());
     if (!shadercompiler::compile_to_spirv(spirvvec, inputs, args)) {
         Out::error("Shader %s failed to compile:\n%s", getShaderDisplayName(shaderKey).c_str(),
-                   compileLog.empty() ? "(no compiler output)" : nameGraphNodes(project, ShaderPool::getCustomIdFromKey(shaderKey), compileLog).c_str());
+                   compileLog.empty() ? "(no compiler output)" : nameGraphNodes(project, customId, compileLog, generation).c_str());
         throw std::runtime_error("Error compiling to SPIRV");
     }
 
@@ -1895,6 +1907,8 @@ std::vector<std::string> editor::ShaderBuilder::invalidateCustomShader(const std
         }
         for (auto it = customSourceCache.begin(); it != customSourceCache.end();)
             it = listed(it->first.substr(it->first.find('\n') + 1)) ? customSourceCache.erase(it) : std::next(it);
+        for (const std::string& name : shaders)
+            graphErrors.erase(name);
         // their changes are taken, watched again as they resolve
         for (auto it = sourceFiles.begin(); it != sourceFiles.end();)
             it = listed(it->first.substr(it->first.find('\n') + 1)) ? sourceFiles.erase(it) : std::next(it);
@@ -1909,6 +1923,12 @@ std::vector<std::string> editor::ShaderBuilder::invalidateCustomShader(const std
     for (auto it = pendingBuilds.begin(); it != pendingBuilds.end();)
         it = named(it->first) ? pendingBuilds.erase(it) : std::next(it);
     return shaders;
+}
+
+std::vector<editor::GraphMessage> editor::ShaderBuilder::getGraphErrors(const std::string& shader) {
+    std::lock_guard<std::mutex> lock(customSourceCacheMutex);
+    auto errors = graphErrors.find(shader);
+    return errors != graphErrors.end() ? errors->second : std::vector<GraphMessage>();
 }
 
 bool editor::ShaderBuilder::readGraphSource(Project* project, const std::string& path, std::string& text) {

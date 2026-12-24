@@ -755,7 +755,7 @@ editor::CanvasModel editor::GraphEditorWindow::buildModel(const Instance& instan
     CanvasModel model;
 
     std::map<int, std::string> errors;
-    for (const GraphMessage& message : instance.compiled.errors)
+    for (const GraphMessage& message : getErrors(instance))
         if (message.node)
             errors[message.node] += (errors[message.node].empty() ? "" : "\n") + message.text;
 
@@ -1854,15 +1854,23 @@ void editor::GraphEditorWindow::drawPreview(Instance& instance) {
     ImGui::Spacing();
 }
 
+// of the graph, or of the code it made
+std::vector<editor::GraphMessage> editor::GraphEditorWindow::getErrors(const Instance& instance) const {
+    if (!instance.compiled.errors.empty() || GraphNodes::isLogic(instance.document))
+        return instance.compiled.errors;
+    return ShaderBuilder::getGraphErrors(instance.filepath.generic_string());
+}
+
 void editor::GraphEditorWindow::drawErrors(Instance& instance) {
-    if (instance.compiled.errors.empty())
+    const std::vector<GraphMessage> errors = getErrors(instance);
+    if (errors.empty())
         return;
     ImGui::Spacing();
     if (!ImGui::CollapsingHeader("Errors", ImGuiTreeNodeFlags_DefaultOpen))
         return;
     ImGui::PushStyleColor(ImGuiCol_Text, errorColor);
-    for (size_t i = 0; i < instance.compiled.errors.size(); i++) {
-        const GraphMessage& message = instance.compiled.errors[i];
+    for (size_t i = 0; i < errors.size(); i++) {
+        const GraphMessage& message = errors[i];
         ImGui::PushID((int)i);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(message.text.c_str());
@@ -1933,14 +1941,15 @@ void editor::GraphEditorWindow::drawToolbar(Instance& instance) {
     ImGui::SetItemTooltip(instance.showCode ? "Back to the graph" : (logic ? (cpp ? "The C++ class the graph makes" : "The Lua script the graph makes") : "The shader code the graph makes"));
     ImGui::SameLine();
     const bool function = instance.document.type == "function";
-    if (instance.compiled.success && logic)
+    const size_t errors = getErrors(instance).size();
+    if (!instance.compiled.success || errors > 0)
+        ImGui::TextColored(errorColor, ICON_FA_TRIANGLE_EXCLAMATION " %d error%s", (int)errors, errors == 1 ? "" : "s");
+    else if (logic)
         ImGui::TextDisabled(ICON_FA_CHECK " %s script", cpp ? "C++" : "Lua");
-    else if (instance.compiled.success && function)
+    else if (function)
         ImGui::TextDisabled(ICON_FA_CHECK " function");
-    else if (instance.compiled.success)
-        ImGui::TextDisabled(ICON_FA_CHECK " %s shader", instance.document.type.c_str());
     else
-        ImGui::TextColored(errorColor, ICON_FA_TRIANGLE_EXCLAMATION " %d error%s", (int)instance.compiled.errors.size(), instance.compiled.errors.size() == 1 ? "" : "s");
+        ImGui::TextDisabled(ICON_FA_CHECK " %s shader", instance.document.type.c_str());
     // the editor keeps a logic graph's script, in this language
     if (logic) {
         const std::string inherited = std::string("Default (") + (project->getLogicLanguage() == LogicLanguage::CPP ? "C++" : "Lua") + ")";
