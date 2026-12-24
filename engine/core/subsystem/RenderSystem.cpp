@@ -5753,8 +5753,10 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
 
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (size_t i = 0; i < meshes->size(); ++i){
+        // a sprite settles with its buffers sent
+        if (isSpriteSettled(meshes->getEntity(i))) continue;
         auto& mesh = meshes->getComponentFromIndex(i);
-        if (mesh.loaded) updateMeshBuffers(mesh);
+        if (mesh.needUpdateBuffer && mesh.loaded) updateMeshBuffers(mesh);
     }
 
     auto uiArray = scene->getComponentArray<UIComponent>();
@@ -5804,9 +5806,6 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
 // rebuilt tilemap reorders its indices, so a shadow or G-buffer pass drawing chunk
 // ranges would slice the previous upload with the new offsets.
 void RenderSystem::updateMeshBuffers(MeshComponent& mesh){
-    if (!mesh.needUpdateBuffer)
-        return;
-
     if (mesh.buffer.getUsage() != BufferUsage::IMMUTABLE)
         mesh.buffer.getRender()->updateBuffer(mesh.buffer.getSize(), mesh.buffer.getData());
     if (mesh.indices.getUsage() != BufferUsage::IMMUTABLE)
@@ -6379,7 +6378,7 @@ void RenderSystem::settleSprite(Entity entity, Signature signature, MeshComponen
             return;
     }
     // shader file sprites batch without settling
-    if (mesh.submeshes[0].customShaderId != 0 || !canBatchSprite(mesh))
+    if (mesh.submeshes[0].customShaderId != 0 || mesh.needUpdateBuffer || !canBatchSprite(mesh))
         return;
 
     const Submesh& submesh = mesh.submeshes[0];
