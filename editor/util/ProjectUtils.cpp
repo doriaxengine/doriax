@@ -1248,6 +1248,16 @@ void editor::ProjectUtils::sortEntitiesByTransformOrder(EntityRegistry* registry
     );
 }
 
+std::vector<Entity> editor::ProjectUtils::getTransformOrder(EntityRegistry* registry) {
+    auto transforms = registry->getComponentArray<Transform>();
+    std::vector<Entity> order;
+    order.reserve(transforms->size());
+    for (size_t i = 0; i < transforms->size(); ++i) {
+        order.push_back(transforms->getEntity(i));
+    }
+    return order;
+}
+
 void editor::ProjectUtils::sortTransformsByEntityOrder(EntityRegistry* registry, const std::vector<Entity>& entities) {
     auto transforms = registry->getComponentArray<Transform>();
     std::unordered_map<Entity, Entity> nextSibling;

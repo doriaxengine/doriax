@@ -318,7 +318,7 @@ std::vector<size_t> editor::DeleteEntityCmd::prepareDeleteSet(){
         return coveredRoots.count(data.entity) != 0;
     }), entities.end());
 
-    // undo puts them back in this order, each at the index it has now
+    // undo puts them back in this order
     for (DeleteEntityData& data : entities) {
         data.entityIndex = ProjectUtils::getEntityOrderIndex(scene, sceneProject->entities, data.entity);
     }
@@ -488,6 +488,7 @@ bool editor::DeleteEntityCmd::execute(){
     }
 
     lastSelected = project->getSelectedEntities(sceneId);
+    transformOrder = ProjectUtils::getTransformOrder(sceneProject->scene);
     std::vector<size_t> deleteOrder = prepareDeleteSet();
     snapshotEntities();
 
@@ -649,7 +650,6 @@ void editor::DeleteEntityCmd::undo(){
     }
 
     // a failed delete's live branches go back under their parents
-    bool reattached = false;
     for (const DeleteEntityData& entityData : entities) {
         for (const std::pair<Entity, Entity>& survivor : entityData.survivors) {
             Entity parent = survivor.second;
@@ -659,13 +659,19 @@ void editor::DeleteEntityCmd::undo(){
             if (sceneProject->scene->findComponent<Transform>(survivor.first) &&
                     sceneProject->scene->findComponent<Transform>(parent)) {
                 sceneProject->scene->addEntityChild(parent, survivor.first, false);
-                reattached = true;
             }
         }
     }
-    if (reattached) {
-        ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
+
+    // indexes moved with the icons and outlines the view drew for them
+    for (Entity& entity : transformOrder) {
+        auto it = entityRemap.find(entity);
+        if (it != entityRemap.end()) {
+            entity = it->second;
+        }
     }
+    ProjectUtils::sortTransformsByEntityOrder(sceneProject->scene, transformOrder);
+    ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
 
     // recreateEntity normally reclaims the original IDs. If an ID was occupied, decodeEntity
     // allocated a replacement; repair links across the separately decoded snapshots without
@@ -719,6 +725,7 @@ bool editor::DeleteEntityCmd::mergeWith(editor::Command* otherCommand){
         if (project == otherCmd->project && sceneId == otherCmd->sceneId && allowLockedRoots == otherCmd->allowLockedRoots){
 
             lastSelected = otherCmd->lastSelected;
+            transformOrder = otherCmd->transformOrder;
 
             for (DeleteEntityData& otherEntityData :  otherCmd->entities){
                 entities.push_back(otherEntityData);

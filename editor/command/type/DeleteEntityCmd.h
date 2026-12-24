@@ -57,6 +57,7 @@ namespace doriax::editor{
 
         std::vector<Entity> lastSelected;
         std::vector<Entity> survivingEntities;
+        std::vector<Entity> transformOrder; // before the delete
 
         std::vector<DeleteEntityData> entities;
         std::vector<BundleInstanceSnapshot> bundleInstanceSnapshots;

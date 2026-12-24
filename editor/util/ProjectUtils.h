@@ -54,6 +54,7 @@ public:
     static size_t getTransformIndex(EntityRegistry* registry, Entity entity);
     static size_t getEntityOrderIndex(EntityRegistry* registry, const std::vector<Entity>& entities, Entity entity);
     static void sortEntitiesByTransformOrder(EntityRegistry* registry, std::vector<Entity>& entities);
+    static std::vector<Entity> getTransformOrder(EntityRegistry* registry);
     static void sortTransformsByEntityOrder(EntityRegistry* registry, const std::vector<Entity>& entities);
 
     static bool moveEntityOrderByTarget(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity target, InsertionType type, Entity& oldParent, size_t& oldIndex, bool& hasTransform);
