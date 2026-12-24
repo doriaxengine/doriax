@@ -1355,7 +1355,7 @@ void editor::Exporter::resolveShaderKeys() {
             }
         }
         if (!staleScenes.empty()) {
-            Out::warning("Shader keys of %s may be out of date, and the game exits if it needs a missing shader. Open and save these scenes in the editor to update them.", staleScenes.c_str());
+            Out::warning("Shader keys of %s may be out of date, and the exported project exits if it needs a missing shader. Open and save these scenes in the editor to update them.", staleScenes.c_str());
         }
     }
     for (ShaderKey key : config.shaderAdditions) {
