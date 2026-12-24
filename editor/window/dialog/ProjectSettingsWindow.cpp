@@ -2306,13 +2306,6 @@ bool ProjectSettingsWindow::applySettings() {
     }
     application.build = static_cast<unsigned int>(std::max(1, m_applicationBuild));
 
-    // Moves the referenced files in and rewrites every reference to the new roots
-    std::string rootsError;
-    if (!m_project->changeAssetRoots(m_assetsDir, m_luaDir, &rootsError)){
-        Backend::getApp().registerAlert("Error", rootsError);
-    }else if (!m_project->changeTerrainMapsDir(m_terrainMapsDir, &rootsError)){
-        Backend::getApp().registerAlert("Error", rootsError);
-    }
     m_project->setScriptDirs(m_scriptDirs);
     if (m_cxxStandardIndex < 0 || m_cxxStandardIndex >= cxxStandardCount) {
         m_cxxStandardIndex = 0;
@@ -2444,6 +2437,14 @@ bool ProjectSettingsWindow::applySettings() {
     }
 
     m_project->getLoadingSettings() = m_loadingSettings;
+
+    // Moves the referenced files in and rewrites every reference, those set above too
+    std::string rootsError;
+    if (!m_project->changeAssetRoots(m_assetsDir, m_luaDir, &rootsError)){
+        Backend::getApp().registerAlert("Error", rootsError);
+    }else if (!m_project->changeTerrainMapsDir(m_terrainMapsDir, &rootsError)){
+        Backend::getApp().registerAlert("Error", rootsError);
+    }
 
     m_project->setPackNativeResources(m_packNativeResources);
     m_project->setVersionControlMetadata(m_versionControlMetadata);

@@ -1078,6 +1078,7 @@ namespace doriax::editor{
         void remapScriptFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         void remapAssetFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         void remapShaderFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
+        bool remapSettingsFiles(const std::filesystem::path& from, const std::filesystem::path& to);
         // moves the open tabs of a file or folder
         void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // See ClosedSceneRename

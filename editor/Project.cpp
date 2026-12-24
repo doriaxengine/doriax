@@ -1911,6 +1911,21 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
             saveProjectFile();
         }
     }
+
+    if (remapSettingsFiles(from, to)) saveProjectFile();
+}
+
+bool editor::Project::remapSettingsFiles(const std::filesystem::path& from, const std::filesystem::path& to) {
+    const fs::path oldRelative = normalizeToProjectRelative(from);
+    const fs::path newRelative = normalizeToProjectRelative(to);
+
+    bool changed = false;
+    for (fs::path* file : {&windowIcon, &loadingSettings.splash.logo, &webProjectSettings.favicon, &webProjectSettings.customHtmlShell,
+            &macOSProjectSettings.icon, &iosProjectSettings.icon, &androidProjectSettings.launcherIcon,
+            &androidProjectSettings.adaptiveIconForeground, &androidProjectSettings.adaptiveIconBackground}){
+        changed |= remapRelativePath(oldRelative, newRelative, *file, *file);
+    }
+    return changed;
 }
 
 bool editor::Project::canRewriteClosedFiles(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& moves) const {
@@ -6244,6 +6259,7 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     // Open tabs still hold the old path, where a later save would recreate the script.
     for (const auto& [source, destination] : completedMoves){
         remapWindowFilePath(source, destination);
+        remapSettingsFiles(source, destination);
     }
 
     // Nothing moved here, so the tab is reopened on the file the reference took.
