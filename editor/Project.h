@@ -518,6 +518,7 @@ namespace doriax::editor{
         Entity createRuntimeCamera3D(Scene* scene, const SceneProject* source) const;
         void warnChildSceneCamera(const SceneProject* runtime) const;
         Ray screenToRayFromCamera(const CameraComponent& camera, float x, float y) const;
+        SceneDisplaySettings getDisplaySettings(const Scene* scene) const;
         AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const;
         AABB getEntityLocalAABB(Scene* scene, Entity entity) const;
         // render: the scene's view, whose hidden gizmos are skipped
@@ -1164,6 +1165,8 @@ namespace doriax::editor{
         std::vector<uint32_t> getRelatedScenes(uint32_t sceneId);
 
         Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr);
+        // where a ray that starts inside the entity's box meets what it draws, else the far side
+        float getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const;
         // A viewport click only lands on entities with a Transform and bounds of their own
         bool isEntityPickable(uint32_t sceneId, Entity entity) const;
 

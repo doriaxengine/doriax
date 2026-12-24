@@ -45,6 +45,7 @@
 #include "service/NativePlugin.h"
 #include "subsystem/MeshSystem.h"
 #include "subsystem/NetworkSystem.h"
+#include "subsystem/PhysicsSystem.h"
 #include "subsystem/UISystem.h"
 #include "util/RichText.h"
 #include "command/CommandHandle.h"
@@ -10501,6 +10502,13 @@ Ray editor::Project::screenToRayFromCamera(const CameraComponent& camera, float 
     return Ray(ray_origin, ray_direction);
 }
 
+editor::SceneDisplaySettings editor::Project::getDisplaySettings(const Scene* scene) const{
+    for (const SceneProject& sceneProject : scenes){
+        if (sceneProject.scene == scene) return sceneProject.displaySettings;
+    }
+    return SceneDisplaySettings();
+}
+
 AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
@@ -10676,18 +10684,54 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
     return aabb;
 }
 
-// where a ray that starts inside the box leaves it
-static float getBoxExit(const Ray& ray, const AABB& aabb){
+float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const{
     const Vector3 origin = ray.getOrigin();
     const Vector3 direction = ray.getDirection();
-    float distance = FLT_MAX;
+    float exit = FLT_MAX;
     for (int i = 0; i < 3; i++){
         if (direction[i] != 0.0f){
             const float side = (direction[i] > 0.0f) ? aabb.getMaximum()[i] : aabb.getMinimum()[i];
-            distance = std::min(distance, (side - origin[i]) / direction[i]);
+            exit = std::min(exit, (side - origin[i]) / direction[i]);
         }
     }
-    return distance;
+
+    const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (!mesh || !transform || scene->findComponent<InstancedMeshComponent>(entity)) return exit;
+
+    size_t count = 0;
+    for (unsigned int s = 0; s < mesh->numSubmeshes; s++){
+        // posed on the GPU, or not a triangle list
+        if (mesh->submeshes[s].hasSkinning || mesh->submeshes[s].primitiveType != PrimitiveType::TRIANGLES) return exit;
+        count += mesh->submeshes[s].vertexCount / 3 * 3;
+    }
+
+    std::vector<Vector3> corners;
+    PhysicsSystem::getMeshTriangles(scene, entity, transform->modelMatrix, corners);
+    if (corners.size() != count) return exit;
+
+    const bool cullingOff = getDisplaySettings(scene).disableFaceCulling;
+    const float front = ((mesh->windingOrder == WindingOrder::CCW) == (mesh->cullingMode == CullingMode::BACK)) ? 1.0f : -1.0f;
+    float nearest = FLT_MAX;
+    size_t c = 0;
+    for (unsigned int s = 0; s < mesh->numSubmeshes; s++){
+        const bool culled = mesh->submeshes[s].faceCulling && !cullingOff;
+        for (const size_t end = c + mesh->submeshes[s].vertexCount / 3 * 3; c < end; c += 3){
+            const Vector3 edge1 = corners[c + 1] - corners[c];
+            const Vector3 edge2 = corners[c + 2] - corners[c];
+            const Vector3 p = direction.crossProduct(edge2);
+            const float det = edge1.dotProduct(p); // positive from the counter-clockwise side
+            if (det == 0.0f || (culled && det * front < 0.0f)) continue;
+
+            const Vector3 t = origin - corners[c];
+            const float u = t.dotProduct(p) / det;
+            const Vector3 q = t.crossProduct(edge1);
+            const float v = direction.dotProduct(q) / det;
+            const float distance = edge2.dotProduct(q) / det;
+            if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f && distance >= 0.0f) nearest = std::min(nearest, distance);
+        }
+    }
+    return (nearest != FLT_MAX) ? nearest : exit;
 }
 
 Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render) const{
@@ -10728,9 +10772,8 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
             RayReturn rreturn = ray.intersects(aabb);
             if (rreturn.hit){
                 float hitDistance = rreturn.distance;
-                // from inside the box, its far side is what shows
                 if (sceneType == SceneType::SCENE_3D && hitDistance == 0.0f){
-                    hitDistance = getBoxExit(ray, aabb);
+                    hitDistance = getInnerHitDistance(scene, entity, ray, aabb);
                 }
                 size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
                 // on the same plane, as a child in front of its parent

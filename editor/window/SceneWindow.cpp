@@ -436,6 +436,10 @@ Vector3 editor::SceneWindow::getModelDropPosition(SceneProject* sceneProject, fl
             if (terrain && transform && sceneProject->scene->getSystem<MeshSystem>()->raycastTerrainSurface(ray, *terrain, *transform, terrainPosition)) {
                 return terrainPosition;
             }
+            // the camera is inside the box
+            if (entityHit.distance == 0.0f) {
+                return ray.getPoint(project->getInnerHitDistance(sceneProject->scene, hitEntity, ray, entityAABB));
+            }
             return entityHit.point;
         }
     }
