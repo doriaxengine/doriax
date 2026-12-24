@@ -6453,13 +6453,13 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Tiles", secondColSize);
-                if (UIUtils::dragInt("##plane_tiles", (int*)&shapeParams.planeTiles, 1, 1, 100)) {
+                if (UIUtils::dragInt("##plane_tiles", (int*)&shapeParams.planeTiles, 1, 1, 1000, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
 
                 // a cloth bends at the segments
                 propertyHeader("Segments", secondColSize);
-                if (UIUtils::dragInt("##plane_segments", (int*)&shapeParams.planeSegments, 1, 1, 255)) {
+                if (UIUtils::dragInt("##plane_segments", (int*)&shapeParams.planeSegments, 1, 1, 255, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6481,7 +6481,7 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Tiles", secondColSize);
-                if (UIUtils::dragInt("##box_tiles", (int*)&shapeParams.boxTiles, 1, 1, 100)) {
+                if (UIUtils::dragInt("##box_tiles", (int*)&shapeParams.boxTiles, 1, 1, 1000, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6493,12 +6493,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Slices", secondColSize);
-                if (UIUtils::dragInt("##sphere_slices", (int*)&shapeParams.sphereSlices, 1, 3, 100)) {
+                if (UIUtils::dragInt("##sphere_slices", (int*)&shapeParams.sphereSlices, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Stacks", secondColSize);
-                if (UIUtils::dragInt("##sphere_stacks", (int*)&shapeParams.sphereStacks, 1, 3, 100)) {
+                if (UIUtils::dragInt("##sphere_stacks", (int*)&shapeParams.sphereStacks, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6520,12 +6520,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Slices", secondColSize);
-                if (UIUtils::dragInt("##cylinder_slices", (int*)&shapeParams.cylinderSlices, 1, 3, 100)) {
+                if (UIUtils::dragInt("##cylinder_slices", (int*)&shapeParams.cylinderSlices, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Stacks", secondColSize);
-                if (UIUtils::dragInt("##cylinder_stacks", (int*)&shapeParams.cylinderStacks, 1, 1, 100)) {
+                if (UIUtils::dragInt("##cylinder_stacks", (int*)&shapeParams.cylinderStacks, 1, 1, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6547,12 +6547,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Slices", secondColSize);
-                if (UIUtils::dragInt("##capsule_slices", (int*)&shapeParams.capsuleSlices, 1, 3, 100)) {
+                if (UIUtils::dragInt("##capsule_slices", (int*)&shapeParams.capsuleSlices, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Stacks", secondColSize);
-                if (UIUtils::dragInt("##capsule_stacks", (int*)&shapeParams.capsuleStacks, 1, 1, 100)) {
+                if (UIUtils::dragInt("##capsule_stacks", (int*)&shapeParams.capsuleStacks, 1, 1, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6569,12 +6569,12 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Sides", secondColSize);
-                if (UIUtils::dragInt("##torus_sides", (int*)&shapeParams.torusSides, 1, 3, 100)) {
+                if (UIUtils::dragInt("##torus_sides", (int*)&shapeParams.torusSides, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
 
                 propertyHeader("Rings", secondColSize);
-                if (UIUtils::dragInt("##torus_rings", (int*)&shapeParams.torusRings, 1, 3, 100)) {
+                if (UIUtils::dragInt("##torus_rings", (int*)&shapeParams.torusRings, 1, 3, 100, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
@@ -6591,7 +6591,7 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
                 }
 
                 propertyHeader("Tiles", secondColSize);
-                if (UIUtils::dragInt("##wall_tiles", (int*)&shapeParams.wallTiles, 1, 1, 100)) {
+                if (UIUtils::dragInt("##wall_tiles", (int*)&shapeParams.wallTiles, 1, 1, 1000, "%d", ImGuiSliderFlags_ClampOnInput)) {
                     updatedPreview = true;
                 }
                 break;
