@@ -5429,24 +5429,35 @@ bool editor::Properties::propertyRowWithAutoButton(RowPropertyType propType, Com
     return rowChanged;
 }
 
-void editor::Properties::setParticleFrames(ComponentType cpType, const std::string& propertyId, SceneProject* sceneProject, Entity entity, const std::vector<int>& frames) {
-    editor::PropertyCmd<std::vector<int>>* frameCmd = new editor::PropertyCmd<std::vector<int>>(project, sceneProject->id, entity, cpType, propertyId, frames);
-    editor::Command::seal(frameCmd);
-    CommandHandle::get(project->getSelectedSceneId())->addCommand(frameCmd);
+void editor::Properties::addListCommand(Command* listCmd, bool editing) {
+    CommandHistory* history = CommandHandle::get(project->getSelectedSceneId());
+    if (editing) {
+        cmd = listCmd;
+        history->addCommand(listCmd);
+    } else {
+        history->addCommandNoMerge(listCmd);
+    }
 }
 
-void editor::Properties::setParticleBursts(ComponentType cpType, SceneProject* sceneProject, Entity entity, const std::vector<ParticleBurst>& bursts) {
-    editor::PropertyCmd<std::vector<ParticleBurst>>* burstCmd = new editor::PropertyCmd<std::vector<ParticleBurst>>(project, sceneProject->id, entity, cpType, "bursts", bursts);
-    editor::Command::seal(burstCmd);
-    CommandHandle::get(project->getSelectedSceneId())->addCommand(burstCmd);
+void editor::Properties::finishListEdit() {
+    if (ImGui::IsItemDeactivatedAfterEdit() && cmd) {
+        editor::Command::seal(cmd);
+        cmd = nullptr;
+    }
 }
 
-void editor::Properties::setParticleColorGradient(ComponentType cpType, SceneProject* sceneProject, Entity entity, const ParticleColorGradient& gradient) {
+void editor::Properties::setParticleFrames(ComponentType cpType, const std::string& propertyId, SceneProject* sceneProject, Entity entity, const std::vector<int>& frames, bool editing) {
+    addListCommand(new PropertyCmd<std::vector<int>>(project, sceneProject->id, entity, cpType, propertyId, frames), editing);
+}
+
+void editor::Properties::setParticleBursts(ComponentType cpType, SceneProject* sceneProject, Entity entity, const std::vector<ParticleBurst>& bursts, bool editing) {
+    addListCommand(new PropertyCmd<std::vector<ParticleBurst>>(project, sceneProject->id, entity, cpType, "bursts", bursts), editing);
+}
+
+void editor::Properties::setParticleColorGradient(ComponentType cpType, SceneProject* sceneProject, Entity entity, const ParticleColorGradient& gradient, bool editing) {
     ParticleColorGradient normalizedGradient = gradient;
     normalizedGradient.normalize();
-    editor::PropertyCmd<ParticleColorGradient>* gradCmd = new editor::PropertyCmd<ParticleColorGradient>(project, sceneProject->id, entity, cpType, "colorGradient", normalizedGradient);
-    editor::Command::seal(gradCmd);
-    CommandHandle::get(project->getSelectedSceneId())->addCommand(gradCmd);
+    addListCommand(new PropertyCmd<ParticleColorGradient>(project, sceneProject->id, entity, cpType, "colorGradient", normalizedGradient), editing);
 }
 
 void editor::Properties::drawParticleFrameList(ComponentType cpType, const std::string& propertyId, const std::string& tableId, SceneProject* sceneProject, const std::vector<Entity>& entities) {
@@ -5497,8 +5508,9 @@ void editor::Properties::drawParticleFrameList(ComponentType cpType, const std::
         if (UIUtils::inputInt(("##particle_frame_value_" + tableId).c_str(), &newValue)) {
             std::vector<int> newFrames = *frames;
             newFrames[i] = newValue;
-            setParticleFrames(cpType, propertyId, sceneProject, entity, newFrames);
+            setParticleFrames(cpType, propertyId, sceneProject, entity, newFrames, true);
         }
+        finishListEdit();
 
         ImGui::SameLine();
         float targetX = ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - deleteButtonWidth);
@@ -9596,12 +9608,8 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
     if (occluder.shape == Occluder2DShape::POLYGON && entities.size() == 1){
         Entity entity = entities[0];
 
-        auto setPoints = [&](const std::vector<Vector2>& newPoints, bool merge){
-            cmd = new editor::PropertyCmd<std::vector<Vector2>>(project, sceneProject->id, entity, cpType, "points", newPoints);
-            if (!merge){
-                editor::Command::seal(cmd);
-            }
-            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+        auto setPoints = [&](const std::vector<Vector2>& newPoints, bool editing){
+            addListCommand(new PropertyCmd<std::vector<Vector2>>(project, sceneProject->id, entity, cpType, "points", newPoints), editing);
         };
 
         ImGui::SeparatorText("Points");
@@ -9633,10 +9641,7 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
                 newPoints[i] = Vector2(value[0], value[1]);
                 setPoints(newPoints, true);
             }
-            if (ImGui::IsItemDeactivatedAfterEdit() && cmd){
-                editor::Command::seal(cmd);
-                cmd = nullptr;
-            }
+            finishListEdit();
 
             ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
@@ -10968,8 +10973,9 @@ void editor::Properties::drawParticlesComponent(ComponentType cpType, SceneProje
                     if (UIUtils::dragFloat("##particle_burst_time", &burst.time, settingsFloat.stepSize, 0.0f, 0.0f, settingsFloat.format)) {
                         std::vector<ParticleBurst> newBursts = *bursts;
                         newBursts[i] = burst;
-                        setParticleBursts(cpType, sceneProject, entity, newBursts);
+                        setParticleBursts(cpType, sceneProject, entity, newBursts, true);
                     }
+                    finishListEdit();
                     float deleteButtonWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
                     ImGui::SameLine();
                     float targetX = ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - deleteButtonWidth);
@@ -10984,16 +10990,18 @@ void editor::Properties::drawParticlesComponent(ComponentType cpType, SceneProje
                     if (UIUtils::inputInt("##particle_burst_min", &burst.minCount)) {
                         std::vector<ParticleBurst> newBursts = *bursts;
                         newBursts[i] = burst;
-                        setParticleBursts(cpType, sceneProject, entity, newBursts);
+                        setParticleBursts(cpType, sceneProject, entity, newBursts, true);
                     }
+                    finishListEdit();
 
                     propertyHeader("Max Count", -1, false, false);
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     if (UIUtils::inputInt("##particle_burst_max", &burst.maxCount)) {
                         std::vector<ParticleBurst> newBursts = *bursts;
                         newBursts[i] = burst;
-                        setParticleBursts(cpType, sceneProject, entity, newBursts);
+                        setParticleBursts(cpType, sceneProject, entity, newBursts, true);
                     }
+                    finishListEdit();
 
                     ImGui::PopID();
 
@@ -11197,10 +11205,14 @@ void editor::Properties::drawParticlesComponent(ComponentType cpType, SceneProje
                         float deleteButtonWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
                         ImGui::SetNextItemWidth(-deleteButtonWidth - ImGui::GetStyle().ItemSpacing.x);
                         if (UIUtils::sliderFloat("##particle_grad_time", &stop.time, 0.0f, 1.0f)) {
+                            // the stops are sorted by time, so one does not pass its neighbors
+                            if (i > 0) stop.time = std::max(stop.time, gradient->stops[i - 1].time);
+                            if (i + 1 < gradient->stops.size()) stop.time = std::min(stop.time, gradient->stops[i + 1].time);
                             ParticleColorGradient newGrad = *gradient;
                             newGrad.stops[i] = stop;
-                            setParticleColorGradient(cpType, sceneProject, entity, newGrad);
+                            setParticleColorGradient(cpType, sceneProject, entity, newGrad, true);
                         }
+                        finishListEdit();
                         ImGui::SameLine();
                         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
                         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
@@ -11214,8 +11226,9 @@ void editor::Properties::drawParticlesComponent(ComponentType cpType, SceneProje
                             stop.color = Vector3(col[0], col[1], col[2]);
                             ParticleColorGradient newGrad = *gradient;
                             newGrad.stops[i] = stop;
-                            setParticleColorGradient(cpType, sceneProject, entity, newGrad);
+                            setParticleColorGradient(cpType, sceneProject, entity, newGrad, true);
                         }
+                        finishListEdit();
 
                         ImGui::PopID();
 
