@@ -9835,12 +9835,14 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
     try {
         if (!std::filesystem::exists(path)) {
             Out::error("Project directory does not exist: \"%s\"", path.string().c_str());
+            editor::getEditorHost().registerAlert("Project Not Found", "\"" + FileUtils::pathToUtf8(path) + "\" does not exist.");
             return false;
         }
 
         std::filesystem::path projectFile = path / "project.yaml";
         if (!std::filesystem::exists(projectFile)) {
             Out::error("Project file does not exist: %s", projectFile.string().c_str());
+            editor::getEditorHost().registerAlert("Project Not Found", "\"" + FileUtils::pathToUtf8(path) + "\" has no project.yaml.");
             return false;
         }
 
