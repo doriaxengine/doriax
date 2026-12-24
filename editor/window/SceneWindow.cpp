@@ -558,6 +558,7 @@ void editor::SceneWindow::createSpriteFromImages(uint32_t sceneId, const Vector3
 
 void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject) {
     static bool draggingResourceFile = false;
+    static uint32_t draggingSceneId = NULL_PROJECT_SCENE;
     static Image* tempImage = nullptr;
     static MeshComponent* selMesh = nullptr;
     static uint32_t selMeshSceneId = NULL_PROJECT_SCENE;
@@ -577,6 +578,11 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
         selMeshScene = project->getScene(selMeshSceneId);
         selMesh = selMeshScene ? selMeshScene->scene->findComponent<MeshComponent>(lastSelEntity) : nullptr;
     }
+
+    // another tab ends its own preview, unless it was hidden
+    const bool newTab = draggingSceneId != sceneProject->id;
+    const SceneProject* dragScene = newTab ? project->getScene(draggingSceneId) : nullptr;
+    const bool othersPreview = dragScene && dragScene->isVisible;
 
     if (ImGui::BeginDragDropTarget()) {
         const ImGuiPayload* peekPayload = ImGui::GetDragDropPayload();
@@ -615,7 +621,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 toEngineCanvas(sceneProject->id, x, y);
                 Entity selEntity = project->findObjectByRay(sceneProject->id, x, y);
 
-                if (selEntity == NULL_ENTITY || lastSelEntity != selEntity) {
+                if (selEntity == NULL_ENTITY || lastSelEntity != selEntity || newTab) {
                     if (selMesh) {
                         for (unsigned int s = 0; s < originalMeshNumSubmeshes && s < selMesh->numSubmeshes; s++) {
                             if (selMesh->submeshes[s].material != originalMeshMaterials[s]) {
@@ -643,6 +649,11 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                         selText = nullptr;
                     }
                     cachedDragPath.clear();
+                }
+                if (newTab) {
+                    delete tempImage;
+                    tempImage = nullptr;
+                    draggingSceneId = sceneProject->id;
                 }
 
                 // a kind of file an editor extension makes entities of
@@ -935,7 +946,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
             }
         }
         ImGui::EndDragDropTarget();
-    } else {
+    } else if (!othersPreview) {
         if (draggingResourceFile) {
             // If user released mouse (ended drag) and we have a temp texture applied, revert it
             if (selMesh) {
