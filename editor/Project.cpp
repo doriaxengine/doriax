@@ -12591,8 +12591,9 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
             YAML::Node nestedMembers;
             if (nestedRegEntity != NULL_ENTITY && bundleMembers && bundleMembers.IsSequence()) {
                 for (const auto& entry : bundleMembers) {
-                    if (entry["registryEntity"] && entry["registryEntity"].as<Entity>() == nestedRegEntity) {
+                    if (entry["bundleMembers"] && entry["registryEntity"].as<Entity>(NULL_ENTITY) == nestedRegEntity) {
                         nestedMembers = entry["bundleMembers"];
+                        break;
                     }
                 }
             }
