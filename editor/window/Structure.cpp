@@ -1724,11 +1724,17 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                     CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DuplicateEntityCmd(project, project->getSelectedSceneId(), entitiesToDuplicate));
                 }
             }
-            if (ImGui::MenuItem(ICON_FA_TRASH"  Delete", "Del / Backspace", false, !node.isLocked)){
-                if (!node.isScene){
-                    CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DeleteEntityCmd(project, project->getSelectedSceneId(), node.id));
-                    entityDeleted = true;
-                }
+            if (ImGui::MenuItem(ICON_FA_TRASH"  Delete", "Del / Backspace", false, !node.isScene && !node.isLocked)){
+                std::vector<Entity> entitiesToDelete = getTopLevelSelectedEntities(node.id);
+                // runtime entities are locked
+                entitiesToDelete.erase(
+                    std::remove_if(entitiesToDelete.begin(), entitiesToDelete.end(), [this](Entity entity) {
+                        return cachedPlayCreatedEntities.count(entity) > 0;
+                    }),
+                    entitiesToDelete.end()
+                );
+                CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DeleteEntityCmd(project, project->getSelectedSceneId(), entitiesToDelete));
+                entityDeleted = true;
             }
             if (!entityDeleted && !node.isScene && node.hasTransform) {
                 SceneProject* selectedScene = project->getSelectedScene();
