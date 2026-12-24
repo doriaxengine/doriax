@@ -2290,9 +2290,10 @@ void editor::SceneWindow::focusOnEntities(SceneProject* sceneProject, const std:
     distance = std::max(distance, paddedRadius * 2.0f);
     distance = std::clamp(distance, MIN_EDITOR_CAMERA_DISTANCE, MAX_EDITOR_CAMERA_DISTANCE);
 
+    // it points from the target to the camera
     Vector3 direction = camera->getWorldDirection();
     direction.normalize();
-    Vector3 newPos = center - direction * distance;
+    Vector3 newPos = center + direction * distance;
 
     camera->setPosition(newPos.x, newPos.y, newPos.z);
     camera->setTarget(center.x, center.y, center.z);
