@@ -598,8 +598,7 @@ bool editor::CodeEditor::loadFileContent(EditorInstance& instance) {
         }
 
         instance.editor->SetText(content);
-        instance.savedUndoIndex = instance.editor->GetUndoIndex();
-        instance.lastWriteTime = fs::last_write_time(fullPath);
+        instance.savedRevision = instance.editor->GetRevision();
         instance.isModified = false;
 
         return true;
@@ -1514,7 +1513,7 @@ bool editor::CodeEditor::save(EditorInstance& instance) {
             return false;
         }
 
-        instance.savedUndoIndex = instance.editor->GetUndoIndex();
+        instance.savedRevision = instance.editor->GetRevision();
         instance.isModified = false;
         instance.propertyInsertUndoIndex = -1;
         applyScriptSource(instance);
@@ -1558,14 +1557,14 @@ void editor::CodeEditor::saveAll() {
 void editor::CodeEditor::undoLastFocused() {
     if (lastFocused && lastFocused->editor) {
         lastFocused->editor->Undo();
-        lastFocused->isModified = lastFocused->editor->GetUndoIndex() != lastFocused->savedUndoIndex;
+        lastFocused->isModified = lastFocused->editor->GetRevision() != lastFocused->savedRevision;
     }
 }
 
 void editor::CodeEditor::redoLastFocused() {
     if (lastFocused && lastFocused->editor) {
         lastFocused->editor->Redo();
-        lastFocused->isModified = lastFocused->editor->GetUndoIndex() != lastFocused->savedUndoIndex;
+        lastFocused->isModified = lastFocused->editor->GetRevision() != lastFocused->savedRevision;
     }
 }
 
@@ -1751,7 +1750,7 @@ void editor::CodeEditor::setText(const std::string& filepath, const std::string&
     std::string key = toRelativePath(filepath);
     if (auto it = editors.find(key); it != editors.end()) {
         it->second.editor->SetText(text);
-        it->second.savedUndoIndex = it->second.editor->GetUndoIndex();
+        it->second.savedRevision = it->second.editor->GetRevision();
         it->second.isModified = false;
         try {
             it->second.lastWriteTime = fs::last_write_time(resolveFilepath(key));
@@ -1890,7 +1889,7 @@ void editor::CodeEditor::show() {
         }
         if (ImGui::Begin(windowTitle.c_str(), &instance.isOpen)) {
 
-            instance.isModified = instance.editor->GetUndoIndex() != instance.savedUndoIndex;
+            instance.isModified = instance.editor->GetRevision() != instance.savedRevision;
 
             // Undone past a drag-drop property insertion, re-parse from the current content
             if (instance.propertyInsertUndoIndex >= 0 &&

@@ -29,7 +29,7 @@ namespace doriax::editor {
         fs::file_time_type lastWriteTime;
         bool isModified;
         double lastCheckTime;
-        int savedUndoIndex;
+        int savedRevision;
         int propertyInsertUndoIndex; // undo index after a drag-drop insertion, -1 if none pending
         bool pendingWindowFocus; // focus the window when it is drawn next
         uint64_t diffBaseVersion; // of the GitFileBase the change marks come from, 0 for none
@@ -38,7 +38,7 @@ namespace doriax::editor {
         std::set<int> debugLines; // its breakpoints the debugger has, from 1
         std::string madeFrom; // the file a plugin makes it from
 
-        EditorInstance() : isOpen(true), languageType(SyntaxLanguage::None), isModified(false), lastCheckTime(0.0), savedUndoIndex(0), propertyInsertUndoIndex(-1), pendingWindowFocus(false), diffBaseVersion(0), crlf(false) {}
+        EditorInstance() : isOpen(true), languageType(SyntaxLanguage::None), isModified(false), lastCheckTime(0.0), savedRevision(0), propertyInsertUndoIndex(-1), pendingWindowFocus(false), diffBaseVersion(0), crlf(false) {}
     };
 
     class CodeEditor {

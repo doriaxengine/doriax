@@ -178,6 +178,8 @@ void changedBytes(const std::string& before, const std::string& after, int& star
 CustomTextEditor::CustomTextEditor()
     : primaryCursor(0)
     , undoIndex(0)
+    , revision(0)
+    , lastRevision(0)
     , language(SyntaxLanguage::None)
     , readOnly(false)
     , tabSize(4)
@@ -566,6 +568,7 @@ void CustomTextEditor::SetText(const std::string& text) {
 
     undoBuffer.clear();
     undoIndex = 0;
+    revision = ++lastRevision;
 }
 
 std::string CustomTextEditor::GetText() const {
@@ -1341,9 +1344,11 @@ void CustomTextEditor::Undo(int steps) {
         if (undoIndex < static_cast<int>(undoBuffer.size())) {
             undoBuffer[undoIndex].afterText = GetText();
             undoBuffer[undoIndex].afterCursors = cursors;
+            undoBuffer[undoIndex].afterRevision = revision;
 
             setLinesFromText(undoBuffer[undoIndex].beforeText);
             tokenizeAll();
+            revision = undoBuffer[undoIndex].beforeRevision;
 
             if (!undoBuffer[undoIndex].beforeCursors.empty()) {
                 cursors = undoBuffer[undoIndex].beforeCursors;
@@ -1359,15 +1364,14 @@ void CustomTextEditor::Redo(int steps) {
     if (showParamHint) closeParamHint();
 
     for (int i = 0; i < steps && undoIndex < static_cast<int>(undoBuffer.size()); ++i) {
-        if (!undoBuffer[undoIndex].afterText.empty()) {
-            setLinesFromText(undoBuffer[undoIndex].afterText);
-            tokenizeAll();
+        setLinesFromText(undoBuffer[undoIndex].afterText);
+        tokenizeAll();
+        revision = undoBuffer[undoIndex].afterRevision;
 
-            if (!undoBuffer[undoIndex].afterCursors.empty()) {
-                cursors = undoBuffer[undoIndex].afterCursors;
-            }
-            ensureValidCursors();
+        if (!undoBuffer[undoIndex].afterCursors.empty()) {
+            cursors = undoBuffer[undoIndex].afterCursors;
         }
+        ensureValidCursors();
         ++undoIndex;
     }
 }
@@ -1382,7 +1386,9 @@ void CustomTextEditor::addUndoRecord() {
     record.beforeText = GetText();
     record.afterText = "";  // Will be filled by finalizeUndoRecord
     record.beforeCursors = cursors;
+    record.beforeRevision = revision;
     record.timestamp = std::chrono::steady_clock::now();
+    revision = ++lastRevision;
 
     // Try to merge with previous record if it's recent
     if (!undoBuffer.empty()) {

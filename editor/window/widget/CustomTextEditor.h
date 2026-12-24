@@ -110,10 +110,12 @@ namespace doriax::editor {
         std::string afterText;
         std::vector<Cursor> beforeCursors;
         std::vector<Cursor> afterCursors;
+        int beforeRevision;
+        int afterRevision;
         std::chrono::steady_clock::time_point timestamp;
         bool isMerged;
 
-        UndoRecord() : isMerged(false) {}
+        UndoRecord() : beforeRevision(0), afterRevision(0), isMerged(false) {}
     };
 
     struct LanguageDefinition {
@@ -176,6 +178,8 @@ namespace doriax::editor {
         bool CanUndo() const { return !readOnly && undoIndex > 0; }
         bool CanRedo() const { return !readOnly && undoIndex < static_cast<int>(undoBuffer.size()); }
         int GetUndoIndex() const { return undoIndex; }
+        // Changes with each edit, undo brings the earlier one back
+        int GetRevision() const { return revision; }
 
         // Clipboard
         void Copy();
@@ -256,6 +260,8 @@ namespace doriax::editor {
         std::vector<UndoRecord> undoBuffer;
         int undoIndex;
         static const int maxUndoSteps = 1000;
+        int revision;
+        int lastRevision;
 
         // Language support
         SyntaxLanguage language;
