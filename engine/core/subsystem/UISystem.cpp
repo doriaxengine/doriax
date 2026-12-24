@@ -4692,31 +4692,39 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
     }
 
     if (panel->edgePointerDown != PanelEdge::NONE){
+        // unsigned sizes, past zero they would wrap
+        auto resize = [](unsigned int& size, float change){
+            size = (unsigned int)std::max((int)size + (int)change, 0);
+        };
+        // the right side stays in its place
+        auto resizeLeft = [&](){
+            const int width = std::max((int)layout->width - (int)panelSizeAcc.x, (int)panel->minWidth);
+            transform->position.x += ((int)layout->width - width) * transform->scale.x;
+            transform->needUpdate = true;
+            layout->width = width;
+        };
+
         panelSizeAcc += Vector2(pointerDiff.x / transform->worldScale.x, pointerDiff.y / transform->worldScale.y);
         if (panel->edgePointerDown == PanelEdge::RIGHT){
-            layout->width += (int)panelSizeAcc.x;
+            resize(layout->width, panelSizeAcc.x);
             layout->needUpdateSizes = true;
             cursor = CursorType::RESIZE_EW;
         }else if (panel->edgePointerDown == PanelEdge::RIGHT_BOTTOM){
-            layout->width += (int)panelSizeAcc.x;
-            layout->height += (int)panelSizeAcc.y;
+            resize(layout->width, panelSizeAcc.x);
+            resize(layout->height, panelSizeAcc.y);
             layout->needUpdateSizes = true;
             cursor = CursorType::RESIZE_NWSE;
         }else if (panel->edgePointerDown == PanelEdge::BOTTOM){
-            layout->height += (int)panelSizeAcc.y;
+            resize(layout->height, panelSizeAcc.y);
             layout->needUpdateSizes = true;
             cursor = CursorType::RESIZE_NS;
         }else if (panel->edgePointerDown == PanelEdge::LEFT_BOTTOM){
-            transform->position += Vector3(pointerDiff.x / transform->worldScale.x, 0, 0);
-            transform->needUpdate = true;
-            layout->width -= (int)panelSizeAcc.x;
-            layout->height += (int)panelSizeAcc.y;
+            resizeLeft();
+            resize(layout->height, panelSizeAcc.y);
             layout->needUpdateSizes = true;
             cursor = CursorType::RESIZE_NESW;
         }else if (panel->edgePointerDown == PanelEdge::LEFT){
-            transform->position += Vector3(pointerDiff.x / transform->worldScale.x, 0, 0);
-            transform->needUpdate = true;
-            layout->width -= (int)panelSizeAcc.x;
+            resizeLeft();
             layout->needUpdateSizes = true;
             cursor = CursorType::RESIZE_EW;
         }
