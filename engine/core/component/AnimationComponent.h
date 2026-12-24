@@ -36,6 +36,8 @@ namespace doriax{
         float fadeSpeed = 0.0f;      // 0 = no fade in progress (instant)
         bool stopOnFadeOut = false;  // stop() the animation once a fade reaches 0
         bool keepWeight = false;     // weight set for the next start, which keeps it
+
+        unsigned int nestedUpdate = 0; // last update another animation set its time in
     };
 
     

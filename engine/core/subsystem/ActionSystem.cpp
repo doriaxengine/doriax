@@ -644,8 +644,12 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 iaction->weight = animcomp->weight;
                 iaction->parentSpeed = action->speed * action->parentSpeed;
 
-                float frameDuration = getFrameDuration(animcomp->actions[i]) / iaction->speed;
-                wrapNestedLoop(child, *iaction, std::min(timeDiff, frameDuration));
+                const float duration = getFrameDuration(animcomp->actions[i]);
+                if (isignature.test(scene->getComponentId<AnimationComponent>())){
+                    setNestedTime(child, *iaction, duration);
+                }
+
+                float frameDuration = duration / iaction->speed;
                 actionsEnd = std::max(actionsEnd, animcomp->actions[i].startTime + frameDuration);
 
                 if (timeDiff > frameDuration) {
@@ -678,20 +682,79 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
     }
 }
 
-// a looping animation starts over inside its frame, and holds where the frame ends
-void ActionSystem::wrapNestedLoop(Entity entity, ActionComponent& action, float time){
+void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float duration){
     AnimationComponent* animcomp = scene->findComponent<AnimationComponent>(entity);
-    if (!animcomp || !animcomp->loop || action.speed < 0){
+    if (!animcomp){
+        return;
+    }
+
+    if (!previewing && animcomp->nestedUpdate != updateCount){
+        animcomp->nestedUpdate = updateCount;
+        nestedAnimations.push_back(entity);
+    }
+
+    if (!animcomp->loop || action.speed < 0){
         return;
     }
 
     float cycle = getDuration(entity);
-    time = action.phase + time * action.speed;
-    if (cycle > 0 && time > cycle){
-        action.timecount = std::fmod(time, cycle);
+    if (cycle <= 0){
+        return;
+    }
+
+    // a loop repeats inside its frame, at least once, and holds where the frame ends
+    float time = std::min(action.timecount, std::max(action.phase + duration, cycle));
+    if (time > cycle){
+        time = std::fmod(time, cycle);
         // whole cycles end on the last pose
-        if (action.timecount < 0.0001f){
-            action.timecount = cycle;
+        if (time < 0.0001f){
+            time = cycle;
+        }
+    }
+    action.timecount = time;
+}
+
+void ActionSystem::processAnimation(double dt, Entity entity){
+    ActionComponent* action = findAction(entity);
+    if (action){
+        action = actionStateChange(entity, *action);
+    }
+
+    // the callbacks may have moved the animation too
+    AnimationComponent* animcomp = action ? scene->findComponent<AnimationComponent>(entity) : nullptr;
+    if (animcomp && action->state == ActionState::Running){
+        animationUpdate(dt, entity, *action, *animcomp);
+    }
+}
+
+void ActionSystem::updateAnimations(double dt){
+    updateCount++;
+    lastNestedAnimations.swap(nestedAnimations);
+    nestedAnimations.clear();
+
+    // grows while it runs, an animation always after the one it is in
+    size_t next = 0;
+    auto processNested = [&](){
+        while (next < nestedAnimations.size()){
+            processAnimation(dt, nestedAnimations[next++]);
+        }
+    };
+
+    auto animations = scene->getComponentArray<AnimationComponent>();
+    for (int i = 0; i < animations->size(); i++){
+        const unsigned int nestedUpdate = animations->getComponentFromIndex(i).nestedUpdate;
+        if (nestedUpdate != updateCount && nestedUpdate != updateCount - 1){
+            processAnimation(dt, animations->getEntity(i));
+        }
+    }
+    processNested();
+
+    // the ones no animation set this time run on their own again
+    for (Entity entity : lastNestedAnimations){
+        AnimationComponent* animcomp = scene->isEntityCreated(entity) ? scene->findComponent<AnimationComponent>(entity) : nullptr;
+        if (animcomp && animcomp->nestedUpdate != updateCount){
+            processAnimation(dt, entity);
+            processNested();
         }
     }
 }
@@ -2460,21 +2523,7 @@ void ActionSystem::update(double dt){
     endedAnimations.clear();
 
     //Animations actions
-    auto animations = scene->getComponentArray<AnimationComponent>();
-    for (int i = 0; i < animations->size(); i++){
-        Entity entity = animations->getEntity(i);
-        Signature signature = scene->getSignature(entity);
-
-        if (signature.test(scene->getComponentId<ActionComponent>())){
-            ActionComponent* action = actionStateChange(entity, scene->getComponent<ActionComponent>(entity));
-
-            // the callbacks may have moved the animation too
-            AnimationComponent* animcomp = action ? scene->findComponent<AnimationComponent>(entity) : nullptr;
-            if (animcomp && action->state == ActionState::Running){
-                animationUpdate(dt, entity, *action, *animcomp);
-            }
-        }
-    }
+    updateAnimations(dt);
 
     //All actions
     auto actions = scene->getComponentArray<ActionComponent>();

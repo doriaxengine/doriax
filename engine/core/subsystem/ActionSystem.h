@@ -68,6 +68,11 @@ namespace doriax{
 		// all-actions pass, where the children ending now take their last value
 		std::vector<Entity> endedAnimations;
 
+		// animations inside others run after them, from the time they set
+		std::vector<Entity> nestedAnimations;
+		std::vector<Entity> lastNestedAnimations;
+		unsigned int updateCount = 1;
+
 		// scales the time of every action in the scene, editor previews excluded
 		float timeScale = 1.0f;
 
@@ -87,7 +92,9 @@ namespace doriax{
 
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
-		void wrapNestedLoop(Entity entity, ActionComponent& action, float time);
+		void setNestedTime(Entity entity, ActionComponent& action, float duration);
+		void updateAnimations(double dt);
+		void processAnimation(double dt, Entity entity);
 		void animationStopChildren(const std::vector<Entity>& children);
 		void stopEndedAnimations();
 		bool animationEnded(Entity entity) const;
