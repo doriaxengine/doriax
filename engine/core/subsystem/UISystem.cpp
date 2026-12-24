@@ -2785,6 +2785,8 @@ void UISystem::update(double dt){
             continue;
         }
 
+        const unsigned int oldWidth = layoutPtr->width;
+        const unsigned int oldHeight = layoutPtr->height;
         createOrUpdateUiComponent(*layoutPtr, entity, scene->getSignature(entity));
 
         layoutPtr = scene->findComponent<UILayoutComponent>(entity);
@@ -2943,6 +2945,11 @@ void UISystem::update(double dt){
 
         if (signature.test(scene->getComponentId<Transform>())){
             Transform& transform = scene->getComponent<Transform>(entity);
+            // the pivot is a share of the size, which a text or the content may change
+            if (layout.pivot != Vector2(0, 0) && (layout.width != oldWidth || layout.height != oldHeight)){
+                transform.needUpdate = true;
+            }
+
             Entity layoutParentEntity = findNearestLayoutParent(transform.parent);
             UIContainerComponent* parentcontainer = layoutParentEntity != NULL_ENTITY
                 ? scene->findComponent<UIContainerComponent>(layoutParentEntity)

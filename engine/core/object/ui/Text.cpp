@@ -35,6 +35,8 @@ bool Text::createText(){
     TextComponent& textcomp = getComponent<TextComponent>();
     UIComponent& ui = getComponent<UIComponent>();
     UILayoutComponent& layout = getComponent<UILayoutComponent>();
+    // for its pivot
+    getComponent<Transform>().needUpdate = true;
 
     return scene->getSystem<UISystem>()->createOrUpdateText(textcomp, ui, layout);
 }
