@@ -551,8 +551,8 @@ Vector2 MeshSystem::getSpritePivot(const SpriteComponent& sprite, float width, f
 }
 
 // a trimmed frame fills only its region of the quad
-static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
-    Vector2 pivot = MeshSystem::getSpritePivot(sprite, width, height, uiCamera);
+void MeshSystem::getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
+    Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
     const Rect& region = sprite.frameRegion;
     // as changeFlipY sets it, which bounds come before
     const bool flipY = sprite.automaticFlipY ? !uiCamera : sprite.flipY;

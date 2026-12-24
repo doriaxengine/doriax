@@ -220,6 +220,7 @@ namespace doriax{
 
         // the quad spans (-pivot) to (size - pivot) in local space
         static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float height, bool uiCamera);
+        static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max);
         // Frames are authored in pixels, textureRect is in UV space
         static void setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite, Rect frameRect);
         // the rect and the region a trimmed frame fills

@@ -22,6 +22,7 @@ extern unsigned int bulb_icon_png_len;
 #include "window/TilemapEditWindow.h"
 
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <cfloat>
 
@@ -1426,20 +1427,26 @@ Vector2 editor::SceneRender::lockObject2DAspectRatio(const Vector2& startSize, c
     return Vector2(startSize.x * chosenScale, startSize.y * chosenScale);
 }
 
-// 0 at the negative sides of the gizmo, 1 at the positive ones
-Vector2 editor::SceneRender::getObject2DOrigin(Entity entity, const Matrix4& gizmoRMatrix){
-    Vector2 origin = Vector2::ZERO;
-    if (const SpriteComponent* sprite = scene->findComponent<SpriteComponent>(entity)){
-        origin = MeshSystem::getSpritePivot(*sprite, 1.0f, 1.0f, camera->getType() == CameraType::CAMERA_UI);
-    }else if (const TextComponent* text = scene->findComponent<TextComponent>(entity)){
-        origin.x = text->pivotCentered ? 0.5f : 0.0f;
+void editor::SceneRender::getObject2DSides(Entity entity, const Matrix4& gizmoRMatrix, Vector2& min, Vector2& max){
+    min = Vector2(0.0f, 0.0f);
+    max = Vector2(1.0f, 1.0f);
+    const SpriteComponent* sprite = scene->findComponent<SpriteComponent>(entity);
+    const TextComponent* text = scene->findComponent<TextComponent>(entity);
+    if (sprite && sprite->frameRegion.getWidth() > 0.0f && sprite->frameRegion.getHeight() > 0.0f){
+        MeshSystem::getSpriteQuad(*sprite, 1.0f, 1.0f, camera->getType() == CameraType::CAMERA_UI, min, max);
+    }else if (text && text->pivotCentered){
+        min.x = -0.5f;
+        max.x = 0.5f;
     }
 
     // a mirrored axis has its sides exchanged
     const Matrix4& model = scene->getComponent<Transform>(entity).modelMatrix;
-    if ((gizmoRMatrix * Vector3(1, 0, 0)).dotProduct(Vector3(model[0][0], model[0][1], model[0][2])) < 0.0f) origin.x = 1.0f - origin.x;
-    if ((gizmoRMatrix * Vector3(0, 1, 0)).dotProduct(Vector3(model[1][0], model[1][1], model[1][2])) < 0.0f) origin.y = 1.0f - origin.y;
-    return origin;
+    if ((gizmoRMatrix * Vector3(1, 0, 0)).dotProduct(Vector3(model[0][0], model[0][1], model[0][2])) < 0.0f){
+        std::tie(min.x, max.x) = std::make_pair(-max.x, -min.x);
+    }
+    if ((gizmoRMatrix * Vector3(0, 1, 0)).dotProduct(Vector3(model[1][0], model[1][1], model[1][2])) < 0.0f){
+        std::tie(min.y, max.y) = std::make_pair(-max.y, -min.y);
+    }
 }
 
 void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio){
@@ -2045,10 +2052,13 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                     const bool positiveX = side == Gizmo2DSideSelected::PX || side == Gizmo2DSideSelected::PX_NY || side == Gizmo2DSideSelected::PX_PY;
                     const bool positiveY = side == Gizmo2DSideSelected::PY || side == Gizmo2DSideSelected::NX_PY || side == Gizmo2DSideSelected::PX_PY;
 
+                    // the handles are around the part it draws
+                    Vector2 min, max;
+                    getObject2DSides(entity, gizmoRMatrix, min, max);
                     const Vector2 startSize = objectSizeOffset[entity];
                     Vector2 size = startSize;
-                    if (negativeX || positiveX) size.x += (negativeX ? -deltaPos.x : deltaPos.x) / oScale.x;
-                    if (negativeY || positiveY) size.y += (negativeY ? -deltaPos.y : deltaPos.y) / oScale.y;
+                    if (negativeX || positiveX) size.x += (negativeX ? -deltaPos.x : deltaPos.x) / (oScale.x * (max.x - min.x));
+                    if (negativeY || positiveY) size.y += (negativeY ? -deltaPos.y : deltaPos.y) / (oScale.y * (max.y - min.y));
 
                     if (preserveAspectRatio && isCorner2DGizmoSide(side)){
                         size = lockObject2DAspectRatio(startSize, size);
@@ -2061,9 +2071,8 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                     Vector3 posOffset = deltaPos;
                     if (side != Gizmo2DSideSelected::CENTER){
                         // the sides not pulled stay in place
-                        const Vector2 origin = getObject2DOrigin(entity, gizmoRMatrix);
-                        posOffset.x = (size.x - startSize.x) * oScale.x * (negativeX ? origin.x - 1.0f : origin.x);
-                        posOffset.y = (size.y - startSize.y) * oScale.y * (negativeY ? origin.y - 1.0f : origin.y);
+                        posOffset.x = (startSize.x - size.x) * oScale.x * (negativeX ? max.x : min.x);
+                        posOffset.y = (startSize.y - size.y) * oScale.y * (negativeY ? max.y : min.y);
                         posOffset.z = 0.0f;
                     }
 

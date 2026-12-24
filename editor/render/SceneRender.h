@@ -175,8 +175,8 @@ namespace doriax::editor{
         static bool gizmo2DSideUsesNegativeX(Gizmo2DSideSelected side);
         static bool gizmo2DSideUsesNegativeY(Gizmo2DSideSelected side);
         static Vector2 lockObject2DAspectRatio(const Vector2& startSize, const Vector2& candidateSize);
-        // where the origin is between the sides of a sprite or UI element
-        Vector2 getObject2DOrigin(Entity entity, const Matrix4& gizmoRMatrix);
+        // sides of the part it draws around the origin, in fractions of its size
+        void getObject2DSides(Entity entity, const Matrix4& gizmoRMatrix, Vector2& min, Vector2& max);
         static float snapAnchorPoint(float value, float threshold, const std::vector<float>& targets);
         void dragAnchors(const Vector3& point, Project* project, size_t sceneId, Entity entity, bool moveCorner, bool snap);
         bool isPreviewCameraUsable(Entity entity);
