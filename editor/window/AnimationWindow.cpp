@@ -431,9 +431,11 @@ void editor::AnimationWindow::restorePreviewState(Scene* scene) {
         ProjectUtils::updateActionPreviewSnapshot(state.entity, state.components, scene);
         Stream::decodeComponents(state.entity, state.parent, scene, state.components);
 
-        // left out of the snapshot, so its base is dropped here
+        // left out of the snapshot, so its base and position are dropped here
         if (KeyframeTracksComponent* keyframe = scene->findComponent<KeyframeTracksComponent>(state.entity)) {
             keyframe->hasBase = false;
+            keyframe->index = 0;
+            keyframe->interpolation = 0.0f;
         }
     }
 }
@@ -1172,6 +1174,8 @@ void editor::AnimationWindow::seekPreview(Scene* scene, SceneProject* sceneProje
         scene->getSystem<ActionSystem>()->updateAnimationPreview(currentStep, clipEntity);
         remainingTime -= currentStep;
     }
+    // a step poses the tracks before it moves the time
+    scene->getSystem<ActionSystem>()->updateAnimationPreview(0.0, clipEntity);
 
     sceneProject->needUpdateRender = true;
 }
