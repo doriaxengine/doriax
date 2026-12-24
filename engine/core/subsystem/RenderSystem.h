@@ -455,6 +455,7 @@ namespace doriax{
 			unsigned int observedCaptureRevision = 0;
 			Vector3 capturePosition;
 			Vector3 capturedPosition;
+			bool partial = false; // something was still loading in the capture
 			// the capture prefiltered into one roughness per mip level
 			TextureRender filteredMap;
 			bool needFilter = false;
@@ -925,6 +926,8 @@ namespace doriax{
 		void addFogSky(ObjectRender& render, Submesh& submesh);
 		void destroySkyCapture();
 		void updateReflectionProbes(double dt);
+		// once all is loaded, captures again
+		void refreshPartialProbes();
 		void renderReflectionProbeCapture();
 		void loadProbeFilter();
 		void destroyProbeFilter();

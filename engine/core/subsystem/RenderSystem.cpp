@@ -2459,6 +2459,21 @@ bool RenderSystem::selectReflectionProbe(const Vector3& worldPosition, fs_reflec
     return true;
 }
 
+void RenderSystem::refreshPartialProbes(){
+    auto probes = scene->getComponentArray<ReflectionProbeComponent>();
+    for (int i = 0; i < probes->size(); i++){
+        ReflectionProbeComponent& probe = probes->getComponentFromIndex(i);
+        auto runtimeIt = reflectionProbeRuntimes.find(probes->getEntity(i));
+        if (probe.needUpdate || runtimeIt == reflectionProbeRuntimes.end() || !runtimeIt->second->partial)
+            continue;
+
+        if (isAllLoaded() && !waitingTextures){
+            runtimeIt->second->partial = false;
+            probe.needUpdate = true;
+        }
+    }
+}
+
 void RenderSystem::renderReflectionProbeCapture(){
     if (activeReflectionProbe == NULL_ENTITY || !scene->isEntityCreated(activeReflectionProbe))
         return;
@@ -2486,6 +2501,10 @@ void RenderSystem::renderReflectionProbeCapture(){
 
     int face = runtime.nextFace;
     Vector3 capturePosition = runtime.capturePosition;
+    if (face == 0){
+        const bool manual = probe->mode == ReflectionProbeMode::DYNAMIC && probe->updateMode == ReflectionProbeUpdateMode::MANUAL;
+        runtime.partial = !manual && (!isAllLoaded() || waitingTextures);
+    }
 
     Transform captureTransform;
     CameraComponent captureCamera;
@@ -15364,6 +15383,7 @@ void RenderSystem::draw(){
     // Runtime-captured probes share a strict budget: one cubemap face total per
     // frame. Static probes without an authored cubemap capture once; dynamic
     // probes follow their configured update policy.
+    refreshPartialProbes();
     renderReflectionProbeCapture();
     filterReflectionProbes();
 
