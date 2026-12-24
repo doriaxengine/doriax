@@ -3242,7 +3242,8 @@ bool editor::Project::askSceneReload() {
                 if (scene) {
                     scene->reload = SceneReload::NOW;
                 }
-            }
+            },
+            nullptr, true
         );
         return true;
     }

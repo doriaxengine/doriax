@@ -1284,7 +1284,9 @@ void editor::App::showAlert(){
                     }
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("No", ImVec2(120, 0))) {
+                const bool no = ImGui::Button("No", ImVec2(120, 0));
+                if (alert.focusNo) ImGui::SetItemDefaultFocus();
+                if (no) {
                     alert.needShow = false;
                     ImGui::CloseCurrentPopup();
                     if (alert.onNo) {
@@ -2240,7 +2242,7 @@ void editor::App::show(){
                 "full access to this computer, as any program does. Run them only if you trust\n"
                 "where the project came from.\n\n"
                 "Run them now, and whenever this project opens?",
-                [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr);
+                [projectPath]() { AppSettings::setTrustedProject(projectPath, true); }, nullptr, true);
             // its Yes would trust this project, not the one open by then
             alert.project = projectPath;
         }
@@ -3424,7 +3426,7 @@ void editor::App::registerOutsideAssetsAlert(const std::string& path) {
         project.normalizeToProjectRelative(path).generic_string());
 }
 
-void editor::App::registerConfirmAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo) {
+void editor::App::registerConfirmAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo, bool focusNo) {
     alert.needShow = true;
     alert.title = title;
     alert.message = message;
@@ -3432,6 +3434,7 @@ void editor::App::registerConfirmAlert(std::string title, std::string message, s
     alert.type = AlertType::Confirm;
     alert.onYes = onYes;
     alert.onNo = onNo;
+    alert.focusNo = focusNo;
     alert.project.clear();
 }
 

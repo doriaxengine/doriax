@@ -70,6 +70,7 @@ namespace doriax::editor{
         std::function<void()> onYes = nullptr;
         std::function<void()> onNo = nullptr;
         std::function<void()> onCancel = nullptr;
+        bool focusNo = false; // it comes up on its own, a stray key must not say yes
         std::filesystem::path project; // a question about this project, dropped when another opens
     };
 
@@ -362,7 +363,7 @@ namespace doriax::editor{
         void registerAlert(std::string title, std::string message, std::string note); // note is rendered highlighted below the message
         // A file is only referenceable from inside the assets root
         void registerOutsideAssetsAlert(const std::string& path);
-        void registerConfirmAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo = nullptr) override;
+        void registerConfirmAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo = nullptr, bool focusNo = false) override;
         void registerThreeButtonAlert(std::string title, std::string message, std::function<void()> onYes, std::function<void()> onNo = nullptr, std::function<void()> onCancel = nullptr) override;
         void registerSaveSceneDialog(uint32_t sceneId, std::function<void(bool)> callback = nullptr) override;
         void registerProjectSaveDialog(std::function<void(bool)> callback = nullptr) override;

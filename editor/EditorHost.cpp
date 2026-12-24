@@ -119,7 +119,7 @@ void EditorHost::registerAlert(std::string title, std::string message) {
     }
 }
 
-void EditorHost::registerConfirmAlert(std::string, std::string, std::function<void()> onYes, std::function<void()>) {
+void EditorHost::registerConfirmAlert(std::string, std::string, std::function<void()> onYes, std::function<void()>, bool) {
     if (onYes) {
         onYes();
     }
