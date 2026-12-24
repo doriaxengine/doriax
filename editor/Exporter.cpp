@@ -5867,6 +5867,7 @@ bool editor::Exporter::buildAndSaveShaders() {
         std::string shaderStr = ShaderPool::getShaderStr(type, props, customId);
 
         for (ShaderBackend backend : backends) {
+            if (isCancelled()) { setError("Export cancelled"); return false; }
             float shaderProgress = 0.6f + (0.3f * (float)current / (float)std::max(total, 1));
             std::string fmtStr = ShaderPool::getShaderLangStr(backend);
             setProgress("Building shader: " + shaderStr + " (" + fmtStr + ")", shaderProgress);
