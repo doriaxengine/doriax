@@ -9633,6 +9633,10 @@ void editor::Properties::drawOccluder2DComponent(ComponentType cpType, SceneProj
                 newPoints[i] = Vector2(value[0], value[1]);
                 setPoints(newPoints, true);
             }
+            if (ImGui::IsItemDeactivatedAfterEdit() && cmd){
+                editor::Command::seal(cmd);
+                cmd = nullptr;
+            }
 
             ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
@@ -14808,7 +14812,7 @@ void editor::Properties::drawPositionActionComponent(ComponentType cpType, Scene
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_start_pos")) {
             Vector3 pos = targetTransform->position;
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "startPosition", pos);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -14835,7 +14839,7 @@ void editor::Properties::drawPositionActionComponent(ComponentType cpType, Scene
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_end_pos")) {
             Vector3 pos = targetTransform->position;
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "endPosition", pos);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -14885,7 +14889,7 @@ void editor::Properties::drawRotationActionComponent(ComponentType cpType, Scene
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_start_rot")) {
             Quaternion rot = targetTransform->rotation;
             auto* cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, "startRotation", rot);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -14920,7 +14924,7 @@ void editor::Properties::drawRotationActionComponent(ComponentType cpType, Scene
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_end_rot")) {
             Quaternion rot = targetTransform->rotation;
             auto* cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, "endRotation", rot);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -14960,7 +14964,7 @@ void editor::Properties::drawScaleActionComponent(ComponentType cpType, ScenePro
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_start_scale")) {
             Vector3 scl = targetTransform->scale;
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "startScale", scl);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -14986,7 +14990,7 @@ void editor::Properties::drawScaleActionComponent(ComponentType cpType, ScenePro
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_end_scale")) {
             Vector3 scl = targetTransform->scale;
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "endScale", scl);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -15034,7 +15038,7 @@ void editor::Properties::drawColorActionComponent(ComponentType cpType, ScenePro
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_start_color")) {
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "startColor", targetColor);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -15069,7 +15073,7 @@ void editor::Properties::drawColorActionComponent(ComponentType cpType, ScenePro
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_end_color")) {
             auto* cmd = new PropertyCmd<Vector3>(project, sceneProject->id, entity, cpType, "endColor", targetColor);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -15118,7 +15122,7 @@ void editor::Properties::drawAlphaActionComponent(ComponentType cpType, ScenePro
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_start_alpha")) {
             auto* cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, "startAlpha", targetAlpha);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -15153,7 +15157,7 @@ void editor::Properties::drawAlphaActionComponent(ComponentType cpType, ScenePro
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
         if (ImGui::Button(ICON_FA_LOCATION_CROSSHAIRS "##get_end_alpha")) {
             auto* cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, "endAlpha", targetAlpha);
-            CommandHandle::get(sceneProject->id)->addCommand(cmd);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
         }
         ImGui::PopStyleVar();
         ImGui::EndDisabled();
@@ -16969,7 +16973,7 @@ void editor::Properties::show(){
                             ImGui::SetNextItemWidth(8 * ImGui::GetFontSize());
                             if (ImGui::Combo("##ssr_debug_mode", &debugMode, ssrDebugNames, IM_ARRAYSIZE(ssrDebugNames))) {
                                 Command* cmd = new ScenePropertyCmd<int>(project, sceneProject->id, "ssr_debug_mode", debugMode);
-                                CommandHandle::get(sceneProject->id)->addCommand(cmd);
+                                CommandHandle::get(sceneProject->id)->addCommandNoMerge(cmd);
                             }
                         }
                     }
