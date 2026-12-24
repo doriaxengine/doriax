@@ -30,7 +30,9 @@ std::string ShaderTextureInfo::getSamplerName() const{
 }
 
 ShaderData::ShaderData(){
-
+    this->lang = ShaderLang::GLSL;
+    this->version = 0;
+    this->es = false;
 }
 
 ShaderData::~ShaderData(){
