@@ -13718,6 +13718,8 @@ void editor::Properties::drawRagdoll2DComponent(ComponentType cpType, SceneProje
         if (multiCmd){
             editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }else{
+            Backend::getApp().registerAlert("Generate Parts", "No part was made: every bone is smaller than the minimum size.");
         }
     }
 
@@ -14062,6 +14064,8 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
         if (multiCmd){
             editor::Command::seal(multiCmd);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }else{
+            Backend::getApp().registerAlert("Generate Parts", "No part was made: every bone is smaller than the minimum size.");
         }
     }
 
