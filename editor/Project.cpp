@@ -7650,7 +7650,7 @@ bool editor::Project::loadSceneInternal(fs::path filepath, bool opened, bool isN
             // holds nothing usable does. Everything below assumes both exist.
             if (!targetScene->sceneRender) {
                 Out::error("Scene file has no usable scene data: %s", fullPath.string().c_str());
-                editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
+                editor::getEditorHost().registerAlert("Error", "Failed to open scene file!\n" + FileUtils::pathToUtf8(filepath));
                 discard();
                 return false;
             }
@@ -7751,14 +7751,11 @@ bool editor::Project::loadSceneInternal(fs::path filepath, bool opened, bool isN
         }
         return true;
 
-    } catch (const YAML::Exception& e) {
-        discard();
-        Out::error("Failed to open scene: %s", e.what());
-        editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
     } catch (const std::exception& e) {
         discard();
-        Out::error("Failed to open scene: %s", e.what());
-        editor::getEditorHost().registerAlert("Error", "Failed to open scene file!");
+        const std::string file = FileUtils::pathToUtf8(filepath);
+        Out::error("Failed to open scene %s: %s", file.c_str(), e.what());
+        editor::getEditorHost().registerAlert("Error", "Failed to open scene file!\n" + file);
     }
 
     return false;
@@ -7859,6 +7856,8 @@ void editor::Project::readSceneForOpen(fs::path path, uint32_t previous, bool co
                 file->contentHash = Stream::hashSceneContent(root);
             }
             result.set_value(std::move(file));
+        } catch (const std::exception& e) {
+            result.set_exception(std::make_exception_ptr(std::runtime_error(FileUtils::pathToUtf8(path) + "\n" + e.what())));
         } catch (...) {
             result.set_exception(std::current_exception());
         }
@@ -7876,8 +7875,8 @@ void editor::Project::updateSceneOpen() {
     try {
         file = pendingSceneOpen.get();
     } catch (const std::exception& e) {
-        Out::error("Failed to open scene: %s", e.what());
-        getEditorHost().registerAlert("Error", "Failed to open scene file!");
+        Out::error("Failed to open scene %s", e.what());
+        getEditorHost().registerAlert("Error", std::string("Failed to open scene file!\n") + e.what());
         return;
     }
 
