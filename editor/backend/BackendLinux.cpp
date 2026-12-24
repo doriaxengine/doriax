@@ -1646,6 +1646,10 @@ void handleKeyEvent(NativeWindow* window, XKeyEvent& event, bool pressed) {
     KeySym keySym = XkbKeycodeToKeysym(
         backend->display, static_cast<KeyCode>(event.keycode), 0, 0);
     if (keySym == NoSymbol) keySym = XLookupKeysym(&event, 0);
+    // the numpad has its digits in the second level
+    const KeySym digit = XkbKeycodeToKeysym(
+        backend->display, static_cast<KeyCode>(event.keycode), 0, 1);
+    if (digit >= XK_KP_0 && digit <= XK_KP_9) keySym = digit;
     updateModStateForEvent(io, event, keySym, pressed);
 
     ImGuiKey key = keySymToImGui(keySym);
