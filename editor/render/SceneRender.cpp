@@ -2094,8 +2094,9 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                     Vector2 size = objectSizeOffset[entity] + sizeDeltaLocal;
                     Vector3 pos = Vector3(objMatrix[3][0], objMatrix[3][1], objMatrix[3][2]);
 
-                    if (size.x < 0) size.x = 0;
-                    if (size.y < 0) size.y = 0;
+                    // sizes are whole numbers
+                    size.x = std::round(std::max(size.x, 0.0f));
+                    size.y = std::round(std::max(size.y, 0.0f));
 
                     if (isLayout){
                         // the matrix origin of a pivoted UI element is not its position
