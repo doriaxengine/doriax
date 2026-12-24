@@ -200,9 +200,18 @@ namespace {
         }
 
         // own group, so Ctrl+C on the editor's terminal spares it
+        short flags = POSIX_SPAWN_SETPGROUP;
+        // and none of the editor's files, a socket would keep its port busy
+    #if defined(__APPLE__)
+        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+    #elif defined(__GLIBC__)
+        #if __GLIBC_PREREQ(2, 34)
+        posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+        #endif
+    #endif
         posix_spawnattr_t attr;
         posix_spawnattr_init(&attr);
-        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+        posix_spawnattr_setflags(&attr, flags);
         posix_spawnattr_setpgroup(&attr, 0);
 
         pid_t pid = 0;
