@@ -13064,7 +13064,7 @@ void editor::Properties::drawJoint2DComponent(ComponentType cpType, SceneProject
 
     const char* joint2DTableLabel = "Anchor";
     if (joint.type == Joint2DType::DISTANCE){
-        joint2DTableLabel = "Anchor A";
+        joint2DTableLabel = "Auto Anchors";
     }else if (joint.type == Joint2DType::MOUSE){
         joint2DTableLabel = "Target";
     }
