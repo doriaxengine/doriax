@@ -615,7 +615,6 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
         if (isignature.test(scene->getComponentId<ActionComponent>())){
 
             if (timeDiff >= 0) {
-                //TODO: Support loop actions
                 const Entity child = animcomp->actions[i].action;
                 ActionComponent* iaction = &scene->getComponent<ActionComponent>(child);
                 // an action that ended starts again every frame to hold its last value,
@@ -646,6 +645,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 iaction->parentSpeed = action->speed * action->parentSpeed;
 
                 float frameDuration = getFrameDuration(animcomp->actions[i]) / iaction->speed;
+                wrapNestedLoop(child, *iaction, std::min(timeDiff, frameDuration));
                 actionsEnd = std::max(actionsEnd, animcomp->actions[i].startTime + frameDuration);
 
                 if (timeDiff > frameDuration) {
@@ -674,6 +674,24 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
             }else{
                 action->timecount = 0;
             }
+        }
+    }
+}
+
+// a looping animation starts over inside its frame, and holds where the frame ends
+void ActionSystem::wrapNestedLoop(Entity entity, ActionComponent& action, float time){
+    AnimationComponent* animcomp = scene->findComponent<AnimationComponent>(entity);
+    if (!animcomp || !animcomp->loop || action.speed < 0){
+        return;
+    }
+
+    float cycle = getDuration(entity);
+    time = action.phase + time * action.speed;
+    if (cycle > 0 && time > cycle){
+        action.timecount = std::fmod(time, cycle);
+        // whole cycles end on the last pose
+        if (action.timecount < 0.0001f){
+            action.timecount = cycle;
         }
     }
 }

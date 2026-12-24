@@ -87,6 +87,7 @@ namespace doriax{
 
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
+		void wrapNestedLoop(Entity entity, ActionComponent& action, float time);
 		void animationStopChildren(const std::vector<Entity>& children);
 		void stopEndedAnimations();
 		bool animationEnded(Entity entity) const;
