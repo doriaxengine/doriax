@@ -11208,6 +11208,10 @@ bool editor::Project::isTempProject() const{
     return tempCheckResult;
 }
 
+bool editor::Project::isModelLoaded() const{
+    return modelLoaded;
+}
+
 bool editor::Project::isTempUnsavedProject() const{
     bool isTemp = isTempProject();
 

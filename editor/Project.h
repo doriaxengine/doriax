@@ -1221,6 +1221,7 @@ namespace doriax::editor{
         uint32_t getSelectedSceneForProperties() const;
 
         bool isTempProject() const;
+        bool isModelLoaded() const;
         bool isTempUnsavedProject() const;
         std::filesystem::path getProjectPath() const;
         std::filesystem::path getProjectInternalPath() const;

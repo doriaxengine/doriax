@@ -2660,9 +2660,14 @@ void editor::App::processProjectChange() {
     projectLoading = true;
     lastLoadingFrame = {};
     Backend::setMainMenu({}, {});
+    const fs::path previousPath = project.getProjectPath();
     try {
         reportLoadingProgress("Loading project...");
         change();
+        // a save would break the one that failed halfway
+        if (!project.isModelLoaded() && !project.loadProject(previousPath)) {
+            project.createTempProject("MyDoriaxProject");
+        }
     } catch (const std::exception& e) {
         Out::error("Failed to switch projects: %s", e.what());
         registerAlert("Error", "Failed to switch projects.");
