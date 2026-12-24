@@ -115,7 +115,6 @@ void main(){
     // slices even in view, so stretched texels keep the average
     float phi = noiseSlice * (PI / float(SLICES));
     vec2 viewDir = vec2(cos(phi), sin(phi));
-    const vec2 turn = vec2(cos(PI / float(SLICES)), sin(PI / float(SLICES)));
 
     float visibility = 0.0;
     for (int slice = 0; slice < SLICES; slice++){
@@ -156,8 +155,8 @@ void main(){
         float h0 = n + clamp(-fastAcos(horizonCos1) - n, -HALF_PI, HALF_PI);
         float h1 = n + clamp(fastAcos(horizonCos0) - n, -HALF_PI, HALF_PI);
         visibility += projectedLength * (2.0 * cosNorm + 2.0 * (h0 + h1) * sinN - cos(2.0 * h0 - n) - cos(2.0 * h1 - n)) * 0.25;
-        // the next slice, without its own sin and cos
-        viewDir = vec2(viewDir.x * turn.x - viewDir.y * turn.y, viewDir.x * turn.y + viewDir.y * turn.x);
+        // a quarter turn, as SLICES is 2; D3D can't unroll the loop with a rotation
+        viewDir = vec2(-viewDir.y, viewDir.x);
     }
 
     // linear: the blur averages the slices, then applies intensity
