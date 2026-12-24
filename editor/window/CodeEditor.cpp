@@ -797,9 +797,15 @@ void editor::CodeEditor::handleFileChangePopup() {
         return;
     }
 
+    if (Backend::getApp().isAlertOpen()) {
+        isFileChangePopupOpen = false;
+        return;
+    }
+
     if (!isFileChangePopupOpen) {
         ImGui::OpenPopup("Files Changed###FilesChanged");
         isFileChangePopupOpen = true;
+        Backend::getApp().requestRedraw();
     }
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
