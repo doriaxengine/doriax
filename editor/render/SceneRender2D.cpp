@@ -44,11 +44,12 @@ editor::SceneRender2D::SceneRender2D(Scene* scene, unsigned int width, unsigned 
     tileLines->setLayers(EDITOR_LAYER);
     tileLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     tileLines->setVisible(false);
-    boneLines = new Lines(scene);
-    boneLines->setLayers(EDITOR_LAYER);
+    scene->setDefaultEntityPool(EntityPool::User);
+
+    // above the skin they bend
+    boneLines = new Lines(toolslayer.getScene());
     boneLines->addLine(Vector3::ZERO, Vector3::ZERO, Vector4::ZERO);
     boneLines->setVisible(false);
-    scene->setDefaultEntityPool(EntityPool::User);
 
     createLines(width, height);
 
