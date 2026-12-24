@@ -464,10 +464,12 @@ Vector2 Engine::getIntegerScaleRenderSize(){
 
 void Engine::setScalingMode(Scaling scalingMode){
     const bool changed = Engine::scalingMode != scalingMode;
+    const auto hasOwnView = [](Scaling mode){ return mode == Scaling::LETTERBOX || mode == Scaling::CROP; };
+    const bool newView = hasOwnView(Engine::scalingMode) || hasOwnView(scalingMode);
     Engine::scalingMode = scalingMode;
 
-    if (viewLoaded && changed && integerScaleSize.x > 0 && integerScaleSize.y > 0){
-        // the mode shapes an integer scaled image
+    if (viewLoaded && changed && (newView || (integerScaleSize.x > 0 && integerScaleSize.y > 0))){
+        // the mode shapes the view and an integer scaled image
         systemViewChanged();
     }else if (viewLoaded){
         calculateCanvas();
