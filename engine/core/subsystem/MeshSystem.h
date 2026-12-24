@@ -218,6 +218,8 @@ namespace doriax{
         MeshSystem(Scene* scene);
         virtual ~MeshSystem();
 
+        // the quad spans (-pivot) to (size - pivot) in local space
+        static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float height, bool uiCamera);
         // Frames are authored in pixels, textureRect is in UV space
         static void setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite, Rect frameRect);
         // the rect and the region a trimmed frame fills

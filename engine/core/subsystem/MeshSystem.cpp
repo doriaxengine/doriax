@@ -514,8 +514,7 @@ std::vector<std::pair<MeshComponent*, int>> MeshSystem::findMorphTargets(Entity 
     return targets;
 }
 
-// the quad spans (-pivot) to (size - pivot) in local space
-static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float height, bool uiCamera){
+Vector2 MeshSystem::getSpritePivot(const SpriteComponent& sprite, float width, float height, bool uiCamera){
     PivotPreset preset = sprite.pivotPreset;
     Vector2 pivotPos = Vector2(0, 0);
 
@@ -553,7 +552,7 @@ static Vector2 getSpritePivot(const SpriteComponent& sprite, float width, float 
 
 // a trimmed frame fills only its region of the quad
 static void getSpriteQuad(const SpriteComponent& sprite, float width, float height, bool uiCamera, Vector2& min, Vector2& max){
-    Vector2 pivot = getSpritePivot(sprite, width, height, uiCamera);
+    Vector2 pivot = MeshSystem::getSpritePivot(sprite, width, height, uiCamera);
     const Rect& region = sprite.frameRegion;
     // as changeFlipY sets it, which bounds come before
     const bool flipY = sprite.automaticFlipY ? !uiCamera : sprite.flipY;

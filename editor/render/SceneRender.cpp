@@ -1426,6 +1426,22 @@ Vector2 editor::SceneRender::lockObject2DAspectRatio(const Vector2& startSize, c
     return Vector2(startSize.x * chosenScale, startSize.y * chosenScale);
 }
 
+// 0 at the negative sides of the gizmo, 1 at the positive ones
+Vector2 editor::SceneRender::getObject2DOrigin(Entity entity, const Matrix4& gizmoRMatrix){
+    Vector2 origin = Vector2::ZERO;
+    if (const SpriteComponent* sprite = scene->findComponent<SpriteComponent>(entity)){
+        origin = MeshSystem::getSpritePivot(*sprite, 1.0f, 1.0f, camera->getType() == CameraType::CAMERA_UI);
+    }else if (const TextComponent* text = scene->findComponent<TextComponent>(entity)){
+        origin.x = text->pivotCentered ? 0.5f : 0.0f;
+    }
+
+    // a mirrored axis has its sides exchanged
+    const Matrix4& model = scene->getComponent<Transform>(entity).modelMatrix;
+    if ((gizmoRMatrix * Vector3(1, 0, 0)).dotProduct(Vector3(model[0][0], model[0][1], model[0][2])) < 0.0f) origin.x = 1.0f - origin.x;
+    if ((gizmoRMatrix * Vector3(0, 1, 0)).dotProduct(Vector3(model[1][0], model[1][1], model[1][2])) < 0.0f) origin.y = 1.0f - origin.y;
+    return origin;
+}
+
 void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float origY, Project* project, size_t sceneId, std::vector<Entity> selEntities, bool disableSelection, bool invertRotationSnap, bool preserveAspectRatio){
     mouseRay = camera->screenToRay(x, y);
 
@@ -2019,54 +2035,36 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
 
                     Gizmo2DSideSelected side = toolslayer.getGizmo2DSideSelected();
                     Vector3 deltaPos = gizmoRMatrix.inverse() * ((rretrun.point + cursorStartOffset) - gizmoStartPosition);
-                    Vector3 deltaSize = gizmoRMatrix.inverse() * -(gizmoStartPosition - rretrun.point - cursorStartOffset);
 
                     Vector3 oScale = getMatrixScale(transform->modelMatrix);
                     if (oScale.x == 0.0f) oScale.x = 1.0f;
                     if (oScale.y == 0.0f) oScale.y = 1.0f;
-                    Vector3 posOffset = Vector3::ZERO;
-                    Vector2 sizeDeltaLocal = Vector2::ZERO;
 
-                    if (side == Gizmo2DSideSelected::CENTER){
-                        posOffset = deltaPos;
-                    }else if (side == Gizmo2DSideSelected::NX){
-                        posOffset.x = deltaPos.x;
-                        sizeDeltaLocal.x = -deltaSize.x / oScale.x;
-                    }else if (side == Gizmo2DSideSelected::NY){
-                        posOffset.y = deltaPos.y;
-                        sizeDeltaLocal.y = -deltaSize.y / oScale.y;
-                    }else if (side == Gizmo2DSideSelected::PX){
-                        sizeDeltaLocal.x = deltaSize.x / oScale.x;
-                    }else if (side == Gizmo2DSideSelected::PY){
-                        sizeDeltaLocal.y = deltaSize.y / oScale.y;
-                    }else if (side == Gizmo2DSideSelected::NX_NY){
-                        posOffset.x = deltaPos.x;
-                        posOffset.y = deltaPos.y;
-                        sizeDeltaLocal.x = -deltaSize.x / oScale.x;
-                        sizeDeltaLocal.y = -deltaSize.y / oScale.y;
-                    }else if (side == Gizmo2DSideSelected::NX_PY){
-                        posOffset.x = deltaPos.x;
-                        sizeDeltaLocal.x = -deltaSize.x / oScale.x;
-                        sizeDeltaLocal.y = deltaSize.y / oScale.y;
-                    }else if (side == Gizmo2DSideSelected::PX_NY){
-                        posOffset.y = deltaPos.y;
-                        sizeDeltaLocal.x = deltaSize.x / oScale.x;
-                        sizeDeltaLocal.y = -deltaSize.y / oScale.y;
-                    }else if (side == Gizmo2DSideSelected::PX_PY){
-                        sizeDeltaLocal.x = deltaSize.x / oScale.x;
-                        sizeDeltaLocal.y = deltaSize.y / oScale.y;
-                    }
+                    const bool negativeX = side == Gizmo2DSideSelected::NX || gizmo2DSideUsesNegativeX(side);
+                    const bool negativeY = side == Gizmo2DSideSelected::NY || gizmo2DSideUsesNegativeY(side);
+                    const bool positiveX = side == Gizmo2DSideSelected::PX || side == Gizmo2DSideSelected::PX_NY || side == Gizmo2DSideSelected::PX_PY;
+                    const bool positiveY = side == Gizmo2DSideSelected::PY || side == Gizmo2DSideSelected::NX_PY || side == Gizmo2DSideSelected::PX_PY;
+
+                    const Vector2 startSize = objectSizeOffset[entity];
+                    Vector2 size = startSize;
+                    if (negativeX || positiveX) size.x += (negativeX ? -deltaPos.x : deltaPos.x) / oScale.x;
+                    if (negativeY || positiveY) size.y += (negativeY ? -deltaPos.y : deltaPos.y) / oScale.y;
 
                     if (preserveAspectRatio && isCorner2DGizmoSide(side)){
-                        Vector2 freeformSizeDeltaLocal = sizeDeltaLocal;
-                        Vector2 lockedSize = lockObject2DAspectRatio(objectSizeOffset[entity], objectSizeOffset[entity] + sizeDeltaLocal);
-                        sizeDeltaLocal = lockedSize - objectSizeOffset[entity];
-                        if (gizmo2DSideUsesNegativeX(side)){
-                            posOffset.x = (freeformSizeDeltaLocal.x != 0.0f) ? (posOffset.x * (sizeDeltaLocal.x / freeformSizeDeltaLocal.x)) : 0.0f;
-                        }
-                        if (gizmo2DSideUsesNegativeY(side)){
-                            posOffset.y = (freeformSizeDeltaLocal.y != 0.0f) ? (posOffset.y * (sizeDeltaLocal.y / freeformSizeDeltaLocal.y)) : 0.0f;
-                        }
+                        size = lockObject2DAspectRatio(startSize, size);
+                    }
+
+                    // sizes are whole numbers
+                    size.x = std::round(std::max(size.x, 0.0f));
+                    size.y = std::round(std::max(size.y, 0.0f));
+
+                    Vector3 posOffset = deltaPos;
+                    if (side != Gizmo2DSideSelected::CENTER){
+                        // the sides not pulled stay in place
+                        const Vector2 origin = getObject2DOrigin(entity, gizmoRMatrix);
+                        posOffset.x = (size.x - startSize.x) * oScale.x * (negativeX ? origin.x - 1.0f : origin.x);
+                        posOffset.y = (size.y - startSize.y) * oScale.y * (negativeY ? origin.y - 1.0f : origin.y);
+                        posOffset.z = 0.0f;
                     }
 
                     Vector3 newPos = gizmoStartPosition + (gizmoRMatrix * posOffset);
@@ -2089,30 +2087,12 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                         objMatrix = transformParent->modelMatrix.inverse() * objMatrix;
                     }
 
-                    Vector2 size = objectSizeOffset[entity] + sizeDeltaLocal;
                     Vector3 pos = Vector3(objMatrix[3][0], objMatrix[3][1], objMatrix[3][2]);
-
-                    // sizes are whole numbers
-                    size.x = std::round(std::max(size.x, 0.0f));
-                    size.y = std::round(std::max(size.y, 0.0f));
 
                     if (isLayout){
                         // the matrix origin of a pivoted UI element is not its position
                         UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
                         pos -= getUIPivotShift(layout.pivot, size, transform->rotation, transform->scale);
-                    }
-
-                    if (isText){
-                        TextComponent& text = scene->getComponent<TextComponent>(entity);
-                        if (text.pivotCentered){
-                            float widthDelta = size.x - objectSizeOffset[entity].x;
-                            Gizmo2DSideSelected side = toolslayer.getGizmo2DSideSelected();
-                            if (side == Gizmo2DSideSelected::NX || side == Gizmo2DSideSelected::NX_NY || side == Gizmo2DSideSelected::NX_PY) {
-                                pos.x += widthDelta * 0.5f;
-                            }else if (side == Gizmo2DSideSelected::PX || side == Gizmo2DSideSelected::PX_NY || side == Gizmo2DSideSelected::PX_PY) {
-                                pos.x += widthDelta * 0.5f;
-                            }
-                        }
                     }
 
                     if (side != Gizmo2DSideSelected::NONE){

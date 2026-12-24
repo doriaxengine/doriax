@@ -98,7 +98,8 @@ OBB::OBB(const AABB& aabb, const Matrix4& transform)
 
     // Set center, half extents, and orientation
     mCenter = transform * aabb.getCenter();
-    mHalfExtents = aabb.getHalfSize() * scale;
+    // mirroring keeps the extents
+    mHalfExtents = aabb.getHalfSize() * Vector3(std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z));
     setOrientation(rotation);
 
     if (aabb.isNull())
@@ -271,7 +272,7 @@ void OBB::transform(const Vector3& translate, const Quaternion& rotate, const Ve
     setOrientation(newOrientation);
 
     // Scale half extents
-    mHalfExtents = mHalfExtents * scale;
+    mHalfExtents = mHalfExtents * Vector3(std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z));
 }
 
 AABB OBB::toAABB() const {
