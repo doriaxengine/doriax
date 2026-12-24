@@ -2881,10 +2881,14 @@ void editor::ResourcesWindow::saveEntityFile(const fs::path& directory, const st
 void editor::ResourcesWindow::cleanupThumbnails() {
     // 1. Collect all valid thumbnail paths of existing files
     std::unordered_set<std::string> validThumbPaths;
+    std::error_code ec;
 
     // Recursively scan project directory for files that have thumbnails
-    for (auto& p : fs::recursive_directory_iterator(project->getProjectPath())) {
-        if (!fs::is_regular_file(p.status()) || !FileUtils::isNarrowPath(p.path()))
+    for (fs::recursive_directory_iterator it(project->getProjectPath(), fs::directory_options::skip_permission_denied, ec), end;
+            !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& p = *it;
+        std::error_code statusEc;
+        if (!p.is_regular_file(statusEc) || !FileUtils::isNarrowPath(p.path()))
             continue;
 
         std::string ext = p.path().extension().string();
@@ -2896,11 +2900,16 @@ void editor::ResourcesWindow::cleanupThumbnails() {
 
     // 2. Walk .doriax/thumbs/ and remove any orphaned thumbnails
     fs::path thumbsDir = project->getThumbsDir();
-    if (!fs::exists(thumbsDir)) return;
+    if (ec || !fs::exists(thumbsDir, ec)) return;
 
     // Recursively iterate through the thumbnails directory to handle subdirectories
-    for (auto& p : fs::recursive_directory_iterator(thumbsDir)) {
-        if (!fs::is_regular_file(p.status())) continue;
+    std::vector<fs::path> folders;
+    for (fs::recursive_directory_iterator it(thumbsDir, fs::directory_options::skip_permission_denied, ec), end;
+            !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& p = *it;
+        std::error_code removeEc;
+        if (p.is_directory(removeEc)) folders.push_back(p.path());
+        if (!p.is_regular_file(removeEc)) continue;
 
         const std::string filename = p.path().filename().string();
         if (filename.find(".png.tmp") != std::string::npos) continue;
@@ -2908,20 +2917,17 @@ void editor::ResourcesWindow::cleanupThumbnails() {
         std::string thumbnailPath = p.path().string();
         if (validThumbPaths.find(thumbnailPath) == validThumbPaths.end()) {
             // This thumbnail file doesn't correspond to any existing image/material file
-            std::error_code ec;
-            fs::remove(p, ec);
+            fs::remove(p.path(), removeEc);
 
             // Also remove from the loaded thumbnails cache
             evictThumbnailTexture(thumbnailPath);
         }
     }
 
-    // 3. Remove empty directories in the thumbnails folder
-    for (auto& p : fs::recursive_directory_iterator(thumbsDir)) {
-        if (fs::is_directory(p.status()) && fs::is_empty(p.path())) {
-            std::error_code ec;
-            fs::remove(p, ec);
-        }
+    // 3. Remove empty directories in the thumbnails folder, the inner ones first
+    for (auto folder = folders.rbegin(); folder != folders.rend(); ++folder) {
+        std::error_code removeEc;
+        if (fs::is_empty(*folder, removeEc)) fs::remove(*folder, removeEc);
     }
 }
 
