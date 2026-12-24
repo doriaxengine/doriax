@@ -3539,7 +3539,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v128: water, reflections, fog lamps and terrain shader files.
     // v129: Clustered Lighting and fog lamps need fewer registers.
     // v130: waters with an adaptive grid, ocean waves and surf.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v130";
+    // v131: SSR Intensity above 1, fog on a water seen from inside.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v131";
 }
 
 void editor::App::pushTabNotificationStyle(){

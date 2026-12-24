@@ -235,9 +235,10 @@ void main(){
     vec3 reflColorLin = sRGBToLinear(refl.rgb / max(refl.a, 1e-4));
     vec3 ssrSpec = reflColorLin * FssEss;
 
-    // SSR replaces the environment specular by its confidence, scaled by intensity
+    // SSR replaces the environment specular by its confidence, scaled by intensity,
+    // which above 1 has no more of it to replace
     vec3 sceneLin = sRGBToLinear(scene);
-    vec3 outLin = sceneLin + w * ao * (ssrSpec - iblSpec);
+    vec3 outLin = sceneLin + ao * (w * ssrSpec - min(w, 1.0) * iblSpec);
 
     frag_color = vec4(linearTosRGB(max(outLin, vec3(0.0))), 1.0);
 }
