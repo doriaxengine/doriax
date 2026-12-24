@@ -757,7 +757,7 @@ void ActionSystem::updateAnimations(double dt){
     // the ones no animation set this time run on their own again
     for (Entity entity : lastNestedAnimations){
         AnimationComponent* animcomp = scene->isEntityCreated(entity) ? scene->findComponent<AnimationComponent>(entity) : nullptr;
-        if (animcomp && animcomp->nestedUpdate != updateCount){
+        if (animcomp && animcomp->nestedUpdate == updateCount - 1){
             processAnimation(dt, entity);
             processNested();
         }
