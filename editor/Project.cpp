@@ -2652,6 +2652,7 @@ void editor::Project::cleanupSceneFilePath(const std::filesystem::path& deletedP
             [sceneId](const SceneProject& s) { return s.id == sceneId; });
         if (it != scenes.end()) {
             deleteSceneProject(&(*it));
+            forgetSceneEdits(&(*it));
             cleanupEntityBundlesForScene(sceneId);
             removeTab(TabType::SCENE, it->filepath.string());
             markParentScenesNeedUpdate(sceneId);
@@ -3267,16 +3268,6 @@ void editor::Project::reloadSceneFromFile(uint32_t sceneId) {
 
     // a stroke or preview may hold the old scene
     editor::getEditorHost().stopTransientPreviews();
-    // Its undo steps name entities that are gone
-    CommandHandle::remove(sceneId);
-    if (inlineView) {
-        // and so do edits made through a parent's inline view
-        for (SceneProject& parent : scenes) {
-            if (findChildScene(parent.childScenes, sceneId) != parent.childScenes.end()) {
-                CommandHandle::remove(parent.id);
-            }
-        }
-    }
     if (sceneProject->opened) {
         closeScene(sceneId, true);
     } else if (sceneProject->scene) {
@@ -4899,8 +4890,9 @@ void editor::Project::checkUnsavedAndExecute(uint32_t sceneId, std::function<voi
                     if (success && action) action();
                 });
             },
-            [action]() {
+            [this, sceneId, action]() {
                 // No callback - execute action without saving
+                discardInlineEdits(sceneId);
                 if (action) action();
             },
             nullptr // Cancel: do nothing, keep scene open
@@ -7807,8 +7799,16 @@ void editor::Project::requestOpenScene(fs::path filepath, bool closePrevious) {
         return;
     }
 
-    const auto path = getProjectPath() / target->filepath;
     const auto previous = closePrevious ? selectedScene : NULL_PROJECT_SCENE;
+    // the tab reads the file, which lacks edits made inline
+    if (target->expandedInline && hasLocalUnsavedChanges(target->id) && !hasChildScene(previous, target->id)) {
+        checkUnsavedAndExecute(target->id, [this, filepath, closePrevious]() {
+            requestOpenScene(filepath, closePrevious);
+        });
+        return;
+    }
+
+    const auto path = getProjectPath() / target->filepath;
     if (previous != NULL_PROJECT_SCENE && hasSceneUnsavedChanges(previous)) {
         cancelSceneOpen();
         // Saving the parent may rewrite an inline child, even with unchanged
@@ -7978,6 +7978,7 @@ void editor::Project::openSceneInternal(fs::path filepath, uint32_t sceneToClose
             replacement.sceneType = it->sceneType;
             replacement.displaySettings = it->displaySettings;
             replacement.editorCameraState = it->editorCameraState;
+            replacement.inlineHistories = it->inlineHistories;
             std::swap(*it, replacement);
             if (!loadSceneInternal(filepath, true, false, true, prepared)) {
                 std::swap(*it, replacement);
@@ -8053,6 +8054,7 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
     }
 
     deleteSceneProject(&(*it));
+    forgetSceneEdits(&(*it));
 
     cleanupEntityBundlesForScene(sceneId);
 
@@ -8067,7 +8069,6 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
         // Nothing may stay pointing at an id no scene answers to any more
         purgeReferencesToScene(it->id);
         unlinkAllMaterialFiles(it->id);
-        CommandHandle::remove(it->id);
 
         // setSelectedSceneId() early-outs on an unchanged id, so drop it here to let
         // the replacement scene run through selection again
@@ -8127,6 +8128,7 @@ void editor::Project::removeScene(uint32_t sceneId) {
 
     // Cleanup resources
     deleteSceneProject(&(*it));
+    forgetSceneEdits(&(*it));
 
     // Remove C++ source file
     generator.clearSceneSource(it->id, it->name, getProjectInternalPath());
@@ -8329,12 +8331,34 @@ void editor::Project::unloadChildSceneInline(uint32_t childSceneId) {
     // as closeScene() does
     editor::getEditorHost().flushSceneMaterialWrites(childSceneId);
     deleteSceneProject(childScene);
+    forgetSceneEdits(childScene);
     cleanupEntityBundlesForScene(childSceneId);
     childScene->expandedInline = false;
     markParentScenesNeedUpdate(childSceneId);
     editor::getEditorHost().clearSceneWindowState(childSceneId);
 
     Out::info("Unloaded child scene '%s' from inline", childScene->name.c_str());
+}
+
+void editor::Project::discardInlineEdits(uint32_t sceneId) {
+    std::vector<uint32_t> involvedIds;
+    collectInvolvedScenes(sceneId, involvedIds);
+    for (uint32_t id : involvedIds) {
+        const SceneProject* sceneProject = getScene(id);
+        if (sceneProject->expandedInline && !sceneProject->opened && hasLocalUnsavedChanges(id)) {
+            unloadChildSceneInline(id);
+        }
+    }
+}
+
+void editor::Project::forgetSceneEdits(SceneProject* sceneProject) {
+    sceneProject->isModified = false;
+    // undo steps name entities of the scene that is gone
+    CommandHandle::remove(sceneProject->id);
+    for (uint32_t parentId : sceneProject->inlineHistories) {
+        CommandHandle::remove(parentId);
+    }
+    sceneProject->inlineHistories.clear();
 }
 
 bool editor::Project::isInlineChildDrawn(const SceneProject* sceneProject, const SceneProject* childScene) const {

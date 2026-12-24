@@ -2084,10 +2084,14 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
         ImGui::PushID(node.childSceneId);
 
         if (ImGui::Button(icon)) {
-            if (isLoaded) {
+            if (!isLoaded) {
+                project->loadChildSceneInline(node.childSceneId);
+            } else if (childScene->opened) {
                 project->unloadChildSceneInline(node.childSceneId);
             } else {
-                project->loadChildSceneInline(node.childSceneId);
+                project->checkUnsavedAndExecute(node.childSceneId, [project = project, childSceneId = node.childSceneId]() {
+                    project->unloadChildSceneInline(childSceneId);
+                });
             }
         }
         if (ImGui::IsItemHovered()) {

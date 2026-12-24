@@ -4238,11 +4238,14 @@ ActionResult EditorActionExecutor::setChildSceneStartActive(const Json& argument
 
 ActionResult EditorActionExecutor::loadChildSceneInline(const Json& arguments) {
     const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
-    if (!project->getScene(childSceneId)) return failResult("Child scene not found.");
+    const SceneProject* childScene = project->getScene(childSceneId);
+    if (!childScene) return failResult("Child scene not found.");
 
     const bool load = arguments.value("load", true);
     if (load) {
         if (!project->loadChildSceneInline(childSceneId)) return failResult("Failed to load child scene inline.");
+    } else if (!childScene->opened && project->hasLocalUnsavedChanges(childSceneId)) {
+        return failResult("Save the child scene before unloading it.");
     } else {
         project->unloadChildSceneInline(childSceneId);
     }
@@ -8099,6 +8102,11 @@ ActionResult EditorActionExecutor::openScene(const Json& arguments) {
     }
     if (project->isAnyScenePlaying()) {
         return failResult(busyError(project, "opening a scene"));
+    }
+
+    const SceneProject* target = project->getScene(project->findSceneByPath(rel));
+    if (target && !target->opened && project->hasLocalUnsavedChanges(target->id)) {
+        return failResult("Save the scene before opening it in a tab.");
     }
 
     const bool closePrevious = arguments.value("close_previous", false);

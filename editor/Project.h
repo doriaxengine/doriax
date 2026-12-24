@@ -158,6 +158,8 @@ namespace doriax::editor{
         bool isVisible = false;
         bool opened = true;
         bool expandedInline = false;
+        // parents whose undo steps changed it inline
+        std::set<uint32_t> inlineHistories;
         SceneDisplaySettings displaySettings;
         ScenePlayState playState = ScenePlayState::STOPPED;
         YAML::Node playStateSnapshot;
@@ -1146,6 +1148,8 @@ namespace doriax::editor{
 
         bool loadChildSceneInline(uint32_t childSceneId);
         void unloadChildSceneInline(uint32_t childSceneId);
+        void discardInlineEdits(uint32_t sceneId);
+        void forgetSceneEdits(SceneProject* sceneProject);
 
         bool addChildScene(uint32_t sceneId, uint32_t childSceneId, bool startActive = true);
         void removeChildScene(uint32_t sceneId, uint32_t childSceneId);

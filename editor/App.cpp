@@ -2483,6 +2483,12 @@ void editor::App::engineInit(int argc, char** argv) {
             if (structural){
                 sceneProject->structureVersion++;
             }
+            for (const ChildSceneRef& childSceneRef : sceneProject->childScenes){
+                SceneProject* childScene = project.getScene(childSceneRef.id);
+                if (childScene && childScene->expandedInline && childScene->isModified){
+                    childScene->inlineHistories.insert(sceneProject->id);
+                }
+            }
         }
     };
 
