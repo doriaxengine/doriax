@@ -10713,20 +10713,6 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                         propSettings.intMin = prop.minimum;
                         propSettings.intMax = prop.maximum;
                     }
-                    propSettings.onValueChanged = [this, sceneProject, entities, scriptIdx, propName = prop.name]() {
-                        for (const Entity& e : entities) {
-                            ScriptComponent& sc = sceneProject->scene->getComponent<ScriptComponent>(e);
-                            if (scriptIdx < sc.scripts.size()) {
-                                ScriptEntry& se = sc.scripts[scriptIdx];
-                                for (ScriptProperty& sp : se.properties) {
-                                    if (sp.name == propName) {
-                                        sp.syncToMember();
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    };
 
                     propertyRow(propType, cpType, propertyId, displayName, sceneProject, entities, propSettings);
                 }

@@ -93,6 +93,13 @@ namespace doriax::editor{
         std::map<Entity,PropertyCmdValue<T>> values;
         std::vector<LayoutState> oldLayouts;
 
+        void setValue(Scene* scene, Entity entity, T* valueRef, const T& value){
+            *valueRef = value;
+            if (type == ComponentType::ScriptComponent){
+                Catalog::syncScriptProperty(scene, entity, propertyName);
+            }
+        }
+
     public:
 
         PropertyCmd(Project* project, uint32_t sceneId, Entity entity, ComponentType type, std::string propertyName, T newValue, std::function<void()> onValueChanged = nullptr){
@@ -126,7 +133,7 @@ namespace doriax::editor{
                 }
 
                 value.oldValue = T(*valueRef);
-                *valueRef = value.newValue;
+                setValue(sceneProject->scene, entity, valueRef, value.newValue);
 
                 // Read before the no-op check below: a command merging into this one adopts this
                 // mask, and an entity already at the new value still carries its earlier edits.
@@ -174,7 +181,7 @@ namespace doriax::editor{
                     continue;
                 }
 
-                *valueRef = value.oldValue;
+                setValue(sceneProject->scene, entity, valueRef, value.oldValue);
 
                 // Mirrors execute: restored whether or not the value moved.
                 uint32_t propertyFields = 0;

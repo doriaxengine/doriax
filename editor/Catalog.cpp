@@ -4810,6 +4810,22 @@ void editor::Catalog::setLayouts(EntityRegistry* registry, const std::vector<Lay
     }
 }
 
+void editor::Catalog::syncScriptProperty(EntityRegistry* registry, Entity entity, const std::string& propertyName){
+    ScriptComponent* component = registry->findComponent<ScriptComponent>(entity);
+    size_t pos = 8;
+    size_t index = 0;
+    if (!component || propertyName.compare(0, pos, "scripts[") != 0 || !parseIndex(propertyName, pos, index) || index >= component->scripts.size()){
+        return;
+    }
+
+    const std::string name = propertyName.substr(propertyName.find('.', pos) + 1);
+    for (ScriptProperty& prop : component->scripts[index].properties){
+        if (prop.name == name){
+            prop.syncToMember();
+        }
+    }
+}
+
 void editor::Catalog::updateSpriteBatch(EntityRegistry* registry, Entity entity){
     if (SpriteComponent* sprite = registry->findComponent<SpriteComponent>(entity)){
         sprite->needUpdateBatch = true;

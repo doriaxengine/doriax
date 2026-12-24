@@ -221,6 +221,8 @@ namespace doriax::editor{
         static void updateEntity(EntityRegistry* registry, Entity entity, uint64_t updateFlags);
         static std::vector<LayoutState> getLayouts(EntityRegistry* registry);
         static void setLayouts(EntityRegistry* registry, const std::vector<LayoutState>& states);
+        // A running script has its own copy of the value
+        static void syncScriptProperty(EntityRegistry* registry, Entity entity, const std::string& propertyName);
         static void updateSpriteBatch(EntityRegistry* registry, Entity entity);
         static void updateSpriteBatches(EntityRegistry* registry);
 
