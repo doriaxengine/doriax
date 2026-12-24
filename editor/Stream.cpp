@@ -5992,7 +5992,8 @@ Transform editor::Stream::decodeTransform(const YAML::Node& node, const Transfor
     if (node["billboard"]) transform.billboard = node["billboard"].as<bool>();
     if (node["fakeBillboard"]) transform.fakeBillboard = node["fakeBillboard"].as<bool>();
     if (node["cylindricalBillboard"]) transform.cylindricalBillboard = node["cylindricalBillboard"].as<bool>();
-    //transform.needUpdate = node["needUpdate"].as<bool>();
+    // the saved matrices may be from another parent or place
+    transform.needUpdate = true;
 
     return transform;
 }
