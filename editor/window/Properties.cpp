@@ -1687,7 +1687,7 @@ void editor::Properties::drawFontSlot(ComponentType cpType, const std::string& i
         float buttonWidth = 120;
         float windowWidth = ImGui::GetWindowSize().x;
         ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f);
-        if (ImGui::Button("OK", ImVec2(120, 0))) {
+        if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -4384,7 +4384,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             float buttonWidth = 120;
             float windowWidth = ImGui::GetWindowSize().x;
             ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f);
-            if (ImGui::Button("OK", ImVec2(120, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -4561,7 +4561,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 float buttonWidth = 120;
                 float windowWidth = ImGui::GetWindowSize().x;
                 ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f);
-                if (ImGui::Button("OK", ImVec2(120, 0))) {
+                if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -4677,7 +4677,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                     float buttonWidth = 120;
                     float windowWidth = ImGui::GetWindowSize().x;
                     ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f);
-                    if (ImGui::Button("OK", ImVec2(120, 0))) {
+                    if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                         ImGui::CloseCurrentPopup();
                     }
                     ImGui::EndPopup();
@@ -5044,7 +5044,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             float buttonWidth = 120;
             float windowWidth = ImGui::GetWindowSize().x;
             ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f);
-            if (ImGui::Button("OK", ImVec2(120, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -7012,7 +7012,7 @@ void editor::Properties::drawModelComponent(ComponentType cpType, SceneProject* 
             float bw = 120;
             float ww = ImGui::GetWindowSize().x;
             ImGui::SetCursorPosX((ww - bw) * 0.5f);
-            if (ImGui::Button("OK", ImVec2(120, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -8736,7 +8736,7 @@ void editor::Properties::drawAudioComponent(ComponentType cpType, SceneProject* 
             float buttonModalWidth = 120;
             float windowWidth = ImGui::GetWindowSize().x;
             ImGui::SetCursorPosX((windowWidth - buttonModalWidth) * 0.5f);
-            if (ImGui::Button("OK", ImVec2(120, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -8853,7 +8853,7 @@ void editor::Properties::drawAudioComponent(ComponentType cpType, SceneProject* 
             float buttonModalWidth = 120;
             float windowWidth = ImGui::GetWindowSize().x;
             ImGui::SetCursorPosX((windowWidth - buttonModalWidth) * 0.5f);
-            if (ImGui::Button("OK", ImVec2(120, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();

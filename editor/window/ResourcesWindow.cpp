@@ -1608,7 +1608,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
 
         ImGui::SameLine();
 
-        if (ImGui::Button("No", ImVec2(buttonWidth, 0))){
+        if (UIUtils::cancelButton("No", ImVec2(buttonWidth, 0))){
             showDeleteConfirmation = false;
             ImGui::CloseCurrentPopup();
         }
@@ -2112,7 +2112,7 @@ void editor::ResourcesWindow::handleNewItem(){
         float windowWidth = ImGui::GetWindowSize().x;
         ImGui::SetCursorPosX((windowWidth - totalWidth) * 0.5f);
 
-        if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0))) {
             isCreatingNewItem = false;
             ImGui::CloseCurrentPopup();
         }
@@ -2207,7 +2207,7 @@ void editor::ResourcesWindow::handleNewItem(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2222,7 +2222,7 @@ void editor::ResourcesWindow::handleNewItem(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2237,7 +2237,7 @@ void editor::ResourcesWindow::handleNewItem(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2341,13 +2341,7 @@ void editor::ResourcesWindow::handleRename(){
 
         ImGui::SameLine();
 
-        // The active input eats the first Escape to revert its text; close on the same press
-        if (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            isRenaming = false;
-            ImGui::CloseCurrentPopup();
-        }
-
-        if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0))) {
             isRenaming = false;
             ImGui::CloseCurrentPopup();
         }
@@ -2361,7 +2355,7 @@ void editor::ResourcesWindow::handleRename(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2376,7 +2370,7 @@ void editor::ResourcesWindow::handleRename(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2391,7 +2385,7 @@ void editor::ResourcesWindow::handleRename(){
             float buttonWidth = 120.0f;
             ImGui::SetCursorPosX((popupWidth - buttonWidth) * 0.5f);
 
-            if (ImGui::Button("OK", ImVec2(buttonWidth, 0))) {
+            if (UIUtils::cancelButton("OK", ImVec2(buttonWidth, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();

@@ -420,7 +420,7 @@ void EditorSettingsWindow::drawSettings() {
     }
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0), false)) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }

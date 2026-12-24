@@ -486,7 +486,7 @@ void ExportWindow::drawModeSelect() {
     float windowWidth = ImGui::GetWindowSize().x;
     float cancelWidth = Theme::dpi(120.0f);
     ImGui::SetCursorPosX((windowWidth - cancelWidth) * 0.5f);
-    if (ImGui::Button("Cancel", ImVec2(cancelWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(cancelWidth, 0))) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }
@@ -917,7 +917,7 @@ void ExportWindow::drawSettings() {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(actionWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(actionWidth, 0), false)) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }
@@ -964,7 +964,7 @@ void ExportWindow::drawOverwriteConfirmDialog() {
         startConfiguredExport(true);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(actionWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(actionWidth, 0))) {
         ImGui::CloseCurrentPopup();
     }
 
@@ -1144,7 +1144,7 @@ void ExportWindow::drawAddShaderDialog() {
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(actionWidth, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(actionWidth, 0))) {
             m_addShaderOpen = false;
             ImGui::CloseCurrentPopup();
         }
@@ -1194,7 +1194,7 @@ void ExportWindow::drawProgress() {
         float windowWidth = ImGui::GetWindowSize().x;
         float closeWidth = Theme::dpi(120.0f);
         ImGui::SetCursorPosX((windowWidth - closeWidth) * 0.5f);
-        if (ImGui::Button("Close", ImVec2(closeWidth, 0))) {
+        if (UIUtils::cancelButton("Close", ImVec2(closeWidth, 0))) {
             m_isOpen = false;
             ImGui::CloseCurrentPopup();
         }
@@ -1206,7 +1206,7 @@ void ExportWindow::drawProgress() {
         float windowWidth = ImGui::GetWindowSize().x;
         float closeWidth = Theme::dpi(120.0f);
         ImGui::SetCursorPosX((windowWidth - closeWidth) * 0.5f);
-        if (ImGui::Button("Close", ImVec2(closeWidth, 0))) {
+        if (UIUtils::cancelButton("Close", ImVec2(closeWidth, 0))) {
             m_isOpen = false;
             ImGui::CloseCurrentPopup();
         }

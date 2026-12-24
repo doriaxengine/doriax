@@ -16,6 +16,7 @@
 #include "util/EntityPayload.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 #include "window/CodeEditor.h"
 #include "window/Widgets.h"
@@ -2628,7 +2629,7 @@ void AiChatWindow::drawCustomModelPopup() {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(90, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(90, 0))) {
         ImGui::CloseCurrentPopup();
     }
 

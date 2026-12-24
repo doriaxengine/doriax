@@ -5,6 +5,7 @@
 #include "ProjectSaveDialog.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 #include "Backend.h"
 #include "window/Widgets.h"
@@ -120,7 +121,7 @@ void ProjectSaveDialog::show() {
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(120, 0))) {
             cancel();
             ImGui::CloseCurrentPopup();
         }

@@ -569,7 +569,7 @@ void TextureSlicerToolDialog::show() {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(120, 0), false)) {
         close();
         if (m_onCancel) m_onCancel();
         ImGui::CloseCurrentPopup();

@@ -45,6 +45,10 @@ namespace doriax::editor {
         static bool inputInt3(const char* label, int value[3], ImGuiInputTextFlags flags = 0);
         static bool inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step = nullptr, const void* stepFast = nullptr, const char* format = nullptr, ImGuiInputTextFlags flags = 0);
 
+        // A dialog's Cancel, Escape presses it too
+        // whileTyping: also from an active field, else the first Escape only leaves the field
+        static bool cancelButton(const char* label, const ImVec2& size = ImVec2(0, 0), bool whileTyping = true);
+
         // The next toolbar button, on a new row if it would be cut
         static void toolbarSameLine(const char* label, float spacing = -1.0f);
         static void toolbarSameLine(float width, float spacing);

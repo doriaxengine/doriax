@@ -246,7 +246,7 @@ void SpriteFromImagesDialog::show() {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0))) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }

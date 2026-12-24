@@ -850,7 +850,7 @@ void editor::CodeEditor::handleFileChangePopup() {
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("No", ImVec2(buttonWidth, 0))) {
+        if (UIUtils::cancelButton("No", ImVec2(buttonWidth, 0))) {
             for (const auto& change : changedFilesQueue) {
                 auto it = editors.find(change.filepath.string());
                 if (it != editors.end()) {

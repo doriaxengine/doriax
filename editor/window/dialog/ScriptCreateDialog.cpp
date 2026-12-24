@@ -673,7 +673,7 @@ void ScriptCreateDialog::show() {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(actionButtonWidth, 0)))
+        if (UIUtils::cancelButton("Cancel", ImVec2(actionButtonWidth, 0)))
             cancelDialog();
     } else {
         ImGui::BeginDisabled(!hasBase);
@@ -688,7 +688,7 @@ void ScriptCreateDialog::show() {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(actionButtonWidth, 0)))
+        if (UIUtils::cancelButton("Cancel", ImVec2(actionButtonWidth, 0)))
             cancelDialog();
     }
 
@@ -735,7 +735,7 @@ void ScriptCreateDialog::show() {
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(alertButtonWidth, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(alertButtonWidth, 0))) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

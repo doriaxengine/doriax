@@ -4,6 +4,7 @@
 #include "ScenesWindow.h"
 #include "Theme.h"
 #include "Out.h"
+#include "util/UIUtils.h"
 
 #include <algorithm>
 
@@ -179,7 +180,7 @@ void ScenesWindow::drawScenes() {
 
     ImGui::SameLine();
 
-    if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0))) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0))) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }

@@ -757,6 +757,21 @@ void UIUtils::toolbarSameLine(float width, float spacing) {
     if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
 }
 
+bool UIUtils::cancelButton(const char* label, const ImVec2& size, bool whileTyping) {
+    const bool clicked = ImGui::Button(label, size);
+
+    // Escape closes an open combo first, which is gone by now
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    const ImGuiID popupId = ImGui::GetID("##popupAbove");
+    const bool popupWasOpen = storage->GetBool(popupId);
+    const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+    storage->SetBool(popupId, popupOpen);
+
+    if (popupOpen || popupWasOpen || ImGui::IsWindowAppearing()) return clicked;
+    if (!whileTyping && ImGui::GetCurrentContext()->ActiveIdPreviousFrame != 0) return clicked;
+    return clicked || (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+}
+
 bool UIUtils::inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step, const void* stepFast, const char* format, ImGuiInputTextFlags flags) {
     const NumberField field = numberField(inputFieldId(label, step != nullptr, flags), false, dataType, data, format);
     const bool changed = ImGui::InputScalar(label, dataType, data, step, stepFast, trimmedFormat(field.format, dataType, data).c_str(), flags);

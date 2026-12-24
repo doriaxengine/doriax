@@ -286,7 +286,7 @@ void ComponentAddDialog::show() {
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
     
-    if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (UIUtils::cancelButton("Cancel", ImVec2(buttonWidth, 0))) {
         memset(m_searchBuffer, 0, sizeof(m_searchBuffer));
         m_hoveredIndex = -1;
         m_justOpened = false;

@@ -23,6 +23,7 @@
 #include "util/TextEncoding.h"
 #include "util/ProjectUtils.h"
 #include "util/SystemFonts.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 
 #include "EditorVersion.h"
@@ -1265,7 +1266,10 @@ void editor::App::showAlert(){
             if (alert.type == AlertType::Info) {
                 // For info alerts, just show OK button
                 ImGui::SetCursorPosX((ImGui::GetWindowSize().x - 120) * 0.5f);
-                if (ImGui::Button("OK", ImVec2(120, 0))) {
+                // not the Enter that brought the alert
+                const bool enter = !ImGui::IsWindowAppearing() &&
+                    (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+                if (UIUtils::cancelButton("OK", ImVec2(120, 0)) || enter) {
                     alert.needShow = false;
                     ImGui::CloseCurrentPopup();
                 }
@@ -1285,7 +1289,7 @@ void editor::App::showAlert(){
                     }
                 }
                 ImGui::SameLine();
-                const bool no = ImGui::Button("No", ImVec2(120, 0));
+                const bool no = UIUtils::cancelButton("No", ImVec2(120, 0));
                 if (alert.focusNo) ImGui::SetItemDefaultFocus();
                 if (no) {
                     alert.needShow = false;
@@ -1322,7 +1326,7 @@ void editor::App::showAlert(){
                     }
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+                if (UIUtils::cancelButton("Cancel", ImVec2(120, 0))) {
                     alert.needShow = false;
                     ImGui::CloseCurrentPopup();
                     if (alert.onCancel) {

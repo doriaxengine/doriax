@@ -7,6 +7,7 @@
 #include "EditorVersion.h"
 #include "Theme.h"
 #include "resources/icons/doriax-logo_png.h"
+#include "util/UIUtils.h"
 
 #include <algorithm>
 
@@ -77,7 +78,7 @@ void AboutWindow::drawAbout() {
 
     float okWidth = Theme::dpi(buttonWidth);
     ImGui::SetCursorPosX((ImGui::GetWindowSize().x - okWidth) * 0.5f);
-    if (ImGui::Button("OK", ImVec2(okWidth, 0))) {
+    if (UIUtils::cancelButton("OK", ImVec2(okWidth, 0))) {
         m_isOpen = false;
         ImGui::CloseCurrentPopup();
     }

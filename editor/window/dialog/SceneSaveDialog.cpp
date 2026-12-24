@@ -6,6 +6,7 @@
 #include "external/IconsFontAwesome6.h"
 #include "Backend.h"
 #include "util/FileUtils.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 #include <algorithm>
 #include <utility>
@@ -175,7 +176,7 @@ void SceneSaveDialog::show() {
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+        if (UIUtils::cancelButton("Cancel", ImVec2(120, 0))) {
             cancel();
 
             ImGui::CloseCurrentPopup();
