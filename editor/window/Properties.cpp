@@ -12118,11 +12118,18 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
             propertyHeader("Vertices");
             ImGui::Text("%d", shape.numVertices);
             ImGui::SameLine();
-            if (ImGui::Button("Add Vertex")){
+            const bool full = shape.numVertices >= B2_MAX_POLYGON_VERTICES;
+            ImGui::BeginDisabled(full);
+            const bool addVertex = ImGui::Button("Add Vertex");
+            ImGui::EndDisabled();
+            if (full && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)){
+                ImGui::SetTooltip("A polygon has up to %d vertices", B2_MAX_POLYGON_VERTICES);
+            }
+            if (addVertex){
                 MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                 for (Entity entity : entities){
                     if (Body2DComponent* bodyComp = sceneProject->scene->findComponent<Body2DComponent>(entity)){
-                        if (s >= bodyComp->numShapes) continue;
+                        if (s >= bodyComp->numShapes || bodyComp->shapes[s].numVertices >= B2_MAX_POLYGON_VERTICES) continue;
                         Shape2D shapeValue = bodyComp->shapes[s];
 
                         const uint8_t oldCount = shapeValue.numVertices;

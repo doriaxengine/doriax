@@ -1924,6 +1924,10 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
 
             b2Hull hull = b2ComputeHull(&b2vertices[0], (int)b2vertices.size());
             if (!b2ValidateHull(&hull)){
+                if (shapeData.numVertices >= 3){
+                    Log::warn("Polygon shape %zu of 2D Body entity %u collides as a box: its points have no area or are more than %d", i, entity, B2_MAX_POLYGON_VERTICES);
+                }
+
                 const Vector2 pointA = scaledPoint(shapeData.pointA);
                 const Vector2 pointB = scaledPoint(shapeData.pointB);
                 const Vector2 minPt(std::min(pointA.x, pointB.x), std::min(pointA.y, pointB.y));
