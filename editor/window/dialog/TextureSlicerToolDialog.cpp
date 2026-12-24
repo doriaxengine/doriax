@@ -26,6 +26,14 @@ bool hasSheetSpacePixels(TextureData& data) {
            data.getWidth() == data.getOriginalWidth() && data.getHeight() == data.getOriginalHeight();
 }
 
+// its size is needed at once
+void loadNow(Texture& texture) {
+    const bool asyncLoading = Engine::isAsyncLoading();
+    Engine::setAsyncLoading(false);
+    texture.load();
+    Engine::setAsyncLoading(asyncLoading);
+}
+
 }
 
 void TextureSlicerToolDialog::open(const Texture& previewTexture,
@@ -47,7 +55,7 @@ void TextureSlicerToolDialog::open(const Texture& previewTexture,
 
         // If texture data not loaded yet, force load to get dimensions
         if (textureWidth <= 0 || textureHeight <= 0) {
-            m_previewTexture.load();
+            loadNow(m_previewTexture);
             textureWidth = static_cast<int>(m_previewTexture.getWidth());
             textureHeight = static_cast<int>(m_previewTexture.getHeight());
         }
@@ -344,7 +352,7 @@ void TextureSlicerToolDialog::show() {
                             int textureWidth = static_cast<int>(m_previewTexture.getWidth());
                             int textureHeight = static_cast<int>(m_previewTexture.getHeight());
                             if (textureWidth <= 0 || textureHeight <= 0) {
-                                m_previewTexture.load();
+                                loadNow(m_previewTexture);
                                 textureWidth = static_cast<int>(m_previewTexture.getWidth());
                                 textureHeight = static_cast<int>(m_previewTexture.getHeight());
                             }
