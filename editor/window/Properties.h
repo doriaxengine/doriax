@@ -82,6 +82,8 @@ namespace doriax::editor{
         const char *format = "%.3f";
         bool showColors = true;
         std::vector<EnumEntry>* enumEntries = nullptr;
+        // makes the change when it needs more than the value
+        std::function<void(int)> enumSetter = nullptr;
         // a String row picks one of these
         std::vector<std::string>* stringOptions = nullptr;
         // buttons over a MultilineString row that add BBCode tags to it

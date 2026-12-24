@@ -134,6 +134,49 @@ static std::vector<std::pair<std::string, std::vector<int>>> getFrameGroups(cons
     return groups;
 }
 
+static bool hasShape2DPoints(Shape2DType type) {
+    return type == Shape2DType::POLYGON || type == Shape2DType::CHAIN;
+}
+
+static void fitShape2D(Shape2D& shape, const Rect& area) {
+    const Vector2 minPt(area.getX(), area.getY());
+    const Vector2 maxPt(minPt.x + area.getWidth(), minPt.y + area.getHeight());
+    const Vector2 center = minPt.midPoint(maxPt);
+    const float shortSide = std::min(area.getWidth(), area.getHeight());
+    const float longSide = std::max(area.getWidth(), area.getHeight());
+
+    shape.radius = 0.0f;
+    switch (shape.type) {
+    case Shape2DType::POLYGON:
+    case Shape2DType::CHAIN:
+        shape.numVertices = 4;
+        shape.pointA = minPt;
+        shape.pointB = maxPt;
+        shape.vertices[0] = minPt;
+        shape.vertices[1] = Vector2(maxPt.x, minPt.y);
+        shape.vertices[2] = maxPt;
+        shape.vertices[3] = Vector2(minPt.x, maxPt.y);
+        break;
+    case Shape2DType::CIRCLE:
+        shape.pointA = center;
+        shape.radius = shortSide * 0.5f;
+        break;
+    case Shape2DType::CAPSULE: {
+        // along the longer side
+        shape.radius = std::min(shortSide * 0.5f, longSide * 0.25f);
+        const float halfLength = longSide * 0.5f - shape.radius;
+        const Vector2 half = (area.getWidth() > area.getHeight()) ? Vector2(halfLength, 0.0f) : Vector2(0.0f, halfLength);
+        shape.pointA = center - half;
+        shape.pointB = center + half;
+        break;
+    }
+    case Shape2DType::SEGMENT:
+        shape.pointA = Vector2(minPt.x, center.y);
+        shape.pointB = Vector2(maxPt.x, center.y);
+        break;
+    }
+}
+
 static Vector4 toVector4(const Rect& rect) {
     return Vector4(rect.getX(), rect.getY(), rect.getWidth(), rect.getHeight());
 }
@@ -3976,13 +4019,20 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
             defChanged = (item_current != item_default);
         }
-        if (propertyHeader(label, settings.secondColSize, defChanged, settings.child)){
-            for (Entity& entity : entities){
-                int defValue = (*enumEntries)[item_default].value;
-                cmd = new PropertyCmd<int>(project, sceneProject->id, entity, cpType, id, defValue, settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                finishProperty = true;
+        auto setValue = [&](int newValue){
+            if (settings.enumSetter){
+                settings.enumSetter(newValue);
+                return;
             }
+            for (Entity& entity : entities){
+                cmd = new PropertyCmd<int>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+            }
+            finishProperty = true;
+        };
+
+        if (propertyHeader(label, settings.secondColSize, defChanged, settings.child)){
+            setValue((*enumEntries)[item_default].value);
         }
 
         // Build names array
@@ -3998,12 +4048,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                 ImGui::PushID(i);
                 // a mixed selection takes the shown one too
                 if (ImGui::Selectable(names[i], i == item_current) && (dif || i != item_current)) {
-                    int newValue = (*enumEntries)[i].value;
-                    for (Entity& entity : entities){
-                        cmd = new PropertyCmd<int>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
-                        CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                    }
-                    finishProperty = true;
+                    setValue((*enumEntries)[i].value);
                 }
                 ImGui::PopID();
             }
@@ -11887,6 +11932,20 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
         return Vector2(width, height);
     };
 
+    // what the entity draws
+    auto getAreaForShape = [sceneProject, getSizeForShape](Entity entity) -> Rect {
+        const Vector2 size = getSizeForShape(entity, 0.0f);
+        if (size == Vector2::ZERO){
+            return Rect(-50.0f, -50.0f, 100.0f, 100.0f);
+        }
+        Vector2 pivot = Vector2::ZERO;
+        if (SpriteComponent* spriteComp = sceneProject->scene->findComponent<SpriteComponent>(entity)){
+            pivot = MeshSystem::getSpritePivot(*spriteComp, size.x, size.y, false);
+        }
+        // 0 - x, as -x shows "-0"
+        return Rect(0.0f - pivot.x, 0.0f - pivot.y, size.x, size.y);
+    };
+
     RowSettings settingsBodyType;
     settingsBodyType.enumEntries = &entriesBodyType;
 
@@ -11955,48 +12014,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                 Shape2D shape;
                 shape.type = (Shape2DType)createShape2DType;
 
-                // as big as what the entity draws
-                Vector2 size = getSizeForShape(entity, 0.0f);
-                Vector2 minPt = Vector2::ZERO;
-                if (size == Vector2::ZERO){
-                    size = Vector2(100.0f, 100.0f);
-                    minPt = size * -0.5f;
-                }
-                const Vector2 maxPt = minPt + size;
-                const Vector2 center = minPt.midPoint(maxPt);
-                const float shortSide = std::min(size.x, size.y);
-                const float longSide = std::max(size.x, size.y);
-
-                switch (shape.type){
-                case Shape2DType::POLYGON:
-                case Shape2DType::CHAIN:
-                    shape.numVertices = 4;
-                    shape.pointA = minPt;
-                    shape.pointB = maxPt;
-                    shape.vertices[0] = minPt;
-                    shape.vertices[1] = Vector2(maxPt.x, minPt.y);
-                    shape.vertices[2] = maxPt;
-                    shape.vertices[3] = Vector2(minPt.x, maxPt.y);
-                    break;
-                case Shape2DType::CIRCLE:
-                    shape.pointA = center;
-                    shape.radius = shortSide * 0.5f;
-                    break;
-                case Shape2DType::CAPSULE:
-                {
-                    // along the longer side
-                    shape.radius = std::min(shortSide * 0.5f, longSide * 0.25f);
-                    const float halfLength = longSide * 0.5f - shape.radius;
-                    const Vector2 half = (size.x > size.y) ? Vector2(halfLength, 0.0f) : Vector2(0.0f, halfLength);
-                    shape.pointA = center - half;
-                    shape.pointB = center + half;
-                    break;
-                }
-                case Shape2DType::SEGMENT:
-                    shape.pointA = Vector2(minPt.x, center.y);
-                    shape.pointB = Vector2(maxPt.x, center.y);
-                    break;
-                }
+                fitShape2D(shape, getAreaForShape(entity));
 
                 size_t shapeIdx = bodyComp->numShapes;
                 multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, "shapes[" + std::to_string(shapeIdx) + "]", shape);
@@ -12021,18 +12039,8 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
 
                 std::vector<Rect> boxes = PhysicsSystem::getTilemapCollisionRects(*tilemapComp);
                 for (size_t b = 0; b < boxes.size(); b++){
-                    const Vector2 minPt(boxes[b].getX(), boxes[b].getY());
-                    const Vector2 maxPt(minPt.x + boxes[b].getWidth(), minPt.y + boxes[b].getHeight());
-
                     Shape2D shape;
-                    shape.numVertices = 4;
-                    shape.pointA = minPt;
-                    shape.pointB = maxPt;
-                    shape.vertices[0] = minPt;
-                    shape.vertices[1] = Vector2(maxPt.x, minPt.y);
-                    shape.vertices[2] = maxPt;
-                    shape.vertices[3] = Vector2(minPt.x, maxPt.y);
-
+                    fitShape2D(shape, boxes[b]);
                     multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, "shapes[" + std::to_string(b) + "]", shape);
                 }
                 for (size_t b = boxes.size(); b < bodyComp->numShapes; b++){
@@ -12097,6 +12105,24 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
         std::string shapeKey = "shapes[" + std::to_string(s) + "]";
 
         beginTable(cpType, getLabelSize("Enable Hit Events"), "body2d_shape");
+        settingsShapeType.enumSetter = [&](int type){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                if (Body2DComponent* bodyComp = sceneProject->scene->findComponent<Body2DComponent>(entity)){
+                    if (s >= bodyComp->numShapes) continue;
+
+                    Shape2D shapeValue = bodyComp->shapes[s];
+                    const bool hadPoints = hasShape2DPoints(shapeValue.type);
+                    shapeValue.type = (Shape2DType)type;
+                    if (!hadPoints || !hasShape2DPoints(shapeValue.type)) {
+                        fitShape2D(shapeValue, getAreaForShape(entity));
+                    }
+                    multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
+                }
+            }
+            editor::Command::seal(multiCmd);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        };
         propertyRow(RowPropertyType::Enum, cpType, shapeKey + ".type", "Type", sceneProject, entities, settingsShapeType);
 
         RowSettings settingsFloat;
@@ -12363,14 +12389,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         Shape2D shapeValue = bodyComp->shapes[s];
                         Vector2 layoutSize = getSizeForShape(entity);
 
-                        shapeValue.numVertices = 4;
-                        shapeValue.radius = 0.0f;
-                        shapeValue.pointA = Vector2(0.0f, 0.0f);
-                        shapeValue.pointB = Vector2(layoutSize.x, layoutSize.y);
-                        shapeValue.vertices[0] = Vector2(0.0f, 0.0f);
-                        shapeValue.vertices[1] = Vector2(layoutSize.x, 0.0f);
-                        shapeValue.vertices[2] = Vector2(layoutSize.x, layoutSize.y);
-                        shapeValue.vertices[3] = Vector2(0.0f, layoutSize.y);
+                        fitShape2D(shapeValue, Rect(0.0f, 0.0f, layoutSize.x, layoutSize.y));
 
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
@@ -12386,17 +12405,7 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
 
                         Shape2D shapeValue = bodyComp->shapes[s];
                         Vector2 layoutSize = getSizeForShape(entity);
-                        const float halfW = layoutSize.x * 0.5f;
-                        const float halfH = layoutSize.y * 0.5f;
-
-                        shapeValue.numVertices = 4;
-                        shapeValue.radius = 0.0f;
-                        shapeValue.pointA = Vector2(-halfW, -halfH);
-                        shapeValue.pointB = Vector2(halfW, halfH);
-                        shapeValue.vertices[0] = Vector2(-halfW, -halfH);
-                        shapeValue.vertices[1] = Vector2(halfW, -halfH);
-                        shapeValue.vertices[2] = Vector2(halfW, halfH);
-                        shapeValue.vertices[3] = Vector2(-halfW, halfH);
+                        fitShape2D(shapeValue, Rect(-layoutSize.x * 0.5f, -layoutSize.y * 0.5f, layoutSize.x, layoutSize.y));
 
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
@@ -12415,17 +12424,10 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                         // the radius grows the box
                         const float shortSide = std::min(layoutSize.x, layoutSize.y);
                         const float radius = std::min(std::max(1.0f, shortSide * 0.04f), shortSide * 0.25f);
-                        const float halfW = layoutSize.x * 0.5f - radius;
-                        const float halfH = layoutSize.y * 0.5f - radius;
+                        const Vector2 size = layoutSize - Vector2(radius * 2.0f, radius * 2.0f);
 
-                        shapeValue.numVertices = 4;
+                        fitShape2D(shapeValue, Rect(-size.x * 0.5f, -size.y * 0.5f, size.x, size.y));
                         shapeValue.radius = radius;
-                        shapeValue.pointA = Vector2(-halfW, -halfH);
-                        shapeValue.pointB = Vector2(halfW, halfH);
-                        shapeValue.vertices[0] = Vector2(-halfW, -halfH);
-                        shapeValue.vertices[1] = Vector2(halfW, -halfH);
-                        shapeValue.vertices[2] = Vector2(halfW, halfH);
-                        shapeValue.vertices[3] = Vector2(-halfW, halfH);
 
                         multiCmd->addPropertyCmd<Shape2D>(project, sceneProject->id, entity, cpType, shapeKey, shapeValue);
                     }
