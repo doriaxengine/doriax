@@ -12359,7 +12359,7 @@ YAML::Node editor::Project::encodeEntityBundleNode(const std::filesystem::path& 
     return Stream::encodeEntitySelection(topLevelEntities, bundle->registry.get(), this);
 }
 
-std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProject, std::vector<Entity>* entities, const std::filesystem::path& filepath, Entity rootEntity, bool needSaveScene, const YAML::Node& bundleOverrides, const YAML::Node& bundleLocalEntities, std::unordered_map<Entity, Entity>* entityRemap) {
+std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProject, std::vector<Entity>* entities, const std::filesystem::path& filepath, Entity rootEntity, bool needSaveScene, const YAML::Node& bundleOverrides, const YAML::Node& bundleLocalEntities, const YAML::Node& bundleMembers, std::unordered_map<Entity, Entity>* entityRemap) {
     if (!filepath.is_relative()) {
         Out::error("EntityBundle filepath must be relative: %s", filepath.string().c_str());
         return {};
@@ -12418,6 +12418,8 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
     // new ids as in an export: a script may have destroyed whose they were
     if (sceneProject->playState != ScenePlayState::STOPPED) {
         node = clearEntitiesNode(node);
+    } else if (bundleMembers && bundleMembers.IsSequence()) {
+        Stream::applyBundleMembers(node, bundleMembers);
     }
 
     // Decode bundle entities into the scene
@@ -12586,7 +12588,15 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
             if (ovrIt != nestedOverridesMap.end()) nestedOvr = ovrIt->second;
             auto locIt = nestedLocalEntitiesMap.find(nestedKey);
             if (locIt != nestedLocalEntitiesMap.end()) nestedLoc = locIt->second;
-            std::vector<Entity> nestedEntities = importEntityBundle(sceneProject, entities, bundleComp->path, ent, false, nestedOvr, nestedLoc, entityRemap);
+            YAML::Node nestedMembers;
+            if (nestedRegEntity != NULL_ENTITY && bundleMembers && bundleMembers.IsSequence()) {
+                for (const auto& entry : bundleMembers) {
+                    if (entry["registryEntity"] && entry["registryEntity"].as<Entity>() == nestedRegEntity) {
+                        nestedMembers = entry["bundleMembers"];
+                    }
+                }
+            }
+            std::vector<Entity> nestedEntities = importEntityBundle(sceneProject, entities, bundleComp->path, ent, false, nestedOvr, nestedLoc, nestedMembers, entityRemap);
             allResult.insert(allResult.end(), nestedEntities.begin(), nestedEntities.end());
         }
     }

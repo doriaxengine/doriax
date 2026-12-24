@@ -2930,6 +2930,73 @@ const std::unordered_set<Entity>* getSavingPendingTracks(const EntityRegistry* r
     return registry == savingRegistry ? savingPendingTracks : nullptr;
 }
 
+// what the scene's own entities and overrides refer to
+thread_local const std::unordered_set<Entity>* savingReferences = nullptr;
+
+void addReferences(EntityRegistry* registry, Entity entity, const editor::ComponentMask* overrides, std::unordered_set<Entity>& references) {
+    for (editor::ComponentType type : editor::Catalog::findComponents(registry, entity)) {
+        if (overrides && (*overrides & editor::Catalog::componentTypeToMask(type)).none()) continue;
+        for (const auto& [name, property] : editor::Catalog::findEntityProperties(registry, entity, type)) {
+            if (!property.ref) continue;
+            if (property.type == editor::PropertyType::Entity) {
+                references.insert(*static_cast<const Entity*>(property.ref));
+            } else if (property.type == editor::PropertyType::EntityReference) {
+                const EntityReference* reference = static_cast<const EntityReference*>(property.ref);
+                if (reference->sceneId == 0) references.insert(reference->entity);
+            }
+        }
+    }
+}
+
+std::unordered_set<Entity> getSceneReferences(const editor::Project* project, const editor::SceneProject* sceneProject) {
+    std::unordered_set<Entity> references;
+    const auto bundles = project->getEntityBundles(sceneProject->id);
+    if (bundles.empty()) return references;
+
+    std::unordered_set<Entity> members;
+    for (const auto& [path, bundle] : bundles) {
+        for (const auto& instance : bundle->instances.at(sceneProject->id)) {
+            for (const auto& member : instance.members) {
+                members.insert(member.localEntity);
+            }
+            for (const auto& [entity, mask] : instance.overrides) {
+                addReferences(sceneProject->scene, entity, &mask, references);
+            }
+        }
+    }
+    for (Entity entity : sceneProject->entities) {
+        if (!members.count(entity)) addReferences(sceneProject->scene, entity, nullptr, references);
+    }
+    references.insert(sceneProject->mainCamera);
+    return references;
+}
+
+// the ids of the members the scene refers to, nested instances inside their root
+YAML::Node encodeBundleMembers(const EntityRegistry* registry, const editor::Project* project, uint32_t sceneId, Entity rootEntity) {
+    YAML::Node membersNode;
+    if (!registry->getSignature(rootEntity).test(registry->getComponentId<BundleComponent>())) return membersNode;
+
+    const editor::EntityBundle* bundle = project->getEntityBundle(registry->getComponent<BundleComponent>(rootEntity).path);
+    const editor::EntityBundle::Instance* instance = bundle ? bundle->getInstance(sceneId, rootEntity) : nullptr;
+    if (!instance) return membersNode;
+
+    for (const auto& member : instance->members) {
+        YAML::Node entry;
+        entry["registryEntity"] = member.registryEntity;
+        if (savingReferences->count(member.localEntity)) {
+            entry["entity"] = member.localEntity;
+        }
+        YAML::Node nestedNode = encodeBundleMembers(registry, project, sceneId, member.localEntity);
+        if (nestedNode.size() > 0) {
+            entry["bundleMembers"] = nestedNode;
+        }
+        if (entry.size() > 1) {
+            membersNode.push_back(entry);
+        }
+    }
+    return membersNode;
+}
+
 } // namespace
 
 YAML::Node editor::Stream::encodeSceneProject(const Project* project, const SceneProject* sceneProject) {
@@ -3044,8 +3111,15 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
             savingRegistry = nullptr;
             savingModelTracks = nullptr;
             savingPendingTracks = nullptr;
+            savingReferences = nullptr;
         }
     } modelTracksScope(sceneProject->scene, &modelTracks, project ? &pendingTracks : nullptr);
+
+    std::unordered_set<Entity> references;
+    if (project) {
+        references = getSceneReferences(project, sceneProject);
+        savingReferences = &references;
+    }
 
     YAML::Node entitiesNode;
     for (Entity entity : sceneProject->entities) {
@@ -3204,6 +3278,12 @@ void collectSerializedEntities(const YAML::Node& entityNode, std::unordered_set<
     if (entityNode["bundleLocalEntities"] && entityNode["bundleLocalEntities"].IsSequence()) {
         for (const auto& local : entityNode["bundleLocalEntities"]) {
             collectSerializedEntities(local, ids);
+        }
+    }
+
+    if (entityNode["bundleMembers"] && entityNode["bundleMembers"].IsSequence()) {
+        for (const auto& member : entityNode["bundleMembers"]) {
+            collectSerializedEntities(member, ids);
         }
     }
 }
@@ -3621,6 +3701,35 @@ YAML::Node editor::Stream::encodeEntitySelection(const std::vector<Entity>& enti
     return bundleNode;
 }
 
+void editor::Stream::applyBundleMembers(YAML::Node bundleNode, const YAML::Node& membersNode) {
+    std::unordered_map<Entity, Entity> memberIds;
+    for (const auto& member : membersNode) {
+        if (member["registryEntity"] && member["entity"]) {
+            memberIds[member["registryEntity"].as<Entity>()] = member["entity"].as<Entity>();
+        }
+    }
+
+    // the other members get new ids, theirs could be one of these
+    auto apply = [&](auto&& self, YAML::Node node) -> void {
+        auto id = node["entity"] ? memberIds.find(node["entity"].as<Entity>()) : memberIds.end();
+        if (id == memberIds.end()) {
+            node.remove("entity");
+        } else {
+            node["entity"] = id->second;
+            if (pendingSceneEntities) pendingSceneEntities->erase(id->second);
+        }
+        for (const char* list : {"members", "children"}) {
+            if (!node[list] || !node[list].IsSequence()) continue;
+            for (YAML::Node child : node[list]) {
+                self(self, child);
+            }
+        }
+    };
+    if (!memberIds.empty()) {
+        apply(apply, bundleNode);
+    }
+}
+
 std::vector<Entity> editor::Stream::decodeEntitySelection(const YAML::Node& entityNode, EntityRegistry* registry, std::vector<Entity>* entities, Project* project, SceneProject* sceneProject, Entity parent, bool createNewIfExists, std::unordered_map<Entity, Entity>* entityRemap) {
     if (!entityNode || !entityNode.IsMap()) {
         return {};
@@ -3815,6 +3924,13 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
                         if (overridesNode.size() > 0) {
                             entityNode["bundleOverrides"] = overridesNode;
+                        }
+
+                        if (savingReferences && registry == savingRegistry) {
+                            YAML::Node membersNode = encodeBundleMembers(registry, project, sceneProject->id, entity);
+                            if (membersNode.size() > 0) {
+                                entityNode["bundleMembers"] = membersNode;
+                            }
                         }
 
                         // Encode scene-specific local entities (children of bundle members/root not in members list)
@@ -4214,7 +4330,7 @@ std::vector<Entity> editor::Stream::decodeEntity(const YAML::Node& entityNode, E
             if (bundleComp && !bundleComp->path.empty()) {
                 std::vector<Entity> bundleEntities = project->importEntityBundle(
                     sceneProject, entities, bundleComp->path, entity, false,
-                    entityNode["bundleOverrides"], entityNode["bundleLocalEntities"], entityRemap);
+                    entityNode["bundleOverrides"], entityNode["bundleLocalEntities"], entityNode["bundleMembers"], entityRemap);
                 allEntities.insert(allEntities.end(), bundleEntities.begin(), bundleEntities.end());
             }
         }
