@@ -20,10 +20,6 @@ Matrix4::Matrix4(){
     identity();
 }
 
-Matrix4::Matrix4(const Matrix4 &matrix) noexcept{
-    (*this) = matrix;
-}
-
 Matrix4::Matrix4 (float fEntry00, float fEntry10, float fEntry20, float fEntry30,
                 float fEntry01, float fEntry11, float fEntry21, float fEntry31,
                 float fEntry02, float fEntry12, float fEntry22, float fEntry32,
@@ -48,13 +44,6 @@ Matrix4::Matrix4 (float fEntry00, float fEntry10, float fEntry20, float fEntry30
 
 Matrix4::Matrix4(const float **matrix){
     std::copy(&matrix[0][0], &matrix[0][0]+16,&this->matrix[0][0]);
-}
-
-
-Matrix4& Matrix4::operator=(const Matrix4 &m) noexcept{
-    memcpy(this->matrix,m.matrix,sizeof(matrix));
-
-    return *this;
 }
 
 Matrix4 Matrix4::operator *(const Matrix4 &m) const{

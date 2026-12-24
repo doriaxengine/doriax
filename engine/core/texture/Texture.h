@@ -138,7 +138,7 @@ namespace doriax{
             bool empty() const;
             Framebuffer* getFramebuffer() const;
             bool isFramebuffer() const;
-            bool isFramebufferOutdated() const;
+            bool isFramebufferOutdated() const { return framebuffer && lastFramebufferVersion != framebuffer->getVersion(); }
 
             static bool usesMipmaps(TextureFilter filter);
             void setMinFilter(TextureFilter filter);

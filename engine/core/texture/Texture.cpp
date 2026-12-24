@@ -880,14 +880,6 @@ bool Texture::isFramebuffer() const{
     return false;
 }
 
-bool Texture::isFramebufferOutdated() const{
-    if (framebuffer){
-        return (lastFramebufferVersion != framebuffer->getVersion());
-    }
-
-    return false;
-}
-
 bool Texture::usesMipmaps(TextureFilter filter){
     return filter != TextureFilter::NEAREST && filter != TextureFilter::LINEAR;
 }
