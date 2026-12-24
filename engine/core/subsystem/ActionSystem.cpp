@@ -648,7 +648,10 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 if (isignature.test(scene->getComponentId<AnimationComponent>())){
                     setNestedTime(child, *iaction, duration);
                 }else if (isignature.test(scene->getComponentId<SpriteAnimationComponent>())){
-                    scene->getComponent<SpriteAnimationComponent>(child).timeSet = true;
+                    // its onStart may have removed it
+                    if (SpriteAnimationComponent* spriteanim = scene->findComponent<SpriteAnimationComponent>(child)){
+                        spriteanim->timeSet = true;
+                    }
                 }
 
                 float frameDuration = duration / iaction->speed;
