@@ -238,7 +238,7 @@ void editor::App::openProjectFunc(){
         requestProjectChange([this, projectDir]() { project.loadProject(projectDir); });
     };
     if (project.hasScenesUnsavedChanges() || codeEditor->hasUnsavedChanges() || graphEditorWindow->hasUnsavedChanges() || project.isTempUnsavedProject()) {
-        registerConfirmAlert(
+        registerThreeButtonAlert(
             "Unsaved Changes",
             "There are unsaved changes. Do you want to save them before opening another project?",
             [this, openProject]() { saveAllAndProject(openProject); },
@@ -556,7 +556,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             };
             if (project.hasScenesUnsavedChanges() || codeEditor->hasUnsavedChanges() || graphEditorWindow->hasUnsavedChanges() ||
                 project.isTempUnsavedProject()) {
-                registerConfirmAlert(
+                registerThreeButtonAlert(
                     "Unsaved Changes",
                     "There are unsaved changes. Do you want to save them before creating a new project?",
                     [this, startFreshProject]() { saveAllAndProject(startFreshProject); },
@@ -589,7 +589,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             };
             if (project.hasScenesUnsavedChanges() || codeEditor->hasUnsavedChanges() || graphEditorWindow->hasUnsavedChanges() ||
                 project.isTempUnsavedProject()) {
-                registerConfirmAlert(
+                registerThreeButtonAlert(
                     "Unsaved Changes",
                     "There are unsaved changes. Do you want to save them before opening another project?",
                     [this, openRecentProject]() { saveAllAndProject(openRecentProject); },
