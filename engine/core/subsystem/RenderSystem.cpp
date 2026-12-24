@@ -4380,6 +4380,10 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         }
         mesh.submeshes[i].colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_MESH : ShaderType::MESH;
         const ShaderUniformValues* inheritedUniforms = scene->getInheritedShaderUniforms(ShaderType::MESH, ownShader);
+        // failures already logged, as a load that waits runs again each frame
+        const bool sameFile = mesh.submeshes[i].shaderFileId == shaderFileId;
+        const bool colorFailed = sameFile && mesh.submeshes[i].customShaderId == 0;
+        const bool depthFailed = sameFile && mesh.submeshes[i].depthShader && mesh.submeshes[i].customDepthShaderId == 0;
         mesh.submeshes[i].shaderFileId = shaderFileId;
         mesh.submeshes[i].customShaderId = shaderFileId;
         mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId);
@@ -4394,8 +4398,9 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                 // same fallback as the main shader below
                 if (mesh.submeshes[i].customDepthShaderId != 0 &&
                     ShaderPool::isShaderBuildFailed(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, mesh.submeshes[i].customDepthShaderId)){
-                    Log::error("Shader '%s' failed to compile in the depth pass; rendering '%s' with the built-in shader",
-                               ShaderPool::getCustomShaderName(mesh.submeshes[i].customDepthShaderId).c_str(), scene->getEntityName(entity).c_str());
+                    if (!depthFailed)
+                        Log::error("Shader '%s' failed to compile in the depth pass; rendering '%s' with the built-in shader",
+                                   ShaderPool::getCustomShaderName(mesh.submeshes[i].customDepthShaderId).c_str(), scene->getEntityName(entity).c_str());
                     mesh.submeshes[i].customDepthShaderId = 0;
                     mesh.submeshes[i].depthShader = ShaderPool::get(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, 0);
                 }
@@ -4438,8 +4443,9 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
             // (invalidateCustomShaders clears the failure and re-flags needReload).
             if (mesh.submeshes[i].customShaderId != 0 &&
                 ShaderPool::isShaderBuildFailed(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId)){
-                Log::error("Custom shader '%s' failed to compile; rendering '%s' with the built-in shader",
-                           ShaderPool::getCustomShaderName(mesh.submeshes[i].customShaderId).c_str(), scene->getEntityName(entity).c_str());
+                if (!colorFailed)
+                    Log::error("Custom shader '%s' failed to compile; rendering '%s' with the built-in shader",
+                               ShaderPool::getCustomShaderName(mesh.submeshes[i].customShaderId).c_str(), scene->getEntityName(entity).c_str());
                 mesh.submeshes[i].customShaderId = 0;
                 mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, 0);
             }
@@ -8673,6 +8679,12 @@ uint32_t RenderSystem::getUIShaderProperties(bool hasTexture, bool isText, bool 
     return ShaderPool::getUIProperties(hasTexture && !isText, hasTexture && isText, false, !(hasTexture && isText), hasTexture && isRichText);
 }
 
+// as a load ends, since one that waits runs again each frame
+static void reportFailedShader(const std::string& shader, uint16_t usedId){
+    if (!shader.empty() && usedId == 0)
+        Log::error("Custom shader '%s' failed to compile; using the built-in shader", shader.c_str());
+}
+
 bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bool isText){
 
     if (!Engine::isViewLoaded()) 
@@ -8694,7 +8706,6 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (ui.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::UI, ui.shaderProperties, ui.customShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", uiShaderSrc.c_str());
             ui.customShaderId = 0;
             ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, 0);
         }
@@ -8772,6 +8783,7 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
         return false;
     }
 
+    reportFailedShader(uiShaderSrc, ui.customShaderId);
     ui.needReload = false;
     ui.needUpdateAABB = true;
     ui.loadCalled = true;
@@ -9148,7 +9160,6 @@ bool RenderSystem::loadPoints(Entity entity, PointsComponent& points, uint16_t p
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (points.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::POINTS, points.shaderProperties, points.customShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", pointsShaderSrc.c_str());
             points.customShaderId = 0;
             points.shaderRender = ShaderPool::get(ShaderType::POINTS, points.shaderProperties, 0);
         }
@@ -9212,6 +9223,7 @@ bool RenderSystem::loadPoints(Entity entity, PointsComponent& points, uint16_t p
         return false;
     }
 
+    reportFailedShader(pointsShaderSrc, points.customShaderId);
     points.pipelineTransparent = points.transparent;
     points.needReload = false;
     points.loadCalled = true;
@@ -9240,7 +9252,6 @@ bool RenderSystem::loadLines(Entity entity, LinesComponent& lines, uint16_t pipe
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (lines.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::LINES, lines.shaderProperties, lines.customShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", linesShaderSrc.c_str());
             lines.customShaderId = 0;
             lines.shaderRender = ShaderPool::get(ShaderType::LINES, lines.shaderProperties, 0);
         }
@@ -9288,6 +9299,7 @@ bool RenderSystem::loadLines(Entity entity, LinesComponent& lines, uint16_t pipe
         return false;
     }
 
+    reportFailedShader(linesShaderSrc, lines.customShaderId);
     lines.needReload = false;
     lines.loadCalled = true;
     SystemRender::addQueueCommand(&changeLoaded, new check_load_t{scene, entity});
@@ -9529,7 +9541,6 @@ bool RenderSystem::loadSky(Entity entity, SkyComponent& sky, uint16_t pipelines)
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (sky.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::SKYBOX, 0, sky.customShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", skyShaderSrc.c_str());
             sky.customShaderId = 0;
             sky.shaderRender = ShaderPool::get(ShaderType::SKYBOX, 0, 0);
         }
@@ -9576,6 +9587,7 @@ bool RenderSystem::loadSky(Entity entity, SkyComponent& sky, uint16_t pipelines)
         return false;
     }
 
+    reportFailedShader(skyShaderSrc, sky.customShaderId);
     sky.needReload = false;
     sky.loadCalled = true;
     if (isSkyCaptured(sky)){
@@ -10453,7 +10465,6 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (water.customShaderId != 0 && ShaderPool::isShaderBuildFailed(water.colorShaderType, water.shaderProperties, water.customShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", waterShaderSrc.c_str());
             water.customShaderId = 0;
             water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, 0);
         }
@@ -10584,6 +10595,7 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
         return false;
     }
 
+    reportFailedShader(waterShaderSrc, water.customShaderId);
     water.needReload = false;
     water.loadCalled = true;
     SystemRender::addQueueCommand(&changeWaterLoaded, new check_load_t{scene, entity});
@@ -11557,7 +11569,6 @@ bool RenderSystem::loadUnderwater(WaterComponent& water){
     if (!water.underwaterShader->isCreated()){
         // a failed shader falls back to the built-in
         if (water.customUnderwaterShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::UNDERWATER, 0, water.customUnderwaterShaderId)){
-            Log::error("Custom shader '%s' failed to compile; using the built-in shader", waterShader.c_str());
             water.customUnderwaterShaderId = 0;
             water.underwaterShader = ShaderPool::get(ShaderType::UNDERWATER, 0);
         }
@@ -11580,6 +11591,7 @@ bool RenderSystem::loadUnderwater(WaterComponent& water){
     if (!water.underwaterRender.endLoad(PIP_RTT_NODEPTH, false, true, CullingMode::BACK, WindingOrder::CCW))
         return false;
 
+    reportFailedShader(waterShader, water.customUnderwaterShaderId);
     water.underwaterLoaded = true;
     return true;
 }
