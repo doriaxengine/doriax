@@ -437,8 +437,7 @@ void Engine::setCanvasSize(int canvasWidth, int canvasHeight){
     Engine::preferredCanvasHeight = canvasHeight;
 
     if (viewLoaded){
-        calculateCanvas();
-        updateCameraSizes();
+        calculateView();
     }else{
         // Scenes and scripts can start before the view exists; the screen refines this once it loads
         Engine::canvasWidth = canvasWidth;
@@ -463,17 +462,10 @@ Vector2 Engine::getIntegerScaleRenderSize(){
 }
 
 void Engine::setScalingMode(Scaling scalingMode){
-    const bool changed = Engine::scalingMode != scalingMode;
-    const auto hasOwnView = [](Scaling mode){ return mode == Scaling::LETTERBOX || mode == Scaling::CROP; };
-    const bool newView = hasOwnView(Engine::scalingMode) || hasOwnView(scalingMode);
     Engine::scalingMode = scalingMode;
 
-    if (viewLoaded && changed && (newView || (integerScaleSize.x > 0 && integerScaleSize.y > 0))){
-        // the mode shapes the view and an integer scaled image
-        systemViewChanged();
-    }else if (viewLoaded){
-        calculateCanvas();
-        updateCameraSizes();
+    if (viewLoaded){
+        calculateView();
     }
 }
 
@@ -1151,8 +1143,8 @@ void Engine::systemViewLoaded(){
     }
 }
 
-void Engine::systemViewChanged(){
-    integerScaleSize = getIntegerScaleSize();
+// the canvas, the view rect and the cameras, without a callback
+void Engine::calculateView(){
     calculateCanvas();
 
     int screenWidth = System::instance().getScreenWidth();
@@ -1165,9 +1157,11 @@ void Engine::systemViewChanged(){
     
     float screenAspect = (float)screenWidth / (float)screenHeight;
     float canvasAspect = (float)Engine::getPreferredCanvasWidth() / (float)Engine::getPreferredCanvasHeight();
+    // a minimized window or an empty canvas has no shape to fit
+    const bool hasShape = screenWidth > 0 && screenHeight > 0 && preferredCanvasWidth > 0 && preferredCanvasHeight > 0;
     
     //When canvas size is not changed
-    if (Engine::getScalingMode() == Scaling::LETTERBOX){
+    if (hasShape && Engine::getScalingMode() == Scaling::LETTERBOX){
         if (screenAspect < canvasAspect){
             float aspect = (float)screenWidth / (float)Engine::getPreferredCanvasWidth();
             int newHeight = (int)((float)Engine::getPreferredCanvasHeight() * aspect);
@@ -1183,7 +1177,7 @@ void Engine::systemViewChanged(){
         }
     }
     
-    if (Engine::getScalingMode() == Scaling::CROP){
+    if (hasShape && Engine::getScalingMode() == Scaling::CROP){
         if (screenAspect > canvasAspect){
             float aspect = (float)screenWidth / (float)Engine::getPreferredCanvasWidth();
             int newHeight = (int)((float)Engine::getPreferredCanvasHeight() * aspect);
@@ -1216,7 +1210,16 @@ void Engine::systemViewChanged(){
 
     viewRect.setRect(viewX, viewY, viewWidth, viewHeight);
 
+    updateCameraSizes();
+}
+
+void Engine::systemViewChanged(){
+    integerScaleSize = getIntegerScaleSize();
+    calculateView();
+
     if (framebuffer){
+        const int screenWidth = System::instance().getScreenWidth();
+        const int screenHeight = System::instance().getScreenHeight();
         const unsigned int fbWidth = static_cast<unsigned int>(std::max(screenWidth, 0));
         const unsigned int fbHeight = static_cast<unsigned int>(std::max(screenHeight, 0));
         const bool sizeChanged = framebuffer->getWidth() != fbWidth
@@ -1233,8 +1236,6 @@ void Engine::systemViewChanged(){
             framebuffer->create();
         }
     }
-
-    updateCameraSizes();
 
     if (SceneManager::isPlayView() && !SceneManager::waitingForFirstScene()) onViewChanged.call();
 }

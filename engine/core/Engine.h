@@ -334,6 +334,7 @@ namespace doriax {
 
         static bool transformCoordPos(float& x, float& y);
         static void calculateCanvas();
+        static void calculateView();
         static Vector2 getIntegerScaleSize();
         static bool fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height);
         static void updateCameraSizes();
