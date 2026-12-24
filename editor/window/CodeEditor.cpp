@@ -1904,7 +1904,7 @@ void editor::CodeEditor::show() {
                 updateScriptProperties(instance, instance.editor->GetText());
             }
 
-            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || instance.editor->IsFindFocused()) {
                 windowFocused = true;
                 lastFocused = &instance;
             }

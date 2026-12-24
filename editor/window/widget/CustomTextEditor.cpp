@@ -1479,15 +1479,18 @@ void CustomTextEditor::SetSearchText(const std::string& text) {
 
 void CustomTextEditor::OpenFind() {
     showFindDialog = true;
+    findRefocusInput = true;
+    findSelectAll = true;
+    CloseAutoComplete();
     if (HasSelection()) {
         std::string selection = GetSelectedText();
         // Only use single-line selections
         if (selection.find('\n') == std::string::npos && selection.size() < sizeof(findInputBuffer) - 1) {
             strncpy(findInputBuffer, selection.c_str(), sizeof(findInputBuffer) - 1);
             findInputBuffer[sizeof(findInputBuffer) - 1] = '\0';
-            SetSearchText(selection);
         }
     }
+    SetSearchText(findInputBuffer);
 }
 
 void CustomTextEditor::CloseFind() {
@@ -1500,20 +1503,31 @@ void CustomTextEditor::CloseFind() {
 void CustomTextEditor::updateSearchResults() {
     searchResults.clear();
     currentSearchResult = -1;
+    searchRevision = revision;
 
     if (searchText.empty()) return;
 
     std::string searchLower = findCaseSensitive ? searchText : toLower(searchText);
+    const Selection& selection = cursors[primaryCursor].selection;
 
     for (int lineIdx = 0; lineIdx < static_cast<int>(lines.size()); ++lineIdx) {
         std::string line = findCaseSensitive ? lines[lineIdx] : toLower(lines[lineIdx]);
 
         size_t pos = 0;
         while ((pos = line.find(searchLower, pos)) != std::string::npos) {
-            searchResults.push_back(TextPosition(lineIdx, static_cast<int>(pos)));
-            ++pos;
+            const TextPosition result(lineIdx, static_cast<int>(pos));
+            pos += searchLower.size();
+            if (selection.getMin() == result && selection.getMax() == TextPosition(lineIdx, static_cast<int>(pos))) {
+                currentSearchResult = static_cast<int>(searchResults.size());
+            }
+            searchResults.push_back(result);
         }
     }
+}
+
+// Results found before an edit point to the wrong text
+void CustomTextEditor::refreshSearchResults() {
+    if (searchRevision != revision) updateSearchResults();
 }
 
 bool CustomTextEditor::ReplaceNext() {
@@ -1543,6 +1557,7 @@ bool CustomTextEditor::ReplaceNext() {
 }
 
 bool CustomTextEditor::FindNext() {
+    refreshSearchResults();
     if (searchResults.empty()) return false;
 
     TextPosition cursorPos = cursors[primaryCursor].position;
@@ -1588,6 +1603,7 @@ bool CustomTextEditor::FindNext() {
 }
 
 bool CustomTextEditor::FindPrevious() {
+    refreshSearchResults();
     if (searchResults.empty()) return false;
 
     TextPosition cursorPos = cursors[primaryCursor].position;
@@ -1636,8 +1652,6 @@ bool CustomTextEditor::FindPrevious() {
 int CustomTextEditor::ReplaceAll(const std::string& find, const std::string& replace, bool caseSensitive) {
     if (find.empty() || readOnly) return 0;
 
-    addUndoRecord();
-
     const std::string findText = caseSensitive ? find : toLower(find);
 
     int count = 0;
@@ -1646,6 +1660,7 @@ int CustomTextEditor::ReplaceAll(const std::string& find, const std::string& rep
 
         size_t pos = lineText.rfind(findText);
         while (pos != std::string::npos) {
+            if (count == 0) addUndoRecord();
             lines[lineIdx].replace(pos, find.size(), replace);
             ++count;
             if (pos == 0) break;
@@ -1657,9 +1672,9 @@ int CustomTextEditor::ReplaceAll(const std::string& find, const std::string& rep
     }
 
     if (count > 0) {
+        ensureValidCursors();
         tokenizeAll();
         finalizeUndoRecord();
-        updateSearchResults();
     }
 
     return count;
@@ -3109,6 +3124,7 @@ void CustomTextEditor::handleKeyboardInput() {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         ClearExtraCursors();
         ClearSelection();
+        CloseFind();
     }
 
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A)) {
@@ -4257,6 +4273,7 @@ void CustomTextEditor::renderSelections(ImDrawList* drawList, const ImVec2& orig
 }
 
 void CustomTextEditor::renderSearchHighlights(ImDrawList* drawList, const ImVec2& origin, int startLine, int endLine) {
+    refreshSearchResults();
     if (searchResults.empty()) return;
 
     ImU32 highlightColor = ImGui::ColorConvertFloat4ToU32(searchHighlightColor);
@@ -4502,6 +4519,8 @@ void CustomTextEditor::renderAutoComplete(const ImVec2& origin) {
 }
 
 void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& editorSize) {
+    const bool wasFocused = findFocused;
+    findFocused = false;
     if (!showFindDialog) return;
 
     const float padding = Theme::dpi(8.0f);
@@ -4519,7 +4538,13 @@ void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& e
     // Calculate dialog size first, then position it from the right edge
     ImGui::SetNextWindowPos(dialogPos, ImGuiCond_Always, ImVec2(1.0f, 0.0f)); // Pivot at right edge
 
-    if (ImGui::Begin("##FindDialog", nullptr, flags)) {
+    // each open file has its own
+    const std::string windowName = "##FindDialog" + std::to_string(ImGui::GetID("##FindDialog"));
+
+    if (ImGui::Begin(windowName.c_str(), nullptr, flags)) {
+        findFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        const bool enterPressed = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+        const bool shift = ImGui::GetIO().KeyShift;
 
         const float inputWidth = Theme::dpi(180.0f);
         const float controlHeight = ImGui::GetFrameHeight();
@@ -4553,16 +4578,23 @@ void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& e
         ImGui::BeginGroup();
 
         // Use UIUtils::searchInput for consistent look with Output window
+        const std::string typed = findInputBuffer;
         if (UIUtils::searchInput("##FindInput", "Find...", findInputBuffer, sizeof(findInputBuffer), false, &findCaseSensitive, inputWidth)) {
+            // Escape closes the dialog, the text stays for the next search
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) snprintf(findInputBuffer, sizeof(findInputBuffer), "%s", typed.c_str());
             if (strcmp(searchText.c_str(), findInputBuffer) != 0) {
                 SetSearchText(findInputBuffer);
             }
         }
-
-        bool enterPressed = ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter);
-        bool shiftEnterPressed = ImGui::IsWindowFocused() && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_Enter);
+        // typing replaces the last search
+        ImGuiInputTextState* input = findSelectAll ? ImGui::GetInputTextState(ImGui::GetID("##FindInput")) : nullptr;
+        if (input && ImGui::GetActiveID() == input->ID) {
+            input->SelectAll();
+            findSelectAll = false;
+        }
 
         ImGui::EndGroup();
+        const bool findEntered = enterPressed && ImGui::IsItemDeactivated();
 
         // Check if case sensitivity changed via the search input popup
         if (findLastCaseSensitive != findCaseSensitive) {
@@ -4570,11 +4602,8 @@ void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& e
             findLastCaseSensitive = findCaseSensitive;
         }
 
-        if (shiftEnterPressed) {
-            FindPrevious();
-            findRefocusInput = true;
-        } else if (enterPressed) {
-            FindNext();
+        if (findEntered) {
+            shift ? FindPrevious() : FindNext();
             findRefocusInput = true;
         }
 
@@ -4626,7 +4655,8 @@ void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& e
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Theme::Colors::IconButtonHovered);
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, Theme::Colors::IconButtonActive);
-        if (ImGui::Button(ICON_FA_XMARK "##Close", ImVec2(controlHeight, controlHeight)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(ICON_FA_XMARK "##Close", ImVec2(controlHeight, controlHeight)) ||
+            (wasFocused && findFocused && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
             CloseFind();
         }
         ImGui::PopStyleColor(3);
@@ -4636,24 +4666,23 @@ void CustomTextEditor::renderFindDialog(const ImVec2& editorPos, const ImVec2& e
         if (showReplaceInput) {
             ImGui::SetCursorPosX(findInputStartX);
 
+            if (replaceRefocusInput) ImGui::SetKeyboardFocusHere();
             ImGui::SetNextItemWidth(inputWidth);
             ImGui::InputTextWithHint("##ReplaceInput", "Replace", replaceInputBuffer, sizeof(replaceInputBuffer));
-            bool replaceInputFocused = ImGui::IsItemFocused();
+            const bool replaceEntered = enterPressed && ImGui::IsItemDeactivated();
+            replaceRefocusInput = replaceEntered;
             InputTextContextMenu::drawForLastItem(replaceInputBuffer, sizeof(replaceInputBuffer));
-
-            bool replaceEnter = replaceInputFocused && ImGui::IsKeyPressed(ImGuiKey_Enter);
-            bool replaceShiftEnter = replaceInputFocused && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_Enter);
 
             ImGui::SameLine();
 
-            if (ImGui::Button("Replace") || (replaceEnter && !replaceShiftEnter)) {
+            if (ImGui::Button("Replace") || (replaceEntered && !shift)) {
                 ReplaceNext();
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replace Next (Enter)");
 
             ImGui::SameLine();
 
-            if (ImGui::Button("All") || replaceShiftEnter) {
+            if (ImGui::Button("All") || (replaceEntered && shift)) {
                 ReplaceAll(findInputBuffer, replaceInputBuffer, findCaseSensitive);
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replace All (Shift+Enter)");

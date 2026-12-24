@@ -194,6 +194,7 @@ namespace doriax::editor {
         void OpenFind();
         void CloseFind();
         bool IsFindOpen() const { return showFindDialog; }
+        bool IsFindFocused() const { return findFocused; }
         int ReplaceAll(const std::string& find, const std::string& replace, bool caseSensitive = true);
 
         // Editor settings
@@ -307,6 +308,7 @@ namespace doriax::editor {
         std::string searchText;
         std::vector<TextPosition> searchResults;
         int currentSearchResult;
+        int searchRevision = -1;
         bool showFindDialog;
         bool showReplaceInput;
         char findInputBuffer[256];
@@ -314,6 +316,9 @@ namespace doriax::editor {
         bool findCaseSensitive;
         bool pendingScrollToCursor = false;
         bool findRefocusInput = false;
+        bool findSelectAll = false;
+        bool replaceRefocusInput = false;
+        bool findFocused = false;
         bool pendingFocus = false;
         int focusedFrame = -1;
         bool findLastCaseSensitive = false;
@@ -507,6 +512,7 @@ namespace doriax::editor {
         TextPosition findDeleteWordEnd(const TextPosition& pos) const;
 
         void updateSearchResults();
+        void refreshSearchResults();
     };
 
 } // namespace doriax::editor
