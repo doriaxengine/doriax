@@ -159,6 +159,7 @@ namespace {
         std::string read;
         std::string write;
         editor::CppResult result = editor::CppResult::VALUE;
+        std::string pointers;
     };
 
     const CppSymbol* cppSymbol(const std::string& key) {
@@ -168,7 +169,7 @@ namespace {
                 const std::string result = symbol.result;
                 const editor::CppResult kind = result == "*" ? editor::CppResult::POINTER
                                              : (result == "&" ? editor::CppResult::REFERENCE : editor::CppResult::VALUE);
-                list[symbol.key] = {symbol.read, symbol.write, kind};
+                list[symbol.key] = {symbol.read, symbol.write, kind, symbol.pointers};
             }
             return list;
         }();
@@ -457,6 +458,9 @@ void editor::LogicNodes::addEngineApi() {
                 cppResult = CppResult::POINTER;
             }
 
+            const CppSymbol* bound = cppSymbol("call/" + parent + "." + name);
+            std::string cppArguments;
+
             std::string list = detail.substr(open + 1, close - open - 1);
             int count = 0;
             size_t begin = 0;
@@ -483,7 +487,10 @@ void editor::LogicNodes::addEngineApi() {
                 pin.label = editor::LogicNodes::getTitle(paramName);
                 pin.type = paramType.empty() ? "any" : paramType;
                 inputs.push_back(pin);
-                call += std::string(count ? ", " : "") + "{" + paramName + "}";
+                const std::string argument = "{" + paramName + "}";
+                call += (count ? ", " : "") + argument;
+                const bool pointer = bound && bound->pointers.find(std::to_string(count)) != std::string::npos;
+                cppArguments += (count ? ", " : "") + (pointer && !isPointerClass(pin.type) ? "nodes::address(" + argument + ")" : argument);
                 count++;
             }
             call += ")";
@@ -497,8 +504,7 @@ void editor::LogicNodes::addEngineApi() {
             LogicNodeType& type = add("call/" + parent + "." + name, editor::LogicNodes::getTitle(name), parent, detail, std::move(inputs), std::move(outputs), {call});
             type.atomic = true;
             if (!cppCall.empty()) {
-                const std::string arguments = call.substr(call.find('(') + 1);
-                type.cpp = {cppCall + (parent == "Log" && !method ? arguments + ".c_str())" : arguments)};
+                type.cpp = {cppCall + cppArguments + (parent == "Log" && !method ? ").c_str())" : ")")};
                 type.result = cppResult;
             }
         } else if (kind == "Property") {

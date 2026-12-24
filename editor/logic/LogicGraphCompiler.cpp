@@ -215,6 +215,17 @@ namespace {
                 "    else",
                 "        return a / b;",
                 "}"}},
+            {"address", {}, {
+                "template<typename T>",
+                "auto address(T&& value) {",
+                "    if constexpr (std::is_class_v<std::remove_reference_t<T>>)",
+                "        return &value;",
+                "    else",
+                "        return value;",
+                "}",
+                "inline std::nullptr_t address(std::nullptr_t) {",
+                "    return nullptr;",
+                "}"}},
             {"modulo", {}, {
                 "inline float modulo(float a, float b) {",
                 "    return a - std::floor(a / b) * b;",

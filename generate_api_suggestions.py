@@ -82,7 +82,7 @@ class APISymbol:
     """Represents one symbol in the engine API."""
     __slots__ = ('name', 'kind', 'detail', 'parent', 'getter', 'signature', 'bound', 'shared', 'readonly', 'accessor', 'boolean',
                  'mutator', 'cpp_read', 'cpp_write', 'callee', 'cpp_result', 'overloads', 'cpp_class', 'base', 'lua_signature',
-                 'deprecated', 'lua_only')
+                 'deprecated', 'lua_only', 'cpp_pointers')
 
     def __init__(self, name, kind, detail='', parent='', getter='', signature=None, bound=None, shared=False, readonly=False, accessor=''):
         self.name = name
@@ -107,6 +107,7 @@ class APISymbol:
         self.lua_signature = None  # (params, return) the Lua stubs show
         self.deprecated = False  # an old name, kept for older scripts
         self.lua_only = False  # a method C++ calls with other parameters
+        self.cpp_pointers = ''  # numbers of the parameters C++ takes as a pointer to a class
 
     def __repr__(self):
         return f'APISymbol({self.name!r}, {self.kind!r})'
@@ -573,18 +574,18 @@ def _result_kind(ret):
     return ''
 
 
-def _callee_return(symbol, cpp_methods):
-    """C++ return type of the member a function binding calls, '' when unknown."""
+def _callee_overload(symbol, cpp_methods):
+    """(params, return) in C++ of the member a function binding calls, '' when unknown."""
     cls, member = symbol.callee
     # the header list leaves it out; it gives the component itself
     if member.startswith('getComponent<'):
-        return 'T&'
+        return '', 'T&'
     overloads = cpp_methods.get(cls, {}).get(member) or cpp_methods.get(symbol.parent, {}).get(member, [])
     if not overloads:
-        return ''
+        return '', ''
     if symbol.bound is not None:
-        return _bound_overload(overloads, symbol.bound)[1]
-    return min(overloads, key=lambda o: len(o[0]))[1]
+        return _bound_overload(overloads, symbol.bound)
+    return min(overloads, key=lambda o: len(o[0]))
 
 
 def _binding_text(lines, index):
@@ -761,6 +762,8 @@ enum_values = {}
 operator_returns = {}
 # template_methods[(class, method)] = '<T>' of a member template
 template_methods = {}
+# pointer_params[(class, method, parameters)] = the numbers of those that point to a class
+pointer_params = {}
 
 
 def _enum_number(expr, values):
@@ -910,6 +913,8 @@ def parse_cpp_headers(base_dir):
                     if '[[deprecated' in declaration:
                         continue
                     params = _simplify_params(params_raw)
+                    pointer_params[(class_name, method_name, params)] = ''.join(
+                        str(i) for i, p in enumerate(_split_types_raw(params_raw)) if re.match(r'\s*(?:const\s+)?[A-Z]\w*\s*\*', p))
                     if method_name not in class_methods[class_name]:
                         class_methods[class_name][method_name] = []
                     class_methods[class_name][method_name].append((params, ret_type))
@@ -1044,6 +1049,7 @@ def generate_header(symbols, output_path):
     lines.append('    const char* read;   // a member, a call or a value')
     lines.append('    const char* write;  // a setter, or = for a data member')
     lines.append('    const char* result; // * for a pointer, & for a reference it can change')
+    lines.append('    const char* pointers; // the parameters, by number, that point to a class')
     lines.append('};')
     lines.append('')
     lines.append('inline const std::vector<EngineCppSymbol>& getEngineCppSymbols() {')
@@ -1058,7 +1064,7 @@ def generate_header(symbols, output_path):
         if key in cpp_seen:
             continue
         cpp_seen.add(key)
-        lines.append(f'        {{"{escape(key)}", "{escape(s.cpp_read)}", "{escape(s.cpp_write)}", "{s.cpp_result}"}},')
+        lines.append(f'        {{"{escape(key)}", "{escape(s.cpp_read)}", "{escape(s.cpp_write)}", "{s.cpp_result}", "{s.cpp_pointers}"}},')
     lines.append('    };')
     lines.append('    return symbols;')
     lines.append('}')
@@ -1599,7 +1605,9 @@ def main():
     # a logic graph reaches a pointer's members with -> and keeps a reference as one
     for s in all_symbols:
         if s.kind in ('Method', 'StaticMethod') and s.callee:
-            s.cpp_result = _result_kind(_callee_return(s, cpp_methods))
+            params, returns = _callee_overload(s, cpp_methods)
+            s.cpp_result = _result_kind(returns)
+            s.cpp_pointers = pointer_params.get((*s.callee, params), '')
         elif s.kind in ('Property', 'Constant') and s.cpp_read:
             member = _member_pointer(s.accessor)
             if member and member[1] in pointer_members.get(member[0], set()):
