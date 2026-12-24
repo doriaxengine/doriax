@@ -124,9 +124,29 @@ static bool remapLocalEntity(Entity& value, const std::unordered_map<Entity, Ent
 
 // Remap one entity-typed property in place. Cross-scene references are cleared only when
 // crossing a bundle boundary; recovery leaves them untouched.
-static bool remapEntityRef(const editor::PropertyData& property, const std::unordered_map<Entity, Entity>& entityMap, bool clearUnmapped) {
+static bool remapEntityRef(EntityRegistry* registry, const editor::PropertyData& property, const std::unordered_map<Entity, Entity>& entityMap, bool clearUnmapped) {
     if (!property.ref) {
         return false;
+    }
+    if (property.type == editor::PropertyType::Texture) {
+        // follows its camera; one from outside keeps its id
+        Texture* texture = static_cast<Texture*>(property.ref);
+        const Entity camera = editor::CameraTextureLink::parse(texture->getId());
+        if (camera == NULL_ENTITY) {
+            return false;
+        }
+        auto it = entityMap.find(camera);
+        const bool mapped = it != entityMap.end() && registry->findComponent<CameraComponent>(it->second);
+        const Entity shown = mapped ? it->second : camera;
+        // bound to the camera it names here
+        CameraComponent* component = registry->findComponent<CameraComponent>(shown);
+        Framebuffer* target = component ? component->framebuffer : nullptr;
+        if (shown == camera && texture->getFramebuffer() == target) {
+            return false;
+        }
+        texture->setFramebuffer(target); // clears the id
+        texture->setId(editor::CameraTextureLink::makeId(shown));
+        return true;
     }
     if (property.type == editor::PropertyType::EntityReference) {
         EntityReference* ref = static_cast<EntityReference*>(property.ref);
@@ -358,7 +378,7 @@ void editor::Project::remapEntityProperties(EntityRegistry* registry, const std:
             uint64_t updateFlags = 0;
 
             for (auto& [propertyName, property] : Catalog::findEntityProperties(registry, entity, componentType)) {
-                if (remapEntityRef(property, entityMap, clearUnmapped)) {
+                if (remapEntityRef(registry, property, entityMap, clearUnmapped)) {
                     updateFlags |= property.updateFlags;
                 }
             }
@@ -382,7 +402,10 @@ void editor::Project::remapEntityPropertiesInComponent(EntityRegistry* registry,
             continue;
         }
 
-        remapEntityRef(property, entityMap, true);
+        // a copied texture comes bound to the camera of the other side
+        if (remapEntityRef(registry, property, entityMap, true) && property.type == PropertyType::Texture) {
+            Catalog::updateEntity(registry, entity, property.updateFlags);
+        }
     }
 }
 
