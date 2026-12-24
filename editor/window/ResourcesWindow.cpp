@@ -1563,6 +1563,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
     }
 
     // --- Delete confirmation modal (unchanged) -----------------------------
+    if (Backend::getApp().isAlertOpen()) return;
     if (showDeleteConfirmation){
         ImGui::OpenPopup("Delete Confirmation");
     }
@@ -2062,6 +2063,8 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
 }
 
 void editor::ResourcesWindow::handleNewItem(){
+    if (Backend::getApp().isAlertOpen()) return;
+
     bool isFolder = (newItemType == NewItemType::FOLDER);
     const char* popupName = "Create New Directory";
     PluginScripts::Type pluginType;
@@ -2253,6 +2256,8 @@ void editor::ResourcesWindow::startRename(const std::string& fileName){
 }
 
 void editor::ResourcesWindow::handleRename(){
+    if (Backend::getApp().isAlertOpen()) return;
+
     // Handle rename popup
     if (isRenaming) {
         ImGui::OpenPopup("Rename File");
