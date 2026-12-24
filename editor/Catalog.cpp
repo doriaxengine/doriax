@@ -1419,10 +1419,10 @@ namespace {
             return {PropertyType::Enum, UpdateFlags_Body3D, (void*)&defaultShape.buildQuality, (void*)&shape.buildQuality};
         }
         if (propertyName.compare(fieldPos, 11, "numVertices") == 0 && fieldPos + 11 == propertyName.size()) {
-            return {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defaultShape.numVertices, (void*)&shape.numVertices};
+            return {PropertyType::UInt16, UpdateFlags_Body3D, (void*)&defaultShape.numVertices, (void*)&shape.numVertices};
         }
         if (propertyName.compare(fieldPos, 10, "numIndices") == 0 && fieldPos + 10 == propertyName.size()) {
-            return {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defaultShape.numIndices, (void*)&shape.numIndices};
+            return {PropertyType::UInt16, UpdateFlags_Body3D, (void*)&defaultShape.numIndices, (void*)&shape.numIndices};
         }
 
         constexpr const char* verticesPrefix = "vertices[";
@@ -3203,8 +3203,8 @@ namespace {
             ps["shapes[" + idx + "].samplesSize"] = {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defShape.samplesSize, compRef ? (void*)&shape.samplesSize : nullptr};
             ps["shapes[" + idx + "].bitsPerSample"] = {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defShape.bitsPerSample, compRef ? (void*)&shape.bitsPerSample : nullptr};
             ps["shapes[" + idx + "].buildQuality"] = {PropertyType::Enum, UpdateFlags_Body3D, (void*)&defShape.buildQuality, compRef ? (void*)&shape.buildQuality : nullptr};
-            ps["shapes[" + idx + "].numVertices"] = {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defShape.numVertices, compRef ? (void*)&shape.numVertices : nullptr};
-            ps["shapes[" + idx + "].numIndices"] = {PropertyType::UInt, UpdateFlags_Body3D, (void*)&defShape.numIndices, compRef ? (void*)&shape.numIndices : nullptr};
+            ps["shapes[" + idx + "].numVertices"] = {PropertyType::UInt16, UpdateFlags_Body3D, (void*)&defShape.numVertices, compRef ? (void*)&shape.numVertices : nullptr};
+            ps["shapes[" + idx + "].numIndices"] = {PropertyType::UInt16, UpdateFlags_Body3D, (void*)&defShape.numIndices, compRef ? (void*)&shape.numIndices : nullptr};
 
             for (int v = 0; v < (compRef ? (int)shape.numVertices : 1); v++) {
                 std::string vidx = compRef ? std::to_string(v) : "";
