@@ -1338,6 +1338,7 @@ void CustomTextEditor::Undo(int steps) {
     if (!CanUndo()) return;
 
     if (showParamHint) closeParamHint();
+    CloseAutoComplete();
 
     for (int i = 0; i < steps && undoIndex > 0; ++i) {
         --undoIndex;
@@ -1362,6 +1363,7 @@ void CustomTextEditor::Redo(int steps) {
     if (!CanRedo()) return;
 
     if (showParamHint) closeParamHint();
+    CloseAutoComplete();
 
     for (int i = 0; i < steps && undoIndex < static_cast<int>(undoBuffer.size()); ++i) {
         setLinesFromText(undoBuffer[undoIndex].afterText);
