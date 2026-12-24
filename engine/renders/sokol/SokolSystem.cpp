@@ -46,10 +46,11 @@ void sokol_log(const char* tag,                // e.g. 'sg'
         message_or_null = sokolLogItems[log_item_id];
     }
     // The GL backend warns (and logs the resource name) when the driver strips an unused
-    // uniform block or image-sampler. This is benign and expected for custom/simplified
+    // uniform block, image-sampler or vertex attribute. This is benign and expected for custom/simplified
     // shaders that don't use every binding their variant provides, so log it at debug only.
     if (log_item_id == SG_LOGITEM_GL_UNIFORMBLOCK_NAME_NOT_FOUND_IN_SHADER ||
-        log_item_id == SG_LOGITEM_GL_IMAGE_SAMPLER_NAME_NOT_FOUND_IN_SHADER){
+        log_item_id == SG_LOGITEM_GL_IMAGE_SAMPLER_NAME_NOT_FOUND_IN_SHADER ||
+        log_item_id == SG_LOGITEM_GL_VERTEX_ATTRIBUTE_NOT_FOUND_IN_SHADER){
         Log::debug("%s\n", message_or_null);
         return;
     }
