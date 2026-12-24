@@ -1659,6 +1659,10 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
                 break;
             }
         }
+
+        // only bursts, and the last one is out
+        if (!particles.loop && particles.rate <= 0 && !particles.bursts.empty() && particles.currentBurst >= (int)particles.bursts.size())
+            particles.emitter = false;
     }
 
     if (!existParticles && !particles.emitter){
@@ -1794,6 +1798,10 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
                 break;
             }
         }
+
+        // only bursts, and the last one is out
+        if (!particles.loop && particles.rate <= 0 && !particles.bursts.empty() && particles.currentBurst >= (int)particles.bursts.size())
+            particles.emitter = false;
     }
 
     if (!existParticles && !particles.emitter){
