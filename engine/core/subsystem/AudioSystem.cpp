@@ -134,6 +134,9 @@ void AudioSystem::preloadSoundAssets(){
 void AudioSystem::getLoadCount(size_t& loaded, size_t& total) const{
     loaded = 0;
     total = 0;
+#ifdef DORIAX_HEADLESS
+    return;
+#endif
 
     auto audios = scene->getComponentArray<SoundComponent>();
     for (int i = 0; i < audios->size(); i++) {

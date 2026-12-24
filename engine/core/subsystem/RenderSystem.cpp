@@ -13184,6 +13184,23 @@ void RenderSystem::getLoadCount(size_t& loaded, size_t& total) const{
             loaded++;
     };
 
+#ifdef DORIAX_HEADLESS
+    // a server draws nothing, its files only give entities and shapes
+    auto readModels = scene->getComponentArray<ModelComponent>();
+    for (int i = 0; i < readModels->size(); i++) {
+        const ModelComponent& model = readModels->getComponentFromIndex(i);
+        if (!model.filename.empty() && scene->findComponent<Transform>(readModels->getEntity(i)))
+            count(!model.needUpdateModel);
+    }
+    auto terrains = scene->getComponentArray<TerrainComponent>();
+    for (int i = 0; i < terrains->size(); i++) {
+        const TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+        if (!terrain.heightMap.empty())
+            count(terrain.heightMapLoaded);
+    }
+    return;
+#endif
+
     // Check MeshComponents
     auto meshes = scene->getComponentArray<MeshComponent>();
     for (int i = 0; i < meshes->size(); i++) {
