@@ -80,6 +80,7 @@
 #include "soloud.h"
 #include "soloud_wav.h"
 
+#include <array>
 #include <map>
 #include <type_traits>
 #include <cstring>
@@ -594,6 +595,30 @@ static std::vector<editor::EnumEntry> entriesEaseType = {
 };
 
 std::vector<editor::Properties::DirtyMaterialEntry> editor::Properties::dirtyMaterials;
+
+// Rows of a long list that are out of sight only keep their height
+struct ListRows {
+    std::array<float, 4> heights{};
+    float top = 0.0f;
+    int kind = 0;
+
+    bool skip(bool expanded, bool preview = false) {
+        kind = (expanded ? 2 : 0) + (preview ? 1 : 0);
+        top = ImGui::GetCursorPosY();
+        const float height = heights[kind];
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        // the rows next to the visible ones are drawn, for the keyboard
+        if (height <= 0.0f || ImGui::IsRectVisible(ImVec2(pos.x, pos.y - height), ImVec2(pos.x + 1.0f, pos.y + height * 2.0f))) {
+            return false;
+        }
+        ImGui::Dummy(ImVec2(0.0f, height - ImGui::GetStyle().ItemSpacing.y));
+        return true;
+    }
+
+    void end() {
+        heights[kind] = ImGui::GetCursorPosY() - top;
+    }
+};
 
 static bool isLastHeaderRowClicked() {
     ImVec2 min = ImGui::GetItemRectMin();
@@ -8003,15 +8028,20 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
             settingsFrameRegion.showColors = false;
             settingsFrameRegion.help = "Part of the sprite a trimmed frame fills: X, Y, width and height from 0 to 1, from the top left";
 
+            ListRows rows;
             for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+                bool hasFramePreview = !previewTexture.empty() && sprite.framesRect[i].rect.getWidth() > 0.0f && sprite.framesRect[i].rect.getHeight() > 0.0f;
 
+                std::string frameGroupStr = "frame_" + std::to_string(i);
+                if (rows.skip(spriteFramesButtonGroups[frameGroupStr], hasFramePreview)) {
+                    continue;
+                }
                 ImGui::PushID(i);
 
                 std::string frameLabel = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
                 if (packedSheet && !packedSheet->findFrame(sprite.framesRect[i].name)) {
                     frameLabel += " (not in the sheet)";
                 }
-                std::string frameGroupStr = "frame_" + std::to_string(i);
                 std::string prefix = "framesRect[" + std::to_string(i) + "]";
 
                 ImGui::SeparatorText(frameLabel.c_str());
@@ -8030,7 +8060,6 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                     ImVec2 applyButtonSize = arrowButtonSize;
                     ImVec2 resizeButtonSize = arrowButtonSize;
 
-                    bool hasFramePreview = !previewTexture.empty() && sprite.framesRect[i].rect.getWidth() > 0.0f && sprite.framesRect[i].rect.getHeight() > 0.0f;
                     bool hasValidMeshTextureRect = meshComp && meshComp->numSubmeshes > 0;
                     bool canApplyFrame = hasValidMeshTextureRect && !previewTexture.empty() && previewTexture.getWidth() > 0 && previewTexture.getHeight() > 0;
                     bool canResizeToFrame = sprite.framesRect[i].rect.getWidth() > 0.0f && sprite.framesRect[i].rect.getHeight() > 0.0f;
@@ -8240,6 +8269,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
                 endTable();
 
                 ImGui::PopID();
+                rows.end();
             }
         }
     } else {
@@ -8901,11 +8931,23 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
             settingsRect.format = "%.0f";
             settingsRect.showColors = false;
 
+            ListRows rows;
             for (unsigned int i = 0; i < tilemap.numTilesRect; i++) {
+                int submeshId = tilemap.tilesRect[i].submeshId;
+                Texture* rectTex = nullptr;
+                if (meshComp && submeshId >= 0 && (unsigned int)submeshId < meshComp->numSubmeshes) {
+                    rectTex = &meshComp->submeshes[submeshId].material.baseColorTexture;
+                    if (rectTex->empty()) rectTex = nullptr;
+                }
+                bool hasFramePreview = rectTex && tilemap.tilesRect[i].rect.getWidth() > 0.0f && tilemap.tilesRect[i].rect.getHeight() > 0.0f;
+
+                std::string groupStr = "tilerect_" + std::to_string(i);
+                if (rows.skip(tilemapRectsButtonGroups[groupStr], hasFramePreview)) {
+                    continue;
+                }
                 ImGui::PushID(i);
 
                 std::string label = "[" + std::to_string(i) + "] " + tilemap.tilesRect[i].name;
-                std::string groupStr = "tilerect_" + std::to_string(i);
                 std::string prefix = "tilesRect[" + std::to_string(i) + "]";
 
                 ImGui::SeparatorText(label.c_str());
@@ -8919,15 +8961,6 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     float clearButtonWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x;
                     ImVec2 deleteButtonSize = ImVec2(clearButtonWidth + clearButtonFramePadding * 2, 0);
                     ImVec2 arrowButtonSize = ImGui::CalcItemSize(ImVec2(0, 0), ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
-
-                    int submeshId = tilemap.tilesRect[i].submeshId;
-                    Texture* rectTex = nullptr;
-                    if (meshComp && submeshId >= 0 && (unsigned int)submeshId < meshComp->numSubmeshes) {
-                        rectTex = &meshComp->submeshes[submeshId].material.baseColorTexture;
-                        if (rectTex->empty()) rectTex = nullptr;
-                    }
-
-                    bool hasFramePreview = rectTex && tilemap.tilesRect[i].rect.getWidth() > 0.0f && tilemap.tilesRect[i].rect.getHeight() > 0.0f;
 
                     float trailingWidth = arrowButtonSize.x
                             + ImGui::GetStyle().ItemSpacing.x + arrowButtonSize.x
@@ -9114,6 +9147,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
 
                 endTable();
                 ImGui::PopID();
+                rows.end();
             }
         }
 
@@ -9159,11 +9193,27 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
             RowSettings settingsTileFloat;
             settingsTileFloat.stepSize = 1.0f;
 
+            ListRows rows;
             for (unsigned int i = 0; i < tilemap.numTiles; i++) {
+                Texture* tileTex = nullptr;
+                Rect tileRect;
+                if (tilemap.tiles[i].rectId >= 0 && tilemap.tiles[i].rectId < (int)tilemap.numTilesRect) {
+                    const auto& rectData = tilemap.tilesRect[tilemap.tiles[i].rectId];
+                    tileRect = rectData.rect;
+                    if (meshComp && rectData.submeshId >= 0 && (unsigned int)rectData.submeshId < meshComp->numSubmeshes) {
+                        tileTex = &meshComp->submeshes[rectData.submeshId].material.baseColorTexture;
+                        if (tileTex->empty()) tileTex = nullptr;
+                    }
+                }
+                bool hasFramePreview = tileTex && tileRect.getWidth() > 0.0f && tileRect.getHeight() > 0.0f;
+
+                std::string groupStr = "tile_" + std::to_string(i);
+                if (rows.skip(tilemapTilesButtonGroups[groupStr], hasFramePreview)) {
+                    continue;
+                }
                 ImGui::PushID(1000 + i);
 
                 std::string label = "[" + std::to_string(i) + "] " + tilemap.tiles[i].name;
-                std::string groupStr = "tile_" + std::to_string(i);
                 std::string prefix = "tiles[" + std::to_string(i) + "]";
 
                 bool isTileSelected = sceneProject->sceneRender &&
@@ -9191,19 +9241,6 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     float clearButtonWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x;
                     ImVec2 deleteButtonSize = ImVec2(clearButtonWidth + clearButtonFramePadding * 2, 0);
                     ImVec2 arrowButtonSize = ImGui::CalcItemSize(ImVec2(0, 0), ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
-
-                    Texture* tileTex = nullptr;
-                    Rect tileRect;
-                    if (tilemap.tiles[i].rectId >= 0 && tilemap.tiles[i].rectId < (int)tilemap.numTilesRect) {
-                        const auto& rectData = tilemap.tilesRect[tilemap.tiles[i].rectId];
-                        tileRect = rectData.rect;
-                        if (meshComp && rectData.submeshId >= 0 && (unsigned int)rectData.submeshId < meshComp->numSubmeshes) {
-                            tileTex = &meshComp->submeshes[rectData.submeshId].material.baseColorTexture;
-                            if (tileTex->empty()) tileTex = nullptr;
-                        }
-                    }
-
-                    bool hasFramePreview = tileTex && tileRect.getWidth() > 0.0f && tileRect.getHeight() > 0.0f;
 
                     float trailingWidth = arrowButtonSize.x
                             + ImGui::GetStyle().ItemSpacing.x + deleteButtonSize.x;
@@ -9266,6 +9303,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
 
                 endTable();
                 ImGui::PopID();
+                rows.end();
             }
         }
     }
@@ -10781,10 +10819,14 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
 
     bool removedInstance = false;
 
+    ListRows rows;
     for (size_t i = 0; i < instmesh.instances.size(); i++) {
+        std::string instanceGroupStr = "instance_" + std::to_string(i);
+        if (rows.skip(instancesButtonGroups[instanceGroupStr])) {
+            continue;
+        }
         ImGui::PushID((int)i);
 
-        std::string instanceGroupStr = "instance_" + std::to_string(i);
         std::string instanceLabel = "[" + std::to_string(i) + "] Instance " + std::to_string(i);
 
         bool isInstanceSelected = sceneProject->sceneRender &&
@@ -10857,6 +10899,7 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
 
         endTable();
         ImGui::PopID();
+        rows.end();
     }
 
     if (removedInstance) {
