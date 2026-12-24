@@ -1128,7 +1128,7 @@ def generate_header(symbols, output_path):
 
 LUA_INTEGERS = {
     'int', 'unsigned', 'unsigned int', 'long', 'unsigned long', 'long long', 'unsigned long long',
-    'short', 'unsigned short', 'unsigned char', 'wchar_t', 'size_t', 'Entity',
+    'short', 'unsigned short', 'unsigned char', 'size_t', 'Entity',
     'int8_t', 'int16_t', 'int32_t', 'int64_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t',
 }
 LUA_KEYWORDS = {
@@ -1167,8 +1167,8 @@ def _lua_type(cpp, names):
     """LuaLS type of a C++ type, '' for void, 'any' when Lua gets nothing known."""
     pointer_to_char = re.search(r'\bchar\s*\*', cpp)
     t = _bare_type(cpp)
-    # LuaBridge gives a char as a one-letter string
-    if pointer_to_char or t in ('string', 'wstring', 'char'):
+    # a character is a string in Lua
+    if pointer_to_char or t in ('string', 'wstring', 'char', 'wchar_t'):
         return 'string'
     if t in ('', 'void'):
         return ''

@@ -680,6 +680,10 @@ namespace {
                         error(reader, "Reads " + link.fromPin + " of " + type->name + ", which only what that event runs can read");
                         return "nil";
                     }
+                    if (cpp && type->event >= 0)
+                        for (const ScriptEventParam& param : ScriptEvents::getEvents()[type->event].params)
+                            if (param.name == link.fromPin && std::string(param.type) == "wchar_t")
+                                return "StringUtils::toUTF8(" + link.fromPin + ")";
                     return link.fromPin;
                 case LogicFlow::FOR:
                 case LogicFlow::FOR_EACH:

@@ -397,7 +397,8 @@ void editor::LogicNodes::addEvents() {
             NodePin pin;
             pin.name = param.name;
             pin.label = editor::LogicNodes::getTitle(param.name);
-            pin.type = pinType(param.type);
+            // Lua gets a typed character as a text
+            pin.type = std::string(param.type) == "wchar_t" ? "string" : pinType(param.type);
             outputs.push_back(pin);
         }
         LogicNodeType& type = add("event/" + sourceId + "." + event.name, editor::LogicNodes::getTitle(event.name), std::string("Events: ") + source->label,
