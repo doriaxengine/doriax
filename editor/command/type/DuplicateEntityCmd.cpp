@@ -35,6 +35,8 @@ bool editor::DuplicateEntityCmd::execute(){
     if (topLevel.empty()){
         return false;
     }
+    // copies follow the tree, not the order of the picks
+    ProjectUtils::sortEntitiesByTransformOrder(scene, topLevel);
 
     for (Entity entity : topLevel){
         if (ProjectUtils::getModelBranchOwner(scene, entity) != NULL_ENTITY){
@@ -115,8 +117,12 @@ bool editor::DuplicateEntityCmd::execute(){
     project->clearSelectedEntities(sceneId);
 
     // Re-parent and reorder all top-level duplicates before naming any
-    for (size_t i = 0; i < topLevel.size() && i < createdTopLevel.size(); i++) {
-        Entity duplicated = createdTopLevel[i];
+    for (size_t i = 0; i < topLevel.size(); i++) {
+        // a source the encoder skips has no copy
+        auto copy = entityRemap.find(topLevel[i]);
+        if (copy == entityRemap.end())
+            continue;
+        Entity duplicated = copy->second;
 
         if (sourceParents[i] != NULL_ENTITY)
             scene->addEntityChild(sourceParents[i], duplicated, false);
@@ -164,7 +170,7 @@ bool editor::DuplicateEntityCmd::execute(){
 
     sceneProject->isModified = true;
 
-    editor::Out::info("Duplicated %zu %s", topLevel.size(), topLevel.size() == 1 ? "entity" : "entities");
+    editor::Out::info("Duplicated %zu %s", createdTopLevel.size(), createdTopLevel.size() == 1 ? "entity" : "entities");
 
     return true;
 }
