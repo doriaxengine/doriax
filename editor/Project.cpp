@@ -10722,8 +10722,14 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
         count += mesh->submeshes[s].vertexCount / 3 * 3;
     }
 
-    std::vector<Vector3> corners;
-    PhysicsSystem::getMeshTriangles(scene, entity, transform->modelMatrix, corners);
+    // a drag asks every frame
+    InnerHitMesh& hitMesh = innerHitMeshes[{scene, entity}];
+    const uint64_t signature = PhysicsSystem::getMeshSignature(scene, entity);
+    if (hitMesh.signature != signature || hitMesh.matrix != transform->modelMatrix){
+        hitMesh = {signature, transform->modelMatrix, {}};
+        PhysicsSystem::getMeshTriangles(scene, entity, hitMesh.matrix, hitMesh.corners);
+    }
+    const std::vector<Vector3>& corners = hitMesh.corners;
     if (corners.size() != count) return exit;
 
     const bool cullingOff = getDisplaySettings(scene).disableFaceCulling;
@@ -10748,6 +10754,10 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
         }
     }
     return (nearest != FLT_MAX) ? nearest : exit;
+}
+
+void editor::Project::clearInnerHitMeshes(){
+    innerHitMeshes.clear();
 }
 
 Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render) const{

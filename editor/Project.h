@@ -541,6 +541,13 @@ namespace doriax::editor{
         // isTempProject() cache
         mutable std::filesystem::path tempCheckPath;
         mutable bool tempCheckResult = false;
+        // world triangles of the meshes a drag is inside of
+        struct InnerHitMesh {
+            uint64_t signature = 0;
+            Matrix4 matrix;
+            std::vector<Vector3> corners;
+        };
+        mutable std::map<std::pair<const Scene*, Entity>, InnerHitMesh> innerHitMeshes;
         bool resourcesFocused;
         std::map<MaterialLinkKey, MaterialLinkEntry> materialFileLinks;
         std::chrono::steady_clock::time_point lastMaterialRefreshTime;
@@ -1168,8 +1175,9 @@ namespace doriax::editor{
         std::vector<uint32_t> getRelatedScenes(uint32_t sceneId);
 
         Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr);
-        // where a ray that starts inside the entity's box meets what it draws, else the far side
+        // where a ray from inside the box meets the mesh or leaves
         float getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const;
+        void clearInnerHitMeshes();
         // A viewport click only lands on entities with a Transform and bounds of their own
         bool isEntityPickable(uint32_t sceneId, Entity entity) const;
 

@@ -2781,6 +2781,9 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
 }
 
 void editor::SceneWindow::show() {
+    // kept for the frames of a drag
+    if (!ImGui::GetDragDropPayload()) project->clearInnerHitMeshes();
+
     spriteFromImagesDialog.show();
     for (uint32_t sceneId: closeSceneQueue){
         project->closeScene(sceneId);
