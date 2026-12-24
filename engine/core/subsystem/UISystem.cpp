@@ -38,6 +38,34 @@ static float removeScale(float value, float scale){
     return (scale != 0.0f) ? value / scale : 0.0f;
 }
 
+// a way on the canvas in the units of an element, turned or mirrored
+static Vector2 toLocalVector(const Matrix4& matrix, const Vector2& value){
+    const float determinant = matrix[0][0] * matrix[1][1] - matrix[1][0] * matrix[0][1];
+
+    return Vector2(removeScale(value.x * matrix[1][1] - value.y * matrix[1][0], determinant), removeScale(value.y * matrix[0][0] - value.x * matrix[0][1], determinant));
+}
+
+// from its top left corner
+static Vector2 toLocalPoint(const Transform& transform, float x, float y){
+    return toLocalVector(transform.modelMatrix, Vector2(x - transform.worldPosition.x, y - transform.worldPosition.y));
+}
+
+// the far sides belong to what comes after
+static bool containsPoint(const Rect& rect, const Vector2& point){
+    return point.x >= rect.getX() && point.x < rect.getX() + rect.getWidth() && point.y >= rect.getY() && point.y < rect.getY() + rect.getHeight();
+}
+
+static CursorType getEdgeCursor(PanelEdge edge){
+    switch (edge){
+        case PanelEdge::RIGHT:
+        case PanelEdge::LEFT: return CursorType::RESIZE_EW;
+        case PanelEdge::RIGHT_BOTTOM: return CursorType::RESIZE_NWSE;
+        case PanelEdge::LEFT_BOTTOM: return CursorType::RESIZE_NESW;
+        case PanelEdge::BOTTOM: return CursorType::RESIZE_NS;
+        default: return CursorType::ARROW;
+    }
+}
+
 // without margins when it has none
 static const ImageComponent& getImage(Scene* scene, Entity entity){
     static const ImageComponent none;
@@ -1229,6 +1257,15 @@ void UISystem::updateScrollView(double dt, Entity entity){
     }
 }
 
+Entity UISystem::getScrollView(Entity entity) const{
+    while (entity != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(entity)){
+        const Transform* transform = scene->findComponent<Transform>(entity);
+        entity = transform ? transform->parent : NULL_ENTITY;
+    }
+
+    return entity;
+}
+
 Entity UISystem::findScrollView(Entity entity, Vector2 offset) const{
     auto moves = [](float offset, float scroll, float maxScroll){
         return (offset < 0 && scroll > 0) || (offset > 0 && scroll < maxScroll);
@@ -1253,6 +1290,8 @@ bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
     if (selects || scene->findComponent<TextEditComponent>(entity) || (ui && (!ui->onDragStart.empty() || !ui->onDrag.empty())))
         return false;
 
+    if (const Transform* transform = scene->findComponent<Transform>(getScrollView(entity)))
+        offset = toLocalVector(transform->modelMatrix, offset);
     // along one axis, so a list inside another takes only its own
     const Vector2 along = (std::abs(offset.x) > std::abs(offset.y)) ? Vector2(offset.x, 0) : Vector2(0, offset.y);
     Entity view = findScrollView(entity, along);
@@ -1282,8 +1321,9 @@ void UISystem::scrollDrag(Vector2 pointerDiff){
     if (!view || !transform)
         return;
 
-    view->scroll.x = std::clamp(view->scroll.x - removeScale(pointerDiff.x, transform->worldScale.x), 0.0f, view->maxScroll.x);
-    view->scroll.y = std::clamp(view->scroll.y - removeScale(pointerDiff.y, transform->worldScale.y), 0.0f, view->maxScroll.y);
+    const Vector2 path = toLocalVector(transform->modelMatrix, pointerDiff);
+    view->scroll.x = std::clamp(view->scroll.x - path.x, 0.0f, view->maxScroll.x);
+    view->scroll.y = std::clamp(view->scroll.y - path.y, 0.0f, view->maxScroll.y);
 }
 
 void UISystem::scrollIntoView(Entity entity){
@@ -1337,7 +1377,7 @@ bool UISystem::isInsideScrollViews(Entity entity, float x, float y){
         if (view && transform && scene->findComponent<UILayoutComponent>(parent)){
             const bool bar = child == view->verticalBar || child == view->horizontalBar;
             const Rect area = bar ? getImageClipRect(parent, getImage(scene, parent)) : transformRectToWorldAxisAligned(getScrollArea(parent), transform->modelMatrix);
-            if (!Rect(area).contains(Vector2(x, y)))
+            if (!containsPoint(area, Vector2(x, y)))
                 return false;
         }
 
@@ -2605,68 +2645,19 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
     }
 }
 
-void UISystem::getPanelEdges(const PanelComponent& panel, const UILayoutComponent& layout, const Transform& transform, const UILayoutComponent& headerlayout,  Rect& edgeRight, Rect& edgeRightBottom, Rect& edgeBottom, Rect& edgeLeftBottom, Rect& edgeLeft){
-    int minX;
-    int minY;
-    int width;
-    int height;
+PanelEdge UISystem::getPanelEdge(const PanelComponent& panel, const UILayoutComponent& layout, const Vector2& point) const{
+    if (!panel.canResize)
+        return PanelEdge::NONE;
 
-    Vector2 scaledSize = Vector2(layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
-    Vector2 scaledResizeSize = Vector2(panel.resizeMargin * transform.worldScale.x, panel.resizeMargin * transform.worldScale.y);
-    float scaledHeaderHeight = headerlayout.height * transform.worldScale.y;
+    const UILayoutComponent* header = scene->findComponent<UILayoutComponent>(panel.headercontainer);
+    const bool left = point.x <= panel.resizeMargin;
+    const bool right = point.x >= (float)layout.width - panel.resizeMargin;
 
-    // right
-    minX = transform.worldPosition.x + scaledSize.x - scaledResizeSize.x;
-    minY = transform.worldPosition.y + scaledHeaderHeight;
-    width = scaledResizeSize.x;
-    height = scaledSize.y - scaledResizeSize.y - scaledHeaderHeight - 1;
-    edgeRight = Rect(minX, minY, width, height);
-
-    // right-bottom
-    minX = transform.worldPosition.x + scaledSize.x - scaledResizeSize.x;
-    minY = transform.worldPosition.y + scaledSize.y - scaledResizeSize.y;
-    width = scaledResizeSize.x;
-    height = scaledResizeSize.y;
-    edgeRightBottom = Rect(minX, minY, width, height);
-
-    // bottom
-    minX = transform.worldPosition.x + scaledResizeSize.x + 1;
-    minY = transform.worldPosition.y + scaledSize.y - scaledResizeSize.y;
-    width = scaledSize.x - 2;
-    height = scaledResizeSize.y;
-    edgeBottom = Rect(minX, minY, width, height);
-
-    // left-bottom
-    minX = transform.worldPosition.x;
-    minY = transform.worldPosition.y + scaledSize.y - scaledResizeSize.y;
-    width = scaledResizeSize.x;
-    height = scaledResizeSize.y;
-    edgeLeftBottom = Rect(minX, minY, width, height);
-
-    // left
-    minX = transform.worldPosition.x;
-    minY = transform.worldPosition.y + scaledHeaderHeight;
-    width = scaledResizeSize.x;
-    height = scaledSize.y - scaledResizeSize.y - scaledHeaderHeight - 1;
-    edgeLeft = Rect(minX, minY, width, height);
-}
-
-// A rect its panel cuts away entirely is empty, and contains() would still take its edge
-static bool containsPointer(Rect uiRect, float x, float y){
-    return uiRect.getWidth() > 0 && uiRect.getHeight() > 0 && uiRect.contains(Vector2(x, y));
-}
-
-Rect UISystem::fitOnPanel(Rect uiRect, Entity parentPanel){
-    Transform& paneltransform =  scene->getComponent<Transform>(parentPanel);
-    UILayoutComponent& panellayout =  scene->getComponent<UILayoutComponent>(parentPanel);
-    ImageComponent& panelimage =  scene->getComponent<ImageComponent>(parentPanel);
-
-    float x = paneltransform.worldPosition.x + (panelimage.patchMarginLeft * paneltransform.worldScale.x);
-    float y = paneltransform.worldPosition.y + (panelimage.patchMarginTop * paneltransform.worldScale.y);
-    float width = (panellayout.width - (panelimage.patchMarginLeft + panelimage.patchMarginRight)) * paneltransform.worldScale.x;
-    float height = (panellayout.height - (panelimage.patchMarginTop + panelimage.patchMarginBottom)) * paneltransform.worldScale.y;
-
-    return uiRect.fitOnRect(Rect(x, y, width, height));
+    if (point.y >= (float)layout.height - panel.resizeMargin)
+        return right ? PanelEdge::RIGHT_BOTTOM : (left ? PanelEdge::LEFT_BOTTOM : PanelEdge::BOTTOM);
+    if (header && point.y < header->height)
+        return PanelEdge::NONE;
+    return right ? PanelEdge::RIGHT : (left ? PanelEdge::LEFT : PanelEdge::NONE);
 }
 
 void UISystem::calculateUIAABB(UIComponent& ui){
@@ -3864,7 +3855,7 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
             TextComponent* text = scene->findComponent<TextComponent>(textedit.text);
             ImageComponent* img = scene->findComponent<ImageComponent>(entity);
             if (text && img){
-                float localX = x - transform->worldPosition.x;
+                const float localX = toLocalPoint(*transform, x, y).x;
                 bool extendSelection = (Input::getModifiers() & D_MODIFIER_SHIFT) != 0;
                 if (text->text.empty()){
                     textedit.cursorIndex = 0;
@@ -3899,14 +3890,11 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
             Transform& bartransform = scene->getComponent<Transform>(scrollbar.bar);
             UILayoutComponent& barlayout = scene->getComponent<UILayoutComponent>(scrollbar.bar);
 
-            if (isCoordInside(x, y, bartransform, barlayout)){
+            const Vector2 barPoint = toLocalPoint(bartransform, x, y);
+            if (containsPoint(Rect(0, 0, barlayout.width, barlayout.height), barPoint)){
                 scrollbar.barPointerDown = true;
                 pointerInternalGesture = true;
-                if (scrollbar.type == ScrollbarType::VERTICAL){
-                    scrollbar.barPointerPos = y - transform->worldPosition.y - (bartransform.position.y * bartransform.worldScale.y);
-                }else if (scrollbar.type == ScrollbarType::HORIZONTAL){
-                    scrollbar.barPointerPos = x - transform->worldPosition.x - (bartransform.position.x * bartransform.worldScale.x);
-                }
+                scrollbar.barPointerPos = (scrollbar.type == ScrollbarType::VERTICAL) ? barPoint.y : barPoint.x;
             }else if (scrollbar.barSize < 1.0){
                 scrollbar.barPointerDown = true;
                 pointerInternalGesture = true;
@@ -3935,43 +3923,16 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
 
     if (signature.test(scene->getComponentId<PanelComponent>())){
         PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
-        UILayoutComponent defaultHeaderLayout;
-        const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
-            ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
-            : defaultHeaderLayout;
-
-        Rect edgeRight;
-        Rect edgeRightBottom;
-        Rect edgeBottom;
-        Rect edgeLeftBottom;
-        Rect edgeLeft;
-        getPanelEdges(panel, *layout, *transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
-
-        if (panel.canResize){
-            panelSizeAcc = Vector2(0, 0);
-            if (edgeRight.contains(Vector2(x, y))){
-                panel.edgePointerDown = PanelEdge::RIGHT;
-            }else if (edgeRightBottom.contains(Vector2(x, y))){
-                panel.edgePointerDown = PanelEdge::RIGHT_BOTTOM;
-            }else if (edgeBottom.contains(Vector2(x, y))){
-                panel.edgePointerDown = PanelEdge::BOTTOM;
-            }else if (edgeLeftBottom.contains(Vector2(x, y))){
-                panel.edgePointerDown = PanelEdge::LEFT_BOTTOM;
-            }else if (edgeLeft.contains(Vector2(x, y))){
-                panel.edgePointerDown = PanelEdge::LEFT;
-            }else{
-                panel.edgePointerDown = PanelEdge::NONE;
-            }
-
-            if (panel.edgePointerDown != PanelEdge::NONE){
-                pointerInternalGesture = true;
-            }
+        panelSizeAcc = Vector2(0, 0);
+        panel.edgePointerDown = getPanelEdge(panel, *layout, toLocalPoint(*transform, x, y));
+        if (panel.edgePointerDown != PanelEdge::NONE){
+            pointerInternalGesture = true;
         }
 
         if (panel.canMove && panel.headercontainer != NULL_ENTITY){
             Transform* headertransform = scene->findComponent<Transform>(panel.headercontainer);
             UILayoutComponent* headerlayoutPtr = scene->findComponent<UILayoutComponent>(panel.headercontainer);
-            if (headertransform && headerlayoutPtr && isCoordInside(x, y, *headertransform, *headerlayoutPtr)){
+            if (headertransform && headerlayoutPtr && containsPoint(Rect(0, 0, headerlayoutPtr->width, headerlayoutPtr->height), toLocalPoint(*headertransform, x, y))){
                 panel.headerPointerDown = true;
                 pointerInternalGesture = true;
             }
@@ -4006,10 +3967,9 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
 }
 
 Vector2 UISystem::getTextPoint(Entity entity, const TextComponent& text, float x, float y) const{
-    const Transform& transform = scene->getComponent<Transform>(entity);
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
 
-    Vector2 point((x - transform.worldPosition.x) / transform.worldScale.x, (y - transform.worldPosition.y) / transform.worldScale.y);
+    Vector2 point = toLocalPoint(scene->getComponent<Transform>(entity), x, y);
     point.x += text.pivotCentered ? layout.width / 2.0f : 0.0f;
     // as the quads were placed, flipped or not
     const UIComponent* ui = scene->findComponent<UIComponent>(entity);
@@ -4140,27 +4100,23 @@ void UISystem::scrollSelection(double dt){
     if (!pointerDragging || lastUIFromPointer != selectedText || !scene->findComponent<Transform>(selectedText))
         return;
 
-    Entity view = scene->getComponent<Transform>(selectedText).parent;
-    while (view != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(view)){
-        const Transform* transform = scene->findComponent<Transform>(view);
-        view = transform ? transform->parent : NULL_ENTITY;
-    }
+    const Entity view = getScrollView(selectedText);
     if (view == NULL_ENTITY || !scene->findComponent<UILayoutComponent>(view))
         return;
 
     auto getBeyond = [](float value, float start, float size){
         return std::min(value - start, 0.0f) + std::max(value - start - size, 0.0f);
     };
-    const Transform& transform = scene->getComponent<Transform>(view);
-    const Rect area = transformRectToWorldAxisAligned(getScrollArea(view), transform.modelMatrix);
-    const Vector2 beyond(getBeyond(hoverPos.x, area.getX(), area.getWidth()), getBeyond(hoverPos.y, area.getY(), area.getHeight()));
+    const Rect area = getScrollArea(view);
+    const Vector2 point = toLocalPoint(scene->getComponent<Transform>(view), hoverPos.x, hoverPos.y);
+    const Vector2 beyond(getBeyond(point.x, area.getX(), area.getWidth()), getBeyond(point.y, area.getY(), area.getHeight()));
     if (beyond == Vector2(0, 0))
         return;
 
     ScrollViewComponent& scrollview = scene->getComponent<ScrollViewComponent>(view);
     const float rate = UI_SCROLL_SELECTION_RATE * (float)dt;
-    scrollview.scroll.x = std::clamp(scrollview.scroll.x + removeScale(beyond.x, transform.worldScale.x) * rate, 0.0f, scrollview.maxScroll.x);
-    scrollview.scroll.y = std::clamp(scrollview.scroll.y + removeScale(beyond.y, transform.worldScale.y) * rate, 0.0f, scrollview.maxScroll.y);
+    scrollview.scroll.x = std::clamp(scrollview.scroll.x + beyond.x * rate, 0.0f, scrollview.maxScroll.x);
+    scrollview.scroll.y = std::clamp(scrollview.scroll.y + beyond.y * rate, 0.0f, scrollview.maxScroll.y);
 
     selectText(selectedText, scene->getComponent<TextComponent>(selectedText).selectionAnchor, getCaretAt(selectedText, hoverPos.x, hoverPos.y));
 }
@@ -4301,22 +4257,22 @@ void UISystem::setHoveredLink(Entity entity, int link){
 bool UISystem::isPointerInView(Entity entity, float x, float y){
     const Transform& transform = scene->getComponent<Transform>(entity);
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-    if (layout.ignoreEvents)
+    if (layout.ignoreEvents || transform.worldScale.x == 0 || transform.worldScale.y == 0)
+        return false;
+    // where its panel shows it
+    if (layout.panel != NULL_ENTITY && !containsPoint(getImageClipRect(layout.panel, getImage(scene, layout.panel)), Vector2(x, y)))
         return false;
 
-    Rect uirect(transform.worldPosition.x, transform.worldPosition.y, layout.width * transform.worldScale.x, layout.height * transform.worldScale.y);
+    Rect uirect(0, 0, layout.width, layout.height);
     // a text starts at its pivot
     const TextComponent* text = scene->findComponent<TextComponent>(entity);
     if (text && text->pivotCentered)
-        uirect.setX(uirect.getX() - uirect.getWidth() / 2.0f);
+        uirect.setX(-uirect.getWidth() / 2.0f);
     if (text && text->pivotBaseline && text->layout)
-        uirect.setY(uirect.getY() - text->layout->ascent * transform.worldScale.y);
-    if (layout.panel != NULL_ENTITY){
-        uirect = fitOnPanel(uirect, layout.panel);
-    }
+        uirect.setY(-text->layout->ascent);
 
     // the areas of a text are its own
-    return ((text && layout.panel == NULL_ENTITY) || containsPointer(uirect, x, y)) && isInsideScrollViews(entity, x, y);
+    return ((text && layout.panel == NULL_ENTITY) || containsPoint(uirect, toLocalPoint(transform, x, y))) && isInsideScrollViews(entity, x, y);
 }
 
 bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float y){
@@ -4564,6 +4520,7 @@ void UISystem::applyScrollbarPointerPosition(Entity entity, float x, float y){
         return;
 
     Entity bar = scrollbar->bar;
+    const Vector2 point = toLocalPoint(*transform, x, y);
 
     float innerHeight = std::max(0.0f, (float)layout->height - scrollbar->barMarginTop - scrollbar->barMarginBottom);
     float innerWidth = std::max(0.0f, (float)layout->width - scrollbar->barMarginLeft - scrollbar->barMarginRight);
@@ -4575,16 +4532,14 @@ void UISystem::applyScrollbarPointerPosition(Entity entity, float x, float y){
 
     if (scrollbar->type == ScrollbarType::VERTICAL){
         float barSizePixel = innerHeight * scrollbar->barSize;
-        float barLocalY = (y - transform->worldPosition.y) / transform->worldScale.y;
-        float posAlongInner = innerHeight > 0 ? (barLocalY - scrollbar->barMarginTop + (barSizePixel / 2.0) - scrollbar->barPointerPos) / innerHeight : 0;
+        float posAlongInner = innerHeight > 0 ? (point.y - scrollbar->barMarginTop + (barSizePixel / 2.0) - scrollbar->barPointerPos) / innerHeight : 0;
         trackStartNorm = layout->height > 0 ? scrollbar->barMarginTop / (float)layout->height : 0;
         trackEndNorm = layout->height > 0 ? 1.0f - scrollbar->barMarginBottom / (float)layout->height : 1;
         halfBarParent = layout->height > 0 ? (barSizePixel / 2.0f) / layout->height : 0;
         pos = trackStartNorm + posAlongInner * (trackEndNorm - trackStartNorm);
     }else if (scrollbar->type == ScrollbarType::HORIZONTAL){
         float barSizePixel = innerWidth * scrollbar->barSize;
-        float barLocalX = (x - transform->worldPosition.x) / transform->worldScale.x;
-        float posAlongInner = innerWidth > 0 ? (barLocalX - scrollbar->barMarginLeft + (barSizePixel / 2.0) - scrollbar->barPointerPos) / innerWidth : 0;
+        float posAlongInner = innerWidth > 0 ? (point.x - scrollbar->barMarginLeft + (barSizePixel / 2.0) - scrollbar->barPointerPos) / innerWidth : 0;
         trackStartNorm = layout->width > 0 ? scrollbar->barMarginLeft / (float)layout->width : 0;
         trackEndNorm = layout->width > 0 ? 1.0f - scrollbar->barMarginRight / (float)layout->width : 1;
         halfBarParent = layout->width > 0 ? (barSizePixel / 2.0f) / layout->width : 0;
@@ -4629,6 +4584,7 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
 
     float localX = x - transform->worldPosition.x;
     float localY = y - transform->worldPosition.y;
+    const float textX = toLocalPoint(*transform, x, y).x;
 
     ui->onPointerMove.call(localX, localY);
     ui = scene->findComponent<UIComponent>(entity);
@@ -4662,7 +4618,7 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
                 TextComponent* text = scene->findComponent<TextComponent>(textedit->text);
                 ImageComponent* img = scene->findComponent<ImageComponent>(entity);
                 if (text && img){
-                    setTextEditCursorFromLocalX(*textedit, *text, *img, localX, true);
+                    setTextEditCursorFromLocalX(*textedit, *text, *img, textX, true);
                 }
             }
         }
@@ -4677,7 +4633,9 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
         return;
 
     if (panel->headerPointerDown){
-        transform->position += Vector3(pointerDiff.x / transform->worldScale.x, pointerDiff.y / transform->worldScale.y, 0);
+        const Transform* parent = scene->findComponent<Transform>(transform->parent);
+        const Vector2 path = parent ? toLocalVector(parent->modelMatrix, pointerDiff) : pointerDiff;
+        transform->position += Vector3(path.x, path.y, 0);
         transform->needUpdate = true;
 
         panel->onMove.call();
@@ -4688,50 +4646,29 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
             return;
     }
 
-    if (panel->edgePointerDown != PanelEdge::NONE){
-        // unsigned sizes, past zero they would wrap
-        auto resize = [](unsigned int& size, float change){
-            size = (unsigned int)std::max((int)size + (int)change, 0);
-        };
-        // the right side stays in its place
-        auto resizeLeft = [&](){
-            const int width = std::max((int)layout->width - (int)panelSizeAcc.x, (int)panel->minWidth);
-            transform->position.x += ((int)layout->width - width) * transform->scale.x;
-            transform->needUpdate = true;
-            layout->width = width;
-        };
+    const PanelEdge edge = panel->edgePointerDown;
+    if (edge != PanelEdge::NONE){
+        const bool left = edge == PanelEdge::LEFT || edge == PanelEdge::LEFT_BOTTOM;
+        const bool right = edge == PanelEdge::RIGHT || edge == PanelEdge::RIGHT_BOTTOM;
+        const bool bottom = edge != PanelEdge::LEFT && edge != PanelEdge::RIGHT;
 
-        panelSizeAcc += Vector2(pointerDiff.x / transform->worldScale.x, pointerDiff.y / transform->worldScale.y);
-        if (panel->edgePointerDown == PanelEdge::RIGHT){
-            resize(layout->width, panelSizeAcc.x);
-            layout->needUpdateSizes = true;
-            cursor = CursorType::RESIZE_EW;
-        }else if (panel->edgePointerDown == PanelEdge::RIGHT_BOTTOM){
-            resize(layout->width, panelSizeAcc.x);
-            resize(layout->height, panelSizeAcc.y);
-            layout->needUpdateSizes = true;
-            cursor = CursorType::RESIZE_NWSE;
-        }else if (panel->edgePointerDown == PanelEdge::BOTTOM){
-            resize(layout->height, panelSizeAcc.y);
-            layout->needUpdateSizes = true;
-            cursor = CursorType::RESIZE_NS;
-        }else if (panel->edgePointerDown == PanelEdge::LEFT_BOTTOM){
-            resizeLeft();
-            resize(layout->height, panelSizeAcc.y);
-            layout->needUpdateSizes = true;
-            cursor = CursorType::RESIZE_NESW;
-        }else if (panel->edgePointerDown == PanelEdge::LEFT){
-            resizeLeft();
-            layout->needUpdateSizes = true;
-            cursor = CursorType::RESIZE_EW;
-        }
-        if (layout->width < panel->minWidth){
-            layout->width = panel->minWidth;
-        }
-        if (layout->height < panel->minHeight){
-            layout->height = panel->minHeight;
-        }
+        panelSizeAcc += toLocalVector(transform->modelMatrix, pointerDiff);
+        const int changeX = left ? -(int)panelSizeAcc.x : (right ? (int)panelSizeAcc.x : 0);
+        const int changeY = bottom ? (int)panelSizeAcc.y : 0;
         panelSizeAcc -= Vector2((int)panelSizeAcc.x, (int)panelSizeAcc.y);
+
+        // signed, past zero the sizes would wrap
+        const int width = std::max({(int)layout->width + changeX, (int)panel->minWidth, 0});
+        const int height = std::max({(int)layout->height + changeY, (int)panel->minHeight, 0});
+        const Vector2 lost((int)layout->width - width, (int)layout->height - height);
+        // the opposite side stays in its place
+        transform->position += getUIPivotShift(layout->pivot, lost, transform->rotation, transform->scale) + transform->rotation * (transform->scale * Vector3(left ? lost.x : 0, 0, 0));
+        transform->needUpdate = true;
+
+        layout->width = width;
+        layout->height = height;
+        layout->needUpdateSizes = true;
+        cursor = getEdgeCursor(edge);
 
         panel->onResize.call(layout->width, layout->height);
     }
@@ -4811,33 +4748,7 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
                     cursor = getLinkAt(entity, x, y) >= 0 ? CursorType::POINTING_HAND : CursorType::IBEAM;
 
                 }else if (signature.test(scene->getComponentId<PanelComponent>())){
-                    PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
-
-                    UILayoutComponent defaultHeaderLayout;
-                    const UILayoutComponent& headerlayout = panel.headercontainer != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headercontainer)
-                        ? scene->getComponent<UILayoutComponent>(panel.headercontainer)
-                        : defaultHeaderLayout;
-
-                    Rect edgeRight;
-                    Rect edgeRightBottom;
-                    Rect edgeBottom;
-                    Rect edgeLeftBottom;
-                    Rect edgeLeft;
-                    getPanelEdges(panel, layout, transform, headerlayout, edgeRight, edgeRightBottom, edgeBottom, edgeLeftBottom, edgeLeft);
-
-                    if (panel.canResize){
-                        if (edgeRight.contains(Vector2(x, y))){
-                            cursor = CursorType::RESIZE_EW;
-                        }else if (edgeRightBottom.contains(Vector2(x, y))){
-                            cursor = CursorType::RESIZE_NWSE;
-                        }else if (edgeBottom.contains(Vector2(x, y))){
-                            cursor = CursorType::RESIZE_NS;
-                        }else if (edgeLeftBottom.contains(Vector2(x, y))){
-                            cursor = CursorType::RESIZE_NESW;
-                        }else if (edgeLeft.contains(Vector2(x, y))){
-                            cursor = CursorType::RESIZE_EW;
-                        }
-                    }
+                    cursor = getEdgeCursor(getPanelEdge(scene->getComponent<PanelComponent>(entity), layout, toLocalPoint(transform, x, y)));
                 }
             }
         }
@@ -4956,38 +4867,8 @@ bool UISystem::eventOnPointerScroll(float x, float y, float xoffset, float yoffs
     }
 
     // one at its end keeps the wheel from the game too
-    while (over != NULL_ENTITY && !scene->findComponent<ScrollViewComponent>(over)){
-        const Transform* transform = scene->findComponent<Transform>(over);
-        over = transform ? transform->parent : NULL_ENTITY;
-    }
-
-    return over != NULL_ENTITY;
+    return getScrollView(over) != NULL_ENTITY;
 }
-
-bool UISystem::isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout){
-    Vector3 point = transform.worldRotation.getRotationMatrix() * Vector3(x, y, 0);
-
-    if (point.x >= (transform.worldPosition.x) &&
-        point.x <= (transform.worldPosition.x + abs(layout.width * transform.worldScale.x)) &&
-        point.y >= (transform.worldPosition.y) &&
-        point.y <= (transform.worldPosition.y + abs(layout.height * transform.worldScale.y))) {
-        return true;
-    }
-    return false;
-}
-
-bool UISystem::isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout, Vector2 center){
-    Vector3 point = transform.worldRotation.getRotationMatrix() * Vector3(x, y, 0);
-
-    if (point.x >= (transform.worldPosition.x - center.x) &&
-        point.x <= (transform.worldPosition.x - center.x + abs(layout.width * transform.worldScale.x)) &&
-        point.y >= (transform.worldPosition.y - center.y) &&
-        point.y <= (transform.worldPosition.y - center.y + abs(layout.height * transform.worldScale.y))) {
-        return true;
-    }
-    return false;
-}
-
 
 void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     if (componentId == scene->getComponentId<UIComponent>() ||

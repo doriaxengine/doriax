@@ -77,8 +77,6 @@ namespace doriax{
         uint32_t pendingHighSurrogate; // first half of a character past U+FFFF
 
         void createOrUpdateUiComponent(UILayoutComponent& layout, Entity entity, Signature signature);
-        void getPanelEdges(const PanelComponent& panel, const UILayoutComponent& layout, const Transform& transform, const UILayoutComponent& headerlayout,  Rect& edgeRight, Rect& edgeRightBottom, Rect& edgeBottom, Rect& edgeLeftBottom, Rect& edgeLeft);
-        Rect fitOnPanel(Rect uiRect, Entity parentPanel);
         void calculateUIAABB(UIComponent& ui);
 
         //Image
@@ -104,6 +102,8 @@ namespace doriax{
 
         //Panel
         void updatePanel(Entity entity, PanelComponent& panel, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
+        // the one that resizes it at a point in its units
+        PanelEdge getPanelEdge(const PanelComponent& panel, const UILayoutComponent& layout, const Vector2& point) const;
 
         //Scrollbar
         void updateScrollbar(ScrollbarComponent& scrollbar, UILayoutComponent& layout);
@@ -114,6 +114,8 @@ namespace doriax{
         void updateScrollView(double dt, Entity entity);
         void fitScrollBars(Entity entity, const ScrollViewComponent& view, Vector2 contentSize);
         void updateScrollViewBar(const ScrollViewComponent& view, Entity bar, float areaSize, float contentSize, float scroll, float maxScroll);
+        // the element, or the nearest view around it
+        Entity getScrollView(Entity entity) const;
         // the view around the element that can go this way
         Entity findScrollView(Entity entity, Vector2 offset) const;
         bool startScrollDrag(Entity entity, Vector2 offset);
@@ -174,9 +176,6 @@ namespace doriax{
         void pointerDownOnUI(Entity entity, float x, float y, unsigned int request);
         void pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor);
         void applyScrollbarPointerPosition(Entity entity, float x, float y);
-
-        bool isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout);
-        bool isCoordInside(float x, float y, Transform& transform, UILayoutComponent& layout, Vector2 center);
 
         static Rect transformRectToWorldAxisAligned(const Rect& rect, const Matrix4& matrix);
         Entity findNearestLayoutParent(Entity startParent) const;
