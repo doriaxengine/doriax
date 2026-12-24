@@ -171,11 +171,13 @@ bool OutputWindow::enforceStoredLineLimit() {
         return false;
     }
 
+    // many at once, as each trim rebuilds the buffer and drops the selection
+    const size_t keptLines = MAX_STORED_LOG_LINES - MAX_STORED_LOG_LINES / 10;
     bool trimmed = false;
     size_t eraseCount = 0;
 
-    while (storedLogLineCount > MAX_STORED_LOG_LINES && eraseCount < logs.size()) {
-        const size_t excess = storedLogLineCount - MAX_STORED_LOG_LINES;
+    while (storedLogLineCount > keptLines && eraseCount < logs.size()) {
+        const size_t excess = storedLogLineCount - keptLines;
         const size_t frontLines = countRawLines(logs[eraseCount].message);
 
         if (frontLines <= excess) {
