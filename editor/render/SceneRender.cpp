@@ -104,6 +104,28 @@ static bool isInstanceFadedOut(const InstancedMeshComponent& instmesh, const Ins
     return end >= 0.0f && dx * dx + dz * dz > end * end;
 }
 
+AABB editor::SceneRender::getBillboardsWorldAABB(Scene* scene, Entity entity, const CameraComponent& view){
+    const InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
+    const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+
+    const Vector3 localEye = transform.modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
+    const Matrix4 rotation = (transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view)).getRotationMatrix();
+    const size_t count = std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
+
+    AABB aabb;
+    for (size_t i = 0; i < count; i++){
+        const InstanceData& inst = instmesh.instances[i];
+        if (!inst.visible || isInstanceFadedOut(instmesh, inst, localEye)) continue;
+        aabb.merge(Matrix4::translateMatrix(inst.position) * rotation * Matrix4::scaleMatrix(inst.scale) * mesh.verticesAABB);
+    }
+    if (aabb.isNull()) return aabb;
+
+    aabb = transform.modelMatrix * aabb;
+    const Vector3 reach(instmesh.viewSettings.offsetReach);
+    return AABB(aabb.getMinimum() - reach, aabb.getMaximum() + reach);
+}
+
 AABB editor::SceneRender::getAABB(Scene* scene, Entity entity, bool local){
     Signature signature = scene->getSignature(entity);
     if (signature.test(scene->getComponentId<MeshComponent>())){

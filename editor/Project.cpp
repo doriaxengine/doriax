@@ -10518,12 +10518,17 @@ bool editor::Project::hasShownIcon(Scene* scene, Entity entity) const{
         (scene->findComponent<SoundComponent>(entity) && !settings.hideSoundIcons);
 }
 
-AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const{
+AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent& view) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
 
     if (signature.test(scene->getComponentId<MeshComponent>())){
-        aabb = scene->getComponent<MeshComponent>(entity).worldAABB;
+        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
+        if (instmesh && instmesh->instancedBillboard){
+            aabb = SceneRender::getBillboardsWorldAABB(scene, entity, view);
+        }else{
+            aabb = scene->getComponent<MeshComponent>(entity).worldAABB;
+        }
     }else if (signature.test(scene->getComponentId<WaterComponent>())){
         aabb = scene->getComponent<WaterComponent>(entity).worldAABB;
     }else if (signature.test(scene->getComponentId<WaterExclusionComponent>())){
@@ -10687,6 +10692,11 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
     return aabb;
 }
 
+// visible and on one of the layers the camera draws
+static bool isDrawnBy(const Transform& transform, const CameraComponent& view){
+    return transform.visibleInHierarchy && (transform.layersInHierarchy & view.cullMask);
+}
+
 float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const{
     const Vector3 origin = ray.getOrigin();
     const Vector3 direction = ray.getDirection();
@@ -10737,7 +10747,7 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
     return (nearest != FLT_MAX) ? nearest : exit;
 }
 
-Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render) const{
+Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render) const{
     Entity selEntity = NULL_ENTITY;
     Vector3 rayDirection = ray.getDirection();
     float rayLengthSq = rayDirection.dotProduct(rayDirection);
@@ -10746,7 +10756,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     for (auto& entity : entities) {
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
-        if (!scene->getComponent<Transform>(entity).visibleInHierarchy) continue;
+        if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         // a scene drawn inside another shows no guides
         if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
@@ -10769,7 +10779,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
             continue;
         }
 
-        AABB aabb = getEntityWorldAABB(scene, entity, mainScene);
+        AABB aabb = getEntityWorldAABB(scene, entity, mainScene, view);
 
         if (!aabb.isNull() && !aabb.isInfinite()){
             RayReturn rreturn = ray.intersects(aabb);
@@ -10791,7 +10801,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
     return selEntity;
 }
 
-bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end, bool inlineChild){
+bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const CameraComponent& view, Vector2 start, Vector2 end, bool inlineChild){
     Vector2 minRect = Vector2(std::min(start.x, end.x), std::min(start.y, end.y));
     Vector2 maxRect = Vector2(std::max(start.x, end.x), std::max(start.y, end.y));
 
@@ -10802,7 +10812,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     bool found = false;
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
-        if (!scene->getComponent<Transform>(entity).visibleInHierarchy) continue;
+        if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
@@ -10816,7 +10826,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
             float minDepth = FLT_MAX;
             float maxDepth = -FLT_MAX;
             for (int c = 0; c < 8; c++){
-                Vector4 clipCorner = vpMatrix * transform.modelMatrix * Vector4(corners[c], 1.0);
+                Vector4 clipCorner = view.viewProjectionMatrix * transform.modelMatrix * Vector4(corners[c], 1.0);
                 // behind the camera it would land mirrored
                 if (clipCorner.w <= 0.0f){
                     inside = false;
@@ -10845,14 +10855,16 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
 
 Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId){
     SceneProject* scenedata = getScene(sceneId);
-    Ray ray = scenedata->sceneRender->getCamera()->screenToRay(x, y);
+    Camera* camera = scenedata->sceneRender->getCamera();
+    Ray ray = camera->screenToRay(x, y);
+    const CameraComponent& view = scenedata->scene->getComponent<CameraComponent>(camera->getEntity());
 
     float distance = FLT_MAX;
     size_t index = 0;
-    Entity selEntity = findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index, scenedata->sceneRender);
+    Entity selEntity = findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, distance, index, scenedata->sceneRender);
 
     // entities the game created, listed by the Structure while playing
-    Entity playEntity = findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, distance, index, scenedata->sceneRender);
+    Entity playEntity = findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, distance, index, scenedata->sceneRender);
     if (playEntity != NULL_ENTITY) selEntity = playEntity;
 
     // inline child scenes are only drawn while stopped
@@ -10868,15 +10880,17 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
 
         // what the child is drawn from, whichever viewport drew it last
         Ray childRay = ray;
+        const CameraComponent* childView = &view;
         if (!sharesSceneView(scenedata, childScene)) {
             Entity childCamEntity = getInlineGameCamera(childScene);
             if (childCamEntity == NULL_ENTITY) continue;
-            childRay = screenToRayFromCamera(childScene->scene->getComponent<CameraComponent>(childCamEntity), x, y);
+            childView = &childScene->scene->getComponent<CameraComponent>(childCamEntity);
+            childRay = screenToRayFromCamera(*childView, x, y);
         }
 
         distance = FLT_MAX;
         index = 0;
-        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, distance, index, childScene->sceneRender);
+        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, *childView, distance, index, childScene->sceneRender);
 
         if (selEntity != NULL_ENTITY) {
             if (outSceneId) *outSceneId = childId;
@@ -10932,11 +10946,12 @@ bool editor::Project::selectObjectsByRect(uint32_t sceneId, Vector2 start, Vecto
     setSelectedSceneForProperties(sceneId);
 
     Camera* camera = scenedata->sceneRender->getCamera();
+    const CameraComponent& view = scenedata->scene->getComponent<CameraComponent>(camera->getEntity());
 
     clearAllSelections(sceneId);
 
-    bool found = selectEntitiesInRect(sceneId, scenedata->entities, scenedata->scene, camera->getViewProjectionMatrix(), start, end);
-    found = selectEntitiesInRect(sceneId, getPlayCreatedEntities(scenedata), scenedata->scene, camera->getViewProjectionMatrix(), start, end) || found;
+    bool found = selectEntitiesInRect(sceneId, scenedata->entities, scenedata->scene, view, start, end);
+    found = selectEntitiesInRect(sceneId, getPlayCreatedEntities(scenedata), scenedata->scene, view, start, end) || found;
 
     // inline child scenes are only drawn while stopped
     if (found || scenedata->playState != ScenePlayState::STOPPED) {
@@ -10950,14 +10965,14 @@ bool editor::Project::selectObjectsByRect(uint32_t sceneId, Vector2 start, Vecto
         if (!childScene || !isInlineChildDrawn(scenedata, childScene)) continue;
 
         // what the child is drawn from, whichever viewport drew it last
-        Matrix4 childViewProjection = camera->getViewProjectionMatrix();
+        const CameraComponent* childView = &view;
         if (!sharesSceneView(scenedata, childScene)) {
             Entity childCamEntity = getInlineGameCamera(childScene);
             if (childCamEntity == NULL_ENTITY) continue;
-            childViewProjection = childScene->scene->getComponent<CameraComponent>(childCamEntity).viewProjectionMatrix;
+            childView = &childScene->scene->getComponent<CameraComponent>(childCamEntity);
         }
 
-        if (selectEntitiesInRect(childId, childScene->entities, childScene->scene, childViewProjection, start, end, true)) {
+        if (selectEntitiesInRect(childId, childScene->entities, childScene->scene, *childView, start, end, true)) {
             setSelectedSceneForProperties(childId);
         }
     }

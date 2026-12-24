@@ -520,11 +520,12 @@ namespace doriax::editor{
         Ray screenToRayFromCamera(const CameraComponent& camera, float x, float y) const;
         SceneDisplaySettings getDisplaySettings(const Scene* scene) const;
         bool hasShownIcon(Scene* scene, Entity entity) const;
-        AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene) const;
+        // view: the camera the scene is seen from
+        AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent& view) const;
         AABB getEntityLocalAABB(Scene* scene, Entity entity) const;
         // render: the scene's view, whose hidden gizmos are skipped
-        Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render = nullptr) const;
-        bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const Matrix4& vpMatrix, Vector2 start, Vector2 end, bool inlineChild = false);
+        Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render = nullptr) const;
+        bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const CameraComponent& view, Vector2 start, Vector2 end, bool inlineChild = false);
         uint32_t selectedScene;
         uint32_t selectedSceneForProperties;
 
