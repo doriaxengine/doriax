@@ -152,15 +152,15 @@ namespace doriax{
 		void applyParticleInitializers(size_t idx, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform);
 		void applyParticleInitializers(size_t idx, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform);
 
-		float getTimeFromParticleTime(float& time, float& fromTime, float& toTime);
-		bool getParticleModifierValue(float& particleTime, float& fromTime, float& toTime, Ease& function, float& value);
+		float getTimeFromParticleTime(float time, float dt, float fromTime, float toTime);
+		bool getParticleModifierValue(float particleTime, float dt, float fromTime, float toTime, Ease& function, float& value);
 		float getFloatModifierValue(float& value, float& fromValue, float& toValue);
 		Vector3 getVector3ModifierValue(float& value, Vector3& fromValue, Vector3& toValue);
 		Quaternion getQuaternionModifierValue(float& value, Quaternion& fromValue, Quaternion& toValue, bool shortestPath);
 		Rect getSpriteModifierValue(float& value, std::vector<int>& frames, SpriteComponent& sprite);
 		Rect getSpriteModifierValue(float& value, std::vector<int>& frames, PointsComponent& points);
-		void applyParticleModifiers(size_t idx, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform);
-		void applyParticleModifiers(size_t idx, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform);
+		void applyParticleModifiers(size_t idx, float dt, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform);
+		void applyParticleModifiers(size_t idx, float dt, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform);
 		void advanceParticle(size_t idx, float dt, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform);
 		void advanceParticle(size_t idx, float dt, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform);
 

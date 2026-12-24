@@ -1205,16 +1205,22 @@ void ActionSystem::applyParticleInitializers(size_t idx, ParticlesComponent& par
     // scale initializer is not applicable to points
 }
 
-float ActionSystem::getTimeFromParticleTime(float& time, float& fromTime, float& toTime){
-    if ((fromTime != toTime) && (time >= fromTime) && (time <= toTime)) {
-        return (time - fromTime) / (toTime - fromTime);
+float ActionSystem::getTimeFromParticleTime(float time, float dt, float fromTime, float toTime){
+    if (fromTime < toTime && time <= toTime){
+        // the step that leaves the interval takes its end
+        if (time + dt > toTime){
+            return 1;
+        }
+        if (time >= fromTime){
+            return (time - fromTime) / (toTime - fromTime);
+        }
     }
 
     return -1;
 }
 
-bool ActionSystem::getParticleModifierValue(float& particleTime, float& fromTime, float& toTime, Ease& function, float& value){
-    float time = getTimeFromParticleTime(particleTime, fromTime, toTime);
+bool ActionSystem::getParticleModifierValue(float particleTime, float dt, float fromTime, float toTime, Ease& function, float& value){
+    float time = getTimeFromParticleTime(particleTime, dt, fromTime, toTime);
     if (time < 0 || time > 1){
         return false;
     }
@@ -1259,22 +1265,22 @@ Rect ActionSystem::getSpriteModifierValue(float& value, std::vector<int>& frames
     return Rect(0,0,1,1);
 }
 
-void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform){
+void ActionSystem::applyParticleModifiers(size_t idx, float dt, ParticlesComponent& particles, InstancedMeshComponent& instmesh, SpriteComponent* sprite, Transform* targetTransform){
     float particleTime = particles.particles[idx].time;
     float value;
 
     ParticlePositionModifier& posMod = particles.positionModifier;
-    if (getParticleModifierValue(particleTime, posMod.fromTime, posMod.toTime, posMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, posMod.fromTime, posMod.toTime, posMod.function, value)){
         particles.particles[idx].position = getParticleSimulationPosition(particles, targetTransform, getVector3ModifierValue(value, posMod.fromPosition, posMod.toPosition));
     }
 
     ParticleVelocityModifier& velMod = particles.velocityModifier;
-    if (getParticleModifierValue(particleTime, velMod.fromTime, velMod.toTime, velMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, velMod.fromTime, velMod.toTime, velMod.function, value)){
         particles.particles[idx].velocity = getParticleSimulationDirection(particles, targetTransform, getVector3ModifierValue(value, velMod.fromVelocity, velMod.toVelocity));
     }
 
     ParticleAccelerationModifier& accMod = particles.accelerationModifier;
-    if (getParticleModifierValue(particleTime, accMod.fromTime, accMod.toTime, accMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, accMod.fromTime, accMod.toTime, accMod.function, value)){
         particles.particles[idx].acceleration = getParticleSimulationDirection(particles, targetTransform, getVector3ModifierValue(value, accMod.fromAcceleration, accMod.toAcceleration));
     }
 
@@ -1282,7 +1288,7 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
         instmesh.instances[idx].color = sampleParticleColorGradient(particles.colorGradient, particleTime, particles.particles[idx].life);
     } else {
         ParticleColorModifier& colMod = particles.colorModifier;
-        if (getParticleModifierValue(particleTime, colMod.fromTime, colMod.toTime, colMod.function, value)){
+        if (getParticleModifierValue(particleTime, dt, colMod.fromTime, colMod.toTime, colMod.function, value)){
             instmesh.instances[idx].color = getVector3ModifierValue(value, colMod.fromColor, colMod.toColor);
             if (colMod.useSRGB){
                 instmesh.instances[idx].color = Color::sRGBToLinear(instmesh.instances[idx].color);
@@ -1291,7 +1297,7 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
     }
 
     ParticleAlphaModifier& alpMod = particles.alphaModifier;
-    if (getParticleModifierValue(particleTime, alpMod.fromTime, alpMod.toTime, alpMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, alpMod.fromTime, alpMod.toTime, alpMod.function, value)){
         instmesh.instances[idx].color.w = getFloatModifierValue(value, alpMod.fromAlpha, alpMod.toAlpha);
     }
 
@@ -1299,39 +1305,39 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
 
     if (sprite){
         ParticleSpriteModifier& spriteMod = particles.spriteModifier;
-        if (getParticleModifierValue(particleTime, spriteMod.fromTime, spriteMod.toTime, spriteMod.function, value)){
+        if (getParticleModifierValue(particleTime, dt, spriteMod.fromTime, spriteMod.toTime, spriteMod.function, value)){
             instmesh.instances[idx].textureRect = getSpriteModifierValue(value, spriteMod.frames, *sprite);
         }
     }
 
     ParticleRotationModifier& rotMod = particles.rotationModifier;
-    if (getParticleModifierValue(particleTime, rotMod.fromTime, rotMod.toTime, rotMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, rotMod.fromTime, rotMod.toTime, rotMod.function, value)){
         particles.particles[idx].rotation = getParticleSimulationRotation(particles, targetTransform, getQuaternionModifierValue(value, rotMod.fromRotation, rotMod.toRotation, rotMod.shortestPath));
     }
 
     ParticleScaleModifier& scaMod = particles.scaleModifier;
-    if (getParticleModifierValue(particleTime, scaMod.fromTime, scaMod.toTime, scaMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, scaMod.fromTime, scaMod.toTime, scaMod.function, value)){
         particles.particles[idx].scale = getVector3ModifierValue(value, scaMod.fromScale, scaMod.toScale);
     }
 
 }
 
-void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform){
+void ActionSystem::applyParticleModifiers(size_t idx, float dt, ParticlesComponent& particles, PointsComponent& points, Transform* targetTransform){
     float particleTime = particles.particles[idx].time;
     float value;
 
     ParticlePositionModifier& posMod = particles.positionModifier;
-    if (getParticleModifierValue(particleTime, posMod.fromTime, posMod.toTime, posMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, posMod.fromTime, posMod.toTime, posMod.function, value)){
         particles.particles[idx].position = getParticleSimulationPosition(particles, targetTransform, getVector3ModifierValue(value, posMod.fromPosition, posMod.toPosition));
     }
 
     ParticleVelocityModifier& velMod = particles.velocityModifier;
-    if (getParticleModifierValue(particleTime, velMod.fromTime, velMod.toTime, velMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, velMod.fromTime, velMod.toTime, velMod.function, value)){
         particles.particles[idx].velocity = getParticleSimulationDirection(particles, targetTransform, getVector3ModifierValue(value, velMod.fromVelocity, velMod.toVelocity));
     }
 
     ParticleAccelerationModifier& accMod = particles.accelerationModifier;
-    if (getParticleModifierValue(particleTime, accMod.fromTime, accMod.toTime, accMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, accMod.fromTime, accMod.toTime, accMod.function, value)){
         particles.particles[idx].acceleration = getParticleSimulationDirection(particles, targetTransform, getVector3ModifierValue(value, accMod.fromAcceleration, accMod.toAcceleration));
     }
 
@@ -1339,7 +1345,7 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
         points.points[idx].color = sampleParticleColorGradient(particles.colorGradient, particleTime, particles.particles[idx].life);
     } else {
         ParticleColorModifier& colMod = particles.colorModifier;
-        if (getParticleModifierValue(particleTime, colMod.fromTime, colMod.toTime, colMod.function, value)){
+        if (getParticleModifierValue(particleTime, dt, colMod.fromTime, colMod.toTime, colMod.function, value)){
             points.points[idx].color = getVector3ModifierValue(value, colMod.fromColor, colMod.toColor);
             if (colMod.useSRGB){
                 points.points[idx].color = Color::sRGBToLinear(points.points[idx].color);
@@ -1348,22 +1354,22 @@ void ActionSystem::applyParticleModifiers(size_t idx, ParticlesComponent& partic
     }
 
     ParticleAlphaModifier& alpMod = particles.alphaModifier;
-    if (getParticleModifierValue(particleTime, alpMod.fromTime, alpMod.toTime, alpMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, alpMod.fromTime, alpMod.toTime, alpMod.function, value)){
         points.points[idx].color.w = getFloatModifierValue(value, alpMod.fromAlpha, alpMod.toAlpha);
     }
 
     ParticleSizeModifier& sizeMod = particles.sizeModifier;
-    if (getParticleModifierValue(particleTime, sizeMod.fromTime, sizeMod.toTime, sizeMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, sizeMod.fromTime, sizeMod.toTime, sizeMod.function, value)){
         points.points[idx].size = getFloatModifierValue(value, sizeMod.fromSize, sizeMod.toSize);
     }
 
     ParticleSpriteModifier& spriteMod = particles.spriteModifier;
-    if (getParticleModifierValue(particleTime, spriteMod.fromTime, spriteMod.toTime, spriteMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, spriteMod.fromTime, spriteMod.toTime, spriteMod.function, value)){
         points.points[idx].textureRect = getSpriteModifierValue(value, spriteMod.frames, points);
     }
 
     ParticleRotationModifier& rotMod = particles.rotationModifier;
-    if (getParticleModifierValue(particleTime, rotMod.fromTime, rotMod.toTime, rotMod.function, value)){
+    if (getParticleModifierValue(particleTime, dt, rotMod.fromTime, rotMod.toTime, rotMod.function, value)){
         points.points[idx].rotation = pointRoll(value, rotMod.fromRotation, rotMod.toRotation, rotMod.shortestPath, rotMod.pointAngles);
     }
 
@@ -1379,7 +1385,7 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
         return;
     }
 
-    applyParticleModifiers(idx, particles, instmesh, sprite, targetTransform);
+    applyParticleModifiers(idx, dt, particles, instmesh, sprite, targetTransform);
 
     Vector3 velocity = particles.particles[idx].velocity;
     Vector3 position = particles.particles[idx].position;
@@ -1416,7 +1422,7 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
         if (points.appearance.enabled){
             auto sample = [&](auto& modifier, float& weight){
                 float value;
-                if (getParticleModifierValue(time, modifier.fromTime, modifier.toTime, modifier.function, value))
+                if (getParticleModifierValue(time, dt, modifier.fromTime, modifier.toTime, modifier.function, value))
                     weight = value;
             };
             if (points.appearance.gradient.stops.empty())
@@ -1435,7 +1441,7 @@ void ActionSystem::advanceParticle(size_t idx, float dt, ParticlesComponent& par
         return;
     }
 
-    applyParticleModifiers(idx, particles, points, targetTransform);
+    applyParticleModifiers(idx, dt, particles, points, targetTransform);
 
     Vector3 velocity = particles.particles[idx].velocity;
     Vector3 position = particles.particles[idx].position;
