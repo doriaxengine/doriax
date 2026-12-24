@@ -92,6 +92,18 @@ AABB editor::SceneRender::getMeshLocalAABB(const MeshComponent& mesh){
     return mesh.skinnedAABB.isNull() ? mesh.aabb : mesh.skinnedAABB;
 }
 
+static float getLargestScale(const Vector3& scale){
+    return std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
+}
+
+// shrunk to nothing by the distance fade, the eye in model space
+static bool isInstanceFadedOut(const InstancedMeshComponent& instmesh, const InstanceData& inst, const Vector3& localEye){
+    const float dx = inst.position.x - localEye.x;
+    const float dz = inst.position.z - localEye.z;
+    const float end = instmesh.lastFadeCullEnd; // negative without a fade
+    return end >= 0.0f && dx * dx + dz * dz > end * end;
+}
+
 AABB editor::SceneRender::getAABB(Scene* scene, Entity entity, bool local){
     Signature signature = scene->getSignature(entity);
     if (signature.test(scene->getComponentId<MeshComponent>())){
@@ -2857,8 +2869,15 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
 
     Ray ray = camera->screenToRay(x, y);
+
+    // the distance cuts the render system makes
+    const Vector3 eye = scene->getComponent<Transform>(camera->getEntity()).worldPosition;
+    const Vector3 localEye = transform.modelMatrix.inverse() * eye;
+    const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
+    const float radius = scene->getComponent<MeshComponent>(entity).verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
 
     // Only instances within maxInstances are actually rendered, so restrict picking to them.
     int renderedCount = (int)std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
@@ -2866,9 +2885,11 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     int bestIndex = -1;
     float bestDistance = FLT_MAX;
     for (int i = 0; i < renderedCount; i++){
-        if (!instmesh.instances[i].visible) continue;
+        const InstanceData& inst = instmesh.instances[i];
+        if (!inst.visible || isInstanceFadedOut(instmesh, inst, localEye)) continue;
         OBB instOBB = getInstanceOBB(entity, i);
         if (instOBB.isNull()) continue;
+        if (limitDistance && (instOBB.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
         RayReturn rr = ray.intersects(instOBB);
         if (rr && rr.distance < bestDistance){
             bestDistance = rr.distance;
