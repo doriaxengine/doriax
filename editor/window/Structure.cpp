@@ -1666,6 +1666,8 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
     if (nodeRightClicked) {
         strncpy(nameBuffer, node.name.c_str(), sizeof(nameBuffer) - 1);
         nameBuffer[sizeof(nameBuffer) - 1] = '\0';
+        // a right click does not, and undo goes to the focused window
+        ImGui::SetWindowFocus();
         ImGui::OpenPopup("ContextMenu");
     }
 
@@ -2644,6 +2646,7 @@ void editor::Structure::show(){
 
     // Handle right-click in empty space
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !ImGui::IsAnyItemHovered() && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+        ImGui::SetWindowFocus();
         ImGui::OpenPopup("EmptySpaceContextMenu");
     }
 
