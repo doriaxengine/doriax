@@ -6439,6 +6439,7 @@ void RenderSystem::settleSprite(Entity entity, Signature signature, MeshComponen
     setSettledIndex(entity, (int)settledSprites.size());
     settledSprites.push_back(sprite);
     settledBounds.push_back(bounds);
+    settledSnaps.emplace_back();
 }
 
 void RenderSystem::unsettleSprite(Entity entity){
@@ -6457,10 +6458,12 @@ void RenderSystem::unsettleSprite(Entity entity){
     if (index != (int)settledSprites.size() - 1){
         settledSprites[index] = settledSprites.back();
         settledBounds[index] = settledBounds.back();
+        settledSnaps[index] = settledSnaps.back();
         setSettledIndex(settledSprites[index].entity, index);
     }
     settledSprites.pop_back();
     settledBounds.pop_back();
+    settledSnaps.pop_back();
     setSettledIndex(entity, -1);
 
     // a draw of its own needs the MVP the batch did without. A billboard that turns gets it from
@@ -6517,7 +6520,7 @@ void RenderSystem::placeSettledSprite(SettledSprite& sprite, SettledBounds& boun
     std::memcpy(bounds.lo, lo, sizeof(lo));
     std::memcpy(bounds.hi, hi, sizeof(hi));
     bounds.cullFrustum = 0;
-    sprite.snapPixel = Vector2(0, 0);
+    bounds.snapped = false;
 }
 
 // a 2D camera has its planes along the axes
@@ -6563,7 +6566,7 @@ void RenderSystem::drawSettledSprite(int settled, size_t index, const Transform&
             return;
     }
 
-    SettledSprite& sprite = settledSprites[settled];
+    const SettledSprite& sprite = settledSprites[settled];
     // a run draws one state from at most 65536 vertices
     const SpriteLayout& layout = spriteStates[sprite.state].layout;
     const size_t start = spriteSegment.vertices.size();
@@ -6578,13 +6581,12 @@ void RenderSystem::drawSettledSprite(int settled, size_t index, const Transform&
     const CameraComponent& camera = *spriteBatch.camera;
     if (snapsTransforms(camera)){
         const Vector2 pixel = snapPixel(camera);
-        if (sprite.snapPixel != pixel || sprite.snapRight != camera.worldRight || sprite.snapUp != camera.worldUp){
-            sprite.snapOffset = getSnapOffset(sprite.entity, transform, camera);
-            sprite.snapPixel = pixel;
-            sprite.snapRight = camera.worldRight;
-            sprite.snapUp = camera.worldUp;
+        SettledSnap& snap = settledSnaps[settled];
+        if (!bounds.snapped || snap.pixel != pixel || snap.right != camera.worldRight || snap.up != camera.worldUp){
+            snap = {getSnapOffset(sprite.entity, transform, camera), pixel, camera.worldRight, camera.worldUp};
+            bounds.snapped = true;
         }
-        const Vector3& offset = sprite.snapOffset;
+        const Vector3& offset = snap.offset;
         unsigned char* vertex = spriteSegment.vertices.data() + start + layout.positionOffset;
         for (unsigned int v = 0; v < sprite.vertexCount; v++, vertex += layout.stride){
             float position[3];

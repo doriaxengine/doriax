@@ -552,11 +552,6 @@ namespace doriax{
 			float positions[4][3] = {}; // local
 			uint16_t indices[6] = {};
 			unsigned char vertices[4 * 64]; // world positions, texture rect and color applied
-			// its pixel snap, kept while the camera keeps its pixels and axes
-			Vector3 snapOffset;
-			Vector2 snapPixel; // zero when not found yet
-			Vector3 snapRight;
-			Vector3 snapUp;
 		};
 		// equal pipelines, bindings and vertex layout, so its sprites draw as one
 		struct SpriteState{
@@ -587,8 +582,17 @@ namespace doriax{
 			uint64_t cullFrustum = 0; // the frustum inside was found for, 0 for none
 			bool culls = false;
 			bool inside = false;
+			bool snapped = false; // its settledSnaps entry is for this place
 		};
 		std::vector<SettledBounds> settledBounds;
+		// pixel snap of settledSprites (same index), kept while the camera keeps its pixels and axes
+		struct SettledSnap{
+			Vector3 offset;
+			Vector2 pixel;
+			Vector3 right;
+			Vector3 up;
+		};
+		std::vector<SettledSnap> settledSnaps;
 		// the settled sprite of each entity, paged as ids only grow
 		SparseArray settledIndices;
 		std::vector<SpriteState> spriteStates;
@@ -1042,7 +1046,7 @@ namespace doriax{
 		void updateHierarchyChain(Entity entity);
 		void unsettleSprite(Entity entity);
 		void unsettleSprites();
-		int settledIndex(Entity entity) const{
+		DORIAX_FORCE_INLINE int settledIndex(Entity entity) const{
 			const size_t index = settledIndices.find(entity);
 			return (index != SparseArray::NONE) ? (int)index : -1;
 		}
@@ -1449,7 +1453,7 @@ namespace doriax{
 		void needReloadLines();
 		void needReloadMeshes();
 		// true while the sprite draws from data the render system kept, see settleSprite
-		bool isSpriteSettled(Entity entity) const{
+		DORIAX_FORCE_INLINE bool isSpriteSettled(Entity entity) const{
 			return settledIndex(entity) >= 0;
 		}
 		void updateSpriteBatch(Entity entity);
