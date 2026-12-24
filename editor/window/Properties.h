@@ -112,6 +112,9 @@ namespace doriax::editor{
 
         std::set<std::string> usedPreviewIds;
 
+        // the angles typed last, a rotation has more than one way to write
+        std::map<Entity, std::pair<Quaternion, Vector3>> typedAngles;
+
         std::map<std::string, MaterialRender> materialRenders;
         std::map<std::string, DirectionRender> directionRenders;
 

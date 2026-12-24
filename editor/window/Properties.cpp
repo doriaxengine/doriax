@@ -1259,6 +1259,18 @@ Vector3 editor::Properties::getDisplayedEulerAngles(const Quaternion& value, con
     constexpr float displaySnapThreshold = 0.05f;
 
     Vector3 euler = roundZero(Quaternion(value).normalize().getEulerAngles(order), zeroThreshold);
+
+    // the same rotation can be written in two ways, the smaller angles read better
+    if (order == RotationOrder::ZYX){
+        const Vector3 other(euler.x > 0.0f ? euler.x - 180.0f : euler.x + 180.0f,
+                            euler.y < 0.0f ? -180.0f - euler.y : 180.0f - euler.y,
+                            euler.z > 0.0f ? euler.z - 180.0f : euler.z + 180.0f);
+        auto size = [](const Vector3& angles){ return std::fabs(angles.x) + std::fabs(angles.y) + std::fabs(angles.z); };
+        if (size(other) < size(euler) - displaySnapThreshold){
+            euler = roundZero(other, zeroThreshold);
+        }
+    }
+
     euler.x = snapDisplayedAngle(euler.x, displaySnapThreshold);
     euler.y = snapDisplayedAngle(euler.y, displaySnapThreshold);
     euler.z = snapDisplayedAngle(euler.z, displaySnapThreshold);
@@ -3246,7 +3258,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             PropertyData prop = Catalog::findProperty(sceneProject->scene, entity, cpType, id);
             defArr = static_cast<float*>(prop.def);
             qValue = *static_cast<Quaternion*>(prop.ref);
-            eValue[entity] = getDisplayedEulerAngles(qValue, order, zeroThreshold);
+            const auto& [typedRotation, angles] = typedAngles[entity];
+            eValue[entity] = (qValue == typedRotation) ? angles : getDisplayedEulerAngles(qValue, order, zeroThreshold);
             if (value){
                 if (std::fabs(value->x - eValue[entity].x) > compThreshold)
                     difX = true;
@@ -3273,6 +3286,13 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }
 
+        auto setAngles = [&](Entity entity, const Vector3& angles){
+            const Quaternion rotation(angles.x, angles.y, angles.z, order);
+            typedAngles[entity] = {rotation, angles};
+            cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, rotation, settings.onValueChanged);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+        };
+
         ImGui::BeginGroup();
         ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
 
@@ -3298,8 +3318,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         if (UIUtils::dragFloat(("##input_x_"+id).c_str(), &(newValue.x), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
-                cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(newValue.x, eValue[entity].y, eValue[entity].z, order), settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                setAngles(entity, Vector3(newValue.x, eValue[entity].y, eValue[entity].z));
             }
         }
 
@@ -3329,8 +3348,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         if (UIUtils::dragFloat(("##input_y_"+id).c_str(), &(newValue.y), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
-                cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, newValue.y, eValue[entity].z, order), settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                setAngles(entity, Vector3(eValue[entity].x, newValue.y, eValue[entity].z));
             }
         }
 
@@ -3360,8 +3378,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         if (UIUtils::dragFloat(("##input_z_"+id).c_str(), &(newValue.z), settings.stepSize, 0.0f, 0.0f, newFormat.c_str(), 0, barInset)){
             for (Entity& entity : entities){
-                cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, Quaternion(eValue[entity].x, eValue[entity].y, newValue.z, order), settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                setAngles(entity, Vector3(eValue[entity].x, eValue[entity].y, newValue.z));
             }
         }
 
