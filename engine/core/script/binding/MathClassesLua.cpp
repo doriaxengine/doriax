@@ -463,7 +463,6 @@ void LuaBinding::registerMathClasses(lua_State *L){
             void(const float, const float, const float, const float), 
             void(const float, const float, const float),
             void(const float, const float, const float, const RotationOrder&),
-            void(const Vector3*),
             void(const Vector3&, const Vector3&, const Vector3&),
             void(const float, const Vector3&),
             void(const Matrix3&),
