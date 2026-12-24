@@ -6,6 +6,7 @@
 #include "command/Command.h"
 #include "Project.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace doriax::editor{
@@ -21,6 +22,9 @@ namespace doriax::editor{
         Entity entity;
 
         ModifiedMark wasModified;
+        std::unique_ptr<Command> boneRename;
+
+        void renameBone(Scene* scene);
 
     public:
         EntityNameCmd(Project* project, uint32_t sceneId, Entity entity, std::string name);
