@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace doriax {
 
@@ -28,6 +29,8 @@ namespace doriax {
         int width = 960;
         int height = 540;
         bool resizable = true;
+        // _NET_WM_ICON: width, height and ARGB pixels of each size
+        std::vector<unsigned long> icon;
         // The visual the drawable needs; a GLX game passes the one that matches
         // its framebuffer configuration.
         Visual* visual = nullptr;

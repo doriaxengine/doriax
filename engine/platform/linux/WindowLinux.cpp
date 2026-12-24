@@ -324,6 +324,12 @@ bool WindowLinux::create(const WindowLinuxConfig& config) {
 
     XSetWMProtocols(gDisplay, gWindow, &gWmDeleteWindow, 1);
     setTitle(config.title);
+    if (!config.icon.empty()) {
+        XChangeProperty(gDisplay, gWindow, XInternAtom(gDisplay, "_NET_WM_ICON", False),
+                        XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(config.icon.data()),
+                        static_cast<int>(config.icon.size()));
+    }
 
     XClassHint* classHint = XAllocClassHint();
     if (classHint) {
