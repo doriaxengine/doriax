@@ -10752,7 +10752,8 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
                 Vector4 clipCorner = vpMatrix * transform.modelMatrix * Vector4(corners[c], 1.0);
                 Vector3 ndcCorner = Vector3(clipCorner) / clipCorner.w;
 
-                if (!(ndcCorner.x >= minRect.x && ndcCorner.x <= maxRect.x && ndcCorner.y >= minRect.y && ndcCorner.y <= maxRect.y)){
+                // behind the camera it would land mirrored
+                if (clipCorner.w <= 0.0f || !(ndcCorner.x >= minRect.x && ndcCorner.x <= maxRect.x && ndcCorner.y >= minRect.y && ndcCorner.y <= maxRect.y)){
                     inside = false;
                     break;
                 }
