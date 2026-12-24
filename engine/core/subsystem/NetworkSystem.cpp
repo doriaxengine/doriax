@@ -111,14 +111,22 @@ bool NetworkSystem::isServer() const{
     return session->getState() == NetworkState::HOSTING;
 }
 
-NetworkSystem::State NetworkSystem::readState(Entity entity) const{
+NetworkSystem::State NetworkSystem::readState(const Replica& replica) const{
     State state;
 
-    Transform* transform = scene->findComponent<Transform>(entity);
+    Transform* transform = scene->findComponent<Transform>(replica.entity);
     if (transform){
         state.position = transform->position;
         state.rotation = transform->rotation;
         state.scale = transform->scale;
+    }
+
+    // the project may move the root of a spawned bundle
+    Transform* root = (replica.root != replica.entity) ? scene->findComponent<Transform>(replica.root) : nullptr;
+    if (root){
+        state.position = root->position + root->rotation * (root->scale * state.position);
+        state.rotation = root->rotation * state.rotation;
+        state.scale = root->scale * state.scale;
     }
 
     return state;
@@ -271,13 +279,13 @@ void NetworkSystem::registerAdded(){
             }
         }else if (component){
             component->networkId = entity;
-            registerReplica(entity, *component, 0);
+            registerReplica(entity, *component, 0, entity);
         }
     }
     added.clear();
 }
 
-void NetworkSystem::registerReplica(Entity entity, NetworkComponent& component, uint32_t bundle){
+void NetworkSystem::registerReplica(Entity entity, NetworkComponent& component, uint32_t bundle, Entity root){
     auto it = replicas.find(component.networkId);
     if (it != replicas.end()){
         Log::error("Network: entities %u and %u have the network id %u", it->second.entity, entity, component.networkId);
@@ -287,7 +295,8 @@ void NetworkSystem::registerReplica(Entity entity, NetworkComponent& component, 
     Replica& replica = replicas[component.networkId];
     replica.entity = entity;
     replica.bundle = bundle;
-    replica.sent = readState(entity);
+    replica.root = root;
+    replica.sent = readState(replica);
     ids[entity] = component.networkId;
     replica.received = (bundle != 0);
 
@@ -299,7 +308,7 @@ void NetworkSystem::removeSpawned(){
     for (auto& entry : replicas){
         entry.second.states.clear();
         if (entry.second.bundle != 0){
-            spawned.push_back(entry.second.entity);
+            spawned.push_back(entry.second.root);
         }else{
             setFollowing(entry.second, false);
         }
@@ -333,7 +342,7 @@ void NetworkSystem::sendToSubscribers(const Packet& packet, NetworkDelivery deli
 
 Packet NetworkSystem::createSpawn(unsigned int id, const Replica& replica) const{
     const NetworkComponent& component = scene->getComponent<NetworkComponent>(replica.entity);
-    State state = readState(replica.entity);
+    State state = readState(replica);
 
     Packet packet = createMessage(SPAWN);
     packet.writeUInt32(id);
@@ -379,7 +388,7 @@ void NetworkSystem::updateServer(double dt){
     for (auto& entry : replicas){
         Replica& replica = entry.second;
         const NetworkComponent& component = scene->getComponent<NetworkComponent>(replica.entity);
-        State state = readState(replica.entity);
+        State state = readState(replica);
 
         if (replica.bundle != 0 && !replica.announced){
             replica.announced = true;
@@ -521,7 +530,7 @@ void NetworkSystem::receiveJoin(int sender){
     for (auto& entry : replicas){
         Replica& replica = entry.second;
         if (replica.bundle == 0){
-            writeState(state, entry.first, readState(replica.entity), scene->getComponent<NetworkComponent>(replica.entity));
+            writeState(state, entry.first, readState(replica), scene->getComponent<NetworkComponent>(replica.entity));
             if (state.getSize() > maxReliableSize){
                 session->send(sender, state, NetworkDelivery::RELIABLE);
                 state = createState();
@@ -570,7 +579,7 @@ void NetworkSystem::receiveSpawn(Packet& packet){
 void NetworkSystem::receiveDespawn(Packet& packet){
     auto it = replicas.find(packet.readUInt32());
     if (it != replicas.end() && it->second.bundle != 0){
-        BundleManager::destroyBundle(scene, it->second.entity);
+        BundleManager::destroyBundle(scene, it->second.root);
     }
 }
 
@@ -600,7 +609,7 @@ void NetworkSystem::receiveState(Packet& packet){
         auto it = replicas.find(id);
         State state;
         if (it != replicas.end()){
-            state = it->second.states.empty() ? readState(it->second.entity) : it->second.states.back();
+            state = it->second.states.empty() ? readState(it->second) : it->second.states.back();
         }
 
         if (flags & POSITION){
@@ -626,7 +635,7 @@ void NetworkSystem::receiveState(Packet& packet){
         // from rest it moves from where it is shown, without a jump
         double shown = now - offset - interpolationDelay;
         if (states.empty() && it->second.received && shown < time){
-            State current = readState(it->second.entity);
+            State current = readState(it->second);
             current.time = shown;
             states.push_back(current);
         }
@@ -753,9 +762,19 @@ void NetworkSystem::bundleCreated(Entity root, uint32_t bundle, bool created, co
         return;
     }
 
-    NetworkComponent* component = scene->findComponent<NetworkComponent>(root);
+    // the editor puts what is saved as a bundle under a root
+    Entity entity = root;
+    for (Entity member : entities){
+        Transform* transform = scene->findComponent<Transform>(member);
+        bool top = !transform || transform->parent == root;
+        if (top && !scene->findComponent<NetworkComponent>(entity)){
+            entity = member;
+        }
+    }
+
+    NetworkComponent* component = scene->findComponent<NetworkComponent>(entity);
     if (!component){
-        Log::error("Network: the root of bundle %s has no NetworkComponent", BundleManager::getBundleName(bundle).c_str());
+        Log::error("Network: the main entity of bundle %s has no NetworkComponent", BundleManager::getBundleName(bundle).c_str());
         return;
     }
 
@@ -765,13 +784,19 @@ void NetworkSystem::bundleCreated(Entity root, uint32_t bundle, bool created, co
     component->networkId = spawnId;
     component->owner = spawnOwner;
     if (!isServer()){
-        applyState(root, *component, spawnState);
+        applyState(entity, *component, spawnState);
     }
-    registerReplica(root, *component, bundle);
+    registerReplica(entity, *component, bundle, root);
 }
 
 int NetworkSystem::getOwner(Entity entity) const{
     NetworkComponent* component = scene->findComponent<NetworkComponent>(entity);
+    // or the root that spawn() gave
+    for (auto it = replicas.begin(); it != replicas.end() && !component; ++it){
+        if (it->second.root == entity){
+            component = scene->findComponent<NetworkComponent>(it->second.entity);
+        }
+    }
 
     return component ? component->owner : 0;
 }

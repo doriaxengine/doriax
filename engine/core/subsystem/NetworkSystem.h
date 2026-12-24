@@ -34,6 +34,8 @@ namespace doriax{
             Entity entity = NULL_ENTITY;
             // 0 for an entity of the scene, which every peer has
             uint32_t bundle = 0;
+            // of the bundle, which can be the entity itself
+            Entity root = NULL_ENTITY;
             // on the server: what the clients know
             State sent;
             bool announced = false;
@@ -98,7 +100,7 @@ namespace doriax{
         uint32_t getSceneId() const;
         bool isServer() const;
 
-        State readState(Entity entity) const;
+        State readState(const Replica& replica) const;
         void applyState(Entity entity, const NetworkComponent& component, const State& state);
         void writeState(Packet& packet, unsigned int id, const State& state, const NetworkComponent& component) const;
 
@@ -107,7 +109,7 @@ namespace doriax{
         void callSession(const std::function<void()>& call);
         void setFollowing(Replica& replica, bool following);
         void registerAdded();
-        void registerReplica(Entity entity, NetworkComponent& component, uint32_t bundle);
+        void registerReplica(Entity entity, NetworkComponent& component, uint32_t bundle, Entity root);
         void removeSpawned();
 
         Packet createMessage(uint8_t type) const;
