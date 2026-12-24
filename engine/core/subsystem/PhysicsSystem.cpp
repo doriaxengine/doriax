@@ -3577,9 +3577,10 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
         return;
     }
 
+    const JPH::Vec3 up = jcharacter->GetUp();
+    const float lastGroundSpeed = jcharacter->GetGroundVelocity().Dot(up);
     jcharacter->UpdateGroundVelocity();
 
-    const JPH::Vec3 up = jcharacter->GetUp();
     const JPH::Vec3 gravity = world3D.GetGravity() * character->gravityFactor;
     const JPH::Vec3 velocity = jcharacter->GetLinearVelocity();
     const JPH::Vec3 verticalVelocity = velocity.Dot(up) * up;
@@ -3593,16 +3594,25 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     // standing still on ground that holds it, gravity straight down would only push it along a tilted contact, off an edge
     const bool downwardGravity = gravity.Dot(up) <= 0.0f && (gravity - gravity.Dot(up) * up).IsNearZero();
     bool resting = false;
-    if (onGround && (verticalVelocity - groundVelocity).Dot(up) < 0.1f){
+    bool descending = false;
+    // a platform moved once a frame changes its speed at each step
+    const float groundSpeed = std::max({groundVelocity.Dot(up), lastGroundSpeed, 0.0f});
+    if (onGround && verticalVelocity.Dot(up) - groundSpeed < 0.1f){
         newVelocity = groundVelocity;
         resting = isCharacterStanding3D(*character) && groundVelocity.IsNearZero() && downwardGravity;
+        // ground going down moves after the character, which would stop at it: the step down follows it
+        descending = character->stepDown > 0.0f && groundVelocity.Dot(up) < 0.0f;
+        if (descending){
+            newVelocity -= groundVelocity.Dot(up) * up;
+        }
     }
     if (character->needJump){
         newVelocity = (onGround ? groundVelocity : JPH::Vec3::sZero()) + character->jumpSpeed * up;
         character->needJump = false;
         resting = false;
+        descending = false;
     }
-    if (!resting){
+    if (!resting && !descending){
         newVelocity += gravity * stepTime;
     }
 
