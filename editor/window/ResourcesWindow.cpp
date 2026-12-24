@@ -1661,6 +1661,9 @@ const std::vector<fs::path>& editor::ResourcesWindow::treeSubdirectories(const f
     // A failed or truncated listing keeps the previous children, and leaves writeTime
     // stale so the next check retries instead of the node staying empty for good
     if (!ec) {
+        std::sort(subDirs.begin(), subDirs.end(), [](const fs::path& a, const fs::path& b) {
+            return naturalLess(a.filename().string(), b.filename().string());
+        });
         cached.writeTime = writeTime;
         cached.subDirs = std::move(subDirs);
     }
@@ -1910,7 +1913,7 @@ void editor::ResourcesWindow::sortWithSortSpecs(ImGuiTableSortSpecs* sortSpecs, 
             if (a.isDirectory != b.isDirectory) {
                 return a.isDirectory; // Directories come first
             }
-            return a.name < b.name;
+            return naturalLess(a.name, b.name);
         });
         return;
     }
@@ -1928,7 +1931,7 @@ void editor::ResourcesWindow::sortWithSortSpecs(ImGuiTableSortSpecs* sortSpecs, 
             switch (spec.ColumnIndex) {
                 case 0: // Column 0: "Name"
                     if (a.name != b.name) {
-                        return ascending ? (a.name < b.name) : (a.name > b.name);
+                        return ascending ? naturalLess(a.name, b.name) : naturalLess(b.name, a.name);
                     }
                     break;
 
@@ -1943,7 +1946,7 @@ void editor::ResourcesWindow::sortWithSortSpecs(ImGuiTableSortSpecs* sortSpecs, 
             }
         }
 
-        return false;
+        return naturalLess(a.name, b.name);
     };
 
     std::sort(files.begin(), files.end(), comparator);
