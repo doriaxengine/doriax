@@ -2943,6 +2943,8 @@ void addReferences(EntityRegistry* registry, Entity entity, const editor::Compon
             } else if (property.type == editor::PropertyType::EntityReference) {
                 const EntityReference* reference = static_cast<const EntityReference*>(property.ref);
                 if (reference->sceneId == 0) references.insert(reference->entity);
+            } else if (property.type == editor::PropertyType::Texture) {
+                references.insert(editor::CameraTextureLink::parse(static_cast<const Texture*>(property.ref)->getId()));
             }
         }
     }
