@@ -151,6 +151,7 @@ void LuaBinding::registerActionClasses(lua_State *L){
         .deriveClass<Particles, Action>("Particles")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
         .addFunction("reset", &Particles::reset)
+        .addProperty("maxParticles", &Particles::getMaxParticles, &Particles::setMaxParticles)
         .addProperty("rate", &Particles::getRate, &Particles::setRate)
         .addProperty("maxPerUpdate", &Particles::getMaxPerUpdate, &Particles::setMaxPerUpdate)
         .addProperty("emitter", &Particles::isEmitter, &Particles::setEmitter)

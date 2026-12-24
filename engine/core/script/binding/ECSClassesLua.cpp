@@ -784,6 +784,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
 
     luabridge::getGlobalNamespace(L)
         .beginClass<ParticlesComponent>("ParticlesComponent")
+        .addProperty("maxParticles", &ParticlesComponent::maxParticles, &ParticlesComponent::maxParticles)
         .addProperty("newParticlesCount", &ParticlesComponent::newParticlesCount)
         .addProperty("lastUsedParticle", &ParticlesComponent::lastUsedParticle)
         .addProperty("emitter", &ParticlesComponent::emitter, &ParticlesComponent::emitter)
