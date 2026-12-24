@@ -87,6 +87,8 @@ namespace doriax {
         virtual std::string getSystemLanguage();
 
         virtual void showVirtualKeyboard(std::wstring text = L"");
+        // in UTF-8
+        void showVirtualKeyboard(const std::string& text);
         virtual void hideVirtualKeyboard();
 
         // in UTF-8, a web page knows only what was copied or pasted in it

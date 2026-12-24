@@ -1734,7 +1734,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .beginClass<System>("System")
         .addStaticFunction("getScreenWidth", [] () { return System::instance().getScreenWidth(); })
         .addStaticFunction("getScreenHeight", [] () { return System::instance().getScreenHeight(); })
-        .addStaticFunction("showVirtualKeyboard", [] (std::wstring text) { System::instance().showVirtualKeyboard(text); })
+        .addStaticFunction("showVirtualKeyboard", [] (std::string text) { System::instance().showVirtualKeyboard(text); })
         .addStaticFunction("hideVirtualKeyboard", [] () { System::instance().hideVirtualKeyboard(); })
         .addStaticFunction("isTouchDevice", [] () { return System::instance().isTouchDevice(); })
         .addStaticFunction("getSystemLanguage", [] () { return System::instance().getSystemLanguage(); })

@@ -3879,9 +3879,7 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
                 }
                 textEditSelecting = entity;
 
-                bool hadInvalid = false;
-                std::wstring wideText = StringUtils::utf8ToWString(text->text, hadInvalid);
-                System::instance().showVirtualKeyboard(wideText);
+                System::instance().showVirtualKeyboard(text->text);
             }
         }
     }else{

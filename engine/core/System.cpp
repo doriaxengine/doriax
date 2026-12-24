@@ -4,6 +4,7 @@
 #include "System.h"
 #include "util/XMLUtils.h"
 #include "util/Base64.h"
+#include "util/StringUtils.h"
 #include "Log.h"
 #include <stdlib.h>
 
@@ -242,6 +243,11 @@ std::string System::getClipboardText(){
 
 void System::showVirtualKeyboard(std::wstring text){
 
+}
+
+void System::showVirtualKeyboard(const std::string& text){
+    bool hadInvalid = false;
+    showVirtualKeyboard(StringUtils::utf8ToWString(text, hadInvalid));
 }
 
 void System::hideVirtualKeyboard(){
