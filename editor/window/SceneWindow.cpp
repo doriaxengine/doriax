@@ -1304,7 +1304,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         // the mouse comes and goes as in a window of the game
         const bool mouseInside = forwardMouse && !project->isSimulateTouch();
-        if (mouseInside && playMouseInsideId != sceneProject->id) {
+        const bool mouseEntered = mouseInside && playMouseInsideId != sceneProject->id;
+        if (mouseEntered) {
             playMouseInsideId = sceneProject->id;
             Engine::systemMouseEnter();
         } else if (!mouseInside && playMouseInsideId == sceneProject->id) {
@@ -1354,7 +1355,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     if (accepted) playPressedMouseButtons.erase(ImGuiMouseButton_Left);
                 }
             } else {
-                Engine::systemMouseMove(x, y, mods);
+                if (moved || mouseEntered) {
+                    Engine::systemMouseMove(x, y, mods);
+                }
 
                 // ImGui counts to the left, the engine to the right
                 if (mouseWheel != 0 || io.MouseWheelH != 0) {
