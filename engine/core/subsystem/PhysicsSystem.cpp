@@ -5539,6 +5539,60 @@ namespace{
             }
         }
     }
+
+    // how far a part is from its joint, which sits at the part's origin
+    b2Vec2 ragdollJointGap2D(const Ragdoll2DBody& body, const Ragdoll2DBody& parent){
+        const b2Vec2 anchor = b2Body_GetWorldPoint(parent.body, b2Joint_GetLocalFrameA(body.joint).p);
+        return b2Sub(anchor, b2Body_GetPosition(body.body));
+    }
+
+    void shiftBody2D(b2BodyId body, b2Vec2 offset){
+        b2Body_SetTransform(body, b2Add(b2Body_GetPosition(body), offset), b2Body_GetRotation(body));
+    }
+
+    // a part pulled faster than the solver follows would come off its
+    // joint: the parts close up on the ones the animation holds
+    void closeRagdollJoints2D(Ragdoll2DComponent& ragdoll, std::vector<char>& placed){
+        if (!ragdoll.loaded || ragdoll.loadedMode == Ragdoll2DMode::KINEMATIC){
+            return;
+        }
+        std::vector<Ragdoll2DBody>& bodies = ragdoll.bodies;
+        bool awake = false;
+        for (size_t b = 0; b < bodies.size() && !awake; b++){
+            awake = b2Body_IsAwake(bodies[b].body);
+        }
+        // at rest nothing moved
+        if (!awake){
+            return;
+        }
+        placed.resize(bodies.size());
+        for (size_t b = 0; b < bodies.size(); b++){
+            placed[b] = bodies[b].kinematic;
+        }
+        // a smaller gap is not seen, and the solver closes it
+        const float slack = 4.0f * B2_LINEAR_SLOP;
+
+        // up from a held part to the root, then down to the rest
+        for (size_t b = bodies.size(); b-- > 0; ){
+            const int parent = bodies[b].parent;
+            if (placed[b] && parent >= 0 && !placed[parent]){
+                const b2Vec2 gap = ragdollJointGap2D(bodies[b], bodies[parent]);
+                if (b2Dot(gap, gap) > slack * slack){
+                    shiftBody2D(bodies[parent].body, b2Neg(gap));
+                }
+                placed[parent] = true;
+            }
+        }
+        for (size_t b = 0; b < bodies.size(); b++){
+            const int parent = bodies[b].parent;
+            if (!placed[b] && parent >= 0){
+                const b2Vec2 gap = ragdollJointGap2D(bodies[b], bodies[parent]);
+                if (b2Dot(gap, gap) > slack * slack){
+                    shiftBody2D(bodies[b].body, gap);
+                }
+            }
+        }
+    }
 }
 
 std::vector<Ragdoll2DPart> PhysicsSystem::generateRagdoll2DParts(Scene* scene, Entity entity, float minBoneSize){
@@ -7269,6 +7323,11 @@ void PhysicsSystem::fixedUpdate(double dt){
             b2World_Step(world2D, fixedStep, subSteps);
             steppingWorld2D = false;
             flushPendingDestroys2D();
+
+            std::vector<char> placed;
+            for (int i = 0; i < ragdolls2d->size(); i++){
+                closeRagdollJoints2D(ragdolls2d->getComponentFromIndex(i), placed);
+            }
         }
 
         b2BodyEvents events = b2World_GetBodyEvents(world2D);
