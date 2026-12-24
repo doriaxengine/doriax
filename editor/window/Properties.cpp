@@ -13898,13 +13898,13 @@ void editor::Properties::drawSkin2DComponent(ComponentType cpType, SceneProject*
     propertyHeader("Radius");
     float radius = render2D->getWeightBrushRadius();
     ImGui::SetNextItemWidth(-1);
-    if (UIUtils::dragFloat("##skin2d_radius", &radius, 1.0f, 2.0f, 500.0f, "%.0f px")){
+    if (UIUtils::dragFloat("##skin2d_radius", &radius, 1.0f, 2.0f, 500.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp)){
         render2D->setWeightBrushRadius(radius);
     }
     propertyHeader("Strength");
     float strength = render2D->getWeightBrushStrength();
     ImGui::SetNextItemWidth(-1);
-    if (UIUtils::dragFloat("##skin2d_strength", &strength, 0.01f, 0.01f, 1.0f)){
+    if (UIUtils::dragFloat("##skin2d_strength", &strength, 0.01f, 0.01f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)){
         render2D->setWeightBrushStrength(strength);
     }
     endTable();

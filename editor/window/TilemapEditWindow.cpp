@@ -1273,10 +1273,10 @@ void editor::TilemapEditWindow::drawPlacementOptions(TilemapComponent& tilemap){
         float avail = std::max(Theme::dpi(60.0f), ImGui::GetContentRegionAvail().x);
         float halfW = (avail - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
         ImGui::SetNextItemWidth(halfW);
-        UIUtils::dragFloat("##cell_w", &customCellWidth, 1.0f, 1.0f, 4096.0f, "W: %.0f");
+        UIUtils::dragFloat("##cell_w", &customCellWidth, 1.0f, 1.0f, 4096.0f, "W: %.0f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(halfW);
-        UIUtils::dragFloat("##cell_h", &customCellHeight, 1.0f, 1.0f, 4096.0f, "H: %.0f");
+        UIUtils::dragFloat("##cell_h", &customCellHeight, 1.0f, 1.0f, 4096.0f, "H: %.0f", ImGuiSliderFlags_AlwaysClamp);
     }else{
         Vector2 eff = getEffectiveCellSize(tilemap);
         ImGui::SameLine();
