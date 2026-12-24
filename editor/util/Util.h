@@ -11,6 +11,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <unordered_set>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include "Backend.h"
 #include "imgui.h"
 
@@ -331,6 +334,13 @@ namespace doriax::editor{
             }
 
             return receivedStrings;
+        }
+
+        // glibc keeps the memory that loading, a closed scene or a run gives back
+        inline static void releaseFreeMemory(){
+        #ifdef __GLIBC__
+            malloc_trim(0);
+        #endif
         }
     };
 }

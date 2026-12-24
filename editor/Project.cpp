@@ -8108,6 +8108,7 @@ void editor::Project::closeScene(uint32_t sceneId, bool systemClose) {
     }
 
     editor::getEditorHost().clearSceneWindowState(sceneId);
+    editor::getEditorHost().enqueueMainThreadTask(Util::releaseFreeMemory);
 
     if (!systemClose){
         if (removedFromProject) {
@@ -9387,7 +9388,10 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
     // the stop ends once the tasks above have run
     stopCleanups++;
-    editor::getEditorHost().enqueueMainThreadTask([this]() { stopCleanups--; });
+    editor::getEditorHost().enqueueMainThreadTask([this]() {
+        Util::releaseFreeMemory();
+        stopCleanups--;
+    });
 }
 
 // Lock files are never deleted, or two editors could lock different files at one path.

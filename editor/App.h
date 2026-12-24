@@ -200,6 +200,8 @@ namespace doriax::editor{
 
         // when shader files are next looked at
         double fileCheckAt = 0.0;
+        // some time after the last load or run, 0 when there is nothing to give back
+        double memoryTrimAt = 0.0;
 
         // Backing buffer for ImGui's io.IniFilename (must outlive ImGui).
         std::string layoutIniPath;

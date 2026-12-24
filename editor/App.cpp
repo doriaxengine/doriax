@@ -2014,6 +2014,13 @@ void editor::App::show(){
     }
     Theme::applyDpiScale(dpiScale);
 
+    if (projectLoading || project.isAnyScenePlaying() || Engine::getQueuedResourceCount() > 0 || ResourceProgress::hasActiveBuilds()) {
+        memoryTrimAt = ImGui::GetTime() + 3.0;
+    } else if (memoryTrimAt > 0.0 && ImGui::GetTime() >= memoryTrimAt) {
+        memoryTrimAt = 0.0;
+        Util::releaseFreeMemory();
+    }
+
     if (projectLoading) {
         if (isInitialized) {
             ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_KeepAliveOnly);
