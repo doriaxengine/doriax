@@ -407,37 +407,30 @@ std::string sceneTypeName(SceneType type) {
     return "Unknown";
 }
 
-bool parseVector3(const Json& value, Vector3& out) {
-    if (!value.is_object()) return false;
-    if (value.contains("x") && value["x"].is_number()) out.x = value["x"].get<float>();
-    if (value.contains("y") && value["y"].is_number()) out.y = value["y"].get<float>();
-    if (value.contains("z") && value["z"].is_number()) out.z = value["z"].get<float>();
+// A missing part keeps its value, text is refused
+bool parsePart(const Json& value, const char* part, float& out) {
+    if (!value.contains(part)) return true;
+    if (!value[part].is_number()) return false;
+    out = value[part].get<float>();
     return true;
+}
+
+bool parseVector3(const Json& value, Vector3& out) {
+    return value.is_object() && parsePart(value, "x", out.x) && parsePart(value, "y", out.y) && parsePart(value, "z", out.z);
 }
 
 bool parseVector2(const Json& value, Vector2& out) {
-    if (!value.is_object()) return false;
-    if (value.contains("x") && value["x"].is_number()) out.x = value["x"].get<float>();
-    if (value.contains("y") && value["y"].is_number()) out.y = value["y"].get<float>();
-    return true;
+    return value.is_object() && parsePart(value, "x", out.x) && parsePart(value, "y", out.y);
 }
 
 bool parseVector4(const Json& value, Vector4& out) {
-    if (!value.is_object()) return false;
-    if (value.contains("x") && value["x"].is_number()) out.x = value["x"].get<float>();
-    if (value.contains("y") && value["y"].is_number()) out.y = value["y"].get<float>();
-    if (value.contains("z") && value["z"].is_number()) out.z = value["z"].get<float>();
-    if (value.contains("w") && value["w"].is_number()) out.w = value["w"].get<float>();
-    return true;
+    return value.is_object() && parsePart(value, "x", out.x) && parsePart(value, "y", out.y) &&
+           parsePart(value, "z", out.z) && parsePart(value, "w", out.w);
 }
 
 bool parseQuaternion(const Json& value, Quaternion& out) {
-    if (!value.is_object()) return false;
-    if (value.contains("w") && value["w"].is_number()) out.w = value["w"].get<float>();
-    if (value.contains("x") && value["x"].is_number()) out.x = value["x"].get<float>();
-    if (value.contains("y") && value["y"].is_number()) out.y = value["y"].get<float>();
-    if (value.contains("z") && value["z"].is_number()) out.z = value["z"].get<float>();
-    return true;
+    return value.is_object() && parsePart(value, "w", out.w) && parsePart(value, "x", out.x) &&
+           parsePart(value, "y", out.y) && parsePart(value, "z", out.z);
 }
 
 // Far from unit length it is more likely Euler angles than rounding
@@ -1925,7 +1918,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             return new PropertyCmd<double>(project, sceneId, entity, component, propertyName, args["number_value"].get<double>(), onChanged);
         }
         case PropertyType::Vector2: {
-            Vector2 value = Vector2::ZERO;
+            Vector2 value = property.ref ? *static_cast<const Vector2*>(property.ref) : Vector2::ZERO;
             if (!valueFieldPresent(args, "vector2_value") || !parseVector2(args["vector2_value"], value)) {
                 error = "Property requires vector2_value.";
                 return nullptr;
@@ -1933,7 +1926,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             return new PropertyCmd<Vector2>(project, sceneId, entity, component, propertyName, value, onChanged);
         }
         case PropertyType::Vector3: {
-            Vector3 value = Vector3::ZERO;
+            Vector3 value = property.ref ? *static_cast<const Vector3*>(property.ref) : Vector3::ZERO;
             if (!valueFieldPresent(args, "vector3_value") || !parseVector3(args["vector3_value"], value)) {
                 error = "Property requires vector3_value.";
                 return nullptr;
@@ -1941,7 +1934,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             return new PropertyCmd<Vector3>(project, sceneId, entity, component, propertyName, value, onChanged);
         }
         case PropertyType::Vector4: {
-            Vector4 value = Vector4::ZERO;
+            Vector4 value = property.ref ? *static_cast<const Vector4*>(property.ref) : Vector4::ZERO;
             if (!valueFieldPresent(args, "vector4_value") || !parseVector4(args["vector4_value"], value)) {
                 error = "Property requires vector4_value.";
                 return nullptr;
@@ -3056,14 +3049,16 @@ ActionResult EditorActionExecutor::createEntity(const Json& arguments) {
         }
     }
 
+    Vector3 position = Vector3::ZERO;
+    if (arguments.contains("position") && !parseVector3(arguments["position"], position)) {
+        return failResult("position must be a vector3 object.");
+    }
+
     auto* cmd = parent != NULL_ENTITY
         ? new CreateEntityCmd(project, sceneId, arguments.value("name", "Entity"), type, parent)
         : new CreateEntityCmd(project, sceneId, arguments.value("name", "Entity"), type);
     if (arguments.contains("position")) {
-        Vector3 position = Vector3::ZERO;
-        if (parseVector3(arguments["position"], position)) {
-            cmd->addProperty<Vector3>(ComponentType::Transform, "position", position);
-        }
+        cmd->addProperty<Vector3>(ComponentType::Transform, "position", position);
     }
     if (!CommandHandle::get(sceneId)->addCommandNoMerge(cmd)) {
         return failResult("Failed to create the entity.");
@@ -3094,11 +3089,15 @@ ActionResult EditorActionExecutor::setEntityTransform(const Json& arguments) {
     Vector3 position = transform->position;
     Quaternion rotation = transform->rotation;
     Vector3 scale = transform->scale;
-    if (arguments.contains("position")) parseVector3(arguments["position"], position);
+    if (arguments.contains("position") && !parseVector3(arguments["position"], position)) {
+        return failResult("position must be a vector3 object.");
+    }
     if (arguments.contains("rotation") && !parseRotation(arguments["rotation"], rotation)) {
         return failResult("rotation must be a unit quaternion, not Euler angles.");
     }
-    if (arguments.contains("scale")) parseVector3(arguments["scale"], scale);
+    if (arguments.contains("scale") && !parseVector3(arguments["scale"], scale)) {
+        return failResult("scale must be a vector3 object.");
+    }
 
     CommandHandle::get(sceneId)->addCommandNoMerge(
         new ObjectTransformCmd(project, sceneId, entity, position, rotation, scale));
@@ -7661,7 +7660,9 @@ ActionResult EditorActionExecutor::importProjectModel(const Json& arguments) {
     if (!validateModelPath(project, relPath, "model_path", error)) return failResult(error);
 
     Vector3 position = Vector3::ZERO;
-    if (arguments.contains("position")) parseVector3(arguments["position"], position);
+    if (arguments.contains("position") && !parseVector3(arguments["position"], position)) {
+        return failResult("position must be a vector3 object.");
+    }
     std::string entityName = arguments.value("entity_name", relPath.stem().string());
     if (entityName.empty()) entityName = "Model";
 
