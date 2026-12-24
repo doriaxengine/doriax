@@ -1389,6 +1389,8 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
                 }
                 selectedFiles.insert(file.name);
                 lastSelectedFile = file.name;
+                // a right click does not, and undo goes to the focused window
+                ImGui::SetWindowFocus();
                 ImGui::OpenPopup("FileContextMenu");
             }
 
@@ -1491,6 +1493,7 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
 
     // --- Right-click on empty space ----------------------------------------
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsWindowHovered() && !clickedInFile){
+        ImGui::SetWindowFocus();
         ImGui::OpenPopup("ResourcesContextMenu");
     }
 
