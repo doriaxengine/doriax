@@ -103,8 +103,7 @@ std::vector<Entity> editor::Structure::getTopLevelSelectedEntities(Entity dragge
     size_t order = 0;
 
     for (Entity entity : sceneProject->entities) {
-        Signature signature = sceneProject->scene->getSignature(entity);
-        if (!signature.test(sceneProject->scene->getComponentId<Transform>())) {
+        if (!sceneProject->scene->findComponent<Transform>(entity)) {
             entityOrder[entity] = order++;
         }
     }
