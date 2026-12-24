@@ -8656,7 +8656,10 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
 
     sceneProject->sceneRender = nullptr;
     sceneProject->scene = nullptr;
-    scenesRevision++;
+    // a clone is not in the list, and Play deletes some on its own thread
+    if (std::any_of(scenes.begin(), scenes.end(), [&](const SceneProject& scene) { return &scene == sceneProject; })) {
+        scenesRevision++;
+    }
 
     sceneProject->mainCamera = NULL_ENTITY;
     sceneProject->defaultCamera = NULL_ENTITY;
