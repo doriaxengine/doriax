@@ -315,6 +315,7 @@ namespace doriax::editor {
         bool pendingScrollToCursor = false;
         bool findRefocusInput = false;
         bool pendingFocus = false;
+        int focusedFrame = -1;
         bool findLastCaseSensitive = false;
         bool showContextMenu = false;
         ImVec2 contextMenuPos;

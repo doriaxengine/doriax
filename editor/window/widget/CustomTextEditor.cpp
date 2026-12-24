@@ -4852,8 +4852,13 @@ void CustomTextEditor::Render(const char* title, const ImVec2& size, bool border
         // Handle input (but not mouse input if suggestions popup is hovered)
         bool isHovered = ImGui::IsWindowHovered() && !suggestionsHovered;
         if (ImGui::IsWindowFocused()) {
-            handleKeyboardInput();
-            handleTextInput();
+            // keys of the frame it gets the focus in were for another window
+            const int frame = ImGui::GetFrameCount();
+            if (focusedFrame == frame - 1) {
+                handleKeyboardInput();
+                handleTextInput();
+            }
+            focusedFrame = frame;
         }
         if ((isHovered || isDragging || isDraggingText || isMiddleDragging) && !suggestionsHovered) {
             handleMouseInput();
