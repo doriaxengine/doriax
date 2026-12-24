@@ -3397,7 +3397,6 @@ void CustomTextEditor::handleKeyboardInput() {
 
             if (shift || multiLineSelection) {
                 // Block indent / unindent
-                addUndoRecord();
                 bool changed = false;
                 std::unordered_set<int> linesProcessed;
 
@@ -3414,29 +3413,25 @@ void CustomTextEditor::handleKeyboardInput() {
                         linesProcessed.insert(l);
 
                         if (shift) {
-                            // Unindent
+                            // Unindent: a tab, or as many spaces as there are up to one level
                             const std::string& line = lines[l];
-                            if (static_cast<int>(line.size()) >= tabSize) {
-                                bool canUnindent = true;
-                                for (int i = 0; i < tabSize; ++i) {
-                                    if (line[i] != ' ') {
-                                        canUnindent = false;
-                                        break;
-                                    }
+                            int width = 0;
+                            while (width < tabSize && width < static_cast<int>(line.size()) && line[width] == ' ') ++width;
+                            if (width == 0 && !line.empty() && line[0] == '\t') width = 1;
+                            if (width > 0) {
+                                if (!changed) addUndoRecord();
+                                lines[l].erase(0, width);
+                                TextPosition delStart(l, 0);
+                                TextPosition delEnd(l, width);
+                                for (auto& c : cursors) {
+                                    adjustCursorAfterDelete(c, delStart, delEnd);
                                 }
-                                if (canUnindent) {
-                                    lines[l].erase(0, tabSize);
-                                    TextPosition delStart(l, 0);
-                                    TextPosition delEnd(l, tabSize);
-                                    for (auto& c : cursors) {
-                                        adjustCursorAfterDelete(c, delStart, delEnd);
-                                    }
-                                    if (showParamHint) paramHintAnchor = adjustPosAfterDelete(paramHintAnchor, delStart, delEnd);
-                                    changed = true;
-                                }
+                                if (showParamHint) paramHintAnchor = adjustPosAfterDelete(paramHintAnchor, delStart, delEnd);
+                                changed = true;
                             }
                         } else {
                             // Indent
+                            if (!changed) addUndoRecord();
                             lines[l].insert(0, tabSize, ' ');
                             TextPosition insStart(l, 0);
                             TextPosition insEnd(l, tabSize);
