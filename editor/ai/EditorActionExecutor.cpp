@@ -6309,11 +6309,8 @@ ActionResult EditorActionExecutor::setPostProcessPass(const Json& arguments) {
             passes.insert(passes.begin() + toIndex, pass);
             passIndex = toIndex;
         }else if (action == "set") {
-            if (hasShader && passes[passIndex].shader != shader) {
+            if (hasShader) {
                 passes[passIndex].shader = shader;
-                // another shader has other members
-                passes[passIndex].uniforms.clear();
-                passes[passIndex].textures.clear();
             }
             if (!textureName.empty()) {
                 const ShaderEffectAnnotations annotations = ShaderBuilder::getShaderAnnotations(project, passes[passIndex].shader);

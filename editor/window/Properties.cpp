@@ -6259,9 +6259,6 @@ void editor::Properties::drawScenePostProcess(SceneProject* sceneProject){
             auto setShader = [&](const std::string& value){
                 std::vector<PostProcessPass> newPasses = passes;
                 newPasses[i].shader = value;
-                // another shader has other members
-                newPasses[i].uniforms.clear();
-                newPasses[i].textures.clear();
                 setPasses(newPasses);
             };
             drawShaderFileRow(ShaderType::POSTPROCESS, passes[i].shader, sceneProject->name + " Post " + std::to_string(i + 1), setShader,
