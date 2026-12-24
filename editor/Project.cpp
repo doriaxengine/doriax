@@ -10676,6 +10676,20 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
     return aabb;
 }
 
+// where a ray that starts inside the box leaves it
+static float getBoxExit(const Ray& ray, const AABB& aabb){
+    const Vector3 origin = ray.getOrigin();
+    const Vector3 direction = ray.getDirection();
+    float distance = FLT_MAX;
+    for (int i = 0; i < 3; i++){
+        if (direction[i] != 0.0f){
+            const float side = (direction[i] > 0.0f) ? aabb.getMaximum()[i] : aabb.getMinimum()[i];
+            distance = std::min(distance, (side - origin[i]) / direction[i]);
+        }
+    }
+    return distance;
+}
+
 Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, float& distance, size_t& index, const SceneRender* render) const{
     Entity selEntity = NULL_ENTITY;
     Vector3 rayDirection = ray.getDirection();
@@ -10716,7 +10730,7 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
                 float hitDistance = rreturn.distance;
                 // from inside the box, its far side is what shows
                 if (sceneType == SceneType::SCENE_3D && hitDistance == 0.0f){
-                    hitDistance = 1.0f - Ray(ray.getPoint(1.0f), -rayDirection).intersects(aabb).distance;
+                    hitDistance = getBoxExit(ray, aabb);
                 }
                 size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
                 // on the same plane, as a child in front of its parent
