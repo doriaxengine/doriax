@@ -1572,14 +1572,19 @@ void editor::ResourcesWindow::renderFileListing(bool showDirectories){
         ImGui::Text("Are you sure you want to delete the following items?");
         ImGui::Separator();
         int fileCount = 0;
+        bool hasBundle = false;
         for (const auto& fileName : selectedFiles){
             if (fileCount < 10){
                 ImGui::BulletText("%s", FileUtils::pathToUtf8(fs::path(fileName)).c_str());
             }
             fileCount++;
+            hasBundle = hasBundle || Util::isBundleFile(fileName);
         }
         if (fileCount > 10){
             ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "And %d more items...", fileCount - 10);
+        }
+        if (hasBundle){
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "The instances of a bundle leave the open scenes, undo brings back only the file.");
         }
 
         ImGui::Separator();
