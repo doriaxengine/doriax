@@ -16983,8 +16983,9 @@ void editor::Properties::show(){
             if (sceneProject->sceneType != SceneType::SCENE_UI) {
                 ImGui::SeparatorText("Physics");
 
-                if (ImGui::BeginTable("scene_physics_table", 2, tableFlags)) {
-                    const char* longestLabel = (sceneProject->sceneType == SceneType::SCENE_3D) ? "Gravity" : "Wind Velocity";
+                const bool physics3D = sceneProject->sceneType == SceneType::SCENE_3D;
+                if (ImGui::BeginTable(physics3D ? "scene_physics_3d_table" : "scene_physics_2d_table", 2, tableFlags)) {
+                    const char* longestLabel = physics3D ? "Gravity" : "Wind Velocity";
                     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, getLabelSize(longestLabel));
                     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
