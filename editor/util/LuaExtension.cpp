@@ -1204,7 +1204,11 @@ std::string editor::LuaExtension::load() {
     lua_pushcfunction(L, luaLog);
     lua_setglobal(L, "print");
 
-    const std::string chunkName = "@" + getPlugin() + "/" + NativePlugins::editorDirName + "/" + NativePlugins::editorScriptName;
+    // the path of the file, so that Output makes a link of an error
+    const Project* project = getManager().getProject();
+    const fs::path relative = project ? script.lexically_relative(project->getProjectPath()) : fs::path();
+    const bool inProject = !relative.empty() && *relative.begin() != "..";
+    const std::string chunkName = "@" + FileUtils::pathToGenericUtf8(inProject ? relative : script);
 
     lua_pushcfunction(L, traceback);
     const int handler = lua_gettop(L);
