@@ -3030,6 +3030,12 @@ static void writeComponentBatches(std::ostringstream& out, const std::string& in
     }
 }
 
+// a texture showing what a camera of the same scene draws
+static std::string cameraLinkCode(editor::ComponentType type, const std::string& property, const std::string& entity, const std::string& camera) {
+    return "scene->getComponent<" + editor::Catalog::getComponentName(type) + ">(" + entity + ")." + property
+        + ".setFramebuffer(scene->getComponent<CameraComponent>(" + camera + ").framebuffer);\n";
+}
+
 std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_t sceneId, std::string name, std::vector<Entity> entities, Entity camera, const fs::path& projectPath, const fs::path& generatedPath, const std::vector<BundleInstanceInfo>& bundleInstances, const ResourceList& resources) {
     std::ostringstream out;
 
@@ -3176,11 +3182,13 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
 
     // an on-demand instance is only its root: loadBundle makes the rest
     std::set<Entity> onDemandRoots;
+    std::unordered_map<Entity, const BundleInstanceInfo*> unloadedInstance;
     auto mapUnloadedMembers = [&](auto&& self, const BundleInstanceInfo* bi) -> void {
         for (Entity member : bi->orderedMembers) {
             if (member == NULL_ENTITY) continue;
             memberVarNames[member] = "NULL_ENTITY";
             builtVarNames[member] = "NULL_ENTITY";
+            unloadedInstance[member] = bi;
             auto nestedIt = rootToInstance.find(member);
             if (nestedIt != rootToInstance.end()) self(self, nestedIt->second);
         }
@@ -3317,12 +3325,16 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
                 if (!scene->findComponent<CameraComponent>(cameraEntity))
                     continue;
                 if (notBuilt(entity) || notBuilt(cameraEntity)) {
+                    // two members of one instance: its bundle links them
+                    auto shows = unloadedInstance.find(entity);
+                    auto shown = unloadedInstance.find(cameraEntity);
+                    if (shows != unloadedInstance.end() && shown != unloadedInstance.end() && shows->second == shown->second)
+                        continue;
                     Out::warning("Camera texture of %s uses an on-demand instance member and is not linked", scene->getEntityName(entity).c_str());
                     continue;
                 }
 
-                links << ind2 << "scene->getComponent<" << Catalog::getComponentName(cpType) << ">(" << formatEntity(entity, &memberVarNames) << ")."
-                      << propName << ".setFramebuffer(scene->getComponent<CameraComponent>(" << formatEntity(cameraEntity, &memberVarNames) << ").framebuffer);\n";
+                links << ind2 << cameraLinkCode(cpType, propName, formatEntity(entity, &memberVarNames), formatEntity(cameraEntity, &memberVarNames));
             }
         }
     }
@@ -3858,6 +3870,22 @@ std::string editor::Factory::createBundle(const fs::path& bundlePath, EntityRegi
             out << ind1 << "scene->addEntityChild(" << parentVar << ", " << childVar << ", false);\n";
         } else {
             out << ind1 << "scene->addEntityChild(root, " << childVar << ", false);\n";
+        }
+    }
+
+    // Camera textures between members, now every camera exists
+    for (Entity entity : memberEntities) {
+        for (ComponentType cpType : Catalog::findComponents(registry, entity)) {
+            for (auto& [propName, prop] : Catalog::findEntityProperties(registry, entity, cpType)) {
+                if (prop.type != PropertyType::Texture || !prop.ref)
+                    continue;
+
+                Entity cameraEntity = CameraTextureLink::parse(static_cast<Texture*>(prop.ref)->getId());
+                if (!memberSet.count(cameraEntity) || !registry->findComponent<CameraComponent>(cameraEntity))
+                    continue;
+
+                out << ind1 << cameraLinkCode(cpType, propName, entityVarNames[entity], entityVarNames[cameraEntity]);
+            }
         }
     }
 
