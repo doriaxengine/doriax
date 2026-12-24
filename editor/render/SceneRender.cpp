@@ -1686,9 +1686,18 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
                     float radioY = (startRotPoint.y != 0) ? (lastRotPoint.y / startRotPoint.y) : 1;
                     float radioZ = (startRotPoint.z != 0) ? (lastRotPoint.z / startRotPoint.z) : 1;
 
+                    // the 2D gizmo has only the middle for two axes
+                    const bool is3D = sceneProject->sceneType == SceneType::SCENE_3D;
+                    const bool middle = toolslayer.getGizmoSideSelected() == (is3D ? GizmoSideSelected::XYZ : GizmoSideSelected::XY);
+
                     Vector3 newScale;
-                    if (toolslayer.getGizmoSideSelected() == GizmoSideSelected::XYZ){
-                        newScale = Vector3((lastPoint.length() / cursorStartOffset.length()));
+                    if (middle){
+                        // up and right grow, by the size of the gizmo
+                        CameraComponent& cameracomp = camera->getComponent<CameraComponent>();
+                        Vector3 drag = cursorStartOffset - lastPoint;
+                        float grow = drag.dotProduct(cameracomp.worldRight + cameracomp.worldUp) / (2.0f * toolslayer.getGizmoScale());
+                        float uniform = std::max(1.0f + grow, 0.01f);
+                        newScale = Vector3(uniform, uniform, is3D ? uniform : 1.0f);
                     }else if (toolslayer.getGizmoSideSelected() == GizmoSideSelected::X){
                         newScale = Vector3(radioX, 1, 1);
                     }else if(toolslayer.getGizmoSideSelected() == GizmoSideSelected::Y){
