@@ -11955,55 +11955,46 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
                 Shape2D shape;
                 shape.type = (Shape2DType)createShape2DType;
 
+                // as big as what the entity draws
+                Vector2 size = getSizeForShape(entity, 0.0f);
+                Vector2 minPt = Vector2::ZERO;
+                if (size == Vector2::ZERO){
+                    size = Vector2(100.0f, 100.0f);
+                    minPt = size * -0.5f;
+                }
+                const Vector2 maxPt = minPt + size;
+                const Vector2 center = minPt.midPoint(maxPt);
+                const float shortSide = std::min(size.x, size.y);
+                const float longSide = std::max(size.x, size.y);
+
                 switch (shape.type){
                 case Shape2DType::POLYGON:
-                {
-                    Vector2 layoutSize = getSizeForShape(entity, 0.0f);
-
-                    shape.numVertices = 4;
-
-                    if (layoutSize != Vector2::ZERO){
-                        shape.pointA = Vector2(0.0f, 0.0f);
-                        shape.pointB = Vector2(layoutSize.x, layoutSize.y);
-                        shape.vertices[0] = Vector2(0.0f, 0.0f);
-                        shape.vertices[1] = Vector2(layoutSize.x, 0.0f);
-                        shape.vertices[2] = Vector2(layoutSize.x, layoutSize.y);
-                        shape.vertices[3] = Vector2(0.0f, layoutSize.y);
-                    }else{
-                        layoutSize = Vector2(100.0f, 100.0f);
-
-                        const float halfW = layoutSize.x * 0.5f;
-                        const float halfH = layoutSize.y * 0.5f;
-
-                        shape.pointA = Vector2(-halfW, -halfH);
-                        shape.pointB = Vector2(halfW, halfH);
-                        shape.vertices[0] = Vector2(-halfW, -halfH);
-                        shape.vertices[1] = Vector2(halfW, -halfH);
-                        shape.vertices[2] = Vector2(halfW, halfH);
-                        shape.vertices[3] = Vector2(-halfW, halfH);
-                    }
-
-                    break;
-                }
-                case Shape2DType::CIRCLE:
-                    shape.pointA = Vector2::ZERO;
-                    shape.radius = 0.5f;
-                    break;
-                case Shape2DType::CAPSULE:
-                    shape.pointA = Vector2(0.0f, -0.5f);
-                    shape.pointB = Vector2(0.0f, 0.5f);
-                    shape.radius = 0.5f;
-                    break;
-                case Shape2DType::SEGMENT:
-                    shape.pointA = Vector2(-1.0f, 0.0f);
-                    shape.pointB = Vector2(1.0f, 0.0f);
-                    break;
                 case Shape2DType::CHAIN:
                     shape.numVertices = 4;
-                    shape.vertices[0] = Vector2(-0.5f, -0.5f);
-                    shape.vertices[1] = Vector2(0.5f, -0.5f);
-                    shape.vertices[2] = Vector2(0.5f, 0.5f);
-                    shape.vertices[3] = Vector2(-0.5f, 0.5f);
+                    shape.pointA = minPt;
+                    shape.pointB = maxPt;
+                    shape.vertices[0] = minPt;
+                    shape.vertices[1] = Vector2(maxPt.x, minPt.y);
+                    shape.vertices[2] = maxPt;
+                    shape.vertices[3] = Vector2(minPt.x, maxPt.y);
+                    break;
+                case Shape2DType::CIRCLE:
+                    shape.pointA = center;
+                    shape.radius = shortSide * 0.5f;
+                    break;
+                case Shape2DType::CAPSULE:
+                {
+                    // along the longer side
+                    shape.radius = std::min(shortSide * 0.5f, longSide * 0.25f);
+                    const float halfLength = longSide * 0.5f - shape.radius;
+                    const Vector2 half = (size.x > size.y) ? Vector2(halfLength, 0.0f) : Vector2(0.0f, halfLength);
+                    shape.pointA = center - half;
+                    shape.pointB = center + half;
+                    break;
+                }
+                case Shape2DType::SEGMENT:
+                    shape.pointA = Vector2(minPt.x, center.y);
+                    shape.pointB = Vector2(maxPt.x, center.y);
                     break;
                 }
 
