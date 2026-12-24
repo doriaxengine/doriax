@@ -15,6 +15,7 @@
 #include <atomic>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace doriax::editor{
 
@@ -67,8 +68,12 @@ namespace doriax::editor{
         bool restored = false; // the load failed and the old model is back
         std::shared_ptr<std::atomic<bool>> cancelFlag;
 
-        // Mesh children the reload keeps, so undo only removes the ones it created
+        // Parts the reload keeps, so undo only removes the ones it created
         std::vector<Entity> reusedEntities;
+        // Kept parts and tracks that are as the file has them, which follow its changes
+        std::unordered_set<Entity> fileParts;
+        std::unordered_set<Entity> fileTracks;
+        std::vector<std::pair<Entity, LocalPose>> oldPoses;
 
         // An imported part the user moved away from where the file puts it
         struct MovedPart {
@@ -94,6 +99,10 @@ namespace doriax::editor{
         static Entity findModelNode(const ModelComponent& model, const NodeRef& ref);
         static void attachLocal(Scene* scene, Entity child, Entity parent, const LocalPose& pose);
 
+        bool checkPartEdits(SceneProject* sceneProject, ModelComponent& model);
+        void followFile(Scene* scene, ModelComponent& model);
+        void setPartPose(Scene* scene, Entity part, const LocalPose& pose);
+        void shareInBundle(Entity part, ComponentType type, const std::vector<std::string>& properties);
         void recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts);
         void restoreArrangement(SceneProject* sceneProject, const ModelComponent& model);
 

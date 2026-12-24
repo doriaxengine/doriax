@@ -194,7 +194,7 @@ namespace doriax::editor {
 
         // Model tracks saved without keys, and in pendingTracks also
         // the ones still waiting for part of their keys
-        static std::unordered_set<Entity> getModelBackedTracks(const EntityRegistry* registry, std::unordered_set<Entity>* pendingTracks = nullptr);
+        static std::unordered_set<Entity> getModelBackedTracks(const EntityRegistry* registry, std::unordered_set<Entity>* pendingTracks = nullptr, Entity modelEntity = NULL_ENTITY);
 
         // True when a mesh's geometry is rebuilt on load from its sprite, tilemap, mesh
         // polygon or terrain component, so its buffers and bones must not be serialized.

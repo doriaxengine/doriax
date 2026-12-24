@@ -192,6 +192,115 @@ std::vector<editor::ModelLoadCmd::ParkedEntity> editor::ModelLoadCmd::collectAtt
     return attachments;
 }
 
+static bool isAtPose(const Transform& transform, const Matrix4& pose) {
+    Vector3 position, scale;
+    Quaternion rotation;
+    pose.decompose(position, scale, rotation);
+    return transform.position.distance(position) <= 1e-4f * (1.0f + position.length()) &&
+        transform.scale.distance(scale) <= 1e-4f * (1.0f + scale.length()) &&
+        std::abs(transform.rotation.dot(rotation)) >= 1.0f - 1e-5f;
+}
+
+// Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
+// are as the file has them, which follow it when they are kept.
+bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelComponent& model) {
+    Scene* scene = sceneProject->scene;
+    const bool flat = model.nodesIdMapping.empty();
+    bool edited = (flat && ProjectUtils::hasCustomMeshParenting(scene, entity)) ||
+        (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities));
+
+    for (const auto& [part, pose] : scene->getSystem<MeshSystem>()->getModelNodePoses(entity, model)) {
+        if (isAtPose(scene->getComponent<Transform>(part), pose)) {
+            fileParts.insert(part);
+        } else if (flat && !scene->findComponent<BoneComponent>(part)) { // a clip moves the others
+            edited = true;
+        }
+    }
+
+    for (const auto& node : mapModelNodes(scene, model)) {
+        for (ComponentType type : Catalog::findComponents(scene, node.first)) {
+            edited = edited || (type != ComponentType::Transform && type != ComponentType::MeshComponent &&
+                type != ComponentType::SkinComponent && type != ComponentType::BoneComponent);
+        }
+    }
+
+    if (model.gltfModel && !model.animationTracksMapping.empty()) {
+        fileTracks = Stream::getModelBackedTracks(scene, nullptr, entity);
+        for (const auto& [source, track] : model.animationTracksMapping) {
+            edited = edited || (scene->isEntityCreated(track.entity) && !fileTracks.count(track.entity));
+        }
+    }
+    return edited;
+}
+
+void editor::ModelLoadCmd::shareInBundle(Entity part, ComponentType type, const std::vector<std::string>& properties) {
+    if (project->isEntityInBundle(sceneId, part)) {
+        project->bundlePropertyChanged(sceneId, part, type, properties);
+    }
+}
+
+void editor::ModelLoadCmd::setPartPose(Scene* scene, Entity part, const LocalPose& pose) {
+    Transform& transform = scene->getComponent<Transform>(part);
+    transform.position = pose.position;
+    transform.rotation = pose.rotation;
+    transform.scale = pose.scale;
+    transform.needUpdate = true;
+    shareInBundle(part, ComponentType::Transform, {"position", "rotation", "scale"});
+}
+
+// The kept parts and clips the user did not change take what the file has now
+void editor::ModelLoadCmd::followFile(Scene* scene, ModelComponent& model) {
+    std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
+    for (const auto& [part, matrix] : meshSys->getModelNodePoses(entity, model)) {
+        const Transform& transform = scene->getComponent<Transform>(part);
+        LocalPose pose;
+        matrix.decompose(pose.position, pose.scale, pose.rotation);
+        if (BoneComponent* bone = scene->findComponent<BoneComponent>(part)) {
+            bone->bindPosition = pose.position;
+            bone->bindRotation = pose.rotation;
+            bone->bindScale = pose.scale;
+        }
+        if (fileParts.count(part) && !isAtPose(transform, matrix)) {
+            oldPoses.push_back({part, {transform.position, transform.rotation, transform.scale}});
+            setPartPose(scene, part, pose);
+        }
+        if (Body3DComponent* body = scene->findComponent<Body3DComponent>(part)) {
+            body->needReloadBody = true;
+        }
+    }
+
+    std::unordered_set<Entity> clips;
+    for (const auto& [source, track] : model.animationTracksMapping) {
+        const auto& [animation, node, path] = source;
+        ModelTrackKeys keys;
+        if (!fileTracks.count(track.entity) || !MeshSystem::getModelTrackKeys(model, animation, node, path, keys)) {
+            continue;
+        }
+        // the first frame of a track is the one the import made
+        ActionFrame* frame = nullptr;
+        for (Entity clip : model.animations) {
+            AnimationComponent* component = scene->findComponent<AnimationComponent>(clip);
+            for (size_t i = 0; component && !frame && i < component->actions.size(); i++) {
+                if (component->actions[i].action == track.entity) {
+                    frame = &component->actions[i];
+                    frame->duration = keys.keyframe.times.back();
+                    clips.insert(clip);
+                }
+            }
+        }
+        meshSys->clearModelTrackKeys(track.entity);
+        meshSys->setModelTrackKeys(track.entity, keys);
+        for (ComponentType type : Catalog::findComponents(scene, track.entity)) {
+            if (type != ComponentType::ActionComponent) {
+                shareInBundle(track.entity, type, {});
+            }
+        }
+    }
+    for (Entity clip : clips) {
+        shareInBundle(clip, ComponentType::AnimationComponent, {});
+    }
+}
+
 void editor::ModelLoadCmd::recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts) {
     parkedEntities = collectAttachments(sceneProject, entity, model);
     if (!parts) {
@@ -351,6 +460,9 @@ void editor::ModelLoadCmd::finalizeLoad(){
     if (sameModelFile) {
         restoreArrangement(sceneProject, newModel);
     }
+    if (reuseHierarchy) {
+        followFile(scene, newModel);
+    }
 
     // Put back on whichever mesh the primitive ended up in, which a merge change moves.
     scene->getSystem<MeshSystem>()->applySubmeshOverrides(savedSubmeshOverrides, entity, newModel);
@@ -502,16 +614,15 @@ bool editor::ModelLoadCmd::execute(){
 
     sameModelFile = MeshSystem::getModelFilenameKey(model.filename) == MeshSystem::getModelFilenameKey(modelPath);
 
-    // Only a reload that would throw away a local arrangement keeps the mesh children and
+    // Only a reload that would throw away what the user made of the parts keeps them and
     // refreshes their geometry in place. Everything else rebuilds, so node changes still apply.
-    reuseHierarchy = sameModelFile && !mergeStaticMeshesChanged
-        && model.nodesIdMapping.empty() && ProjectUtils::hasCustomMeshParenting(scene, entity);
+    if (firstExecution) {
+        reuseHierarchy = sameModelFile && !mergeStaticMeshesChanged && checkPartEdits(sceneProject, model);
+    }
 
-    reusedEntities.clear();
-    if (reuseHierarchy) {
-        for (const auto& node : model.meshNodesMapping) {
-            reusedEntities.push_back(node.second);
-        }
+    // after an undo the scene has loaded the parts the file gained
+    if (firstExecution && reuseHierarchy) {
+        ProjectUtils::collectModelEntities(scene, model, reusedEntities);
     }
 
     // A different asset is a fresh import and its own materials win. Reloading the same file keeps
@@ -709,6 +820,11 @@ void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
     }
 
     setLoading(false);
+
+    for (const auto& [part, pose] : oldPoses) {
+        setPartPose(scene, part, pose);
+    }
+    oldPoses.clear();
 
     // Restore old components
     restoreMesh(scene);

@@ -2774,6 +2774,46 @@ std::map<int, Entity> MeshSystem::getModelNodeDefaultParents(Entity modelEntity,
     return parents;
 }
 
+std::map<Entity, Matrix4> MeshSystem::getModelNodePoses(Entity modelEntity, ModelComponent& model) {
+    std::map<Entity, Matrix4> poses;
+    if (!model.gltfModel) {
+        return poses;
+    }
+
+    const std::vector<tinygltf::Node>& nodes = model.gltfModel->nodes;
+    std::map<int, Entity> defaults = getModelNodeDefaultParents(modelEntity, model);
+    auto addPose = [&](int nodeIdx, Entity node, const Matrix4& pose) {
+        Transform* transform = scene->findComponent<Transform>(node);
+        auto defaultParent = defaults.find(nodeIdx);
+        if (transform && isValidGLTFIndex(nodeIdx, nodes) && (defaultParent == defaults.end() || transform->parent == defaultParent->second)) {
+            poses[node] = pose;
+        }
+    };
+
+    if (!model.nodesIdMapping.empty()) {
+        for (const auto& node : model.nodesIdMapping) {
+            addPose(node.first, node.second, getGLTFNodeMatrix(node.first, model));
+        }
+        return poses;
+    }
+
+    std::map<int, int> nodesParent;
+    for (size_t i = 0; i < nodes.size(); i++) {
+        for (int child : nodes[i].children) {
+            nodesParent[child] = static_cast<int>(i);
+        }
+    }
+    for (const auto& node : model.meshNodesMapping) {
+        // the skeleton moves a skinned part, which stays at the model
+        const bool skinned = isValidGLTFIndex(node.first, nodes) && nodes[node.first].skin >= 0;
+        addPose(node.first, node.second, skinned ? Matrix4() : getGLTFMeshGlobalMatrix(node.first, model, nodesParent));
+    }
+    for (const auto& bone : model.bonesIdMapping) {
+        addPose(bone.first, bone.second, getGLTFNodeMatrix(bone.first, model));
+    }
+    return poses;
+}
+
 bool MeshSystem::hasCustomMeshParenting(Entity modelEntity, const ModelComponent& model) const {
     std::map<int, Entity> defaults = getModelNodeDefaultParents(modelEntity, model);
     for (const auto& node : model.meshNodesMapping) {
@@ -5540,7 +5580,18 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
     // A reload can hit a file whose nodes moved, so pair the entities by name before the
     // index-keyed lookups below send them to another node.
     if (skipEntities) {
+        std::set<Entity> goneParts;
+        for (const auto& node : model.meshNodesMapping) goneParts.insert(node.second);
         remapModelNodes(model, useChildEntities ? meshNodes : std::vector<int>());
+        for (const auto& node : model.meshNodesMapping) goneParts.erase(node.second);
+        // their geometry goes with the old file
+        for (Entity part : goneParts) {
+            MeshComponent* partMesh = scene->findComponent<MeshComponent>(part);
+            if (partMesh && partMesh->numExternalBuffers > 0) {
+                scene->getSystem<RenderSystem>()->prepareMeshForDataReload(part, *partMesh);
+                partMesh->numExternalBuffers = 0;
+            }
+        }
     }
 
     if (useNodeHierarchy && !skipEntities &&
@@ -6616,6 +6667,17 @@ void MeshSystem::setModelTrackKeys(Entity track, ModelTrackKeys& keys){
     }
 }
 
+void MeshSystem::clearModelTrackKeys(Entity track){
+    if (KeyframeTracksComponent* keyframe = scene->findComponent<KeyframeTracksComponent>(track)) {
+        keyframe->times.clear();
+        keyframe->easings.clear();
+    }
+    if (auto* tracks = scene->findComponent<TranslateTracksComponent>(track)) tracks->values.clear();
+    if (auto* tracks = scene->findComponent<RotateTracksComponent>(track)) tracks->values.clear();
+    if (auto* tracks = scene->findComponent<ScaleTracksComponent>(track)) tracks->values.clear();
+    if (auto* tracks = scene->findComponent<MorphTracksComponent>(track)) tracks->values.clear();
+}
+
 // An OBJ index is -1 when the face omits that attribute, and a corrupt file can point past the array
 static bool objIndexInRange(int index, size_t elements, size_t arraySize){
     return index >= 0 && (elements * static_cast<size_t>(index) + elements) <= arraySize;
@@ -7040,18 +7102,10 @@ void MeshSystem::destroyModel(ModelComponent& model){
 
 void MeshSystem::resetModelToBindPose(Entity entity, ModelComponent& model){
     if (model.gltfModel && !model.nodesIdMapping.empty()) {
-        std::map<int, Entity> defaults = getModelNodeDefaultParents(entity, model);
-        for (const auto& node : model.nodesIdMapping) {
-            Transform* transform = scene->findComponent<Transform>(node.second);
-            if (!transform || !isValidGLTFIndex(node.first, model.gltfModel->nodes))
-                continue;
-            // A part the user moved keeps its own local; the file's local is relative to another parent
-            auto defaultParent = defaults.find(node.first);
-            if (defaultParent != defaults.end() && transform->parent != defaultParent->second)
-                continue;
-            getGLTFNodeMatrix(node.first, model).decompose(
-                transform->position, transform->scale, transform->rotation);
-            transform->needUpdate = true;
+        for (const auto& [node, pose] : getModelNodePoses(entity, model)) {
+            Transform& transform = scene->getComponent<Transform>(node);
+            pose.decompose(transform.position, transform.scale, transform.rotation);
+            transform.needUpdate = true;
         }
         return;
     }

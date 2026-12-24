@@ -253,6 +253,8 @@ namespace doriax{
         bool canEditModelPart(const ModelComponent& model, Entity part, std::string* reason = nullptr) const;
         // Where the file puts each node (by glTF index): its parent's entity, or the model on the flat path
         std::map<int, Entity> getModelNodeDefaultParents(Entity modelEntity, const ModelComponent& model) const;
+        // The local pose the file gives each node that is under the parent the file gives it
+        std::map<Entity, Matrix4> getModelNodePoses(Entity modelEntity, ModelComponent& model);
         // The glTF node name, empty when the file has none or the model is not loaded
         static std::string getModelNodeName(const ModelComponent& model, int nodeIdx);
         bool hasCustomMeshParenting(Entity modelEntity, const ModelComponent& model) const;
@@ -320,6 +322,7 @@ namespace doriax{
         // False when the clip has no channel for that node and path
         static bool getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys);
         void setModelTrackKeys(Entity track, ModelTrackKeys& keys);
+        void clearModelTrackKeys(Entity track);
         bool loadOBJ(Entity entity, const std::string filename, bool asyncLoad=false);
 
         // Parses a model file into ModelPool without a scene, for SceneManager::preloadScene().

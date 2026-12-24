@@ -4632,12 +4632,15 @@ static bool hasPathValues(const EntityRegistry* registry, Entity track, const st
     return false;
 }
 
-std::unordered_set<Entity> editor::Stream::getModelBackedTracks(const EntityRegistry* registry, std::unordered_set<Entity>* pendingTracks) {
+std::unordered_set<Entity> editor::Stream::getModelBackedTracks(const EntityRegistry* registry, std::unordered_set<Entity>* pendingTracks, Entity modelEntity) {
     std::unordered_set<Entity> modelTracks;
 
     auto models = registry->getComponentArray<ModelComponent>();
     for (size_t i = 0; i < models->size(); i++) {
         const ModelComponent& model = models->getComponentFromIndex(i);
+        if (modelEntity != NULL_ENTITY && models->getEntity(i) != modelEntity) {
+            continue;
+        }
 
         // the parsed file counts only while the model still uses it
         const bool fileLoaded = !model.filename.empty() && model.loadedFilename == MeshSystem::getModelFilenameKey(model.filename);
