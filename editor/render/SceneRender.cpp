@@ -2825,10 +2825,9 @@ OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool v
     const InstanceData& inst = instmesh.instances[instanceIndex];
     Quaternion rotation = inst.rotation;
     if (instmesh.instancedBillboard){
-        // turned to the camera as it is drawn
-        if (const CameraComponent* renderCamera = scene->findComponent<CameraComponent>(scene->getRenderCamera())){
-            rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, *renderCamera);
-        }
+        // turned to this view's camera, not to an inline parent's
+        const CameraComponent& viewCamera = scene->getComponent<CameraComponent>(camera->getEntity());
+        rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, viewCamera);
     }
     Matrix4 instanceMatrix = Matrix4::translateMatrix(inst.position)
                              * rotation.getRotationMatrix()
