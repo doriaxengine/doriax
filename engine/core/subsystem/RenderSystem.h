@@ -897,6 +897,7 @@ namespace doriax{
 		void applyViewLights(const CameraComponent* camera, const Vector3& eye);
 		void setLightSlot(int slot, size_t index);
 		void checkLightsAndShadow();
+		unsigned int getShadowCascades(const LightComponent& light) const;
 		bool loadLights(int numLights);
 		void processLights(int numLights, CameraComponent& camera, Transform& cameraTransform);
 		void updateSpotMaskAtlas(int numLights);

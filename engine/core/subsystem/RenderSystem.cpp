@@ -1095,7 +1095,7 @@ void RenderSystem::setLightSlot(int slot, size_t index){
     fs_lighting.direction_range[slot] = Vector4(light.worldDirection.x, light.worldDirection.y, light.worldDirection.z, light.range);
     fs_lighting.color_intensity[slot] = Vector4(light.color.x, light.color.y, light.color.z, light.intensity);
     fs_lighting.position_type[slot] = Vector4(worldPosition.x, worldPosition.y, worldPosition.z, (float)type);
-    fs_lighting.inCon_ouCon_shadows_cascades[slot] = Vector4(light.innerConeCos, light.outerConeCos, light.shadowMapIndex, light.numShadowCascades);
+    fs_lighting.inCon_ouCon_shadows_cascades[slot] = Vector4(light.innerConeCos, light.outerConeCos, light.shadowMapIndex, getShadowCascades(light));
     fs_lighting.spotUp_maskAspect[slot] = Vector4(
         light.worldUp.x,
         light.worldUp.y,
@@ -1136,6 +1136,12 @@ void RenderSystem::checkLightsAndShadow(){
 
     if (numLights2D > 0)
         hasLights2D = true;
+}
+
+unsigned int RenderSystem::getShadowCascades(const LightComponent& light) const{
+    // an orthographic camera has one cascade
+    const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
+    return (!camera || camera->type == CameraType::CAMERA_PERSPECTIVE) ? light.numShadowCascades : 1;
 }
 
 bool RenderSystem::loadLights(int numLights){
@@ -1183,9 +1189,10 @@ bool RenderSystem::loadLights(int numLights){
                 maxProjectiveSlotResolution = std::max(maxProjectiveSlotResolution, light.mapResolution);
             }
         }else if (light.type == LightType::DIRECTIONAL){
-            if ((freeProjectiveSlot + light.numShadowCascades) <= MAX_SHADOW_ATLAS_SLOTS){
+            const int cascades = getShadowCascades(light);
+            if ((freeProjectiveSlot + cascades) <= MAX_SHADOW_ATLAS_SLOTS){
                 light.shadowMapIndex = freeProjectiveSlot;
-                freeProjectiveSlot += light.numShadowCascades;
+                freeProjectiveSlot += cascades;
                 maxProjectiveSlotResolution = std::max(maxProjectiveSlotResolution, light.mapResolution);
             }
         }
@@ -1469,7 +1476,7 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
             if (light.shadowMapIndex >= 0){
                 size_t numMaps = 1;
                 if (light.type == LightType::DIRECTIONAL){
-                    numMaps = light.numShadowCascades;
+                    numMaps = getShadowCascades(light);
                 }else if (light.type == LightType::POINT){
                     numMaps = SHADOW_CUBE_FACES;
                 }
@@ -1786,7 +1793,7 @@ void RenderSystem::drawFroxels(Entity cameraEntity, const CameraComponent& camer
         params.radiance = Vector4(sun->color.x * sun->intensity, sun->color.y * sun->intensity, sun->color.z * sun->intensity, 0.0f);
     }
     if (sun && hasShadows && hasShadowAtlas && sun->shadows && sun->shadowMapIndex >= 0){
-        for (unsigned int c = 0; c < sun->numShadowCascades && c < 4; ++c){
+        for (unsigned int c = 0; c < getShadowCascades(*sun) && c < 4; ++c){
             const int slot = sun->shadowMapIndex + c;
             if (slot >= MAX_SHADOW_ATLAS_SLOTS) break;
             params.lightVP[c] = fs_shadows.lightViewProjectionMatrix[slot];
@@ -5165,7 +5172,7 @@ std::vector<RenderSystem::ShadowSlot> RenderSystem::collectShadowSlots(){
         LightComponent& light = lights->getComponentFromIndex(l);
         if (light.type == LightType::POINT || light.intensity <= 0 || !light.shadows || light.shadowMapIndex < 0)
             continue;
-        int numShadowCameras = (light.type == LightType::DIRECTIONAL) ? (int)light.numShadowCascades : 1;
+        int numShadowCameras = (light.type == LightType::DIRECTIONAL) ? (int)getShadowCascades(light) : 1;
         for (int c = 0; c < numShadowCameras; c++){
             int slot = light.shadowMapIndex + c;
             if (slot >= 0 && slot < shadowAtlasUsedSlots)
@@ -5999,7 +6006,7 @@ void RenderSystem::updateSkinBuffers(){
             if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
             const bool point = light.type == LightType::POINT;
             if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
-            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? light.numShadowCascades : 1);
+            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
             for (int c = 0; c < views; ++c){
                 if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
                 const auto& view = light.cameras[c];
@@ -13695,12 +13702,7 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
                 }
 
             } else {
-                // Orthographic camera handling remains the same
-                if (light.numShadowCascades > 1){
-                    light.numShadowCascades = 1;
-                    Log::warn("Can not have multiple cascades shadows when using ortho scene camera. Reducing num shadow cascades to 1");
-                }
-
+                // see getShadowCascades()
                 Matrix4 sceneCameraInv = camera.viewProjectionMatrix.inverse();
 
                 projectionMatrix[0] = getDirLightProjection(viewMatrix, sceneCameraInv, shadowMaxDistance, light.worldDirection, cameraTransform.worldPosition);
@@ -15226,7 +15228,7 @@ void RenderSystem::draw(){
             }
 
             int numShadowCameras =
-                (light.type == LightType::DIRECTIONAL) ? (int)light.numShadowCascades : 1;
+                (light.type == LightType::DIRECTIONAL) ? (int)getShadowCascades(light) : 1;
             for (int c = 0; c < numShadowCameras; c++){
                 int slotIndex = light.shadowMapIndex +
                     ((light.type == LightType::DIRECTIONAL) ? c : 0);
