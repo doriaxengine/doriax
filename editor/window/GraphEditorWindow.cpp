@@ -1858,7 +1858,10 @@ void editor::GraphEditorWindow::drawPreview(Instance& instance) {
 std::vector<editor::GraphMessage> editor::GraphEditorWindow::getErrors(const Instance& instance) const {
     if (!instance.compiled.errors.empty() || GraphNodes::isLogic(instance.document))
         return instance.compiled.errors;
-    return ShaderBuilder::getGraphErrors(instance.filepath.generic_string());
+    std::vector<GraphMessage> errors = ShaderBuilder::getGraphErrors(instance.filepath.generic_string());
+    if (errors.empty() && instance.previewSelection)
+        errors = ShaderBuilder::getGraphErrors(nodePreviewKey(instance.filepath));
+    return errors;
 }
 
 void editor::GraphEditorWindow::drawErrors(Instance& instance) {
