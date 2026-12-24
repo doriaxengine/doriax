@@ -3909,13 +3909,6 @@ bool MeshSystem::createTerrain(TerrainComponent& terrain, MeshComponent& mesh){
 
     float rootNodeSize = terrain.terrainSize / terrain.rootGridSize;
 
-    if (terrain.autoSetRanges){
-        CameraComponent& camera = scene->getComponent<CameraComponent>(scene->getCamera());
-        if (camera.farClip < (rootNodeSize * 2)){
-            Log::warn("Terrain quadtree root is not in camera field of view. Increase terrain root grid.");
-        }
-    }
-
     terrain.numNodes = 0;
 
     // center terrain
