@@ -10521,6 +10521,7 @@ bool editor::Project::hasShownIcon(Scene* scene, Entity entity) const{
 AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent& view) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
+    const bool showsGuides = (scene == mainScene);
 
     if (signature.test(scene->getComponentId<MeshComponent>())){
         const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(entity);
@@ -10544,12 +10545,12 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 aabb = transform.modelMatrix * AABB(-center.x, -center.y, 0, layout.width-center.x, layout.height-center.y, 0);
             }
         }
-    }else if (signature.test(scene->getComponentId<Bone2DComponent>())){
+    }else if (showsGuides && signature.test(scene->getComponentId<Bone2DComponent>())){
         // the kite the scene view draws, so a click on it picks the bone
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
         const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
         aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
-    }else if (hasShownIcon(scene, entity)){
+    }else if (showsGuides && hasShownIcon(scene, entity)){
         Transform& transform = scene->getComponent<Transform>(entity);
         float size = 16.0f;
         SceneRender* editorRender = nullptr;
@@ -10573,7 +10574,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
             }
         }
         aabb = transform.modelMatrix * AABB(-size, -size, -size, size, size, size);
-    }else if (signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
+    }else if (showsGuides && signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
         const Occluder2DComponent& occluder = scene->getComponent<Occluder2DComponent>(entity);
         Transform& transform = scene->getComponent<Transform>(entity);
 
@@ -10633,7 +10634,7 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
     return aabb;
 }
 
-AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
+AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity, bool showsGuides) const{
     AABB aabb;
     Signature signature = scene->getSignature(entity);
 
@@ -10652,13 +10653,13 @@ AABB editor::Project::getEntityLocalAABB(Scene* scene, Entity entity) const{
                 aabb = AABB(-center.x, -center.y, 0, layout.width-center.x, layout.height-center.y, 0);
             }
         }
-    }else if (signature.test(scene->getComponentId<Bone2DComponent>())){
+    }else if (showsGuides && signature.test(scene->getComponentId<Bone2DComponent>())){
         const float length = scene->getComponent<Bone2DComponent>(entity).length;
         const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
         aabb = AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
-    }else if (hasShownIcon(scene, entity)){
+    }else if (showsGuides && hasShownIcon(scene, entity)){
         aabb = AABB::ZERO;
-    }else if (signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
+    }else if (showsGuides && signature.test(scene->getComponentId<Occluder2DComponent>()) && scene->getComponent<Occluder2DComponent>(entity).enabled){
         const Occluder2DComponent& occluder = scene->getComponent<Occluder2DComponent>(entity);
         aabb.setNull();
         if (occluder.shape == Occluder2DShape::POLYGON && occluder.points.size() > 0){
@@ -10816,7 +10817,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
-        AABB aabb = getEntityLocalAABB(scene, entity);
+        AABB aabb = getEntityLocalAABB(scene, entity, !inlineChild);
 
         if (!aabb.isNull() && !aabb.isInfinite()){
             Transform& transform = scene->getComponent<Transform>(entity);
