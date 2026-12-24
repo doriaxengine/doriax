@@ -4,6 +4,7 @@
 #pragma once
 
 #include "command/Command.h"
+#include "Catalog.h"
 #include "Project.h"
 #include <cstdint>
 #include <string>
@@ -26,6 +27,7 @@ namespace doriax::editor{
         size_t oldIndex;
         bool hasTransform;
         Entity oldParent;
+        std::vector<LayoutState> oldLayouts;
 
         SharedMoveRecovery bundleMoveRecovery;
 

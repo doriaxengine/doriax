@@ -59,6 +59,7 @@ bool editor::CreateEntityCmd::execute(){
     }
 
     Scene* scene = sceneProject->scene;
+    oldLayouts = Catalog::getLayouts(scene);
     ScopedRedoEntityIds redoIds(*scene, firstRunIds);
     childEntities.clear();
 
@@ -853,6 +854,7 @@ void editor::CreateEntityCmd::undo(){
         entitiesToDestroy.push_back(entity);
         DeleteEntityCmd::destroyEntities(sceneProject->scene, entitiesToDestroy,
             sceneProject->entities, project, sceneId);
+        Catalog::setLayouts(sceneProject->scene, oldLayouts);
 
         sceneProject->isModified = wasModified;
     }

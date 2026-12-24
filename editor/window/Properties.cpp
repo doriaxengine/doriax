@@ -19,7 +19,6 @@
 #include "command/type/PropertyCmd.h"
 #include "command/type/MultiPropertyCmd.h"
 #include "command/type/CreateEntityCmd.h"
-#include "command/type/UILayoutSizeCmd.h"
 #include "command/type/UnlinkMaterialCmd.h"
 #include "command/type/LinkMaterialCmd.h"
 #include "command/type/EntityNameCmd.h"
@@ -7581,7 +7580,6 @@ static void fitAnchorsToRect(editor::Project* project, editor::SceneProject* sce
         multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetRight", offsetRight);
         multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, cpType, "anchorOffsetBottom", offsetBottom);
         multiCmd->addPropertyCmd<Vector2>(project, sceneProject->id, entity, cpType, "positionOffset", Vector2(0, 0));
-        multiCmd->addCommand(std::make_unique<editor::UILayoutSizeCmd>(project, sceneProject->id, entity, layout->width, layout->height));
         changed = true;
     }
 

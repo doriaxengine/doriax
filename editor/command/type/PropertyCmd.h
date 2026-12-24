@@ -91,6 +91,7 @@ namespace doriax::editor{
         std::function<void()> onValueChanged;
 
         std::map<Entity,PropertyCmdValue<T>> values;
+        std::vector<LayoutState> oldLayouts;
 
     public:
 
@@ -110,12 +111,18 @@ namespace doriax::editor{
             if (!sceneProject){
                 return false;
             }
+            oldLayouts.clear();
             for (auto& [entity, value] : values){
                 PropertyData prop = Catalog::findProperty(sceneProject->scene, entity, type, propertyName);
                 T* valueRef = static_cast<T*>(prop.ref);
                 // script properties are per entity, a selection may not share all of them
                 if (!valueRef){
                     continue;
+                }
+
+                // an edit of a UI object can place and size others
+                if (oldLayouts.empty() && type != ComponentType::Transform && sceneProject->scene->findComponent<UILayoutComponent>(entity)){
+                    oldLayouts = Catalog::getLayouts(sceneProject->scene);
                 }
 
                 value.oldValue = T(*valueRef);
@@ -188,6 +195,8 @@ namespace doriax::editor{
                 }
             }
 
+            Catalog::setLayouts(sceneProject->scene, oldLayouts);
+
             sceneProject->isModified = wasModified;
 
             if (onValueChanged) {
@@ -224,6 +233,7 @@ namespace doriax::editor{
                         }
                     }
                     wasModified = otherCmd->wasModified;
+                    oldLayouts = otherCmd->oldLayouts;
                     // Keep the most recent callback
                     if (otherCmd->onValueChanged) {
                         onValueChanged = otherCmd->onValueChanged;

@@ -186,6 +186,13 @@ namespace doriax::editor{
         void* ref;
     };
 
+    // kept for undo, as a container places and sizes what it holds
+    struct LayoutState{
+        Entity entity;
+        Vector3 position;
+        UILayoutComponent layout;
+    };
+
     class Catalog{
     private:
 
@@ -212,6 +219,8 @@ namespace doriax::editor{
         static uint64_t getComponentStructuralUpdateFlags(ComponentType compType);
 
         static void updateEntity(EntityRegistry* registry, Entity entity, uint64_t updateFlags);
+        static std::vector<LayoutState> getLayouts(EntityRegistry* registry);
+        static void setLayouts(EntityRegistry* registry, const std::vector<LayoutState>& states);
         static void updateSpriteBatch(EntityRegistry* registry, Entity entity);
         static void updateSpriteBatches(EntityRegistry* registry);
 

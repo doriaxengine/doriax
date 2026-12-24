@@ -4,6 +4,7 @@
 #pragma once
 
 #include "command/Command.h"
+#include "Catalog.h"
 #include "Project.h"
 #include "math/Vector3.h"
 #include "math/Quaternion.h"
@@ -28,6 +29,7 @@ namespace doriax::editor{
         Entity rootEntity;
         Entity firstRunIds = NULL_ENTITY;
         std::vector<Entity> lastSelected;
+        std::vector<LayoutState> oldLayouts;
         ModifiedMark wasModified;
         bool addedToParentBundle;
 

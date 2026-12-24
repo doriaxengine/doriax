@@ -4,6 +4,7 @@
 #pragma once
 
 #include "command/Command.h"
+#include "Catalog.h"
 #include "Project.h"
 #include <cstdint>
 #include <string>
@@ -95,6 +96,7 @@ namespace doriax::editor{
         Entity parent;
         EntityCreationType type;
         std::vector<Entity> lastSelected;
+        std::vector<LayoutState> oldLayouts;
         bool addToBundle;
         bool quiet = false;
         ModifiedMark wasModified;

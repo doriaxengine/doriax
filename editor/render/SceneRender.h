@@ -92,7 +92,6 @@ namespace doriax::editor{
         Vector4 anchorStartOffsets; // left, top, right, bottom
         Rect anchorStartArea; // world space, empty when no drag started
         Vector2 anchorStartRefSize; // layout space
-        Vector2 anchorStartSize;
         Vector3 anchorCursorOffset;
 
         Ray mouseRay;

@@ -15,6 +15,8 @@ namespace doriax::editor {
         std::vector<Entity> entities;
         ComponentType componentType;
 
+        std::vector<LayoutState> oldLayouts;
+
         ModifiedMark wasModified;
 
     public:

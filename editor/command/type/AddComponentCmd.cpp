@@ -24,6 +24,7 @@ bool editor::AddComponentCmd::execute() {
     if (sceneProject) {
         Scene* scene = sceneProject->scene;
 
+        oldLayouts = Catalog::getLayouts(scene);
         for (Entity& entity : entities){
             ProjectUtils::addEntityComponent(scene, entity, componentType, sceneProject->entities);
 
@@ -89,6 +90,8 @@ void editor::AddComponentCmd::undo() {
 
         ProjectUtils::reconcileTrackedEntities(scene, sceneProject->entities, project, sceneId);
 
+        Catalog::setLayouts(scene, oldLayouts);
+
         if (componentType == ComponentType::CameraComponent){
             CameraTextureLink::resolve(scene);
         }
@@ -105,6 +108,7 @@ bool editor::AddComponentCmd::mergeWith(Command* otherCommand){
             for (Entity& otherEntity :  otherCmd->entities){
                 entities.push_back(otherEntity);
             }
+            oldLayouts = otherCmd->oldLayouts;
 
             wasModified = otherCmd->wasModified;
 

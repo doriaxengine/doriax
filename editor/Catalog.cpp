@@ -4785,6 +4785,31 @@ bool editor::Catalog::getDefaultShaderUniformsType(const std::string& propertyNa
     return false;
 }
 
+std::vector<editor::LayoutState> editor::Catalog::getLayouts(EntityRegistry* registry){
+    std::vector<LayoutState> states;
+    auto layouts = registry->getComponentArray<UILayoutComponent>();
+    for (size_t i = 0; i < layouts->size(); i++){
+        const Entity entity = layouts->getEntity(i);
+        if (const Transform* transform = registry->findComponent<Transform>(entity)){
+            states.push_back({entity, transform->position, layouts->getComponentFromIndex(i)});
+        }
+    }
+    return states;
+}
+
+void editor::Catalog::setLayouts(EntityRegistry* registry, const std::vector<LayoutState>& states){
+    for (const LayoutState& state : states){
+        Transform* transform = registry->findComponent<Transform>(state.entity);
+        UILayoutComponent* layout = registry->findComponent<UILayoutComponent>(state.entity);
+        if (transform && layout){
+            transform->position = state.position;
+            transform->needUpdate = true;
+            *layout = state.layout;
+            layout->needUpdateSizes = true;
+        }
+    }
+}
+
 void editor::Catalog::updateSpriteBatch(EntityRegistry* registry, Entity entity){
     if (SpriteComponent* sprite = registry->findComponent<SpriteComponent>(entity)){
         sprite->needUpdateBatch = true;

@@ -93,6 +93,7 @@ bool editor::DuplicateEntityCmd::execute(){
     // reused/reloaded those instead of populating its own children and the duplicate rendered
     // empty (and saving the broken state could hang).
     std::unordered_map<Entity, Entity> entityRemap;
+    oldLayouts = Catalog::getLayouts(scene);
     ScopedRedoEntityIds redoIds(*scene, firstRunIds);
     createdEntities = Stream::decodeEntitySelection(encoded, scene, &sceneProject->entities, project, sceneProject, NULL_ENTITY, true, &entityRemap);
     if (createdEntities.empty()){
@@ -185,6 +186,7 @@ void editor::DuplicateEntityCmd::undo(){
         std::vector<Entity> entitiesToDestroy(createdEntities.rbegin(), createdEntities.rend());
         DeleteEntityCmd::destroyEntities(sceneProject->scene, entitiesToDestroy,
             sceneProject->entities, project, sceneId);
+        Catalog::setLayouts(sceneProject->scene, oldLayouts);
 
         if (!lastSelected.empty()){
             project->clearSelectedEntities(sceneId);

@@ -17,7 +17,6 @@ extern unsigned int bulb_icon_png_len;
 #include "command/type/ObjectTransformCmd.h"
 #include "command/type/PropertyCmd.h"
 #include "command/type/MultiPropertyCmd.h"
-#include "command/type/UILayoutSizeCmd.h"
 #include "util/GraphicUtils.h"
 #include "window/TerrainEditWindow.h"
 #include "window/TilemapEditWindow.h"
@@ -1255,7 +1254,6 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
                                              layout->anchorOffsetRight + layout->positionOffset.x, layout->anchorOffsetBottom + layout->positionOffset.y);
                 anchorStartArea = uiSystem->getAnchorReferenceRect(*layout, *layoutTransform, true);
                 anchorStartRefSize = Vector2(refRect.getWidth(), refRect.getHeight());
-                anchorStartSize = Vector2(layout->width, layout->height);
 
                 bool rightSide = anchorSide == AnchorSideSelected::RIGHT_TOP || anchorSide == AnchorSideSelected::RIGHT_BOTTOM;
                 bool bottomSide = anchorSide == AnchorSideSelected::LEFT_BOTTOM || anchorSide == AnchorSideSelected::RIGHT_BOTTOM;
@@ -2263,7 +2261,6 @@ void editor::SceneRender::dragAnchors(const Vector3& point, Project* project, si
     multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetRight", offsetRight);
     multiCmd->addPropertyCmd<int>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "anchorOffsetBottom", offsetBottom);
     multiCmd->addPropertyCmd<Vector2>(project, sceneProject->id, entity, ComponentType::UILayoutComponent, "positionOffset", Vector2(0, 0));
-    multiCmd->addCommand(std::make_unique<UILayoutSizeCmd>(project, sceneProject->id, entity, static_cast<unsigned int>(anchorStartSize.x), static_cast<unsigned int>(anchorStartSize.y)));
 
     lastCommand = multiCmd;
     CommandHandle::get(sceneId)->addCommand(lastCommand);

@@ -32,6 +32,7 @@ bool editor::ImportEntityBundleCmd::execute(){
     lastSelected = project->getSelectedEntities(sceneId);
 
     Scene* scene = sceneProject->scene;
+    oldLayouts = Catalog::getLayouts(scene);
     ScopedRedoEntityIds redoIds(*scene, firstRunIds);
 
     // Create root entity with BundleComponent (Preserve ID for Undo/Redo)
@@ -176,6 +177,7 @@ void editor::ImportEntityBundleCmd::undo(){
 
     // Unimport the entity bundle (removes instance + destroys entities)
     project->unimportEntityBundle(sceneId, filepath, rootEntity, importedEntities);
+    Catalog::setLayouts(sceneProject->scene, oldLayouts);
 
     // Restore previous selection
     if (!quiet && !lastSelected.empty()) {

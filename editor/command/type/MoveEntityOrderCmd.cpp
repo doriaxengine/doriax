@@ -45,6 +45,8 @@ bool editor::MoveEntityOrderCmd::execute(){
         return false;
     }
 
+    oldLayouts = Catalog::getLayouts(sceneProject->scene);
+
     if (!ProjectUtils::moveEntityOrderByTarget(sceneProject->scene, sceneProject->entities, source, target, type, oldParent, oldIndex, hasTransform)){
         return false;
     }
@@ -71,6 +73,7 @@ void editor::MoveEntityOrderCmd::undo(){
         project->undoMoveEntityInBundle(sceneId, source, bundleMoveRecovery, false);
     }
     ProjectUtils::moveEntityOrderByIndex(sceneProject->scene, sceneProject->entities, source, oldParent, oldIndex, hasTransform);
+    Catalog::setLayouts(sceneProject->scene, oldLayouts);
 
     if (bundleMoveRecovery.size() > 0 && hasTransform){
         project->bundlePropertyChanged(sceneId, source, ComponentType::Transform, {"position", "rotation", "scale"});
