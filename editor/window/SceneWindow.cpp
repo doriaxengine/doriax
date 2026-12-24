@@ -1415,6 +1415,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     // the last release may have been outside the view or with Alt held
     if (isMouseInWindow && ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
         mouseLeftDown = false;
+        mouseLeftDraggedInside = false;
     }
 
     bool altHeld = ImGui::IsKeyDown(ImGuiMod_Alt);
@@ -1798,6 +1799,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             if (!mouseLeftDown){
                 mouseLeftStartPos = Vector2(logicalX, logicalY);
                 mouseLeftDown = true;
+                mouseLeftSceneId = sceneProject->id;
             }
             mouseLeftDragPos = Vector2(logicalX, logicalY);
             // Brush strokes skip the drag threshold: holding the button keeps
@@ -1879,7 +1881,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             mouseLeftDraggedInside = false;
         }else{
 
-            if (mouseLeftDraggedInside && !disableSelection){
+            const bool ownDrag = mouseLeftDraggedInside && mouseLeftSceneId == sceneId;
+            if (ownDrag && !disableSelection){
                 float startX = mouseLeftStartPos.x;
                 float startY = mouseLeftStartPos.y;
                 float endX = mouseLeftDragPos.x;
@@ -1919,7 +1922,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             sceneProject->sceneRender->mouseReleaseEvent(x, y);
             subSelectionClickConsumesRelease[sceneId] = false;
 
-            mouseLeftDraggedInside = false;
+            if (ownDrag) mouseLeftDraggedInside = false;
         }
     }
 

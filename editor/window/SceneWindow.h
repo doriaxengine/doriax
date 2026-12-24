@@ -35,6 +35,7 @@ namespace doriax::editor {
         bool windowFocused;
 
         bool mouseLeftDown = false;
+        uint32_t mouseLeftSceneId = NULL_PROJECT_SCENE; // where the drag began
         Vector2 mouseLeftStartPos;
         Vector2 mouseLeftDragPos;
         bool mouseLeftDraggedInside;
