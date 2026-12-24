@@ -845,11 +845,14 @@ void ExportWindow::drawSettings() {
     // --- Validation warnings ---
     bool canExport = !m_targetDir.empty();
     std::error_code ec;
-    bool targetExists = !m_targetDir.empty() && fs::exists(m_targetDir, ec);
-    bool targetNotEmpty = targetExists && !fs::is_empty(m_targetDir, ec);
+    const bool targetExists = !m_targetDir.empty() && fs::exists(m_targetDir, ec);
+    const bool targetNotEmpty = targetExists && !fs::is_empty(m_targetDir, ec) && !ec;
+    const char* dirLabel = (m_mode == ExportMode::SourceCode) ? "Target directory" : "Destination";
 
-    if (targetNotEmpty) {
-        const char* dirLabel = (m_mode == ExportMode::SourceCode) ? "Target directory" : "Destination";
+    if (ec) {
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " %s cannot be read", dirLabel);
+        canExport = false;
+    } else if (targetNotEmpty) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " %s is not empty: existing files will be overwritten", dirLabel);
     }
 
