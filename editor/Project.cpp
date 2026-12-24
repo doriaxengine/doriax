@@ -8594,6 +8594,8 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
     if (sceneProject->scene) {
         if (auto meshSystem = sceneProject->scene->getSystem<MeshSystem>())
             meshSystem->cancelAsyncModelLoads();
+        // the engine lists it until another scene is activated
+        Engine::removeScene(sceneProject->scene);
     }
 
     if (sceneProject->sceneRender)
@@ -14420,6 +14422,12 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
 
                 // Apply project display settings before scripts read the canvas size.
                 editor::getEditorHost().applySceneViewSize(sceneId, true);
+                // No view is active right after a scene is opened or reloaded,
+                // and Play starts from an active one.
+                if (!Engine::getFramebuffer() && sceneProject->sceneRender) {
+                    sceneProject->sceneRender->activate();
+                    editor::getEditorHost().resetLastActivatedScene();
+                }
                 Engine::setCanvasSize(canvasWidth, canvasHeight);
                 Engine::setScalingMode(scalingMode);
                 Engine::setTextureStrategy(textureStrategy);

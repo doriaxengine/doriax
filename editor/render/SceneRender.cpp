@@ -82,6 +82,13 @@ editor::SceneRender::SceneRender(Scene* scene, bool use2DGizmos, bool enable3DOv
 }
 
 editor::SceneRender::~SceneRender(){
+    // the engine keeps what was last activated until the next activation
+    Engine::removeScene(toolslayer.getScene());
+    Engine::removeScene(uilayer.getScene());
+    if (Engine::getFramebuffer() == &framebuffer){
+        Engine::setFramebuffer(nullptr);
+    }
+
     framebuffer.destroy();
 
     delete terrainBrushLines;

@@ -287,6 +287,8 @@ editor::SceneRender3D::SceneRender3D(Scene* scene): SceneRender(scene, false, tr
 }
 
 editor::SceneRender3D::~SceneRender3D(){
+    Engine::removeScene(viewgizmo.getScene());
+
     delete lines;
     delete selLines;
     delete childSelLines;
