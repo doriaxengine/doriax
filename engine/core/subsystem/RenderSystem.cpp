@@ -12302,6 +12302,12 @@ void RenderSystem::updateHierarchyState(Transform& transform){
     }
 }
 
+// written only on change, like the hierarchy state
+static void clearTransformChange(Transform& transform){
+    if (transform.needUpdate) transform.needUpdate = false;
+    if (transform.appeared) transform.appeared = false;
+}
+
 void RenderSystem::updateHierarchyChain(Entity entity){
     Entity chain[64];
     int count = 0;
@@ -14582,8 +14588,7 @@ void RenderSystem::update(double dt){
                 meshes->getComponentFromIndex(sprite.meshIndex).worldAABB.setExtents(
                     bounds.lo[0], bounds.lo[1], bounds.lo[2], bounds.hi[0], bounds.hi[1], bounds.hi[2]);
             }
-            transform.needUpdate = false;
-            transform.appeared = false;
+            clearTransformChange(transform);
             continue;
         }
 
@@ -14984,8 +14989,7 @@ void RenderSystem::update(double dt){
 
         }
 
-        transform.needUpdate = false;
-        transform.appeared = false;
+        clearTransformChange(transform);
     }
 
     updateSkins2D();

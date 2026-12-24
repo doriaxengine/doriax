@@ -31,11 +31,12 @@ namespace doriax{
         // internal use only, it depends of camera (same scene can have multiple cameras)
         Matrix4 modelViewProjectionMatrix;
 
-        bool visible = true;
-        // visible and every ancestor visible, set by RenderSystem
-        bool visibleInHierarchy = true;
-        // was hidden in the last frame, set by RenderSystem
-        bool appeared = false;
+        float distanceToCamera = 0;
+
+        Quaternion billboardRotation;
+
+        // from here on read for every entity in each frame, so kept together
+
         // cameras sharing one draw it; 0 follows the parent
         uint32_t layers = 0;
         // layers once followed, set by RenderSystem
@@ -43,9 +44,11 @@ namespace doriax{
 
         Entity parent = NULL_ENTITY;
 
-        float distanceToCamera = 0;
-
-        Quaternion billboardRotation;
+        bool visible = true;
+        // visible and every ancestor visible, set by RenderSystem
+        bool visibleInHierarchy = true;
+        // was hidden in the last frame, set by RenderSystem
+        bool appeared = false;
 
         bool billboard = false;
         bool fakeBillboard = false;
