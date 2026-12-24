@@ -199,7 +199,6 @@ ScriptEditor AppSettings::scriptEditor = ScriptEditor::BUILTIN;
 std::string AppSettings::scriptEditorCommand;
 bool AppSettings::multiViewportEnabled = false;
 bool AppSettings::editorVSyncEnabled = true;
-bool AppSettings::emulateThreeButtonMouse = false;
 bool AppSettings::outputClearOnPlay = false;
 float AppSettings::uiScale = 1.0f;
 PanelVisibilitySettings AppSettings::panelVisibility;
@@ -405,9 +404,6 @@ bool AppSettings::loadSettings() {
             if (editorNode["vsync"]) {
                 editorVSyncEnabled = editorNode["vsync"].as<bool>();
             }
-            if (editorNode["emulate_three_button_mouse"]) {
-                emulateThreeButtonMouse = editorNode["emulate_three_button_mouse"].as<bool>();
-            }
             if (editorNode["output_clear_on_play"]) {
                 outputClearOnPlay = editorNode["output_clear_on_play"].as<bool>();
             }
@@ -567,7 +563,6 @@ bool AppSettings::saveSettings() {
         YAML::Node editorNode;
         editorNode["multi_viewport"] = multiViewportEnabled;
         editorNode["vsync"] = editorVSyncEnabled;
-        editorNode["emulate_three_button_mouse"] = emulateThreeButtonMouse;
         editorNode["output_clear_on_play"] = outputClearOnPlay;
         editorNode["ui_scale"] = uiScale;
         YAML::Node panelsNode;
@@ -865,14 +860,6 @@ bool AppSettings::getEditorVSyncEnabled() {
 
 void AppSettings::setEditorVSyncEnabled(bool enabled) {
     editorVSyncEnabled = enabled;
-}
-
-bool AppSettings::getEmulateThreeButtonMouse() {
-    return emulateThreeButtonMouse;
-}
-
-void AppSettings::setEmulateThreeButtonMouse(bool enabled) {
-    emulateThreeButtonMouse = enabled;
 }
 
 bool AppSettings::getOutputClearOnPlay() {
