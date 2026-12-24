@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "util/FileHash.h"
 #include "util/FileUtils.h"
 #include "util/PluginScripts.h"
 #include "util/ProjectUtils.h"
@@ -3643,33 +3644,30 @@ std::string editor::Factory::setAllComponents(EntityRegistry* scene, Entity enti
     return code.str();
 }
 
-std::string editor::Factory::bundleToFunctionName(const fs::path& bundlePath) {
+// toIdentifier drops accents and other scripts, so a hash tells those apart
+static std::string bundleToIdentifier(const fs::path& bundlePath) {
     fs::path noExt = bundlePath;
     noExt.replace_extension();
-    std::string pathStr = noExt.generic_string();
-    return "create_bundle_" + toIdentifier(pathStr);
+    const std::string pathStr = noExt.generic_string();
+    const bool ascii = std::all_of(pathStr.begin(), pathStr.end(), [](unsigned char c) { return c < 128; });
+    return editor::Factory::toIdentifier(pathStr) + (ascii ? "" : "_" + editor::hashText(pathStr));
+}
+
+std::string editor::Factory::bundleToFunctionName(const fs::path& bundlePath) {
+    return "create_bundle_" + bundleToIdentifier(bundlePath);
 }
 
 // a prefix bundleToFunctionName never produces, so the names cannot collide
 std::string editor::Factory::bundleToBuildFunctionName(const fs::path& bundlePath) {
-    fs::path noExt = bundlePath;
-    noExt.replace_extension();
-    std::string pathStr = noExt.generic_string();
-    return "build_bundle_" + toIdentifier(pathStr);
+    return "build_bundle_" + bundleToIdentifier(bundlePath);
 }
 
 std::string editor::Factory::bundleToResourcesFunctionName(const fs::path& bundlePath) {
-    fs::path noExt = bundlePath;
-    noExt.replace_extension();
-    std::string pathStr = noExt.generic_string();
-    return "bundle_resources_" + toIdentifier(pathStr);
+    return "bundle_resources_" + bundleToIdentifier(bundlePath);
 }
 
 std::string editor::Factory::bundleToFileName(const fs::path& bundlePath) {
-    fs::path noExt = bundlePath;
-    noExt.replace_extension();
-    std::string pathStr = noExt.generic_string();
-    return "bundle_" + toIdentifier(pathStr);
+    return "bundle_" + bundleToIdentifier(bundlePath);
 }
 
 std::string editor::Factory::sceneToFileName(uint32_t sceneId, const std::string& sceneName) {
