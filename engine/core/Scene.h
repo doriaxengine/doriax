@@ -69,6 +69,7 @@ namespace doriax{
 
         void init();
         Entity createDefaultCamera();
+        void endScriptEvents(Entity entity);
 
         // Engine::onPostUpdate runs between these two
         void updateBeforePostUpdate(double dt);
@@ -85,12 +86,18 @@ namespace doriax{
         }
 
         void onComponentRemoved(Entity entity, ComponentId componentId) override {
+            if (componentId == getComponentId<ScriptComponent>()) {
+                endScriptEvents(entity);
+            }
             for (auto const& pair : systems) {
                 pair.second->onComponentRemoved(entity, componentId);
             }
         }
 
         void onEntityDestroyed(Entity entity, Signature signature) override {
+            if (signature.test(getComponentId<ScriptComponent>())) {
+                endScriptEvents(entity);
+            }
             if (entity == viewCamera) {
                 viewCamera = NULL_ENTITY;
             }

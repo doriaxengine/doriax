@@ -17,6 +17,7 @@
 #include "subsystem/PhysicsSystem.h"
 #include "manager/BundleManager.h"
 #include "object/EntityHandle.h"
+#include "script/LuaBinding.h"
 #include "util/Color.h"
 #include <cmath>
 
@@ -78,6 +79,25 @@ Scene::~Scene(){
     auto cameras = getComponentArray<CameraComponent>();
     for (size_t i = 0; i < cameras->size(); i++) {
         delete cameras->getComponentFromIndex(i).framebuffer;
+    }
+}
+
+// a script does not run without its entity
+void Scene::endScriptEvents(Entity entity){
+    LuaBinding::cleanupLuaScripts(this, entity);
+
+    auto endEvents = [this](void* instance){
+        if (!instance) return;
+        const std::string tag = "_" + std::to_string(reinterpret_cast<std::uintptr_t>(instance)) + "_";
+        Engine::removeSubscriptionsByTag(tag);
+        removeSubscriptionsByTag(tag);
+    };
+    // not deleted, it may be the one that destroys the entity
+    for (const ScriptEntry& script : getComponent<ScriptComponent>(entity).scripts){
+        endEvents(script.instance);
+        for (const ScriptProperty& prop : script.properties){
+            endEvents(prop.ownedInstance);
+        }
     }
 }
 
