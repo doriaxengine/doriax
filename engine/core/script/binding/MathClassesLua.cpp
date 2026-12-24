@@ -40,6 +40,32 @@ static T constantCopy(){
     return Value;
 }
 
+// with a nil on the left a member function gets a null object, a free one gives an error
+template <class T, class U = T>
+static T subtract(const T& a, const U& b){
+    return a - b;
+}
+
+template <class T, class U = T>
+static T add(const T& a, const U& b){
+    return a + b;
+}
+
+template <class T, class U = T>
+static T divide(const T& a, const U& b){
+    return a / b;
+}
+
+template <class T, class U = T>
+static U multiply(const T& a, const U& b){
+    return a * b;
+}
+
+template <class T>
+static bool lessThan(const T& a, const T& b){
+    return a < b;
+}
+
 // for 2 * v Lua passes the number first, which member overloads can't take
 template <class T>
 static int vectorMul(lua_State* L){
@@ -197,12 +223,10 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addProperty("y", &Vector2::y, &Vector2::y)
         .addFunction("__tostring", &Vector2::toString)
         .addFunction("__eq", &Vector2::operator==)
-        .addFunction("__lt", &Vector2::operator<)
-        .addFunction("__sub", (Vector2 (Vector2::*)(const Vector2&) const)&Vector2::operator-)
-        .addFunction("__add", (Vector2 (Vector2::*)(const Vector2&) const)&Vector2::operator+)
-        .addFunction("__div", 
-            luabridge::overload<float>(&Vector2::operator/),
-            luabridge::overload<const Vector2&>(&Vector2::operator/))
+        .addFunction("__lt", &lessThan<Vector2>)
+        .addFunction("__sub", &subtract<Vector2>)
+        .addFunction("__add", &add<Vector2>)
+        .addFunction("__div", &divide<Vector2, float>, &divide<Vector2>)
         .addFunction("__mul", &vectorMul<Vector2>)
         .addFunction("__unm", (Vector2 (Vector2::*)() const)&Vector2::operator-)
         .addFunction("isValid", &Vector2::isValid)
@@ -246,12 +270,10 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addProperty("z", &Vector3::z, &Vector3::z)
         .addFunction("__tostring", &Vector3::toString)
         .addFunction("__eq", &Vector3::operator==)
-        .addFunction("__lt", &Vector3::operator<)
-        .addFunction("__sub", (Vector3 (Vector3::*)(const Vector3&) const)&Vector3::operator-)
-        .addFunction("__add", (Vector3 (Vector3::*)(const Vector3&) const)&Vector3::operator+)
-        .addFunction("__div", 
-            luabridge::overload<float>(&Vector3::operator/),
-            luabridge::overload<const Vector3&>(&Vector3::operator/))
+        .addFunction("__lt", &lessThan<Vector3>)
+        .addFunction("__sub", &subtract<Vector3>)
+        .addFunction("__add", &add<Vector3>)
+        .addFunction("__div", &divide<Vector3, float>, &divide<Vector3>)
         .addFunction("__mul", &vectorMul<Vector3>)
         .addFunction("__unm", (Vector3 (Vector3::*)() const)&Vector3::operator-)
         .addFunction("isValid", &Vector3::isValid)
@@ -296,12 +318,10 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addProperty("w", &Vector4::w, &Vector4::w)
         .addFunction("__tostring", &Vector4::toString)
         .addFunction("__eq", &Vector4::operator==)
-        .addFunction("__lt", &Vector4::operator<)
-        .addFunction("__sub", (Vector4 (Vector4::*)(const Vector4&) const)&Vector4::operator-)
-        .addFunction("__add", (Vector4 (Vector4::*)(const Vector4&) const)&Vector4::operator+)
-        .addFunction("__div", 
-            luabridge::overload<float>(&Vector4::operator/),
-            luabridge::overload<const Vector4&>(&Vector4::operator/))
+        .addFunction("__lt", &lessThan<Vector4>)
+        .addFunction("__sub", &subtract<Vector4>)
+        .addFunction("__add", &add<Vector4>)
+        .addFunction("__div", &divide<Vector4, float>, &divide<Vector4>)
         .addFunction("__mul", &vectorMul<Vector4>)
         .addFunction("__unm", (Vector4 (Vector4::*)() const)&Vector4::operator-)
         .addFunction("isValid", &Vector4::isValid)
@@ -362,9 +382,9 @@ void LuaBinding::registerMathClasses(lua_State *L){
                 float, float, float)>()
         .addFunction("__tostring", &Matrix3::toString)
         .addFunction("__eq", &Matrix3::operator==)
-        .addFunction("__sub", (Matrix3 (Matrix3::*)(const Matrix3&) const)&Matrix3::operator-)
-        .addFunction("__add", (Matrix3 (Matrix3::*)(const Matrix3&) const)&Matrix3::operator+)
-        .addFunction("__mul", (Matrix3 (Matrix3::*)(const Matrix3&) const)&Matrix3::operator*)
+        .addFunction("__sub", &subtract<Matrix3>)
+        .addFunction("__add", &add<Matrix3>)
+        .addFunction("__mul", &multiply<Matrix3>)
         .addFunction("row", &Matrix3::row)
         .addFunction("column", &Matrix3::column)
         .addFunction("set", &Matrix3::set)
@@ -399,9 +419,9 @@ void LuaBinding::registerMathClasses(lua_State *L){
                 float, float, float, float)>()
         .addFunction("__tostring", &Matrix4::toString)
         .addFunction("__eq", &Matrix4::operator==)
-        .addFunction("__sub", (Matrix4 (Matrix4::*)(const Matrix4&) const)&Matrix4::operator-)
-        .addFunction("__add", (Matrix4 (Matrix4::*)(const Matrix4&) const)&Matrix4::operator+)
-        .addFunction("__mul", (Matrix4 (Matrix4::*)(const Matrix4&) const)&Matrix4::operator*)
+        .addFunction("__sub", &subtract<Matrix4>)
+        .addFunction("__add", &add<Matrix4>)
+        .addFunction("__mul", &multiply<Matrix4>)
         .addFunction("row", &Matrix4::row)
         .addFunction("column", &Matrix4::column)
         .addFunction("set", &Matrix4::set)
@@ -455,11 +475,9 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addProperty("z", &Quaternion::z, &Quaternion::z)
         .addFunction("__tostring", &Quaternion::toString)
         .addFunction("__eq", &Quaternion::operator==)
-        .addFunction("__sub", (Quaternion (Quaternion::*)(const Quaternion&) const)&Quaternion::operator-)
-        .addFunction("__add", (Quaternion (Quaternion::*)(const Quaternion&) const)&Quaternion::operator+)
-        .addFunction("__mul",
-            luabridge::overload<const Quaternion&>(&Quaternion::operator*),
-            luabridge::overload<const Vector3&>(&Quaternion::operator*))
+        .addFunction("__sub", &subtract<Quaternion>)
+        .addFunction("__add", &add<Quaternion>)
+        .addFunction("__mul", &multiply<Quaternion>, &multiply<Quaternion, Vector3>)
         .addFunction("__unm", (Quaternion (Quaternion::*)() const)&Quaternion::operator-)
         .addFunction("fromEulerAngles", &Quaternion::fromEulerAngles)
         .addFunction("fromAxes", 

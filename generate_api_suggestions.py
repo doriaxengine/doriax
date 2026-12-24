@@ -27,6 +27,8 @@ import textwrap
 # Metamethods Lua stubs type, by their LuaLS name
 LUA_OPERATORS = {'__add': 'add', '__sub': 'sub', '__mul': 'mul', '__div': 'div', '__unm': 'unm'}
 RE_OPERATOR = re.compile(r'([A-Za-z0-9_:<>]+)\s*[&*]?\s+operator\s*([+\-*/])\s*\(([^)]*)\)')
+# &divide<Vector3, float>, the last type is the operand
+RE_FREE_OPERATOR = re.compile(r'&\w+<(?:\w+,\s*)?(\w+)>')
 
 RE_NAMESPACE_BEGIN = re.compile(r'\.beginNamespace\(\s*"([^"]+)"\s*\)')
 RE_NAMESPACE_END = re.compile(r'\.endNamespace\(\)')
@@ -247,7 +249,10 @@ def parse_binding_file(filepath):
                 operator = APISymbol(fname, 'Operator', '', current_lua_name)
                 text = _binding_text(lines, index)
                 # vectorMul takes a number or a vector
-                operator.overloads = [['float'], [current_class]] if 'vectorMul<' in text else _bound_type_lists(text)
+                if 'vectorMul<' in text:
+                    operator.overloads = [['float'], [current_class]]
+                else:
+                    operator.overloads = [[t] for t in RE_FREE_OPERATOR.findall(text)] or _bound_type_lists(text)
                 symbols.append(operator)
             if not fname.startswith('__'):
                 method = APISymbol(
