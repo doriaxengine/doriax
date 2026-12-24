@@ -1127,7 +1127,11 @@ void editor::Exporter::setError(const std::string& message) {
     std::lock_guard<std::mutex> lock(progressMutex);
     progress.failed = true;
     progress.errorMessage = message;
-    Out::error("Export failed: %s", message.c_str());
+    if (isCancelled()) {
+        Out::warning("Export cancelled");
+    } else {
+        Out::error("Export failed: %s", message.c_str());
+    }
 }
 
 editor::ExportProgress editor::Exporter::getProgress() const {

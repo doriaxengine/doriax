@@ -1186,9 +1186,13 @@ void ExportWindow::drawProgress() {
 
     if (progress.failed) {
         ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
-        ImGui::TextWrapped(ICON_FA_CIRCLE_XMARK " Export failed: %s", progress.errorMessage.c_str());
-        ImGui::PopStyleColor();
+        if (m_exporter.isCancelled()) {
+            ImGui::TextUnformatted("Export cancelled.");
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+            ImGui::TextWrapped(ICON_FA_CIRCLE_XMARK " Export failed: %s", progress.errorMessage.c_str());
+            ImGui::PopStyleColor();
+        }
         ImGui::Spacing();
 
         float windowWidth = ImGui::GetWindowSize().x;
