@@ -1897,6 +1897,23 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 sceneProject->sceneRender->clearTrackPointSelection();
                 sceneProject->sceneRender->clearBody2DPointSelection();
                 project->selectObjectsByRect(sceneId, clickStartPos, clickEndPos);
+
+                // a collapsed parent stands for what it holds, as for a click
+                std::vector<uint32_t> boxedScenes = project->getChildScenes(sceneId);
+                boxedScenes.push_back(sceneId);
+                for (uint32_t boxedScene : boxedScenes) {
+                    const std::vector<Entity> boxed = project->getSelectedEntities(boxedScene);
+                    std::vector<Entity> resolved = boxed;
+                    for (Entity& entity : resolved) {
+                        entity = resolveStructureSelection(sceneId, boxedScene, entity);
+                    }
+                    if (resolved == boxed) continue;
+
+                    project->clearSelectedEntities(boxedScene);
+                    for (Entity entity : resolved) {
+                        project->addSelectedEntity(boxedScene, entity);
+                    }
+                }
             }
 
             sceneProject->sceneRender->mouseReleaseEvent(x, y);
