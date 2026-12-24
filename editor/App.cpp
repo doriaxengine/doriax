@@ -1788,6 +1788,13 @@ void editor::App::setup() {
 
     io.ConfigWindowsMoveFromTitleBarOnly = true;
 
+#ifdef __linux__
+    // the one of ImGui waits for the browser
+    ImGui::GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, const char* path) {
+        return ExternalEditor::launch({"xdg-open", path});
+    };
+#endif
+
     // Persist the docking layout next to settings.yaml at a stable absolute
     // path, so it survives restarts regardless of the working directory or
     // build type. (initializeSettings() above has already set the config dir.)
