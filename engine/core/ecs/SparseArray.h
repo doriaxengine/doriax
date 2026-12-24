@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 #include "Entity.h"
+#include "Export.h"
 
 namespace doriax {
 
@@ -33,6 +34,11 @@ namespace doriax {
         std::vector<Page> pages;
         std::unordered_map<Entity, uint32_t> farIndices;
 
+        size_t findFar(Entity entity) const {
+            auto it = farIndices.find(entity);
+            return (it != farIndices.end()) ? it->second : NONE;
+        }
+
     public:
         static constexpr size_t NONE = std::numeric_limits<size_t>::max();
 
@@ -43,23 +49,15 @@ namespace doriax {
         SparseArray(SparseArray&&) = default;
         SparseArray& operator=(SparseArray&&) = default;
 
-        size_t find(Entity entity) const {
+        DORIAX_FORCE_INLINE size_t find(Entity entity) const {
             size_t page = entity >> PAGE_BITS;
             if (page < pages.size()){
-                if (const uint32_t* slots = pages[page].slots.get()){
-                    uint32_t index = slots[entity & (PAGE_SLOTS - 1)];
-                    if (index != EMPTY){
-                        return index;
-                    }
-                }
-            }else if (page >= MAX_PAGES){
-                auto it = farIndices.find(entity);
-                if (it != farIndices.end()){
-                    return it->second;
-                }
+                const uint32_t* slots = pages[page].slots.get();
+                uint32_t index = slots ? slots[entity & (PAGE_SLOTS - 1)] : EMPTY;
+                return (index != EMPTY) ? index : NONE;
             }
 
-            return NONE;
+            return (page < MAX_PAGES) ? NONE : findFar(entity);
         }
 
         bool contains(Entity entity) const {

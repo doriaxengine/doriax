@@ -118,9 +118,13 @@ namespace doriax {
             return slot - (std::lower_bound(removedSlots.begin(), removedSlots.end(), slot) - removedSlots.begin());
         }
 
+        DORIAX_FORCE_INLINE size_t toSlot(size_t index) const {
+            return removedSlots.empty() ? index : skipRemoved(index);
+        }
+
         // removed slot k has (slot - k) live slots before it
-        size_t toSlot(size_t index) const {
-            if (removedSlots.empty() || index < removedSlots.front()) {
+        size_t skipRemoved(size_t index) const {
+            if (index < removedSlots.front()) {
                 return index;
             }
             size_t slot;
@@ -170,6 +174,11 @@ namespace doriax {
                 }
             }
             return low;
+        }
+
+        [[noreturn]] static void failIndex(size_t index) {
+            Log::error("Retrieving non-existent component: index %zu", index);
+            throw std::out_of_range("Retrieving non-existent component");
         }
 
         template<typename... Args>
@@ -492,10 +501,9 @@ namespace doriax {
             return &componentArray[toSlot(index)];
         }
 
-        T& getComponentFromIndex(size_t index) {
+        DORIAX_FORCE_INLINE T& getComponentFromIndex(size_t index) {
             if (index >= size()){
-                Log::error("Retrieving non-existent component: index %zu", index);
-                throw std::out_of_range("Retrieving non-existent component");
+                failIndex(index);
             }
 
             return componentArray[toSlot(index)];
@@ -512,7 +520,7 @@ namespace doriax {
             return toIndex(slot);
         }
 
-        Entity getEntity(size_t index){
+        DORIAX_FORCE_INLINE Entity getEntity(size_t index){
             if (index >= size()){
                 Log::error("Entity not found");
                 return NULL_ENTITY;
@@ -521,8 +529,8 @@ namespace doriax {
             return indexToEntityMap[toSlot(index)];
         }
 
-        size_t size(){
-            return componentArray.size() - removedSlots.size();
+        DORIAX_FORCE_INLINE size_t size(){
+            return removedSlots.empty() ? componentArray.size() : componentArray.size() - removedSlots.size();
         }
 
         void* entityDestroyed(Entity entity) override {

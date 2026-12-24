@@ -18,4 +18,11 @@
     #define DORIAX_API
 #endif
 
+// for small functions of the loops over every entity
+#if defined(_MSC_VER)
+    #define DORIAX_FORCE_INLINE __forceinline
+#else
+    #define DORIAX_FORCE_INLINE inline __attribute__((always_inline))
+#endif
+
 #endif // DORIAX_EXPORT_H
