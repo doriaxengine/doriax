@@ -2437,8 +2437,13 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     JPH::BodyInterface &body_interface = getBodyInterface3D();
 
     if(body.overrideMassProperties){
-        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
-        settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3(body.solidBoxSize.x, body.solidBoxSize.y, body.solidBoxSize.z), body.solidBoxDensity);
+        const Vector3& size = body.solidBoxSize;
+        if (size.x > 0.0f && size.y > 0.0f && size.z > 0.0f && body.solidBoxDensity > 0.0f){
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+            settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3(size.x, size.y, size.z), body.solidBoxDensity);
+        }else if (joltType != JPH::EMotionType::Static){
+            Log::error("Cannot override the mass of 3D Body entity %u: solid box size and density must be greater than zero", entity);
+        }
     }
 
     JPH::Body* jbody = body_interface.CreateBody(settings);
