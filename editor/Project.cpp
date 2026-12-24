@@ -10767,18 +10767,28 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
             const Vector3* corners = aabb.getCorners();
 
             bool inside = true;
+            float minDepth = FLT_MAX;
+            float maxDepth = -FLT_MAX;
             for (int c = 0; c < 8; c++){
                 Vector4 clipCorner = vpMatrix * transform.modelMatrix * Vector4(corners[c], 1.0);
-                Vector3 ndcCorner = Vector3(clipCorner) / clipCorner.w;
-
                 // behind the camera it would land mirrored
-                if (clipCorner.w <= 0.0f || !(ndcCorner.x >= minRect.x && ndcCorner.x <= maxRect.x && ndcCorner.y >= minRect.y && ndcCorner.y <= maxRect.y)){
+                if (clipCorner.w <= 0.0f){
+                    inside = false;
+                    break;
+                }
+
+                Vector3 ndcCorner = Vector3(clipCorner) / clipCorner.w;
+                minDepth = std::min(minDepth, ndcCorner.z);
+                maxDepth = std::max(maxDepth, ndcCorner.z);
+
+                if (!(ndcCorner.x >= minRect.x && ndcCorner.x <= maxRect.x && ndcCorner.y >= minRect.y && ndcCorner.y <= maxRect.y)){
                     inside = false;
                     break;
                 }
             }
 
-            if (inside){
+            // all of it past a clip plane is not drawn
+            if (inside && minDepth <= 1.0f && maxDepth >= -1.0f){
                 addSelectedEntity(sceneId, entity);
                 found = true;
             }
