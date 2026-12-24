@@ -995,18 +995,17 @@ void main(){
         alpha = 1.0;
     }
 
+    #ifdef HAS_FOG
+        // the scene seen through was fogged when it was drawn, the water fogs only its own share
+        color = getFogColor(color, coverage);
+    #endif
+
     if (water.flags.w > 0.5){
         // the eye is in the water, which fades the surface as underwater.frag fades the scene
         vec3 transmittance = exp(-getExtinction(depthFade) * eyeDistance);
         color = (color + transmitted) * transmittance + water.deepColor.rgb * bodyLight * (1.0 - transmittance);
         transmitted = vec3(0.0);
-        coverage = vec3(1.0);
     }
-
-    #ifdef HAS_FOG
-        // the scene seen through was fogged when it was drawn, the water fogs only its own share
-        color = getFogColor(color, coverage);
-    #endif
 
     // after the derivatives, which a discarded neighbor would spoil
     if (isExcluded(v_position)){
