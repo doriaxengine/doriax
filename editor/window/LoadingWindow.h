@@ -20,6 +20,7 @@ namespace doriax::editor {
         ~LoadingWindow();
 
         void show();
+        bool isOpen() const { return wasShowing; }
 
     private:
         void drawProjectOverlay(const std::string& status);

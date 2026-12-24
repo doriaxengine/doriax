@@ -2037,7 +2037,8 @@ void editor::App::show(){
         }
     }
 
-    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+    const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    if (!popupOpen) {
         if (resourcesWindow->isFocused() || spriteSheetWindow->isFocused()) {
             lastFocusedWindow = LastFocusedWindow::Resources;
         } else if (codeEditor->isFocused()) {
@@ -2057,8 +2058,8 @@ void editor::App::show(){
     bool isUndo = !playKeys && !io.WantTextInput && (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift);
     bool isRedo = !playKeys && !io.WantTextInput && ((io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && io.KeyShift));
 
-    const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    if (!popupOpen) {
+    // the loading window comes with each edit of a shader
+    if (!popupOpen || loadingWindow->isOpen()) {
         if (!playKeys && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (ImGui::GetIO().KeyShift) {
                 // Save scenes, scripts, and project configuration together.
@@ -2067,7 +2068,9 @@ void editor::App::show(){
                 saveFunc();
             }
         }
+    }
 
+    if (!popupOpen) {
         if (!playKeys && io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_K, false))
             searchDialog.open();
 
