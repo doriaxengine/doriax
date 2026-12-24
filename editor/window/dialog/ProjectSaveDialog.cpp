@@ -5,6 +5,7 @@
 #include "ProjectSaveDialog.h"
 #include "util/FileDialogs.h"
 #include "util/FileUtils.h"
+#include "util/Util.h"
 #include "Backend.h"
 #include "window/Widgets.h"
 #include "external/IconsFontAwesome6.h"
@@ -84,12 +85,17 @@ void ProjectSaveDialog::show() {
         bool canSave = !projectName.empty() && !m_projectPath.empty();
         
         // Check if the selected directory is empty if it exists
-        if (!m_projectPath.empty() && std::filesystem::exists(m_projectPath)) {
-            if (!std::filesystem::is_empty(m_projectPath)) {
-                canSave = false;
-                ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), 
-                                  "Selected directory is not empty.");
-            }
+        const char* refused = nullptr;
+        std::error_code ec;
+        if (!m_projectPath.empty() && std::filesystem::exists(m_projectPath, ec)) {
+            const bool empty = std::filesystem::is_empty(m_projectPath, ec);
+            if (ec) refused = "Selected directory cannot be read.";
+            else if (!empty) refused = "Selected directory is not empty.";
+            else if (Util::isInsidePath(m_projectPath, Backend::getApp().getProject()->getProjectPath())) refused = "Selected directory is inside the project.";
+        }
+        if (refused) {
+            canSave = false;
+            ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "%s", refused);
         }
 
         ImGui::Separator();

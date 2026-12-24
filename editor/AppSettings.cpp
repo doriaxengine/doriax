@@ -306,7 +306,8 @@ bool AppSettings::loadSettings() {
         // Load last project path
         if (settingsData["last_project_path"]) {
             std::string path = settingsData["last_project_path"].as<std::string>();
-            if (!path.empty() && std::filesystem::exists(path)) {
+            std::error_code ec;
+            if (!path.empty() && std::filesystem::exists(path, ec)) {
                 lastProjectPath = std::filesystem::path(path);
             }
         }
@@ -337,7 +338,8 @@ bool AppSettings::loadSettings() {
         if (settingsData["recent_projects"]) {
             for (const auto& path : settingsData["recent_projects"]) {
                 std::string pathStr = path.as<std::string>();
-                if (!pathStr.empty() && std::filesystem::exists(pathStr)) {
+                std::error_code ec;
+                if (!pathStr.empty() && std::filesystem::exists(pathStr, ec)) {
                     recentProjects.push_back(std::filesystem::path(pathStr));
                 }
             }
@@ -479,7 +481,8 @@ bool AppSettings::saveSettings() {
         // Update settings data
         
         // Project settings
-        if (!lastProjectPath.empty() && std::filesystem::exists(lastProjectPath)) {
+        std::error_code ec;
+        if (!lastProjectPath.empty() && std::filesystem::exists(lastProjectPath, ec)) {
             settingsData["last_project_path"] = lastProjectPath.string();
         } else {
             settingsData.remove("last_project_path");
@@ -691,7 +694,8 @@ std::vector<std::filesystem::path> AppSettings::getRecentProjects() {
 }
 
 void AppSettings::addToRecentProjects(const std::filesystem::path& path, bool needSave) {
-    if (path.empty() || !std::filesystem::exists(path)) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::exists(path, ec)) {
         return;
     }
     

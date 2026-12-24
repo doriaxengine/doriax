@@ -230,7 +230,8 @@ void editor::App::openProjectFunc(){
         if (selectedDir.empty()) return;
 
         const std::filesystem::path projectDir = FileUtils::pathFromUtf8(selectedDir);
-        if (!std::filesystem::exists(projectDir / "project.yaml")) {
+        std::error_code ec;
+        if (!std::filesystem::exists(projectDir / "project.yaml", ec)) {
             registerAlert("Error", "The selected directory is not a valid project. No project.yaml file found!");
             return;
         }
@@ -2574,7 +2575,8 @@ void editor::App::loadStartupProject() {
 
     const auto lastProjectPath = startupProjectDirectory();
 
-    if (!lastProjectPath.empty() && std::filesystem::exists(lastProjectPath)) {
+    std::error_code ec;
+    if (!lastProjectPath.empty() && std::filesystem::exists(lastProjectPath, ec)) {
         if (project.loadProject(lastProjectPath)) {
             Out::info("Loaded last opened project: \"%s\"", lastProjectPath.string().c_str());
         } else {
