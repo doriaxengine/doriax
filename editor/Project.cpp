@@ -1302,12 +1302,13 @@ void editor::Project::linkMaterialFile(uint32_t sceneId, Entity entity, unsigned
 }
 
 bool editor::Project::isMaterialFileLinked(uint32_t sceneId, Entity entity, unsigned int submeshIndex) const {
-    return materialFileLinks.find(MaterialLinkKey{sceneId, entity, submeshIndex}) != materialFileLinks.end();
+    auto it = materialFileLinks.find(MaterialLinkKey{sceneId, entity, submeshIndex});
+    return it != materialFileLinks.end() && !it->second.missing;
 }
 
 std::string editor::Project::getMaterialFilePath(uint32_t sceneId, Entity entity, unsigned int submeshIndex) const {
     auto it = materialFileLinks.find(MaterialLinkKey{sceneId, entity, submeshIndex});
-    if (it != materialFileLinks.end()) {
+    if (it != materialFileLinks.end() && !it->second.missing) {
         return it->second.filePath;
     }
     return {};
@@ -3417,12 +3418,12 @@ void editor::Project::refreshLinkedMaterials(bool force) {
         }
 
         fs::path absolutePath = projectPath / linkEntry.filePath;
-        if (!fs::exists(absolutePath)) {
-            staleKeys.push_back(key);
+        std::error_code ec;
+        linkEntry.missing = !fs::exists(absolutePath, ec);
+        if (linkEntry.missing) {
             continue;
         }
 
-        std::error_code ec;
         auto writeTime = fs::last_write_time(absolutePath, ec);
         if (ec) {
             continue;

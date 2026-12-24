@@ -537,6 +537,7 @@ namespace doriax::editor{
         struct MaterialLinkEntry {
             std::string filePath;
             std::filesystem::file_time_type lastWriteTime;
+            bool missing = false; // the link comes back with the file
         };
 
         std::filesystem::path projectPath;
