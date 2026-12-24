@@ -4,10 +4,12 @@
 #pragma once
 
 #include "command/Command.h"
+#include "command/type/DeleteFileCmd.h"
 #include "Project.h"
 #include <vector>
 #include <string>
 #include <map>
+#include <memory>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -29,7 +31,10 @@ namespace doriax::editor{
         std::vector<FileCopyData> files;
         bool copy;
         std::map<fs::path, uint32_t> sceneIds;
+        // Undone copies, with the edits made in them since
+        std::unique_ptr<DeleteFileCmd> trashed;
 
+        void revert();
         void remapPaths(const fs::path& from, const fs::path& to, bool isDir, const std::string& extension);
         void assignNewSceneIds(const fs::path& sourcePath, const fs::path& copyPath, bool isDir);
 

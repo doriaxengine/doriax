@@ -123,6 +123,12 @@ void editor::CopyFileCmd::assignNewSceneIds(const fs::path& sourcePath, const fs
 }
 
 bool editor::CopyFileCmd::execute(){
+    if (trashed){
+        trashed->undo();
+        trashed.reset();
+        return true;
+    }
+
     bool touchedShaderSource = false;
     bool changed = false;
 
@@ -147,7 +153,7 @@ bool editor::CopyFileCmd::execute(){
 
             if (isDir && Util::isInsidePath(fs::weakly_canonical(fdata.targetDirectory), fs::weakly_canonical(sourceFs))) {
                 Out::error("Cannot %s \"%s\" into itself", copy ? "copy" : "move", FileUtils::pathToUtf8(fdata.filename).c_str());
-                undo();
+                revert();
                 return false;
             }
 
@@ -188,7 +194,7 @@ bool editor::CopyFileCmd::execute(){
             changed = true;
         } catch (const fs::filesystem_error& e) {
             Out::error("Cannot %s \"%s\": %s", copy ? "copy" : "move", FileUtils::pathToUtf8(fdata.filename).c_str(), e.what());
-            undo();
+            revert();
             return false;
         }
     }
@@ -201,6 +207,15 @@ bool editor::CopyFileCmd::execute(){
 }
 
 void editor::CopyFileCmd::undo(){
+    if (copy && project){
+        trashed = std::make_unique<DeleteFileCmd>(project, getTargetPaths(), project->getProjectPath());
+        trashed->execute();
+    }else{
+        revert();
+    }
+}
+
+void editor::CopyFileCmd::revert(){
     bool touchedShaderSource = false;
 
     std::vector<std::pair<fs::path, fs::path>> moves;

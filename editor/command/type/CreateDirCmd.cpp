@@ -3,29 +3,31 @@
 
 #include "CreateDirCmd.h"
 
+#include "Out.h"
+#include "util/FileUtils.h"
+
 using namespace doriax;
 
-editor::CreateDirCmd::CreateDirCmd(std::string dirName, std::string dirPath){
-    this->directory = fs::path(dirPath) / fs::path(dirName);
+editor::CreateDirCmd::CreateDirCmd(Project* project, const fs::path& directory)
+    : directory(directory), deleteCmd(project, {directory}, project->getProjectPath()){
 }
 
 bool editor::CreateDirCmd::execute(){
-    try {
-        fs::create_directory(directory);
-    } catch (const fs::filesystem_error& e) {
-        printf("Error: Creating directory %s: %s\n", directory.string().c_str(), e.what());
-        return false;
+    if (created){
+        deleteCmd.undo();
+        return true;
     }
 
-    return true;
+    std::error_code ec;
+    created = fs::create_directory(directory, ec);
+    if (ec){
+        Out::error("Cannot create \"%s\": %s", FileUtils::pathToUtf8(directory.filename()).c_str(), ec.message().c_str());
+    }
+    return created;
 }
 
 void editor::CreateDirCmd::undo(){
-    try {
-        fs::remove_all(directory);
-    } catch (const fs::filesystem_error& e) {
-        printf("Error: Undo creating directory %s: %s\n", directory.string().c_str(), e.what());
-    }
+    deleteCmd.execute();
 }
 
 bool editor::CreateDirCmd::mergeWith(editor::Command* otherCommand){

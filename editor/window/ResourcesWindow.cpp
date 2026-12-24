@@ -2194,7 +2194,7 @@ void editor::ResourcesWindow::handleNewItem(){
                         ImGui::OpenPopup("Name Already Exists");
                     } else {
                         if (isFolder) {
-                            project->getProjectCommandHistory()->addCommand(new CreateDirCmd(newItemPath.filename().string(), newItemDirectory.string()));
+                            project->getProjectCommandHistory()->addCommand(new CreateDirCmd(project, newItemPath));
                         } else {
                             project->getProjectCommandHistory()->addCommand(new CreateFileCmd(project, newItemPath, content));
                         }

@@ -4,8 +4,8 @@
 #pragma once
 
 #include "command/Command.h"
-#include <vector>
-#include <string>
+#include "command/type/DeleteFileCmd.h"
+#include "Project.h"
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -17,9 +17,12 @@ namespace doriax::editor{
     private:
 
         fs::path directory;
+        // Undo trashes the folder, with what was saved in it since
+        DeleteFileCmd deleteCmd;
+        bool created = false;
 
     public:
-        CreateDirCmd(std::string dirName, std::string dirPath);
+        CreateDirCmd(Project* project, const fs::path& directory);
 
         bool execute() override;
         void undo() override;

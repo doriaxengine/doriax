@@ -4272,7 +4272,10 @@ ActionResult EditorActionExecutor::createFolder(const Json& arguments) {
     if (isInProjectTrash(project, parentRel / name)) {
         return failResult("The folder would be in the project trash.");
     }
-    project->getProjectCommandHistory()->addCommandNoMerge(new CreateDirCmd(name, parentFull.string()));
+    if (fs::is_directory(parentFull / name)) return okResult("The folder already exists.");
+    if (!project->getProjectCommandHistory()->addCommandNoMerge(new CreateDirCmd(project, parentFull / name))) {
+        return failResult("The folder could not be created.");
+    }
     if (resourcesWindow) resourcesWindow->refreshCurrentDirectory();
     return okResult("Created folder through the project command history.");
 }
