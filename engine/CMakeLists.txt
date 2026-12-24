@@ -64,7 +64,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     else()
         set(DORIAX_VSYNC_ENABLED_VALUE 0)
     endif()
-    add_definitions("-DDORIAX_VSYNC_ENABLED=${DORIAX_VSYNC_ENABLED_VALUE}")
 
     if(NOT DEFINED DORIAX_WINDOW_WIDTH)
         set(DORIAX_WINDOW_WIDTH 960)
@@ -94,18 +93,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(DORIAX_WINDOW_RESIZABLE_VALUE 1)
     else()
         set(DORIAX_WINDOW_RESIZABLE_VALUE 0)
-    endif()
-    add_definitions("-DDEFAULT_WINDOW_WIDTH=${DORIAX_WINDOW_WIDTH}")
-    add_definitions("-DDEFAULT_WINDOW_HEIGHT=${DORIAX_WINDOW_HEIGHT}")
-    add_definitions("-DDORIAX_WINDOW_MODE=${DORIAX_WINDOW_MODE}")
-    add_definitions("-DDORIAX_WINDOW_RESIZABLE=${DORIAX_WINDOW_RESIZABLE_VALUE}")
-    add_definitions("-DDORIAX_WINDOW_TITLE=\"${DORIAX_WINDOW_TITLE}\"")
-    add_definitions("-DDORIAX_STORAGE_ID=\"${DORIAX_STORAGE_ID}\"")
-    # X11 class / Wayland app_id (APP_NAME is a plain identifier, safe to quote).
-    # Desktop environments match it against <APP_NAME>.desktop for the app icon.
-    add_definitions("-DDORIAX_APP_ID=\"${APP_NAME}\"")
-    if(DORIAX_WINDOW_ICON AND EXISTS "${PROJECT_ROOT}/app_icon.h")
-        add_definitions("-DDORIAX_WINDOW_ICON")
     endif()
 
     # Per-project HybridArray capacities (SceneMaxValues) are injected here by the
@@ -1224,6 +1211,26 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     # and window icon). Other platforms set the window icon at runtime instead.
     if(WIN32 AND EXISTS "${PROJECT_ROOT}/app_icon.rc")
         list(APPEND PLATFORM_SOURCE ${PROJECT_ROOT}/app_icon.rc)
+    endif()
+
+    # Window settings go to the platform code only: a change
+    # in one of them does not build the whole engine again
+    set(PLATFORM_CODE ${PLATFORM_SOURCE})
+    list(FILTER PLATFORM_CODE INCLUDE REGEX "\\.(cpp|m|mm)$")
+    set_property(SOURCE ${PLATFORM_CODE} APPEND PROPERTY COMPILE_DEFINITIONS
+        "DORIAX_VSYNC_ENABLED=${DORIAX_VSYNC_ENABLED_VALUE}"
+        "DEFAULT_WINDOW_WIDTH=${DORIAX_WINDOW_WIDTH}"
+        "DEFAULT_WINDOW_HEIGHT=${DORIAX_WINDOW_HEIGHT}"
+        "DORIAX_WINDOW_MODE=${DORIAX_WINDOW_MODE}"
+        "DORIAX_WINDOW_RESIZABLE=${DORIAX_WINDOW_RESIZABLE_VALUE}"
+        "DORIAX_WINDOW_TITLE=\"${DORIAX_WINDOW_TITLE}\""
+        "DORIAX_STORAGE_ID=\"${DORIAX_STORAGE_ID}\""
+        # X11 class / Wayland app_id (APP_NAME is a plain identifier, safe to quote).
+        # Desktop environments match it against <APP_NAME>.desktop for the app icon.
+        "DORIAX_APP_ID=\"${APP_NAME}\""
+    )
+    if(DORIAX_WINDOW_ICON AND EXISTS "${PROJECT_ROOT}/app_icon.h")
+        set_property(SOURCE ${PLATFORM_CODE} APPEND PROPERTY COMPILE_DEFINITIONS DORIAX_WINDOW_ICON)
     endif()
 
     set(all_code_files
