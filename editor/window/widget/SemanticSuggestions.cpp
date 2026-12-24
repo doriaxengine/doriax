@@ -44,15 +44,17 @@ void SemanticSuggestions::ClearSnippets() {
     snippets.clear();
 }
 
-void SemanticSuggestions::UpdateDocumentWords(const std::vector<std::string>& lines) {
+void SemanticSuggestions::UpdateDocumentWords(const std::vector<std::string>& lines, int typedLine, int typedColumn) {
     documentWords.clear();
 
-    for (const auto& line : lines) {
+    for (int l = 0; l < static_cast<int>(lines.size()); ++l) {
+        const auto& line = lines[l];
         size_t i = 0;
         while (i < line.size()) {
             if (isWordChar(line[i])) {
                 size_t start = i;
                 while (i < line.size() && isWordChar(line[i])) ++i;
+                if (l == typedLine && static_cast<int>(start) == typedColumn) continue;
                 std::string word = line.substr(start, i - start);
                 // Only add identifiers with at least 2 characters; skip numbers and
                 // words already covered by keyword/type/builtin sources (avoids duplicates)
@@ -304,6 +306,7 @@ std::vector<SuggestionItem> SemanticSuggestions::GetSuggestions(const Suggestion
         }
     }
     results = std::move(unique);
+    wholeWord = !context.manualInvoke && seen.count(query) > 0;
 
     // Remove the exact match of what's being typed (snippets stay — they expand to more text)
     results.erase(

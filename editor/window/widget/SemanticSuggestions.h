@@ -81,7 +81,8 @@ namespace doriax::editor {
         void ClearSnippets();
 
         // Document context
-        void UpdateDocumentWords(const std::vector<std::string>& lines);
+        // The word being typed, at this line and column, is not one of them
+        void UpdateDocumentWords(const std::vector<std::string>& lines, int typedLine, int typedColumn);
         void AddSymbol(const std::string& name, SuggestionKind kind, const std::string& detail = "", const std::string& parentType = "", const std::string& typeInfo = "", const std::string& namespaceName = "");
         void ClearSymbols();
 
@@ -105,6 +106,9 @@ namespace doriax::editor {
         // Core functionality
         std::vector<SuggestionItem> GetSuggestions(const SuggestionContext& context);
 
+        // True if the typed word was itself one of the last suggestions
+        bool IsWholeWord() const { return wholeWord; }
+
         // UI helpers
         static const char* GetKindIcon(SuggestionKind kind);
         static ImVec4 GetKindColor(SuggestionKind kind);
@@ -116,6 +120,8 @@ namespace doriax::editor {
         int maxSuggestions;
         bool fuzzyMatching;
         bool caseSensitive;
+
+        bool wholeWord = false;
 
         // Word sources
         std::unordered_set<std::string> keywords;

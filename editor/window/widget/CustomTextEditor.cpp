@@ -2542,7 +2542,6 @@ void CustomTextEditor::TriggerAutoComplete(bool manualInvoke) {
     autoCompleteAnchor = cursors[primaryCursor].position;
     updateSuggestions(manualInvoke);
     showAutoComplete = !currentSuggestions.empty();
-    suggestionIndex = 0;
     scrollToSuggestion = true; // scroll back to top when the popup opens or refilters
 }
 
@@ -2948,11 +2947,11 @@ void CustomTextEditor::updateSuggestions(bool manualInvoke) {
         return;
     }
 
-    suggestions->UpdateDocumentWords(lines);
+    autoCompleteAnchor = findWordStart(cursors[primaryCursor].position);
+    suggestions->UpdateDocumentWords(lines, autoCompleteAnchor.line, autoCompleteAnchor.column);
 
     SuggestionContext ctx = buildSuggestionContext();
     ctx.manualInvoke = manualInvoke;
-    autoCompleteAnchor = findWordStart(cursors[primaryCursor].position);
 
     currentSuggestions = suggestions->GetSuggestions(ctx);
 
@@ -2962,9 +2961,10 @@ void CustomTextEditor::updateSuggestions(bool manualInvoke) {
     }
 
     // Every refilter re-ranks the list, so the selection snaps back to the best
-    // match at the top, like VSCode does on each keystroke
+    // match at the top, like VSCode does on each keystroke. A whole word has none
+    // selected, so Enter starts a new line
     if (!currentSuggestions.empty()) {
-        suggestionIndex = 0;
+        suggestionIndex = suggestions->IsWholeWord() ? -1 : 0;
         scrollToSuggestion = true;
     }
 }
@@ -3069,7 +3069,10 @@ void CustomTextEditor::handleKeyboardInput() {
             scrollToSuggestion = true;
             return;
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Tab)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter) && suggestionIndex < 0) {
+            CloseAutoComplete();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Tab)) {
+            suggestionIndex = std::max(0, suggestionIndex);
             applySuggestion();
             return;
         }
@@ -3687,6 +3690,7 @@ void CustomTextEditor::handleTextInput() {
                     }
                     mergeCursors();
                     handled = true;
+                    if (showAutoComplete) CloseAutoComplete();
 
                     if (ch == ')' && showParamHint) {
                         updateParamHint();
@@ -4432,7 +4436,7 @@ void CustomTextEditor::renderSuggestions(const ImVec2& origin) {
             ImGui::PopStyleColor(3);
 
             // Scroll to selected item only if navigation occurred
-            if (selected && scrollToSuggestion) {
+            if (scrollToSuggestion && i == std::max(0, suggestionIndex)) {
                 ImGui::SetScrollHereY();
             }
 
