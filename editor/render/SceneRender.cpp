@@ -2416,11 +2416,12 @@ void editor::SceneRender::clearOccluderPointSelection(){
 int editor::SceneRender::hitTestOccluderPoint(Entity entity, float x, float y){
     if (!scene->getComponentArray<Occluder2DComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
 
     Occluder2DComponent& occluder = scene->getComponent<Occluder2DComponent>(entity);
     Transform& transform = scene->getComponent<Transform>(entity);
 
-    if (occluder.shape != Occluder2DShape::POLYGON) return -1;
+    if (!occluder.enabled || occluder.shape != Occluder2DShape::POLYGON) return -1;
 
     Ray ray = camera->screenToRay(x, y);
     RayReturn rr = ray.intersects(Plane(Vector3(0, 0, 1), transform.worldPosition));
@@ -2477,6 +2478,7 @@ float editor::SceneRender::getPointHandleHalfSize(const Vector3& worldPoint){
 int editor::SceneRender::hitTestLinePoint(Entity entity, float x, float y){
     if (!scene->getComponentArray<LinesComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
 
     LinesComponent& lines = scene->getComponent<LinesComponent>(entity);
     Transform& transform = scene->getComponent<Transform>(entity);
@@ -2557,6 +2559,9 @@ bool editor::SceneRender::getPolygonPointWorld(Entity entity, bool isMesh, int p
 // Returns the polygon vertex under the mouse (-1 when none). Ray-vs-handle-box test
 // so it works in both ortho and perspective views (like line endpoints).
 int editor::SceneRender::hitTestPolygonPoint(Entity entity, bool isMesh, float x, float y){
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform || !transform->visibleInHierarchy) return -1;
+
     size_t count = 0;
     if (isMesh){
         if (!scene->getComponentArray<MeshPolygonComponent>()->hasEntity(entity)) return -1;
@@ -2713,6 +2718,8 @@ bool editor::SceneRender::getBody2DPointWorld(Entity entity, int shapeIndex, int
 int editor::SceneRender::hitTestBody2DPoint(Entity entity, float x, float y, int& shapeIndex){
     Body2DComponent* body = scene->findComponent<Body2DComponent>(entity);
     if (!body) return -1;
+    const Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform || !transform->visibleInHierarchy) return -1;
 
     Ray ray = camera->screenToRay(x, y);
 
