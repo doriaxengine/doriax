@@ -119,6 +119,7 @@ namespace doriax{
         uint16_t categoryBits = 1;
         uint16_t maskBits = 0xFFFF;
         bool newBody = true;
+        bool loggedWait = false; // the update loop retries it, a failure only logs once
         Vector3 loadedScale = Vector3::UNIT_SCALE;
         uint16_t loadedCategoryBits = 1;
         uint16_t loadedMaskBits = 0xFFFF;

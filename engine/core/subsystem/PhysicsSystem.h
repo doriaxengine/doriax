@@ -61,7 +61,7 @@ namespace doriax{
 
 		bool interpolation = true;
 
-		static void logJointWait(bool& logged, const char* message);
+		void logRetry(bool& logged, Entity entity, const std::string& message);
 
 #ifdef DORIAX_PHYSICS_2D
 		b2WorldId world2D;
@@ -149,7 +149,7 @@ namespace doriax{
 		bool loadJoint3D(Entity entity, Joint3DComponent& joint);
 		bool syncBody3DShapes(Entity entity, Body3DComponent& body);
 		bool isShapeSourceLoading(Entity entity, const Shape3D& shapeData) const;
-		bool createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index);
+		bool createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index, std::string& error);
 
 		bool createGenericJoltBody(Entity entity, Body3DComponent& body, const JPH::ShapeRefC shape);
 

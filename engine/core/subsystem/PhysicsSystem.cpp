@@ -1640,10 +1640,10 @@ void PhysicsSystem::applyBuoyancy3D(float dt){
 }
 #endif
 
-// The update loop retries a joint every step, so each wait only logs once
-void PhysicsSystem::logJointWait(bool& logged, const char* message){
+// The update loop retries what fails every step, so it only logs once
+void PhysicsSystem::logRetry(bool& logged, Entity entity, const std::string& message){
     if (!logged){
-        Log::error("%s", message);
+        Log::error("Entity %u (%s): %s", entity, scene->getEntityName(entity).c_str(), message.c_str());
         logged = true;
     }
 }
@@ -1665,7 +1665,7 @@ bool PhysicsSystem::loadJoint2D(Entity entity, Joint2DComponent& joint){
 
     // a body that's gone can come back, and the joint with it
     if (!scene->findComponent<Body2DComponent>(joint.bodyA) || !scene->findComponent<Body2DComponent>(joint.bodyB)){
-        logJointWait(joint.loggedWait, "Cannot create joint, error in bodyA or bodyB");
+        logRetry(joint.loggedWait, entity, "cannot create joint, bodyA or bodyB has no 2D Body");
         return false;
     }
 
@@ -1695,11 +1695,15 @@ static bool hasJointTargets3D(Scene* scene, const Joint3DComponent& joint){
     if (!scene->findComponent<Body3DComponent>(joint.bodyA) || !scene->findComponent<Body3DComponent>(joint.bodyB)){
         return false;
     }
+    auto isType = [scene](Entity entity, Joint3DType type){
+        const Joint3DComponent* target = scene->findComponent<Joint3DComponent>(entity);
+        return target && target->type == type;
+    };
     if (joint.type == Joint3DType::GEAR){
-        return scene->findComponent<Joint3DComponent>(joint.hingeA) && scene->findComponent<Joint3DComponent>(joint.hingeB);
+        return isType(joint.hingeA, Joint3DType::HINGE) && isType(joint.hingeB, Joint3DType::HINGE);
     }
     if (joint.type == Joint3DType::RACKANDPINON){
-        return scene->findComponent<Joint3DComponent>(joint.hinge) && scene->findComponent<Joint3DComponent>(joint.slider);
+        return isType(joint.hinge, Joint3DType::HINGE) && isType(joint.slider, Joint3DType::PRISMATIC);
     }
     return true;
 }
@@ -1721,12 +1725,12 @@ bool PhysicsSystem::loadJoint3D(Entity entity, Joint3DComponent& joint){
 
     // what's gone can come back, and the joint with it
     if (!hasJointTargets3D(scene, joint)){
-        logJointWait(joint.loggedWait, "Cannot create joint, a body or joint it needs is missing");
+        logRetry(joint.loggedWait, entity, "cannot create joint, a body or joint it needs is missing or of another type");
         return false;
     }
 
     if (!loadBody3D(joint.bodyA) || !loadBody3D(joint.bodyB)){
-        logJointWait(joint.loggedWait, "Cannot create 3D joint, bodyA or bodyB has no valid physics shape/body");
+        logRetry(joint.loggedWait, entity, "cannot create joint, bodyA or bodyB has no valid shape");
         return false;
     }
 
@@ -1734,7 +1738,7 @@ bool PhysicsSystem::loadJoint3D(Entity entity, Joint3DComponent& joint){
     Body3DComponent& bodyBComp = scene->getComponent<Body3DComponent>(joint.bodyB);
 
     if (bodyAComp.body.IsInvalid() || bodyBComp.body.IsInvalid()){
-        logJointWait(joint.loggedWait, "Cannot create 3D joint, bodyA or bodyB body id is invalid");
+        logRetry(joint.loggedWait, entity, "cannot create joint, bodyA or bodyB is invalid");
         return false;
     }
 
@@ -1761,7 +1765,7 @@ bool PhysicsSystem::loadJoint3D(Entity entity, Joint3DComponent& joint){
             return loadSixDOFJoint3D(joint, joint.bodyA, joint.bodyB, joint.anchorA, joint.anchorB, joint.axisX, joint.axisY);
         case Joint3DType::PATH: {
             if (joint.pathPoints.size() < 2){
-                Log::error("Cannot create path 3D joint, need at least 2 path points");
+                logRetry(joint.loggedWait, entity, "cannot create path joint, it needs at least 2 path points");
                 return false;
             }
 
@@ -1843,6 +1847,10 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
         return radius * radiusScale / pointsToMeterScale2D;
     };
 
+    auto logError = [&](size_t index, const char* type, const char* reason){
+        Log::error("Entity %u (%s): cannot create 2D shape %zu, %s: %s", entity, scene->getEntityName(entity).c_str(), index, type, reason);
+    };
+
     for (size_t i = 0; i < body.numShapes; i++){
         destroyShape2D(body, i);
     }
@@ -1873,7 +1881,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
         if (shapeData.type == Shape2DType::POLYGON && shapeData.source == Shape2DSource::ENTITY_TILEMAP){
             TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
             if (!tilemap){
-                Log::error("Cannot create polygon shape %zu: its source is a tilemap and the entity has none", i);
+                logError(i, "polygon", "its source is a tilemap and the entity has none");
                 continue;
             }
 
@@ -1911,7 +1919,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
                 const Vector2 maxPt(std::max(pointA.x, pointB.x), std::max(pointA.y, pointB.y));
 
                 if (minPt == maxPt){
-                    Log::error("Cannot create polygon shape %zu: less than 3 vertices and invalid pointA/pointB fallback", i);
+                    logError(i, "polygon", "less than 3 vertices and invalid pointA/pointB fallback");
                     continue;
                 }
 
@@ -1925,7 +1933,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
             b2Hull hull = b2ComputeHull(&b2vertices[0], (int)b2vertices.size());
             if (!b2ValidateHull(&hull)){
                 if (shapeData.numVertices >= 3){
-                    Log::warn("Polygon shape %zu of 2D Body entity %u collides as a box: its points have no area or are more than %d", i, entity, B2_MAX_POLYGON_VERTICES);
+                    Log::warn("Entity %u (%s): 2D shape %zu collides as a box, its points have no area or are more than %d", entity, scene->getEntityName(entity).c_str(), i, B2_MAX_POLYGON_VERTICES);
                 }
 
                 const Vector2 pointA = scaledPoint(shapeData.pointA);
@@ -1943,7 +1951,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
                 }
 
                 if (!b2ValidateHull(&hull)){
-                    Log::error("Cannot create polygon shape %zu: invalid hull", i);
+                    logError(i, "polygon", "invalid hull");
                     continue;
                 }
             }
@@ -1953,7 +1961,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
         }else if (shapeData.type == Shape2DType::CIRCLE){
             float radius = toBox2DRadius(shapeData.radius);
             if (radius <= 0.0f){
-                Log::error("Cannot create circle shape %zu: radius must be > 0", i);
+                logError(i, "circle", "radius must be > 0");
                 continue;
             }
 
@@ -1964,14 +1972,14 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
         }else if (shapeData.type == Shape2DType::CAPSULE){
             float radius = toBox2DRadius(shapeData.radius);
             if (radius <= 0.0f){
-                Log::error("Cannot create capsule shape %zu: radius must be > 0", i);
+                logError(i, "capsule", "radius must be > 0");
                 continue;
             }
 
             Vector2 center1 = scaledPoint(shapeData.pointA);
             Vector2 center2 = scaledPoint(shapeData.pointB);
             if (center1 == center2){
-                Log::error("Cannot create capsule shape %zu: pointA and pointB are equal", i);
+                logError(i, "capsule", "pointA and pointB are equal");
                 continue;
             }
 
@@ -1984,7 +1992,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
             Vector2 point1 = scaledPoint(shapeData.pointA);
             Vector2 point2 = scaledPoint(shapeData.pointB);
             if (point1 == point2){
-                Log::error("Cannot create segment shape %zu: pointA and pointB are equal", i);
+                logError(i, "segment", "pointA and pointB are equal");
                 continue;
             }
 
@@ -1994,7 +2002,7 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
             shapeData.shape = b2CreateSegmentShape(body.body, &shapeDef, &segment);
         }else if (shapeData.type == Shape2DType::CHAIN){
             if (shapeData.numVertices < 4){
-                Log::error("Cannot create chain shape %zu: Box2D requires at least 4 vertices", i);
+                logError(i, "chain", "Box2D requires at least 4 vertices");
                 continue;
             }
 
@@ -2038,38 +2046,37 @@ bool PhysicsSystem::syncBody2DShapes(Entity entity, Body2DComponent& body){
 #endif
 
 #ifdef DORIAX_PHYSICS_3D
-bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index){
+bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index, std::string& error){
     Shape3D& shapeData = body.shapes[index];
     shapeData.shape = NULL;
     const Vector3 entityScale = entityWorldScale(scene, entity);
     const Vector3 absEntityScale = absScale(entityScale);
 
+    auto storeShape = [&](const JPH::ShapeSettings::ShapeResult& result){
+        if (!result.IsValid()){
+            error = result.GetError().c_str();
+            return false;
+        }
+        shapeData.shape = result.Get();
+        return true;
+    };
+
     if (shapeData.type == Shape3DType::BOX){
         JPH::BoxShapeSettings shape_settings(JPH::Vec3(shapeData.width * absEntityScale.x / 2.0f, shapeData.height * absEntityScale.y / 2.0f, shapeData.depth * absEntityScale.z / 2.0f));
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::SPHERE){
         JPH::SphereShapeSettings shape_settings(shapeData.radius * maxScaleXYZ(absEntityScale));
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::CAPSULE){
         JPH::CapsuleShapeSettings shape_settings(shapeData.halfHeight * absEntityScale.y, shapeData.radius * maxScaleXZ(absEntityScale));
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::TAPERED_CAPSULE){
         const float radiusScale = maxScaleXZ(absEntityScale);
         JPH::TaperedCapsuleShapeSettings shape_settings(shapeData.halfHeight * absEntityScale.y, shapeData.topRadius * radiusScale, shapeData.bottomRadius * radiusScale);
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::CYLINDER){
         JPH::CylinderShapeSettings shape_settings(shapeData.halfHeight * absEntityScale.y, shapeData.radius * maxScaleXZ(absEntityScale));
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::CONVEX_HULL){
         if (shapeData.source == Shape3DSource::NONE){
             shapeData.source = Shape3DSource::ENTITY_MESH;
@@ -2091,7 +2098,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
             Entity meshEntity = shapeData.sourceEntity == NULL_ENTITY ? entity : shapeData.sourceEntity;
             std::vector<Entity> sourceEntities = meshSourceEntities(scene, meshEntity);
             if (sourceEntities.empty()){
-                Log::error("Cannot create convex hull shape: no mesh geometry found for entity %u", meshEntity);
+                error = "no mesh geometry found in entity " + std::to_string(meshEntity);
                 return false;
             }
 
@@ -2112,14 +2119,12 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         }
 
         if (jvertices.empty()){
-            Log::error("Cannot create convex hull shape without vertices for 3D Body entity: %u", entity);
+            error = "the convex hull has no vertices";
             return false;
         }
 
         JPH::ConvexHullShapeSettings shape_settings(jvertices);
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::MESH){
         if (shapeData.source == Shape3DSource::NONE){
             shapeData.source = Shape3DSource::ENTITY_MESH;
@@ -2150,7 +2155,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
             Entity meshEntity = shapeData.sourceEntity == NULL_ENTITY ? entity : shapeData.sourceEntity;
             std::vector<Entity> sourceEntities = meshSourceEntities(scene, meshEntity);
             if (sourceEntities.empty()){
-                Log::error("Cannot create mesh shape: no mesh geometry found for entity %u", meshEntity);
+                error = "no mesh geometry found in entity " + std::to_string(meshEntity);
                 return false;
             }
 
@@ -2201,7 +2206,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         }
 
         if (jvertices.empty() || jindices.empty()){
-            Log::error("Cannot create mesh shape without vertices and indices for 3D Body entity: %u", entity);
+            error = "the mesh has no vertices or no indices";
             return false;
         }
 
@@ -2209,9 +2214,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         shape_settings.mBuildQuality = (shapeData.buildQuality == Shape3DBuildQuality::FAVOR_BUILD_SPEED)
             ? JPH::MeshShapeSettings::EBuildQuality::FavorBuildSpeed
             : JPH::MeshShapeSettings::EBuildQuality::FavorRuntimePerformance;
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!storeShape(shape_settings.Create())) return false;
     }else if (shapeData.type == Shape3DType::HEIGHTFIELD){
         if (shapeData.source == Shape3DSource::NONE){
             shapeData.source = Shape3DSource::ENTITY_HEIGHTFIELD;
@@ -2225,7 +2228,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(terrainEntity);
         // a height map whose file is missing has no pixels
         if (!terrain || !terrain->heightMapLoaded || !terrain->heightMap.hasData() || !terrain->heightMap.getData().getData()){
-            Log::error("Cannot create heightfield shape without loaded terrain heightmap");
+            error = "no height map found in entity " + std::to_string(terrainEntity);
             return false;
         }
 
@@ -2280,11 +2283,10 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
 
         JPH::HeightFieldShapeSettings shape_settings(samples, terrainOffset, terrainScale, samplesSize);
         shape_settings.mBitsPerSample = std::clamp<unsigned int>(shapeData.bitsPerSample, 1, JPH::HeightFieldShapeConstants::cMaxBitsPerSample);
-        JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
+        const bool created = storeShape(shape_settings.Create());
         delete[] samples;
 
-        if (!shape_result.IsValid()) return false;
-        shapeData.shape = shape_result.Get();
+        if (!created) return false;
     }
 
     if (!shapeData.shape){
@@ -2347,8 +2349,9 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
             return false;
         }
 
-        if (!createShape3DForIndex(entity, body, i)){
-            Log::error("Cannot create runtime shape %i for 3D Body entity: %u", i, entity);
+        std::string error;
+        if (!createShape3DForIndex(entity, body, i, error)){
+            logRetry(body.loggedWait, entity, "cannot create 3D body, shape " + std::to_string(i) + ": " + error);
             return false;
         }
     }
@@ -2369,7 +2372,7 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
 
         JPH::ShapeSettings::ShapeResult shape_result = compound_shape.Create();
         if (!shape_result.IsValid()){
-            Log::error("Cannot create StaticCompoundShape for 3D Body entity: %u", entity);
+            logRetry(body.loggedWait, entity, std::string("cannot create 3D body: ") + shape_result.GetError().c_str());
             return false;
         }
 
@@ -2383,7 +2386,7 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
             JPH::RotatedTranslatedShapeSettings rtShape(jPosition, jQuat, shapeData.shape);
             JPH::ShapeSettings::ShapeResult shape_result = rtShape.Create();
             if (!shape_result.IsValid()){
-                Log::error("Cannot create RotatedTranslatedShapeSettings for 3D Body entity: %u", entity);
+                logRetry(body.loggedWait, entity, std::string("cannot create 3D body: ") + shape_result.GetError().c_str());
                 return false;
             }
 
@@ -2448,7 +2451,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
 
     JPH::Body* jbody = body_interface.CreateBody(settings);
     if (!jbody){
-        Log::error("Cannot create 3D Body for entity %u: MAX_BODIES_3D reached", entity);
+        logRetry(body.loggedWait, entity, "cannot create 3D body, MAX_BODIES_3D reached");
         return false;
     }
     jbody->SetUserData(entity);
@@ -2461,6 +2464,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     body.loadedMaskBits = body.maskBits;
     body.needReloadBody = false;
     body.needUpdateShapes = false;
+    body.loggedWait = false;
     body.newBody = true;
     body.loadedScale = entityWorldScale(scene, entity);
     body.previousPosition = Vector3(position.GetX(), position.GetY(), position.GetZ());
@@ -3688,12 +3692,12 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
     Transform* transform = scene->findComponent<Transform>(entity);
     if (!mesh || !transform || !MeshSystem::hasGeometry(*mesh)){
-        logJointWait(softBody.loggedWait, "3D soft body is waiting for the mesh of its entity");
+        logRetry(softBody.loggedWait, entity, "3D soft body is waiting for its mesh");
         return false;
     }
     // a zero scale has no inverse to bind the vertices with
     if (std::fabs(transform->modelMatrix.determinant()) < 1e-12f){
-        logJointWait(softBody.loggedWait, "3D soft body is waiting for a scale that is not zero");
+        logRetry(softBody.loggedWait, entity, "3D soft body is waiting for a scale that is not zero");
         softBody.needReloadSoftBody = true;
         return false;
     }
@@ -4287,7 +4291,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
     ModelComponent* model = scene->findComponent<ModelComponent>(entity);
     Transform* transform = scene->findComponent<Transform>(entity);
     if (!model || !transform || model->bonesNameMapping.empty()){
-        logJointWait(ragdoll.loggedWait, "3D ragdoll is waiting for the bones of its model");
+        logRetry(ragdoll.loggedWait, entity, "3D ragdoll is waiting for the bones of its model");
         ragdoll.needReloadRagdoll = true;
         return false;
     }
@@ -5051,6 +5055,11 @@ bool PhysicsSystem::loadDistanceJoint2D(Entity entity, Joint2DComponent& joint, 
 
     if (signatureA.test(scene->getComponentId<Body2DComponent>()) && signatureB.test(scene->getComponentId<Body2DComponent>())){
 
+        if (!autoAnchors && anchorA == Vector2::ZERO && anchorB == Vector2::ZERO){
+            logRetry(joint.loggedWait, entity, "cannot create distance joint, Auto Anchors is disabled and both anchors are zero");
+            return false;
+        }
+
         if (!prepareJoint2D(joint, bodyA, bodyB)){
             return false;
         }
@@ -5064,14 +5073,9 @@ bool PhysicsSystem::loadDistanceJoint2D(Entity entity, Joint2DComponent& joint, 
         b2Vec2 worldPivotA = {anchorA.x / pointsToMeterScale2D, anchorA.y / pointsToMeterScale2D};
         b2Vec2 worldPivotB = {anchorB.x / pointsToMeterScale2D, anchorB.y / pointsToMeterScale2D};
 
-        const bool isZeroAnchorA = (anchorA == Vector2::ZERO);
-        const bool isZeroAnchorB = (anchorB == Vector2::ZERO);
         if (autoAnchors){
             worldPivotA = b2Body_GetPosition(myBodyA.body);
             worldPivotB = b2Body_GetPosition(myBodyB.body);
-        }else if (isZeroAnchorA && isZeroAnchorB){
-            Log::error("Cannot create distance 2D joint: Auto Anchors is disabled and both anchors are zero");
-            return false;
         }
 
         b2DistanceJointDef jointDef = b2DefaultDistanceJointDef();
@@ -5187,22 +5191,22 @@ bool PhysicsSystem::loadMouseJoint2D(Entity entity, Joint2DComponent& joint, Ent
 
     if (signatureA.test(scene->getComponentId<Body2DComponent>()) && signatureB.test(scene->getComponentId<Body2DComponent>())){
 
+        if (scene->getComponent<Body2DComponent>(bodyA).type != BodyType::DYNAMIC){
+            logRetry(joint.loggedWait, entity, "cannot create mouse joint, bodyA must be dynamic");
+            return false;
+        }
+
+        if (bodyA == bodyB){
+            logRetry(joint.loggedWait, entity, "cannot create mouse joint, bodyA and bodyB are the same");
+            return false;
+        }
+
         if (!prepareJoint2D(joint, bodyA, bodyB)){
             return false;
         }
 
         Body2DComponent myBodyA = scene->getComponent<Body2DComponent>(bodyA);
         Body2DComponent myBodyB = scene->getComponent<Body2DComponent>(bodyB);
-
-        if (myBodyA.type != BodyType::DYNAMIC){
-            Log::error("Cannot create mouse 2D joint, bodyA must be dynamic");
-            return false;
-        }
-
-        if (bodyA == bodyB){
-            Log::error("Cannot create mouse 2D joint with the same bodyA and bodyB");
-            return false;
-        }
 
         updateBody2DPosition(signatureA, bodyA, myBodyA);
         updateBody2DPosition(signatureB, bodyB, myBodyB);
@@ -7147,6 +7151,7 @@ void PhysicsSystem::load(){
     auto joints2d = scene->getComponentArray<Joint2DComponent>();
     for (size_t i = 0; i < joints2d->size(); i++){
         Joint2DComponent& joint = joints2d->getComponentFromIndex(i);
+        joint.loggedWait = false; // each run warns again
         if ((joint.needUpdateJoint || !b2Joint_IsValid(joint.joint))
             && loadJoint2D(joints2d->getEntity(i), joint)){
             joint.needUpdateJoint = false;
@@ -7173,6 +7178,7 @@ void PhysicsSystem::load(){
     auto bodies3d = scene->getComponentArray<Body3DComponent>();
     for (size_t i = 0; i < bodies3d->size(); i++){
         Entity entity = bodies3d->getEntity(i);
+        bodies3d->getComponentFromIndex(i).loggedWait = false;
         loadAndPlaceBody3D(entity);
         Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
         if (body && (body->categoryBits != body->loadedCategoryBits || body->maskBits != body->loadedMaskBits)){
@@ -7183,6 +7189,7 @@ void PhysicsSystem::load(){
     auto joints3d = scene->getComponentArray<Joint3DComponent>();
     for (size_t i = 0; i < joints3d->size(); i++){
         Joint3DComponent& joint = joints3d->getComponentFromIndex(i);
+        joint.loggedWait = false;
         if ((joint.needUpdateJoint || !joint.joint)
             && loadJoint3D(joints3d->getEntity(i), joint)){
             joint.needUpdateJoint = false;
@@ -7192,6 +7199,7 @@ void PhysicsSystem::load(){
     auto softBodies3d = scene->getComponentArray<SoftBody3DComponent>();
     for (size_t i = 0; i < softBodies3d->size(); i++){
         SoftBody3DComponent& softBody = softBodies3d->getComponentFromIndex(i);
+        softBody.loggedWait = false;
         if (softBody.categoryBits != softBody.loadedCategoryBits || softBody.maskBits != softBody.loadedMaskBits){
             applySoftBody3DFilter(softBody);
         }
@@ -7199,6 +7207,7 @@ void PhysicsSystem::load(){
     auto ragdolls3d = scene->getComponentArray<Ragdoll3DComponent>();
     for (size_t i = 0; i < ragdolls3d->size(); i++){
         Ragdoll3DComponent& ragdoll = ragdolls3d->getComponentFromIndex(i);
+        ragdoll.loggedWait = false;
         if (ragdoll.categoryBits != ragdoll.loadedCategoryBits || ragdoll.maskBits != ragdoll.loadedMaskBits){
             applyRagdoll3DFilter(ragdoll);
         }
