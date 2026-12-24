@@ -503,6 +503,10 @@ void EntityRegistry::setLastEntity(Entity entity){
     }
 }
 
+void EntityRegistry::rewindLastEntity(Entity entity){
+    entityManager.setLastUserEntity(entity);
+}
+
 std::vector<Entity> EntityRegistry::getEntityList() const{
     return entityManager.getEntityList();
 }

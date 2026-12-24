@@ -4,6 +4,7 @@
 #include "CreateEntityBundleCmd.h"
 #include "editor/Out.h"
 #include "Stream.h"
+#include "util/ScopedRedoEntityIds.h"
 
 using namespace doriax;
 
@@ -40,6 +41,7 @@ bool editor::CreateEntityBundleCmd::execute(){
 
 
     // Mark the entity as shared (this will also save it to disk)
+    ScopedRedoEntityIds redoIds(*sceneProject->scene, firstRunIds);
     wasSuccessful = project->createEntityBundle(sceneId, filepath, bundleNode);
 
     if (wasSuccessful) {

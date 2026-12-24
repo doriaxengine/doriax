@@ -6,6 +6,7 @@
 #include "editor/Out.h"
 #include "Stream.h"
 #include "util/ProjectUtils.h"
+#include "util/ScopedRedoEntityIds.h"
 #include "util/TextEncoding.h"
 
 using namespace doriax;
@@ -31,6 +32,7 @@ bool editor::ImportEntityBundleCmd::execute(){
     lastSelected = project->getSelectedEntities(sceneId);
 
     Scene* scene = sceneProject->scene;
+    ScopedRedoEntityIds redoIds(*scene, firstRunIds);
 
     // Create root entity with BundleComponent (Preserve ID for Undo/Redo)
     if (rootEntity == NULL_ENTITY){

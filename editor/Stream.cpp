@@ -2976,7 +2976,7 @@ std::unordered_set<Entity> getSceneReferences(const editor::Project* project, co
     return references;
 }
 
-// the ids of the members the scene refers to, nested instances inside their root
+// their ids, in a scene file only the ones it refers to; nested instances inside their root
 YAML::Node encodeBundleMembers(const EntityRegistry* registry, const editor::Project* project, uint32_t sceneId, Entity rootEntity) {
     YAML::Node membersNode;
     if (!registry->getSignature(rootEntity).test(registry->getComponentId<BundleComponent>())) return membersNode;
@@ -2988,7 +2988,7 @@ YAML::Node encodeBundleMembers(const EntityRegistry* registry, const editor::Pro
     for (const auto& member : instance->members) {
         YAML::Node entry;
         entry["registryEntity"] = member.registryEntity;
-        if (savingReferences->count(member.localEntity)) {
+        if (!savingReferences || savingReferences->count(member.localEntity)) {
             entry["entity"] = member.localEntity;
         }
         YAML::Node nestedNode = encodeBundleMembers(registry, project, sceneId, member.localEntity);
@@ -3931,11 +3931,9 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                             entityNode["bundleOverrides"] = overridesNode;
                         }
 
-                        if (savingReferences && registry == savingRegistry) {
-                            YAML::Node membersNode = encodeBundleMembers(registry, project, sceneProject->id, entity);
-                            if (membersNode.size() > 0) {
-                                entityNode["bundleMembers"] = membersNode;
-                            }
+                        YAML::Node membersNode = encodeBundleMembers(registry, project, sceneProject->id, entity);
+                        if (membersNode.size() > 0) {
+                            entityNode["bundleMembers"] = membersNode;
                         }
 
                         // Encode scene-specific local entities (children of bundle members/root not in members list)

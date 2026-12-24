@@ -24,6 +24,7 @@ namespace doriax::editor{
 
         // For undo
         ModifiedMark wasModified;
+        Entity firstRunIds = NULL_ENTITY;
         std::vector<Entity> lastSelected;
         YAML::Node savedEntityNode;
         bool wasSuccessful;

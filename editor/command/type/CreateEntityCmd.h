@@ -90,6 +90,7 @@ namespace doriax::editor{
         std::string entityName;
 
         Entity entity;
+        Entity firstRunIds = NULL_ENTITY;
         std::vector<ChildEntityData> childEntities;
         Entity parent;
         EntityCreationType type;

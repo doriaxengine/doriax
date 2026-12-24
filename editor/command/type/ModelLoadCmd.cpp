@@ -6,6 +6,7 @@
 #include "Stream.h"
 #include "Out.h"
 #include "util/ProjectUtils.h"
+#include "util/ScopedRedoEntityIds.h"
 #include "Engine.h"
 #include "subsystem/MeshSystem.h"
 #include "Backend.h"
@@ -313,7 +314,13 @@ void editor::ModelLoadCmd::restoreArrangement(SceneProject* sceneProject, const 
 
 ResourceLoadState editor::ModelLoadCmd::tryLoad(){
     Scene* scene = project->getScene(sceneId)->scene;
-    return scene->getSystem<MeshSystem>()->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
+    Entity firstIds = firstRunIds;
+    ScopedRedoEntityIds redoIds(*scene, firstIds);
+    const ResourceLoadState state = scene->getSystem<MeshSystem>()->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
+    if (state == ResourceLoadState::Finished){
+        firstRunIds = firstIds;
+    }
+    return state;
 }
 
 void editor::ModelLoadCmd::finalizeLoad(){

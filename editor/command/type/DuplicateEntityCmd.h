@@ -21,6 +21,7 @@ namespace doriax::editor{
 
         std::vector<Entity> sourceEntities;
         std::vector<Entity> createdEntities;
+        Entity firstRunIds = NULL_ENTITY;
         std::vector<Entity> lastSelected;
         ModifiedMark wasModified;
 

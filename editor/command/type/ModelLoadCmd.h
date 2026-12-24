@@ -49,6 +49,7 @@ namespace doriax::editor{
         // a bundle member's runtime nodes, which no delete command can restore
         bool oldRuntimeNodesDestroyed = false;
         CreateEntityCmd* createEntityCmd = nullptr;
+        Entity firstRunIds = NULL_ENTITY;
 
         Project* project;
         uint32_t sceneId;

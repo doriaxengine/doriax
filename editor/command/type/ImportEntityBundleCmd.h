@@ -26,6 +26,7 @@ namespace doriax::editor{
 
         std::vector<Entity> importedEntities;
         Entity rootEntity;
+        Entity firstRunIds = NULL_ENTITY;
         std::vector<Entity> lastSelected;
         ModifiedMark wasModified;
         bool addedToParentBundle;

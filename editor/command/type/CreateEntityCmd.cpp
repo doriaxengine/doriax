@@ -6,6 +6,7 @@
 #include "editor/Out.h"
 #include "util/ShapeParameters.h"
 #include "util/ProjectUtils.h"
+#include "util/ScopedRedoEntityIds.h"
 #include "Stream.h"
 #include "command/type/DeleteEntityCmd.h"
 
@@ -58,6 +59,7 @@ bool editor::CreateEntityCmd::execute(){
     }
 
     Scene* scene = sceneProject->scene;
+    ScopedRedoEntityIds redoIds(*scene, firstRunIds);
     childEntities.clear();
 
     auto registerChildEntity = [this](Entity childEntity, Entity childParent){

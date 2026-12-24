@@ -8,6 +8,7 @@
 #include "command/type/DeleteEntityCmd.h"
 #include "util/CameraTextureLink.h"
 #include "util/ProjectUtils.h"
+#include "util/ScopedRedoEntityIds.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -92,6 +93,7 @@ bool editor::DuplicateEntityCmd::execute(){
     // reused/reloaded those instead of populating its own children and the duplicate rendered
     // empty (and saving the broken state could hang).
     std::unordered_map<Entity, Entity> entityRemap;
+    ScopedRedoEntityIds redoIds(*scene, firstRunIds);
     createdEntities = Stream::decodeEntitySelection(encoded, scene, &sceneProject->entities, project, sceneProject, NULL_ENTITY, true, &entityRemap);
     if (createdEntities.empty()){
         return false;
