@@ -12468,6 +12468,15 @@ YAML::Node editor::Project::encodeEntityBundleNode(const std::filesystem::path& 
     return Stream::encodeEntitySelection(topLevelEntities, bundle->registry.get(), this);
 }
 
+void editor::Project::dropBundleSources() {
+    if (isAnyScenePlaying()) {
+        return;
+    }
+    for (auto& [bundlePath, bundle] : entityBundles) {
+        bundle.source.reset();
+    }
+}
+
 std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProject, std::vector<Entity>* entities, const std::filesystem::path& filepath, Entity rootEntity, bool needSaveScene, const YAML::Node& bundleOverrides, const YAML::Node& bundleLocalEntities, const YAML::Node& bundleMembers, std::unordered_map<Entity, Entity>* entityRemap) {
     if (!filepath.is_relative()) {
         Out::error("EntityBundle filepath must be relative: %s", filepath.string().c_str());
@@ -12505,22 +12514,30 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
     newInstance.instanceId = bundle.nextInstanceId++;
 
     YAML::Node node;
+    std::string hash;
     if (bundle.isModified) {
         node = encodeEntityBundleNode(filepath);
+        hash = SHA1::hash(YAML::Dump(node));
     } else {
         try {
-            std::filesystem::path fullBundlePath = getProjectPath() / filepath;
-            node = TextEncoding::loadYamlFile(fullBundlePath);
-            bundle.registry->clear();
-            bundle.registryEntities.clear();
-            Stream::decodeEntitySelection(node, bundle.registry.get(), &bundle.registryEntities);
+            const fs::path file = getProjectPath() / filepath;
+            const auto time = fs::last_write_time(file);
+            if (!bundle.source || bundle.source->time != time) {
+                const YAML::Node fileNode = TextEncoding::loadYamlFile(file);
+                bundle.registry->clear();
+                bundle.registryEntities.clear();
+                Stream::decodeEntitySelection(fileNode, bundle.registry.get(), &bundle.registryEntities);
+                bundle.source = EntityBundle::Source{fileNode, SHA1::hash(YAML::Dump(fileNode)), time};
+            }
         } catch (const std::exception& e) {
             Out::error("Failed to load entity bundle file: %s", e.what());
             return {};
         }
+        // the ids change below
+        node = YAML::Clone(bundle.source->node);
+        hash = bundle.source->hash;
     }
-
-    sceneProject->bundleHashes[filepath.generic_string()] = SHA1::hash(YAML::Dump(node));
+    sceneProject->bundleHashes[filepath.generic_string()] = hash;
 
     Scene* scene = sceneProject->scene;
 

@@ -8,6 +8,11 @@
 #include <memory>
 #include <cstdint>
 #include <algorithm>
+#include <filesystem>
+#include <optional>
+#include <string>
+
+#include "yaml-cpp/yaml.h"
 
 #include "Scene.h"     // Entity, EntityRegistry, NULL_ENTITY
 #include "Catalog.h"   // ComponentType
@@ -28,11 +33,19 @@ public:
         std::map<Entity, ComponentMask> overrides; // overridden ComponentTypes per entity
     };
 
+    // the file, read once while a scene loads or plays
+    struct Source {
+        YAML::Node node;
+        std::string hash;
+        std::filesystem::file_time_type time;
+    };
+
     // sceneId → list of instances
     std::map<uint32_t, std::vector<Instance>> instances;
 
     std::unique_ptr<EntityRegistry> registry;
     std::vector<Entity> registryEntities;
+    std::optional<Source> source;
 
     bool isModified = false;
     // loaded only while a file is renamed

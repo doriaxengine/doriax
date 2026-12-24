@@ -1048,6 +1048,8 @@ namespace doriax::editor{
         // the assets directory the export ships
         bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const std::filesystem::path& assetsSource);
         void updateGeneratedSources();
+        // the bundle files kept while a scene loads or plays
+        void dropBundleSources();
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();

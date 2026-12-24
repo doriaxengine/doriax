@@ -2709,6 +2709,7 @@ void editor::App::engineRender(){
     project.refreshSpriteSheets();
     project.applyPendingRenames();
     project.updateGeneratedSources();
+    project.dropBundleSources();
     renderedSceneThisFrame = false;
     const uint32_t selectedSceneId = project.getSelectedSceneId();
 
