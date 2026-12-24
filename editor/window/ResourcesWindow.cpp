@@ -2065,6 +2065,17 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     ImGui::EndMenu();
 }
 
+// The typed name without spaces around it, empty when no file may take it
+static std::string typedItemName(const char* text) {
+    std::string name = text;
+    name.erase(0, name.find_first_not_of(' '));
+    name.erase(name.find_last_not_of(' ') + 1);
+    if (name[0] == '.' || name.find_first_of("\\/:*?\"<>|") != std::string::npos) name.clear();
+    return name;
+}
+
+static const char* invalidNameText = "A name can't be empty, start with a dot or have any of  \\ / : * ? \" < > |";
+
 void editor::ResourcesWindow::handleNewItem(){
     if (Backend::getApp().isAlertOpen()) return;
 
@@ -2124,7 +2135,7 @@ void editor::ResourcesWindow::handleNewItem(){
 
         bool confirmed = ImGui::Button("Create", ImVec2(buttonWidth, 0)) || enterPressed;
         if (confirmed) {
-            std::string itemName = nameBuffer;
+            std::string itemName = typedItemName(nameBuffer);
             if (!itemName.empty()) {
                 std::string content;
                 if (newItemType == NewItemType::LUA_SCRIPT) {
@@ -2233,7 +2244,9 @@ void editor::ResourcesWindow::handleNewItem(){
 
         // Error popup for invalid name
         if (ImGui::BeginPopupModal("Invalid Name", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted(isFolder ? "Please enter a valid directory name." : "Please enter a valid file name.");
+            const bool scriptName = !typedItemName(nameBuffer).empty() &&
+                (newItemType == NewItemType::LOGIC_GRAPH || newItemType == NewItemType::PLUGIN_SCRIPT);
+            ImGui::TextUnformatted(scriptName ? "Scripts use this name: letters, digits and _, no digit first, no Lua keyword." : invalidNameText);
             ImGui::Separator();
 
             float popupWidth = ImGui::GetWindowSize().x;
@@ -2308,7 +2321,7 @@ void editor::ResourcesWindow::handleRename(){
 
         bool confirmed = ImGui::Button("OK", ImVec2(buttonWidth, 0)) || enterPressed;
         if (confirmed) {
-            fs::path newName = FileUtils::pathFromUtf8(nameBuffer);
+            fs::path newName = FileUtils::pathFromUtf8(typedItemName(nameBuffer));
             // a name typed without the extension keeps it
             std::error_code ec;
             if (!newName.empty() && !newName.has_extension() && !fs::is_directory(currentPath / fileBeingRenamed, ec)) {
@@ -2381,7 +2394,7 @@ void editor::ResourcesWindow::handleRename(){
 
         // Error popup for invalid name
         if (ImGui::BeginPopupModal("Invalid Name", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Please enter a valid file name.");
+            ImGui::TextUnformatted(invalidNameText);
             ImGui::Separator();
 
             float popupWidth = ImGui::GetWindowSize().x;
