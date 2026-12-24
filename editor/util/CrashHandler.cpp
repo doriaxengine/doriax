@@ -353,14 +353,26 @@ void editor::CrashHandler::install(const std::filesystem::path& logFile) {
 
     std::set_terminate(handleTerminate);
 
-    std::signal(SIGABRT, handleSignal);
 #if defined(_WIN32)
+    std::signal(SIGABRT, handleSignal);
     // faults reach the filter with their context, a CRT signal handler gets none
     SetUnhandledExceptionFilter(handleWindowsException);
 #else
-    std::signal(SIGSEGV, handleSignal);
-    std::signal(SIGILL, handleSignal);
-    std::signal(SIGFPE, handleSignal);
-    std::signal(SIGBUS, handleSignal);
+    // a stack overflow leaves no room for a handler, sanitizers bring their own
+    static char signalStack[65536];
+    stack_t stack = {};
+    if (sigaltstack(nullptr, &stack) == 0 && (stack.ss_flags & SS_DISABLE)) {
+        stack.ss_sp = signalStack;
+        stack.ss_size = sizeof(signalStack);
+        stack.ss_flags = 0;
+        sigaltstack(&stack, nullptr);
+    }
+
+    struct sigaction action = {};
+    action.sa_handler = handleSignal;
+    action.sa_flags = SA_ONSTACK;
+    for (int signalNumber : {SIGABRT, SIGSEGV, SIGILL, SIGFPE, SIGBUS}) {
+        sigaction(signalNumber, &action, nullptr);
+    }
 #endif
 }

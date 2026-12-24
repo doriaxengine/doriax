@@ -163,7 +163,8 @@ namespace doriax {
             sa.sa_sigaction = &crashSignalHandler;
             // Nothing blocked in the handler, so the jump out keeps the signal mask
             sigemptyset(&sa.sa_mask);
-            sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+            // a stack overflow needs the signal stack, where the thread has one
+            sa.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK;
 
             for (int i = 0; i < 5; i++)
                 sigaction(guardedSignals[i], &sa, &previousActions[i]);
