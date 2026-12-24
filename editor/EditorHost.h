@@ -13,6 +13,7 @@ namespace doriax::editor {
     class CodeEditor;
     class GraphEditorWindow;
     class ImageViewerWindow;
+    class SpriteSheetWindow;
     class ResourcesWindow;
     class Properties;
 
@@ -74,6 +75,7 @@ namespace doriax::editor {
         virtual CodeEditor* getCodeEditor() const;
         virtual ImageViewerWindow* getImageViewerWindow() const;
         virtual GraphEditorWindow* getGraphEditorWindow() const;
+        virtual SpriteSheetWindow* getSpriteSheetWindow() const;
         virtual ResourcesWindow* getResourcesWindow() const;
     };
 

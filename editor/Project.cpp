@@ -15,6 +15,7 @@
 #include "window/ImageViewerWindow.h"
 #include "window/ResourcesWindow.h"
 #include "window/GraphEditorWindow.h"
+#include "window/SpriteSheetWindow.h"
 #include "window/TerrainEditWindow.h"
 #include "util/TerrainMapFileWriter.h"
 #include "graph/Graph.h"
@@ -3061,12 +3062,26 @@ void editor::Project::remapShaderFilePath(const std::filesystem::path& oldPath, 
 }
 
 void editor::Project::remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath) {
-    if (CodeEditor* codeEditor = editor::getEditorHost().getCodeEditor())
-        codeEditor->handleFileRename(oldPath, newPath);
-    if (ImageViewerWindow* imageViewer = editor::getEditorHost().getImageViewerWindow())
-        imageViewer->handleFileRename(oldPath, newPath);
-    if (GraphEditorWindow* graphEditor = editor::getEditorHost().getGraphEditorWindow())
-        graphEditor->handleFileRename(oldPath, newPath);
+    // a folder takes the tabs of its files
+    std::vector<std::pair<fs::path, fs::path>> moves = {{oldPath, newPath}};
+    const fs::path oldRelative = normalizeToProjectRelative(oldPath);
+    const fs::path newRelative = normalizeToProjectRelative(newPath);
+    for (const TabEntry& tab : tabs) {
+        fs::path updated;
+        if (remapRelativePath(oldRelative, newRelative, tab.filepath, updated) && updated != newRelative)
+            moves.push_back({projectPath / tab.filepath, projectPath / updated});
+    }
+
+    for (const auto& [from, to] : moves) {
+        if (CodeEditor* codeEditor = editor::getEditorHost().getCodeEditor())
+            codeEditor->handleFileRename(from, to);
+        if (ImageViewerWindow* imageViewer = editor::getEditorHost().getImageViewerWindow())
+            imageViewer->handleFileRename(from, to);
+        if (GraphEditorWindow* graphEditor = editor::getEditorHost().getGraphEditorWindow())
+            graphEditor->handleFileRename(from, to);
+        if (SpriteSheetWindow* spriteSheet = editor::getEditorHost().getSpriteSheetWindow())
+            spriteSheet->handleFileRename(from, to);
+    }
 }
 
 // Subgraph nodes name their function by path, in the graph files
@@ -6227,29 +6242,18 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
     }
 
     // Open tabs still hold the old path, where a later save would recreate the script.
-    if (CodeEditor* codeEditor = editor::getEditorHost().getCodeEditor()){
-        for (const auto& [source, destination] : completedMoves){
-            codeEditor->handleFileRename(source, destination);
-        }
+    for (const auto& [source, destination] : completedMoves){
+        remapWindowFilePath(source, destination);
+    }
 
-        // Nothing moved here, so the tab is reopened on the file the reference took.
-        // One that could not be saved is left alone, its content would be discarded.
+    // Nothing moved here, so the tab is reopened on the file the reference took.
+    // One that could not be saved is left alone, its content would be discarded.
+    if (CodeEditor* codeEditor = editor::getEditorHost().getCodeEditor()){
         for (const auto& [source, destination] : keptExisting){
             if (codeEditor->isFileOpen(source.string()) && !codeEditor->isFileModified(source.string())){
                 codeEditor->closeFile(source.string());
                 codeEditor->openFile(destination.string());
             }
-        }
-    }
-
-    if (ImageViewerWindow* imageViewer = editor::getEditorHost().getImageViewerWindow()){
-        for (const auto& [source, destination] : completedMoves){
-            imageViewer->handleFileRename(source, destination);
-        }
-    }
-    if (GraphEditorWindow* graphEditor = editor::getEditorHost().getGraphEditorWindow()){
-        for (const auto& [source, destination] : completedMoves){
-            graphEditor->handleFileRename(source, destination);
         }
     }
 

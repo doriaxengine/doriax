@@ -3577,6 +3577,10 @@ editor::GraphEditorWindow* editor::App::getGraphEditorWindow() const{
     return graphEditorWindow;
 }
 
+editor::SpriteSheetWindow* editor::App::getSpriteSheetWindow() const{
+    return spriteSheetWindow;
+}
+
 editor::ResourcesWindow* editor::App::getResourcesWindow() const{
     return resourcesWindow;
 }

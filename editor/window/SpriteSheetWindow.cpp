@@ -134,6 +134,13 @@ void editor::SpriteSheetWindow::open(const fs::path& path) {
     focusRequested = true;
 }
 
+void editor::SpriteSheetWindow::handleFileRename(const fs::path& oldPath, const fs::path& newPath) {
+    // the sheet itself, or one in a folder that was renamed
+    if (Project::remapRelativeString(project->normalizeToAssetsRelative(oldPath), project->normalizeToAssetsRelative(newPath), sheetPath, sheetPath)) {
+        load();
+    }
+}
+
 // the sheet and its packed image as they are now
 void editor::SpriteSheetWindow::load() {
     project->getPackedSheet(sheetPath);

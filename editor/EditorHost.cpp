@@ -159,6 +159,10 @@ GraphEditorWindow* EditorHost::getGraphEditorWindow() const {
     return nullptr;
 }
 
+SpriteSheetWindow* EditorHost::getSpriteSheetWindow() const {
+    return nullptr;
+}
+
 ResourcesWindow* EditorHost::getResourcesWindow() const {
     return nullptr;
 }

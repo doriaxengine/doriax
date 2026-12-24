@@ -411,6 +411,7 @@ namespace doriax::editor{
         CodeEditor* getCodeEditor() const override;
         ImageViewerWindow* getImageViewerWindow() const override;
         GraphEditorWindow* getGraphEditorWindow() const override;
+        SpriteSheetWindow* getSpriteSheetWindow() const override;
         ResourcesWindow* getResourcesWindow() const override;
         AnimationWindow* getAnimationWindow() const;
         Structure* getStructureWindow() const;

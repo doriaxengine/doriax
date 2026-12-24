@@ -55,6 +55,7 @@ namespace doriax::editor {
         explicit SpriteSheetWindow(Project* project);
 
         void open(const std::filesystem::path& path);
+        void handleFileRename(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         void show();
 
         bool isOpen() const { return windowOpen; }

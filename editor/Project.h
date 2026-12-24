@@ -687,8 +687,6 @@ namespace doriax::editor{
         static bool eraseChildSceneReference(std::vector<ChildSceneRef>& childScenes, uint32_t childSceneId);
         static bool remapRelativePath(const fs::path& oldRelative, const fs::path& newRelative,
                           const fs::path& currentPath, fs::path& updatedPath);
-        static bool remapRelativeString(const fs::path& oldRelative, const fs::path& newRelative,
-                        const std::string& currentPath, std::string& updatedPath);
         static bool remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::path& oldRelative,
                           const fs::path& newRelative);
         // Absolute paths: Lua entries match against the Lua root, C++ entries against the project.
@@ -910,6 +908,8 @@ namespace doriax::editor{
         std::filesystem::path normalizeToProjectRelative(const std::filesystem::path& path) const;
         std::filesystem::path resolveAssetPath(const std::filesystem::path& assetRelative) const;
         std::filesystem::path normalizeToAssetsRelative(const std::filesystem::path& path) const;
+        static bool remapRelativeString(const std::filesystem::path& oldRelative, const std::filesystem::path& newRelative,
+                        const std::string& currentPath, std::string& updatedPath);
         // False for files the assets root only reaches with "..", which the runtime cannot resolve.
         bool isInsideAssetsPath(const std::filesystem::path& path) const;
         std::filesystem::path resolveLuaPath(const std::filesystem::path& luaRelative) const;
@@ -1079,7 +1079,7 @@ namespace doriax::editor{
         void remapAssetFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         void remapShaderFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // moves the open tabs of a file or folder
-        static void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
+        void remapWindowFilePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
         // See ClosedSceneRename
         void loadClosedScenes(std::vector<std::filesystem::path> files);
         void saveClosedScenes();
