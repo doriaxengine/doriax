@@ -12061,6 +12061,9 @@ bool editor::Project::addComponentToBundle(uint32_t sceneId, Entity entity, Comp
                 }
             }
         }
+        if (componentType == ComponentType::CameraComponent) {
+            CameraTextureLink::resolve(otherScene->scene);
+        }
     }
     for (uint32_t staleId : staleBundleScenes) {
         cleanupEntityBundlesForScene(staleId);
@@ -12135,6 +12138,9 @@ editor::ComponentRecovery editor::Project::removeComponentFromBundle(uint32_t sc
             }
         }
         ProjectUtils::reconcileTrackedEntities(otherScene->scene, otherScene->entities, this, otherSceneId);
+        if (componentType == ComponentType::CameraComponent) {
+            CameraTextureLink::resolve(otherScene->scene);
+        }
     }
     for (uint32_t staleId : staleBundleScenes) {
         cleanupEntityBundlesForScene(staleId);
@@ -13386,6 +13392,16 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, const NodeRecovery& re
             }
         }
         remapEntityProperties(otherScene->scene, liveReferences, entityMap, false);
+    }
+
+    // textures of other members show a camera that came back
+    if (std::any_of(regEntities.begin(), regEntities.end(), [&](Entity entity) { return bundle->registry->findComponent<CameraComponent>(entity); })) {
+        for (const auto& [otherSceneId, modified] : sceneModifiedStates) {
+            SceneProject* otherScene = getScene(otherSceneId);
+            if (otherScene && otherScene->scene) {
+                CameraTextureLink::resolve(otherScene->scene);
+            }
+        }
     }
 
     bundle->isModified = true;

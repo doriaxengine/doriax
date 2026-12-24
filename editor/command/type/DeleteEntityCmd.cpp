@@ -48,6 +48,7 @@ void pruneSurvivors(EntityRegistry* registry, YAML::Node node, std::vector<std::
 void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& entitiesToDestroy,
         std::vector<Entity>& entities, editor::Project* project, uint32_t sceneId) {
     std::vector<StructuralParts> parts;
+    bool camera = false;
     for (Entity entity : entitiesToDestroy) {
         // locked children are deleted by systems with their parent
         if (!registry->isEntityCreated(entity)) {
@@ -58,6 +59,7 @@ void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& en
         if (model && editor::ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
             editor::ProjectUtils::destroyModelNodes(registry, *model);
         }
+        camera = camera || registry->findComponent<CameraComponent>(entity) != nullptr;
         bool light = registry->findComponent<LightComponent>(entity) != nullptr;
         bool fog = registry->findComponent<FogComponent>(entity) != nullptr;
         if (light || fog) {
@@ -70,6 +72,11 @@ void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& en
         registry->destroyEntities(entitiesToDestroy);
     } catch (...) {
         error = std::current_exception();
+    }
+
+    // its framebuffer went with it
+    if (camera) {
+        editor::CameraTextureLink::resolve(registry);
     }
 
     uint64_t structuralFlags = editor::UpdateFlags_None;
