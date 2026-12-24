@@ -12405,11 +12405,14 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
 
                         Shape2D shapeValue = bodyComp->shapes[s];
                         Vector2 layoutSize = getSizeForShape(entity);
-                        const float halfW = layoutSize.x * 0.5f;
-                        const float halfH = layoutSize.y * 0.5f;
+                        // the radius grows the box
+                        const float shortSide = std::min(layoutSize.x, layoutSize.y);
+                        const float radius = std::min(std::max(1.0f, shortSide * 0.04f), shortSide * 0.25f);
+                        const float halfW = layoutSize.x * 0.5f - radius;
+                        const float halfH = layoutSize.y * 0.5f - radius;
 
                         shapeValue.numVertices = 4;
-                        shapeValue.radius = std::max(1.0f, std::min(layoutSize.x, layoutSize.y) * 0.04f);
+                        shapeValue.radius = radius;
                         shapeValue.pointA = Vector2(-halfW, -halfH);
                         shapeValue.pointB = Vector2(halfW, halfH);
                         shapeValue.vertices[0] = Vector2(-halfW, -halfH);

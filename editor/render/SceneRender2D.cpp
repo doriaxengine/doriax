@@ -569,97 +569,58 @@ void editor::SceneRender2D::createOrUpdateBodyLines(Entity entity, const Transfo
         }
     };
 
-    auto addRoundedRect = [&](const Vector2& a, const Vector2& b, float radius){
-        Vector2 minPt(std::min(a.x, b.x), std::min(a.y, b.y));
-        Vector2 maxPt(std::max(a.x, b.x), std::max(a.y, b.y));
-
-        const float width = maxPt.x - minPt.x;
-        const float height = maxPt.y - minPt.y;
-        if (width <= 0.0f || height <= 0.0f){
-            return;
+    // the radius grows the outline, as Box2D does
+    auto addPolygon = [&](const std::vector<Vector2>& points, float radius){
+        const size_t count = points.size();
+        float area = 0.0f;
+        for (size_t j = 0; j < count; j++){
+            area += points[j].crossProduct(points[(j + 1) % count]);
         }
+        const float side = (area < 0.0f) ? -1.0f : 1.0f;
 
-        const float clampedRadius = std::max(0.0f, std::min(radius, std::min(width, height) * 0.5f));
-        if (clampedRadius <= 0.0f){
-            Vector2 p0(minPt.x, minPt.y);
-            Vector2 p1(maxPt.x, minPt.y);
-            Vector2 p2(maxPt.x, maxPt.y);
-            Vector2 p3(minPt.x, maxPt.y);
+        for (size_t j = 0; j < count; j++){
+            const Vector2& p0 = points[j];
+            const Vector2& p1 = points[(j + 1) % count];
+            const Vector2 dir = (p1 - p0).normalized();
+            const Vector2 nextDir = (points[(j + 2) % count] - p1).normalized();
+            const Vector2 offset = Vector2(dir.y, -dir.x) * (side * radius);
+            bodyLinesObj->addLine(toWorld(p0 + offset), toWorld(p1 + offset), bodyColor);
 
-            bodyLinesObj->addLine(toWorld(p0), toWorld(p1), bodyColor);
-            bodyLinesObj->addLine(toWorld(p1), toWorld(p2), bodyColor);
-            bodyLinesObj->addLine(toWorld(p2), toWorld(p3), bodyColor);
-            bodyLinesObj->addLine(toWorld(p3), toWorld(p0), bodyColor);
-            return;
+            const float turn = std::atan2(dir.crossProduct(nextDir), dir.dotProduct(nextDir));
+            if (turn * side > 0.0f){
+                const float angle = std::atan2(offset.y, offset.x);
+                addArc(p1, radius, angle, angle + turn, 8);
+            }
         }
+    };
 
-        const float x0 = minPt.x;
-        const float y0 = minPt.y;
-        const float x1 = maxPt.x;
-        const float y1 = maxPt.y;
-        const float r = clampedRadius;
-
-        bodyLinesObj->addLine(toWorld(Vector2(x0 + r, y0)), toWorld(Vector2(x1 - r, y0)), bodyColor);
-        bodyLinesObj->addLine(toWorld(Vector2(x1, y0 + r)), toWorld(Vector2(x1, y1 - r)), bodyColor);
-        bodyLinesObj->addLine(toWorld(Vector2(x1 - r, y1)), toWorld(Vector2(x0 + r, y1)), bodyColor);
-        bodyLinesObj->addLine(toWorld(Vector2(x0, y1 - r)), toWorld(Vector2(x0, y0 + r)), bodyColor);
-
-        addArc(Vector2(x0 + r, y0 + r), r, M_PI, 1.5f * M_PI, 8);
-        addArc(Vector2(x1 - r, y0 + r), r, 1.5f * M_PI, 2.0f * M_PI, 8);
-        addArc(Vector2(x1 - r, y1 - r), r, 0.0f, 0.5f * M_PI, 8);
-        addArc(Vector2(x0 + r, y1 - r), r, 0.5f * M_PI, M_PI, 8);
+    auto addBox = [&](const Vector2& a, const Vector2& b, float radius){
+        const Vector2 minPt(std::min(a.x, b.x), std::min(a.y, b.y));
+        const Vector2 maxPt(std::max(a.x, b.x), std::max(a.y, b.y));
+        addPolygon({minPt, Vector2(maxPt.x, minPt.y), maxPt, Vector2(minPt.x, maxPt.y)}, radius);
     };
 
     for (size_t i = 0; i < body.numShapes; i++){
         const Shape2D& shape = body.shapes[i];
         bodyColor = shape.sensor ? sensorColor : solidColor;
 
-        auto addPolygonEdges = [&](){
-            for (size_t j = 0; j < shape.numVertices; j++){
-                Vector2 p0 = scaledPoint(shape.vertices[j]);
-                Vector2 p1 = scaledPoint(shape.vertices[(j + 1) % shape.numVertices]);
-                bodyLinesObj->addLine(toWorld(p0), toWorld(p1), bodyColor);
-            }
-        };
-
         if (shape.type == Shape2DType::POLYGON && shape.source == Shape2DSource::ENTITY_TILEMAP){
             if (TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity)){
                 for (const Rect& rect : PhysicsSystem::getTilemapCollisionRects(*tilemap)){
-                    addRoundedRect(scaledPoint(Vector2(rect.getX(), rect.getY())),
-                                   scaledPoint(Vector2(rect.getX() + rect.getWidth(), rect.getY() + rect.getHeight())), 0.0f);
+                    addBox(scaledPoint(Vector2(rect.getX(), rect.getY())),
+                           scaledPoint(Vector2(rect.getX() + rect.getWidth(), rect.getY() + rect.getHeight())), 0.0f);
                 }
             }
         }else if (shape.type == Shape2DType::POLYGON){
+            const float radius = std::max(0.0f, scaledRadius(shape.radius));
             if (shape.numVertices >= 3){
-                if (shape.radius > 0.0f && shape.numVertices == 4){
-                    Vector2 minPt = scaledPoint(shape.vertices[0]);
-                    Vector2 maxPt = minPt;
-                    for (size_t j = 1; j < shape.numVertices; j++){
-                        Vector2 p = scaledPoint(shape.vertices[j]);
-                        minPt.x = std::min(minPt.x, p.x);
-                        minPt.y = std::min(minPt.y, p.y);
-                        maxPt.x = std::max(maxPt.x, p.x);
-                        maxPt.y = std::max(maxPt.y, p.y);
-                    }
-                    addRoundedRect(minPt, maxPt, scaledRadius(shape.radius));
-                }else{
-                    addPolygonEdges();
+                std::vector<Vector2> points;
+                for (size_t j = 0; j < shape.numVertices; j++){
+                    points.push_back(scaledPoint(shape.vertices[j]));
                 }
+                addPolygon(points, radius);
             }else{
-                Vector2 pointA = scaledPoint(shape.pointA);
-                Vector2 pointB = scaledPoint(shape.pointB);
-                Vector2 minPt(std::min(pointA.x, pointB.x), std::min(pointA.y, pointB.y));
-                Vector2 maxPt(std::max(pointA.x, pointB.x), std::max(pointA.y, pointB.y));
-
-                Vector2 p0(minPt.x, minPt.y);
-                Vector2 p1(maxPt.x, minPt.y);
-                Vector2 p2(maxPt.x, maxPt.y);
-                Vector2 p3(minPt.x, maxPt.y);
-
-                bodyLinesObj->addLine(toWorld(p0), toWorld(p1), bodyColor);
-                bodyLinesObj->addLine(toWorld(p1), toWorld(p2), bodyColor);
-                bodyLinesObj->addLine(toWorld(p2), toWorld(p3), bodyColor);
-                bodyLinesObj->addLine(toWorld(p3), toWorld(p0), bodyColor);
+                addBox(scaledPoint(shape.pointA), scaledPoint(shape.pointB), radius);
             }
         }else if (shape.type == Shape2DType::CIRCLE){
             addCircle(scaledPoint(shape.pointA), scaledRadius(shape.radius), 24);
