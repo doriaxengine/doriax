@@ -10713,10 +10713,15 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
         if (!aabb.isNull() && !aabb.isInfinite()){
             RayReturn rreturn = ray.intersects(aabb);
             if (rreturn.hit){
+                float hitDistance = rreturn.distance;
+                // from inside the box, its far side is what shows
+                if (sceneType == SceneType::SCENE_3D && hitDistance == 0.0f){
+                    hitDistance = 1.0f - Ray(ray.getPoint(1.0f), -rayDirection).intersects(aabb).distance;
+                }
                 size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
                 // on the same plane, as a child in front of its parent
-                if (rreturn.distance < distance || (nIndex >= index && (sceneType != SceneType::SCENE_3D || rreturn.distance == distance))){
-                    distance = rreturn.distance;
+                if (hitDistance < distance || (nIndex >= index && (sceneType != SceneType::SCENE_3D || hitDistance == distance))){
+                    distance = hitDistance;
                     index = nIndex;
                     selEntity = entity;
                 }
