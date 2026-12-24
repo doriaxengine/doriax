@@ -9674,9 +9674,34 @@ void editor::Project::clearTrash() {
     }
 }
 
+// Without the build folders, whose caches name the old place
+static void copyProjectFiles(const fs::path& from, const fs::path& to) {
+    fs::create_directories(to);
+    for (const auto& entry : fs::directory_iterator(from)) {
+        const fs::path name = entry.path().filename();
+        if (from.filename() == ".doriax" && (name == "build" || name == "externalbuild")) {
+            continue;
+        }
+        if (entry.is_symlink()) {
+            fs::copy_symlink(entry.path(), to / name);
+        } else if (entry.is_directory()) {
+            copyProjectFiles(entry.path(), to / name);
+        } else if (fs::copy_file(entry.path(), to / name, fs::copy_options::skip_existing)) {
+            // open tabs tell a change by the time
+            fs::last_write_time(to / name, entry.last_write_time());
+        }
+    }
+}
+
 bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
+    if (path != projectPath && Util::isInsidePath(path, projectPath)) {
+        Out::error("A project cannot be saved inside itself: \"%s\"", path.string().c_str());
+        return false;
+    }
+
     // Try to create the directory if it doesn't exist
-    if (!std::filesystem::exists(path)) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
         try {
             std::filesystem::create_directory(path);
         } catch (const std::exception& e) {
@@ -9698,26 +9723,10 @@ bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
 
     projectPath = path;
 
-    // If we're moving from a temp path, handle the file transfers
-    if (wasTemp && oldPath != path) {
+    // Its files go along, only a temporary folder is emptied
+    if (!oldPath.empty() && oldPath != path) {
         try {
-            std::filesystem::path oldBuildPath = getProjectInternalPath() / "build";
-            if (std::filesystem::exists(oldBuildPath)) {
-                std::filesystem::remove_all(oldBuildPath);
-            }
-
-            std::filesystem::path oldExtBuildPath = getProjectInternalPath() / "externalbuild";
-            if (std::filesystem::exists(oldExtBuildPath)) {
-                std::filesystem::remove_all(oldExtBuildPath);
-            }
-
-            // Copy all project files from temp dir to the new location
-            for (const auto& entry : std::filesystem::directory_iterator(oldPath)) {
-                std::filesystem::path destPath = path / entry.path().filename();
-                // skip_existing keeps the lock file taken above
-                std::filesystem::copy(entry.path(), destPath,
-                                     std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing);
-            }
+            copyProjectFiles(oldPath, path);
 
             // Scene filepaths are stored as relative paths within the project,
             // and the directory structure is preserved by the copy, so they
@@ -9727,17 +9736,22 @@ bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
             // above carried across, so nothing has to be re-keyed
 
         } catch (const std::exception& e) {
-            Out::error("Failed to move project files: %s", e.what());
-            editor::getEditorHost().registerAlert("Error", "Failed to move project files to the new location!");
+            Out::error("Failed to copy project files: %s", e.what());
+            editor::getEditorHost().registerAlert("Error", "Failed to copy project files to the new location!");
             projectPath = oldPath;
             return false;
         }
 
+        // its steps act on files of the old folder
+        projectHistory.clear();
+
         // Delete the temp directory after moving all files
-        try {
-            removeAllExcept(oldPath, ProjectLock::getLockFile(oldPath));
-        } catch (const std::exception& e) {
-            Out::warning("Failed to delete temp project files: %s", e.what());
+        if (wasTemp) {
+            try {
+                removeAllExcept(oldPath, ProjectLock::getLockFile(oldPath));
+            } catch (const std::exception& e) {
+                Out::warning("Failed to delete temp project files: %s", e.what());
+            }
         }
     }
 

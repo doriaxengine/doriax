@@ -87,8 +87,9 @@ void ProjectSaveDialog::show() {
         // Check if the selected directory is empty if it exists
         const char* refused = nullptr;
         std::error_code ec;
-        if (!m_projectPath.empty() && std::filesystem::exists(m_projectPath, ec)) {
-            const bool empty = std::filesystem::is_empty(m_projectPath, ec);
+        const bool exists = !m_projectPath.empty() && std::filesystem::exists(m_projectPath, ec);
+        if (exists || ec) {
+            const bool empty = !ec && std::filesystem::is_empty(m_projectPath, ec);
             if (ec) refused = "Selected directory cannot be read.";
             else if (!empty) refused = "Selected directory is not empty.";
             else if (Util::isInsidePath(m_projectPath, Backend::getApp().getProject()->getProjectPath())) refused = "Selected directory is inside the project.";
