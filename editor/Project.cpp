@@ -15073,6 +15073,16 @@ void editor::Project::unloadOnDemandBundles(SceneProject* sceneProject) {
         }
         unimportEntityBundle(sceneProject, bundlePath, root, members, true);
     }
+
+    // as in an export, what pointed at a member points at nothing
+    std::unordered_map<Entity, Entity> unloaded;
+    for (Entity entity : sceneProject->playBundleEntities) {
+        if (!scene->isEntityCreated(entity)) {
+            unloaded[entity] = NULL_ENTITY;
+        }
+    }
+    remapEntityProperties(scene, sceneProject->entities, unloaded, false);
+
     sceneProject->isModified = wasModified;
 }
 
