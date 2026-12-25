@@ -89,6 +89,11 @@ void SokolSystem::setup(){
     // Sokol allocates this budget separately for each in-flight frame.
     desc.vulkan.transient_staging_buffer_size = Engine::getVulkanUploadBudgetMiB() * 1024 * 1024;
 #endif
+#if defined(SOKOL_METAL)
+    // Sokol's own limit of storage buffers is -1 on Metal, which fails every shader.
+    // The shader compilers already keep to the portable ones.
+    desc.enforce_portable_limits = true;
+#endif
     desc.environment = System::instance().getSokolEnvironment();
     desc.logger.func = sokol_log;
 
