@@ -6,13 +6,18 @@
 #include "Catalog.h"
 #include "component/CameraComponent.h"
 
+#include <atomic>
+
 using namespace doriax;
 
 namespace {
     const std::string ID_PREFIX = "camera|";
+    // looking for links reads every property of the scene
+    std::atomic<bool> anyLink{false};
 }
 
 std::string editor::CameraTextureLink::makeId(Entity cameraEntity){
+    anyLink = true;
     return ID_PREFIX + std::to_string(cameraEntity);
 }
 
@@ -72,6 +77,9 @@ bool editor::CameraTextureLink::isCameraUsed(EntityRegistry* registry, Entity ca
 }
 
 bool editor::CameraTextureLink::resolve(EntityRegistry* registry){
+    if (!anyLink)
+        return false;
+
     bool changed = false;
 
     for (Entity entity : registry->getEntityList()){
