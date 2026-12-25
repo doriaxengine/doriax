@@ -6684,6 +6684,10 @@ void editor::Project::updateSceneCppScripts(SceneProject* sceneProject) {
             sceneProject->cppScripts.push_back(std::move(sceneScript));
         }
     }
+
+    // loading and Play move the components
+    std::sort(sceneProject->cppScripts.begin(), sceneProject->cppScripts.end(),
+        [](const SceneScriptSource& a, const SceneScriptSource& b) { return a.path < b.path; });
 }
 
 void editor::Project::updateSceneBundles(SceneProject* sceneProject) {
