@@ -1235,17 +1235,19 @@ size_t editor::ProjectUtils::getEntityOrderIndex(EntityRegistry* registry, const
 
 void editor::ProjectUtils::sortEntitiesByTransformOrder(EntityRegistry* registry, std::vector<Entity>& entities) {
     auto transforms = registry->getComponentArray<Transform>();
-    std::unordered_map<Entity, size_t> transformOrder;
-    for (size_t i = 0; i < transforms->size(); ++i) {
-        Entity ent = transforms->getEntity(i);
-        transformOrder[ent] = i + 1;
+    std::vector<Entity> sorted;
+    for (Entity entity : entities) {
+        if (registry->findComponent<Transform>(entity)) sorted.push_back(entity);
     }
-    // Entities without a Transform go first and keep their order, as Structure lists them
-    std::stable_sort(entities.begin(), entities.end(),
-        [&transformOrder](const Entity& a, const Entity& b) {
-            return transformOrder[a] < transformOrder[b];
-        }
-    );
+    std::sort(sorted.begin(), sorted.end(), [&transforms](Entity a, Entity b) {
+        return transforms->getIndex(a) < transforms->getIndex(b);
+    });
+
+    // those without a Transform keep their place, Structure lists them apart
+    auto next = sorted.begin();
+    for (Entity& entity : entities) {
+        if (registry->findComponent<Transform>(entity)) entity = *next++;
+    }
 }
 
 std::vector<Entity> editor::ProjectUtils::getTransformOrder(EntityRegistry* registry) {
