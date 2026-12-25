@@ -347,7 +347,7 @@ namespace {
                 return plugin;
             }
             // lua and editor parts are their folders alone
-            reader.keys(root, "", {"name", "version", "android", "ios", "macos", "web", "cpp"});
+            reader.keys(root, "", {"name", "version", "minDoriax", "android", "ios", "macos", "web", "cpp"});
             if (root["version"]) {
                 plugin.version = scalar(root["version"]);
                 if (!isVersion(plugin.version)) {
