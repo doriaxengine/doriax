@@ -3653,9 +3653,26 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             newFormat = std::string(settings.format) + "°";
         }
 
-        if (dif)
+        if (dif){
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-        if (UIUtils::dragFloat(("##input_float_"+id).c_str(), &newValue, settings.stepSize, v_min, v_max, newFormat.c_str(), ImGuiSliderFlags_ClampOnInput)){
+            ImGui::PushStyleColor(ImGuiCol_CheckMark, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        }
+        bool enabled = settings.toggleValue <= 0.0f || newValue > 0.0f;
+        if (settings.toggleValue > 0.0f){
+            if (ImGui::Checkbox(("##toggle_"+id).c_str(), &enabled)){
+                newValue = enabled ? settings.toggleValue : 0.0f;
+                for (Entity& entity : entities){
+                    cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                }
+            }
+            if (enabled){
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(settings.secondColSize);
+            }
+        }
+
+        if (enabled && UIUtils::dragFloat(("##input_float_"+id).c_str(), &newValue, settings.stepSize, v_min, v_max, newFormat.c_str(), ImGuiSliderFlags_ClampOnInput)){
             for (Entity& entity : entities){
                 if (type == RowPropertyType::HalfCone){
                     cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, id, cos(Angle::defaultToRad(newValue / 2)), settings.onValueChanged);
@@ -3666,7 +3683,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }
         if (dif)
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(2);
         //ImGui::SetItemTooltip("%s", prop.label.c_str());
 
         if (!settings.help.empty()){
@@ -5643,48 +5660,39 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
 }
 
 void editor::Properties::drawCustomShaderRow(ComponentType cpType, ShaderType shaderType, SceneProject* sceneProject, std::vector<Entity> entities){
-    // single selection; a mesh's shader files are on its materials
     if (entities.size() != 1)
         return;
 
     Entity shaderEntity = entities[0];
-    const bool mesh = cpType == ComponentType::MeshComponent;
-    const std::string* shader = mesh ? nullptr : Catalog::getPropertyRef<std::string>(sceneProject->scene, shaderEntity, cpType, "shader");
-    if (!mesh && !shader)
+    const std::string* shader = Catalog::getPropertyRef<std::string>(sceneProject->scene, shaderEntity, cpType, "shader");
+    if (!shader)
         return;
 
-    ImGui::SeparatorText(mesh ? "Vertex Offset" : "Shaders");
-    beginTable(cpType, getLabelSize(mesh ? "Max Offset" : "Shader", false), "custom_shader_table");
-    if (mesh) {
-        RowSettings maxSettings;
-        maxSettings.help = "Longest getVertexOffset() of the materials' shaders, in world units. Longer ones are clamped, and culling widens the mesh bounds by it so moved vertices are not cut off. 0 = no limit and no widening.";
-        propertyRow(RowPropertyType::FloatPositive, cpType, "vertexOffsetMax", "Max Offset", sceneProject, {shaderEntity}, maxSettings);
-    } else {
-        propertyHeader("Shader");
-        const uint32_t sceneId = sceneProject->id;
-        auto setShader = [&](const std::string& path) {
-            CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::string>(project, sceneId, shaderEntity, cpType, "shader", path));
-        };
-        drawShaderFileRow(shaderType, *shader, sceneProject->scene->getEntityName(shaderEntity), setShader, "custom_shader",
-                          shader->empty() ? sceneProject->scene->getDefaultCustomShader(shaderType) : std::string());
+    ImGui::SeparatorText("Shaders");
+    beginTable(cpType, getLabelSize("Shader", false), "custom_shader_table");
+    propertyHeader("Shader");
+    const uint32_t sceneId = sceneProject->id;
+    auto setShader = [&](const std::string& path) {
+        CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::string>(project, sceneId, shaderEntity, cpType, "shader", path));
+    };
+    drawShaderFileRow(shaderType, *shader, sceneProject->scene->getEntityName(shaderEntity), setShader, "custom_shader",
+                      shader->empty() ? sceneProject->scene->getDefaultCustomShader(shaderType) : std::string());
 
-        // its file also fills the fade a camera inside the water sees
-        if (cpType == ComponentType::WaterComponent && Catalog::isCustomUnderwaterShaderBuildFailed(sceneProject->scene, shaderEntity)) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("Underwater fade failed to build");
-        }
-        // a failed shader draws with the built-in
-        if (Catalog::isCustomShaderBuildFailed(sceneProject->scene, shaderEntity, cpType)) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("Shader failed to build");
-        }
+    // its file also fills the fade a camera inside the water sees
+    if (cpType == ComponentType::WaterComponent && Catalog::isCustomUnderwaterShaderBuildFailed(sceneProject->scene, shaderEntity)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("Underwater fade failed to build");
+    }
+    // a failed shader draws with the built-in
+    if (Catalog::isCustomShaderBuildFailed(sceneProject->scene, shaderEntity, cpType)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("Shader failed to build");
     }
     endTable();
 
-    if (!mesh)
-        drawComponentShaderParameters(cpType, shaderType, sceneProject, shaderEntity);
+    drawComponentShaderParameters(cpType, shaderType, sceneProject, shaderEntity);
 }
 
 void editor::Properties::drawMaterialShaderRow(SceneProject* sceneProject, const std::vector<Entity>& entities, unsigned int submesh, const std::function<void()>& onChanged){
@@ -6752,7 +6760,25 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
         ImGui::TextWrapped("%s Metal shows what is around it, so without Receive IBL its metallic parts stay dark.", ICON_FA_CIRCLE_INFO);
     }
 
-    drawCustomShaderRow(cpType, ShaderType::MESH, sceneProject, entities);
+    // for shader files that move vertices
+    bool vertexOffset = firstMesh.vertexOffsetMax > 0.0f;
+    for (unsigned int s = 0; s < firstMesh.numSubmeshes && !vertexOffset; s++){
+        const std::string shader = ProjectUtils::getComponentShader(sceneProject->scene, cpType, ShaderType::MESH, entities[0], (int)s);
+        vertexOffset = !shader.empty() && getShaderAnnotations(shader).vertexOffset;
+    }
+    if (vertexOffset) {
+        ImGui::SeparatorText("Vertex Offset");
+        beginTable(cpType, getLabelSize("Max Offset"), "vertex_offset_table");
+        RowSettings maxOffsetSettings;
+        maxOffsetSettings.help = "Longest getVertexOffset() of the materials' shaders, in world units. Longer ones are clamped, and culling widens the mesh bounds by it so moved vertices are not cut off. Off = no limit and no widening.";
+        maxOffsetSettings.secondColSize = 6 * ImGui::GetFontSize();
+        maxOffsetSettings.toggleValue = 1.0f;
+        // dragging down does not turn it off
+        maxOffsetSettings.floatMin = 0.01f;
+        maxOffsetSettings.floatMax = FLT_MAX;
+        propertyRow(RowPropertyType::Float, cpType, "vertexOffsetMax", "Max Offset", sceneProject, entities, maxOffsetSettings);
+        endTable();
+    }
 
     unsigned int numSubmeshes = sceneProject->scene->getComponent<MeshComponent>(entities[0]).numSubmeshes;
     for (Entity& entity : entities){

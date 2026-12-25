@@ -77,6 +77,8 @@ namespace doriax::editor{
         // the same for the float rows, replacing the range of their type
         float floatMin = 0.0f;
         float floatMax = 0.0f;
+        // a checkbox before a float row: on starts at this value, off is 0
+        float toggleValue = 0.0f;
         bool child = false;
         std::string help = "";
         const char *format = "%.3f";
