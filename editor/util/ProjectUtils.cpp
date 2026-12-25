@@ -1184,7 +1184,8 @@ std::string editor::ProjectUtils::makeUniqueEntityName(Scene* scene, const std::
 
     std::unordered_set<std::string> existingNames;
     for (Entity sceneEntity : entities) {
-        if (ignoredEntities.find(sceneEntity) != ignoredEntities.end()) {
+        // a script can destroy listed entities while playing
+        if (ignoredEntities.find(sceneEntity) != ignoredEntities.end() || !scene->isEntityCreated(sceneEntity)) {
             continue;
         }
         const std::string name = scene->getEntityName(sceneEntity);
