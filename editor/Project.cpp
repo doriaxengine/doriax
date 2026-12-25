@@ -9323,9 +9323,9 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         }
         restorePlayBundleEntities(sceneProject);
 
-        // Drop the focus and the pointer left during play
-        sceneProject->scene->getSystem<UISystem>()->setFocus(NULL_ENTITY);
+        // Drop the pointer left during play, then the focus, which draws the buttons again
         sceneProject->scene->getSystem<UISystem>()->resetPointer();
+        sceneProject->scene->getSystem<UISystem>()->setFocus(NULL_ENTITY);
 
         sceneProject->playState = ScenePlayState::STOPPED;
         // the editing view draws at its own size from the first frame

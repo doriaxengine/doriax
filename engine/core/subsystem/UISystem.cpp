@@ -4800,6 +4800,11 @@ void UISystem::resetPointer(){
     for (int i = 0; i < scrollbars->size(); i++){
         scrollbars->getComponentFromIndex(i).barPointerDown = false;
     }
+    auto buttons = scene->getComponentArray<ButtonComponent>();
+    for (int i = 0; i < buttons->size(); i++){
+        buttons->getComponentFromIndex(i).hovered = false;
+        buttons->getComponentFromIndex(i).pressed = false;
+    }
 }
 
 bool UISystem::eventOnPointerMove(float x, float y){
