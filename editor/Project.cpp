@@ -2065,7 +2065,8 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
         for (const std::string& bundlePath : rootList(text, "bundles")) {
             auto rewritten = bundleTexts.find(bundlePath);
             bool found = true;
-            const std::string bundle = (rewritten != bundleTexts.end()) ? (after ? rewritten->second.after : rewritten->second.before) : readText(FileUtils::pathFromUtf8(bundlePath), &found);
+            std::string bundle = (rewritten != bundleTexts.end()) ? (after ? rewritten->second.after : rewritten->second.before) : readText(FileUtils::pathFromUtf8(bundlePath), &found);
+            while (!bundle.empty() && bundle.back() == '\n') bundle.pop_back(); // its emitted nodes have none
             sources += "\n" + bundlePath + " " + (found ? SHA1::hash(bundle) : std::string());
         }
         return SHA1::hash(sources);
