@@ -3126,7 +3126,8 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
         savingReferences = &references;
     }
 
-    YAML::Node entitiesNode;
+    // filled in place, as an assignment copies the list of all nodes
+    YAML::Node entitiesNode = root["entities"];
     for (Entity entity : sceneProject->entities) {
         // Skip bundle children (they are stored in the bundle file)
         if (project) {
@@ -3148,7 +3149,9 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
         }
     }
 
-    root["entities"] = entitiesNode;
+    if (!entitiesNode.IsDefined()) {
+        root["entities"] = YAML::Node();
+    }
 
     return root;
 }
@@ -3818,24 +3821,24 @@ YAML::Node editor::Stream::encodeEntity(const Entity entity, const EntityRegistr
                 hasCurrentEntity = !sceneProject ||
                     std::find(sceneProject->entities.begin(), sceneProject->entities.end(), currentEntity) != sceneProject->entities.end();
                 if (hasCurrentEntity) {
+                    if (entityNodes.find(transform.parent) == entityNodes.end()) {
+                        break; // No more childs
+                    }
+
                     fs::path currentBundlePath = importedBundlePath(currentEntity);
                     YAML::Node& currentNode = entityNodes[currentEntity];
                     currentNode = ignoreContainingBundle && currentBundlePath.empty() ?
                         encodeEntityAux(currentEntity, registry) :
                         encodeEntityAux(currentEntity, registry, project, sceneProject, currentBundlePath);
 
-                    if (entityNodes.find(transform.parent) != entityNodes.end()) {
-                        YAML::Node& parentNode = entityNodes[transform.parent];
-                        if (!parentNode["children"]) {
-                            parentNode["children"] = YAML::Node();
-                        }
-                        parentNode["children"].push_back(currentNode);
-                        if (project && registry->getSignature(currentEntity).test(registry->getComponentId<BundleComponent>()) &&
-                            (!sceneProject || !currentBundlePath.empty())) {
-                            skippedBundleBranch.insert(currentEntity);
-                        }
-                    } else {
-                        break; // No more childs
+                    YAML::Node& parentNode = entityNodes[transform.parent];
+                    if (!parentNode["children"]) {
+                        parentNode["children"] = YAML::Node();
+                    }
+                    parentNode["children"].push_back(currentNode);
+                    if (project && registry->getSignature(currentEntity).test(registry->getComponentId<BundleComponent>()) &&
+                        (!sceneProject || !currentBundlePath.empty())) {
+                        skippedBundleBranch.insert(currentEntity);
                     }
                 }
             }
