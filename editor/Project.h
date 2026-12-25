@@ -131,6 +131,7 @@ namespace doriax::editor{
         Scene* scene = nullptr;
         SceneType sceneType;
         std::vector<Entity> entities;
+        std::set<Entity> unselectableEntities;
         Entity mainCamera = NULL_ENTITY;
         Entity defaultCamera = NULL_ENTITY;
         // copy of the camera of the parent scene that shows this one inline
@@ -528,7 +529,7 @@ namespace doriax::editor{
         // showsGuides: icons, bones and occluders of the scene
         AABB getEntityLocalAABB(Scene* scene, Entity entity, bool showsGuides = true, const CameraComponent* billboardView = nullptr) const;
         // render: the scene's view, whose hidden gizmos are skipped
-        Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render = nullptr) const;
+        Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render = nullptr, bool meshRaycast = false, int* outInstanceIndex = nullptr) const;
         bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const CameraComponent& view, Vector2 start, Vector2 end, bool inlineChild = false);
         uint32_t selectedScene;
         uint32_t selectedSceneForProperties;
@@ -1183,12 +1184,14 @@ namespace doriax::editor{
         // The scene, its ancestors and their descendants
         std::vector<uint32_t> getRelatedScenes(uint32_t sceneId);
 
-        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr);
+        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr, bool meshRaycast = false, int* outInstanceIndex = nullptr);
         // where a ray from inside the box meets the mesh or leaves
         float getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const;
         void clearInnerHitMeshes();
         // A viewport click only lands on entities with a Transform and bounds of their own
         bool isEntityPickable(uint32_t sceneId, Entity entity) const;
+        bool isEntitySelectable(uint32_t sceneId, Entity entity) const;
+        void setEntitySelectable(uint32_t sceneId, Entity entity, bool selectable);
 
         bool selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed);
         bool selectObjectsByRect(uint32_t sceneId, Vector2 start, Vector2 end);

@@ -115,6 +115,7 @@ namespace doriax::editor{
         // Instance sub-selection within an instanced mesh entity
         Entity selectedInstanceEntity = 0;  // NULL_ENTITY
         int selectedInstanceIndex = -1;
+        std::vector<std::pair<Entity, int>> selectedInstances;
         Vector3 instanceStartPosition;
         Quaternion instanceStartRotation;
         Vector3 instanceStartScale;
@@ -168,6 +169,7 @@ namespace doriax::editor{
         OBB getOBB(Scene* scene, Entity entity, bool local, bool visual = false);
         OBB getFamilyVisualOBB(Scene* scene, Entity entity, float offset);
         static OBB transformAABBPreservingShear(const Matrix4& modelMatrix, const AABB& localAABB);
+        static OBB getInstanceOBBForView(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& viewCamera);
         void updateTerrainBrushCursor();
         float snapRotationAngle(float angle, bool invertRotationSnap) const;
         static Vector3 getMatrixScale(const Matrix4& matrix);
@@ -307,10 +309,16 @@ namespace doriax::editor{
         // Instance sub-selection
         int getSelectedInstanceIndex() const { return selectedInstanceIndex; }
         Entity getSelectedInstanceEntity() const { return selectedInstanceEntity; }
+        const std::vector<std::pair<Entity, int>>& getSelectedInstances() const { return selectedInstances; }
         void selectInstance(Entity entity, int instanceIndex);
+        void addInstanceSelection(Entity entity, int instanceIndex);
+        void syncInstanceSelection(const std::vector<Entity>& entities);
         void clearInstanceSelection();
         int hitTestInstance(Entity entity, float x, float y);
-        OBB getInstanceOBB(Entity entity, int instanceIndex, bool visual = false);
+        static bool isMeshRaycastable(Scene* scene, Entity entity);
+        static bool raycastMesh(Scene* scene, Entity entity, const Ray& ray, float& distance, bool ignoreFaceCulling = false, float maxDistance = 1.0f);
+        static int raycastInstancedMesh(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float* outDistance = nullptr, bool ignoreFaceCulling = false, float maxDistance = 1.0f);
+        OBB getInstanceOBB(Entity entity, int instanceIndex, bool visual = false) const;
         Quaternion getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const;
 
         // Occluder2D polygon point sub-selection
