@@ -10237,11 +10237,14 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
     updateSceneImports(sceneProject);
 
     try {
-        YAML::Node root = Stream::encodeSceneProject(this, sceneProject);
+        const YAML::Node root = Stream::encodeSceneProject(this, sceneProject);
+        std::string text = YAML::Dump(root) + "\n";
+        // as hashSceneContent, but a large scene takes long to emit again
+        const std::string contentHash = SHA1::hash(withoutRootKeys(text, {"shaderKeys"}));
         // an empty hash keeps the keys stale in the file
-        root["shaderKeysHash"] = sceneProject->shaderKeysStale ? std::string() : hashShaderKeySources(sceneProject, root);
+        text += "shaderKeysHash: " + (sceneProject->shaderKeysStale ? "\"\"" : hashShaderKeySources(sceneProject, root, contentHash)) + "\n";
         std::error_code writeEc;
-        if (!FileUtils::writeFileReplacing(fullPath, YAML::Dump(root) + "\n", writeEc)) {
+        if (!FileUtils::writeFileReplacing(fullPath, text, writeEc)) {
             Out::error("Failed to write scene file %s: %s", fullPath.string().c_str(), writeEc.message().c_str());
             return false;
         }
