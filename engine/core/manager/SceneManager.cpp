@@ -724,6 +724,11 @@ bool SceneManager::addChildScene(uint32_t id) {
         Engine::addSceneLayer(getScenePtr(sceneId));
     }
 
+    // a script may add it while the loading scene covers the screen
+    if (loadingSceneShown) {
+        raiseLoadingScene();
+    }
+
     return true;
 }
 
