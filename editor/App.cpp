@@ -1160,7 +1160,8 @@ void editor::App::showFooter(){
 
         // Calculate width to position at right
         float statsWidth = ImGui::CalcTextSize(fpsText).x + ImGui::CalcTextSize(msText).x
-            + ImGui::CalcTextSize(drawText).x + ImGui::CalcTextSize(triText).x + 70.0f;
+            + ImGui::CalcTextSize(drawText).x + ImGui::CalcTextSize(triText).x
+            + 3.0f * (ImGui::CalcTextSize("|").x + 2.0f * ImGui::GetStyle().ItemSpacing.x);
         float statsStartX = ImGui::GetWindowContentRegionMax().x - statsWidth;
         if (statsStartX > ImGui::GetCursorPosX()) {
             ImGui::SameLine(statsStartX);
