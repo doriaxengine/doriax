@@ -2507,6 +2507,18 @@ void editor::ProjectUtils::reconcileTrackedEntities(EntityRegistry* registry, st
     }
 }
 
+// Vector3(1, 2, 3), as a script would write it
+template<typename T>
+static bool getLuaVector(lua_State* L, int idx, T& vector) {
+    if (!luabridge::Stack<T>::isInstance(L, idx)) {
+        return false;
+    }
+    if (auto value = luabridge::Stack<T>::get(L, idx)) {
+        vector = value.value();
+    }
+    return true;
+}
+
 ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_State* L, int idx, ScriptPropertyType type) {
     // The vector cases push onto the stack, moving a relative index off the table
     idx = lua_absindex(L, idx);
@@ -2537,7 +2549,7 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
 
     case ScriptPropertyType::Vector2: {
         Vector2 v(0, 0);
-        if (lua_istable(L, idx)) {
+        if (!getLuaVector(L, idx, v) && lua_istable(L, idx)) {
             lua_rawgeti(L, idx, 1);
             lua_rawgeti(L, idx, 2);
             v.x = (float)number(-2, 0.0);
@@ -2550,7 +2562,7 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
     case ScriptPropertyType::Vector3:
     case ScriptPropertyType::Color3: {
         Vector3 v(0, 0, 0);
-        if (lua_istable(L, idx)) {
+        if (!getLuaVector(L, idx, v) && lua_istable(L, idx)) {
             lua_rawgeti(L, idx, 1);
             lua_rawgeti(L, idx, 2);
             lua_rawgeti(L, idx, 3);
@@ -2565,7 +2577,7 @@ ScriptPropertyValue editor::ProjectUtils::luaValueToScriptPropertyValue(lua_Stat
     case ScriptPropertyType::Vector4:
     case ScriptPropertyType::Color4: {
         Vector4 v(0, 0, 0, 1);
-        if (lua_istable(L, idx)) {
+        if (!getLuaVector(L, idx, v) && lua_istable(L, idx)) {
             lua_rawgeti(L, idx, 1);
             lua_rawgeti(L, idx, 2);
             lua_rawgeti(L, idx, 3);
