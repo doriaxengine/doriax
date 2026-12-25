@@ -689,21 +689,14 @@ std::string OutputWindow::buildCopyText(int startInclusive, int endExclusive) co
             int s0 = std::max(a, ls);
             int e0 = std::min(b, le);
 
-            bool prevSoft = (i > 0) && (i - 1) < static_cast<int>(lineHardBreak.size()) && (lineHardBreak[i - 1] == 0);
-            if (prevSoft) {
-                int indentMax = (i >= 0 && i < static_cast<int>(linePrefixLen.size())) ? linePrefixLen[i] : 0;
-                int indentActual = 0;
-                int scanEnd = std::min(le, ls + indentMax);
-                while (ls + indentActual < scanEnd && buf[ls + indentActual] == ' ') {
-                    indentActual++;
-                }
-                int trimTo = ls + indentActual;
-                if (e0 > trimTo) {
-                    s0 = std::max(s0, trimTo);
-                } else {
-                    s0 = e0;
-                }
+            // the indentation of wrapped rows and of the next lines of a message
+            const int indentMax = i < static_cast<int>(linePrefixLen.size()) ? linePrefixLen[i] : 0;
+            const int scanEnd = std::min(le, ls + indentMax);
+            int trimTo = ls;
+            while (trimTo < scanEnd && buf[trimTo] == ' ') {
+                trimTo++;
             }
+            s0 = std::max(s0, trimTo);
 
             if (e0 > s0) {
                 out.append(buf.begin() + s0, buf.begin() + e0);
