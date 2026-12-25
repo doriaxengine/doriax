@@ -3095,17 +3095,23 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     }
 
     std::unordered_set<Entity> pendingTracks;
-    std::unordered_set<Entity> modelTracks = getModelBackedTracks(sceneProject->scene, &pendingTracks);
-    // a bundle member keeps its keys, in its file and overrides
+    std::unordered_set<Entity> modelTracks;
     if (project) {
+        modelTracks = getModelBackedTracks(sceneProject->scene, &pendingTracks);
+        // a bundle member keeps its keys, in its file and overrides
         for (auto it = modelTracks.begin(); it != modelTracks.end();) {
             it = project->findEntityBundlePathFor(sceneProject->id, *it).empty() ? std::next(it) : modelTracks.erase(it);
         }
         for (auto it = pendingTracks.begin(); it != pendingTracks.end();) {
             it = project->findEntityBundlePathFor(sceneProject->id, *it).empty() ? std::next(it) : pendingTracks.erase(it);
         }
+    } else {
+        // Play's snapshot has no project, it keeps all keys and the flags in memory
+        auto tracks = sceneProject->scene->getComponentArray<KeyframeTracksComponent>();
+        for (size_t i = 0; i < tracks->size(); i++) {
+            modelTracks.insert(tracks->getEntity(i));
+        }
     }
-    // Play's snapshot has no project, it keeps the flags in memory
     struct ModelTracksScope {
         ModelTracksScope(const EntityRegistry* registry, const std::unordered_set<Entity>* tracks, const std::unordered_set<Entity>* pending) {
             savingRegistry = registry;

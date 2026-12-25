@@ -9136,7 +9136,7 @@ static void restoreTrackValues(Scene* scene, Entity entity, T& values) {
     }
 }
 
-// the play snapshot leaves out the keys models give
+// the play snapshot leaves out the keys of tracks
 static std::unordered_map<Entity, ModelTrackKeys> copyTrackKeys(Scene* scene) {
     std::unordered_map<Entity, ModelTrackKeys> keys;
 
