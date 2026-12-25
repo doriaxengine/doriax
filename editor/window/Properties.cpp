@@ -3323,7 +3323,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             PropertyData prop = Catalog::findProperty(sceneProject->scene, entity, cpType, id);
             defArr = static_cast<float*>(prop.def);
             qValue = *static_cast<Quaternion*>(prop.ref);
-            const auto& [typedRotation, angles] = typedAngles[entity];
+            const auto& [typedRotation, angles] = typedAngles[{entity, id}];
             eValue[entity] = (qValue == typedRotation) ? angles : getDisplayedEulerAngles(qValue, order, zeroThreshold);
             if (value){
                 if (std::fabs(value->x - eValue[entity].x) > compThreshold)
@@ -3353,7 +3353,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         auto setAngles = [&](Entity entity, const Vector3& angles){
             const Quaternion rotation(angles.x, angles.y, angles.z, order);
-            typedAngles[entity] = {rotation, angles};
+            typedAngles[{entity, id}] = {rotation, angles};
             cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, rotation, settings.onValueChanged);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
         };
