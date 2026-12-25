@@ -2553,6 +2553,8 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
             TextComponent& text = scene->getComponent<TextComponent>(entity);
 
             if (noGeometry) text.needUpdateText = true;
+            // the atlas is not saved either, so it is published again
+            if (ui.texture.empty() && ui.texture.getId().empty()) text.atlasVersion = 0;
 
             if (TextEditComponent* ownerEdit = findTextEditForTextChild(entity)){
                 if (text.needUpdateText || text.needReloadAtlas || isFontAtlasStale(text)){
