@@ -21,6 +21,9 @@ namespace {
 
     const int MAX_FRAMES = 64;
     const char* const HEADER = "Content-Length:";
+    const std::chrono::seconds ATTACH_SLOW(5);
+    // the game waits for the attach, so it has an end
+    const std::chrono::minutes ATTACH_LIMIT(2);
 
     // A field of another type, null included, reads as if it was not there
     std::string text(const json& from, const char* key) {
@@ -122,6 +125,8 @@ void editor::NativeDebugger::attach(const std::string& adapter, int pid, const s
     breakpoints = files;
     gdb = adapter.find("--interpreter=dap") != std::string::npos;
     state = State::ATTACHING;
+    attachStart = std::chrono::steady_clock::now();
+    attachSlow = false;
     processRunning = true;
     runner.setInputPipe(true);
     runner.setRawOutput(true);
@@ -146,6 +151,7 @@ void editor::NativeDebugger::attach(const std::string& adapter, int pid, const s
             }
         });
     });
+    awaitAttach(session);
 }
 
 void editor::NativeDebugger::detach() {
@@ -179,6 +185,10 @@ void editor::NativeDebugger::end() {
 
 bool editor::NativeDebugger::isAttaching() const {
     return state == State::ATTACHING;
+}
+
+bool editor::NativeDebugger::isAttachSlow() const {
+    return isAttaching() && attachSlow;
 }
 
 bool editor::NativeDebugger::isAttached() const {
@@ -483,6 +493,29 @@ void editor::NativeDebugger::checkReady() {
         const std::function<void()> call = std::move(ready);
         call();
     }
+}
+
+// Checked frame by frame, until it attaches, fails or its time is over
+void editor::NativeDebugger::awaitAttach(unsigned int started) {
+    getEditorHost().enqueueMainThreadTask([this, started]() {
+        if (started != session || state != State::ATTACHING) {
+            return;
+        }
+        const auto waited = std::chrono::steady_clock::now() - attachStart;
+        if (waited >= ATTACH_LIMIT) {
+            fail("no answer in " + std::to_string(ATTACH_LIMIT.count()) + " minutes");
+            return;
+        }
+        if (!attachSlow && waited >= ATTACH_SLOW) {
+            attachSlow = true;
+#ifdef __APPLE__
+            Out::warning("The scene waits for the C++ debugger. macOS may be asking for permission to debug it, in a window that can be behind others");
+#else
+            Out::warning("The scene waits for the C++ debugger, which is taking long to attach");
+#endif
+        }
+        awaitAttach(started);
+    });
 }
 
 void editor::NativeDebugger::fail(const std::string& reason) {

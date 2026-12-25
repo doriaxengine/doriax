@@ -8,6 +8,7 @@
 #include "json.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -55,6 +56,8 @@ namespace doriax::editor {
         void detach();
         void end();
         bool isAttaching() const;
+        // for longer than a debugger takes, as when the system asks the user first
+        bool isAttachSlow() const;
         bool isAttached() const;
 
         // lines start at 1
@@ -104,6 +107,7 @@ namespace doriax::editor {
         void onStop(const nlohmann::json& body);
         std::vector<DebugVariable> readVariables(const nlohmann::json& body);
         void checkReady();
+        void awaitAttach(unsigned int started);
         void fail(const std::string& reason);
         void setRunning();
         void clearStop();
@@ -124,6 +128,8 @@ namespace doriax::editor {
         // it answers an attach the system refused as a good one
         bool gdb = false;
         std::function<void()> ready;
+        std::chrono::steady_clock::time_point attachStart;
+        bool attachSlow = false;
         bool threadsAnswered = false;
         bool configurationAnswered = false;
         // from when the debugger takes breakpoints
