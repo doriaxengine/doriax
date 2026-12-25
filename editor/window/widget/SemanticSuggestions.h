@@ -139,7 +139,7 @@ namespace doriax::editor {
         bool isTypeOrAncestor(const std::string& targetType, const std::string& symbolParent) const;
 
         // Matching: returns true if candidate matches query, with a tiered score
-        // (prefix > boundary substring > camelCase/snake_case initials > substring).
+        // (prefix > boundary substring > camelCase/snake_case initials).
         bool computeMatch(const std::string& candidate, const std::string& query, int& outScore) const;
         static bool isWordBoundary(const std::string& candidate, size_t i);
 

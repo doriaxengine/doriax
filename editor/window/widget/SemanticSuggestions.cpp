@@ -373,7 +373,6 @@ bool SemanticSuggestions::isWordBoundary(const std::string& candidate, size_t i)
 //   2. substring starting at a word boundary ("Pos" -> setPosition)
 //   3. boundary-anchored subsequence ("sP" / "spos" -> setPosition);
 //      every query char must continue a run or start at a word boundary
-//   4. plain substring anywhere
 // Scattered fuzzy matches (e.g. "se" -> "translate") are rejected, which is
 // the main thing that keeps the list short and precise.
 bool SemanticSuggestions::computeMatch(const std::string& candidate, const std::string& query, int& outScore) const {
@@ -424,14 +423,6 @@ bool SemanticSuggestions::computeMatch(const std::string& candidate, const std::
             outScore = 800 + std::min(bonus, 150);
             return true;
         }
-    }
-
-    // Tier 4: plain substring anywhere — only for queries long enough to be
-    // intentional. Short unanchored substrings ("et" in "setPosition") are the
-    // main source of noise, and Tiers 1-3 already cover short queries precisely.
-    if (queryCmp.size() >= 3 && candCmp.find(queryCmp) != std::string::npos) {
-        outScore = 400;
-        return true;
     }
 
     return false;
