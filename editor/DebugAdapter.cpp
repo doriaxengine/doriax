@@ -8,6 +8,10 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+// older MinGW headers do not have it
+#ifndef WSA_FLAG_NO_HANDLE_INHERIT
+#define WSA_FLAG_NO_HANDLE_INHERIT 0x80
+#endif
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -38,12 +42,28 @@ namespace {
 
 #ifdef _WIN32
     using SocketHandle = SOCKET;
+    // not handed to the builds and games the editor starts, which would keep the port open
+    SocketHandle openSocket(int type) { return WSASocketW(AF_INET, type, 0, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT); }
+    // takes that from the listener
+    SocketHandle acceptSocket(SocketHandle listener) { return ::accept(listener, nullptr, nullptr); }
     void closeSocket(SocketHandle socket) { closesocket(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SD_BOTH); }
     void setNonBlocking(SocketHandle socket) { u_long on = 1; ioctlsocket(socket, FIONBIO, &on); }
     bool transient() { return WSAGetLastError() == WSAEWOULDBLOCK || WSAGetLastError() == WSAEINTR; }
 #else
     using SocketHandle = int;
+    // not handed to the builds and games the editor starts, which would keep the port open
+#ifdef __linux__
+    SocketHandle openSocket(int type) { return ::socket(AF_INET, type | SOCK_CLOEXEC, 0); }
+    SocketHandle acceptSocket(SocketHandle listener) { return ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC); }
+#else
+    SocketHandle closedOnExec(SocketHandle socket) {
+        if (socket >= 0) fcntl(socket, F_SETFD, FD_CLOEXEC);
+        return socket;
+    }
+    SocketHandle openSocket(int type) { return closedOnExec(::socket(AF_INET, type, 0)); }
+    SocketHandle acceptSocket(SocketHandle listener) { return closedOnExec(::accept(listener, nullptr, nullptr)); }
+#endif
     void closeSocket(SocketHandle socket) { ::close(socket); }
     void endSocket(SocketHandle socket) { ::shutdown(socket, SHUT_RDWR); }
     void setNonBlocking(SocketHandle socket) { fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK); }
@@ -575,25 +595,32 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
     error.clear();
     if (!enabled) return;
 
-    const SocketHandle listener = socket(AF_INET, SOCK_STREAM, 0);
+    const auto fail = [this](const std::string& reason) {
+        error = reason;
+        Out::error("Debug adapter: %s", error.c_str());
+    };
+    const SocketHandle listener = openSocket(SOCK_STREAM);
     if (static_cast<std::intptr_t>(listener) == NO_SOCKET) {
-        error = "Could not open a socket";
+        fail("Could not open a socket");
         return;
     }
+#ifndef _WIN32
+    // on Windows it would let a second editor share the port
     int reuse = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+#endif
     sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(static_cast<uint16_t>(port));
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 || ::listen(listener, 1) != 0) {
         closeSocket(listener);
-        error = "Could not listen on port " + std::to_string(port) + ". Another program may be using it.";
+        fail("Could not listen on port " + std::to_string(port) + ". Another program may be using it.");
         return;
     }
     // wakes the thread when there is something to send
-    const SocketHandle receiver = socket(AF_INET, SOCK_DGRAM, 0);
-    const SocketHandle sender = socket(AF_INET, SOCK_DGRAM, 0);
+    const SocketHandle receiver = openSocket(SOCK_DGRAM);
+    const SocketHandle sender = openSocket(SOCK_DGRAM);
     sockaddr_in wake = {};
     wake.sin_family = AF_INET;
     wake.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -605,7 +632,7 @@ void editor::DebugAdapterServer::apply(bool enabled, int port) {
         for (SocketHandle open : {receiver, sender, listener}) {
             if (static_cast<std::intptr_t>(open) != NO_SOCKET) closeSocket(open);
         }
-        error = "Could not open a socket";
+        fail("Could not open a socket");
         return;
     }
     setNonBlocking(receiver);
@@ -741,7 +768,7 @@ void editor::DebugAdapterServer::listen(std::intptr_t socket) {
             }
         }
         if (listenerReady) {
-            const SocketHandle accepted = accept(listener, nullptr, nullptr);
+            const SocketHandle accepted = acceptSocket(listener);
             if (static_cast<std::intptr_t>(accepted) != NO_SOCKET) {
 #ifdef SO_NOSIGPIPE
                 int noSignal = 1;
