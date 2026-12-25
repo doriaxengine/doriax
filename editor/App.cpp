@@ -815,7 +815,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             }
             registerAlert("Keyboard Shortcuts",
                 "PROJECT AND EDITING\n"
-                "Ctrl+K    Search everywhere\n"
+                "Ctrl+K    Search\n"
                 "Ctrl+O    Open project\n"
                 "Ctrl+S    Save current scene or script\n"
                 "Ctrl+Shift+S    Save all scenes, scripts, and project\n"

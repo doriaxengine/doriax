@@ -11,6 +11,7 @@
 #include "external/IconsFontAwesome6.h"
 #include "util/BidiText.h"
 #include "util/FileUtils.h"
+#include "util/UIUtils.h"
 #include "util/Util.h"
 
 #include <algorithm>
@@ -27,14 +28,18 @@ namespace {
 
 enum Kind { All, Files, Scenes, Entities, Components, Text, EngineSource, Commands };
 constexpr const char* labels[] = {"All", "Files", "Scenes", "Entities", "Components", "Text", "Engine", "Commands"};
+constexpr const char* icons[] = {"", ICON_FA_FILE, ICON_FA_CUBES, ICON_FA_SITEMAP, ICON_FA_PUZZLE_PIECE,
+                                 ICON_FA_ALIGN_LEFT, ICON_FA_GEARS, ICON_FA_TERMINAL};
 
 struct Result {
     Kind kind;
     std::string label;
+    std::string detail;
     fs::path path;
     int line = 0;
     uint32_t scene = NULL_PROJECT_SCENE;
     Entity entity = NULL_ENTITY;
+    std::string icon;
     PlatformMenuCommand command;
 };
 
@@ -94,7 +99,7 @@ void searchFolder(const fs::path& root, bool engine, bool filesOnly, const std::
         const auto relative = path.lexically_relative(root);
         const std::string name = FileUtils::pathToGenericUtf8(relative);
         if (filename != "project.yaml" && lower(name).find(query) != std::string::npos)
-            results.push_back({engine ? EngineSource : Files, name, path});
+            results.push_back({engine ? EngineSource : Files, name, "", path});
 
         if (filesOnly || lines >= maxLines || Util::isAssetFile(path.extension().string())) continue;
 
@@ -117,12 +122,13 @@ void searchFolder(const fs::path& root, bool engine, bool filesOnly, const std::
             if (!line.empty() && line.back() == '\r') line.pop_back();
             const auto pos = lower(line).find(query);
             if (pos == std::string::npos) continue;
-            auto start = pos > 45 ? pos - 45 : 0;
+            const auto first = std::min(pos, line.find_first_not_of(" \t"));
+            auto start = std::max(first, pos > 45 ? pos - 45 : 0);
             while (start < pos && (static_cast<unsigned char>(line[start]) & 0xc0) == 0x80) ++start;
             auto end = std::min(start + 160, line.size());
             while (end < line.size() && end > start && (static_cast<unsigned char>(line[end]) & 0xc0) == 0x80) --end;
-            const auto preview = line.substr(start, end - start);
-            results.push_back({engine ? EngineSource : Text, name + ":" + std::to_string(number) + "   " + preview, path, number});
+            const auto preview = (start > first ? "..." : "") + line.substr(start, end - start);
+            results.push_back({engine ? EngineSource : Text, preview, name + ":" + std::to_string(number), path, number});
             ++lines;
         }
     }
@@ -135,7 +141,7 @@ void collectCommands(const std::vector<PlatformMenuItem>& items, const std::stri
         if (item.type == PlatformMenuItemType::Submenu) {
             collectCommands(item.children, parent + item.label + " / ", searchCommandId, entries);
         } else if (item.type == PlatformMenuItemType::Command && item.command.id != searchCommandId) {
-            Result entry{Commands, parent + item.label};
+            Result entry{Commands, parent + item.label, item.shortcut};
             entry.command = item.command;
             entries.push_back(std::move(entry));
         }
@@ -144,15 +150,18 @@ void collectCommands(const std::vector<PlatformMenuItem>& items, const std::stri
 
 void collectScenes(Project& project, std::vector<Result>& entries) {
     for (const auto& scene : project.getScenes()) {
-        entries.push_back({Scenes, scene.name, scene.filepath, 0, scene.id});
+        const char* icon = scene.sceneType == SceneType::SCENE_3D ? ICON_FA_CUBES
+            : scene.sceneType == SceneType::SCENE_2D ? ICON_FA_CUBES_STACKED : ICON_FA_WINDOW_RESTORE;
+        entries.push_back({Scenes, scene.name, "", scene.filepath, 0, scene.id, NULL_ENTITY, icon});
         if (!scene.opened || !scene.scene) continue;
         for (auto entity : scene.entities) {
             if (!scene.scene->isEntityCreated(entity)) continue;
-            const auto name = scene.scene->getEntityName(entity) + "  #" + std::to_string(entity);
-            const auto location = "   /   " + scene.name;
-            entries.push_back({Entities, name + location, {}, 0, scene.id, entity});
+            const auto name = scene.scene->getEntityName(entity);
+            const auto location = "#" + std::to_string(entity) + "  /  " + scene.name;
+            entries.push_back({Entities, name, location, {}, 0, scene.id, entity,
+                               Structure::getObjectIcon(scene.scene->getSignature(entity), scene.scene)});
             for (auto component : Catalog::findComponents(scene.scene, entity)) {
-                entries.push_back({Components, Catalog::getComponentName(component) + "   /   " + name + location,
+                entries.push_back({Components, Catalog::getComponentName(component), name + "  " + location,
                                    {}, 0, scene.id, entity});
             }
         }
@@ -177,6 +186,46 @@ void selectScene(Project& project, const Result& result) {
         structure->setOpen(true);
         structure->revealEntity(scene->id, result.entity);
     }
+}
+
+void drawText(const std::string& text, const ImVec2& pos, float right, ImGuiCol color) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(color));
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, ImVec2(right, pos.y + ImGui::GetTextLineHeight()), right,
+                              text.c_str(), text.c_str() + text.size(), nullptr);
+    ImGui::PopStyleColor();
+}
+
+void drawResult(const Result& result, const std::string& query, const ImVec2& pos, float width, bool current) {
+    std::string label = result.label, detail = result.detail;
+    const auto slash = label.rfind('/');
+    if ((result.kind == Files || result.kind == EngineSource) && !result.line && slash != std::string::npos) {
+        detail = label.substr(0, slash);
+        label = label.substr(slash + 1);
+    }
+
+    const float side = ImGui::GetTextLineHeight();
+    const float inset = ImGui::GetStyle().FramePadding.x;
+    auto* draw = ImGui::GetWindowDrawList();
+    const char* icon = result.icon.empty() ? icons[result.kind] : result.icon.c_str();
+    draw->AddText(ImVec2(pos.x + inset + (side - ImGui::CalcTextSize(icon).x) * 0.5f, pos.y),
+                  ImGui::GetColorU32(Theme::Colors::SubtleText), icon);
+
+    const float left = pos.x + inset * 2 + side;
+    const float right = pos.x + width - inset;
+    const float detailWidth = std::min(ImGui::CalcTextSize(detail.c_str()).x, (right - left) * 0.5f);
+    const float labelRight = right - detailWidth - inset;
+    const auto found = result.line ? lower(label).find(query) : std::string::npos;
+    if (found != std::string::npos) {
+        const char* match = label.c_str() + found;
+        const float start = left + ImGui::CalcTextSize(label.c_str(), match).x;
+        const float end = start + ImGui::CalcTextSize(match, match + query.size()).x;
+        ImVec4 mark = Theme::Colors::SearchMatchText;
+        mark.w = 0.2f;
+        if (start < labelRight)
+            draw->AddRectFilled(ImVec2(start, pos.y), ImVec2(std::min(end, labelRight), pos.y + side), ImGui::GetColorU32(mark));
+    }
+    drawText(label, ImVec2(left, pos.y), labelRight, ImGuiCol_Text);
+    drawText(detail, ImVec2(right - detailWidth, pos.y), right, current ? ImGuiCol_Text : ImGuiCol_TextDisabled);
 }
 
 } // namespace
@@ -231,7 +280,7 @@ struct SearchState {
             std::vector<Result> found;
             for (const auto& entry : entries) {
                 if (cancel) return found;
-                if (lower(entry.label).find(query) != std::string::npos) found.push_back(entry);
+                if (lower(entry.label + " " + entry.detail).find(query) != std::string::npos) found.push_back(entry);
             }
             searchFolder(root, false, filesOnly, query, buffers, cancel, found);
             if (!filesOnly && !cancel) searchFolder(engine, true, false, query, buffers, cancel, found);
@@ -378,7 +427,7 @@ std::optional<PlatformMenuCommand> SearchDialog::show(Project& project, Resource
                                                       CodeEditor& code, const PlatformMenuModel& menu,
                                                       uint32_t searchCommandId) {
     if (!requested && !state) return {};
-    const char* title = "Search Everywhere";
+    const char* title = "Search";
     if (requested) {
         requested = false;
         state = std::make_unique<SearchState>();
@@ -412,15 +461,17 @@ std::optional<PlatformMenuCommand> SearchDialog::show(Project& project, Resource
     s.drawQuery(hint, false);
 
     for (int i = All; i <= Commands; ++i) {
-        const float width = ImGui::CalcTextSize(labels[i]).x + ImGui::GetFrameHeight()
-            + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetStyle().ItemSpacing.x;
-        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-        if (i != All && ImGui::GetItemRectMax().x + width < right) ImGui::SameLine();
-        if (ImGui::RadioButton(labels[i], s.filter == i)) {
+        const bool current = s.filter == i;
+        if (i != All) UIUtils::toolbarSameLine(labels[i]);
+        if (current) ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
+        if (ImGui::Button(labels[i])) {
             s.filter = static_cast<Kind>(i);
             s.focusInput = true;
             s.resetList = true;
         }
+        if (current) ImGui::PopStyleColor();
+        if (i == Text || i == EngineSource)
+            ImGui::SetItemTooltip("Up to %zu lines, in files up to %zu MiB", maxLines, maxBytes / 1024 / 1024);
     }
 
     if (s.resetList) {
@@ -438,10 +489,8 @@ std::optional<PlatformMenuCommand> SearchDialog::show(Project& project, Resource
     if (enter && !count) s.focusInput = true;
     const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     bool activate = count && enter;
-    ImGui::BeginChild("##results", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), true,
-                      ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::BeginChild("##results", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (s.resetList) {
-        ImGui::SetScrollX(0);
         ImGui::SetScrollY(0);
         s.resetList = false;
     }
@@ -449,23 +498,31 @@ std::optional<PlatformMenuCommand> SearchDialog::show(Project& project, Resource
     else if (s.deadline || s.worker.valid()) ImGui::TextDisabled("Searching...");
     else if (!count) ImGui::TextDisabled("No matches");
 
+    const std::string query = lower(s.input);
     ImGuiListClipper clipper;
     clipper.Begin(count);
     if (count) clipper.IncludeItemByIndex(s.selected);
     while (clipper.Step()) {
         for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
             const Result& result = s.results[s.visible[i]];
+            const bool current = s.selected == i;
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            const float width = ImGui::GetContentRegionAvail().x;
             ImGui::PushID(i);
-            if (ImGui::Selectable("##match", s.selected == i,
+            if (current) {
+                ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+                ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
+            }
+            if (ImGui::Selectable("##match", current,
                                   ImGuiSelectableFlags_NoAutoClosePopups | ImGuiSelectableFlags_AllowDoubleClick)) {
                 s.selected = i;
                 activate = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
             }
+            if (current) ImGui::PopStyleColor(2);
             if (i == s.selected && previous != i) ImGui::SetScrollHereY();
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", labels[result.kind]);
-            ImGui::SameLine(Theme::dpi(115.f));
-            ImGui::TextUnformatted(result.label.c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("%s%s%s", result.label.c_str(), result.detail.empty() ? "" : "\n", result.detail.c_str());
+            drawResult(result, query, pos, width, current);
             ImGui::PopID();
         }
     }
@@ -473,8 +530,9 @@ std::optional<PlatformMenuCommand> SearchDialog::show(Project& project, Resource
 
     const Result* selected = count ? &s.results[s.visible[s.selected]] : nullptr;
     bool reveal = false;
+    ImGui::AlignTextToFramePadding();
     if (!selected) {
-        ImGui::TextDisabled("Text limits   %zu lines each in project and SDK, %zu MiB per file", maxLines, maxBytes / 1024 / 1024);
+        ImGui::TextDisabled(ICON_FA_ARROW_UP " " ICON_FA_ARROW_DOWN "  Select      Enter  Open      Esc  Close");
     }
     if (selected) {
         ImGui::TextDisabled("%d of %d", s.selected + 1, count);
