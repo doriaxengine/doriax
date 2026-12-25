@@ -25,7 +25,7 @@
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=3eqhaAZBNss">
-    <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-lighthouse.png" alt="The Doriax editor with the Lighthouse water scene, linking to the introduction video">
+    <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-night-alley.webp" alt="The Doriax editor with a 3D scene of an alley at night, linking to the introduction video">
   </a>
   <br>
   <a href="https://www.youtube.com/watch?v=3eqhaAZBNss">Watch the introduction video</a>
@@ -40,24 +40,24 @@ Click a screenshot to play the game in your browser. Each one is a regular Doria
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="https://doriaxengine.github.io/lostslime3d/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-lost-slime-3d.png" alt="Lost Slime 3D level open in the Doriax editor"></a>
+      <a href="https://doriaxengine.github.io/lostslime3d/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-lost-slime-3d.webp" alt="Lost Slime 3D level open in the Doriax editor"></a>
       <br><strong>Lost Slime 3D</strong><br>
       3D platformer · <a href="https://doriaxengine.github.io/lostslime3d/">Play</a> · <a href="https://github.com/doriaxengine/lostslime3d">Source</a>
     </td>
     <td width="50%" align="center">
-      <a href="https://doriaxengine.github.io/lostslime/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-2d-sprite.png" alt="Lost Slime level open in the Doriax 2D editor"></a>
+      <a href="https://doriaxengine.github.io/lostslime/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-lost-slime.webp" alt="Lost Slime level open in the Doriax 2D editor"></a>
       <br><strong>Lost Slime</strong><br>
       2D platformer · <a href="https://doriaxengine.github.io/lostslime/">Play</a> · <a href="https://github.com/doriaxengine/lostslime">Source</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://doriaxengine.github.io/tappyplane/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-play-mode.png" alt="Tappy Plane running in the Doriax editor's play mode"></a>
+      <a href="https://doriaxengine.github.io/tappyplane/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-tappy-plane.webp" alt="Tappy Plane running in the Doriax editor's play mode"></a>
       <br><strong>Tappy Plane</strong><br>
       Endless flyer · <a href="https://doriaxengine.github.io/tappyplane/">Play</a> · <a href="https://github.com/doriaxengine/tappyplane">Source</a>
     </td>
     <td width="50%" align="center">
-      <a href="https://doriaxengine.github.io/bastionvale/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-bastion-vale.png" alt="Bastion Vale tower defence map open in the Doriax editor"></a>
+      <a href="https://doriaxengine.github.io/bastionvale/"><img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-bastion-vale.webp" alt="Bastion Vale tower defence map open in the Doriax editor"></a>
       <br><strong>Bastion Vale</strong><br>
       3D tower defence · <a href="https://doriaxengine.github.io/bastionvale/">Play</a> · <a href="https://github.com/doriaxengine/bastionvale">Source</a>
     </td>
@@ -67,11 +67,15 @@ Click a screenshot to play the game in your browser. Each one is a regular Doria
 ## Screenshots
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-rainforest.png" alt="Rainforest scene in the Doriax editor" width="48%">
-  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-bones.png" alt="Animated character with its bones shown in the Doriax editor" width="48%">
+  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-sailing-ship.webp" alt="Sailing ship in a turquoise lagoon in the Doriax editor" width="48%">
+  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-cove.webp" alt="Terrain of a cove at sunset in the Doriax editor" width="48%">
 </p>
 <p align="center">
-  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-code.png" alt="Code editor with Lua API completion in Doriax" width="48%">
+  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-logic-graph.webp" alt="A logic graph in the Doriax editor" width="48%">
+  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-tilemap.webp" alt="Painting a platform with the Tilemap Editor of Doriax" width="48%">
+</p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-code.webp" alt="Code editor with Lua API completion in Doriax" width="48%">
   <img src="https://raw.githubusercontent.com/doriaxengine/doriax-site/main/screenshots/editor-ai-chat.png" alt="The Doriax AI assistant creating entities" width="48%">
 </p>
 
@@ -92,6 +96,19 @@ More in the [gallery](https://doriax.org/#gallery) on the website.
 - Particle systems, Box2D and Jolt physics, 3D audio, and multithreaded resource loading
 - AdMob ads and in-app purchases on Android and iOS, plus SDKs for web game portals such as CrazyGames and Poki
 - Optional AI assistant that can look through your project, create entities, write scripts, and run builds, doing only as much on its own as you allow
+
+### Coming in v0.9
+
+These are not in a tagged release yet, but they already work on `main` and in the [latest unstable build](https://doriax.org/#download):
+
+- [Logic graphs](https://docs.doriax.org/unstable/editor/logic-graphs/) that become Lua or C++ scripts, and [shader graphs](https://docs.doriax.org/unstable/editor/shader-graphs/) for materials, skies, water, and post-processing
+- 2D and [3D character controllers](https://docs.doriax.org/unstable/tutorials/3d-character/), [ragdolls](https://docs.doriax.org/unstable/manual/physics/#3d-ragdolls), inverse kinematics, cloth, and other [soft bodies](https://docs.doriax.org/unstable/manual/physics/#3d-soft-bodies)
+- [Tilemap editor](https://docs.doriax.org/unstable/editor/tilemap-editor/), [sprite sheets](https://docs.doriax.org/unstable/editor/sprite-sheets/) packed from separate images, [2D skeletons](https://docs.doriax.org/unstable/manual/2d-skeletons/), and pixel snapping
+- Ocean waves, volumetric fog, HDR skies, clustered lighting for scenes with many lights, and [compute shaders](https://docs.doriax.org/unstable/manual/compute-shaders/)
+- [Multiplayer](https://docs.doriax.org/unstable/manual/multiplayer/) with remote calls, entities that follow the server, and a server build that runs without a window
+- [Plugins](https://docs.doriax.org/unstable/manual/plugins/) with native code for each platform, and [editor extensions](https://docs.doriax.org/unstable/manual/editor-extensions/) in Lua or C++
+- [Breakpoints](https://docs.doriax.org/unstable/editor/ide-integration/) for Lua and C++ scripts, in the editor or in your IDE
+- [Rich text](https://docs.doriax.org/unstable/manual/rich-text/) and scroll views in UI scenes
 
 ## Exporting your game
 
