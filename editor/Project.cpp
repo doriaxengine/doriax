@@ -9982,8 +9982,11 @@ bool editor::Project::saveLoadedSceneOnStop(SceneProject* loadedSceneProject, Sc
         return true;
     }
 
+    // a file changed on disk during Play is still reloaded
+    const bool known = hashFile(getProjectPath() / editorScene->filepath) == editorScene->fileHash;
+
     bool success = false;
-    if (loadedSceneProject == editorScene) {
+    if (loadedSceneProject == editorScene && known) {
         // modified only for the keys Play found, so the restored content counts as it was
         const bool modified = editorScene->isModified;
         editorScene->isModified = keepModified;
@@ -9991,9 +9994,6 @@ bool editor::Project::saveLoadedSceneOnStop(SceneProject* loadedSceneProject, Sc
         editorScene->isModified = modified;
     } else {
         // the runtime clone holds the played state, so only the shader keys are written
-        const fs::path fullPath = getProjectPath() / editorScene->filepath;
-        // a file changed on disk during Play is still reloaded
-        const bool known = hashFile(fullPath) == editorScene->fileHash;
         success = saveSceneShaderKeys(editorScene);
         if (success && known) {
             noteSceneFile(editorScene);
