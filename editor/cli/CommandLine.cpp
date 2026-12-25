@@ -890,6 +890,8 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
     if (!project.loadProject(normalizeProjectPath(projectPath), false)) {
         return 1;
     }
+    // the build needs it, and this version may not have opened the project yet
+    project.copyEngineApiToProject();
 
     ExtensionManager extensions;
     host.extensions = &extensions;
