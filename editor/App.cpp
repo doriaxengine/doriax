@@ -837,6 +837,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "F10    Step over\n"
                 "F11 / Shift+F11    Step into / out\n\n"
                 "SCENE VIEW\n"
+                "Q    2D gizmo (2D scenes)\n"
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n\n"
