@@ -28,6 +28,15 @@ bool editor::AddComponentCmd::execute() {
         for (Entity& entity : entities){
             ProjectUtils::addEntityComponent(scene, entity, componentType, sceneProject->entities);
 
+            // a button starts with the look of its image
+            UIComponent* ui = scene->findComponent<UIComponent>(entity);
+            if (componentType == ComponentType::ButtonComponent && ui){
+                ButtonComponent& button = scene->getComponent<ButtonComponent>(entity);
+                button.textureNormal = ui->texture;
+                button.colorNormal = ui->color;
+                button.colorHovered = ui->color;
+            }
+
             if (componentType == ComponentType::InstancedMeshComponent &&
                 ProjectUtils::hasModelMeshChildrenWithoutRootGeometry(scene, entity)){
                 Out::warning(
@@ -59,9 +68,8 @@ bool editor::AddComponentCmd::execute() {
             }
 
             if (project->isEntityInBundle(sceneId, entity)){
-                const bool added = project->addComponentToBundle(sceneId, entity, componentType, false);
                 // the other instances get what was filled in here
-                if (added && (componentType == ComponentType::Ragdoll3DComponent || componentType == ComponentType::Ragdoll2DComponent || componentType == ComponentType::SoftBody3DComponent)){
+                if (project->addComponentToBundle(sceneId, entity, componentType, false)){
                     project->bundlePropertyChanged(sceneId, entity, componentType, {});
                 }
             }
