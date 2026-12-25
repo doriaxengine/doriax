@@ -9223,6 +9223,7 @@ void editor::Project::destroyPlayCreatedEntities(SceneProject* sceneProject) {
 void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<PlayRuntimeScene> runtimeScenes, const std::map<uint32_t, std::set<ShaderKey>>& playShaderKeys, bool started) {
     bool saveMainOnStop = false;
     bool keepMainModified = false;
+    auto snapshots = std::make_shared<std::vector<YAML::Node>>();
 
     for (const auto& entry : runtimeScenes) {
         SceneProject* sceneProject = entry.runtime;
@@ -9313,6 +9314,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             // snapshot decode leaves camera-linked textures unresolved (no framebuffer)
             CameraTextureLink::resolve(sceneProject->scene);
 
+            snapshots->push_back(sceneProject->playStateSnapshot);
             // an assignment would keep the old snapshot in memory
             sceneProject->playStateSnapshot.reset();
             CommandHandle::get(sceneProject->id)->endPlay();
@@ -9389,8 +9391,11 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
     // the stop ends once the tasks above have run
     stopCleanups++;
-    editor::getEditorHost().enqueueMainThreadTask([this]() {
-        Util::releaseFreeMemory();
+    editor::getEditorHost().enqueueMainThreadTask([this, snapshots]() {
+        // on a worker, as a large scene has many nodes to free
+        ThreadPoolManager::enqueueIfRunning([snapshots]() {
+            snapshots->clear();
+        });
         stopCleanups--;
     });
 }
