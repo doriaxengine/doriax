@@ -311,7 +311,13 @@ void editor::CommandRunner::terminateCurrentProcess() {
             // The child was spawned into its own process group (pgid == pid),
             // so signal the group to tear down the shell AND its descendants
             // (cmake, ninja/make, compilers).
-            if (kill(-pidSnapshot, SIGTERM) != 0 && errno != ESRCH) {
+            #ifdef __APPLE__
+                // the answer for a group that ended, until run() reaps it
+                const int ended = EPERM;
+            #else
+                const int ended = ESRCH;
+            #endif
+            if (kill(-pidSnapshot, SIGTERM) != 0 && errno != ESRCH && errno != ended) {
                 Out::warning("Failed to send SIGTERM to process group %d: %s", pidSnapshot, strerror(errno));
             }
 
