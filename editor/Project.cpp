@@ -8727,6 +8727,8 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setMouseMode(MouseMode::NORMAL);
     // a game may have changed these
     Engine::setAsyncLoading(true);
+    Engine::setUseDegrees(true);
+    AudioSystem::setGlobalVolume(1.0f);
     // a scene being edited loads faster than a playing one
     Engine::setResourceLoadingBudget(100.0f);
     applyTextStyles(textStyles);
