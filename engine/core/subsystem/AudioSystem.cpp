@@ -401,8 +401,15 @@ void AudioSystem::update(double dt){
                 audio.state = SoundState::Playing;
             }
 
+            // the voice is gone once the sound has ended
+            if (audio.state == SoundState::Playing && !getSoloud().isValidVoiceHandle(audio.handle)){
+                audio.handle = 0;
+                audio.playingTime = 0;
+                audio.state = SoundState::Stopped;
+            }
+
             if (audio.state == SoundState::Playing){
-                audio.playingTime = getSoloud().getStreamTime(audio.handle);
+                audio.playingTime = getSoloud().getStreamPosition(audio.handle);
 
                 if (audio.needUpdate){
                     getSoloud().setVolume(audio.handle, audio.volume);
