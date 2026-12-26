@@ -3754,7 +3754,8 @@ fs::path editor::Project::applyModelReloads(bool synchronous) {
     return waiting;
 }
 
-void editor::Project::importFbxModels() {
+bool editor::Project::importFbxModels() {
+    bool loadable = true;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(getAssetsPath(), fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
@@ -3767,10 +3768,11 @@ void editor::Project::importFbxModels() {
             it.disable_recursion_pending();
             continue;
         }
-        if (FbxImporter::isFbxFile(it->path()) && it->is_regular_file(ec)) {
-            importFbxModel(it->path());
+        if (FbxImporter::isFbxFile(it->path()) && it->is_regular_file(ec) && !importFbxModel(it->path())) {
+            loadable = false;
         }
     }
+    return loadable;
 }
 
 bool editor::Project::areFbxImportsPaused() const {

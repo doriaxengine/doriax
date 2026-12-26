@@ -1056,7 +1056,7 @@ namespace doriax::editor{
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();
         // Imports every FBX in the assets, since scripts can load any of them by path
-        void importFbxModels();
+        bool importFbxModels();
         // allScenes: also the sources that a scene file may have outdated;
         // unmade takes what findUnmadeScript says of a closed scene
         bool writeGeneratedSources(bool allScenes = false, std::string* unmade = nullptr);

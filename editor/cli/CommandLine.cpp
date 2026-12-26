@@ -1271,12 +1271,12 @@ int CommandLine::runIdeCommand(int argc, char** argv, const char* executableName
     std::string failed = extensions.prepareHeadless(startScene ? FileUtils::pathToGenericUtf8(startScene->filepath) : "");
     if (failed.empty()) failed = extensions.importForExport();
     if (failed.empty()) failed = project.findUnmadeScript();
-    project.importFbxModels();
+    const bool imported = project.importFbxModels();
     // scene files may have changed outside the editor
     const bool written = project.writeGeneratedSources(true, &failed);
     extensions.closeHeadless();
     if (!failed.empty()) Out::error("%s", failed.c_str());
-    if (!written || !failed.empty()) {
+    if (!written || !imported || !failed.empty()) {
         return 1;
     }
     // the project built from these files only reads compiled shaders
