@@ -13082,7 +13082,11 @@ bool RenderSystem::isInsideShadowMaps(const AABB* box){
         for (int c = 0; c < views; ++c){
             if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
             const auto& view = light.cameras[c];
-            if (!box || isInsideCamera(view.nearFar.y, view.frustumPlanes, *box)) return true;
+            if (!box) return true;
+            if (!isInsideCamera(view.nearFar.y, view.frustumPlanes, *box)) continue;
+            if (point) return true;
+            const ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            if (isInsidePlanes(receivers.planes, receivers.count, *box)) return true;
         }
     }
     return false;
@@ -13678,6 +13682,23 @@ int RenderSystem::getShadowReceiverPlanes(const CameraComponent& camera, const L
     }
 
     return count;
+}
+
+// Not when other cameras or probes reuse the maps, or a negative bias lets casters behind
+// a receiver count
+void RenderSystem::updateShadowReceivers(const CameraComponent* camera){
+    for (auto& receivers : shadowReceivers) receivers.count = 0;
+    if (!camera || !hasShadows || !hasShadowAtlas || hasMultipleCameras || hasReflectionProbes) return;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (light.type != LightType::DIRECTIONAL || !light.shadows || light.intensity <= 0 || light.shadowBias < 0.0f || light.shadowMapIndex < 0) continue;
+        const int cascades = std::min<int>(getShadowCascades(light), shadowAtlasUsedSlots - light.shadowMapIndex);
+        for (int c = 0; c < cascades; ++c){
+            ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            receivers.count = getShadowReceiverPlanes(*camera, light, c, receivers.planes);
+        }
+    }
 }
 
 void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
@@ -15195,6 +15216,7 @@ void RenderSystem::draw(){
     updateShadowBindings();
     updateAllTerrainRenderTextures();
     Entity mainCameraEntity = scene->getRenderCamera();
+    updateShadowReceivers(scene->findComponent<CameraComponent>(mainCameraEntity));
     if (CameraComponent* mainCamera = scene->findComponent<CameraComponent>(mainCameraEntity)){
         if (Transform* mainCameraTransform = scene->findComponent<Transform>(mainCameraEntity)){
             buildInstanceViews(*mainCamera, *mainCameraTransform);
@@ -15223,14 +15245,9 @@ void RenderSystem::draw(){
             const LodView shadowLod = (instanceView >= 0) ? shadowLodView(light, cameraIndex, instanceView - 1) : LodView();
             const LodView* lodView = (instanceView >= 0) ? &shadowLod : nullptr;
 
-            // skip casters that cannot shadow the main view (not when other cameras or probes
-            // reuse the maps, or a negative bias lets casters behind a receiver count)
-            Plane receiverPlanes[18];
-            int numReceiverPlanes = 0;
             CameraComponent* receiverCamera = scene->findComponent<CameraComponent>(mainCameraEntity);
-            if (receiverCamera && light.type == LightType::DIRECTIONAL && !hasMultipleCameras && !hasReflectionProbes && light.shadowBias >= 0.0f){
-                numReceiverPlanes = getShadowReceiverPlanes(*receiverCamera, light, cameraIndex, receiverPlanes);
-            }
+            const bool directional = light.type == LightType::DIRECTIONAL;
+            const ShadowReceivers& receivers = shadowReceivers[directional ? light.shadowMapIndex + cameraIndex : 0];
 
             // billboard shadows face the light or the main camera
             const Matrix4& lightView = light.cameras[cameraIndex].lightViewMatrix;
@@ -15252,8 +15269,8 @@ void RenderSystem::draw(){
                 TerrainComponent* terrain = findComponent<TerrainComponent>(scene, entity, signature);
                 TilemapComponent* tilemap = findComponent<TilemapComponent>(scene, entity, signature);
 
-                if (numReceiverPlanes > 0 && !transform->billboard && cullsBatch(mesh, instmesh) &&
-                        !isInsidePlanes(receiverPlanes, numReceiverPlanes, mesh.worldAABB)){
+                if (directional && !transform->billboard && cullsBatch(mesh, instmesh) &&
+                        !isInsidePlanes(receivers.planes, receivers.count, mesh.worldAABB)){
                     continue;
                 }
 
@@ -15266,7 +15283,7 @@ void RenderSystem::draw(){
                 }
 
                 const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                const Vector4 nearClamp(light.type == LightType::DIRECTIONAL ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+                const Vector4 nearClamp(directional ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
                 vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), nearClamp, transform->normalMatrix};
 
                 drawMeshDepth(

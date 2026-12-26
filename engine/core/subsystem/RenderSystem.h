@@ -652,6 +652,9 @@ namespace doriax{
 		int shadowAtlasCols;
 		int shadowAtlasRows;
 		int shadowAtlasUsedSlots;
+		// the casters that can shadow the main view, no planes to skip the test
+		struct ShadowReceivers{ Plane planes[18]; int count = 0; };
+		ShadowReceivers shadowReceivers[MAX_SHADOW_ATLAS_SLOTS];
 		bool needUpdateShadowAtlas;
 		bool hasShadowAtlas;
 
@@ -957,6 +960,7 @@ namespace doriax{
 		Matrix4 getDirLightProjection(const Matrix4& viewMatrix, const Matrix4& sceneCameraInv, float shadowMaxDistance, const Vector3& lightDirection, const Vector3& cameraPosition);
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
+		void updateShadowReceivers(const CameraComponent* camera);
 		bool checkPBRFrabebufferUpdate(Material& material);
 		TextureRender* getLevelsRender(Texture& texture, TextureFilter minFilter);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
