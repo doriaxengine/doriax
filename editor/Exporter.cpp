@@ -3775,7 +3775,7 @@ std::vector<std::string> editor::Exporter::getExportedScriptRoots() const {
 std::string editor::Exporter::buildScriptDirIncludes() const {
     std::string dirs;
     for (const std::string& root : getExportedScriptRoots()) {
-        dirs += "\n        ${PROJECT_ROOT}/" + root;
+        dirs += "\n        \"${PROJECT_ROOT}/" + root + "\"";
     }
 
     if (dirs.empty()) {

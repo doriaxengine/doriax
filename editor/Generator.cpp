@@ -1546,9 +1546,9 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
             return;
         }
         if (path.is_relative()) {
-            scriptSources += "    ${CMAKE_CURRENT_SOURCE_DIR}/" + path.generic_string() + "\n";
+            scriptSources += "    " + cmakeProjectPath(path.generic_string()) + "\n";
         } else {
-            scriptSources += "    " + path.generic_string() + "\n";
+            scriptSources += "    \"" + cmakeLiteral(path.generic_string()) + "\"\n";
         }
     };
 
@@ -1677,7 +1677,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
 
     std::string includeDirsBlock;
     for (const std::string& includeDir : includeDirs) {
-        includeDirsBlock += "    " + includeDir + "\n";
+        includeDirsBlock += "    \"" + includeDir + "\"\n";
     }
 
     std::string cmakeContent;
