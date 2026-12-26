@@ -8854,6 +8854,7 @@ void editor::Project::resetConfigs() {
 
 std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScripts(bool reportUnmade) const {
     std::unordered_set<std::string> uniquePaths;
+    std::unordered_set<std::string> madeHeaders;
     std::vector<SceneScriptSource> mergedScripts;
 
     auto merge = [&](const SceneScriptSource& script) {
@@ -8881,6 +8882,12 @@ std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScript
         const fs::path headerPath = resolveScriptHeader(script.path, script.headerPath);
         if (PluginScripts::isCpp(scriptPath)) {
             merged.headerPath = headerPath.lexically_relative(getProjectPath());
+            // its class would be made and deleted twice
+            const std::string made = FileUtils::pathToGenericUtf8(merged.headerPath);
+            if (!madeHeaders.insert(made).second) {
+                if (reportUnmade) Out::error("Cannot use %s: another script is made into %s too. Rename one of them.", scriptPath.c_str(), made.c_str());
+                return;
+            }
             merged.path = fs::path(merged.headerPath).replace_extension(".cpp");
             // the header can have all the code
             if (!fs::exists(getProjectPath() / merged.path)) merged.path = merged.headerPath;
