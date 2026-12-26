@@ -84,41 +84,29 @@ More in the [gallery](https://doriax.org/#gallery) on the website.
 ## Features
 
 - Visual editor for 2D, 3D, and UI scenes, with a hierarchy, inspector, resource browser, and play mode
-- Lua and C++ scripting on the same engine API, with completion in the built-in code editor
+- Lua and C++ scripting on the same engine API, with completion in the built-in code editor and [breakpoints](https://docs.doriax.org/unstable/editor/ide-integration/) there or in your IDE
+- [Logic graphs](https://docs.doriax.org/unstable/editor/logic-graphs/) that become Lua or C++ scripts, and [shader graphs](https://docs.doriax.org/unstable/editor/shader-graphs/) for materials, skies, water, and post-processing
 - ECS runtime shared by 2D and 3D
-- Sprites, tilemaps, and polygons, with 2D lights, normal maps, and shadows
+- Sprites, polygons, and [2D skeletons](https://docs.doriax.org/unstable/manual/2d-skeletons/), with 2D lights, normal maps, shadows, and pixel snapping
+- [Tilemap editor](https://docs.doriax.org/unstable/editor/tilemap-editor/), and [sprite sheets](https://docs.doriax.org/unstable/editor/sprite-sheets/) packed from separate images
 - glTF, OBJ, and FBX models with skeletal animation, morph targets, instancing, and LOD
-- PBR rendering with cascaded shadows, image-based lighting, GTAO, SSR, fog, water, mirrors, and reflection probes
-- Built-in shaders you can fork and edit, plus custom post-processing passes, recompiled live in the viewport
-- Animation timeline with keyframes and bone editing, plus sprite-sheet animation, tweened actions, and blending
+- PBR rendering with cascaded shadows, image-based lighting, GTAO, SSR, HDR skies, volumetric fog, water with ocean waves, mirrors, reflection probes, and clustered lighting for scenes with many lights
+- Built-in shaders you can fork and edit, plus custom post-processing passes, recompiled live in the viewport, and [compute shaders](https://docs.doriax.org/unstable/manual/compute-shaders/)
+- Animation timeline with keyframes and bone editing, plus sprite-sheet animation, tweened actions, blending, and inverse kinematics
 - Terrain you can sculpt and paint, rendered with clipmap LOD
-- UI widgets with anchors and layout containers
-- Particle systems, Box2D and Jolt physics, 3D audio, and multithreaded resource loading
+- UI widgets with anchors and layout containers, [rich text](https://docs.doriax.org/unstable/manual/rich-text/), and scroll views
+- Box2D and Jolt physics, with 2D and [3D character controllers](https://docs.doriax.org/unstable/tutorials/3d-character/), [ragdolls](https://docs.doriax.org/unstable/manual/physics/#3d-ragdolls), cloth, and other [soft bodies](https://docs.doriax.org/unstable/manual/physics/#3d-soft-bodies)
+- Particle systems, 3D audio, and multithreaded resource loading
+- [Multiplayer](https://docs.doriax.org/unstable/manual/multiplayer/) with remote calls, entities that follow the server, and a server build that runs without a window
+- [Plugins](https://docs.doriax.org/unstable/manual/plugins/) with native code for each platform, and [editor extensions](https://docs.doriax.org/unstable/manual/editor-extensions/) in Lua or C++
 - AdMob ads and in-app purchases on Android and iOS, plus SDKs for web game portals such as CrazyGames and Poki
 - Optional AI assistant that can look through your project, create entities, write scripts, and run builds, doing only as much on its own as you allow
 
-### Coming in v0.9
-
-These are not in a tagged release yet, but they already work on `main` and in the [latest unstable build](https://doriax.org/#download):
-
-- [Logic graphs](https://docs.doriax.org/unstable/editor/logic-graphs/) that become Lua or C++ scripts, and [shader graphs](https://docs.doriax.org/unstable/editor/shader-graphs/) for materials, skies, water, and post-processing
-- 2D and [3D character controllers](https://docs.doriax.org/unstable/tutorials/3d-character/), [ragdolls](https://docs.doriax.org/unstable/manual/physics/#3d-ragdolls), inverse kinematics, cloth, and other [soft bodies](https://docs.doriax.org/unstable/manual/physics/#3d-soft-bodies)
-- [Tilemap editor](https://docs.doriax.org/unstable/editor/tilemap-editor/), [sprite sheets](https://docs.doriax.org/unstable/editor/sprite-sheets/) packed from separate images, [2D skeletons](https://docs.doriax.org/unstable/manual/2d-skeletons/), and pixel snapping
-- Ocean waves, volumetric fog, HDR skies, clustered lighting for scenes with many lights, and [compute shaders](https://docs.doriax.org/unstable/manual/compute-shaders/)
-- [Multiplayer](https://docs.doriax.org/unstable/manual/multiplayer/) with remote calls, entities that follow the server, and a server build that runs without a window
-- [Plugins](https://docs.doriax.org/unstable/manual/plugins/) with native code for each platform, and [editor extensions](https://docs.doriax.org/unstable/manual/editor-extensions/) in Lua or C++
-- [Breakpoints](https://docs.doriax.org/unstable/editor/ide-integration/) for Lua and C++ scripts, in the editor or in your IDE
-- [Rich text](https://docs.doriax.org/unstable/manual/rich-text/) and scroll views in UI scenes
-
 ## Exporting your game
 
-To show a startup logo, enable **Project Settings → General → Splash Screen**. Choose an image or leave the logo field empty to use the Doriax logo. You can set the background color, minimum duration and both fades. The minimum includes fade-in. Fade-out starts once that time has elapsed and the first scene has finished loading. The splash also appears in Play. On the web it covers the initial download, which counts toward the minimum. Later scene changes use the separate **Loading Scene** setting.
+**Source Code** export writes a standalone CMake project. Your scenes become generated C++ that calls the public engine API, your C++ scripts are compiled alongside them unchanged, and Lua scripts and assets are kept as runtime resources. The engine source comes with it, so you can change anything and build with the usual native toolchains, without the editor.
 
-When you disable the splash, the exported project keeps the shared engine sources and compiles out the splash with `DORIAX_NO_SPLASH`. The export omits the splash settings and embedded logo. Web exports still use a custom favicon if you provide one. The default Doriax favicon is included only when the splash is enabled.
-
-**Source Code** export writes a standalone CMake project. Your scenes become generated C++ that calls the public engine API, your C++ scripts are compiled alongside them unchanged, and Lua scripts and assets are kept as runtime resources. The project also contains the platform backends, compiled shaders, and the engine source it needs, so you can open it, change anything (the engine included), and build it with the usual native toolchains, without the editor.
-
-If you just want something to run, **Desktop** export builds a native executable for your computer, and **Web** export builds HTML and WebAssembly with Emscripten. The [export guide](https://docs.doriax.org/editor/export/#from-editor-data-to-runtime-code) explains what gets generated.
+If you just want something to run, **Desktop** export builds a native executable for your computer, and **Web** export builds HTML and WebAssembly with Emscripten. A [splash screen](https://docs.doriax.org/unstable/editor/project-settings/#splash-screen) with your logo is optional. The [export guide](https://docs.doriax.org/editor/export/#from-editor-data-to-runtime-code) explains what gets generated.
 
 ## Platforms
 
