@@ -73,13 +73,35 @@ namespace {
     }
 
 #ifndef _WIN32
-    // Ctrl+C or a stop while a command line export waits
     volatile sig_atomic_t waitInterrupted = 0;
 
     void interruptWait(int) {
         waitInterrupted = 1;
     }
 #endif
+
+    // Ctrl+C stops a wait; the programs end with the plugins
+    struct InterruptGuard {
+#ifndef _WIN32
+        struct sigaction oldInt = {};
+        struct sigaction oldTerm = {};
+        InterruptGuard() {
+            waitInterrupted = 0;
+            struct sigaction stop = {};
+            stop.sa_handler = interruptWait;
+            sigemptyset(&stop.sa_mask);
+            sigaction(SIGINT, &stop, &oldInt);
+            sigaction(SIGTERM, &stop, &oldTerm);
+        }
+        ~InterruptGuard() {
+            sigaction(SIGINT, &oldInt, nullptr);
+            sigaction(SIGTERM, &oldTerm, nullptr);
+        }
+        bool isInterrupted() const { return waitInterrupted; }
+#else
+        bool isInterrupted() const { return false; }
+#endif
+    };
 
     template<typename Uses>
     std::string pluginLabel(const std::vector<std::unique_ptr<editor::EditorExtension>>& extensions,
@@ -488,26 +510,28 @@ void editor::ExtensionManager::updateHeadless() {
     }
 }
 
-bool editor::ExtensionManager::closeHeadless() {
-#ifndef _WIN32
-    // Ctrl+C stops the wait; the programs end with the plugins
-    waitInterrupted = 0;
-    struct sigaction stop = {};
-    stop.sa_handler = interruptWait;
-    sigemptyset(&stop.sa_mask);
-    struct sigaction oldInt = {};
-    struct sigaction oldTerm = {};
-    sigaction(SIGINT, &stop, &oldInt);
-    sigaction(SIGTERM, &stop, &oldTerm);
-#endif
+std::string editor::ExtensionManager::prepareHeadless(const std::string& scene) {
+    const InterruptGuard interrupt;
+    std::string stopped = run("beforePlay", {scene, "play"});
+    for (const std::string& waiting : getPlayRuns()) Out::info("Waiting for " + waiting);
+    while (stopped.empty()) {
+        stopped = interrupt.isInterrupted() ? "Stopped waiting for the programs of plugins" : takePlayStop();
+        if (getPlayRuns().empty()) break;
+        updateHeadless();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    cancelPlayRuns();
+    return stopped;
+}
+
+bool editor::ExtensionManager::waitRuns() {
+    const InterruptGuard interrupt;
     std::string told;
     while (true) {
-#ifndef _WIN32
-        if (waitInterrupted) {
+        if (interrupt.isInterrupted()) {
             Out::warning("Stopped waiting for the programs plugins started: they end now");
             break;
         }
-#endif
         dispatchPending();
         std::string waiting;
         for (auto& extension : extensions) {
@@ -523,25 +547,22 @@ bool editor::ExtensionManager::closeHeadless() {
         }
         if (waiting.empty() && !pending) break;
         if (!waiting.empty() && waiting != told) {
-            Out::info("Waiting for the programs plugins started in the export to end:" + waiting);
+            Out::info("Waiting for the programs plugins started to end:" + waiting);
         }
         told = waiting;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-#ifndef _WIN32
-    sigaction(SIGINT, &oldInt, nullptr);
-    sigaction(SIGTERM, &oldTerm, nullptr);
-#endif
+    return !interrupt.isInterrupted();
+}
+
+bool editor::ExtensionManager::closeHeadless() {
+    const bool waited = waitRuns();
     run("projectClosed");
     unload();
     loadedProjectPath.clear();
     headless = false;
     runsWaited = false;
-#ifndef _WIN32
-    return !waitInterrupted;
-#else
-    return true;
-#endif
+    return waited;
 }
 
 const std::vector<std::string>& editor::ExtensionManager::getUntrustedPlugins() const {

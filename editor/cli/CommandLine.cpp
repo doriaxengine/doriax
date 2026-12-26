@@ -163,6 +163,11 @@ struct EditorHostOverrideGuard {
     }
 };
 
+static void warnUntrustedPlugins(const ExtensionManager& extensions) {
+    if (extensions.getUntrustedPlugins().empty()) return;
+    Out::warning("The editor parts of plugins do not run, as this project is not trusted on this computer. Pass --trust to run them.");
+}
+
 static std::string normalizeToken(const std::string& value) {
     std::string result;
     result.reserve(value.size());
@@ -896,9 +901,7 @@ int CommandLine::runDebugCommand(int argc, char** argv, const char* executableNa
     ExtensionManager extensions;
     host.extensions = &extensions;
     extensions.loadHeadless(&project, trust);
-    if (!extensions.getUntrustedPlugins().empty()) {
-        Out::warning("The editor parts of plugins do not run, as this project is not trusted on this computer. Pass --trust to run them.");
-    }
+    warnUntrustedPlugins(extensions);
 
     struct Inbox {
         std::mutex mutex;
@@ -1219,17 +1222,22 @@ int CommandLine::runIdeCommand(int argc, char** argv, const char* executableName
 
     const std::string commandName = getCommandName(executableName);
     std::string input;
+    bool trust = false;
     for (int i = 1; i < argc; i++) {
         const std::string argument = argv[i];
         if (argument == "-h" || argument == "--help") {
-            std::cout << "Usage:\n  " << commandName << " ide --project <project-dir|project.yaml>\n\n"
+            std::cout << "Usage:\n  " << commandName << " ide --project <project-dir|project.yaml> [--trust]\n\n"
                       << "Writes the CMake and IDE files of a project, as the editor does on save: CMakeLists.txt,\n"
                       << "CMakeUserPresets.json, .vscode, .luarc.json, .clangd and the engine API in .doriax. Also\n"
-                      << "compiles the shaders its scenes use, which the project built from these files needs to run.\n";
+                      << "compiles the shaders its scenes use, which the project built from these files needs to run.\n"
+                      << "--trust runs the editor parts of the project's plugins, as for a project trusted on this\n"
+                      << "computer: their beforePlay makes the scripts they have.\n";
             return 0;
         }
         if ((argument == "-p" || argument == "--project") && i + 1 < argc) {
             input = argv[++i];
+        } else if (argument == "--trust") {
+            trust = true;
         } else {
             std::cerr << commandName << " ide: unknown argument '" << argument << "'\n";
             return 2;
@@ -1254,8 +1262,18 @@ int CommandLine::runIdeCommand(int argc, char** argv, const char* executableName
         return 1;
     }
     project.copyEngineApiToProject();
+    // they make scripts, as when the start scene plays
+    ExtensionManager extensions;
+    extensions.loadHeadless(&project, trust);
+    warnUntrustedPlugins(extensions);
+    const SceneProject* startScene = project.getScene(project.getStartSceneId());
+    std::string failed = extensions.prepareHeadless(startScene ? FileUtils::pathToGenericUtf8(startScene->filepath) : "");
+    if (failed.empty()) failed = project.findUnmadeScript();
     // scene files may have changed outside the editor
-    if (!project.writeGeneratedSources(true)) {
+    const bool written = project.writeGeneratedSources(true, &failed);
+    extensions.closeHeadless();
+    if (!failed.empty()) Out::error("%s", failed.c_str());
+    if (!written || !failed.empty()) {
         return 1;
     }
     // the project built from these files only reads compiled shaders

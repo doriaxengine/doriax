@@ -606,7 +606,12 @@ void editor::EditorExtension::cancelPlayRuns() {
 
 bool editor::EditorExtension::stopPlay(const std::string& reason) {
     Project* project = manager.getProject();
-    return project && project->stopFromPlugin("Plugin " + plugin + ": " + (reason.empty() ? "it stopped the scene" : reason));
+    const std::string text = "Plugin " + plugin + ": " + (reason.empty() ? "it stopped the scene" : reason);
+    if (project && project->stopFromPlugin(text)) return true;
+    // the ide command waits with no scene
+    if (!manager.isPreparingPlay() && !(callingRun && callingRun->forPlay)) return false;
+    manager.playRunStopped(text);
+    return true;
 }
 
 bool editor::EditorExtension::cancel(int id) {
