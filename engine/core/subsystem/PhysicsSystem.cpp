@@ -4341,7 +4341,6 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
 
     for (size_t i = 0; i < order.size(); i++){
         Ragdoll3DPart& part = ragdoll.parts[order[i]];
-        part.body = (int)i;
         Transform* boneTransform = scene->findComponent<Transform>(part.entity);
         Entity current = boneTransform ? boneTransform->parent : NULL_ENTITY;
         for (int hops = 0; current != NULL_ENTITY && current != entity && part.parent < 0 && hops < 64; hops++){
@@ -4355,17 +4354,12 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         }
     }
 
-    // shapes in the model's units, posed in the rest pose
+    // shapes in the model's units
     const float scale = maxScaleXYZ(absScale(transform->worldScale));
-    JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
-    settings->mSkeleton = new JPH::Skeleton();
-    settings->mParts.resize(order.size());
-    std::vector<JPH::Mat44> restPose(order.size());
+    std::vector<JPH::ShapeRefC> shapes(ragdoll.parts.size());
     float volume = 0.0f;
-    for (size_t i = 0; i < order.size(); i++){
-        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
-        settings->mSkeleton->AddJoint(part.bone, part.parent >= 0 ? ragdoll.parts[part.parent].body : -1);
-
+    for (int p : order){
+        const Ragdoll3DPart& part = ragdoll.parts[p];
         JPH::ShapeSettings::ShapeResult result;
         if (part.shape == Ragdoll3DShape::BOX){
             // a flat box still needs a volume for its mass
@@ -4383,6 +4377,34 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
             Log::error("Cannot create the shape of 3D ragdoll part '%s': %s", part.bone.c_str(), result.GetError().c_str());
             return false;
         }
+        shapes[p] = result.Get();
+        volume += shapes[p]->GetVolume();
+    }
+
+    // one piece: parts with none above them hang from the heaviest
+    auto root = order.begin();
+    for (auto p = order.begin(); p != order.end(); ++p){
+        if (ragdoll.parts[*p].parent < 0 && shapes[*p]->GetVolume() > shapes[*root]->GetVolume()){
+            root = p;
+        }
+    }
+    std::rotate(order.begin(), root, root + 1);
+    for (size_t i = 0; i < order.size(); i++){
+        Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        part.body = (int)i;
+        if (i > 0 && part.parent < 0){
+            part.parent = order[0];
+        }
+    }
+
+    // the bodies, in the rest pose
+    JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
+    settings->mSkeleton = new JPH::Skeleton();
+    settings->mParts.resize(order.size());
+    std::vector<JPH::Mat44> restPose(order.size());
+    for (size_t i = 0; i < order.size(); i++){
+        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        settings->mSkeleton->AddJoint(part.bone, part.parent >= 0 ? ragdoll.parts[part.parent].body : -1);
 
         Vector3 position;
         Vector3 boneScale;
@@ -4391,7 +4413,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         restPose[i] = JPH::Mat44::sRotationTranslation(toJoltQuat(rotation), toJoltVector(position));
 
         JPH::RagdollSettings::Part& body = settings->mParts[i];
-        body.SetShape(result.Get());
+        body.SetShape(shapes[order[i]]);
         body.mPosition = JPH::RVec3(position.x, position.y, position.z);
         body.mRotation = toJoltQuat(rotation);
         body.mMotionType = (ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
@@ -4402,7 +4424,6 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         body.mLinearDamping = std::max(ragdoll.linearDamping, 0.0f);
         body.mAngularDamping = std::max(ragdoll.angularDamping, 0.0f);
         body.mGravityFactor = ragdoll.gravityFactor;
-        volume += result.Get()->GetVolume();
     }
 
     const float torque = ragdoll.motorMaxTorque > 0.0f ? ragdoll.motorMaxTorque : FLT_MAX;
