@@ -621,6 +621,8 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 bool isImage = isSheet || Util::isImageFile(droppedRelativePath);
                 bool isMaterial = Util::isMaterialFile(droppedRelativePath);
                 bool isModel = Util::isModelFile(droppedRelativePath);
+                // whatever is under them, as a tilemap may fill the view
+                const bool newSheet = isImage && !isSheet && sheetImages.size() > 1 && sceneProject->sceneType == SceneType::SCENE_2D;
 
                 draggingResourceFile = true;
                 ImVec2 windowPos = ImGui::GetWindowPos();
@@ -715,7 +717,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                             focusSceneWindow(*sceneProject);
                         }
                     }
-                } else if (selEntity != NULL_ENTITY) {
+                } else if (selEntity != NULL_ENTITY && !newSheet) {
                     bool accept = false;
                     if (isFont && sceneProject->scene->findComponent<TextComponent>(selEntity)) {
                         accept = true;
@@ -914,7 +916,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                 tempImage = nullptr;
 
                                 focusSceneWindow(*sceneProject);
-                            } else if (payload->IsDelivery() && sceneProject->sceneType == SceneType::SCENE_2D && sheetImages.size() > 1 && !isSheet) {
+                            } else if (payload->IsDelivery() && newSheet) {
                                 openSpriteFromImages(sceneProject, sheetImages, rreturn.point);
 
                                 delete tempImage;
