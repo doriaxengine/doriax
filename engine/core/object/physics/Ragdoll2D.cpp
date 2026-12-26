@@ -16,6 +16,23 @@ static void queueImpulse(Ragdoll2DComponent& ragdoll, const Ragdoll2DImpulse& pu
     ragdoll.pendingImpulses.push_back(push);
 }
 
+// a part has one shape, locked while the world steps: the ragdoll is rebuilt after it then
+template<typename F>
+static void changeShapes(Scene* scene, Ragdoll2DComponent& ragdoll, F change){
+    if (scene->getSystem<PhysicsSystem>()->isSteppingWorld2D()){
+        ragdoll.needReloadRagdoll = true;
+        return;
+    }
+    for (Ragdoll2DBody& body : ragdoll.bodies){
+        b2ShapeId shape;
+        if (b2Body_IsValid(body.body) && b2Body_GetShapes(body.body, &shape, 1) == 1){
+            change(shape);
+            // a ragdoll at rest sleeps and would not feel it
+            b2Body_SetAwake(body.body, true);
+        }
+    }
+}
+
 Ragdoll2D::Ragdoll2D(Scene* scene, Entity entity): EntityHandle(scene, entity){
 }
 
@@ -231,7 +248,9 @@ void Ragdoll2D::setFriction(float friction){
 
     if (ragdoll.friction != friction){
         ragdoll.friction = friction;
-        ragdoll.needReloadRagdoll = true;
+        changeShapes(scene, ragdoll, [&](b2ShapeId shape){
+            b2Shape_SetFriction(shape, std::max(friction, 0.0f));
+        });
     }
 }
 
@@ -244,7 +263,9 @@ void Ragdoll2D::setRestitution(float restitution){
 
     if (ragdoll.restitution != restitution){
         ragdoll.restitution = restitution;
-        ragdoll.needReloadRagdoll = true;
+        changeShapes(scene, ragdoll, [&](b2ShapeId shape){
+            b2Shape_SetRestitution(shape, std::max(restitution, 0.0f));
+        });
     }
 }
 
@@ -273,7 +294,12 @@ void Ragdoll2D::setBitsFilter(uint16_t category, uint16_t mask){
     if (ragdoll.categoryBits != category || ragdoll.maskBits != mask){
         ragdoll.categoryBits = category;
         ragdoll.maskBits = mask;
-        ragdoll.needReloadRagdoll = true;
+        changeShapes(scene, ragdoll, [&](b2ShapeId shape){
+            b2Filter filter = b2Shape_GetFilter(shape);
+            filter.categoryBits = category;
+            filter.maskBits = mask;
+            b2Shape_SetFilter(shape, filter);
+        });
     }
 }
 
