@@ -127,6 +127,7 @@ void editor::NativeDebugger::attach(const std::string& adapter, int pid, const s
     state = State::ATTACHING;
     attachStart = std::chrono::steady_clock::now();
     attachSlow = false;
+    pauseAsked = false;
     processRunning = true;
     runner.setInputPipe(true);
     runner.setRawOutput(true);
@@ -224,6 +225,7 @@ void editor::NativeDebugger::stepOut() {
 
 void editor::NativeDebugger::pause() {
     if (state == State::RUNNING) {
+        pauseAsked = true;
         send("pause", {{"threadId", mainThread}});
     }
 }
@@ -455,13 +457,21 @@ void editor::NativeDebugger::onStop(const json& body) {
     clearStop();
     stopSerial++;
     stopReason = reason;
+    const bool paused = pauseAsked;
+    pauseAsked = false;
     if (reason == "signal" || reason == "exception") {
-        stopReason = "error";
-        stopMessage = text(body, "description").empty() ? text(body, "text") : text(body, "description");
-        if (stopMessage.empty()) {
-            // gdb only names the signal when asked
-            stopMessage = "stopped by a signal";
-            send("evaluate", {{"expression", "info program"}, {"context", "repl"}}, Request::SIGNAL);
+        const std::string description = text(body, "description").empty() ? text(body, "text") : text(body, "description");
+        if (paused && description.find("SIGSTOP") != std::string::npos) {
+            // lldb-dap gives the signal of its own pause as an exception
+            stopReason = "pause";
+        } else {
+            stopReason = "error";
+            stopMessage = description;
+            if (stopMessage.empty()) {
+                // gdb only names the signal when asked
+                stopMessage = "stopped by a signal";
+                send("evaluate", {{"expression", "info program"}, {"context", "repl"}}, Request::SIGNAL);
+            }
         }
     }
     send("stackTrace", {{"threadId", stopThread}, {"levels", MAX_FRAMES}}, Request::STACK);

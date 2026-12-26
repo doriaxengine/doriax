@@ -130,6 +130,8 @@ namespace doriax::editor {
         std::function<void()> ready;
         std::chrono::steady_clock::time_point attachStart;
         bool attachSlow = false;
+        // the next stop may be its answer
+        bool pauseAsked = false;
         bool threadsAnswered = false;
         bool configurationAnswered = false;
         // from when the debugger takes breakpoints
