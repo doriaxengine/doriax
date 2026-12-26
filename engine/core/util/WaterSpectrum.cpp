@@ -140,7 +140,8 @@ float WaterSpectrum::getScale() const {
     for (const Waves& w : waves) {
         variance += w.variance;
     }
-    return settings.height / (CREST_DEVIATIONS * std::sqrt(variance));
+    // flat when the tiles hold no wave this short
+    return variance > 0.0f ? settings.height / (CREST_DEVIATIONS * std::sqrt(variance)) : 0.0f;
 }
 
 float WaterSpectrum::getSlope() const {
