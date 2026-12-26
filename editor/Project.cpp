@@ -10666,11 +10666,6 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 aabb = transform.modelMatrix * AABB(-center.x, -center.y, 0, layout.width-center.x, layout.height-center.y, 0);
             }
         }
-    }else if (showsGuides && signature.test(scene->getComponentId<Bone2DComponent>())){
-        // the kite the scene view draws, so a click on it picks the bone
-        const float length = scene->getComponent<Bone2DComponent>(entity).length;
-        const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
-        aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
     }else if (showsGuides && hasShownIcon(scene, entity)){
         Transform& transform = scene->getComponent<Transform>(entity);
         float size = 16.0f;

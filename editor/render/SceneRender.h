@@ -258,6 +258,8 @@ namespace doriax::editor{
         virtual bool isAnyGizmoSideSelected() const;
         // a gizmo-only entity not drawn now, so a click passes it
         virtual bool isGizmoHidden(Entity entity) const;
+        // the drawn 2D bone under the mouse
+        virtual Entity hitTestBone(float x, float y){ return NULL_ENTITY; }
         static bool isGuideOnly(Scene* scene, Entity entity);
         bool isTerrainEditing() const;
         bool isTilemapEditing() const;
@@ -362,6 +364,9 @@ namespace doriax::editor{
         OBB getBody2DPointOBB(Entity entity, int shapeIndex, int pointIndex);
         // false for shapes without editable vertices (not polygon or chain, or a tilemap source)
         bool getBody2DPointWorld(Entity entity, int shapeIndex, int pointIndex, Vector3& worldPoint);
+
+        // any of the points above
+        bool hitTestPoint(Entity entity, float x, float y);
     };
 
 }

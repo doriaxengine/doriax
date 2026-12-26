@@ -36,6 +36,7 @@ namespace doriax::editor {
 
         bool mouseLeftDown = false;
         uint32_t mouseLeftSceneId = NULL_PROJECT_SCENE; // where the drag began
+        bool mouseLeftOnSelection = false; // pressed inside the 2D selection box
         Vector2 mouseLeftStartPos;
         Vector2 mouseLeftDragPos;
         bool mouseLeftDraggedInside;
