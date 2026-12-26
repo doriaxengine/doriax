@@ -1867,6 +1867,7 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.waveType = WaterWaveType::" << ((water.waveType == WaterWaveType::OCEAN) ? "OCEAN" : "SIMPLE") << ";\n";
     code << ind << "water.waveHeight = " << formatFloat(water.waveHeight) << ";\n";
     code << ind << "water.waveLength = " << formatFloat(water.waveLength) << ";\n";
+    code << ind << "water.maxWaveLength = " << formatFloat(water.maxWaveLength) << ";\n";
     code << ind << "water.waveSpeed = " << formatFloat(water.waveSpeed) << ";\n";
     code << ind << "water.waveDirection = " << formatFloat(water.waveDirection) << ";\n";
     code << ind << "water.waveSteepness = " << formatFloat(water.waveSteepness) << ";\n";

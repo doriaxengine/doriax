@@ -563,6 +563,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("waveType", &Water::getWaveType, &Water::setWaveType)
         .addProperty("waveHeight", &Water::getWaveHeight, &Water::setWaveHeight)
         .addProperty("waveLength", &Water::getWaveLength, &Water::setWaveLength)
+        .addProperty("maxWaveLength", &Water::getMaxWaveLength, &Water::setMaxWaveLength)
         .addProperty("waveSpeed", &Water::getWaveSpeed, &Water::setWaveSpeed)
         .addProperty("waveDirection", &Water::getWaveDirection, &Water::setWaveDirection)
         .addProperty("waveSteepness", &Water::getWaveSteepness, &Water::setWaveSteepness)

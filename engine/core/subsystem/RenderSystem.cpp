@@ -9750,6 +9750,7 @@ namespace {
         WaterSpectrum::Settings settings;
         settings.resolution = water.waveResolution;
         settings.length = water.waveLength;
+        settings.maxLength = water.maxWaveLength;
         settings.height = water.waveHeight;
         settings.direction = Angle::defaultToRad(water.waveDirection);
         settings.spread = water.waveSpread;

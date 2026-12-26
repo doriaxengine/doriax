@@ -118,7 +118,7 @@ namespace {
 }
 
 bool WaterSpectrum::Settings::operator==(const Settings& other) const {
-    return resolution == other.resolution && length == other.length && height == other.height && direction == other.direction &&
+    return resolution == other.resolution && length == other.length && maxLength == other.maxLength && height == other.height && direction == other.direction &&
            spread == other.spread && steepness == other.steepness && foam == other.foam;
 }
 
@@ -331,6 +331,7 @@ void WaterSpectrum::start(const Settings& settings, float time, float step) {
         next.resolution *= 2;
     }
     next.length = std::max(settings.length, 0.01f);
+    next.maxLength = std::max(settings.maxLength, next.length);
     next.height = std::max(settings.height, 0.0f);
     next.spread = std::clamp(settings.spread, 0.0f, 1.0f);
     next.steepness = std::clamp(settings.steepness, 0.0f, 1.0f);
@@ -340,7 +341,7 @@ void WaterSpectrum::start(const Settings& settings, float time, float step) {
     finish();
 
     const bool resized = texels.empty() || next.resolution != this->settings.resolution;
-    const bool changed = resized || next.length != this->settings.length || next.direction != this->settings.direction ||
+    const bool changed = resized || next.length != this->settings.length || next.maxLength != this->settings.maxLength || next.direction != this->settings.direction ||
         next.spread != this->settings.spread;
     // with no time to fade, the foam of other waves would stay
     const bool restarted = resized || (changed && step == 0.0f);
@@ -355,7 +356,7 @@ void WaterSpectrum::start(const Settings& settings, float time, float step) {
         }
     }
     if (changed) {
-        float size = next.length * (float)next.resolution / WAVE_TEXELS;
+        float size = next.maxLength * (float)next.resolution / WAVE_TEXELS;
         for (int tile = 0; tile < TILES; tile++) {
             tiles[tile].size = size;
             tiles[tile].axis = Vector2(std::cos(TILE_ANGLES[tile]), std::sin(TILE_ANGLES[tile]));

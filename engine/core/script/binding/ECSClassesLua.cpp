@@ -1306,6 +1306,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("waveType", &WaterComponent::waveType, &WaterComponent::waveType)
         .addProperty("waveHeight", &WaterComponent::waveHeight, &WaterComponent::waveHeight)
         .addProperty("waveLength", &WaterComponent::waveLength, &WaterComponent::waveLength)
+        .addProperty("maxWaveLength", &WaterComponent::maxWaveLength, &WaterComponent::maxWaveLength)
         .addProperty("waveSpeed", &WaterComponent::waveSpeed, &WaterComponent::waveSpeed)
         .addProperty("waveDirection", &WaterComponent::waveDirection, &WaterComponent::waveDirection)
         .addProperty("waveSteepness", &WaterComponent::waveSteepness, &WaterComponent::waveSteepness)

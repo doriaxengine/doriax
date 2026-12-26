@@ -626,6 +626,7 @@ namespace {
         makeFastProperty<WaterComponent, WaterWaveType, &WaterComponent::waveType>("waveType", PropertyType::Enum, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveHeight>("waveHeight", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveLength>("waveLength", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<WaterComponent, float, &WaterComponent::maxWaveLength>("maxWaveLength", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveSpeed>("waveSpeed", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveDirection>("waveDirection", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveSteepness>("waveSteepness", PropertyType::Float, UpdateFlags_None),

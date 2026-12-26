@@ -9954,6 +9954,8 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     RowSettings lengthSettings = floatSettings;
     lengthSettings.help = ocean ? "Length of the main waves. Longer waves also travel faster." :
         "Length of the longest wave. Longer waves also travel faster.";
+    RowSettings maxLengthSettings = floatSettings;
+    maxLengthSettings.help = "The longest the waves will be. Length can then change during Play without a jump. 0 for the length itself.";
     RowSettings directionSettings = floatSettings;
     directionSettings.stepSize = 1.0f;
     directionSettings.format = "%.0f";
@@ -9974,6 +9976,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     propertyRow(RowPropertyType::Float, cpType, "waveDirection", "Direction", sceneProject, entities, directionSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "waveSteepness", "Steepness", sceneProject, entities, steepnessSettings);
     if (ocean){
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxWaveLength", "Max Length", sceneProject, entities, maxLengthSettings);
         propertyRow(RowPropertyType::Float_0_1, cpType, "waveSpread", "Spread", sceneProject, entities, spreadSettings);
         propertyRow(RowPropertyType::UIntSlider, cpType, "waveResolution", "Resolution", sceneProject, entities, resolutionSettings);
     }

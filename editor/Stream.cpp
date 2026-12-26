@@ -7891,6 +7891,7 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["waveType"] = (water.waveType == WaterWaveType::OCEAN) ? "ocean" : "simple";
     node["waveHeight"] = water.waveHeight;
     node["waveLength"] = water.waveLength;
+    node["maxWaveLength"] = water.maxWaveLength;
     node["waveSpeed"] = water.waveSpeed;
     node["waveDirection"] = water.waveDirection;
     node["waveSteepness"] = water.waveSteepness;
@@ -7950,6 +7951,7 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["waveType"]) water.waveType = (node["waveType"].as<std::string>() == "ocean") ? WaterWaveType::OCEAN : WaterWaveType::SIMPLE;
     if (node["waveHeight"]) water.waveHeight = node["waveHeight"].as<float>();
     if (node["waveLength"]) water.waveLength = node["waveLength"].as<float>();
+    if (node["maxWaveLength"]) water.maxWaveLength = node["maxWaveLength"].as<float>();
     if (node["waveSpeed"]) water.waveSpeed = node["waveSpeed"].as<float>();
     if (node["waveDirection"]) water.waveDirection = node["waveDirection"].as<float>();
     if (node["waveSteepness"]) water.waveSteepness = node["waveSteepness"].as<float>();
