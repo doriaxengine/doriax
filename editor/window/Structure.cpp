@@ -485,6 +485,9 @@ bool editor::Structure::isOpen() const{
 }
 
 void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addToBundle){
+    const uint32_t sceneId = project->getSelectedSceneId();
+    const std::vector<Entity> selection = project->getSelectedEntities(sceneId);
+
     if (isScene){
         parent = NULL_ENTITY;
 
@@ -780,6 +783,11 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
     if (ImGui::MenuItem(ICON_FA_DROPLET_SLASH"  Water Exclusion")){
         CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Water Exclusion", EntityCreationType::WATER_EXCLUSION, parent, addToBundle));
         openParent = parent;
+    }
+
+    // an entity was made, and the next keys are for it
+    if (project->getSelectedEntities(sceneId) != selection){
+        ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneId)).c_str());
     }
 
     ImGui::EndMenu();

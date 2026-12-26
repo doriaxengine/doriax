@@ -451,8 +451,8 @@ namespace {
         luaL_checktype(L, 1, LUA_TTABLE);
         lua_settop(L, 1);
         const char* function = "Editor.addScriptType";
-        // 2 name, 3 template, then the extensions
-        for (const char* field : {"name", "template"}) {
+        // 2 name, 3 template, 4 target, then the extensions
+        for (const char* field : {"name", "template", "target"}) {
             const int type = lua_getfield(L, 1, field);
             if (type != LUA_TNIL && type != LUA_TSTRING) return luaL_error(L, "%s: %s is a text", function, field);
         }
@@ -464,6 +464,7 @@ namespace {
             editor::EditorExtension::ScriptType type;
             type.name = lua_tostring(L, 2);
             if (lua_isstring(L, 3)) type.templateText = lua_tostring(L, 3);
+            if (lua_isstring(L, 4)) type.target = lua_tostring(L, 4);
             type.extensions = takeTexts(L, extensions, extensionCount);
             failed = pushError(L, getExtension(L)->addScriptType(std::move(type)));
         }

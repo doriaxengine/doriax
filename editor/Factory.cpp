@@ -1780,7 +1780,7 @@ std::string editor::Factory::createScriptComponent(int indentSpaces, EntityRegis
         code << ind << "script.scripts[" << idx << "].type = " << formatScriptType(script.scripts[i].type) << ";\n";
         // a logic graph or a plugin's script ships as its Lua
         std::string scriptPath = script.scripts[i].path;
-        if (Util::isLogicGraphFile(scriptPath) || PluginScripts::find(scriptPath))
+        if (Util::isLogicGraphFile(scriptPath) || PluginScripts::isLua(scriptPath))
             scriptPath = scriptPath.substr(0, scriptPath.rfind('.')) + ".lua";
         code << ind << "script.scripts[" << idx << "].path = " << formatString(scriptPath) << ";\n";
         code << ind << "script.scripts[" << idx << "].headerPath = " << formatString(script.scripts[i].headerPath) << ";\n";

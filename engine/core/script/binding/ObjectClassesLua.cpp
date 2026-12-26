@@ -1219,6 +1219,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
     luabridge::getGlobalNamespace(L)
         .deriveClass<Text, UILayout>("Text")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
+        .addFunction("createText", &Text::createText)
         .addFunction("setFixedSize", &Text::setFixedSize)
         .addProperty("fixedWidth", &Text::isFixedWidth, &Text::setFixedWidth)
         .addProperty("fixedHeight", &Text::isFixedHeight, &Text::setFixedHeight)

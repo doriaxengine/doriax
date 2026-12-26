@@ -942,6 +942,7 @@ void editor::SceneRender2D::hideAllGizmos(){
     gridLines->setVisible(false);
     tileLines->setVisible(false);
     boneLines->setVisible(false);
+    drawnBones.clear();
     for (auto& pair : containerLines) {
         pair.second->setVisible(false);
     }
@@ -1727,7 +1728,7 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
                     batch.addLine(neck - side, origin, color);
                 }
                 LineDrawUtils::addCircle2D(&batch, origin, overlayPx(3.0f) * zoom, color, 12);
-                drawnBones.insert(entity);
+                drawnBones[entity] = {Vector2(origin.x, origin.y), Vector2(tip.x, tip.y)};
             }
         }
 
@@ -1769,7 +1770,8 @@ void editor::SceneRender2D::updateBoneLines(const std::vector<Entity>& entities,
 }
 
 bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
-    if (scene->findComponent<Bone2DComponent>(entity)){
+    // a sprite that is a bone too still shows
+    if (scene->findComponent<Bone2DComponent>(entity) && !scene->findComponent<MeshComponent>(entity)){
         return !drawnBones.count(entity);
     }
     if (isGuideOnly(scene, entity)){
@@ -1780,6 +1782,23 @@ bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
     }
 
     return false;
+}
+
+Entity editor::SceneRender2D::hitTestBone(float x, float y){
+    const RayReturn mouse = camera->screenToRay(x, y).intersects(Plane(Vector3(0, 0, 1), Vector3(0, 0, 0)));
+    const Vector2 point(mouse.point.x, mouse.point.y);
+    Entity nearest = NULL_ENTITY;
+    float reach = overlayPx(7.0f) * zoom;
+    for (const auto& [bone, line] : drawnBones){
+        const Vector2 axis = line.second - line.first;
+        const float along = (point - line.first).dotProduct(axis) / std::max(axis.squaredLength(), 1e-6f);
+        const float distance = point.distance(line.first + axis * std::clamp(along, 0.0f, 1.0f));
+        if (distance <= reach && scene->isEntityCreated(bone)){
+            reach = distance;
+            nearest = bone;
+        }
+    }
+    return nearest;
 }
 
 void editor::SceneRender2D::zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor){

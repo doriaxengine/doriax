@@ -6,6 +6,7 @@
 #include "EditorHost.h"
 #include "Out.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ShellEnv.h"
 #include "util/Util.h"
 
@@ -111,7 +112,8 @@ std::string editor::NativeDebugger::sourceName(const fs::path& file) {
 
 bool editor::NativeDebugger::isSource(const fs::path& file) {
     const std::string extension = file.extension().string();
-    return extension == ".c" || extension == ".C" || Util::isSourceFile(extension) || Util::isHeaderFile(extension);
+    // a plugin's C++ can name the lines of its script, with #line
+    return extension == ".c" || extension == ".C" || Util::isSourceFile(extension) || Util::isHeaderFile(extension) || PluginScripts::isCpp(extension);
 }
 
 editor::NativeDebugger::~NativeDebugger() {

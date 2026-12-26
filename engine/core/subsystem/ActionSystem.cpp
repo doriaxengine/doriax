@@ -610,6 +610,12 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
 
         float timeDiff = action->timecount - animcomp->actions[i].startTime;
 
+        // one whose entity is gone counts as passed, without an error each frame
+        if (!scene->isEntityCreated(animcomp->actions[i].action)){
+            totalActionsPassed++;
+            continue;
+        }
+
         Signature isignature = scene->getSignature(animcomp->actions[i].action);
 
         if (isignature.test(scene->getComponentId<ActionComponent>())){

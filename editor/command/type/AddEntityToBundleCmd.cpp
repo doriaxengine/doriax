@@ -35,7 +35,16 @@ bool editor::AddEntityToBundleCmd::execute(){
         return false;
     }
 
-    bool result = project->addEntityToBundle(sceneId, entity, parent, false);
+    // with the clips and tracks that act on it
+    members = {entity};
+    Scene* scene = project->getScene(sceneId)->scene;
+    if (!scene->findComponent<BundleComponent>(entity)) {
+        for (Entity action : ProjectUtils::getVirtualChildren(scene, {entity})) {
+            if (!project->isEntityInBundle(sceneId, action)) members.push_back(action);
+        }
+    }
+
+    bool result = project->addEntityToBundle(sceneId, members, parent, false);
 
     if (result){
         project->getScene(sceneId)->isModified = true;
@@ -45,7 +54,9 @@ bool editor::AddEntityToBundleCmd::execute(){
 }
 
 void editor::AddEntityToBundleCmd::undo(){
-    project->removeEntityFromBundle(sceneId, entity, false);
+    for (auto it = members.rbegin(); it != members.rend(); ++it) {
+        project->removeEntityFromBundle(sceneId, *it, false);
+    }
 
     if (hasTransform) {
         SceneProject* sceneProject = project->getScene(sceneId);

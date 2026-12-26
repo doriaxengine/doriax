@@ -1,6 +1,7 @@
 // (c) Eduardo Doria and contributors
 // SPDX-License-Identifier: MIT
 
+#include "DesktopPaths.h"
 #include "Engine.h"
 #include "System.h"
 
@@ -50,6 +51,9 @@ namespace {
 int main(int argc, char* argv[]){
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
+
+    std::error_code error;
+    DesktopPaths::enterContentFolder(std::filesystem::read_symlink("/proc/self/exe", error));
 
     Engine::systemInit(argc, argv, new SystemHeadless());
     Engine::systemViewLoaded();

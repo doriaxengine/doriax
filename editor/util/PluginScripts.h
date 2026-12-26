@@ -9,8 +9,8 @@
 
 namespace doriax::editor {
 
-    // Script files of a plugin's language, attached to entities as
-    // they are; the plugin makes their Lua, hidden from the project
+    // Script files of a plugin's language, attached to entities as they
+    // are; the plugin makes their Lua or C++, hidden from the project
     class PluginScripts {
     public:
         struct Type {
@@ -19,16 +19,21 @@ namespace doriax::editor {
             std::string plugin;
             // a new script; $NAME is its name
             std::string templateText;
+            bool cpp = false; // made into C++, not Lua
         };
 
         // from any thread
         static void set(std::vector<Type> types);
         static std::vector<Type> getAll();
         static bool find(const std::string& path, Type* type = nullptr);
+        static bool isLua(const std::string& path);
+        static bool isCpp(const std::string& path);
+        static bool hasAny(bool cpp);
         // as types.d.ts for ".ts"
         static bool isDeclaration(const std::string& path, const std::string& extension);
         static std::string getExtensionList();
-        static std::filesystem::path getOutput(const std::filesystem::path& output, const std::filesystem::path& luaRelative);
+        // its Lua, or its header, which has the .cpp beside it
+        static std::filesystem::path getOutput(const std::filesystem::path& output, const std::filesystem::path& relative, bool cpp = false);
     };
 
 }

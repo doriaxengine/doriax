@@ -35,6 +35,8 @@ namespace doriax::editor {
         void update(Project* project, ResourcesWindow* resourcesWindow);
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
+        // beforePlay and its programs; the reason when one stops it
+        std::string prepareHeadless(const std::string& scene);
         bool closeHeadless();
         void updateHeadless();
         void reload();
@@ -166,6 +168,8 @@ namespace doriax::editor {
         void unload();
         std::string dispatch(const Event& event);
         void dispatchPending();
+        // false when Ctrl+C or a stop ended it
+        bool waitRuns();
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();

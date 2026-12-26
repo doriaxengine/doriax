@@ -5750,7 +5750,8 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
         if (!mesh || !mesh->loaded) continue;
         if (terrainView){
             auto* transform = scene->findComponent<Transform>(entity);
-            if (!transform || !isVisibleTo(*transform, *camera)) continue;
+            if (!transform) continue;
+            if (terrainView == TERRAIN_SHADOW_VIEW ? !mesh->castShadows : !isVisibleTo(*transform, *camera)) continue;
             updateTerrain(terrain, *mesh, *transform, *camera, *eye, terrainView);
         }
         updateTerrainNodesBuffer(terrain, terrainView);
@@ -6023,21 +6024,8 @@ void RenderSystem::updateSkinBuffers(){
         }
 
         // Off-screen objects may still cast shadows into a camera's view.
-        if (!hasShadows || !mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
-        auto lights = scene->getComponentArray<LightComponent>();
-        for (size_t l = 0; l < lights->size(); ++l){
-            const auto& light = lights->getComponentFromIndex(l);
-            if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
-            const bool point = light.type == LightType::POINT;
-            if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
-            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
-            for (int c = 0; c < views; ++c){
-                if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
-                const auto& view = light.cameras[c];
-                if (!cull || isInsideCamera(view.nearFar.y, view.frustumPlanes, mesh.worldAABB)) return true;
-            }
-        }
-        return false;
+        if (!mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
+        return isInsideShadowMaps(cull ? &mesh.worldAABB : nullptr);
     };
 
     for (int i = 0; i < skins->size(); i++){
@@ -6923,9 +6911,10 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
                 return false;
             }
 
+            const int terrainView = forDepthPrePass ? 0 : TERRAIN_SHADOW_VIEW;
             if (terrain){
-                instanceCount = terrain->views[0].nodesbuffer[i].getCount();
-                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
+                instanceCount = terrain->views[terrainView].nodesbuffer[i].getCount();
+                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[terrainView].nodesbuffer[i].getRender());
             }
 
             //model, mvp matrix
@@ -6974,8 +6963,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             }
 
             if (terrain){
-                // shadow depth renders the main camera's selection (view 0)
-                terrain->eyePos = terrain->views[0].nodesEyePos;
+                terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthTerrain, sizeof(float) * 8, &(terrain->eyePos));
             }
 
@@ -7262,7 +7250,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
         TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
 
-        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, transform.normalMatrix};
+        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, Vector4(), transform.normalMatrix};
         drawMeshDepth(mesh, transform, camera.farClip, camera.frustumPlanes, params, instmesh, terrain, tilemap, true, PIP_DEPTH, 0, &mainLodView);
     }
     prePassRender.endRenderPass();
@@ -12958,7 +12946,8 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
 
     // the vertex offset moves the patch only after its level is chosen
     const Vector3 reach(offsetReach, offsetReach, offsetReach);
-    if (!isInsideCamera(camera, AABB(box.getMinimum() - reach, box.getMaximum() + reach))) {
+    const AABB reached(box.getMinimum() - reach, box.getMaximum() + reach);
+    if (viewIndex == TERRAIN_SHADOW_VIEW ? !isInsideShadowMaps(&reached) : !isInsideCamera(camera, reached)) {
         // return true to parent node does not select itself over area
         return true;
     }
@@ -13078,6 +13067,29 @@ bool RenderSystem::isInsideCamera(const float cameraFar, const Plane frustumPlan
     }
 
     return true;
+}
+
+// whether a shadow map of this frame sees the box, or there is one when the box is null
+bool RenderSystem::isInsideShadowMaps(const AABB* box){
+    if (!hasShadows) return false;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
+        const bool point = light.type == LightType::POINT;
+        if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
+        const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
+        for (int c = 0; c < views; ++c){
+            if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
+            const auto& view = light.cameras[c];
+            if (!box) return true;
+            if (!isInsideCamera(view.nearFar.y, view.frustumPlanes, *box)) continue;
+            if (point) return true;
+            const ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            if (isInsidePlanes(receivers.planes, receivers.count, *box)) return true;
+        }
+    }
+    return false;
 }
 
 bool RenderSystem::isInsideCamera(CameraComponent& camera, const AABB& box){
@@ -13672,6 +13684,23 @@ int RenderSystem::getShadowReceiverPlanes(const CameraComponent& camera, const L
     return count;
 }
 
+// Not when other cameras or probes reuse the maps, or a negative bias lets casters behind
+// a receiver count
+void RenderSystem::updateShadowReceivers(const CameraComponent* camera){
+    for (auto& receivers : shadowReceivers) receivers.count = 0;
+    if (!camera || !hasShadows || !hasShadowAtlas || hasMultipleCameras || hasReflectionProbes) return;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (light.type != LightType::DIRECTIONAL || !light.shadows || light.intensity <= 0 || light.shadowBias < 0.0f || light.shadowMapIndex < 0) continue;
+        const int cascades = std::min<int>(getShadowCascades(light), shadowAtlasUsedSlots - light.shadowMapIndex);
+        for (int c = 0; c < cascades; ++c){
+            ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            receivers.count = getShadowReceiverPlanes(*camera, light, c, receivers.planes);
+        }
+    }
+}
+
 void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
     light.worldDirection = transform.worldRotation * light.direction;
     light.worldUp = (transform.worldRotation * light.getLocalSpotProjectionUp()).normalized();
@@ -13770,6 +13799,10 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
                 updateCameraFrustumPlanes(light.cameras[0].lightViewProjectionMatrix, light.cameras[0].frustumPlanes);
 
             }
+
+            // whatever stands toward the light casts, see nearClamp
+            for (auto& lightCamera : light.cameras)
+                lightCamera.frustumPlanes[FRUSTUM_PLANE_NEAR] = Plane();
 
         }else if (light.type == LightType::SPOT){
             Matrix4 projectionMatrix;
@@ -14952,9 +14985,8 @@ void RenderSystem::update(double dt){
                 updateMeshBounds(entity, signature, mesh, transform, findComponent<InstancedMeshComponent>(scene, entity, signature) != nullptr);
             }
 
-            // Select the main camera's CDLOD cut (view 0) once per frame; both the
-            // shadow depth pass and the main color pass use it. Render-to-texture
-            // cameras select their own views (1..N-1) during draw().
+            // Select the main camera's CDLOD cut (view 0) once per frame. The shadow
+            // maps and the render-to-texture cameras select their own during draw().
             if (signature.test(scene->getComponentId<TerrainComponent>()) && signature.test(scene->getComponentId<MeshComponent>())){
                 TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
 
@@ -15184,9 +15216,12 @@ void RenderSystem::draw(){
     updateShadowBindings();
     updateAllTerrainRenderTextures();
     Entity mainCameraEntity = scene->getRenderCamera();
+    updateShadowReceivers(scene->findComponent<CameraComponent>(mainCameraEntity));
     if (CameraComponent* mainCamera = scene->findComponent<CameraComponent>(mainCameraEntity)){
         if (Transform* mainCameraTransform = scene->findComponent<Transform>(mainCameraEntity)){
             buildInstanceViews(*mainCamera, *mainCameraTransform);
+            // a hill behind the camera casts into its view
+            if (hasShadows) updateGeometryBuffers(TERRAIN_SHADOW_VIEW, mainCamera, mainCameraTransform);
         }
     }
     updateGeometryBuffers();
@@ -15210,14 +15245,9 @@ void RenderSystem::draw(){
             const LodView shadowLod = (instanceView >= 0) ? shadowLodView(light, cameraIndex, instanceView - 1) : LodView();
             const LodView* lodView = (instanceView >= 0) ? &shadowLod : nullptr;
 
-            // skip casters that cannot shadow the main view (not when other cameras or probes
-            // reuse the maps, or a negative bias lets casters behind a receiver count)
-            Plane receiverPlanes[18];
-            int numReceiverPlanes = 0;
             CameraComponent* receiverCamera = scene->findComponent<CameraComponent>(mainCameraEntity);
-            if (receiverCamera && light.type == LightType::DIRECTIONAL && !hasMultipleCameras && !hasReflectionProbes && light.shadowBias >= 0.0f){
-                numReceiverPlanes = getShadowReceiverPlanes(*receiverCamera, light, cameraIndex, receiverPlanes);
-            }
+            const bool directional = light.type == LightType::DIRECTIONAL;
+            const ShadowReceivers& receivers = shadowReceivers[directional ? light.shadowMapIndex + cameraIndex : 0];
 
             // billboard shadows face the light or the main camera
             const Matrix4& lightView = light.cameras[cameraIndex].lightViewMatrix;
@@ -15239,8 +15269,8 @@ void RenderSystem::draw(){
                 TerrainComponent* terrain = findComponent<TerrainComponent>(scene, entity, signature);
                 TilemapComponent* tilemap = findComponent<TilemapComponent>(scene, entity, signature);
 
-                if (numReceiverPlanes > 0 && !transform->billboard && cullsBatch(mesh, instmesh) &&
-                        !isInsidePlanes(receiverPlanes, numReceiverPlanes, mesh.worldAABB)){
+                if (directional && !transform->billboard && cullsBatch(mesh, instmesh) &&
+                        !isInsidePlanes(receivers.planes, receivers.count, mesh.worldAABB)){
                     continue;
                 }
 
@@ -15253,7 +15283,8 @@ void RenderSystem::draw(){
                 }
 
                 const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), transform->normalMatrix};
+                const Vector4 nearClamp(directional ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), nearClamp, transform->normalMatrix};
 
                 drawMeshDepth(
                     mesh,
@@ -15423,9 +15454,9 @@ void RenderSystem::draw(){
     filterReflectionProbes();
 
     // assigns each rendering camera its own terrain CDLOD view slot this frame:
-    // main camera = 0 (selected in update(), also used by the shadow pass), each
-    // render-to-texture camera = 1..N-1; cameras past the cap reuse the main view
-    int terrainViewCounter = 0;
+    // main camera = 0 (selected in update()), each render-to-texture camera = one after
+    // the shadow maps'; cameras past the cap reuse the main view
+    int terrainViewCounter = TERRAIN_SHADOW_VIEW;
 
     // render-to-texture cameras first, so the main camera samples this frame's reflections
     std::vector<int> cameraOrder;
@@ -15736,6 +15767,7 @@ void RenderSystem::draw(){
 
         //---------Draw opaque meshes and UI----------
         bool hasActiveScissor = false;
+        Rect activeScissor;
 
         // only the main camera has a culled instance view and detail levels
         const int instanceView = isMainCamera ? 0 : -1;
@@ -15806,7 +15838,7 @@ void RenderSystem::draw(){
                 renderVP = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * renderVP;
             }
             for (const OpaqueRenderData& opaque : opaqueRenders){
-                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, opaque.transform->normalMatrix};
+                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, Vector4(), opaque.transform->normalMatrix};
                 drawMeshDepth(*opaque.mesh, *opaque.transform, camera.farClip, camera.frustumPlanes, params, opaque.instmesh, opaque.terrain, opaque.tilemap, true, prepassPip, instanceView, lodView);
             }
         }
@@ -15966,6 +15998,7 @@ void RenderSystem::draw(){
                         camera.render.applyScissor(parentScissor);
 
                         hasActiveScissor = true;
+                        activeScissor = parentScissor;
                     }
                 }
 
@@ -16026,8 +16059,14 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<UIComponent>())){
                 UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
-                    drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get())){
+                    // a transparency too, but the fade of an eye inside a water covers it
+                    if (!passWaters.empty() && !currentUnderwater && !isBehindWater(passWaters, ui.worldAABB)){
+                        afterWaterRenders.push_back({TransparentRenderType::UI, entity, nullptr, nullptr, nullptr, nullptr, nullptr, &transform, 0.0f, i, hasActiveScissor ? activeScissor : colorPassViewport});
+                    }else{
+                        drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                    }
+                }
 
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
                 PointsComponent& points = scene->getComponent<PointsComponent>(entity);
@@ -16084,6 +16123,11 @@ void RenderSystem::draw(){
                 drawMesh(renderData.entity, *renderData.mesh, *renderData.transform, camera, cameraTransform, colorPip, renderData.instmesh, renderData.terrain, renderData.tilemap, terrainView, instanceView, lodView);
             }else if (renderData.type == TransparentRenderType::POINTS){
                 drawPoints(*renderData.points, *renderData.transform, camera, cameraTransform, colorPip);
+            }else if (renderData.type == TransparentRenderType::UI){
+                flushSpriteBatch();
+                camera.render.applyScissor(renderData.scissor);
+                drawUI(scene->getComponent<UIComponent>(renderData.entity), *renderData.transform, colorPip, scene->findComponent<TextComponent>(renderData.entity));
+                camera.render.applyScissor(colorPassViewport);
             }
         };
 

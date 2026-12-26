@@ -5,11 +5,12 @@
 #define TERRAIN_COMPONENT_H
 
 #define MAX_TERRAINGRID 16
-// CDLOD node selection is per-view: index 0 is the main camera (also reused by the
-// shadow depth pass), 1..N-1 are render-to-texture cameras (mirror reflections,
+// CDLOD node selection is per-view: index 0 is the main camera, 1 what the shadow
+// maps see around it, 2..N-1 are render-to-texture cameras (mirror reflections,
 // scene captures), each selecting + morphing its own node cut. Extra RTT cameras
 // beyond this cap fall back to the main camera's selection (view 0).
-#define MAX_TERRAIN_VIEWS 4
+#define TERRAIN_SHADOW_VIEW 1
+#define MAX_TERRAIN_VIEWS 5
 
 // The quadtree materializes rootGridSize^2 * (4^levels - 1)/3 nodes, so "levels"
 // grows the node count exponentially. These bounds keep the node vector from
@@ -56,8 +57,8 @@ namespace doriax{
         float minHeight = 0;
     };
 
-    // Per-view CDLOD state. Index 0 is the main camera (also reused by the shadow
-    // depth pass); 1..N-1 are render-to-texture cameras (mirror reflections, scene
+    // Per-view CDLOD state. Index 0 is the main camera; TERRAIN_SHADOW_VIEW the shadow
+    // maps; the ones after it are render-to-texture cameras (mirror reflections, scene
     // captures), each selecting and morphing its own node cut. Grouping the per-view
     // buffers in a struct (instead of a 2-D array of InterleavedBuffer) keeps MSVC's
     // code generation from crashing when the ECS pool instantiates TerrainComponent.

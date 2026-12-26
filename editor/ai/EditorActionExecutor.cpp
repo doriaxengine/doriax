@@ -1684,10 +1684,9 @@ Json scriptEntriesJson(Project* project, const std::vector<ScriptEntry>& scripts
                 entry["options"][prop.name].push_back(prop.type == ScriptPropertyType::Int ? Json{{"name", option.name}, {"value", option.value}} : Json(option.name));
             }
         }
-        if (script.type == ScriptType::CPP && !script.headerPath.empty() &&
+        const fs::path headerPath = project->resolveScriptHeader(script.path, script.headerPath);
+        if (script.type == ScriptType::CPP && !headerPath.empty() &&
                 !script.className.empty()) {
-            fs::path headerPath = script.headerPath;
-            if (headerPath.is_relative()) headerPath = project->getProjectPath() / headerPath;
             const std::optional<bool> inheritsScriptBase =
                 ScriptParser::inheritsScriptBase(headerPath, script.className);
             if (inheritsScriptBase) {
@@ -5141,8 +5140,10 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     std::string error;
     fs::path sourceRel;
     if (!safeRelativePath(project, arguments, "path", sourceRel, error, true)) return failResult(error);
+    PluginScripts::Type plugin;
+    const bool pluginScript = PluginScripts::find(sourceRel.string(), &plugin);
     fs::path headerRel;
-    if (type != ScriptType::LUA) {
+    if (type != ScriptType::LUA && !pluginScript) {
         if (!safeRelativePath(project, arguments, "header_path", headerRel, error, true)) return failResult(error);
     }
     const bool graph = Util::isLogicGraphFile(sourceRel.string());
@@ -5150,8 +5151,9 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     if (graph && ProjectUtils::getLogicScriptPath(project, project->getProjectPath() / sourceRel).empty()) {
         return failResult("A logic graph goes inside the project's Lua directory.");
     }
-    const bool pluginScript = PluginScripts::find(sourceRel.string());
-    if (pluginScript && type != ScriptType::LUA) return failResult("A plugin's script is attached with type lua.");
+    if (pluginScript && plugin.cpp != (type == ScriptType::CPP)) {
+        return failResult("A " + plugin.name + " script is attached with type " + (plugin.cpp ? "cpp." : "lua."));
+    }
     if (type == ScriptType::LUA && !graph && !pluginScript && !Util::isLuaFile(sourceRel.string())) {
         return failResult("path must be a .lua file, a .logic graph or a script of a plugin's script type.");
     }
@@ -5164,7 +5166,9 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
         ? project->normalizeToLuaRelative(project->getProjectPath() / sourceRel).generic_string()
         : sourceRel.generic_string();
     entry.headerPath = headerRel.empty() ? "" : headerRel.generic_string();
-    entry.className = sanitizeIdentifier(arguments.value("class_name", "NewScript"), "NewScript");
+    // a plugin script's file names its script
+    entry.className = pluginScript ? Factory::toIdentifier(sourceRel.stem().string())
+                                   : sanitizeIdentifier(arguments.value("class_name", "NewScript"), "NewScript");
 
     const bool hasScript = hasComponent(sceneProject->scene, entity, ComponentType::ScriptComponent);
     std::vector<ScriptEntry> scripts;
@@ -5246,6 +5250,10 @@ ActionResult EditorActionExecutor::updateScriptEntry(const Json& arguments) {
         if (!safeRelativePath(project, arguments, "new_header_path", headerRel, error, true)) return failResult(error);
         if (!Util::isHeaderFile(headerRel.string())) return failResult("new_header_path must be a header file.");
         entry.headerPath = headerRel.generic_string();
+    }
+    if (PluginScripts::isCpp(entry.path) &&
+        (!entry.headerPath.empty() || entry.className != Factory::toIdentifier(fs::path(entry.path).stem().string()))) {
+        return failResult("A plugin's C++ script has the class its file names and the header its plugin makes.");
     }
 
     // Reloads the exposed properties from the files the entry now points at.

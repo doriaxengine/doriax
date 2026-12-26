@@ -19,6 +19,7 @@ namespace doriax{
         sg_sampler sampler;
         sg_view view;
         sg_view storageView = {};
+        bool ownSampler = false; // made on another thread, not shared
 #if defined(_WIN32)
         std::shared_ptr<void> volumeUav;
 #endif
@@ -41,6 +42,7 @@ namespace doriax{
         bool canRemake();
         void destroyImage();
         void createTextureView(const char* label);
+        void makeSampler(const sg_sampler_desc& desc);
         bool createStreamTexture(const std::string& label, sg_image_desc imageDesc, sg_sampler_desc samplerDesc);
 
         static const void* getVulkanView(sg_view view);
@@ -49,6 +51,7 @@ namespace doriax{
 
     public:
         static sg_pixel_format getRenderTargetFormat(ColorFormat format);
+        static void clearSharedSamplers();
 
         SokolTexture();
         SokolTexture(const SokolTexture& rhs) noexcept;

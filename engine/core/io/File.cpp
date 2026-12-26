@@ -13,6 +13,7 @@
 #include "Log.h"
 
 #include <climits>
+#include <filesystem>
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -126,7 +127,17 @@ unsigned int File::open(const char *aFilename, bool write){
             if (!importedPath.empty())
                 fileHandle = System::instance().platformFopen(importedPath.c_str(), "rb");
         }
+#if !defined(DORIAX_EDITOR) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        // or one a desktop build before v0.9 kept in the working directory
+        if (!fileHandle && beginWith(aFilename, "data://"))
+            fileHandle = System::instance().platformFopen(simplifyPath(aFilename + 7).c_str(), "rb");
+#endif
     }else{
+        // the folders of a save, as in data://saves/slot1.dat
+        if (beginWith(aFilename, "data://")){
+            std::error_code error;
+            std::filesystem::create_directories(std::filesystem::path(systemPath).parent_path(), error);
+        }
         fileHandle = System::instance().platformFopen(systemPath.c_str(), "w+b");
     }
     if (!fileHandle)

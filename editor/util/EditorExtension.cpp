@@ -354,6 +354,7 @@ std::string editor::EditorExtension::addScriptType(ScriptType type) {
     if (type.name.empty()) return "Editor.addScriptType: the name is empty";
     const std::string function = "Editor.addScriptType(\"" + type.name + "\")";
     if (type.extensions.empty()) return function + " needs an extension";
+    if (!type.target.empty() && type.target != "lua" && type.target != "cpp") return function + ": the target is \"lua\" or \"cpp\"";
     for (std::string& extension : type.extensions) {
         if (extension.size() < 2 || extension[0] != '.' || extension.find_first_of("/\\.", 1) != std::string::npos) {
             return function + ": an extension starts with a dot, as \".ts\"";
@@ -456,7 +457,7 @@ std::string editor::EditorExtension::setScriptSource(const std::string& script, 
     const std::string function = "Editor.setScriptSource(\"" + script + "\", \"" + source + "\")";
     ScriptSource entry{script, source};
     if (!cleanProjectPath(entry.script)) return function + ": the script is a path in the project";
-    if (!Util::isLuaFile(entry.script)) return function + ": the script is a Lua file, as \"scripts/*.lua\"";
+    if (!Util::isScriptFile(entry.script)) return function + ": the script is a Lua or C++ file, as \"scripts/*.lua\"";
     // no source: the script is its own again
     if (source.empty()) {
         const auto found = std::find_if(scriptSources.begin(), scriptSources.end(), [&entry](const ScriptSource& other) { return other.script == entry.script; });
@@ -605,7 +606,12 @@ void editor::EditorExtension::cancelPlayRuns() {
 
 bool editor::EditorExtension::stopPlay(const std::string& reason) {
     Project* project = manager.getProject();
-    return project && project->stopFromPlugin("Plugin " + plugin + ": " + (reason.empty() ? "it stopped the scene" : reason));
+    const std::string text = "Plugin " + plugin + ": " + (reason.empty() ? "it stopped the scene" : reason);
+    if (project && project->stopFromPlugin(text)) return true;
+    // the ide command waits with no scene
+    if (!manager.isPreparingPlay() && !(callingRun && callingRun->forPlay)) return false;
+    manager.playRunStopped(text);
+    return true;
 }
 
 bool editor::EditorExtension::cancel(int id) {

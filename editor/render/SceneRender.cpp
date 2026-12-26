@@ -2803,6 +2803,13 @@ OBB editor::SceneRender::getBody2DPointOBB(Entity entity, int shapeIndex, int po
     return aabb.getOBB();
 }
 
+bool editor::SceneRender::hitTestPoint(Entity entity, float x, float y){
+    int shapeIndex;
+    return hitTestOccluderPoint(entity, x, y) >= 0 || hitTestLinePoint(entity, x, y) >= 0 ||
+        hitTestPolygonPoint(entity, false, x, y) >= 0 || hitTestPolygonPoint(entity, true, x, y) >= 0 ||
+        hitTestTrackPoint(entity, x, y) >= 0 || hitTestBody2DPoint(entity, x, y, shapeIndex) >= 0;
+}
+
 int editor::SceneRender::hitTestTile(Entity entity, float x, float y){
     if (!scene->getComponentArray<TilemapComponent>()->hasEntity(entity)) return -1;
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;

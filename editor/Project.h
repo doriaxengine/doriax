@@ -644,8 +644,6 @@ namespace doriax::editor{
         // FBX files the loaded scenes use, with the scenes where a model of one is not loaded
         std::map<std::filesystem::path, std::vector<const SceneProject*>> collectSceneModelFiles() const;
         void updateSceneImports(SceneProject* sceneProject);
-        // Imports every FBX in the assets, since scripts can load any of them by path
-        void importFbxModels();
 
         std::string libName;
 
@@ -740,7 +738,7 @@ namespace doriax::editor{
         bool writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true, bool deferGenerator = false);
         void writeSceneSource(const SceneProject* sceneProject);
         bool hasMissingSceneSources() const;
-        void writeSceneSources(bool onlyMissing, std::string* withoutLua = nullptr);
+        void writeSceneSources(bool onlyMissing, std::string* unmade = nullptr);
         void configureGenerator();
         void saveModifiedChildScenes(uint32_t sceneId, std::function<void(bool)> callback = nullptr);
         bool hasSceneUnsavedChangesImpl(uint32_t sceneId, std::unordered_set<uint32_t>& visited) const;
@@ -877,6 +875,8 @@ namespace doriax::editor{
         // sources under it compile without a script component referencing them.
         void setScriptDirs(std::vector<std::filesystem::path> scriptDirs);
         const std::vector<std::filesystem::path>& getScriptDirs() const;
+        // with the C++ that plugins make
+        std::vector<std::filesystem::path> getBuildScriptDirs() const;
         bool isInsideScriptDirs(const std::filesystem::path& path) const;
 
         void setCxxStandard(int standard);
@@ -884,7 +884,7 @@ namespace doriax::editor{
         void setLogicLanguage(LogicLanguage language);
         LogicLanguage getLogicLanguage() const;
         // the C++ scripts of scenes and bundles, and C++ logic graphs
-        std::vector<SceneScriptSource> collectAllSceneCppScripts() const;
+        std::vector<SceneScriptSource> collectAllSceneCppScripts(bool reportUnmade = false) const;
 
         void setPhysics2DEnabled(bool enabled);
         bool isPhysics2DEnabled() const;
@@ -917,6 +917,8 @@ namespace doriax::editor{
         // a script entry's Lua file, or its logic graph's script
         std::filesystem::path resolveLuaSource(const std::filesystem::path& luaRelative) const;
         std::filesystem::path normalizeToLuaRelative(const std::filesystem::path& path) const;
+        // a C++ script's header, or the one its plugin makes
+        std::filesystem::path resolveScriptHeader(const std::filesystem::path& path, const std::filesystem::path& headerPath) const;
 
         // Applies new roots: referenced files outside them are moved in keeping their
         // layout, then every stored reference is rewritten and saved. False with error on failure.
@@ -1053,9 +1055,11 @@ namespace doriax::editor{
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();
+        // Imports every FBX in the assets, since scripts can load any of them by path
+        bool importFbxModels();
         // allScenes: also the sources that a scene file may have outdated;
-        // withoutLua takes the first script with no Lua of a closed scene
-        bool writeGeneratedSources(bool allScenes = false, std::string* withoutLua = nullptr);
+        // unmade takes what findUnmadeScript says of a closed scene
+        bool writeGeneratedSources(bool allScenes = false, std::string* unmade = nullptr);
         // The standalone build reads shaders from the editor cache (DORIAX_SHADER_PATH)
         // and cannot compile, so a variant the editor never draws with is missing there.
         void buildStandaloneShaderCache();
@@ -1233,14 +1237,16 @@ namespace doriax::editor{
         bool isTempUnsavedProject() const;
         std::filesystem::path getProjectPath() const;
         std::filesystem::path getProjectInternalPath() const;
-        // the Lua of plugins' script types, as in the Lua folder
+        // what plugins make of their script types: Lua at its path in the
+        // Lua folder, C++ at its path in the project
         std::filesystem::path getScriptOutputPath() const;
         // a chunk's file, in the Lua folder or the plugins' scripts
         std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
         void removeScriptOutput(const std::filesystem::path& path) const;
-        // of a script whose Lua no plugin makes, as when its plugin is off,
-        // in the open scenes, the bundles and also
-        std::string findScriptWithoutLua(EntityRegistry* also = nullptr) const;
+        // why a script has no Lua or C++, as when its plugin is off
+        std::string checkScriptOutput(const ScriptEntry& script) const;
+        // the first such problem, in open scenes, bundles and `also`
+        std::string findUnmadeScript(EntityRegistry* also = nullptr) const;
         // Where imported models are kept, out of the assets and version control
         std::filesystem::path getImportPath() const;
 
@@ -1335,7 +1341,8 @@ namespace doriax::editor{
         bool unimportEntityBundle(uint32_t sceneId, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities);
         bool unimportEntityBundle(SceneProject* sceneProject, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities, bool keepRoot = false);
 
-        bool addEntityToBundle(uint32_t sceneId, Entity entity, Entity parent, bool createItself = true);
+        // The first goes under the parent, the others are clips and tracks that act on it
+        bool addEntityToBundle(uint32_t sceneId, const std::vector<Entity>& entities, Entity parent, bool createItself = true);
         bool addEntityToBundle(uint32_t sceneId, const NodeRecovery& recoveryData, Entity parent,
             bool createItself = true, std::unordered_map<Entity, Entity>* entityRemap = nullptr,
             std::vector<Entity>* restoredEntities = nullptr);

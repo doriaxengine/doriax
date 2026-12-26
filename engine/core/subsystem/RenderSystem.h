@@ -145,6 +145,7 @@ namespace doriax{
 		Matrix4 lightVPMatrix;
 		Matrix4 mvpMatrix; // lightVPMatrix * modelMatrix
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+		Vector4 nearClamp; // x = 1 under a directional light
 		Matrix4 normalMatrix; // only when hooks read the normal
 	} vs_depth_t;
 
@@ -284,7 +285,8 @@ namespace doriax{
 	private:
 		enum class TransparentRenderType{
 			MESH,
-			POINTS
+			POINTS,
+			UI
 		};
 
 		struct TransparentRenderData{
@@ -299,6 +301,7 @@ namespace doriax{
 			Transform* transform;
 			float depth;
 			int order;
+			Rect scissor; // of a UI
 		};
 
 		// opaque mesh of a 3D pass, drawn front to back so early depth rejects covered fragments
@@ -649,6 +652,9 @@ namespace doriax{
 		int shadowAtlasCols;
 		int shadowAtlasRows;
 		int shadowAtlasUsedSlots;
+		// the casters that can shadow the main view, no planes to skip the test
+		struct ShadowReceivers{ Plane planes[18]; int count = 0; };
+		ShadowReceivers shadowReceivers[MAX_SHADOW_ATLAS_SLOTS];
 		bool needUpdateShadowAtlas;
 		bool hasShadowAtlas;
 
@@ -954,6 +960,7 @@ namespace doriax{
 		Matrix4 getDirLightProjection(const Matrix4& viewMatrix, const Matrix4& sceneCameraInv, float shadowMaxDistance, const Vector3& lightDirection, const Vector3& cameraPosition);
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
+		void updateShadowReceivers(const CameraComponent* camera);
 		bool checkPBRFrabebufferUpdate(Material& material);
 		TextureRender* getLevelsRender(Texture& texture, TextureFilter minFilter);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
@@ -1444,6 +1451,7 @@ namespace doriax{
 		// camera
 		void updateCameraSize(Entity entity);
 		bool isInsideCamera(const float cameraFar, const Plane frustumPlanes[6], const AABB& box);
+		bool isInsideShadowMaps(const AABB* box);
 		bool isInsideCamera(CameraComponent& camera, const AABB& box);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& point);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& center, const float& radius);

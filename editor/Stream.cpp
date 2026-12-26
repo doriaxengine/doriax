@@ -3693,10 +3693,6 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
 }
 
 YAML::Node editor::Stream::encodeEntitySelection(const std::vector<Entity>& entities, const EntityRegistry* registry, const Project* project, const SceneProject* sceneProject) {
-    if (entities.empty()) {
-        return YAML::Node();
-    }
-
     if (entities.size() == 1) {
         YAML::Node entityNode = encodeEntity(entities[0], registry, project, sceneProject);
         entityNode["visibilityInherited"] = true;

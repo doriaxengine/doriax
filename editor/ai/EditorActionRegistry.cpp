@@ -882,7 +882,7 @@ std::vector<ToolDefinition> listTools() {
                 {"entity_name", stringSchema("Entity name, used only when entity_id is omitted")},
                 {"type", stringSchema("lua or cpp")},
                 {"class_name", stringSchema("Class/module name")},
-                {"path", stringSchema("Safe project-relative .lua or .cpp path, or a .logic graph or a plugin's script type file with type lua")},
+                {"path", stringSchema("Safe project-relative .lua or .cpp path, a .logic graph with type lua, or a file of a plugin's script type with type lua or cpp, as its plugin makes it")},
                 {"header_path", stringSchema("Safe project-relative header path for C++ scripts")}
             }, {"type", "class_name", "path"}),
             false

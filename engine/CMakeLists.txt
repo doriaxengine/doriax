@@ -81,7 +81,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(NOT DEFINED DORIAX_WINDOW_TITLE)
         set(DORIAX_WINDOW_TITLE "Doriax")
     endif()
-    # Prefix of the web build's saved keys
+    # Names the project's saves: a desktop build's folder and the web build's keys
     if(NOT DEFINED DORIAX_STORAGE_ID)
         set(DORIAX_STORAGE_ID "${APP_NAME}")
     endif()
@@ -382,9 +382,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             shell32
         )
 
+        # What every desktop shares
+        include_directories(${DORIAX_ROOT}/platform/common)
+
         if(GRAPHIC_BACKEND STREQUAL "vulkan")
-            # Device and swapchain are shared with the other desktops
-            include_directories(${DORIAX_ROOT}/platform/common)
             list(APPEND PLATFORM_SOURCE
                 ${DORIAX_ROOT}/platform/common/VulkanContext.cpp
             )
@@ -437,6 +438,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
         add_definitions("-DDORIAX_LINUX")
 
+        # What every desktop shares
+        include_directories(${DORIAX_ROOT}/platform/common)
+
         if(DORIAX_HEADLESS)
             set(PLATFORM_ROOT ${DORIAX_ROOT}/platform/headless)
 
@@ -461,9 +465,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 ${PLATFORM_ROOT}/GamepadDB.cpp
                 ${PLATFORM_ROOT}/main.cpp
             )
-
-            # GamepadDB parses the community mapping database in common/
-            include_directories(${DORIAX_ROOT}/platform/common)
 
             list(APPEND PLATFORM_LIBS
                 X11::X11 dl m
@@ -588,13 +589,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 "-framework GameController"
             )
 
+            # What every desktop shares
+            include_directories(${DORIAX_ROOT}/platform/common)
+
             # MTKView has no GL or Vulkan drawable, so those get views of their own
             if(GRAPHIC_BACKEND STREQUAL "glcore")
                 list(APPEND PLATFORM_SOURCE ${PLATFORM_ROOT}/MacViewGL.mm)
                 list(APPEND PLATFORM_LIBS "-framework OpenGL")
             elseif(GRAPHIC_BACKEND STREQUAL "vulkan")
-                # Device and swapchain are shared with the other desktops
-                include_directories(${DORIAX_ROOT}/platform/common)
                 list(APPEND PLATFORM_SOURCE
                     ${PLATFORM_ROOT}/MacViewVulkan.mm
                     ${DORIAX_ROOT}/platform/common/VulkanContext.cpp
