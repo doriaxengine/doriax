@@ -644,8 +644,6 @@ namespace doriax::editor{
         // FBX files the loaded scenes use, with the scenes where a model of one is not loaded
         std::map<std::filesystem::path, std::vector<const SceneProject*>> collectSceneModelFiles() const;
         void updateSceneImports(SceneProject* sceneProject);
-        // Imports every FBX in the assets, since scripts can load any of them by path
-        void importFbxModels();
 
         std::string libName;
 
@@ -1057,6 +1055,8 @@ namespace doriax::editor{
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();
+        // Imports every FBX in the assets, since scripts can load any of them by path
+        void importFbxModels();
         // allScenes: also the sources that a scene file may have outdated;
         // unmade takes what findUnmadeScript says of a closed scene
         bool writeGeneratedSources(bool allScenes = false, std::string* unmade = nullptr);

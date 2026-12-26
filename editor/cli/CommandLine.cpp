@@ -1229,9 +1229,10 @@ int CommandLine::runIdeCommand(int argc, char** argv, const char* executableName
             std::cout << "Usage:\n  " << commandName << " ide --project <project-dir|project.yaml> [--trust]\n\n"
                       << "Writes the CMake and IDE files of a project, as the editor does on save: CMakeLists.txt,\n"
                       << "CMakeUserPresets.json, .vscode, .luarc.json, .clangd and the engine API in .doriax. Also\n"
-                      << "compiles the shaders its scenes use, which the project built from these files needs to run.\n"
+                      << "converts the FBX models and compiles the shaders its scenes use, which the project built\n"
+                      << "from these files needs to run.\n"
                       << "--trust runs the editor parts of the project's plugins, as for a project trusted on this\n"
-                      << "computer: their beforePlay makes the scripts they have.\n";
+                      << "computer: they make scripts and assets from other files.\n";
             return 0;
         }
         if ((argument == "-p" || argument == "--project") && i + 1 < argc) {
@@ -1268,7 +1269,9 @@ int CommandLine::runIdeCommand(int argc, char** argv, const char* executableName
     warnUntrustedPlugins(extensions);
     const SceneProject* startScene = project.getScene(project.getStartSceneId());
     std::string failed = extensions.prepareHeadless(startScene ? FileUtils::pathToGenericUtf8(startScene->filepath) : "");
+    if (failed.empty()) failed = extensions.importForExport();
     if (failed.empty()) failed = project.findUnmadeScript();
+    project.importFbxModels();
     // scene files may have changed outside the editor
     const bool written = project.writeGeneratedSources(true, &failed);
     extensions.closeHeadless();
