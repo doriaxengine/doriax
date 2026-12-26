@@ -5750,7 +5750,8 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
         if (!mesh || !mesh->loaded) continue;
         if (terrainView){
             auto* transform = scene->findComponent<Transform>(entity);
-            if (!transform || !isVisibleTo(*transform, *camera)) continue;
+            if (!transform) continue;
+            if (terrainView == TERRAIN_SHADOW_VIEW ? !mesh->castShadows : !isVisibleTo(*transform, *camera)) continue;
             updateTerrain(terrain, *mesh, *transform, *camera, *eye, terrainView);
         }
         updateTerrainNodesBuffer(terrain, terrainView);
@@ -6023,21 +6024,8 @@ void RenderSystem::updateSkinBuffers(){
         }
 
         // Off-screen objects may still cast shadows into a camera's view.
-        if (!hasShadows || !mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
-        auto lights = scene->getComponentArray<LightComponent>();
-        for (size_t l = 0; l < lights->size(); ++l){
-            const auto& light = lights->getComponentFromIndex(l);
-            if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
-            const bool point = light.type == LightType::POINT;
-            if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
-            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
-            for (int c = 0; c < views; ++c){
-                if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
-                const auto& view = light.cameras[c];
-                if (!cull || isInsideCamera(view.nearFar.y, view.frustumPlanes, mesh.worldAABB)) return true;
-            }
-        }
-        return false;
+        if (!mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
+        return isInsideShadowMaps(cull ? &mesh.worldAABB : nullptr);
     };
 
     for (int i = 0; i < skins->size(); i++){
@@ -6923,9 +6911,10 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
                 return false;
             }
 
+            const int terrainView = forDepthPrePass ? 0 : TERRAIN_SHADOW_VIEW;
             if (terrain){
-                instanceCount = terrain->views[0].nodesbuffer[i].getCount();
-                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
+                instanceCount = terrain->views[terrainView].nodesbuffer[i].getCount();
+                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[terrainView].nodesbuffer[i].getRender());
             }
 
             //model, mvp matrix
@@ -6974,8 +6963,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             }
 
             if (terrain){
-                // shadow depth renders the main camera's selection (view 0)
-                terrain->eyePos = terrain->views[0].nodesEyePos;
+                terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthTerrain, sizeof(float) * 8, &(terrain->eyePos));
             }
 
@@ -12958,7 +12946,8 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
 
     // the vertex offset moves the patch only after its level is chosen
     const Vector3 reach(offsetReach, offsetReach, offsetReach);
-    if (!isInsideCamera(camera, AABB(box.getMinimum() - reach, box.getMaximum() + reach))) {
+    const AABB reached(box.getMinimum() - reach, box.getMaximum() + reach);
+    if (viewIndex == TERRAIN_SHADOW_VIEW ? !isInsideShadowMaps(&reached) : !isInsideCamera(camera, reached)) {
         // return true to parent node does not select itself over area
         return true;
     }
@@ -13078,6 +13067,25 @@ bool RenderSystem::isInsideCamera(const float cameraFar, const Plane frustumPlan
     }
 
     return true;
+}
+
+// whether a shadow map of this frame sees the box, or there is one when the box is null
+bool RenderSystem::isInsideShadowMaps(const AABB* box){
+    if (!hasShadows) return false;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
+        const bool point = light.type == LightType::POINT;
+        if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
+        const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
+        for (int c = 0; c < views; ++c){
+            if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
+            const auto& view = light.cameras[c];
+            if (!box || isInsideCamera(view.nearFar.y, view.frustumPlanes, *box)) return true;
+        }
+    }
+    return false;
 }
 
 bool RenderSystem::isInsideCamera(CameraComponent& camera, const AABB& box){
@@ -14952,9 +14960,8 @@ void RenderSystem::update(double dt){
                 updateMeshBounds(entity, signature, mesh, transform, findComponent<InstancedMeshComponent>(scene, entity, signature) != nullptr);
             }
 
-            // Select the main camera's CDLOD cut (view 0) once per frame; both the
-            // shadow depth pass and the main color pass use it. Render-to-texture
-            // cameras select their own views (1..N-1) during draw().
+            // Select the main camera's CDLOD cut (view 0) once per frame. The shadow
+            // maps and the render-to-texture cameras select their own during draw().
             if (signature.test(scene->getComponentId<TerrainComponent>()) && signature.test(scene->getComponentId<MeshComponent>())){
                 TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
 
@@ -15187,6 +15194,8 @@ void RenderSystem::draw(){
     if (CameraComponent* mainCamera = scene->findComponent<CameraComponent>(mainCameraEntity)){
         if (Transform* mainCameraTransform = scene->findComponent<Transform>(mainCameraEntity)){
             buildInstanceViews(*mainCamera, *mainCameraTransform);
+            // a hill behind the camera casts into its view
+            if (hasShadows) updateGeometryBuffers(TERRAIN_SHADOW_VIEW, mainCamera, mainCameraTransform);
         }
     }
     updateGeometryBuffers();
@@ -15423,9 +15432,9 @@ void RenderSystem::draw(){
     filterReflectionProbes();
 
     // assigns each rendering camera its own terrain CDLOD view slot this frame:
-    // main camera = 0 (selected in update(), also used by the shadow pass), each
-    // render-to-texture camera = 1..N-1; cameras past the cap reuse the main view
-    int terrainViewCounter = 0;
+    // main camera = 0 (selected in update()), each render-to-texture camera = one after
+    // the shadow maps'; cameras past the cap reuse the main view
+    int terrainViewCounter = TERRAIN_SHADOW_VIEW;
 
     // render-to-texture cameras first, so the main camera samples this frame's reflections
     std::vector<int> cameraOrder;

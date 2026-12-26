@@ -1446,6 +1446,7 @@ namespace doriax{
 		// camera
 		void updateCameraSize(Entity entity);
 		bool isInsideCamera(const float cameraFar, const Plane frustumPlanes[6], const AABB& box);
+		bool isInsideShadowMaps(const AABB* box);
 		bool isInsideCamera(CameraComponent& camera, const AABB& box);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& point);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& center, const float& radius);
