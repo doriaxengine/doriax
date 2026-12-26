@@ -125,8 +125,8 @@ namespace doriax::editor {
         void drawParentSceneButton(const SceneProject& sceneProject);
         std::string getWindowTitle(const SceneProject& sceneProject) const;
         Entity resolveStructureSelection(uint32_t viewportSceneId, uint32_t sceneId, Entity entity) const;
-        Entity findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr);
-        bool selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed);
+        Entity findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr, bool meshRaycast = false, int* outInstanceIndex = nullptr);
+        bool selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed, bool meshRaycast = false);
         ImVec2 canvasFramebufferScale(uint32_t sceneId) const;
         ImVec2 canvasEngineScale(uint32_t sceneId) const;
         float canvasDpi(uint32_t sceneId) const;

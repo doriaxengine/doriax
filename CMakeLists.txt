@@ -718,6 +718,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/command/type/ObjectTransformCmd.cpp
     ${EDITOR_DIR}/command/type/RemoveChildSceneCmd.cpp
     ${EDITOR_DIR}/command/type/SetChildSceneStartActiveCmd.cpp
+    ${EDITOR_DIR}/command/type/SetEntitySelectableCmd.cpp
     ${EDITOR_DIR}/command/type/EntityNameCmd.cpp
     ${EDITOR_DIR}/command/type/ImportEntityBundleCmd.cpp
     ${EDITOR_DIR}/command/type/RemoveEntityFromBundleCmd.cpp
