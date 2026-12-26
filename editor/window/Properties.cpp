@@ -9944,7 +9944,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
 
     ImGui::SeparatorText("Waves");
     const bool ocean = water.waveType == WaterWaveType::OCEAN;
-    beginTable(cpType, getLabelSize("Resolution"), "water_waves");
+    beginTable(cpType, getLabelSize("Max Length"), "water_waves");
     RowSettings waveTypeSettings;
     waveTypeSettings.enumEntries = &entriesWaterWaveType;
     waveTypeSettings.help = "Simple sums four waves. Ocean sums thousands of them, as the wind raises them, on the worker threads.";
@@ -9972,11 +9972,13 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     propertyRow(RowPropertyType::Enum, cpType, "waveType", "Type", sceneProject, entities, waveTypeSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveHeight", "Height", sceneProject, entities, heightSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveLength", "Length", sceneProject, entities, lengthSettings);
+    if (ocean){
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxWaveLength", "Max Length", sceneProject, entities, maxLengthSettings);
+    }
     propertyRow(RowPropertyType::Float, cpType, "waveSpeed", "Speed", sceneProject, entities, floatSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveDirection", "Direction", sceneProject, entities, directionSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "waveSteepness", "Steepness", sceneProject, entities, steepnessSettings);
     if (ocean){
-        propertyRow(RowPropertyType::FloatPositive, cpType, "maxWaveLength", "Max Length", sceneProject, entities, maxLengthSettings);
         propertyRow(RowPropertyType::Float_0_1, cpType, "waveSpread", "Spread", sceneProject, entities, spreadSettings);
         propertyRow(RowPropertyType::UIntSlider, cpType, "waveResolution", "Resolution", sceneProject, entities, resolutionSettings);
     }
