@@ -3561,7 +3561,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v130: waters with an adaptive grid, ocean waves and surf.
     // v131: SSR Intensity above 1, fog on a water seen from inside.
     // v132: GTAO and shadow lookups on Direct3D 11, point sprites in flipped passes.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v132";
+    // v133: ocean waves reflect the horizon without outlines.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v133";
 }
 
 void editor::App::pushTabNotificationStyle(){
