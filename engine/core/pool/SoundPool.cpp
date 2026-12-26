@@ -231,7 +231,6 @@ SoundLoadResult SoundPool::loadSoundInternal(const std::string& filename, bool s
         return fail("Error " + std::to_string((int)res) + " when loading '" + filename + "'");
     }
 
-    sound->setSingleInstance(true);
     sound->setVolume(1.0);
 
     if (token) {

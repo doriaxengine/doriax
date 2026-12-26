@@ -373,6 +373,11 @@ void AudioSystem::update(double dt){
                         continue;
                     }
 
+                    // one voice each, though the same file may play elsewhere
+                    if (audio.handle != 0){
+                        getSoloud().stop(audio.handle);
+                    }
+
                     if (use3DAudio){
                         if (audio.enableClocked){
                             audio.handle = getSoloud().play3dClocked(Engine::getDeltatime(), *audio.sample, worldPosition.x, worldPosition.y, worldPosition.z);
