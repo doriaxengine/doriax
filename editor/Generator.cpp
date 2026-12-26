@@ -513,6 +513,9 @@ std::string editor::Generator::getPlatformCMakeConfig(bool vsyncEnabled, const W
     content += "    add_definitions(\"-DDORIAX_SCRIPT_OUTPUT_PATH=\\\"${INTERNAL_DIR}/scripts\\\"\")\n";
     // where the engine finds what the editor makes from assets
     content += "    add_definitions(\"-DDORIAX_IMPORT_PATH=\\\"${INTERNAL_DIR}/imported\\\"\")\n";
+    // the saves of Play
+    content += "    add_definitions(\"-DDORIAX_USER_DATA_PATH=\\\"${INTERNAL_DIR}/user/rundata\\\"\")\n";
+    content += "    file(MAKE_DIRECTORY \"${INTERNAL_DIR}/user/rundata\")\n";
     content += "\n";
     content += "    # The compiled shader cache sits in this user's cache directory and is named\n";
     content += "    # after the engine version, so its path belongs to neither the project nor any\n";
@@ -2037,7 +2040,7 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     agentsContent += "## Version control\n\n";
     agentsContent += "`project.yaml`, `*.scene`, `*.bundle`, `ProjectBuild.cmake`, `AGENTS.md` and the assets describe the game and are meant to be committed. "
                      "Everything under `" + relativeInternalPath.generic_string() + "/` is not: it holds the engine API snapshot and generated C++, the build settings for this machine "
-                     "(`user/build.yaml`), this developer's editor layout and viewport cameras (`user/workspace.yaml`), and whatever the game writes through `data://` during Play (`user/rundata/`). "
+                     "(`user/build.yaml`), this developer's editor layout and viewport cameras (`user/workspace.yaml`), and whatever the game writes through `data://` during Play and Debug Scene (`user/rundata/`). "
                      "The editor regenerates all of it when the project is opened or built.\n\n";
     agentsContent += "`CMakeLists.txt` is regenerated too and is ignored for the same reason. It contains no machine-specific path: asset and Lua roots resolve from `${PROJECT_ROOT}`, and the shader cache comes from `LocalPaths.cmake`.\n\n";
     agentsContent += "Do not move per-user or per-machine values into `project.yaml`; a value that differs between two developers working on the same project belongs in `" + relativeInternalPath.generic_string() + "/user/`.\n\n";

@@ -11364,8 +11364,8 @@ std::filesystem::path editor::Project::getImportPath() const{
 }
 
 fs::path editor::Project::getUserDataPath() const{
-    // One player's progress, not project content. At the assets root, as a standalone
-    // build has it, every playtest would leave a modified file in the working tree.
+    // One player's progress, not project content: among the assets, every playtest
+    // would leave a modified file in the working tree.
     const fs::path path = getProjectInternalPath() / "user" / "rundata";
     std::error_code ec;
     fs::create_directories(path, ec);

@@ -3,9 +3,11 @@
 
 #include "SystemWin.h"
 
+#include "DesktopPaths.h"
 #include "WinInputRouter.h"
 #include "WindowWin.h"
 
+#include <cstdlib>
 #include <cstring>
 
 #if defined(SOKOL_VULKAN)
@@ -33,9 +35,21 @@ namespace {
         return false;
     }
 
+    std::filesystem::path executablePath() {
+        std::wstring path(MAX_PATH, L'\0');
+        DWORD length = 0;
+        while ((length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))) == path.size())
+            path.resize(path.size() * 2);
+        path.resize(length);
+        return path;
+    }
+
 }
 
 SystemWin::SystemWin(WinInputRouter* router) : router(router) {
+#ifndef DORIAX_ASSET_PATH
+    DesktopPaths::enterContentFolder(executablePath());
+#endif
 }
 
 int SystemWin::getScreenWidth() {
@@ -174,8 +188,8 @@ void SystemWin::setMousePosition(float x, float y) {
     WindowWin::setMousePosition(x, y);
 }
 
-// An exported game ships its assets next to the executable, so the relative
-// default is right there. Running a project from outside the editor leaves the
+// An exported game ships its assets next to the executable, where the relative
+// default is right. Running a project from outside the editor leaves the
 // assets in the project directory instead, so the editor bakes absolute paths
 // in through these macros (see Generator::getPlatformCMakeConfig).
 std::string SystemWin::getAssetPath() {
@@ -187,7 +201,15 @@ std::string SystemWin::getAssetPath() {
 }
 
 std::string SystemWin::getUserDataPath() {
-    return ".";
+#ifdef DORIAX_USER_DATA_PATH
+    return DORIAX_USER_DATA_PATH;
+#else
+    static const std::string path = [] {
+        const char* data = std::getenv("APPDATA");
+        return DesktopPaths::makeUserDataFolder(data ? data : "");
+    }();
+    return path;
+#endif
 }
 
 std::string SystemWin::getLuaPath() {

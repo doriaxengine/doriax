@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "SystemMac.h"
+#include "DesktopPaths.h"
 #include "WindowMac.h"
 
 #import <AppKit/AppKit.h>
@@ -153,6 +154,8 @@ void SystemMac::setMousePosition(float x, float y) {
 std::string SystemMac::getAssetPath() {
     std::string bundlePath;
     if (bundleResourcePath(@"assets", bundlePath)) return bundlePath;
+    // the engine looks for a packed export's file in this folder
+    if (bundleResourcePath(@"resources.pak", bundlePath)) return [[[NSBundle mainBundle] resourcePath] UTF8String];
 
 #ifdef DORIAX_ASSET_PATH
     return DORIAX_ASSET_PATH;
@@ -162,7 +165,15 @@ std::string SystemMac::getAssetPath() {
 }
 
 std::string SystemMac::getUserDataPath() {
-    return ".";
+#ifdef DORIAX_USER_DATA_PATH
+    return DORIAX_USER_DATA_PATH;
+#else
+    static const std::string path = [] {
+        NSString* data = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+        return DesktopPaths::makeUserDataFolder(data ? [data UTF8String] : "");
+    }();
+    return path;
+#endif
 }
 
 std::string SystemMac::getLuaPath() {

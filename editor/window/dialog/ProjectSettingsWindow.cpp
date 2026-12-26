@@ -1257,7 +1257,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
             }
             ImGui::SetNextItemWidth(-helpMarkerWidth());
             ImGui::InputText("##ApplicationIdentifier", m_applicationIdentifierBuffer, sizeof(m_applicationIdentifierBuffer));
-            endSettingsRow("Reverse-DNS id behind the Apple bundle identifiers and the Android package name.");
+            endSettingsRow("Reverse-DNS id behind the Apple bundle identifiers and the Android package name. It also names the players' saves on the web and desktop, so set it before publishing.");
             if (!isSharedIdentifierValid(m_applicationIdentifierBuffer)) {
                 ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Use letters and digits only, for example com.company.game.");
             }

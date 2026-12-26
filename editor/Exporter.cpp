@@ -1841,8 +1841,8 @@ bool editor::Exporter::collectDesktopArtifacts() {
             }
         }
     } else {
-        // The desktop runtime resolves "assets" and "lua" relative to the working
-        // directory, so ship them next to the executable.
+        // The desktop runtime looks for "assets" and "lua" next to the executable, so
+        // ship them there.
         for (const char* dir : {"assets", "lua"}) {
             fs::path src = projectRoot / dir;
             if (!fs::exists(src, ec)) continue;
@@ -3465,7 +3465,7 @@ bool editor::Exporter::copyEngine() {
         projectSettings += indent + "set(DORIAX_WINDOW_MODE " + std::to_string(static_cast<int>(window.mode)) + ")";
         projectSettings += indent + std::string("set(DORIAX_WINDOW_RESIZABLE ") + (window.resizable ? "ON" : "OFF") + ")";
         projectSettings += indent + "set(DORIAX_WINDOW_TITLE \"" + cmakeTitle + "\")";
-        // Web saves use the identifier, unless it is the default every project shares
+        // Desktop and web saves use the identifier, unless it is the default every project shares
         const std::string identifier = project->getApplicationIdentifier();
         const std::string storageId = (identifier != ApplicationSettings{}.identifier) ? identifier : project->getName();
         projectSettings += indent + "set(DORIAX_STORAGE_ID \"" + toStorageId(storageId) + "\")";
