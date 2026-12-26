@@ -562,6 +562,8 @@ void editor::SceneWindow::createSpriteFromImages(uint32_t sceneId, const Vector3
         animation->addProperty<ActionState>(ComponentType::ActionComponent, "state", ActionState::Running);
         CommandHandle::get(sceneProject->id)->addCommandNoMerge(animation);
     }
+
+    focusSceneWindow(*sceneProject);
 }
 
 void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject) {

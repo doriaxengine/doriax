@@ -821,10 +821,6 @@ bool editor::CreateEntityCmd::execute(){
     }
 
     if (!quiet){
-        if (ImGui::GetCurrentContext()){
-            ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneId)).c_str());
-        }
-
         editor::Out::info("Created entity '%s' at scene '%s'", entityName.c_str(), sceneProject->name.c_str());
     }
 
