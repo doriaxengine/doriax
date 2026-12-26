@@ -1083,7 +1083,9 @@ void editor::Properties::updateSoundPreview(const SoundComponent& audio) {
     }
 
     applySoundPreviewSettings(audio);
-    ap.time = soloud.getStreamTime(ap.handle);
+    ap.time = soloud.getStreamPosition(ap.handle);
+    // the loop may be idling
+    if (ap.playing) Backend::getApp().requestFrame();
 }
 
 std::string editor::Properties::formatPropertyLabelValue(const PropertyData& prop) {
