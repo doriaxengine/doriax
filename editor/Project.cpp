@@ -11383,8 +11383,15 @@ void editor::Project::removeScriptOutput(const fs::path& path) const{
         const fs::path relative = cpp ? normalizeToProjectRelative(file) : normalizeToLuaRelative(file).lexically_normal();
         if (!PluginScripts::hasAny(cpp) || !Util::isSafeRelativePath(relative) || relative == ".") continue;
         std::error_code ec;
-        if (fs::is_directory(getScriptOutputPath() / relative, ec)) {
-            fs::remove_all(getScriptOutputPath() / relative, ec);
+        const fs::path folder = getScriptOutputPath() / relative;
+        if (fs::is_directory(folder, ec)) {
+            // scripts of the other kind, from another root, may share it
+            std::vector<fs::path> made;
+            for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string extension = it->path().extension().string();
+                if (!it->is_directory(ec) && (extension == ".lua" || extension == ".map") != cpp) made.push_back(it->path());
+            }
+            for (const fs::path& output : made) fs::remove(output, ec);
         } else if (cpp ? PluginScripts::isCpp(script) : PluginScripts::isLua(script)) {
             const fs::path output = PluginScripts::getOutput(getScriptOutputPath(), relative, cpp);
             fs::remove(output, ec);
