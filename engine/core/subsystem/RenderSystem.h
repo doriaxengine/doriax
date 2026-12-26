@@ -284,7 +284,8 @@ namespace doriax{
 	private:
 		enum class TransparentRenderType{
 			MESH,
-			POINTS
+			POINTS,
+			UI
 		};
 
 		struct TransparentRenderData{
@@ -299,6 +300,7 @@ namespace doriax{
 			Transform* transform;
 			float depth;
 			int order;
+			Rect scissor; // of a UI
 		};
 
 		// opaque mesh of a 3D pass, drawn front to back so early depth rejects covered fragments

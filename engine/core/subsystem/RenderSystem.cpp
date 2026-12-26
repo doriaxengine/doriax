@@ -15736,6 +15736,7 @@ void RenderSystem::draw(){
 
         //---------Draw opaque meshes and UI----------
         bool hasActiveScissor = false;
+        Rect activeScissor;
 
         // only the main camera has a culled instance view and detail levels
         const int instanceView = isMainCamera ? 0 : -1;
@@ -15966,6 +15967,7 @@ void RenderSystem::draw(){
                         camera.render.applyScissor(parentScissor);
 
                         hasActiveScissor = true;
+                        activeScissor = parentScissor;
                     }
                 }
 
@@ -16026,8 +16028,14 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<UIComponent>())){
                 UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
-                    drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get())){
+                    // a transparency too, but the fade of an eye inside a water covers it
+                    if (!passWaters.empty() && !currentUnderwater && !isBehindWater(passWaters, ui.worldAABB)){
+                        afterWaterRenders.push_back({TransparentRenderType::UI, entity, nullptr, nullptr, nullptr, nullptr, nullptr, &transform, 0.0f, i, hasActiveScissor ? activeScissor : colorPassViewport});
+                    }else{
+                        drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                    }
+                }
 
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
                 PointsComponent& points = scene->getComponent<PointsComponent>(entity);
@@ -16084,6 +16092,11 @@ void RenderSystem::draw(){
                 drawMesh(renderData.entity, *renderData.mesh, *renderData.transform, camera, cameraTransform, colorPip, renderData.instmesh, renderData.terrain, renderData.tilemap, terrainView, instanceView, lodView);
             }else if (renderData.type == TransparentRenderType::POINTS){
                 drawPoints(*renderData.points, *renderData.transform, camera, cameraTransform, colorPip);
+            }else if (renderData.type == TransparentRenderType::UI){
+                flushSpriteBatch();
+                camera.render.applyScissor(renderData.scissor);
+                drawUI(scene->getComponent<UIComponent>(renderData.entity), *renderData.transform, colorPip, scene->findComponent<TextComponent>(renderData.entity));
+                camera.render.applyScissor(colorPassViewport);
             }
         };
 
