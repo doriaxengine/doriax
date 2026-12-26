@@ -83,7 +83,7 @@ namespace doriax{
         std::vector<Ragdoll2DPart> parts;
 
         Ragdoll2DMode mode = Ragdoll2DMode::DYNAMIC;
-        float mass = 70.0f; // kg, shared by area
+        float mass = 1.0f; // kg, shared by area
         float friction = 0.5f;
         float restitution = 0.0f;
         float linearDamping = 0.05f;
