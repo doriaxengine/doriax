@@ -10176,21 +10176,23 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
     if (ImGui::BeginPopup("script_add_menu")) {
         bool addLua = ImGui::MenuItem("Lua Script");
         bool addCpp = ImGui::MenuItem("C++ Script");
-        // a graph or a plugin's script is picked at once: it runs as the Lua made from it
+        // a graph or a plugin's script is picked at once: it runs as what is made from it
         std::filesystem::path picked;
         auto pick = [&](const std::string& extension) {
-            const std::string selected = FileDialogs::openFileDialog(project->getLuaPath().string(), FILE_DIALOG_SCRIPT, false, extension.substr(1));
+            const bool cpp = PluginScripts::isCpp(extension);
+            const std::filesystem::path root = cpp ? project->getProjectPath() : project->getLuaPath();
+            const std::string selected = FileDialogs::openFileDialog(root.string(), FILE_DIALOG_SCRIPT, false, extension.substr(1));
             if (selected.empty()) return;
             PluginScripts::Type type;
             const bool fits = extension == ".logic" ? Util::isLogicGraphFile(selected) : (PluginScripts::find(selected, &type) && type.extension == extension);
-            const std::filesystem::path relative = project->normalizeToLuaRelative(selected);
+            const std::filesystem::path relative = cpp ? project->normalizeToProjectRelative(selected) : project->normalizeToLuaRelative(selected);
             if (!fits && extension != ".logic" && PluginScripts::isDeclaration(selected, extension)) {
                 Backend::getApp().registerAlert("Error", FileUtils::pathToUtf8(std::filesystem::path(selected).filename()) + " is a declaration, not a script.");
-            } else if (!fits || !Util::isInsidePath(selected, project->getLuaPath()) || !Util::isSafeRelativePath(relative)) {
-                Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the Lua directory.");
+            } else if (!fits || !Util::isInsidePath(selected, root) || !Util::isSafeRelativePath(relative)) {
+                Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the " + (cpp ? "project" : "Lua") + " directory.");
             } else {
                 picked = relative;
-                addLua = true;
+                (cpp ? addCpp : addLua) = true;
             }
         };
         if (ImGui::MenuItem("Logic Graph")) {
@@ -10211,7 +10213,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 entry.enabled = true;
                 if (!picked.empty()) {
                     entry.path = picked.generic_string();
-                    entry.className = picked.stem().string();
+                    entry.className = Factory::toIdentifier(picked.stem().string());
                     newScripts.push_back(entry);
                     project->updateScriptProperties(nullptr, entity, newScripts);
                     multiCmd->addPropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
@@ -10244,24 +10246,20 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
         ImGui::PushID(static_cast<int>(scriptIdx));
 
         std::string scriptLabel = script.className.empty() ? "Unnamed Script" : script.className;
-        std::string typeLabel;
-        // a Lua script a plugin makes from another file shows that one
+        std::string typeLabel = script.type == ScriptType::CPP ? " [C++]" : (Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]");
+        // a script a plugin makes from another file shows that one
         std::string madeFrom;
-        if (script.type == ScriptType::CPP) {
-            typeLabel = " [C++]";
-        } else if (script.type == ScriptType::LUA) {
-            typeLabel = Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]";
-            PluginScripts::Type pluginType;
-            if (PluginScripts::find(script.path, &pluginType)) {
-                typeLabel = " [" + pluginType.name + "]";
-            } else if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
-                const ExtensionManager& extensions = Backend::getApp().getExtensions();
-                madeFrom = extensions.findScriptSource(project->resolveLuaPath(script.path));
-                if (!madeFrom.empty()) {
-                    const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
-                    const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
-                    if (language || extension.size() > 1) typeLabel = " [" + (language ? language->name : extension.substr(1)) + "]";
-                }
+        PluginScripts::Type pluginType;
+        const bool pluginScript = PluginScripts::find(script.path, &pluginType);
+        if (pluginScript) {
+            typeLabel = " [" + pluginType.name + "]";
+        } else if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
+            const ExtensionManager& extensions = Backend::getApp().getExtensions();
+            madeFrom = extensions.findScriptSource(script.type == ScriptType::LUA ? project->resolveLuaPath(script.path) : fs::path(script.path));
+            if (!madeFrom.empty()) {
+                const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
+                const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
+                if (language || extension.size() > 1) typeLabel = " [" + (language ? language->name : extension.substr(1)) + "]";
             }
         }
 
@@ -10347,7 +10345,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
 
             ImGui::EndPopup();
         }
-        if (!madeFrom.empty()) ImGui::SetItemTooltip("Lua a plugin makes from %s", madeFrom.c_str());
+        if (!madeFrom.empty()) ImGui::SetItemTooltip("Made by a plugin from %s", madeFrom.c_str());
 
         // Trash button overlaid on the right of the collapsing header
         if (!removedScriptThisFrame) {
@@ -10466,7 +10464,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 float btnSpacing = ImGui::GetStyle().ItemSpacing.x;
 
                 // Header Path
-                if (script.type != ScriptType::LUA) {
+                if (script.type != ScriptType::LUA && !pluginScript) {
                     propertyHeader("Header File", secondColSize);
                     ImGui::SetNextItemWidth(secondColSize - openBtnWidth - clearBtnWidth - btnSpacing * 2.0f);
 
@@ -10543,12 +10541,12 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     if (!selected.empty()) {
                         std::filesystem::path p(selected);
                         const bool validType = script.type == ScriptType::LUA
-                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()) || PluginScripts::find(p.string()))
-                            : Util::isSourceFile(p.string());
+                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()) || PluginScripts::isLua(p.string()))
+                            : (Util::isSourceFile(p.string()) || PluginScripts::isCpp(p.string()));
                         if (!validType) {
                             Backend::getApp().registerAlert("Error", script.type == ScriptType::LUA
-                                ? "Select a Lua script file, a logic graph or a plugin's script."
-                                : "Select a C++ source file.");
+                                ? "Select a Lua script file, a logic graph or a plugin's script made into Lua."
+                                : "Select a C++ source file or a plugin's script made into C++.");
                         } else {
                             // Lua sources are stored relative to the Lua root ("lua://")
                             if (!Util::isInsidePath(p, sourceRoot)) {
@@ -10588,8 +10586,10 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     std::string newHeader = hdrPath.generic_string();
 
                     // a logic graph's or a plugin script's file names its script
-                    if (Util::isLogicGraphFile(newSource) || PluginScripts::find(newSource)) {
+                    const bool newPlugin = PluginScripts::find(newSource);
+                    if (Util::isLogicGraphFile(newSource) || newPlugin) {
                         newName = srcPath.stem().string();
+                        newHeader.clear();
                     }
 
                     // Empty class name falls back to header (or source) filename stem
@@ -10614,7 +10614,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                             newScripts[scriptIdx].path = newSource;
                             if (script.type != ScriptType::LUA) {
                                 newScripts[scriptIdx].headerPath = newHeader;
-                                if (newHeader.empty()) {
+                                if (newHeader.empty() && !newPlugin) {
                                     newScripts[scriptIdx].properties.clear();
                                 }
                             } else {

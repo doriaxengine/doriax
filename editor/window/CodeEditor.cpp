@@ -495,8 +495,8 @@ bool isOutside(const fs::path& path) {
 // a script a plugin makes is read only, as its source is what to change
 void applyScriptSource(editor::EditorInstance& instance) {
     if (isOutside(instance.filepath) || instance.isModified) return;
-    const bool lua = editor::Util::isLuaFile(instance.filepath.string());
-    const std::string madeFrom = lua ? editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath) : "";
+    const bool script = editor::Util::isScriptFile(instance.filepath.string());
+    const std::string madeFrom = script ? editor::Backend::getApp().getExtensions().findScriptSource(instance.filepath) : "";
     if (madeFrom == instance.madeFrom) return;
     instance.madeFrom = madeFrom;
     instance.editor->SetReadOnly(!madeFrom.empty());
@@ -744,8 +744,9 @@ void editor::CodeEditor::checkExternalScriptChanges() {
         for (size_t i = 0; i < scriptsArray->size(); i++) {
             const ScriptComponent& scriptComponent = scriptsArray->getComponentFromIndex(i);
             for (const auto& scriptEntry : scriptComponent.scripts) {
-                if (scriptEntry.type == ScriptType::CPP && !scriptEntry.headerPath.empty()) {
-                    referenced.insert(scriptEntry.headerPath);
+                const fs::path header = project->resolveScriptHeader(scriptEntry.path, scriptEntry.headerPath);
+                if (scriptEntry.type == ScriptType::CPP && !header.empty()) {
+                    referenced.insert(header.lexically_relative(project->getProjectPath()).string());
                 } else if (scriptEntry.type == ScriptType::LUA && !scriptEntry.path.empty()) {
                     // Stored relative to the Lua root, the watch list is project-relative
                     referenced.insert(toRelativePath(project->resolveLuaSource(scriptEntry.path).string()));
@@ -877,7 +878,6 @@ void editor::CodeEditor::updateScriptProperties(const EditorInstance& instance, 
 }
 
 void editor::CodeEditor::updateScriptPropertiesForPath(const fs::path& relFilepath, const std::string& inMemoryContent){
-    const std::string relPathStr = relFilepath.string();
     const fs::path fullPath = resolveFilepath(relFilepath);
 
     // Several entities can share the same script, so every one of them is refreshed
@@ -891,10 +891,9 @@ void editor::CodeEditor::updateScriptPropertiesForPath(const fs::path& relFilepa
                 continue;
 
             for (const auto& scriptEntry : scriptComponent->scripts) {
-                // Lua entries are stored relative to the Lua root
-                bool matchesFile = (scriptEntry.type == ScriptType::CPP) ? (scriptEntry.headerPath == relPathStr)
-                                                                        : (project->resolveLuaSource(scriptEntry.path).lexically_normal() == fullPath.lexically_normal());
-                if (!matchesFile)
+                const fs::path source = scriptEntry.type == ScriptType::CPP
+                    ? project->resolveScriptHeader(scriptEntry.path, scriptEntry.headerPath) : project->resolveLuaSource(scriptEntry.path);
+                if (source.lexically_normal() != fullPath.lexically_normal())
                     continue;
 
                 std::vector<ScriptEntry> newScripts = scriptComponent->scripts;

@@ -2041,12 +2041,13 @@ void editor::ResourcesWindow::renderNewItemMenu(const fs::path& directory){
     ImGui::SetItemTooltip(inLuaDir ? "A script made of nodes" : "Logic graphs must be inside the Lua directory");
     for (const PluginScripts::Type& type : PluginScripts::getAll()) {
         const std::string label = ICON_FA_FILE_CODE " " + type.name + " Script (" + type.extension + ")##" + type.extension;
-        if (ImGui::MenuItem(label.c_str(), nullptr, false, inLuaDir)) {
+        const bool allowed = type.cpp || inLuaDir;
+        if (ImGui::MenuItem(label.c_str(), nullptr, false, allowed)) {
             newItemExtension = type.extension;
             startNewItem(NewItemType::PLUGIN_SCRIPT, directory);
         }
-        ImGui::SetItemTooltip(inLuaDir ? "A %s script, which plugin %s makes into Lua" : "Scripts must be inside the Lua directory",
-                              type.name.c_str(), type.plugin.c_str());
+        ImGui::SetItemTooltip(allowed ? "A %s script, which plugin %s makes into %s" : "Scripts must be inside the Lua directory",
+                              type.name.c_str(), type.plugin.c_str(), type.cpp ? "C++" : "Lua");
     }
 
     if (ImGui::MenuItem(ICON_FA_FILE_CODE " C++ Source")) startNewItem(NewItemType::CPP_SOURCE, directory);

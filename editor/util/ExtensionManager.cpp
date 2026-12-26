@@ -980,7 +980,7 @@ void editor::ExtensionManager::shareScriptTypes() {
     std::vector<PluginScripts::Type> types;
     for (const auto& extension : extensions) {
         for (const EditorExtension::ScriptType& type : extension->scriptTypes) {
-            for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText});
+            for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText, type.target == "cpp"});
         }
     }
     PluginScripts::set(std::move(types));

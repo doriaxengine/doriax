@@ -107,14 +107,15 @@ typedef struct DoriaxEditorLanguage {
     int longStringCount;
 } DoriaxEditorLanguage;
 
-/* Files attached to entities as scripts, whose Lua the plugin writes to
- * scriptOutputPath(). templateText, of a new one, can be NULL; $NAME in it
- * is the script's name */
+/* Files attached to entities as scripts, whose Lua or C++ the plugin writes
+ * to scriptOutputPath(). templateText, of a new one, can be NULL; $NAME in
+ * it is the script's name */
 typedef struct DoriaxEditorScriptType {
     const char* name;
     const char* const* extensions; /* as ".ts" */
     int extensionCount;
     const char* templateText;
+    const char* target; /* "lua", as when NULL, or "cpp" */
 } DoriaxEditorScriptType;
 
 enum {
@@ -235,9 +236,9 @@ typedef struct DoriaxEditorApi {
     /* What exports leave out: names, as "*.ts", or paths in the project,
      * as "tools/data". All or none: returns NULL, or why not */
     const char* (*excludeFromExport)(void* host, const char* const* patterns, int count);
-    /* A Lua script the plugin makes from another file, as "scripts/Box.lua"
-     * from "ts/Box.ts"; '*' stands for the same part of both. A NULL
-     * source removes it. Returns NULL, or why not */
+    /* A Lua or C++ script the plugin makes from another file, as
+     * "scripts/Box.lua" from "ts/Box.ts"; '*' stands for the same part of
+     * both. A NULL source removes it. Returns NULL, or why not */
     const char* (*setScriptSource)(void* host, const char* script, const char* source);
     /* addMenuItem with a shortcut that runs it too, as "Ctrl+Shift+B" */
     const char* (*addMenuItemShortcut)(void* host, const char* path, const char* shortcut, DoriaxEditorCallback run, void* user);
@@ -246,7 +247,8 @@ typedef struct DoriaxEditorApi {
     int (*stopPlay)(void* host, const char* reason);
     /* Returns NULL, or why not */
     const char* (*addScriptType)(void* host, const DoriaxEditorScriptType* type);
-    /* Where the Lua of script types goes, as their paths in the Lua folder */
+    /* Where what is made of script types goes: Lua at the script's path in
+     * the Lua folder, a .h and a .cpp at its path in the project */
     const char* (*scriptOutputPath)(void* host);
     /* A line after the items the menu of path has so far, as "My Tools";
      * "" is the Plugins menu. Returns NULL, or why not */

@@ -2278,9 +2278,9 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 }
             }
 
-            const std::string withoutLua = ok ? project->findScriptWithoutLua() : std::string();
-            if (!withoutLua.empty()) {
-                error = "Cannot export: " + withoutLua + " has no Lua: no plugin makes it, so its plugin may be off or untrusted";
+            const std::string unmade = ok ? project->findUnmadeScript() : std::string();
+            if (!unmade.empty()) {
+                error = "Cannot export: " + unmade;
                 ok = false;
             }
 
@@ -2723,8 +2723,8 @@ bool editor::Exporter::copyAssets() try {
         }
         if (sheetImagesLeftOut.count(FileUtils::pathToGenericUtf8(relPath))) continue;
 
-        // Graphs are what the editor builds shaders and scripts from
-        if (Util::isGraphFile(entry.path().string())) continue;
+        // Graphs and plugins' C++ scripts are what the build is made from
+        if (Util::isGraphFile(entry.path().string()) || PluginScripts::isCpp(entry.path().string())) continue;
 
         // Skip Lua sources already shipped in the lua tree
         if ((isLuaSourceFile(entry.path()) || PluginScripts::find(entry.path().string())) &&
@@ -2881,6 +2881,7 @@ bool editor::Exporter::copyLua() try {
         // a plugin's script ships as the Lua it made
         PluginScripts::Type scriptType;
         if (entry.is_regular_file() && PluginScripts::find(entry.path().string(), &scriptType)) {
+            if (scriptType.cpp) continue;
             const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(), relPath);
             fs::path scriptSrc = entry.path();
             scriptSrc.replace_extension(".lua");
@@ -3138,7 +3139,7 @@ bool editor::Exporter::copyCppScripts() try {
 
     // Sources under a script root are compiled without a script component
     // referencing them, so they ship even when nothing registered pulls them in.
-    for (const fs::path& scriptDir : project->getScriptDirs()) {
+    for (const fs::path& scriptDir : project->getBuildScriptDirs()) {
         const fs::path relDir = scriptDirRelativePath(scriptDir);
         if (relDir.empty()) {
             Out::warning("Script directory outside the project is not exported: %s", scriptDir.generic_string().c_str());
@@ -3762,7 +3763,7 @@ std::vector<std::string> editor::Exporter::getExportedScriptRoots() const {
     // copyCppScripts() mirrors the project-relative layout under scripts/, so a
     // root keeps its path there.
     std::vector<std::string> roots;
-    for (const fs::path& scriptDir : project->getScriptDirs()) {
+    for (const fs::path& scriptDir : project->getBuildScriptDirs()) {
         const fs::path relDir = scriptDirRelativePath(scriptDir);
         if (relDir.empty()) {
             continue;
