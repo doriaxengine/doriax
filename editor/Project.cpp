@@ -13784,6 +13784,21 @@ void editor::Project::cleanupEntityBundlesForScene(uint32_t sceneId){
     }
 }
 
+// To or from a bundle's registry, its entity references with them
+static void copyBundleProperties(EntityRegistry* source, Entity sourceEntity, EntityRegistry* target, Entity targetEntity,
+        editor::ComponentType componentType, std::vector<std::string> properties, const std::unordered_map<Entity, Entity>& entityMap) {
+    if (properties.empty()) {
+        editor::Catalog::copyComponent(source, sourceEntity, target, targetEntity, componentType);
+    }
+    for (const auto& property : properties) {
+        if (editor::Catalog::copyPropertyValue(source, sourceEntity, target, targetEntity, componentType, property)) {
+            properties.clear();
+            break;
+        }
+    }
+    editor::Project::remapEntityPropertiesInComponent(target, targetEntity, componentType, properties, entityMap);
+}
+
 bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself){
     // Stop takes back what is edited while playing
     if (isScenePlaying(sceneId)) {
@@ -13829,15 +13844,8 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
             // (and the other instances) untouched.
             bundle->setComponentOverride(sceneId, entity, componentType);
         } else {
-            if (properties.size() == 0){
-                Catalog::copyComponent(getScene(sceneId)->scene, entity, registry, registryEntity, componentType);
-            }else{
-                for (const auto& property : properties) {
-                    Catalog::copyPropertyValue(getScene(sceneId)->scene, entity, registry, registryEntity, componentType, property);
-                }
-            }
-            // Remap entity references from scene-local IDs to registry IDs.
-            remapEntityPropertiesInComponent(registry, registryEntity, componentType, properties, localToRegistry);
+            // Entity references go from scene-local IDs to registry IDs.
+            copyBundleProperties(getScene(sceneId)->scene, entity, registry, registryEntity, componentType, properties, localToRegistry);
 
             std::vector<uint32_t> staleBundleScenes;
             for (auto& [otherSceneId, sceneInstances] : bundle->instances) {
@@ -13862,20 +13870,12 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
                             if (otherScene->isVisible){
                                 otherScene->needUpdateRender = true;
                             }
-                            // Copy from registry (with correct registry IDs) to target scene
-                            if (properties.size() == 0){
-                                Catalog::copyComponent(registry, registryEntity, otherScene->scene, otherEntity, componentType);
-                            }else{
-                                for (const auto& property : properties) {
-                                    Catalog::copyPropertyValue(registry, registryEntity, otherScene->scene, otherEntity, componentType, property);
-                                }
-                            }
-                            // Remap entity references from registry IDs to target-local IDs
+                            // Copy from registry (with correct registry IDs) to target-local IDs
                             std::unordered_map<Entity, Entity> registryToOtherLocal;
                             for (const auto& member : instance.members) {
                                 registryToOtherLocal[member.registryEntity] = member.localEntity;
                             }
-                            remapEntityPropertiesInComponent(otherScene->scene, otherEntity, componentType, properties, registryToOtherLocal);
+                            copyBundleProperties(registry, registryEntity, otherScene->scene, otherEntity, componentType, properties, registryToOtherLocal);
                         }
                     }
                 }

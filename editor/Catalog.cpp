@@ -2208,7 +2208,7 @@ namespace {
         ModelComponent& def = getDefaultComponent<ModelComponent>();
 
         if (propertyName == "filename") {
-            return {PropertyType::String, UpdateFlags_None, (void*)&def.filename, (void*)&comp->filename};
+            return {PropertyType::String, UpdateFlags_Model, (void*)&def.filename, (void*)&comp->filename};
         }
 
         if (propertyName == "mergeStaticMeshes") {
@@ -5535,18 +5535,21 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
     }
 }
 
-void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
+bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
                                        EntityRegistry* targetRegistry, Entity targetEntity, 
                                        ComponentType compType, const std::string& property) {
 
     // Get the property data to determine the type
-    auto sourceProperties = Catalog::findEntityProperties(sourceRegistry, sourceEntity, compType);
-    auto propIt = sourceProperties.find(property);
-    if (propIt == sourceProperties.end()) {
-        return; // Property not found
+    const PropertyData sourceProperty = findProperty(sourceRegistry, sourceEntity, compType, property);
+    if (!sourceProperty.ref) {
+        return false; // Property not found
     }
 
-    PropertyType propType = propIt->second.type;
+    // new elements are set before their count, so only now can they go
+    static const std::set<std::string> counts = {"numShapes", "numTiles", "numTilesRect", "numFramesRect", "framesSize", "framesTimeSize"};
+    bool whole = counts.count(property) > 0;
+
+    PropertyType propType = whole ? PropertyType::Custom : sourceProperty.type;
 
     // Copy based on property type
     switch (propType) {
@@ -5673,7 +5676,7 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<std::vector<Texture>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Texture>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (property.find("shaderUniforms") != std::string::npos) {
+            } else if (property.find("shaderUniforms") != std::string::npos || property == "shaderParameters") {
                 auto* source = Catalog::getPropertyRef<ShaderUniformValues>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<ShaderUniformValues>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
@@ -5711,9 +5714,10 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent) {
-                // pins and parts, decoded so a live target rebuilds
+            } else {
+                // shapes, pins, parts and the like, decoded so a live target rebuilds
                 copyComponent(sourceRegistry, sourceEntity, targetRegistry, targetEntity, compType);
+                whole = true;
             }
             break;
         default:
@@ -5737,7 +5741,8 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
     }
 
     // Apply any update flags that are associated with this property
-    updateEntity(targetRegistry, targetEntity, propIt->second.updateFlags);
+    updateEntity(targetRegistry, targetEntity, sourceProperty.updateFlags);
+    return whole;
 }
 
 editor::PropertyData editor::Catalog::findProperty(EntityRegistry* registry, Entity entity, ComponentType component, std::string propertyName){

@@ -229,7 +229,8 @@ namespace doriax::editor{
         static void copyComponent(EntityRegistry* sourceRegistry, Entity sourceEntity,
                                 EntityRegistry* targetRegistry, Entity targetEntity,
                                 ComponentType compType);
-        static void copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
+        // True when the whole component went, as some properties cannot go alone
+        static bool copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
                                     EntityRegistry* targetRegistry, Entity targetEntity, 
                                     ComponentType compType, const std::string& property);
 
