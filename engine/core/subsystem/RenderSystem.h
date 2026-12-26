@@ -145,6 +145,7 @@ namespace doriax{
 		Matrix4 lightVPMatrix;
 		Matrix4 mvpMatrix; // lightVPMatrix * modelMatrix
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+		Vector4 nearClamp; // x = 1 under a directional light
 		Matrix4 normalMatrix; // only when hooks read the normal
 	} vs_depth_t;
 

@@ -7250,7 +7250,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
         TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
 
-        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, transform.normalMatrix};
+        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, Vector4(), transform.normalMatrix};
         drawMeshDepth(mesh, transform, camera.farClip, camera.frustumPlanes, params, instmesh, terrain, tilemap, true, PIP_DEPTH, 0, &mainLodView);
     }
     prePassRender.endRenderPass();
@@ -13779,6 +13779,10 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
 
             }
 
+            // whatever stands toward the light casts, see nearClamp
+            for (auto& lightCamera : light.cameras)
+                lightCamera.frustumPlanes[FRUSTUM_PLANE_NEAR] = Plane();
+
         }else if (light.type == LightType::SPOT){
             Matrix4 projectionMatrix;
             Matrix4 viewMatrix;
@@ -15262,7 +15266,8 @@ void RenderSystem::draw(){
                 }
 
                 const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), transform->normalMatrix};
+                const Vector4 nearClamp(light.type == LightType::DIRECTIONAL ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), nearClamp, transform->normalMatrix};
 
                 drawMeshDepth(
                     mesh,
@@ -15816,7 +15821,7 @@ void RenderSystem::draw(){
                 renderVP = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * renderVP;
             }
             for (const OpaqueRenderData& opaque : opaqueRenders){
-                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, opaque.transform->normalMatrix};
+                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, Vector4(), opaque.transform->normalMatrix};
                 drawMeshDepth(*opaque.mesh, *opaque.transform, camera.farClip, camera.frustumPlanes, params, opaque.instmesh, opaque.terrain, opaque.tilemap, true, prepassPip, instanceView, lodView);
             }
         }
