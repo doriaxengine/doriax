@@ -139,7 +139,7 @@ bool editor::ImportEntityBundleCmd::execute(){
     if (refused) {
         Out::error("Cannot import '%s' here: a bundle cannot be inside another instance of itself", filepath.string().c_str());
     } else if (parent != NULL_ENTITY && !hasPlacement && !project->isScenePlaying(sceneId) && project->isEntityInBundle(sceneId, parent)) {
-        addedToParentBundle = project->addEntityToBundle(sceneId, rootEntity, parent, false);
+        addedToParentBundle = project->addEntityToBundle(sceneId, std::vector<Entity>{rootEntity}, parent, false);
         refused = !addedToParentBundle;
     }
     if (refused) {

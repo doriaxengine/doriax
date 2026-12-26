@@ -1341,7 +1341,8 @@ namespace doriax::editor{
         bool unimportEntityBundle(uint32_t sceneId, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities);
         bool unimportEntityBundle(SceneProject* sceneProject, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities, bool keepRoot = false);
 
-        bool addEntityToBundle(uint32_t sceneId, Entity entity, Entity parent, bool createItself = true);
+        // The first goes under the parent, the others are clips and tracks that act on it
+        bool addEntityToBundle(uint32_t sceneId, const std::vector<Entity>& entities, Entity parent, bool createItself = true);
         bool addEntityToBundle(uint32_t sceneId, const NodeRecovery& recoveryData, Entity parent,
             bool createItself = true, std::unordered_map<Entity, Entity>* entityRemap = nullptr,
             std::vector<Entity>* restoredEntities = nullptr);

@@ -12988,7 +12988,8 @@ bool editor::Project::unimportEntityBundle(SceneProject* sceneProject, const std
     return true;
 }
 
-bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity parent, bool createItself){
+bool editor::Project::addEntityToBundle(uint32_t sceneId, const std::vector<Entity>& entities, Entity parent, bool createItself){
+    const Entity entity = entities.front();
     SceneProject* sceneProject = getScene(sceneId);
     if (!sceneProject){
         return false;
@@ -13049,7 +13050,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
     // In that case the entity will be a top-level member under root
 
     // Encode the entity (preserve original for entity ID collection)
-    YAML::Node nodeOriginal = Stream::encodeEntity(entity, scene, nullptr, sceneProject);
+    YAML::Node nodeOriginal = Stream::encodeEntitySelection(entities, scene, nullptr, sceneProject);
     YAML::Node nodeRegData = clearEntitiesNode(YAML::Clone(nodeOriginal));
 
     // Don't add nested bundle children to parent bundle's registry
@@ -13059,7 +13060,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
     }
 
     // Decode into registry
-    std::vector<Entity> regEntities = Stream::decodeEntity(nodeRegData, bundle->registry.get(), &bundle->registryEntities);
+    std::vector<Entity> regEntities = Stream::decodeEntitySelection(nodeRegData, bundle->registry.get(), &bundle->registryEntities);
     if (regEntities.empty()) {
         Out::error("Failed to decode entity into bundle registry");
         return false;
@@ -13120,8 +13121,8 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
 
             if ((otherSceneId != sceneId) || (instance.instanceId != instanceId) || createItself) {
 
-                YAML::Node nodeData = Stream::encodeEntity(regEntities[0], bundle->registry.get());
-                newOtherEntities = Stream::decodeEntity(nodeData, otherScene->scene, &otherScene->entities);
+                YAML::Node nodeData = Stream::encodeEntitySelection(getTopLevelEntities(bundle->registry.get(), regEntities), bundle->registry.get());
+                newOtherEntities = Stream::decodeEntitySelection(nodeData, otherScene->scene, &otherScene->entities);
                 if (hasTransform && !newOtherEntities.empty()) {
                     ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent, 0, false);
                 }
