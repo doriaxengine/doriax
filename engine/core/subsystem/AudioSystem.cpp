@@ -187,7 +187,8 @@ void AudioSystem::setPaused(bool paused) {
         auto audios = scene->getComponentArray<SoundComponent>();
         for (int i = 0; i < audios->size(); i++) {
             SoundComponent& audio = audios->getComponentFromIndex(i);
-            if (audio.handle != 0) {
+            // one the game had paused stays paused
+            if (audio.handle != 0 && audio.state != SoundState::Paused) {
                 getSoloud().setPause(audio.handle, paused);
             }
         }
