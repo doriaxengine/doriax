@@ -3,6 +3,7 @@
 
 #include "Tilemap.h"
 #include "subsystem/MeshSystem.h"
+#include <algorithm>
 
 using namespace doriax;
 
@@ -166,6 +167,19 @@ void Tilemap::removeRect(int id){
                 tilemap.tiles[i].rectId--;
             }
         }
+
+        // Remap frames, without the ones of the removed rect
+        unsigned int numFrames = 0;
+        for (unsigned int i = 0; i < tilemap.numFrames; i++){
+            TileFrameData frame = tilemap.frames[i];
+            if (frame.rectId == id || frame.frameId == id){
+                continue;
+            }
+            if (frame.rectId > id) frame.rectId--;
+            if (frame.frameId > id) frame.frameId--;
+            tilemap.frames[numFrames++] = frame;
+        }
+        tilemap.numFrames = numFrames;
         tilemap.needUpdateTilemap = true;
     }else{
         Log::error("Error removing rect with id %i", id);
@@ -185,6 +199,7 @@ void Tilemap::clearRects(){
         tilemap.tilesRect[i] = TileRectData{};
     }
     tilemap.numTilesRect = 0;
+    tilemap.numFrames = 0;
     tilemap.needUpdateTilemap = true;
 }
 
@@ -204,6 +219,53 @@ TileRectData& Tilemap::getRect(const std::string& name){
         return getRect(rect);
 
     throw std::out_of_range("error getting rect tilemap");
+}
+
+void Tilemap::setRectAnimation(int rectId, const std::vector<int>& frames, const std::vector<int>& framesTime){
+    TilemapComponent& tilemap = getComponent<TilemapComponent>();
+
+    if (rectId < 0 || (unsigned int)rectId >= tilemap.numTilesRect){
+        Log::error("Error animating rect with id %i", rectId);
+        return;
+    }
+    if (frames.empty() || framesTime.empty()){
+        Log::error("Cannot animate rect with id %i without frames or intervals", rectId);
+        return;
+    }
+
+    removeRectAnimation(rectId);
+
+    for (size_t i = 0; i < frames.size(); i++){
+        if (!tilemap.frames.validIndex(static_cast<int>(tilemap.numFrames))){
+            Log::warn("Tilemap frames truncated, max is %i", MAX_TILEMAP_FRAMES);
+            break;
+        }
+        tilemap.frames[tilemap.numFrames++] = {rectId, frames[i], framesTime[i % framesTime.size()]};
+    }
+}
+
+void Tilemap::setRectAnimation(int rectId, int startFrame, int endFrame, int interval){
+    TilemapComponent& tilemap = getComponent<TilemapComponent>();
+
+    std::vector<int> frames;
+    for (int i = std::max(startFrame, 0); i <= endFrame && (unsigned int)i < tilemap.numTilesRect; i++){
+        frames.push_back(i);
+    }
+
+    setRectAnimation(rectId, frames, {interval});
+}
+
+void Tilemap::removeRectAnimation(int rectId){
+    TilemapComponent& tilemap = getComponent<TilemapComponent>();
+
+    unsigned int numFrames = 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        if (tilemap.frames[i].rectId != rectId){
+            tilemap.frames[numFrames++] = tilemap.frames[i];
+        }
+    }
+    tilemap.numFrames = numFrames;
+    tilemap.needUpdateTilemap = true;
 }
 
 void Tilemap::addTile(int id, const std::string& name, int rectId, Vector2 position, float width, float height){
@@ -292,6 +354,19 @@ TileData& Tilemap::getTile(const std::string& name){
         return getTile(tile);
 
     throw std::out_of_range("error getting tile");
+}
+
+void Tilemap::setTileFlip(int id, bool flipH, bool flipV, bool flipD){
+    TilemapComponent& tilemap = getComponent<TilemapComponent>();
+
+    if (id >= 0 && (unsigned int)id < tilemap.numTiles){
+        tilemap.tiles[id].flipH = flipH;
+        tilemap.tiles[id].flipV = flipV;
+        tilemap.tiles[id].flipD = flipD;
+        tilemap.needUpdateTilemap = true;
+    }else{
+        Log::error("Error flipping tile with id %i", id);
+    }
 }
 
 void Tilemap::setReserveTiles(unsigned int reserveTiles){

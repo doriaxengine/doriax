@@ -868,6 +868,9 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("position", &TileData::position, &TileData::position)
         .addProperty("width", &TileData::width, &TileData::width)
         .addProperty("height", &TileData::height, &TileData::height)
+        .addProperty("flipH", &TileData::flipH, &TileData::flipH)
+        .addProperty("flipV", &TileData::flipV, &TileData::flipV)
+        .addProperty("flipD", &TileData::flipD, &TileData::flipD)
         .endClass();
 
     luabridge::getGlobalNamespace(L)

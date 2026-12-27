@@ -19,6 +19,7 @@
 #include "util/HybridArray.h"
 #include "math/AABB.h"
 #include "Engine.h"
+#include <limits>
 #include <vector>
 
 namespace doriax{
@@ -36,6 +37,17 @@ namespace doriax{
         Vector2 position;
         float width;
         float height;
+        // as in Tiled, the diagonal flip comes first
+        bool flipH = false;
+        bool flipV = false;
+        bool flipD = false;
+    };
+
+    // a frame of an animated rect, the frames of a rect are in a row
+    struct TileFrameData{
+        int rectId = -1;
+        int frameId = -1; // rect shown
+        int time = 100; // ms
     };
 
     // One spatial chunk of a submesh: a contiguous run of indices inside that
@@ -65,6 +77,12 @@ namespace doriax{
 
         HybridArray<TileData, MAX_TILEMAP_TILES> tiles;
         unsigned int numTiles = 0;
+
+        HybridArray<TileFrameData, MAX_TILEMAP_FRAMES> frames;
+        unsigned int numFrames = 0;
+
+        // when a placed tile changes frame, in ms of the scene animation time
+        double nextFrameTime = std::numeric_limits<double>::infinity();
 
         // Chunks of every submesh, grouped by submesh: submesh s owns
         // [chunkStart[s], chunkStart[s+1]).

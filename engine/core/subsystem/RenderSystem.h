@@ -1385,6 +1385,7 @@ namespace doriax{
 		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
+		double getAnimationTime() const;
 		// restarts the clocks of the effects and waters, the editor calls it on Stop
 		void resetAnimationTime();
 		// moves the waves by the update time since the last call; draw() does it after drawing

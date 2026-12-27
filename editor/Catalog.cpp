@@ -1596,6 +1596,11 @@ namespace {
             return {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTiles, (void*)&comp->numTiles};
         }
 
+        // numFrames
+        if (propertyName == "numFrames") {
+            return {PropertyType::UInt, UpdateFlags_Tilemap, (void*)&def.numFrames, (void*)&comp->numFrames};
+        }
+
         // tilesRect[N].field
         if (propertyName.compare(0, 10, "tilesRect[") == 0) {
             size_t pos = 10;
@@ -1668,6 +1673,40 @@ namespace {
             }
             if (propertyName.compare(fieldPos, 6, "height") == 0 && fieldPos + 6 == propertyName.size()) {
                 return {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.height, (void*)&tile.height};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipH") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipH, (void*)&tile.flipH};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipV") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipV, (void*)&tile.flipV};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipD") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipD, (void*)&tile.flipD};
+            }
+
+            return PropertyData();
+        }
+
+        // frames[N].field
+        if (propertyName.compare(0, 7, "frames[") == 0) {
+            size_t pos = 7;
+            size_t index = 0;
+            if (!parseIndex(propertyName, pos, index) || pos >= propertyName.size() || propertyName[pos] != ']') {
+                return PropertyData();
+            }
+
+            TileFrameData& frame = comp->frames[index];
+            TileFrameData& defFrame = def.frames[0];
+
+            pos++;
+            if (propertyName.compare(pos, std::string::npos, ".rectId") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.rectId, (void*)&frame.rectId};
+            }
+            if (propertyName.compare(pos, std::string::npos, ".frameId") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.frameId, (void*)&frame.frameId};
+            }
+            if (propertyName.compare(pos, std::string::npos, ".time") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.time, (void*)&frame.time};
             }
 
             return PropertyData();
@@ -2889,6 +2928,7 @@ namespace {
 
         ps["numTilesRect"] = {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTilesRect, compRef ? (void*)&comp->numTilesRect : nullptr};
         ps["numTiles"] = {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTiles, compRef ? (void*)&comp->numTiles : nullptr};
+        ps["numFrames"] = {PropertyType::UInt, UpdateFlags_Tilemap, (void*)&def.numFrames, compRef ? (void*)&comp->numFrames : nullptr};
 
         for (unsigned int i = 0; i < (compRef ? comp->numTilesRect : 0); i++) {
             std::string idx = std::to_string(i);
@@ -2913,6 +2953,20 @@ namespace {
             ps["tiles[" + idx + "].position"] = {PropertyType::Vector2, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.position, (void*)&tile.position};
             ps["tiles[" + idx + "].width"] = {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.width, (void*)&tile.width};
             ps["tiles[" + idx + "].height"] = {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.height, (void*)&tile.height};
+            ps["tiles[" + idx + "].flipH"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipH, (void*)&tile.flipH};
+            ps["tiles[" + idx + "].flipV"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipV, (void*)&tile.flipV};
+            ps["tiles[" + idx + "].flipD"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipD, (void*)&tile.flipD};
+        }
+
+        for (unsigned int i = 0; i < (compRef ? comp->numFrames : 0); i++) {
+            std::string idx = std::to_string(i);
+
+            TileFrameData& frame = comp->frames[i];
+            TileFrameData& defFrame = def.frames[0];
+
+            ps["frames[" + idx + "].rectId"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.rectId, (void*)&frame.rectId};
+            ps["frames[" + idx + "].frameId"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.frameId, (void*)&frame.frameId};
+            ps["frames[" + idx + "].time"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.time, (void*)&frame.time};
         }
     }
 

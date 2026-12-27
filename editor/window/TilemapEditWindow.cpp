@@ -12,6 +12,7 @@
 #include "command/type/TilemapEditCmd.h"
 #include "external/IconsFontAwesome6.h"
 #include "render/SceneRender.h"
+#include "util/ProjectUtils.h"
 #include "util/UIUtils.h"
 #include "window/Widgets.h"
 
@@ -90,6 +91,42 @@ Texture* getSubmeshTexture(MeshComponent* meshComp, int submeshId){
     }
     Texture* tex = &meshComp->submeshes[submeshId].material.baseColorTexture;
     return tex->empty() ? nullptr : tex;
+}
+
+// The image of a rect, centered in a square
+void drawRectImage(ImDrawList* drawList, Texture* tex, const Rect& rect, const ImVec2& pos, float size, float padding, float rounding){
+    if (!tex || !tex->getRender() || tex->getWidth() == 0 || tex->getHeight() == 0 || rect.getWidth() <= 0.0f || rect.getHeight() <= 0.0f){
+        return;
+    }
+    const float texW = static_cast<float>(tex->getWidth());
+    const float texH = static_cast<float>(tex->getHeight());
+    const float innerSize = std::max(1.0f, size - padding * 2.0f);
+    const float aspect = rect.getWidth() / rect.getHeight();
+    const float dw = (aspect > 1.0f) ? innerSize : innerSize * aspect;
+    const float dh = (aspect > 1.0f) ? innerSize / aspect : innerSize;
+
+    ImVec2 imgMin(pos.x + (size - dw) * 0.5f, pos.y + (size - dh) * 0.5f);
+    ImVec2 imgMax(imgMin.x + dw, imgMin.y + dh);
+    ImVec2 uv0(rect.getX() / texW, rect.getY() / texH);
+    ImVec2 uv1((rect.getX() + rect.getWidth()) / texW, (rect.getY() + rect.getHeight()) / texH);
+    Widgets::addImageRounded(drawList, Backend::getImGuiTexture(tex->getRender()), imgMin, imgMax, uv0, uv1, IM_COL32_WHITE, rounding, ImDrawFlags_RoundAll);
+}
+
+std::unordered_set<int> getAnimatedRects(const TilemapComponent& tilemap){
+    std::unordered_set<int> animated;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        animated.insert(tilemap.frames[i].rectId);
+    }
+    return animated;
+}
+
+// Marks an animated tile of the palette, in its bottom left corner
+void drawFilmIcon(ImDrawList* drawList, const ImVec2& p0, const ImVec2& p1){
+    const float size = std::min(ImGui::GetFontSize() * 0.8f, (p1.y - p0.y) * 0.45f);
+    const ImVec2 textSize = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, ICON_FA_FILM);
+    const ImVec2 pos(p0.x + Theme::dpi(2.0f), p1.y - textSize.y - Theme::dpi(2.0f));
+    drawList->AddRectFilled(ImVec2(pos.x - 1.0f, pos.y - 1.0f), ImVec2(pos.x + textSize.x + 1.0f, pos.y + textSize.y + 1.0f), IM_COL32(20, 20, 26, 200), Theme::dpi(2.0f));
+    drawList->AddText(ImGui::GetFont(), size, pos, IM_COL32(255, 225, 110, 255), ICON_FA_FILM);
 }
 
 // Same rects on the same textures, so a rect index means the same tile on both tilemaps
@@ -241,6 +278,9 @@ bool editor::TilemapEditWindow::tilesEqual(const std::vector<TileData>& a, const
             a[i].position != b[i].position ||
             a[i].width != b[i].width ||
             a[i].height != b[i].height ||
+            a[i].flipH != b[i].flipH ||
+            a[i].flipV != b[i].flipV ||
+            a[i].flipD != b[i].flipD ||
             a[i].name != b[i].name){
             return false;
         }
@@ -360,6 +400,7 @@ Command* editor::TilemapEditWindow::buildApplySliceCmd(Project* project, uint32_
         multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType,
             "tiles[" + std::to_string(i) + "].rectId", rectRemap[rectId]);
     }
+    ProjectUtils::remapTileFrames(multiCmd, project, sceneId, entity, *tilemap, rectRemap);
 
     editor::Command::seal(multiCmd);
     return multiCmd;
@@ -513,7 +554,7 @@ Vector2 editor::TilemapEditWindow::getEffectiveCellSize(const TilemapComponent& 
     if (selectedRectId >= 0 && static_cast<unsigned int>(selectedRectId) < tilemap.numTilesRect){
         const Rect& r = tilemap.tilesRect[selectedRectId].rect;
         if (r.getWidth() > 0.0f && r.getHeight() > 0.0f){
-            return Vector2(r.getWidth(), r.getHeight());
+            return brushFlipD ? Vector2(r.getHeight(), r.getWidth()) : Vector2(r.getWidth(), r.getHeight());
         }
     }
 
@@ -582,6 +623,7 @@ void editor::TilemapEditWindow::resetBrush(){
     stampRows = 1;
     variantRectIds.clear();
     randomizeBrush = false;
+    brushFlipH = brushFlipV = brushFlipD = false;
 }
 
 void editor::TilemapEditWindow::selectSingleRect(int rectId, const TilemapComponent& tilemap){
@@ -595,6 +637,8 @@ void editor::TilemapEditWindow::selectSingleRect(int rectId, const TilemapCompon
     stampRows = 1;
     variantRectIds.clear();
     variantRectIds.push_back(rectId);
+    brushFlipH = brushFlipV = brushFlipD = false;
+    addingFrames = false;
 
     if (tilemap.tilesRect[rectId].submeshId >= 0){
         selectedSubmesh = tilemap.tilesRect[rectId].submeshId;
@@ -622,6 +666,42 @@ void editor::TilemapEditWindow::toggleVariantRect(int rectId, const TilemapCompo
     if (variantRectIds.size() > 1){
         randomizeBrush = true;
     }
+}
+
+void editor::TilemapEditWindow::flipBrush(bool horizontal){
+    for (TileStampCell& cell : stampCells){
+        if (horizontal){
+            cell.colOffset = stampCols - 1 - cell.colOffset;
+        }else{
+            cell.rowOffset = stampRows - 1 - cell.rowOffset;
+        }
+    }
+    bool& flip = horizontal ? brushFlipH : brushFlipV;
+    flip = !flip;
+}
+
+void editor::TilemapEditWindow::rotateBrush(bool clockwise){
+    for (TileStampCell& cell : stampCells){
+        const int col = cell.colOffset;
+        cell.colOffset = clockwise ? stampRows - 1 - cell.rowOffset : cell.rowOffset;
+        cell.rowOffset = clockwise ? col : stampCols - 1 - col;
+    }
+    std::swap(stampCols, stampRows);
+
+    // a quarter turn is a diagonal flip and one of the others
+    const bool flipH = brushFlipH;
+    brushFlipH = clockwise ? !brushFlipV : brushFlipV;
+    brushFlipV = clockwise ? flipH : !flipH;
+    brushFlipD = !brushFlipD;
+}
+
+const char* editor::TilemapEditWindow::getBrushOrientation() const{
+    if (brushFlipD){
+        if (brushFlipH) return brushFlipV ? "flipped, 90°" : "90°";
+        return brushFlipV ? "270°" : "flipped, 270°";
+    }
+    if (brushFlipH) return brushFlipV ? "180°" : "flipped horizontally";
+    return brushFlipV ? "flipped vertically" : "";
 }
 
 void editor::TilemapEditWindow::selectPaletteTile(SceneProject* sceneProject, const TilemapComponent& tilemap, int rectId, bool ctrlHeld){
@@ -737,6 +817,7 @@ bool editor::TilemapEditWindow::buildStampFromSheetRect(const TilemapComponent& 
     stampRows = std::max(1, static_cast<int>(uniqueYs.size()));
     selectedRectId = matched[0].id;
     randomizeBrush = false;
+    brushFlipH = brushFlipV = brushFlipD = false;
     return true;
 }
 
@@ -798,14 +879,24 @@ bool editor::TilemapEditWindow::hasValidBrush(const TilemapComponent& tilemap) c
     return tilemap.numTilesRect > 0 && selectedRectId >= 0 && static_cast<unsigned int>(selectedRectId) < tilemap.numTilesRect;
 }
 
+Vector2 editor::TilemapEditWindow::getBrushTileSize(const TilemapComponent& tilemap, int rectId, const Vector2& cellSize) const{
+    if (!autoCellSize || rectId < 0 || static_cast<unsigned int>(rectId) >= tilemap.numTilesRect){
+        return cellSize;
+    }
+    const Rect& r = tilemap.tilesRect[rectId].rect;
+    if (r.getWidth() <= 0.0f || r.getHeight() <= 0.0f){
+        return cellSize;
+    }
+    return brushFlipD ? Vector2(r.getHeight(), r.getWidth()) : Vector2(r.getWidth(), r.getHeight());
+}
+
 bool editor::TilemapEditWindow::paintCellSingle(TilemapComponent& tilemap, int cellX, int cellY, int rectId, const Vector2& cellSize){
     if (cellX < 0 || cellY < 0 || rectId < 0 || static_cast<unsigned int>(rectId) >= tilemap.numTilesRect){
         return false;
     }
 
     const TileRectData& rectData = tilemap.tilesRect[rectId];
-    float tileW = (autoCellSize && rectData.rect.getWidth() > 0.0f) ? rectData.rect.getWidth() : cellSize.x;
-    float tileH = (autoCellSize && rectData.rect.getHeight() > 0.0f) ? rectData.rect.getHeight() : cellSize.y;
+    const Vector2 tileSize = getBrushTileSize(tilemap, rectId, cellSize);
 
     const float posX = static_cast<float>(cellX) * cellSize.x;
     const float posY = static_cast<float>(cellY) * cellSize.y;
@@ -831,17 +922,16 @@ bool editor::TilemapEditWindow::paintCellSingle(TilemapComponent& tilemap, int c
                                  existing.rectId != rectId ||
                                  std::fabs(existing.position.x - posX) > 1e-3f ||
                                  std::fabs(existing.position.y - posY) > 1e-3f ||
-                                 std::fabs(existing.width - tileW) > 1e-3f ||
-                                 std::fabs(existing.height - tileH) > 1e-3f;
+                                 std::fabs(existing.width - tileSize.x) > 1e-3f ||
+                                 std::fabs(existing.height - tileSize.y) > 1e-3f ||
+                                 existing.flipH != brushFlipH ||
+                                 existing.flipV != brushFlipV ||
+                                 existing.flipD != brushFlipD;
             if (!changed){
                 return false;
             }
 
-            existing.name = rectData.name;
-            existing.rectId = rectId;
-            existing.position = Vector2(posX, posY);
-            existing.width = tileW;
-            existing.height = tileH;
+            existing = TileData{rectData.name, rectId, Vector2(posX, posY), tileSize.x, tileSize.y, brushFlipH, brushFlipV, brushFlipD};
 
             for (int k = static_cast<int>(matchingIndices.size()) - 2; k >= 0; k--){
                 removeTileAt(tilemap, matchingIndices[k]);
@@ -859,7 +949,7 @@ bool editor::TilemapEditWindow::paintCellSingle(TilemapComponent& tilemap, int c
         return false;
     }
 
-    tilemap.tiles[freeSlot] = TileData{rectData.name, rectId, Vector2(posX, posY), tileW, tileH};
+    tilemap.tiles[freeSlot] = TileData{rectData.name, rectId, Vector2(posX, posY), tileSize.x, tileSize.y, brushFlipH, brushFlipV, brushFlipD};
     tilemap.numTiles = static_cast<unsigned int>(freeSlot + 1);
     return true;
 }
@@ -961,7 +1051,12 @@ bool editor::TilemapEditWindow::applyFloodFill(TilemapComponent& tilemap, int st
         return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y);
     };
 
-    std::unordered_map<uint64_t, int> cellRectMap;
+    // the same rect turned another way is another tile
+    auto tileKey = [](int rectId, bool flipH, bool flipV, bool flipD) -> int {
+        return rectId < 0 ? -1 : rectId * 8 + flipH + flipV * 2 + flipD * 4;
+    };
+
+    std::unordered_map<uint64_t, int> cellTileMap;
     int maxExistingX = startCellX;
     int maxExistingY = startCellY;
     for (unsigned int i = 0; i < tilemap.numTiles; i++){
@@ -969,20 +1064,20 @@ bool editor::TilemapEditWindow::applyFloodFill(TilemapComponent& tilemap, int st
         int cx = static_cast<int>(std::floor((t.position.x + t.width * 0.5f) / cellSize.x));
         int cy = static_cast<int>(std::floor((t.position.y + t.height * 0.5f) / cellSize.y));
         if (cx >= 0 && cy >= 0){
-            cellRectMap[packCell(cx, cy)] = t.rectId;
+            cellTileMap[packCell(cx, cy)] = tileKey(t.rectId, t.flipH, t.flipV, t.flipD);
             maxExistingX = std::max(maxExistingX, cx);
             maxExistingY = std::max(maxExistingY, cy);
         }
     }
 
-    auto getCellRect = [&](int x, int y) -> int {
-        auto it = cellRectMap.find(packCell(x, y));
-        return (it != cellRectMap.end()) ? it->second : -1;
+    auto getCellTile = [&](int x, int y) -> int {
+        auto it = cellTileMap.find(packCell(x, y));
+        return (it != cellTileMap.end()) ? it->second : -1;
     };
 
-    const int targetRectId = getCellRect(startCellX, startCellY);
+    const int targetTile = getCellTile(startCellX, startCellY);
     const bool isSingleUniformBrush = (!randomizeBrush || variantRectIds.size() <= 1) && stampCells.size() <= 1;
-    if (isSingleUniformBrush && targetRectId == selectedRectId){
+    if (isSingleUniformBrush && targetTile == tileKey(selectedRectId, brushFlipH, brushFlipV, brushFlipD)){
         return false;
     }
 
@@ -1013,7 +1108,7 @@ bool editor::TilemapEditWindow::applyFloodFill(TilemapComponent& tilemap, int st
                 continue;
             }
             uint64_t key = packCell(nx, ny);
-            if (visited.count(key) || getCellRect(nx, ny) != targetRectId){
+            if (visited.count(key) || getCellTile(nx, ny) != targetTile){
                 continue;
             }
             visited.insert(key);
@@ -1246,12 +1341,28 @@ void editor::TilemapEditWindow::drawToolbar(SceneProject* sceneProject, TilemapC
         showCollisionOverlay = !showCollisionOverlay;
     }
 
+    ImGui::BeginDisabled(!hasRects);
+    if (iconButton(ICON_FA_LEFT_RIGHT, "tm_flip_h", "Flip Horizontal (X) — Mirror the tile or stamp to paint", false, toolSize)){
+        flipBrush(true);
+    }
+    ImGui::SameLine();
+    if (iconButton(ICON_FA_UP_DOWN, "tm_flip_v", "Flip Vertical (Y) — Mirror the tile or stamp to paint", false, toolSize)){
+        flipBrush(false);
+    }
+    ImGui::SameLine();
+    if (iconButton(ICON_FA_ROTATE_RIGHT, "tm_rotate", "Rotate 90° (Z, Shift+Z to the left) — Turn the tile or stamp to paint", false, toolSize)){
+        rotateBrush(!ImGui::GetIO().KeyShift);
+    }
+    ImGui::EndDisabled();
+
+    toolbarGroupGap();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (toolSize.y - ImGui::GetTextLineHeight()) * 0.5f);
     if (paintActive){
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.92f, 0.55f, 1.0f));
         ImGui::TextUnformatted(ICON_FA_CHECK " Paint mode active (Esc to pause)");
         ImGui::PopStyleColor();
     }else{
-        ImGui::TextDisabled("Paint mode paused — click a tool or tile to paint");
+        ImGui::TextDisabled("Paused — click a tool or tile to paint");
     }
 }
 
@@ -1298,6 +1409,153 @@ void editor::TilemapEditWindow::drawPlacementOptions(TilemapComponent& tilemap){
     }
 
     ImGui::EndTable();
+}
+
+void editor::TilemapEditWindow::setFrames(SceneProject* sceneProject, const std::vector<TileFrameData>& frames){
+    MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+    ProjectUtils::setTileFrames(multiCmd, project, sceneProject->id, selectedEntity, frames);
+    editor::Command::seal(multiCmd);
+    CommandHandle::get(sceneProject->id)->addCommandNoMerge(multiCmd);
+}
+
+void editor::TilemapEditWindow::addFrame(SceneProject* sceneProject, const TilemapComponent& tilemap, int rectId){
+    std::vector<TileFrameData> frames;
+    size_t last = 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        frames.push_back(tilemap.frames[i]);
+        if (tilemap.frames[i].rectId == selectedRectId){
+            last = frames.size();
+        }
+    }
+
+    if (last > 0){
+        frames.insert(frames.begin() + last, {selectedRectId, rectId, frames[last - 1].time});
+    }else{
+        // the tile itself is the first frame
+        frames.push_back({selectedRectId, selectedRectId});
+        if (rectId != selectedRectId){
+            frames.push_back({selectedRectId, rectId});
+        }
+    }
+    setFrames(sceneProject, frames);
+}
+
+void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp){
+    if (!ImGui::CollapsingHeader("Tile Animation")){
+        addingFrames = false;
+        return;
+    }
+    if (selectedRectId < 0 || stampCells.size() != 1 || variantRectIds.size() > 1){
+        addingFrames = false;
+        ImGui::TextDisabled("Select a single tile in the palette");
+        return;
+    }
+
+    std::vector<unsigned int> rows;
+    int64_t duration = 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        if (tilemap.frames[i].rectId == selectedRectId){
+            rows.push_back(i);
+            duration += std::max(tilemap.frames[i].time, 0);
+        }
+    }
+
+    auto rectImage = [&](int rectId, float size){
+        if (rectId >= 0 && static_cast<unsigned int>(rectId) < tilemap.numTilesRect){
+            const TileRectData& rd = tilemap.tilesRect[rectId];
+            drawRectImage(ImGui::GetWindowDrawList(), getSubmeshTexture(meshComp, rd.submeshId), rd.rect, ImGui::GetCursorScreenPos(), size, 0.0f, 0.0f);
+        }
+        ImGui::Dummy(ImVec2(size, size));
+    };
+
+    int shownRectId = rows.empty() ? selectedRectId : tilemap.frames[rows[0]].frameId;
+    if (duration > 0){
+        int64_t left = static_cast<int64_t>(ImGui::GetTime() * 1000.0) % duration;
+        for (unsigned int i : rows){
+            shownRectId = tilemap.frames[i].frameId;
+            left -= std::max(tilemap.frames[i].time, 0);
+            if (left < 0){
+                break;
+            }
+        }
+    }
+
+    const float btnH = ImGui::GetFrameHeight();
+    const ImVec2 btnSize(btnH, btnH);
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float blockSize = btnH * 2.0f + ImGui::GetStyle().ItemSpacing.y;
+    int removeFrom = -1;
+    int removeTo = -1;
+
+    rectImage(shownRectId, blockSize);
+    if (!rows.empty()){
+        ImGui::SetItemTooltip("%d frames, %lld ms", static_cast<int>(rows.size()), static_cast<long long>(duration));
+    }
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    if (iconButton(ICON_FA_PLUS, "add_frames", "Add Frames — Click tiles in the palette to add them", addingFrames, btnSize)){
+        addingFrames = !addingFrames;
+        collisionPaintMode = false;
+    }
+    ImGui::BeginDisabled(rows.empty());
+    if (iconButton(ICON_FA_TRASH_CAN, "clear_frames", "Remove all frames of this tile", false, btnSize)){
+        removeFrom = 0;
+        removeTo = static_cast<int>(rows.size()) - 1;
+    }
+    ImGui::EndDisabled();
+    ImGui::EndGroup();
+    ImGui::SameLine();
+
+    // always as tall, so the palette stays in place while frames are added
+    ImGui::BeginChild("##tile_frames", ImVec2(0.0f, blockSize + ImGui::GetStyle().ScrollbarSize), false, ImGuiWindowFlags_HorizontalScrollbar);
+    if (rows.empty()){
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::TextWrapped("Not animated. Turn on + and click the frames in the palette.");
+        ImGui::PopStyleColor();
+    }
+    for (int r = 0; r < static_cast<int>(rows.size()); r++){
+        const TileFrameData& frame = tilemap.frames[rows[r]];
+        ImGui::PushID(r);
+        if (r > 0){
+            ImGui::SameLine();
+        }
+        ImGui::BeginGroup();
+        rectImage(frame.frameId, btnH);
+        ImGui::SetItemTooltip("[%d]", frame.frameId);
+        ImGui::SameLine();
+        if (iconButton(ICON_FA_TRASH_CAN, "remove_frame", "Remove this frame", false, btnSize)){
+            removeFrom = removeTo = r;
+        }
+
+        int time = frame.time;
+        ImGui::SetNextItemWidth(btnH * 2.0f + spacing);
+        if (UIUtils::dragInt("##frame_time", &time, 1.0f, 1, 60000, "%d ms", ImGuiSliderFlags_AlwaysClamp)){
+            frameTimeCmd = new PropertyCmd<int>(project, sceneProject->id, selectedEntity, ComponentType::TilemapComponent,
+                "frames[" + std::to_string(rows[r]) + "].time", time);
+            CommandHandle::get(sceneProject->id)->addCommand(frameTimeCmd);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit() && frameTimeCmd){
+            editor::Command::seal(frameTimeCmd);
+            frameTimeCmd = nullptr;
+        }
+        ImGui::EndGroup();
+        ImGui::PopID();
+    }
+    if (addingFrames && rows.size() != shownFrames){
+        ImGui::SetScrollHereX(1.0f);
+    }
+    shownFrames = rows.size();
+    ImGui::EndChild();
+
+    if (removeFrom >= 0){
+        std::vector<TileFrameData> frames;
+        for (unsigned int i = 0; i < tilemap.numFrames; i++){
+            if (i < rows[removeFrom] || i > rows[removeTo] || tilemap.frames[i].rectId != selectedRectId){
+                frames.push_back(tilemap.frames[i]);
+            }
+        }
+        setFrames(sceneProject, frames);
+    }
 }
 
 void editor::TilemapEditWindow::drawPalette(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp){
@@ -1365,6 +1623,7 @@ void editor::TilemapEditWindow::drawPalette(SceneProject* sceneProject, TilemapC
                    collisionPaintMode, smallBtn)){
         collisionPaintMode = !collisionPaintMode;
         if (collisionPaintMode){
+            addingFrames = false;
             showCollisionOverlay = true;
         }
     }
@@ -1413,6 +1672,10 @@ void editor::TilemapEditWindow::drawPalette(SceneProject* sceneProject, TilemapC
     if (collisionPaintMode){
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.30f, 1.0f));
         ImGui::TextUnformatted(ICON_FA_WEIGHT_HANGING " Click or drag tiles below to toggle collision");
+        ImGui::PopStyleColor();
+    }else if (addingFrames){
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.30f, 1.0f));
+        ImGui::TextUnformatted(ICON_FA_FILM " Click tiles below to add them as frames");
         ImGui::PopStyleColor();
     }
 
@@ -1498,6 +1761,7 @@ void editor::TilemapEditWindow::drawSheetPalette(SceneProject* sceneProject, Til
     drawList->AddRect(origin, canvasMax, IM_COL32(95, 95, 105, 255));
 
     const std::unordered_set<int> selectedSet = buildSelectedRectSet();
+    const std::unordered_set<int> animatedRects = getAnimatedRects(tilemap);
     const bool usingRandomVariants = randomizeBrush && variantRectIds.size() > 1;
 
     int hoveredRectId = -1;
@@ -1534,6 +1798,9 @@ void editor::TilemapEditWindow::drawSheetPalette(SceneProject* sceneProject, Til
             drawList->AddRectFilled(p0, p1, selFill);
             drawList->AddRect(p0, p1, selBorder, 0.0f, 0, Theme::dpi(2.0f));
         }
+        if (animatedRects.count(static_cast<int>(i))){
+            drawFilmIcon(drawList, p0, p1);
+        }
     }
 
     if (hoveredRectId >= 0){
@@ -1549,6 +1816,10 @@ void editor::TilemapEditWindow::drawSheetPalette(SceneProject* sceneProject, Til
                              canvasHovered);
         if (collisionDragging && !ImGui::IsMouseDown(ImGuiMouseButton_Left)){
             finishCollisionDrag();
+        }
+    }else if (addingFrames){
+        if (canvasHovered && hoveredRectId >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
+            addFrame(sceneProject, tilemap, hoveredRectId);
         }
     }else{
         if (canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
@@ -1597,6 +1868,7 @@ void editor::TilemapEditWindow::drawGridPalette(SceneProject* sceneProject, Tile
     const float availH = std::max(Theme::dpi(160.0f), ImGui::GetContentRegionAvail().y - paletteFooterReserve());
     const std::string queryLower = toLowerString(searchBuffer);
     const std::unordered_set<int> selectedSet = buildSelectedRectSet();
+    const std::unordered_set<int> animatedRects = getAnimatedRects(tilemap);
     const bool usingRandomVariants = randomizeBrush && variantRectIds.size() > 1;
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(28, 28, 32, 255));
@@ -1647,21 +1919,9 @@ void editor::TilemapEditWindow::drawGridPalette(SceneProject* sceneProject, Tile
 
         drawList->AddRectFilled(p0, p1, IM_COL32(42, 42, 48, 255), rounding);
 
-        Texture* tex = getSubmeshTexture(meshComp, rd.submeshId);
-        if (tex && tex->getRender() && tex->getWidth() > 0 && tex->getHeight() > 0 &&
-            rd.rect.getWidth() > 0.0f && rd.rect.getHeight() > 0.0f){
-            const float texW = static_cast<float>(tex->getWidth());
-            const float texH = static_cast<float>(tex->getHeight());
-            const float innerSize = std::max(1.0f, cellPx - Theme::dpi(6.0f));
-            const float aspect = rd.rect.getWidth() / rd.rect.getHeight();
-            const float dw = (aspect > 1.0f) ? innerSize : innerSize * aspect;
-            const float dh = (aspect > 1.0f) ? innerSize / aspect : innerSize;
-
-            ImVec2 imgMin(p0.x + (cellPx - dw) * 0.5f, p0.y + (cellPx - dh) * 0.5f);
-            ImVec2 imgMax(imgMin.x + dw, imgMin.y + dh);
-            ImVec2 uv0(rd.rect.getX() / texW, rd.rect.getY() / texH);
-            ImVec2 uv1((rd.rect.getX() + rd.rect.getWidth()) / texW, (rd.rect.getY() + rd.rect.getHeight()) / texH);
-            Widgets::addImageRounded(drawList, Backend::getImGuiTexture(tex->getRender()), imgMin, imgMax, uv0, uv1, IM_COL32_WHITE, rounding, ImDrawFlags_RoundAll);
+        drawRectImage(drawList, getSubmeshTexture(meshComp, rd.submeshId), rd.rect, p0, cellPx, Theme::dpi(3.0f), rounding);
+        if (animatedRects.count(static_cast<int>(i))){
+            drawFilmIcon(drawList, p0, p1);
         }
 
         if ((showCollisionOverlay || collisionPaintMode) && rd.collision){
@@ -1680,6 +1940,8 @@ void editor::TilemapEditWindow::drawGridPalette(SceneProject* sceneProject, Tile
 
         if (collisionPaintMode){
             handleCollisionPaint(sceneProject, tilemap, static_cast<int>(i), clicked, dragHovered);
+        }else if (addingFrames && clicked){
+            addFrame(sceneProject, tilemap, static_cast<int>(i));
         }else if (clicked){
             selectPaletteTile(sceneProject, tilemap, static_cast<int>(i), ImGui::GetIO().KeyCtrl);
         }
@@ -1725,6 +1987,10 @@ void editor::TilemapEditWindow::drawFooter(SceneProject* sceneProject, TilemapCo
         ImGui::Text("Tile: [%d] %s", selectedRectId, rd.name.empty() ? "(unnamed)" : rd.name.c_str());
     }else{
         ImGui::TextDisabled("Tile: None");
+    }
+    if (const char* orientation = getBrushOrientation(); *orientation){
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", orientation);
     }
 
     const float clearBtnW = ImGui::CalcTextSize(ICON_FA_TRASH_CAN " Clear").x + ImGui::GetStyle().FramePadding.x * 2.0f;
@@ -1810,6 +2076,7 @@ void editor::TilemapEditWindow::show(){
     ImGui::Spacing();
     drawToolbar(sceneProject, tilemap);
     drawPlacementOptions(tilemap);
+    drawTileAnimation(sceneProject, tilemap, meshComp);
     drawPalette(sceneProject, tilemap, meshComp);
     drawFooter(sceneProject, tilemap);
 
@@ -1900,6 +2167,11 @@ bool editor::TilemapEditWindow::handleShortcutKeys(Scene* scene){
         }
         return true;
     }
+    if (!ImGui::GetIO().KeyCtrl){
+        if (ImGui::IsKeyPressed(ImGuiKey_X)){ flipBrush(true); return true; }
+        if (ImGui::IsKeyPressed(ImGuiKey_Y)){ flipBrush(false); return true; }
+        if (ImGui::IsKeyPressed(ImGuiKey_Z)){ rotateBrush(!ImGui::GetIO().KeyShift); return true; }
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_B)){ cancelStroke(); activeTool = TilemapTool::Brush; return true; }
     if (ImGui::IsKeyPressed(ImGuiKey_E)){ cancelStroke(); activeTool = TilemapTool::Eraser; return true; }
     if (ImGui::IsKeyPressed(ImGuiKey_L)){ cancelStroke(); activeTool = TilemapTool::Line; return true; }
@@ -1974,9 +2246,12 @@ bool editor::TilemapEditWindow::beginStroke(Scene* scene, const Ray& ray, bool r
     if (!rightButton && (activeTool == TilemapTool::Eyedropper || io.KeyCtrl)){
         int hitIdx = findTileAtLocalPos(tilemap, localPos);
         if (hitIdx >= 0){
-            int rectId = tilemap.tiles[hitIdx].rectId;
-            if (rectId >= 0 && static_cast<unsigned int>(rectId) < tilemap.numTilesRect){
-                selectSingleRect(rectId, tilemap);
+            const TileData& tile = tilemap.tiles[hitIdx];
+            if (tile.rectId >= 0 && static_cast<unsigned int>(tile.rectId) < tilemap.numTilesRect){
+                selectSingleRect(tile.rectId, tilemap);
+                brushFlipH = tile.flipH;
+                brushFlipV = tile.flipV;
+                brushFlipD = tile.flipD;
                 if (activeTool == TilemapTool::Eyedropper){
                     activeTool = TilemapTool::Brush;
                 }
@@ -2200,14 +2475,17 @@ void editor::TilemapEditWindow::drawViewportOverlay(SceneProject* sceneProject, 
                     const float u1 = (rd.rect.getX() + rd.rect.getWidth()) / texW;
                     const float v1 = (rd.rect.getY() + rd.rect.getHeight()) / texH;
 
-                    // Matches MeshSystem::createTilemap UV layout for flipY
-                    if (tilemap->flipY){
-                        drawList->AddImageQuad(texId, p0, p1, p2, p3,
-                                               ImVec2(u0, v1), ImVec2(u1, v1), ImVec2(u1, v0), ImVec2(u0, v0), tint);
-                    }else{
-                        drawList->AddImageQuad(texId, p0, p1, p2, p3,
-                                               ImVec2(u0, v0), ImVec2(u1, v0), ImVec2(u1, v1), ImVec2(u0, v1), tint);
+                    // Matches the UV layout of MeshSystem::createTilemap
+                    ImVec2 uv[4];
+                    for (int c = 0; c < 4; c++){
+                        bool atRight = (c == 1 || c == 2) != brushFlipH;
+                        bool atBottom = (c >= 2) != (tilemap->flipY != brushFlipV);
+                        if (brushFlipD){
+                            std::swap(atRight, atBottom);
+                        }
+                        uv[c] = ImVec2(atRight ? u1 : u0, atBottom ? v1 : v0);
                     }
+                    drawList->AddImageQuad(texId, p0, p1, p2, p3, uv[0], uv[1], uv[2], uv[3], tint);
                     drewTexture = true;
                 }
             }
@@ -2333,13 +2611,7 @@ void editor::TilemapEditWindow::drawViewportOverlay(SceneProject* sceneProject, 
         const ImU32 invalidBorder = IM_COL32(245, 95, 95, 230);
 
         auto previewCell = [&](int cx, int cy, int rectId){
-            Vector2 sz = cellSize;
-            if (autoCellSize && rectId >= 0 && static_cast<unsigned int>(rectId) < tilemap->numTilesRect){
-                const Rect& r = tilemap->tilesRect[rectId].rect;
-                if (r.getWidth() > 0.0f && r.getHeight() > 0.0f){
-                    sz = Vector2(r.getWidth(), r.getHeight());
-                }
-            }
+            const Vector2 sz = getBrushTileSize(*tilemap, rectId, cellSize);
             const float lx = static_cast<float>(cx) * cellSize.x;
             const float ly = static_cast<float>(cy) * cellSize.y;
             if (cx < 0 || cy < 0){

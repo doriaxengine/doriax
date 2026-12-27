@@ -3794,6 +3794,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         agg.maxSubmeshes        = std::max(agg.maxSubmeshes, values.maxSubmeshes);
         agg.maxTilemapTilesRect = std::max(agg.maxTilemapTilesRect, values.maxTilemapTilesRect);
         agg.maxTilemapTiles     = std::max(agg.maxTilemapTiles, values.maxTilemapTiles);
+        agg.maxTilemapFrames    = std::max(agg.maxTilemapFrames, values.maxTilemapFrames);
         agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
         agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
         agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
@@ -3824,6 +3825,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         {"MAX_SUBMESHES", capacity(agg.maxSubmeshes, MAX_SUBMESHES)},
         {"MAX_TILEMAP_TILESRECT", capacity(agg.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT)},
         {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
+        {"MAX_TILEMAP_FRAMES", capacity(agg.maxTilemapFrames, MAX_TILEMAP_FRAMES)},
         {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
         {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
         {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},

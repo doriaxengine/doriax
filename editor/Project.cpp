@@ -5248,6 +5248,7 @@ void editor::Project::setCapacities(const SceneMaxValues& capacities){
     this->capacities.maxSubmeshes = raised(capacities.maxSubmeshes, MAX_SUBMESHES);
     this->capacities.maxTilemapTilesRect = raised(capacities.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT);
     this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
+    this->capacities.maxTilemapFrames = raised(capacities.maxTilemapFrames, MAX_TILEMAP_FRAMES);
     this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
     this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
     this->capacities.maxContainerBoxes = raised(capacities.maxContainerBoxes, MAX_CONTAINER_BOXES);
@@ -6964,6 +6965,7 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         const TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
         maxValues.maxTilemapTilesRect = std::max(maxValues.maxTilemapTilesRect, tilemap.numTilesRect);
         maxValues.maxTilemapTiles = std::max(maxValues.maxTilemapTiles, tilemap.numTiles);
+        maxValues.maxTilemapFrames = std::max(maxValues.maxTilemapFrames, tilemap.numFrames);
     }
 
     auto bodies2d = registry->getComponentArray<Body2DComponent>();

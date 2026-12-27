@@ -1517,6 +1517,7 @@ void ProjectSettingsWindow::drawBuildSettings() {
                 drawCapacitySetting("Submeshes per Mesh", "##MaxSubmeshes", c.maxSubmeshes, MAX_SUBMESHES, "MAX_SUBMESHES");
                 drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
                 drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
+                drawCapacitySetting("Tilemap Frames", "##MaxTilemapFrames", c.maxTilemapFrames, MAX_TILEMAP_FRAMES, "MAX_TILEMAP_FRAMES");
                 drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
                 drawCapacitySetting("Container Boxes", "##MaxContainerBoxes", c.maxContainerBoxes, MAX_CONTAINER_BOXES, "MAX_CONTAINER_BOXES");
                 drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");

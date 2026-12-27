@@ -9188,6 +9188,11 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                                     "tiles[" + std::to_string(j) + "].rectId", rectId);
                             }
                         }
+                        std::vector<int> rectRemap(tilemap.numTilesRect);
+                        for (int j = 0; j < (int)rectRemap.size(); j++) {
+                            rectRemap[j] = (j == (int)i) ? -1 : (j > (int)i ? j - 1 : j);
+                        }
+                        ProjectUtils::remapTileFrames(multiCmd, project, sceneProject->id, entities[0], tilemap, rectRemap);
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "numTilesRect", (unsigned int)(tilemap.numTilesRect - 1));
                         editor::Command::seal(multiCmd);
@@ -9287,6 +9292,9 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
             RowSettings settingsTileFloat;
             settingsTileFloat.stepSize = 1.0f;
 
+            RowSettings settingsFlipD;
+            settingsFlipD.help = "Swaps rows and columns, before the other flips. With Flip Horizontal it is a 90° turn.";
+
             ListRows rows;
             for (unsigned int i = 0; i < tilemap.numTiles; i++) {
                 Texture* tileTex = nullptr;
@@ -9326,7 +9334,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     syncSubSelection(sceneProject, entities[0], (int)i, -1);
                 }
 
-                beginTable(cpType, getLabelSize("Position"), groupStr);
+                beginTable(cpType, getLabelSize("Flip Horizontal"), groupStr);
 
                 propertyHeader("Tile", -1, false, false);
                 {
@@ -9393,6 +9401,9 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     propertyRow(RowPropertyType::Vector2, cpType, prefix + ".position", "Position", sceneProject, entities, settingsTileFloat);
                     propertyRow(RowPropertyType::Float, cpType, prefix + ".width", "Width", sceneProject, entities, settingsTileFloat);
                     propertyRow(RowPropertyType::Float, cpType, prefix + ".height", "Height", sceneProject, entities, settingsTileFloat);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipH", "Flip Horizontal", sceneProject, entities);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipV", "Flip Vertical", sceneProject, entities);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipD", "Flip Diagonal", sceneProject, entities, settingsFlipD);
                 }
 
                 endTable();

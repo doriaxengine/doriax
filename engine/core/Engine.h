@@ -78,6 +78,10 @@
 #define MAX_TILEMAP_TILES 512
 #endif
 
+#ifndef MAX_TILEMAP_FRAMES
+#define MAX_TILEMAP_FRAMES 64
+#endif
+
 #ifndef MAX_CONTAINER_BOXES
 #define MAX_CONTAINER_BOXES 30
 #endif

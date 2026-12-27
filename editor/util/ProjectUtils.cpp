@@ -2826,6 +2826,9 @@ editor::Command* editor::ProjectUtils::buildDuplicateTileCmd(Project* project, u
     multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, dstPrefix + ".position", src.position + Vector2(10.0f, 10.0f));
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".width", src.width);
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".height", src.height);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipH", src.flipH);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipV", src.flipV);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipD", src.flipD);
 
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(newSlot + 1));
 
@@ -2855,6 +2858,9 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
         multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, dstPrefix + ".position", tilemap->tiles[j + 1].position);
         multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".width", tilemap->tiles[j + 1].width);
         multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".height", tilemap->tiles[j + 1].height);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipH", tilemap->tiles[j + 1].flipH);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipV", tilemap->tiles[j + 1].flipV);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipD", tilemap->tiles[j + 1].flipD);
     }
 
     // Clear last slot
@@ -2865,12 +2871,47 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
     multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, lastPrefix + ".position", Vector2(0, 0));
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, lastPrefix + ".width", 0.0f);
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, lastPrefix + ".height", 0.0f);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipH", false);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipV", false);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipD", false);
 
     // Decrement count
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(tilemap->numTiles - 1));
 
     editor::Command::seal(multiCmd);
     return multiCmd;
+}
+
+void editor::ProjectUtils::setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const std::vector<TileFrameData>& frames) {
+    ComponentType cpType = ComponentType::TilemapComponent;
+    for (size_t i = 0; i < frames.size(); i++) {
+        std::string prefix = "frames[" + std::to_string(i) + "]";
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".rectId", frames[i].rectId);
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".frameId", frames[i].frameId);
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".time", frames[i].time);
+    }
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFrames", (unsigned int)frames.size());
+}
+
+void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, const std::vector<int>& rectRemap) {
+    if (tilemap.numFrames == 0) {
+        return;
+    }
+
+    auto remap = [&](int rectId) {
+        return (rectId >= 0 && rectId < (int)rectRemap.size()) ? rectRemap[rectId] : -1;
+    };
+
+    std::vector<TileFrameData> frames;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        TileFrameData frame = tilemap.frames[i];
+        frame.rectId = remap(frame.rectId);
+        frame.frameId = remap(frame.frameId);
+        if (frame.rectId >= 0 && frame.frameId >= 0) {
+            frames.push_back(frame);
+        }
+    }
+    setTileFrames(multiCmd, project, sceneId, entity, frames);
 }
 
 editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex) {

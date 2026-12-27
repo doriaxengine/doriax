@@ -1942,6 +1942,9 @@ YAML::Node editor::Stream::encodeTileData(const TileData& tile) {
     node["position"] = encodeVector2(tile.position);
     node["width"] = tile.width;
     node["height"] = tile.height;
+    if (tile.flipH) node["flipH"] = tile.flipH;
+    if (tile.flipV) node["flipV"] = tile.flipV;
+    if (tile.flipD) node["flipD"] = tile.flipD;
     return node;
 }
 
@@ -1952,6 +1955,9 @@ TileData editor::Stream::decodeTileData(const YAML::Node& node) {
     if (node["position"]) tile.position = decodeVector2(node["position"]);
     if (node["width"]) tile.width = node["width"].as<float>();
     if (node["height"]) tile.height = node["height"].as<float>();
+    if (node["flipH"]) tile.flipH = node["flipH"].as<bool>();
+    if (node["flipV"]) tile.flipV = node["flipV"].as<bool>();
+    if (node["flipD"]) tile.flipD = node["flipD"].as<bool>();
     return tile;
 }
 
@@ -2172,6 +2178,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (capacities.maxSubmeshes) capacitiesNode["maxSubmeshes"] = capacities.maxSubmeshes;
     if (capacities.maxTilemapTilesRect) capacitiesNode["maxTilemapTilesRect"] = capacities.maxTilemapTilesRect;
     if (capacities.maxTilemapTiles) capacitiesNode["maxTilemapTiles"] = capacities.maxTilemapTiles;
+    if (capacities.maxTilemapFrames) capacitiesNode["maxTilemapFrames"] = capacities.maxTilemapFrames;
     if (capacities.maxExternalBuffers) capacitiesNode["maxExternalBuffers"] = capacities.maxExternalBuffers;
     if (capacities.maxSpriteFrames) capacitiesNode["maxSpriteFrames"] = capacities.maxSpriteFrames;
     if (capacities.maxContainerBoxes) capacitiesNode["maxContainerBoxes"] = capacities.maxContainerBoxes;
@@ -2556,6 +2563,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (capacitiesNode["maxSubmeshes"]) capacities.maxSubmeshes = capacitiesNode["maxSubmeshes"].as<unsigned int>();
         if (capacitiesNode["maxTilemapTilesRect"]) capacities.maxTilemapTilesRect = capacitiesNode["maxTilemapTilesRect"].as<unsigned int>();
         if (capacitiesNode["maxTilemapTiles"]) capacities.maxTilemapTiles = capacitiesNode["maxTilemapTiles"].as<unsigned int>();
+        if (capacitiesNode["maxTilemapFrames"]) capacities.maxTilemapFrames = capacitiesNode["maxTilemapFrames"].as<unsigned int>();
         if (capacitiesNode["maxExternalBuffers"]) capacities.maxExternalBuffers = capacitiesNode["maxExternalBuffers"].as<unsigned int>();
         if (capacitiesNode["maxSpriteFrames"]) capacities.maxSpriteFrames = capacitiesNode["maxSpriteFrames"].as<unsigned int>();
         if (capacitiesNode["maxContainerBoxes"]) capacities.maxContainerBoxes = capacitiesNode["maxContainerBoxes"].as<unsigned int>();
@@ -3020,6 +3028,7 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     maxValuesNode["maxSubmeshes"] = sceneProject->maxValues.maxSubmeshes;
     maxValuesNode["maxTilemapTilesRect"] = sceneProject->maxValues.maxTilemapTilesRect;
     maxValuesNode["maxTilemapTiles"] = sceneProject->maxValues.maxTilemapTiles;
+    maxValuesNode["maxTilemapFrames"] = sceneProject->maxValues.maxTilemapFrames;
     maxValuesNode["maxExternalBuffers"] = sceneProject->maxValues.maxExternalBuffers;
     maxValuesNode["maxSpriteFrames"] = sceneProject->maxValues.maxSpriteFrames;
     maxValuesNode["maxContainerBoxes"] = sceneProject->maxValues.maxContainerBoxes;
@@ -3180,6 +3189,7 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         if (maxValuesNode["maxSubmeshes"]) sceneProject->maxValues.maxSubmeshes = maxValuesNode["maxSubmeshes"].as<unsigned int>();
         if (maxValuesNode["maxTilemapTilesRect"]) sceneProject->maxValues.maxTilemapTilesRect = maxValuesNode["maxTilemapTilesRect"].as<unsigned int>();
         if (maxValuesNode["maxTilemapTiles"]) sceneProject->maxValues.maxTilemapTiles = maxValuesNode["maxTilemapTiles"].as<unsigned int>();
+        if (maxValuesNode["maxTilemapFrames"]) sceneProject->maxValues.maxTilemapFrames = maxValuesNode["maxTilemapFrames"].as<unsigned int>();
         if (maxValuesNode["maxExternalBuffers"]) sceneProject->maxValues.maxExternalBuffers = maxValuesNode["maxExternalBuffers"].as<unsigned int>();
         if (maxValuesNode["maxSpriteFrames"]) sceneProject->maxValues.maxSpriteFrames = maxValuesNode["maxSpriteFrames"].as<unsigned int>();
         if (maxValuesNode["maxContainerBoxes"]) sceneProject->maxValues.maxContainerBoxes = maxValuesNode["maxContainerBoxes"].as<unsigned int>();
@@ -6843,6 +6853,18 @@ YAML::Node editor::Stream::encodeTilemapComponent(const TilemapComponent& tilema
         node["tiles"] = tilesNode;
     }
 
+    YAML::Node framesNode;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        YAML::Node frameNode;
+        frameNode["rectId"] = tilemap.frames[i].rectId;
+        frameNode["frameId"] = tilemap.frames[i].frameId;
+        frameNode["time"] = tilemap.frames[i].time;
+        framesNode.push_back(frameNode);
+    }
+    if (framesNode.size() > 0) {
+        node["frames"] = framesNode;
+    }
+
     return node;
 }
 
@@ -6857,6 +6879,7 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
     tilemap.tiles = {};
     tilemap.numTilesRect = 0;
     tilemap.numTiles = 0;
+    tilemap.numFrames = 0;
 
     if (node["width"]) tilemap.width = decodePixelSize(node["width"]);
     if (node["height"]) tilemap.height = decodePixelSize(node["height"]);
@@ -6891,6 +6914,14 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
                 tilemap.numTiles++;
             }
         }
+    }
+
+    for (const YAML::Node& frameNode : node["frames"]) {
+        TileFrameData& frame = tilemap.frames[tilemap.numFrames++];
+        frame = TileFrameData{};
+        if (frameNode["rectId"]) frame.rectId = frameNode["rectId"].as<int>();
+        if (frameNode["frameId"]) frame.frameId = frameNode["frameId"].as<int>();
+        if (frameNode["time"]) frame.time = frameNode["time"].as<int>();
     }
 
     return tilemap;

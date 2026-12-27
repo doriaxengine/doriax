@@ -1462,9 +1462,18 @@ std::string editor::Factory::createTilemapComponent(int indentSpaces, EntityRegi
         code << ind << "tilemap.tiles[" << i << "].position = " << formatVector2(tilemap.tiles[i].position) << ";\n";
         code << ind << "tilemap.tiles[" << i << "].width = " << formatFloat(tilemap.tiles[i].width) << ";\n";
         code << ind << "tilemap.tiles[" << i << "].height = " << formatFloat(tilemap.tiles[i].height) << ";\n";
+        if (tilemap.tiles[i].flipH) code << ind << "tilemap.tiles[" << i << "].flipH = true;\n";
+        if (tilemap.tiles[i].flipV) code << ind << "tilemap.tiles[" << i << "].flipV = true;\n";
+        if (tilemap.tiles[i].flipD) code << ind << "tilemap.tiles[" << i << "].flipD = true;\n";
     }
     if (tilemap.numTiles > 0) {
         code << ind << "tilemap.numTiles = " << tilemap.numTiles << ";\n";
+    }
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        code << ind << "tilemap.frames[" << i << "] = {" << tilemap.frames[i].rectId << ", " << tilemap.frames[i].frameId << ", " << tilemap.frames[i].time << "};\n";
+    }
+    if (tilemap.numFrames > 0) {
+        code << ind << "tilemap.numFrames = " << tilemap.numFrames << ";\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "TilemapComponent", tilemapValue, assignExisting);
     return code.str();

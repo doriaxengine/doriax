@@ -3946,8 +3946,17 @@ void RenderSystem::setAnimationPaused(bool animationPaused){
     this->animationPaused = animationPaused;
 }
 
+double RenderSystem::getAnimationTime() const{
+    return animationTime;
+}
+
 void RenderSystem::resetAnimationTime(){
     animationTime = 0.0;
+
+    auto tilemaps = scene->getComponentArray<TilemapComponent>();
+    for (int i = 0; i < tilemaps->size(); i++){
+        tilemaps->getComponentFromIndex(i).needUpdateTilemap = true;
+    }
 
     auto waters = scene->getComponentArray<WaterComponent>();
     for (int i = 0; i < waters->size(); i++){

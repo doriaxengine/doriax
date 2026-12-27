@@ -939,6 +939,10 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getRect", 
             luabridge::overload<int>(&Tilemap::getRect),
             luabridge::overload<const std::string&>(&Tilemap::getRect))
+        .addFunction("setRectAnimation",
+            luabridge::overload<int, const std::vector<int>&, const std::vector<int>&>(&Tilemap::setRectAnimation),
+            luabridge::overload<int, int, int, int>(&Tilemap::setRectAnimation))
+        .addFunction("removeRectAnimation", &Tilemap::removeRectAnimation)
         .addFunction("addTile", 
             luabridge::overload<int, const std::string&, int, Vector2, float, float>(&Tilemap::addTile),
             luabridge::overload<const std::string&, int, Vector2, float, float>(&Tilemap::addTile),
@@ -952,6 +956,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getTile", 
             luabridge::overload<int>(&Tilemap::getTile),
             luabridge::overload<const std::string&>(&Tilemap::getTile))
+        .addFunction("setTileFlip", &Tilemap::setTileFlip)
         .addProperty("reserveTiles", &Tilemap::getReserveTiles, &Tilemap::setReserveTiles)
         .addFunction("getWidth", &Tilemap::getWidth)
         .addFunction("getHeight", &Tilemap::getHeight)

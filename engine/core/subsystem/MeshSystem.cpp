@@ -586,6 +586,36 @@ static unsigned int getTileSubmesh(const TileRectData& rectData, const MeshCompo
     return (rectData.submeshId >= 0 && (unsigned int)rectData.submeshId < mesh.numSubmeshes) ? rectData.submeshId : 0;
 }
 
+// the rect an animated rect shows, a frame of another texture is left out
+static int getShownRect(const TilemapComponent& tilemap, const MeshComponent& mesh, int rectId, double time, double& nextFrameTime){
+    unsigned int frame = 0;
+    while (frame < tilemap.numFrames && tilemap.frames[frame].rectId != rectId)
+        frame++;
+
+    int64_t duration = 0;
+    unsigned int end = frame;
+    for (; end < tilemap.numFrames && tilemap.frames[end].rectId == rectId; end++)
+        duration += std::max(tilemap.frames[end].time, 0);
+
+    if (frame == end)
+        return rectId;
+
+    if (duration > 0 && end - frame > 1){
+        const int64_t now = static_cast<int64_t>(time * 1000);
+        int64_t left = now % duration;
+        while (left >= tilemap.frames[frame].time)
+            left -= std::max(tilemap.frames[frame++].time, 0);
+        nextFrameTime = std::min(nextFrameTime, static_cast<double>(now + tilemap.frames[frame].time - left));
+    }
+
+    const int frameId = tilemap.frames[frame].frameId;
+    if (frameId < 0 || (unsigned int)frameId >= tilemap.numTilesRect ||
+            getTileSubmesh(tilemap.tilesRect[frameId], mesh) != getTileSubmesh(tilemap.tilesRect[rectId], mesh))
+        return rectId;
+
+    return frameId;
+}
+
 // the texture of the first submesh when its own is empty
 static Texture* getTileTexture(unsigned int submeshId, MeshComponent& mesh){
     Texture& texture = mesh.submeshes[submeshId].material.baseColorTexture;
@@ -1109,6 +1139,10 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
     std::vector<TilemapAcceptedTile> acceptedTiles;
     acceptedTiles.reserve(tilemap.numTiles);
 
+    const double time = scene->getSystem<RenderSystem>()->getAnimationTime();
+    std::vector<int> shownRects(tilemap.numTilesRect, -1);
+    tilemap.nextFrameTime = std::numeric_limits<double>::infinity();
+
     unsigned int numTiles = 0;
     unsigned int reserveTiles = tilemap.reserveTiles;
 
@@ -1150,9 +1184,12 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
         if (tilemap.height < tilemap.tiles[i].position.y + tilemap.tiles[i].height)
             tilemap.height = static_cast<unsigned int>(tilemap.tiles[i].position.y + tilemap.tiles[i].height);
 
-        TileRectData& rectData = tilemap.tilesRect[tilemap.tiles[i].rectId];
-        const unsigned int submeshId = getTileSubmesh(rectData, mesh);
-        Rect tileRect = rectData.rect;
+        const TileData& tile = tilemap.tiles[i];
+        const unsigned int submeshId = getTileSubmesh(tilemap.tilesRect[tile.rectId], mesh);
+        if (shownRects[tile.rectId] < 0){
+            shownRects[tile.rectId] = getShownRect(tilemap, mesh, tile.rectId, time, tilemap.nextFrameTime);
+        }
+        Rect tileRect = tilemap.tilesRect[shownRects[tile.rectId]].rect;
 
         Texture* tileTexture = getTileTexture(submeshId, mesh);
 
@@ -1175,17 +1212,20 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
             texCutRatioH = 1.0 / texHeight * tilemap.textureScaleFactor;
         }
 
+        const float left = tileRect.getX() + texCutRatioW;
+        const float right = tileRect.getX() + tileRect.getWidth() - texCutRatioW;
+        const float top = tileRect.getY() + texCutRatioH;
+        const float bottom = tileRect.getY() + tileRect.getHeight() - texCutRatioH;
+        const bool flipV = tilemap.flipY != tile.flipV;
+
         Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
-        if (tilemap.flipY){
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+texCutRatioH));
-        }else{
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
+        for (int v = 0; v < 4; v++){
+            bool atRight = (v == 1 || v == 2) != tile.flipH;
+            bool atBottom = (v >= 2) != flipV;
+            if (tile.flipD){
+                std::swap(atRight, atBottom);
+            }
+            mesh.buffer.addVector2(attTexcoord, Vector2(atRight ? right : left, atBottom ? bottom : top));
         }
 
         Attribute* attNormal = mesh.buffer.getAttribute(AttributeType::NORMAL);
@@ -1194,10 +1234,12 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
         mesh.buffer.addVector3(attNormal, Vector3(0.0f, 0.0f, 1.0f));
         mesh.buffer.addVector3(attNormal, Vector3(0.0f, 0.0f, 1.0f));
 
-        // flat +Z tiles with u along +X; handedness (w) follows the V direction,
-        // which flipY inverts
+        // flat +Z tiles with u along +X, or along Y with a diagonal flip;
+        // handedness (w) follows the V direction, which the flips invert
+        const float dirX = tile.flipH ? -1.0f : 1.0f;
+        const float dirY = flipV ? -1.0f : 1.0f;
         Attribute* attTangent = mesh.buffer.getAttribute(AttributeType::TANGENT);
-        Vector4 tangent = Vector4(1.0f, 0.0f, 0.0f, tilemap.flipY ? -1.0f : 1.0f);
+        Vector4 tangent = tile.flipD ? Vector4(0.0f, dirY, 0.0f, -dirX * dirY) : Vector4(dirX, 0.0f, 0.0f, dirX * dirY);
         mesh.buffer.addVector4(attTangent, tangent);
         mesh.buffer.addVector4(attTangent, tangent);
         mesh.buffer.addVector4(attTangent, tangent);
@@ -7291,7 +7333,7 @@ bool MeshSystem::createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent&
         mesh.numSubmeshes = 1;
     }
 
-    if (tilemap.texturesKey != getTexturesKey(mesh)){
+    if (tilemap.texturesKey != getTexturesKey(mesh) || scene->getSystem<RenderSystem>()->getAnimationTime() * 1000 >= tilemap.nextFrameTime){
         tilemap.needUpdateTilemap = true;
     }
 

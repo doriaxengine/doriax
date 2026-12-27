@@ -15,7 +15,8 @@ using namespace doriax;
 namespace {
 
 bool sameTile(const TileData& a, const TileData& b){
-    return a.name == b.name && a.rectId == b.rectId && a.position == b.position && a.width == b.width && a.height == b.height;
+    return a.name == b.name && a.rectId == b.rectId && a.position == b.position && a.width == b.width && a.height == b.height &&
+           a.flipH == b.flipH && a.flipV == b.flipV && a.flipD == b.flipD;
 }
 
 std::vector<std::string> changedTileProps(const std::vector<TileData>& before, const std::vector<TileData>& after){
@@ -34,6 +35,9 @@ std::vector<std::string> changedTileProps(const std::vector<TileData>& before, c
         props.push_back(prefix + ".position");
         props.push_back(prefix + ".width");
         props.push_back(prefix + ".height");
+        props.push_back(prefix + ".flipH");
+        props.push_back(prefix + ".flipV");
+        props.push_back(prefix + ".flipD");
     }
     return props;
 }
