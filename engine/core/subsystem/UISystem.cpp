@@ -196,9 +196,15 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     float y0 = texCutRatioH;
     float y1 = 1.0-texCutRatioH;
 
+    // margins that do not fit the image shrink, or the corners would cross
+    float marginWidth = (float)img.patchMarginLeft + img.patchMarginRight;
+    float marginHeight = (float)img.patchMarginTop + img.patchMarginBottom;
+    float fitX = marginWidth > layout.width ? layout.width / marginWidth : 1.0f;
+    float fitY = marginHeight > layout.height ? layout.height / marginHeight : 1.0f;
+
     // columns and rows of the nine patches
-    float posX[4] = {0, (float)img.patchMarginLeft, (float)layout.width - (float)img.patchMarginRight, (float)layout.width};
-    float posY[4] = {0, (float)img.patchMarginTop, (float)layout.height - (float)img.patchMarginBottom, (float)layout.height};
+    float posX[4] = {0, img.patchMarginLeft * fitX, layout.width - img.patchMarginRight * fitX, (float)layout.width};
+    float posY[4] = {0, img.patchMarginTop * fitY, layout.height - img.patchMarginBottom * fitY, (float)layout.height};
     float texX[4] = {x0, img.patchMarginLeft/(float)texWidth, x1-(img.patchMarginRight/(float)texWidth), x1};
     float texY[4] = {y0, img.patchMarginTop/(float)texHeight, y1-(img.patchMarginBottom/(float)texHeight), y1};
 
@@ -1433,8 +1439,8 @@ void UISystem::updateProgressbar(Entity entity, ProgressbarComponent& progressba
     filllayout.usingAnchors = true;
 
     if (ImageComponent* fillimg = scene->findComponent<ImageComponent>(progressbar.fill)){
-        // stretched, the fill image keeps the defaults
-        float amount = crop ? progressbar.value : 1.0f;
+        // stretched, the fill image keeps the defaults until it is empty
+        float amount = crop || progressbar.value == 0.0f ? progressbar.value : 1.0f;
         ImageFillDirection direction = crop && progressbar.type == ProgressbarType::VERTICAL ? ImageFillDirection::BOTTOM_TO_TOP : ImageFillDirection::LEFT_TO_RIGHT;
         if (fillimg->fillAmount != amount || fillimg->fillDirection != direction){
             fillimg->fillAmount = amount;
