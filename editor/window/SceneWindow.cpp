@@ -89,7 +89,7 @@ bool editor::SceneWindow::isFocused() const {
 
 void editor::SceneWindow::resetProjectState() {
     releasePlayKeys(0);
-    releasePlayMouseButtons(0, true);
+    releasePlayMouseButtons(0);
     for (const auto& entry : lookActive) {
         // Only one look can be active, and endLook only rewrites keys that exist
         if (entry.second) { endLook(entry.first); break; }
@@ -123,7 +123,7 @@ void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
         releasePlayKeys(0);
     }
     if (sceneId == playMouseSceneId) {
-        releasePlayMouseButtons(0, true);
+        releasePlayMouseButtons(0);
     }
     if (lookActive[sceneId]) {
         endLook(sceneId);
@@ -1201,7 +1201,7 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
     ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 }
 
-void editor::SceneWindow::releasePlayMouseButtons(int mods, bool cancelTouch){
+void editor::SceneWindow::releasePlayMouseButtons(int mods){
     float x = playMousePos.x;
     float y = playMousePos.y;
     // The engine drops events outside the view rect, so keep the synthetic release inside it
@@ -1211,12 +1211,10 @@ void editor::SceneWindow::releasePlayMouseButtons(int mods, bool cancelTouch){
         y = std::clamp(y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
     }
     for (int button : playPressedMouseButtons){
-        if (!project->isSimulateTouch()) {
-            Engine::systemMouseUp(button, x, y, mods);
-        } else if (cancelTouch) {
+        if (project->isSimulateTouch()) {
             Engine::systemTouchCancel(0);
         } else {
-            Engine::systemTouchEnd(0, x, y);
+            Engine::systemMouseUp(button, x, y, mods);
         }
     }
     playPressedMouseButtons.clear();
@@ -1393,8 +1391,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 }
             }
         } else if (playMouseSceneId == sceneProject->id) {
-            // a finger that slides off a screen ends its touch
-            releasePlayMouseButtons(mods, false);
+            releasePlayMouseButtons(mods);
         }
         if (playMouseSceneId == sceneProject->id) {
             playMouseClaimed = true;
@@ -1422,7 +1419,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     } else {
         // Play stopped, paused or detached with input still held
         if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
-        if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods, true);
+        if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);
         if (playMouseInsideId == sceneProject->id) {
             playMouseInsideId = NULL_PROJECT_SCENE;
             Engine::systemMouseLeave();
@@ -3380,7 +3377,7 @@ void editor::SceneWindow::show() {
         releasePlayKeys(0);
     }
     if (!playMouseClaimed && !playPressedMouseButtons.empty()) {
-        releasePlayMouseButtons(0, true);
+        releasePlayMouseButtons(0);
     }
 
     Backend::setGameCursorInSceneRect(gameCursorInSceneRect);

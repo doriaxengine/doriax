@@ -105,7 +105,7 @@ namespace doriax::editor {
         void sceneEventHandler(SceneProject* sceneProject);
         void forwardPlayKeyboardInput(ImGuiIO& io, int mods);
         void releasePlayKeys(int mods);
-        void releasePlayMouseButtons(int mods, bool cancelTouch);
+        void releasePlayMouseButtons(int mods);
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);
 
