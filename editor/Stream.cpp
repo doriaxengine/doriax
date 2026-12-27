@@ -6786,6 +6786,8 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     // In particular, Stop must not apply a play-time frame over the restored UVs.
     sprite.pixelFrameRect = Rect();
     sprite.needUpdateFrameRect = false;
+    // only written when not empty
+    sprite.numFramesRect = 0;
 
     if (node["width"]) sprite.width = decodePixelSize(node["width"]);
     if (node["height"]) sprite.height = decodePixelSize(node["height"]);
@@ -6850,6 +6852,11 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
     if (oldTilemap) {
         tilemap = *oldTilemap;
     }
+
+    // the lists are only written when they are not empty
+    tilemap.tiles = {};
+    tilemap.numTilesRect = 0;
+    tilemap.numTiles = 0;
 
     if (node["width"]) tilemap.width = decodePixelSize(node["width"]);
     if (node["height"]) tilemap.height = decodePixelSize(node["height"]);
