@@ -2686,7 +2686,8 @@ void UISystem::update(double dt){
 
     // lifted fingers, the next ones can have other ids
     for (auto it = pointers.begin(); it != pointers.end();){
-        const bool idle = it->first != MOUSE_POINTER && it->second.hovered == NULL_ENTITY && it->second.pressed == NULL_ENTITY;
+        const Pointer& pointer = it->second;
+        const bool idle = it->first != MOUSE_POINTER && pointer.hovered == NULL_ENTITY && pointer.pressed == NULL_ENTITY && pointer.draggedView == NULL_ENTITY;
         it = idle ? pointers.erase(it) : std::next(it);
     }
 
@@ -4424,8 +4425,7 @@ void UISystem::eventOnPointerCancel(int pointerId){
         return;
 
     const Vector2 pos = it->second.lastPos;
-    if (it->second.pressed != NULL_ENTITY)
-        releasePointer(it->second, pos.x, pos.y, false);
+    releasePointer(it->second, pos.x, pos.y, false);
     eventOnPointerLeave(pointerId);
 }
 
