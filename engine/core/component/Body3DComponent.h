@@ -109,6 +109,8 @@ namespace doriax{
         BodyType type = BodyType::STATIC;
         Body3DMotionQuality motionQuality = Body3DMotionQuality::DISCRETE;
         float gravityFactor = 1.0f;
+        float friction = 0.2f;
+        float restitution = 0.0f;
         // in Water: 1 is neutral, more floats, less sinks, 0 ignores the water
         float buoyancy = 0.0f;
         float waterDrag = 0.5f;

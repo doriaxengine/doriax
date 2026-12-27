@@ -1614,6 +1614,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("type", &Body3DComponent::type, &Body3DComponent::type)
         .addProperty("motionQuality", &Body3DComponent::motionQuality, &Body3DComponent::motionQuality)
         .addProperty("gravityFactor", &Body3DComponent::gravityFactor, &Body3DComponent::gravityFactor)
+        .addProperty("friction", &Body3DComponent::friction, &Body3DComponent::friction)
+        .addProperty("restitution", &Body3DComponent::restitution, &Body3DComponent::restitution)
         .addProperty("buoyancy", &Body3DComponent::buoyancy, &Body3DComponent::buoyancy)
         .addProperty("waterDrag", &Body3DComponent::waterDrag, &Body3DComponent::waterDrag)
         .addProperty("waterAngularDrag", &Body3DComponent::waterAngularDrag, &Body3DComponent::waterAngularDrag)

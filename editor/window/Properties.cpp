@@ -12471,12 +12471,16 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     settingsMotionQuality.enumEntries = &entriesBody3DMotionQuality;
 
     RowSettings settingsBodyValue;
+    RowSettings settingsSurface;
+    settingsSurface.stepSize = 0.01f;
 
     beginTable(cpType, getLabelSize("Motion Quality"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
     propertyRow(RowPropertyType::Enum, cpType, "motionQuality", "Motion Quality", sceneProject, entities, settingsMotionQuality);
     propertyRow(RowPropertyType::Bool, cpType, "sensor", "Sensor", sceneProject, entities, settingsBodyValue);
     propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsBodyValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "friction", "Friction", sceneProject, entities, settingsSurface);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "restitution", "Restitution", sceneProject, entities, settingsSurface);
     propertyRow(RowPropertyType::Bool, cpType, "overrideMassProperties", "Override Mass", sceneProject, entities, settingsBodyValue);
 
     if (body.overrideMassProperties) {

@@ -1315,6 +1315,12 @@ namespace {
         if (propertyName == "gravityFactor") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.gravityFactor, (void*)&comp->gravityFactor};
         }
+        if (propertyName == "friction") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.friction, (void*)&comp->friction};
+        }
+        if (propertyName == "restitution") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.restitution, (void*)&comp->restitution};
+        }
         if (propertyName == "buoyancy") {
             return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody3D.buoyancy, (void*)&comp->buoyancy};
         }
@@ -3170,6 +3176,8 @@ namespace {
         ps["motionQuality"] = {PropertyType::Enum, UpdateFlags_Body3D, (void*)&def.motionQuality, compRef ? (void*)&comp->motionQuality : nullptr};
         ps["sensor"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.sensor, compRef ? (void*)&comp->sensor : nullptr};
         ps["gravityFactor"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.gravityFactor, compRef ? (void*)&comp->gravityFactor : nullptr};
+        ps["friction"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.friction, compRef ? (void*)&comp->friction : nullptr};
+        ps["restitution"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.restitution, compRef ? (void*)&comp->restitution : nullptr};
         ps["buoyancy"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.buoyancy, compRef ? (void*)&comp->buoyancy : nullptr};
         ps["waterDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterDrag, compRef ? (void*)&comp->waterDrag : nullptr};
         ps["waterAngularDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterAngularDrag, compRef ? (void*)&comp->waterAngularDrag : nullptr};
