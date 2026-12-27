@@ -1396,7 +1396,7 @@ bool isAssetPathProperty(const std::string& propertyName) {
     return propertyName == "filename";
 }
 
-Json propertyValueToJson(Project* project, const std::string& propertyName, const PropertyData& property) {
+Json propertyValueToJson(Project* project, ComponentType component, const std::string& propertyName, const PropertyData& property) {
     if (!property.ref) return Json();
     switch (property.type) {
         case PropertyType::Bool:
@@ -1466,6 +1466,13 @@ Json propertyValueToJson(Project* project, const std::string& propertyName, cons
         case PropertyType::Custom:
             if (propertyName.find("shaderUniforms") != std::string::npos || propertyName == "shaderParameters") {
                 return shaderUniformValuesJson(*static_cast<ShaderUniformValues*>(property.ref));
+            }
+            if (component == ComponentType::Occluder2DComponent && propertyName == "points") {
+                Json points = Json::array();
+                for (const Vector2& point : *static_cast<std::vector<Vector2>*>(property.ref)) {
+                    points.push_back(vector2Json(point));
+                }
+                return points;
             }
             if (propertyName == "bursts") {
                 Json bursts = Json::array();
@@ -2104,6 +2111,20 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
         }
         case PropertyType::Material:
         case PropertyType::Custom:
+            if (component == ComponentType::Occluder2DComponent && propertyName == "points") {
+                if (!valueFieldPresent(args, "points_value") || !args["points_value"].is_array()) {
+                    error = "Property requires points_value.";
+                    return nullptr;
+                }
+                std::vector<Vector2> points;
+                for (const Json& item : args["points_value"]) {
+                    if (!parseVector2(item, points.emplace_back())) {
+                        error = "Each point must be a Vector2 object.";
+                        return nullptr;
+                    }
+                }
+                return new PropertyCmd<std::vector<Vector2>>(project, sceneId, entity, component, propertyName, points, onChanged);
+            }
             if (propertyName == "bursts" || propertyName == "colorGradient") {
                 return buildParticleListCommand(project, sceneId, entity, component, propertyName, args, error, onChanged);
             }
@@ -2948,7 +2969,7 @@ ActionResult EditorActionExecutor::inspectEntity(const Json& arguments) {
             Json props = Json::object();
             for (const auto& [propName, prop] : Catalog::findEntityProperties(sceneProject->scene, entity, type)) {
                 if (isUnusedSubmeshProperty(sceneProject->scene, entity, propName)) continue;
-                props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, propName, prop)}};
+                props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, type, propName, prop)}};
             }
             comp["properties"] = props;
         }
@@ -2987,7 +3008,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
     Json props = Json::object();
     for (const auto& [propName, prop] : properties) {
         if (isUnusedSubmeshProperty(sceneProject->scene, entity, propName)) continue;
-        props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, propName, prop)}};
+        props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, component, propName, prop)}};
     }
 
     Json data = {{"scene_id", sceneId},
@@ -8628,7 +8649,7 @@ ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
             // a list with a gap would not line up with the ids
             if (!property.ref) return failResult(field.name + " is not a property of entity " + std::to_string(entity) + ".");
             if (field.type.empty()) field.type = propertyTypeName(property.type);
-            field.values.push_back(propertyValueToJson(project, field.property, property));
+            field.values.push_back(propertyValueToJson(project, field.component, field.property, property));
         }
     }
 
