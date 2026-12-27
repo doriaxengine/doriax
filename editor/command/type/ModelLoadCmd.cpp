@@ -11,7 +11,9 @@
 #include "subsystem/MeshSystem.h"
 #include "Backend.h"
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -203,19 +205,42 @@ static bool isAtPose(const Transform& transform, const Matrix4& pose) {
         std::abs(transform.rotation.dot(rotation)) >= 1.0f - 1e-5f;
 }
 
-// By the scene alone: keeping parts nothing points at does no harm
-static bool isSceneReferenced(const fs::path& file, uint32_t sceneId) {
+// Entities of a scene that the file of a closed scene points at, NULL_ENTITY if it may be any
+static const std::set<Entity>& getFileReferences(const fs::path& file, uint32_t sceneId) {
+    // every instance of a changed model asks, the file is read once
+    static std::map<std::pair<fs::path, uint32_t>, std::pair<fs::file_time_type, std::set<Entity>>> known;
+    std::error_code ec;
+    const fs::file_time_type time = fs::last_write_time(file, ec);
+    auto [entry, added] = known.try_emplace({file, sceneId});
+    std::set<Entity>& references = entry->second.second;
+    if (!added && entry->second.first == time) {
+        return references;
+    }
+    entry->second.first = time;
+    references.clear();
+
+    // a script property has its value some lines above its sceneId
     std::ifstream stream(file, std::ios::binary);
-    const std::string reference = "sceneId: " + std::to_string(sceneId);
+    const std::string scene = "sceneId: " + std::to_string(sceneId);
+    Entity value = NULL_ENTITY;
     for (std::string line; std::getline(stream, line);) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        if (line.size() >= reference.size() && line.compare(line.size() - reference.size(), reference.size(), reference) == 0) {
-            return true;
+        const size_t key = line.find_first_not_of(" -");
+        if (key == std::string::npos) {
+            continue;
+        }
+        if (line.find('-') < key) {
+            value = NULL_ENTITY;
+        }
+        if (line.compare(key, 7, "value: ") == 0) {
+            value = static_cast<Entity>(std::strtoul(line.c_str() + key + 7, nullptr, 10));
+        } else if (line.compare(key, std::string::npos, scene) == 0) {
+            references.insert(value);
         }
     }
-    return false;
+    return references;
 }
 
 // A script, joint or clip of the user that points at a part, also from another scene
@@ -232,7 +257,11 @@ static bool arePartsReferenced(editor::Project* project, uint32_t sceneId, const
         const bool sameScene = relatedId == sceneId;
         Scene* scene = sceneProject->scene;
         if (!scene) {
-            if (!sceneProject->filepath.empty() && isSceneReferenced(project->getProjectPath() / sceneProject->filepath, sceneId)) {
+            if (sceneProject->filepath.empty()) {
+                continue;
+            }
+            const std::set<Entity>& references = getFileReferences(project->getProjectPath() / sceneProject->filepath, sceneId);
+            if (references.count(NULL_ENTITY) || std::any_of(own.begin(), own.end(), [&](Entity part) { return references.count(part) > 0; })) {
                 return true;
             }
             continue;
@@ -264,8 +293,6 @@ static bool arePartsReferenced(editor::Project* project, uint32_t sceneId, const
     return false;
 }
 
-// Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
-// are as the file has them, which follow it when they are kept.
 // What the scene has of the file, which may have changed while closed
 static MeshSystem::ModelTrackSources getSceneTrackSources(Scene* scene, const ModelComponent& model) {
     MeshSystem::ModelTrackSources sources = MeshSystem::getModelTrackSources(model);
@@ -296,6 +323,8 @@ static MeshSystem::ModelTrackSources getSceneTrackSources(Scene* scene, const Mo
     return sources;
 }
 
+// Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
+// are as the file has them, which follow it when they are kept.
 bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelComponent& model) {
     Scene* scene = sceneProject->scene;
     const bool flat = model.nodesIdMapping.empty();
