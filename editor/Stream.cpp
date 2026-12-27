@@ -1032,6 +1032,7 @@ std::string editor::Stream::scalingModeToString(Scaling mode) {
         case Scaling::CROP: return "crop";
         case Scaling::STRETCH: return "stretch";
         case Scaling::NATIVE: return "native";
+        case Scaling::EXPAND: return "expand";
         default: return "fitwidth";
     }
 }
@@ -1043,6 +1044,7 @@ Scaling editor::Stream::stringToScalingMode(const std::string& str) {
     if (str == "crop") return Scaling::CROP;
     if (str == "stretch") return Scaling::STRETCH;
     if (str == "native") return Scaling::NATIVE;
+    if (str == "expand") return Scaling::EXPAND;
     return Scaling::FITWIDTH;
 }
 

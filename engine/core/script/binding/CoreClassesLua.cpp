@@ -421,6 +421,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addVariable("FITHEIGHT", Scaling::FITHEIGHT)
         .addVariable("LETTERBOX", Scaling::LETTERBOX)
         .addVariable("CROP", Scaling::CROP)
+        .addVariable("EXPAND", Scaling::EXPAND)
         .addVariable("STRETCH", Scaling::STRETCH)
         .addVariable("NATIVE", Scaling::NATIVE)
         .endNamespace();

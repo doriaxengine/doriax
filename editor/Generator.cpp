@@ -2533,6 +2533,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         case Scaling::CROP:      mainContent += "    Engine::setScalingMode(Scaling::CROP);\n"; break;
         case Scaling::STRETCH:   mainContent += "    Engine::setScalingMode(Scaling::STRETCH);\n"; break;
         case Scaling::NATIVE:    mainContent += "    Engine::setScalingMode(Scaling::NATIVE);\n"; break;
+        case Scaling::EXPAND:    mainContent += "    Engine::setScalingMode(Scaling::EXPAND);\n"; break;
     }
 
     // Texture strategy

@@ -22,8 +22,8 @@
 
 namespace doriax::editor {
 
-static const char* scalingModeNames[] = { "Fit Width", "Fit Height", "Letterbox", "Crop", "Stretch", "Native" };
-static const Scaling scalingModeValues[] = { Scaling::FITWIDTH, Scaling::FITHEIGHT, Scaling::LETTERBOX, Scaling::CROP, Scaling::STRETCH, Scaling::NATIVE };
+static const char* scalingModeNames[] = { "Fit Width", "Fit Height", "Expand", "Letterbox", "Crop", "Stretch", "Native" };
+static const Scaling scalingModeValues[] = { Scaling::FITWIDTH, Scaling::FITHEIGHT, Scaling::EXPAND, Scaling::LETTERBOX, Scaling::CROP, Scaling::STRETCH, Scaling::NATIVE };
 static const int scalingModeCount = sizeof(scalingModeValues) / sizeof(scalingModeValues[0]);
 
 static const char* textureStrategyNames[] = { "Resize", "None" };
@@ -739,6 +739,7 @@ static void drawScalingPreview(Scaling mode, int canvasWidth, int canvasHeight) 
         case Scaling::FITHEIGHT:
             scaleX = scaleY = vh / baseH;
             break;
+        case Scaling::EXPAND:
         case Scaling::LETTERBOX: {
             float s = (vw / baseW < vh / baseH) ? vw / baseW : vh / baseH;
             scaleX = scaleY = s;

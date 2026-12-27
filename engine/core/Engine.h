@@ -176,7 +176,8 @@ namespace doriax {
         LETTERBOX,
         CROP,
         STRETCH,
-        NATIVE
+        NATIVE,
+        EXPAND
     };
 
     // texture power of two strategy

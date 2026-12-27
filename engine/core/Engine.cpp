@@ -1064,11 +1064,13 @@ void Engine::calculateCanvas(){
 
     //When canvas size is changed
     if (screenWidth != 0 && screenHeight != 0){
-        if (scalingMode == Scaling::FITWIDTH){
+        // expand is the fit that shows the whole canvas
+        const bool isNarrower = (int64_t)screenWidth * preferredCanvasHeight < (int64_t)screenHeight * preferredCanvasWidth;
+        if (scalingMode == Scaling::FITWIDTH || (scalingMode == Scaling::EXPAND && isNarrower)){
             Engine::canvasWidth = preferredCanvasWidth;
             Engine::canvasHeight = screenHeight * preferredCanvasWidth / screenWidth;
         }
-        if (scalingMode == Scaling::FITHEIGHT){
+        if (scalingMode == Scaling::FITHEIGHT || (scalingMode == Scaling::EXPAND && !isNarrower)){
             Engine::canvasHeight = preferredCanvasHeight;
             Engine::canvasWidth = screenWidth * preferredCanvasHeight / screenHeight;
         }
@@ -1252,7 +1254,7 @@ Vector2 Engine::getIntegerScaleSize(){
     return Vector2((float)mainScene->getFixedResolutionWidth(), (float)mainScene->getFixedResolutionHeight());
 }
 
-// fit modes fill their free side, crop covers, the others add bars
+// fit modes fill their free side, expand fills both, crop covers, the others add bars
 bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height){
     width = (int)integerScaleSize.x;
     height = (int)integerScaleSize.y;
@@ -1269,6 +1271,10 @@ bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int&
         scale = std::max((screenWidth + width - 1) / width, (screenHeight + height - 1) / height);
     }else{
         scale = std::min(screenWidth / width, screenHeight / height);
+        if (scalingMode == Scaling::EXPAND && scale >= 1){
+            width = screenWidth / scale;
+            height = screenHeight / scale;
+        }
     }
 
     return scale >= 1 && width > 0 && height > 0;

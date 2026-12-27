@@ -8279,7 +8279,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     const std::string mode = hasScaling ? lower(arguments["scaling_mode"].get<std::string>()) : std::string();
     const Scaling scaling = Stream::stringToScalingMode(mode);
     if (hasScaling && Stream::scalingModeToString(scaling) != mode) {
-        return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, letterbox, crop, stretch, or native.");
+        return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, expand, letterbox, crop, stretch, or native.");
     }
     const bool hasStrategy = arguments.contains("texture_strategy") && arguments["texture_strategy"].is_string();
     const std::string strategy = hasStrategy ? lower(arguments["texture_strategy"].get<std::string>()) : std::string();
