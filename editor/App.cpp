@@ -3571,7 +3571,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v135: the empty pixels of texts and images write no depth.
     // v136: GPU culling leaves out the instances that cannot shadow the view.
     // v137: the base of a terrain has a blending height.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v137";
+    // v138: turned points do not show the next pictures of an atlas.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v138";
 }
 
 void editor::App::pushTabNotificationStyle(){

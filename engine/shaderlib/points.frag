@@ -47,6 +47,9 @@ vec4 getVertexColor(){
    return color;
 }
 
+// the corners of a turned point, where an atlas has the next pictures
+bool outsideTexture = false;
+
 // from the top left corner, also in a Y-flipped pass
 vec2 getPointCoord(){
     vec2 coord = gl_PointCoord;
@@ -56,6 +59,7 @@ vec2 getPointCoord(){
         if (v_pointrotation != 0.0){
             coord = vec2(cos(v_pointrotation) * (coord.x - 0.5) + sin(v_pointrotation) * (coord.y - 0.5) + 0.5,
                          cos(v_pointrotation) * (coord.y - 0.5) - sin(v_pointrotation) * (coord.x - 0.5) + 0.5);
+            outsideTexture = any(greaterThan(abs(coord - 0.5), vec2(0.5)));
         }
         #ifdef HAS_TEXTURERECT
             coord = coord * v_texturerect.zw + v_texturerect.xy;
@@ -105,6 +109,10 @@ void main() {
     #else
         vec4 color = getBaseColor();
     #endif
+
+    // after the texture, whose derivatives a discarded neighbor would spoil
+    if (outsideTexture)
+        discard;
 
     g_finalColor = (vec4(linearTosRGB(color.rgb), color.a));
 }
