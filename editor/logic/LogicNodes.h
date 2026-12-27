@@ -88,6 +88,8 @@ namespace doriax::editor {
         static const std::vector<std::string>& getEnumMembers(const std::string& type);
         // classes built as Object(self.scene, self.entity)
         static bool isEntityClass(const std::string& type);
+        // an entity in general read as one of those, or the reverse
+        static bool isEntityCast(const std::string& fromType, const std::string& toType);
 
     private:
         LogicNodes();
