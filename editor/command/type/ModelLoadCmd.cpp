@@ -201,13 +201,46 @@ static bool isAtPose(const Transform& transform, const Matrix4& pose) {
         std::abs(transform.rotation.dot(rotation)) >= 1.0f - 1e-5f;
 }
 
+// A script, a joint or a clip of the user that points at one of the parts
+static bool arePartsReferenced(editor::SceneProject* sceneProject, const ModelComponent& model) {
+    Scene* scene = sceneProject->scene;
+    std::vector<Entity> own;
+    editor::ProjectUtils::collectModelEntities(scene, model, own);
+    const std::unordered_set<Entity> parts(own.begin(), own.end());
+
+    for (Entity candidate : sceneProject->entities) {
+        if (parts.count(candidate)) {
+            continue;
+        }
+        for (editor::ComponentType type : editor::Catalog::findComponents(scene, candidate)) {
+            if (type == editor::ComponentType::ModelComponent) { // the nodes of its own load
+                continue;
+            }
+            for (const auto& [name, property] : editor::Catalog::findEntityProperties(scene, candidate, type)) {
+                Entity target = NULL_ENTITY;
+                if (property.ref && property.type == editor::PropertyType::Entity) {
+                    target = *static_cast<Entity*>(property.ref);
+                } else if (property.ref && property.type == editor::PropertyType::EntityReference) {
+                    const EntityReference& reference = *static_cast<EntityReference*>(property.ref);
+                    target = reference.sceneId == 0 ? reference.entity : NULL_ENTITY;
+                }
+                if (target != NULL_ENTITY && parts.count(target)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 // Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
 // are as the file has them, which follow it when they are kept.
 bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelComponent& model) {
     Scene* scene = sceneProject->scene;
     const bool flat = model.nodesIdMapping.empty();
     bool edited = (flat && ProjectUtils::hasCustomMeshParenting(scene, entity)) ||
-        (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities));
+        (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities)) ||
+        arePartsReferenced(sceneProject, model);
 
     for (const auto& [part, pose] : scene->getSystem<MeshSystem>()->getModelNodePoses(entity, model)) {
         if (isAtPose(scene->getComponent<Transform>(part), pose)) {
