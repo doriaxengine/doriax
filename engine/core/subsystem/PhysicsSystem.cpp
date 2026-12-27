@@ -2441,7 +2441,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     settings.mMotionQuality = getBody3DMotionQualityToJolt(body.motionQuality);
     settings.mIsSensor = body.sensor;
     settings.mGravityFactor = body.gravityFactor;
-    settings.mFriction = body.friction;
+    settings.mFriction = std::max(body.friction, 0.0f);
     settings.mRestitution = body.restitution;
     settings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(body.allowedDOFs);
 
@@ -3857,7 +3857,7 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     settings.mUserData = entity;
     settings.mNumIterations = std::max(softBody.iterations, 1u);
     settings.mLinearDamping = std::max(softBody.damping, 0.0f);
-    settings.mFriction = softBody.friction;
+    settings.mFriction = std::max(softBody.friction, 0.0f);
     settings.mRestitution = softBody.restitution;
     settings.mPressure = softBody.pressure;
     settings.mGravityFactor = softBody.gravityFactor;
@@ -4140,7 +4140,7 @@ void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBod
         motion->SetGravityFactor(softBody.gravityFactor);
         motion->SetVertexRadius(std::max(softBody.vertexRadius, 0.0f));
         motion->SetFacesDoubleSided(softBody.pressure <= 0.0f);
-        body.SetFriction(softBody.friction);
+        body.SetFriction(std::max(softBody.friction, 0.0f));
         body.SetRestitution(softBody.restitution);
 
         const JPH::RMat44 center = body.GetCenterOfMassTransform();
@@ -4436,7 +4436,7 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         body.mMotionType = (ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
         body.mAllowDynamicOrKinematic = true;
         body.mObjectLayer = getObjectLayer3D(ragdoll.categoryBits, ragdoll.maskBits);
-        body.mFriction = ragdoll.friction;
+        body.mFriction = std::max(ragdoll.friction, 0.0f);
         body.mRestitution = ragdoll.restitution;
         body.mLinearDamping = std::max(ragdoll.linearDamping, 0.0f);
         body.mAngularDamping = std::max(ragdoll.angularDamping, 0.0f);

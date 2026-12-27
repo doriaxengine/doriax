@@ -741,9 +741,9 @@ void Body3D::setFriction(float friction){
         Log::warn("Friction should not be negative, 0 = no friction");
     }
 
-    body.friction = friction;
+    body.friction = std::max(friction, 0.0f);
     if (!body.body.IsInvalid()){
-        getBodyInterface().SetFriction(body.body, friction);
+        getBodyInterface().SetFriction(body.body, body.friction);
     }
 }
 
