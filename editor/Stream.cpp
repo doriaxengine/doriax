@@ -8562,6 +8562,12 @@ YAML::Node editor::Stream::encodeJoint2DComponent(const Joint2DComponent& joint)
     node["target"] = encodeVector2(joint.target);
     node["autoAnchors"] = joint.autoAnchors;
     node["rope"] = joint.rope;
+    node["limitsEnabled"] = joint.limitsEnabled;
+    node["limitsMin"] = joint.limitsMin;
+    node["limitsMax"] = joint.limitsMax;
+    node["motorEnabled"] = joint.motorEnabled;
+    node["motorTargetVelocity"] = joint.motorTargetVelocity;
+    node["motorMaxForce"] = joint.motorMaxForce;
 
     return node;
 }
@@ -8582,6 +8588,12 @@ Joint2DComponent editor::Stream::decodeJoint2DComponent(const YAML::Node& node, 
     if (node["target"]) joint.target = decodeVector2(node["target"]);
     if (node["autoAnchors"]) joint.autoAnchors = node["autoAnchors"].as<bool>();
     if (node["rope"]) joint.rope = node["rope"].as<bool>();
+    if (node["limitsEnabled"]) joint.limitsEnabled = node["limitsEnabled"].as<bool>();
+    if (node["limitsMin"]) joint.limitsMin = node["limitsMin"].as<float>();
+    if (node["limitsMax"]) joint.limitsMax = node["limitsMax"].as<float>();
+    if (node["motorEnabled"]) joint.motorEnabled = node["motorEnabled"].as<bool>();
+    if (node["motorTargetVelocity"]) joint.motorTargetVelocity = node["motorTargetVelocity"].as<float>();
+    if (node["motorMaxForce"]) joint.motorMaxForce = node["motorMaxForce"].as<float>();
 
     if (oldJoint && b2Joint_IsValid(oldJoint->joint)) {
         joint.needUpdateJoint = true;

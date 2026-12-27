@@ -2239,6 +2239,12 @@ std::string editor::Factory::createJoint2DComponent(int indentSpaces, EntityRegi
     code << ind << "joint2d.target = " << formatVector2(joint.target) << ";\n";
     code << ind << "joint2d.autoAnchors = " << formatBool(joint.autoAnchors) << ";\n";
     code << ind << "joint2d.rope = " << formatBool(joint.rope) << ";\n";
+    code << ind << "joint2d.limitsEnabled = " << formatBool(joint.limitsEnabled) << ";\n";
+    code << ind << "joint2d.limitsMin = " << formatFloat(joint.limitsMin) << ";\n";
+    code << ind << "joint2d.limitsMax = " << formatFloat(joint.limitsMax) << ";\n";
+    code << ind << "joint2d.motorEnabled = " << formatBool(joint.motorEnabled) << ";\n";
+    code << ind << "joint2d.motorTargetVelocity = " << formatFloat(joint.motorTargetVelocity) << ";\n";
+    code << ind << "joint2d.motorMaxForce = " << formatFloat(joint.motorMaxForce) << ";\n";
     code << ind << "joint2d.needUpdateJoint = " << formatBool(joint.needUpdateJoint) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "Joint2DComponent", "joint2d", assignExisting);
     return code.str();

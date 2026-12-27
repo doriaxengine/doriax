@@ -51,6 +51,12 @@ namespace {
     }
 
 #ifdef DORIAX_PHYSICS_2D
+    // the motor speed that ends a step inside the limits
+    float getSpeedInLimits(float speed, float position, float lower, float upper, float step){
+        const float fastest = std::abs(speed);
+        return std::clamp(speed, std::clamp((lower - position) / step, -fastest, fastest), std::clamp((upper - position) / step, -fastest, fastest));
+    }
+
     // moved since physics placed it, Box2D does not own Z
     bool movedXY(const Transform& transform, const Body2DComponent& body){
         return transform.worldPosition.x != body.syncedPosition.x || transform.worldPosition.y != body.syncedPosition.y;
@@ -5156,6 +5162,7 @@ bool PhysicsSystem::loadRevoluteJoint2D(Entity entity, Joint2DComponent& joint, 
 
         joint.joint = b2CreateRevoluteJoint(world2D, &jointDef);
         joint.type = Joint2DType::REVOLUTE;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5199,6 +5206,7 @@ bool PhysicsSystem::loadPrismaticJoint2D(Entity entity, Joint2DComponent& joint,
 
         joint.joint = b2CreatePrismaticJoint(world2D, &jointDef);
         joint.type = Joint2DType::PRISMATIC;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5313,6 +5321,7 @@ bool PhysicsSystem::loadWheelJoint2D(Entity entity, Joint2DComponent& joint, Ent
 
         joint.joint = b2CreateWheelJoint(world2D, &jointDef);
         joint.type = Joint2DType::WHEEL;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5396,6 +5405,75 @@ bool PhysicsSystem::loadMotorJoint2D(Entity entity, Joint2DComponent& joint, Ent
     }
 
     return true;
+}
+
+void PhysicsSystem::updateJointMotor2D(Joint2DComponent& joint){
+    // applied later while Box2D steps
+    if (steppingWorld2D){
+        joint.needUpdateMotor = true;
+        return;
+    }
+
+    joint.needUpdateMotor = false;
+
+    if (!b2Joint_IsValid(joint.joint)){
+        return;
+    }
+
+    const float lower = std::min(joint.limitsMin, joint.limitsMax);
+    const float upper = std::max(joint.limitsMin, joint.limitsMax);
+    const float maxForce = (joint.motorMaxForce > 0.0f) ? joint.motorMaxForce : FLT_MAX;
+    const b2JointType type = b2Joint_GetType(joint.joint);
+
+    if (type == b2_revoluteJoint){
+        b2RevoluteJoint_SetLimits(joint.joint, Angle::defaultToRad(lower), Angle::defaultToRad(upper));
+        b2RevoluteJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2RevoluteJoint_SetTargetMotorSpeed(joint.joint, Angle::defaultToRad(joint.motorTargetVelocity));
+        b2RevoluteJoint_SetMaxMotorTorque(joint.joint, maxForce);
+        b2RevoluteJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else if (type == b2_prismaticJoint){
+        b2PrismaticJoint_SetLimits(joint.joint, lower / pointsToMeterScale2D, upper / pointsToMeterScale2D);
+        b2PrismaticJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2PrismaticJoint_SetTargetMotorSpeed(joint.joint, joint.motorTargetVelocity / pointsToMeterScale2D);
+        b2PrismaticJoint_SetMaxMotorForce(joint.joint, maxForce);
+        b2PrismaticJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else if (type == b2_wheelJoint){
+        b2WheelJoint_SetLimits(joint.joint, lower / pointsToMeterScale2D, upper / pointsToMeterScale2D);
+        b2WheelJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2WheelJoint_SetTargetMotorSpeed(joint.joint, Angle::defaultToRad(joint.motorTargetVelocity));
+        b2WheelJoint_SetMaxMotorTorque(joint.joint, maxForce);
+        b2WheelJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else{
+        return;
+    }
+
+    b2Joint_WakeBodies(joint.joint);
+}
+
+void PhysicsSystem::keepMotorInLimits2D(Joint2DComponent& joint, float step){
+    const b2JointType type = b2Joint_GetType(joint.joint);
+    if (type == b2_revoluteJoint){
+        b2RevoluteJoint_SetTargetMotorSpeed(joint.joint, getSpeedInLimits(Angle::defaultToRad(joint.motorTargetVelocity),
+            b2RevoluteJoint_GetCurrentAngle(joint.joint), b2RevoluteJoint_GetLowerLimit(joint.joint), b2RevoluteJoint_GetUpperLimit(joint.joint), step));
+    }else if (type == b2_prismaticJoint){
+        b2PrismaticJoint_SetTargetMotorSpeed(joint.joint, getSpeedInLimits(joint.motorTargetVelocity / pointsToMeterScale2D,
+            b2PrismaticJoint_GetCurrentTranslation(joint.joint), b2PrismaticJoint_GetLowerLimit(joint.joint), b2PrismaticJoint_GetUpperLimit(joint.joint), step));
+    }
+}
+
+float PhysicsSystem::getJointPosition2D(const Joint2DComponent& joint) const{
+    if (steppingWorld2D || !b2Joint_IsValid(joint.joint)){
+        return 0.0f;
+    }
+
+    const b2JointType type = b2Joint_GetType(joint.joint);
+    if (type == b2_revoluteJoint){
+        return Angle::radToDefault(b2RevoluteJoint_GetCurrentAngle(joint.joint));
+    }else if (type == b2_prismaticJoint){
+        return b2PrismaticJoint_GetCurrentTranslation(joint.joint) * pointsToMeterScale2D;
+    }
+
+    return 0.0f;
 }
 
 void PhysicsSystem::destroyJoint2D(Joint2DComponent& joint){
@@ -7353,6 +7431,13 @@ void PhysicsSystem::fixedUpdate(double dt){
             if (loadJoint2D(entity, joint)){
                 joint.needUpdateJoint = false;
             }
+        }
+        if (joint.needUpdateMotor){
+            updateJointMotor2D(joint);
+        }
+        // Box2D limits are soft, a strong motor pushes through them
+        if (joint.motorEnabled && joint.limitsEnabled && b2Joint_IsValid(joint.joint)){
+            keepMotorInLimits2D(joint, fixedStep);
         }
     }
 

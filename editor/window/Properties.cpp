@@ -13139,6 +13139,30 @@ void editor::Properties::drawJoint2DComponent(ComponentType cpType, SceneProject
     }
 
     endTable();
+
+    if (joint.type == Joint2DType::REVOLUTE || joint.type == Joint2DType::PRISMATIC || joint.type == Joint2DType::WHEEL){
+        ImGui::SeparatorText("Limits");
+        beginTable(cpType, getLabelSize("Limits Max"), "joint2d_limits");
+        propertyRow(RowPropertyType::Bool, cpType, "limitsEnabled", "Enabled", sceneProject, entities);
+        if (joint.limitsEnabled){
+            propertyRow(RowPropertyType::Float, cpType, "limitsMin", "Limits Min", sceneProject, entities);
+            propertyRow(RowPropertyType::Float, cpType, "limitsMax", "Limits Max", sceneProject, entities);
+        }
+        endTable();
+
+        RowSettings settingsMaxForce;
+        settingsMaxForce.secondColSize = 6 * ImGui::GetFontSize();
+        settingsMaxForce.help = "0 is no limit";
+
+        ImGui::SeparatorText("Motor");
+        beginTable(cpType, getLabelSize("Target Velocity"), "joint2d_motor");
+        propertyRow(RowPropertyType::Bool, cpType, "motorEnabled", "Enabled", sceneProject, entities);
+        if (joint.motorEnabled){
+            propertyRow(RowPropertyType::Float, cpType, "motorTargetVelocity", "Target Velocity", sceneProject, entities);
+            propertyRow(RowPropertyType::FloatPositive, cpType, "motorMaxForce", joint.type == Joint2DType::PRISMATIC ? "Max Force" : "Max Torque", sceneProject, entities, settingsMaxForce);
+        }
+        endTable();
+    }
 }
 
 void editor::Properties::drawCharacter3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){

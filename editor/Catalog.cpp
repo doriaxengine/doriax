@@ -716,6 +716,12 @@ namespace {
         makeFastProperty<Joint2DComponent, Vector2, &Joint2DComponent::target>("target", PropertyType::Vector2, UpdateFlags_Joint2D),
         makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::autoAnchors>("autoAnchors", PropertyType::Bool, UpdateFlags_Joint2D),
         makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::rope>("rope", PropertyType::Bool, UpdateFlags_Joint2D),
+        makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::limitsEnabled>("limitsEnabled", PropertyType::Bool, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::limitsMin>("limitsMin", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::limitsMax>("limitsMax", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::motorEnabled>("motorEnabled", PropertyType::Bool, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::motorTargetVelocity>("motorTargetVelocity", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::motorMaxForce>("motorMaxForce", PropertyType::Float, UpdateFlags_Joint2D_Motor),
     };
 
     static const FastPropertyDescriptor kJoint3DProperties[] = {
@@ -5021,6 +5027,11 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
     if (updateFlags & UpdateFlags_Joint2D){
         if (Joint2DComponent* joint = registry->findComponent<Joint2DComponent>(entity)){
             joint->needUpdateJoint = true;
+        }
+    }
+    if (updateFlags & UpdateFlags_Joint2D_Motor){
+        if (Joint2DComponent* joint = registry->findComponent<Joint2DComponent>(entity)){
+            joint->needUpdateMotor = true;
         }
     }
     if (updateFlags & UpdateFlags_Joint3D){

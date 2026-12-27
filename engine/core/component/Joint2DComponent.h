@@ -40,9 +40,18 @@ namespace doriax{
         Vector2 axis = Vector2::ZERO;
         Vector2 target = Vector2::ZERO;
 
+        // revolute, prismatic and wheel only
+        bool limitsEnabled = false;
+        float limitsMin = 0.0f;
+        float limitsMax = 0.0f;
+        bool motorEnabled = false;
+        float motorTargetVelocity = 0.0f;
+        float motorMaxForce = 0.0f; // 0 is no limit
+
         bool autoAnchors = true;
         bool rope = false;
         bool needUpdateJoint = true;
+        bool needUpdateMotor = false; // limits too
         bool loggedWait = false; // the update loop retries it, a wait only logs once
     };
 

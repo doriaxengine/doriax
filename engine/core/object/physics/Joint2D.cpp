@@ -121,3 +121,77 @@ Joint2DType Joint2D::getType(){
 
     return joint.type;
 }
+
+void Joint2D::setLimits(float limitsMin, float limitsMax){
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+    joint.limitsEnabled = true;
+    joint.limitsMin = limitsMin;
+    joint.limitsMax = limitsMax;
+    scene->getSystem<PhysicsSystem>()->updateJointMotor2D(joint);
+}
+
+void Joint2D::setLimitsEnabled(bool limitsEnabled){
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+    joint.limitsEnabled = limitsEnabled;
+    scene->getSystem<PhysicsSystem>()->updateJointMotor2D(joint);
+}
+
+bool Joint2D::isLimitsEnabled() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.limitsEnabled;
+}
+
+float Joint2D::getLimitsMin() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.limitsMin;
+}
+
+float Joint2D::getLimitsMax() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.limitsMax;
+}
+
+void Joint2D::setMotorEnabled(bool motorEnabled){
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+    joint.motorEnabled = motorEnabled;
+    scene->getSystem<PhysicsSystem>()->updateJointMotor2D(joint);
+}
+
+bool Joint2D::isMotorEnabled() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.motorEnabled;
+}
+
+void Joint2D::setMotorTargetVelocity(float velocity){
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+    joint.motorTargetVelocity = velocity;
+    scene->getSystem<PhysicsSystem>()->updateJointMotor2D(joint);
+}
+
+float Joint2D::getMotorTargetVelocity() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.motorTargetVelocity;
+}
+
+void Joint2D::setMotorMaxForce(float maxForce){
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+    joint.motorMaxForce = maxForce;
+    scene->getSystem<PhysicsSystem>()->updateJointMotor2D(joint);
+}
+
+float Joint2D::getMotorMaxForce() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return joint.motorMaxForce;
+}
+
+float Joint2D::getCurrentPosition() const{
+    Joint2DComponent& joint = getComponent<Joint2DComponent>();
+
+    return scene->getSystem<PhysicsSystem>()->getJointPosition2D(joint);
+}

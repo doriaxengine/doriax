@@ -1745,6 +1745,14 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setWeldJoint", &Joint2D::setWeldJoint)
         .addFunction("setMotorJoint", &Joint2D::setMotorJoint)
         .addFunction("getType", &Joint2D::getType)
+        .addFunction("setLimits", &Joint2D::setLimits)
+        .addProperty("limitsEnabled", &Joint2D::isLimitsEnabled, &Joint2D::setLimitsEnabled)
+        .addProperty("limitsMin", &Joint2D::getLimitsMin)
+        .addProperty("limitsMax", &Joint2D::getLimitsMax)
+        .addProperty("motorEnabled", &Joint2D::isMotorEnabled, &Joint2D::setMotorEnabled)
+        .addProperty("motorTargetVelocity", &Joint2D::getMotorTargetVelocity, &Joint2D::setMotorTargetVelocity)
+        .addProperty("motorMaxForce", &Joint2D::getMotorMaxForce, &Joint2D::setMotorMaxForce)
+        .addFunction("getCurrentPosition", &Joint2D::getCurrentPosition)
         .addFunction("getJoint2DComponent", [] (Joint2D* self) -> Joint2DComponent& { return self->getComponent<Joint2DComponent>(); })
         .endClass();
 

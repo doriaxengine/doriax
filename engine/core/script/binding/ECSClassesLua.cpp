@@ -1550,7 +1550,14 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("target", &Joint2DComponent::target, &Joint2DComponent::target)
         .addProperty("autoAnchors", &Joint2DComponent::autoAnchors, &Joint2DComponent::autoAnchors)
         .addProperty("rope", &Joint2DComponent::rope, &Joint2DComponent::rope)
+        .addProperty("limitsEnabled", &Joint2DComponent::limitsEnabled, &Joint2DComponent::limitsEnabled)
+        .addProperty("limitsMin", &Joint2DComponent::limitsMin, &Joint2DComponent::limitsMin)
+        .addProperty("limitsMax", &Joint2DComponent::limitsMax, &Joint2DComponent::limitsMax)
+        .addProperty("motorEnabled", &Joint2DComponent::motorEnabled, &Joint2DComponent::motorEnabled)
+        .addProperty("motorTargetVelocity", &Joint2DComponent::motorTargetVelocity, &Joint2DComponent::motorTargetVelocity)
+        .addProperty("motorMaxForce", &Joint2DComponent::motorMaxForce, &Joint2DComponent::motorMaxForce)
         .addProperty("needUpdateJoint", &Joint2DComponent::needUpdateJoint, &Joint2DComponent::needUpdateJoint)
+        .addProperty("needUpdateMotor", &Joint2DComponent::needUpdateMotor, &Joint2DComponent::needUpdateMotor)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
