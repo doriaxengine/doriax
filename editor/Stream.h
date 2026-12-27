@@ -204,6 +204,9 @@ namespace doriax::editor {
         // polygon component, so its buffers must not be serialized.
         static bool isGeneratedUI(const EntityRegistry* registry, Signature signature);
 
+        // Model texture ids start with the model's absolute path, files keep it relative to the assets
+        static std::string encodeModelTextureId(const std::string& id);
+
         // Scaled single-shape offset above which physics may become unstable;
         // shared by the load-time warning and the Properties inspector warning
         static constexpr float MAX_SINGLE_SHAPE_PHYSICS_OFFSET = 50.0f;

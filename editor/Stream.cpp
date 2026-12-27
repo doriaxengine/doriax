@@ -1489,8 +1489,7 @@ static bool hasTexture(const Texture& texture) {
     return !texture.empty() || !texture.getId().empty();
 }
 
-// Model texture ids start with the model's absolute path, files keep it relative to the assets
-static std::string encodeModelTextureId(const std::string& id) {
+std::string editor::Stream::encodeModelTextureId(const std::string& id) {
     const size_t separator = id.find("|gltf-image|");
     if (separator == std::string::npos) return id;
 
