@@ -1362,7 +1362,7 @@ std::vector<ToolDefinition> listTools() {
             objectSchema({
                 {"canvas_width", integerSchema("Canvas width in points")},
                 {"canvas_height", integerSchema("Canvas height in points")},
-                {"scaling_mode", stringSchema("fitwidth, fitheight, expand (fits the side that keeps the whole canvas in view), letterbox, crop, stretch, or native")},
+                {"scaling_mode", stringSchema("fitwidth, fitheight, expand, letterbox, crop, stretch, or native")},
                 {"texture_strategy", stringSchema("none or resize. resize scales non-power-of-two textures to a power of two; fit is a deprecated name of resize. The editor applies it when the project is reopened")},
                 {"vulkan_upload_budget_mib", integerSchema("Vulkan staging budget per in-flight frame, 16 to 256 MiB. Defaults to 32. Requires editor restart.")},
                 {"max_anisotropy", integerSchema("Samples of textures with the linear_mipmap_anisotropic filter, as terrain maps are by default: 1 (off), 2, 4, 8 or 16. The editor applies it when the project is reopened")},
