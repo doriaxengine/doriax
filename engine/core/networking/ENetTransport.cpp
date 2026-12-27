@@ -150,6 +150,8 @@ void ENetTransport::poll(std::vector<NetworkEvent>& events){
                 event.peer->data = (void*)(uintptr_t)connection;
                 peers[connection] = event.peer;
             }
+            // or ENet drops unreliable packets when the line gets slower
+            enet_peer_throttle_configure(event.peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
             events.push_back({NetworkEventType::CONNECTED, connection, {}});
         }else if (event.type == ENET_EVENT_TYPE_RECEIVE){
             NetworkEvent received{NetworkEventType::RECEIVED, connection, {}};
