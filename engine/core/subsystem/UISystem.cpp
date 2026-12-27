@@ -1299,7 +1299,7 @@ bool UISystem::startScrollDrag(Pointer& pointer, Vector2 offset){
 
     // what was pressed is let go without a click
     ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
-    if (button && ui && button->pressed && !isPressedByOther(entity, pointer)){
+    if (button && ui && button->pressed && !isHeld(entity, &pointer)){
         button->pressed = false;
         applyButtonVisual(entity, *button, *ui, true);
         button->onRelease.call();
@@ -2684,6 +2684,12 @@ void UISystem::update(double dt){
     pendingImages = false;
     unloadedImages = false;
 
+    // lifted fingers, the next ones can have other ids
+    for (auto it = pointers.begin(); it != pointers.end();){
+        const bool idle = it->first != MOUSE_POINTER && it->second.hovered == NULL_ENTITY && it->second.pressed == NULL_ENTITY;
+        it = idle ? pointers.erase(it) : std::next(it);
+    }
+
     if (paused) {
         return;
     }
@@ -3783,7 +3789,7 @@ bool UISystem::releaseSubmit(bool click){
 
     ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
     UIComponent* ui = scene->findComponent<UIComponent>(entity);
-    if (!button || !ui || !button->pressed)
+    if (!button || !ui || !button->pressed || isHeld(entity))
         return true;
 
     button->pressed = false;
@@ -3897,7 +3903,8 @@ void UISystem::pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y
         selectText(entity, extend ? scene->getComponent<TextComponent>(entity).selectionAnchor : caret, caret);
     }
 
-    if (signature.test(scene->getComponentId<ScrollbarComponent>())){
+    // the first finger keeps the bar
+    if (signature.test(scene->getComponentId<ScrollbarComponent>()) && !isHeld(entity, &pointer)){
         ScrollbarComponent& scrollbar = scene->getComponent<ScrollbarComponent>(entity);
         if (scrollbar.bar != NULL_ENTITY &&
             scene->findComponent<Transform>(scrollbar.bar) &&
@@ -3938,8 +3945,12 @@ void UISystem::pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y
 
     if (signature.test(scene->getComponentId<PanelComponent>())){
         PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
-        panel.edgePointerDown = getPanelEdge(panel, *layout, toLocalPoint(*transform, x, y));
-        if (panel.edgePointerDown != PanelEdge::NONE){
+        const PanelEdge edge = getPanelEdge(panel, *layout, toLocalPoint(*transform, x, y));
+        // a finger on the body leaves the resize of another
+        if (edge != PanelEdge::NONE || !isHeld(entity, &pointer)){
+            panel.edgePointerDown = edge;
+        }
+        if (edge != PanelEdge::NONE){
             pointer.internalGesture = true;
         }
 
@@ -4413,22 +4424,25 @@ void UISystem::eventOnPointerCancel(int pointerId){
         return;
 
     const Vector2 pos = it->second.lastPos;
-    releasePointer(it->second, pos.x, pos.y, false);
+    if (it->second.pressed != NULL_ENTITY)
+        releasePointer(it->second, pos.x, pos.y, false);
     eventOnPointerLeave(pointerId);
 }
 
-bool UISystem::isPressedByOther(Entity entity, const Pointer& pointer) const{
+bool UISystem::isHeld(Entity entity, const Pointer* pointer) const{
     for (const auto& [id, other] : pointers){
-        if (&other != &pointer && other.pressed == entity)
+        // one that scrolls let it go
+        if (&other != pointer && other.pressed == entity && other.draggedView == NULL_ENTITY)
             return true;
     }
 
-    return false;
+    return entity == submitButton;
 }
 
 bool UISystem::releasePointer(Pointer& pointer, float x, float y, bool click){
     pointer.lastPos = Vector2(-1, -1);
     pointer.draggedView = NULL_ENTITY;
+    hoverPos = Vector2(x, y);
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
     Entity currentUIFromPointer = NULL_ENTITY;
@@ -4455,7 +4469,7 @@ bool UISystem::releasePointer(Pointer& pointer, float x, float y, bool click){
         }
 
         // let go when that finger lifts
-        if (isPressedByOther(entity, pointer))
+        if (isHeld(entity, &pointer))
             continue;
 
         if (signature.test(scene->getComponentId<ButtonComponent>())){
@@ -4495,7 +4509,7 @@ bool UISystem::releasePointer(Pointer& pointer, float x, float y, bool click){
         if (transform && ui){
             if (pointer.dragging){
                 ui->onDragEnd.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
-            }else if (click && !pointer.internalGesture && currentUIFromPointer == pointer.pressed){
+            }else if (click && !pointer.internalGesture && currentUIFromPointer == pointer.pressed && !isHeld(pointer.pressed, &pointer)){
                 bool canClick = true;
                 if (signature.test(scene->getComponentId<ButtonComponent>())){
                     ButtonComponent* button = scene->findComponent<ButtonComponent>(pointer.pressed);
@@ -4540,7 +4554,7 @@ bool UISystem::releasePointer(Pointer& pointer, float x, float y, bool click){
         }
     }
 
-    if (!isPressedByOther(textEditSelecting, pointer))
+    if (!isHeld(textEditSelecting, &pointer))
         textEditSelecting = NULL_ENTITY;
 
     const bool held = pointer.pressed != NULL_ENTITY;
@@ -4665,6 +4679,10 @@ void UISystem::pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y
         }
     }
 
+    // the bar and the panel follow the finger that took them
+    if (!pointer.internalGesture)
+        return;
+
     applyScrollbarPointerPosition(entity, x, y);
 
     transform = scene->findComponent<Transform>(entity);
@@ -4725,7 +4743,9 @@ void UISystem::setHovered(Pointer& pointer, Entity entity, float x, float y){
                 if (signature.test(scene->getComponentId<ButtonComponent>())){
                     ButtonComponent* button = scene->findComponent<ButtonComponent>(pointer.hovered);
                     if (button){
-                        button->hovered = false;
+                        button->hovered = std::any_of(pointers.begin(), pointers.end(), [&pointer](const auto& other){
+                            return &other.second != &pointer && other.second.hovered == pointer.hovered;
+                        });
                         applyButtonVisual(pointer.hovered, *button, *ui, true);
                     }
                 }
@@ -4806,10 +4826,6 @@ void UISystem::eventOnPointerLeave(int pointerId){
     setHoveredLink(NULL_ENTITY, -1);
     setHoveredHint(NULL_ENTITY, -1);
     setHovered(pointers[pointerId], NULL_ENTITY, hoverPos.x, hoverPos.y);
-
-    // the next touch can have another id
-    if (pointerId != MOUSE_POINTER)
-        pointers.erase(pointerId);
 }
 
 void UISystem::Pointer::letGo(){
@@ -4818,11 +4834,11 @@ void UISystem::Pointer::letGo(){
     hovered = lastHovered;
 }
 
-void UISystem::letGoLiftedPointers(){
-    for (auto& [id, pointer] : pointers){
-        const bool down = (id == MOUSE_POINTER) ? Input::isMousePressed(D_MOUSE_BUTTON_1) : Input::findTouchIndex(id) != size_t(-1);
-        if (!down)
-            pointer.letGo();
+void UISystem::cancelPointers(){
+    for (const auto& [id, pointer] : pointers){
+        // the mouse can stay over it
+        if (id != MOUSE_POINTER || pointer.pressed != NULL_ENTITY)
+            eventOnPointerCancel(id);
     }
 }
 

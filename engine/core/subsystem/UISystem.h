@@ -8,6 +8,7 @@
 #include "System.h"
 #include "Engine.h"
 
+#include <climits>
 #include <map>
 #include <vector>
 
@@ -182,7 +183,8 @@ namespace doriax{
         bool hasNavigationFocus() const;
         bool releaseSubmit(bool click);
 
-        bool isPressedByOther(Entity entity, const Pointer& pointer) const;
+        // by the submit key or a pointer other than this one
+        bool isHeld(Entity entity, const Pointer* pointer = NULL) const;
         void pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y, unsigned int request);
         void pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor);
         bool releasePointer(Pointer& pointer, float x, float y, bool click);
@@ -229,7 +231,8 @@ namespace doriax{
 
     public:
 
-        static constexpr int MOUSE_POINTER = -1;
+        // no platform has a finger with this id
+        static constexpr int MOUSE_POINTER = INT_MIN;
 
         // An anchored element's offset is measured in its nearest layout parent's space,
         // its position in its own parent's space
@@ -267,8 +270,8 @@ namespace doriax{
         std::string getSelectedText(Entity entity) const;
 
         void resetButtonStates();
-        // forgets the fingers lifted while the scene was out of the engine
-        void letGoLiftedPointers();
+        // lets go of what every pointer holds without a click
+        void cancelPointers();
         // forgets what the pointers are over and hold, without events
         void resetPointer();
 

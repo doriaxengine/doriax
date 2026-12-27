@@ -415,10 +415,10 @@ void Engine::pauseGameEvents(bool pause) {
 }
 
 void Engine::includeScene(size_t index, Scene* scene){
-    // a scene that ran before may still hold a button its release never reached
+    // a scene that ran before may still hold what its release never reached
     std::shared_ptr<UISystem> uisystem = scene->getSystem<UISystem>();
     uisystem->resetButtonStates();
-    uisystem->letGoLiftedPointers();
+    uisystem->cancelPointers();
 
     if (viewLoaded){
         scene->load();
@@ -1634,7 +1634,7 @@ void Engine::systemResume(){
     paused = false;
 }
 
-// Scenes below a loading scene only get pointer-up, so nothing stays pressed
+// Scenes below a loading scene get no events, what they hold is let go without a click
 static bool canSendUIEvents(Scene* scene){
     return scene->canReceiveUIEvents() && !SceneManager::isCoveredByLoading(scene);
 }
@@ -1706,7 +1706,7 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
             // a scene that stopped taking UI events lets go without a click
-            if (!scene->canReceiveUIEvents()){
+            if (!canSendUIEvents(scene)){
                 scene->getSystem<UISystem>()->eventOnPointerCancel(pointer);
                 continue;
             }
@@ -1849,10 +1849,12 @@ void Engine::systemMouseUp(int button, float x, float y, int mods){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents())
-                if (button == D_MOUSE_BUTTON_1)
-                    if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
-                        uiEventReceived = true;
+            if (button != D_MOUSE_BUTTON_1)
+                continue;
+            if (!canSendUIEvents(scene))
+                scene->getSystem<UISystem>()->eventOnPointerCancel(UISystem::MOUSE_POINTER);
+            else if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
+                uiEventReceived = true;
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
