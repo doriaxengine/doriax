@@ -25,12 +25,12 @@ Model::Model(Scene* scene, Entity entity): Mesh(scene, entity){
 }
 
 Model::~Model(){
-    if (isEntityOwned()){
-        ModelComponent& model = getComponent<ModelComponent>();
-
-        scene->getSystem<MeshSystem>()->clearBoneMapping(model);
-        scene->getSystem<MeshSystem>()->clearAnimationMapping(model);
-        scene->getSystem<MeshSystem>()->clearMeshNodeMapping(model);
+    // a script may have destroyed the entity already
+    ModelComponent* model = (scene && isEntityOwned()) ? scene->findComponent<ModelComponent>(entity) : nullptr;
+    if (model){
+        scene->getSystem<MeshSystem>()->clearBoneMapping(*model);
+        scene->getSystem<MeshSystem>()->clearAnimationMapping(*model);
+        scene->getSystem<MeshSystem>()->clearMeshNodeMapping(*model);
     }
 }
 
