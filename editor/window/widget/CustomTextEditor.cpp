@@ -480,6 +480,7 @@ void CustomTextEditor::addEngineAPISuggestions() {
     if (!suggestions) return;
 
     static const auto& apiSymbols = getEngineAPISymbols();
+    static const auto& luaOverloads = getEngineLuaOverloads();
 
     static const std::unordered_map<std::string, SuggestionKind> kindMap = {
         {"Class", SuggestionKind::Class},
@@ -503,9 +504,9 @@ void CustomTextEditor::addEngineAPISuggestions() {
         suggestions->AddSymbol("doriax", SuggestionKind::Module, "namespace doriax");
     }
 
-    for (const auto& sym : apiSymbols) {
-        if (isEngineApiConstructorSymbol(sym)) continue;
-        if (sym.kind && std::string(sym.kind) == (isLua ? "CppMethod" : "LuaMethod")) continue;
+    auto addSymbol = [&](const EngineAPISymbol& sym) {
+        if (isEngineApiConstructorSymbol(sym)) return;
+        if (sym.kind && std::string(sym.kind) == (isLua ? "CppMethod" : "LuaMethod")) return;
 
         SuggestionKind sk = SuggestionKind::Variable;
         auto it = kindMap.find(sym.kind);
@@ -516,6 +517,15 @@ void CustomTextEditor::addEngineAPISuggestions() {
 
         if (sk == SuggestionKind::Class && sym.detail) {
             suggestions->SetClassParent(sym.name, baseClassFromDetail(sym.detail));
+        }
+    };
+
+    for (const auto& sym : apiSymbols) {
+        addSymbol(sym);
+    }
+    if (isLua) {
+        for (const auto& sym : luaOverloads) {
+            addSymbol(sym);
         }
     }
 }
