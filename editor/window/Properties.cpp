@@ -13152,14 +13152,22 @@ void editor::Properties::drawJoint2DComponent(ComponentType cpType, SceneProject
     endTable();
 
     if (joint.type == Joint2DType::REVOLUTE || joint.type == Joint2DType::PRISMATIC || joint.type == Joint2DType::WHEEL){
+        RowSettings settingsLimits;
+        settingsLimits.secondColSize = 6 * ImGui::GetFontSize();
+        settingsLimits.help = joint.type == Joint2DType::REVOLUTE ? "An angle, up to 178° each way" : "A distance along the axis";
+
         ImGui::SeparatorText("Limits");
         beginTable(cpType, getLabelSize("Limits Max"), "joint2d_limits");
         propertyRow(RowPropertyType::Bool, cpType, "limitsEnabled", "Enabled", sceneProject, entities);
         if (joint.limitsEnabled){
-            propertyRow(RowPropertyType::Float, cpType, "limitsMin", "Limits Min", sceneProject, entities);
-            propertyRow(RowPropertyType::Float, cpType, "limitsMax", "Limits Max", sceneProject, entities);
+            propertyRow(RowPropertyType::Float, cpType, "limitsMin", "Limits Min", sceneProject, entities, settingsLimits);
+            propertyRow(RowPropertyType::Float, cpType, "limitsMax", "Limits Max", sceneProject, entities, settingsLimits);
         }
         endTable();
+
+        RowSettings settingsVelocity;
+        settingsVelocity.secondColSize = 6 * ImGui::GetFontSize();
+        settingsVelocity.help = joint.type == Joint2DType::PRISMATIC ? "A distance per second" : "An angle per second";
 
         RowSettings settingsMaxForce;
         settingsMaxForce.secondColSize = 6 * ImGui::GetFontSize();
@@ -13169,7 +13177,7 @@ void editor::Properties::drawJoint2DComponent(ComponentType cpType, SceneProject
         beginTable(cpType, getLabelSize("Target Velocity"), "joint2d_motor");
         propertyRow(RowPropertyType::Bool, cpType, "motorEnabled", "Enabled", sceneProject, entities);
         if (joint.motorEnabled){
-            propertyRow(RowPropertyType::Float, cpType, "motorTargetVelocity", "Target Velocity", sceneProject, entities);
+            propertyRow(RowPropertyType::Float, cpType, "motorTargetVelocity", "Target Velocity", sceneProject, entities, settingsVelocity);
             propertyRow(RowPropertyType::FloatPositive, cpType, "motorMaxForce", joint.type == Joint2DType::PRISMATIC ? "Max Force" : "Max Torque", sceneProject, entities, settingsMaxForce);
         }
         endTable();
