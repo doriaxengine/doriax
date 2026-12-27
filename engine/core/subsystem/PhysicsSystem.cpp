@@ -3189,8 +3189,8 @@ bool PhysicsSystem::loadBody2D(Entity entity){
         }else{
             bodyDef.type = b2_dynamicBody;
         }
-        bodyDef.linearDamping = body.linearDamping;
-        bodyDef.angularDamping = body.angularDamping;
+        bodyDef.linearDamping = std::max(body.linearDamping, 0.0f);
+        bodyDef.angularDamping = std::max(body.angularDamping, 0.0f);
         bodyDef.gravityScale = body.gravityScale;
         bodyDef.motionLocks.angularZ = body.fixedRotation;
         bodyDef.isBullet = body.bullet;
@@ -3202,6 +3202,10 @@ bool PhysicsSystem::loadBody2D(Entity entity){
         }
 
         body.body = b2CreateBody(world2D, &bodyDef);
+        if (!b2Body_IsValid(body.body)){
+            return false;
+        }
+
         body.previousTransform = b2Body_GetTransform(body.body);
         body.followingPosition = false;
         body.followingRotation = false;
