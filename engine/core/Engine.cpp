@@ -416,7 +416,9 @@ void Engine::pauseGameEvents(bool pause) {
 
 void Engine::includeScene(size_t index, Scene* scene){
     // a scene that ran before may still hold a button its release never reached
-    scene->getSystem<UISystem>()->resetButtonStates();
+    std::shared_ptr<UISystem> uisystem = scene->getSystem<UISystem>();
+    uisystem->resetButtonStates();
+    uisystem->letGoLiftedPointers();
 
     if (viewLoaded){
         scene->load();
@@ -1661,7 +1663,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
             if (canSendUIEvents(scene))
-                if (scene->getSystem<UISystem>()->eventOnPointerDown(x, y))
+                if (scene->getSystem<UISystem>()->eventOnPointerDown(x, y, pointer))
                     uiEventReceived = true;
         }
 
@@ -1681,7 +1683,10 @@ void Engine::systemTouchStart(int pointer, float x, float y){
 }
 
 void Engine::systemTouchEnd(int pointer, float x, float y){
-    if (transformCoordPos(x, y)){
+    if (!transformCoordPos(x, y)){
+        // lifted outside the canvas, as on the bars of a letterbox
+        systemTouchCancel(pointer);
+    }else{
         //-----------------
         Input::removeTouch(pointer);
         if (SceneManager::hasSplashScreen()){
@@ -1694,12 +1699,15 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents()){
-                if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
-                    uiEventReceived = true;
-                // a finger does not hover
-                scene->getSystem<UISystem>()->eventOnPointerLeave();
+            // a scene that stopped taking UI events lets go without a click
+            if (!scene->canReceiveUIEvents()){
+                scene->getSystem<UISystem>()->eventOnPointerCancel(pointer);
+                continue;
             }
+            if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y, pointer))
+                uiEventReceived = true;
+            // a finger does not hover
+            scene->getSystem<UISystem>()->eventOnPointerLeave(pointer);
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
@@ -1729,7 +1737,7 @@ void Engine::systemTouchMove(int pointer, float x, float y){
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
             if (canSendUIEvents(scene))
-                if (scene->getSystem<UISystem>()->eventOnPointerMove(x, y))
+                if (scene->getSystem<UISystem>()->eventOnPointerMove(x, y, pointer))
                     uiEventReceived = true;
         }
 
@@ -1747,6 +1755,12 @@ void Engine::systemTouchMove(int pointer, float x, float y){
     }
 }
 
+void Engine::cancelUIPointer(int pointer){
+    for (Scene* scene : getScenesSnapshot()){
+        scene->getSystem<UISystem>()->eventOnPointerCancel(pointer);
+    }
+}
+
 void Engine::systemTouchCancel(){
     //-----------------
     if (SceneManager::hasSplashScreen()){
@@ -1756,8 +1770,11 @@ void Engine::systemTouchCancel(){
     }
     std::vector<Touch> cancelled = Input::getTouches();
     Input::clearTouches();
-    for (const Touch& touch : cancelled)
+    if (callMouseInTouchEvent && !cancelled.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    for (const Touch& touch : cancelled){
+        cancelUIPointer(touch.pointer);
         Engine::onTouchCancel.call(touch.pointer, touch.position.x, touch.position.y);
+    }
     //-----------------
 }
 
@@ -1774,6 +1791,8 @@ void Engine::systemTouchCancel(int pointer){
         return;
     Vector2 pos = Input::getTouchPosition(pointer);
     Input::removeTouch(pointer);
+    if (callMouseInTouchEvent && Input::numTouches() == 0) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    cancelUIPointer(pointer);
     Engine::onTouchCancel.call(pointer, pos.x, pos.y);
 }
 

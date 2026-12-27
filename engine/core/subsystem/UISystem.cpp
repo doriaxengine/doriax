@@ -89,23 +89,15 @@ UISystem::UISystem(Scene* scene): SubSystem(scene){
     signature.set(scene->getComponentId<UILayoutComponent>());
 
     eventId.clear();
-    lastUIFromPointer = NULL_ENTITY;
-    lastUIFromPointerHover = NULL_ENTITY;
     lastUIFromClick = NULL_ENTITY;
-    lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
     selectedText = NULL_ENTITY;
-    draggedView = NULL_ENTITY;
     hoverUpdates = 0;
     hoveredLinkText = NULL_ENTITY;
     hintText = NULL_ENTITY;
     hoveredHint = -1;
     hintTime = 0.0;
     hintBox = NULL_ENTITY;
-    lastPointerDownPos = Vector2(-1, -1);
-    lastPointerPos = Vector2(-1, -1);
-    pointerDragging = false;
-    pointerInternalGesture = false;
     lastClickTime = -1.0;
 
     navigating = false;
@@ -1215,7 +1207,7 @@ void UISystem::updateScrollView(double dt, Entity entity){
     if (view.followEnd && view.scroll.y >= lastMax.y && view.maxScroll.y > lastMax.y)
         view.scroll.y = view.maxScroll.y;
 
-    if (draggedView == entity){
+    if (getViewPointer(entity)){
         // smoothed, the pointer moves between two updates or not
         if (dt > 0)
             view.velocity += ((view.scroll - view.lastScroll) / (float)dt - view.velocity) * std::min((float)dt * UI_SCROLL_SPEED_RATE, 1.0f);
@@ -1283,7 +1275,8 @@ Entity UISystem::findScrollView(Entity entity, Vector2 offset) const{
     return NULL_ENTITY;
 }
 
-bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
+bool UISystem::startScrollDrag(Pointer& pointer, Vector2 offset){
+    const Entity entity = pointer.pressed;
     // these have a use for the drag, and a finger selects nothing
     UIComponent* ui = scene->findComponent<UIComponent>(entity);
     const bool selects = entity == selectedText && Input::numTouches() == 0;
@@ -1301,12 +1294,12 @@ bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
     if (view == NULL_ENTITY || !scene->getComponent<ScrollViewComponent>(view).dragScroll)
         return false;
 
-    draggedView = view;
-    pointerInternalGesture = true;
+    pointer.draggedView = view;
+    pointer.internalGesture = true;
 
     // what was pressed is let go without a click
     ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
-    if (button && ui && button->pressed){
+    if (button && ui && button->pressed && !isPressedByOther(entity, pointer)){
         button->pressed = false;
         applyButtonVisual(entity, *button, *ui, true);
         button->onRelease.call();
@@ -1315,9 +1308,22 @@ bool UISystem::startScrollDrag(Entity entity, Vector2 offset){
     return true;
 }
 
-void UISystem::scrollDrag(Vector2 pointerDiff){
-    ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(draggedView);
-    const Transform* transform = scene->findComponent<Transform>(draggedView);
+const UISystem::Pointer* UISystem::getViewPointer(Entity view) const{
+    for (const auto& [id, pointer] : pointers){
+        if (pointer.draggedView == view)
+            return &pointer;
+    }
+
+    return NULL;
+}
+
+void UISystem::scrollDrag(const Pointer& pointer, Vector2 pointerDiff){
+    // two fingers on a view would move it twice
+    if (getViewPointer(pointer.draggedView) != &pointer)
+        return;
+
+    ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(pointer.draggedView);
+    const Transform* transform = scene->findComponent<Transform>(pointer.draggedView);
     if (!view || !transform)
         return;
 
@@ -2689,7 +2695,7 @@ void UISystem::update(double dt){
 
     if (hoverUpdates > 0 && --hoverUpdates == 0){
         CursorType cursor = CursorType::ARROW;
-        updatePointerHover(hoverPos.x, hoverPos.y, cursor);
+        updatePointerHover(pointers[MOUSE_POINTER], hoverPos.x, hoverPos.y, cursor);
         Engine::setMouseCursor(cursor);
     }
 
@@ -3834,7 +3840,7 @@ bool UISystem::isVisibleToCamera(const Transform& transform) const {
 
 // Entity must be a live UI entity. Every user callback here can create or destroy
 // entities, which invalidates the component references
-void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int request){
+void UISystem::pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y, unsigned int request){
     Signature signature = scene->getSignature(entity);
     UIComponent* ui = scene->findComponent<UIComponent>(entity);
     ui->pointerMoved = false;
@@ -3902,11 +3908,11 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
             const Vector2 barPoint = toLocalPoint(bartransform, x, y);
             if (containsPoint(Rect(0, 0, barlayout.width, barlayout.height), barPoint)){
                 scrollbar.barPointerDown = true;
-                pointerInternalGesture = true;
+                pointer.internalGesture = true;
                 scrollbar.barPointerPos = (scrollbar.type == ScrollbarType::VERTICAL) ? barPoint.y : barPoint.x;
             }else if (scrollbar.barSize < 1.0){
                 scrollbar.barPointerDown = true;
-                pointerInternalGesture = true;
+                pointer.internalGesture = true;
                 if (scrollbar.type == ScrollbarType::VERTICAL){
                     float innerHeight = std::max(0.0f, (float)layout->height - scrollbar.barMarginTop - scrollbar.barMarginBottom);
                     scrollbar.barPointerPos = innerHeight * scrollbar.barSize / 2.0f;
@@ -3932,10 +3938,9 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
 
     if (signature.test(scene->getComponentId<PanelComponent>())){
         PanelComponent& panel = scene->getComponent<PanelComponent>(entity);
-        panelSizeAcc = Vector2(0, 0);
         panel.edgePointerDown = getPanelEdge(panel, *layout, toLocalPoint(*transform, x, y));
         if (panel.edgePointerDown != PanelEdge::NONE){
-            pointerInternalGesture = true;
+            pointer.internalGesture = true;
         }
 
         if (panel.canMove && panel.headercontainer != NULL_ENTITY){
@@ -3943,7 +3948,7 @@ void UISystem::pointerDownOnUI(Entity entity, float x, float y, unsigned int req
             UILayoutComponent* headerlayoutPtr = scene->findComponent<UILayoutComponent>(panel.headercontainer);
             if (headertransform && headerlayoutPtr && containsPoint(Rect(0, 0, headerlayoutPtr->width, headerlayoutPtr->height), toLocalPoint(*headertransform, x, y))){
                 panel.headerPointerDown = true;
-                pointerInternalGesture = true;
+                pointer.internalGesture = true;
             }
         }
     }
@@ -4106,8 +4111,15 @@ bool UISystem::copySelection(){
 }
 
 void UISystem::scrollSelection(double dt){
-    if (!pointerDragging || lastUIFromPointer != selectedText || !scene->findComponent<Transform>(selectedText))
+    if (!scene->findComponent<Transform>(selectedText))
         return;
+
+    auto it = std::find_if(pointers.begin(), pointers.end(), [this](const auto& held){
+        return held.second.dragging && held.second.pressed == selectedText;
+    });
+    if (it == pointers.end())
+        return;
+    const Vector2 pos = it->second.lastPos;
 
     const Entity view = getScrollView(selectedText);
     if (view == NULL_ENTITY || !scene->findComponent<UILayoutComponent>(view))
@@ -4117,7 +4129,7 @@ void UISystem::scrollSelection(double dt){
         return std::min(value - start, 0.0f) + std::max(value - start - size, 0.0f);
     };
     const Rect area = getScrollArea(view);
-    const Vector2 point = toLocalPoint(scene->getComponent<Transform>(view), hoverPos.x, hoverPos.y);
+    const Vector2 point = toLocalPoint(scene->getComponent<Transform>(view), pos.x, pos.y);
     const Vector2 beyond(getBeyond(point.x, area.getX(), area.getWidth()), getBeyond(point.y, area.getY(), area.getHeight()));
     if (beyond == Vector2(0, 0))
         return;
@@ -4127,7 +4139,7 @@ void UISystem::scrollSelection(double dt){
     scrollview.scroll.x = std::clamp(scrollview.scroll.x + beyond.x * rate, 0.0f, scrollview.maxScroll.x);
     scrollview.scroll.y = std::clamp(scrollview.scroll.y + beyond.y * rate, 0.0f, scrollview.maxScroll.y);
 
-    selectText(selectedText, scene->getComponent<TextComponent>(selectedText).selectionAnchor, getCaretAt(selectedText, hoverPos.x, hoverPos.y));
+    selectText(selectedText, scene->getComponent<TextComponent>(selectedText).selectionAnchor, getCaretAt(selectedText, pos.x, pos.y));
 }
 
 int UISystem::getHintAt(Entity entity, float x, float y){
@@ -4295,21 +4307,19 @@ bool UISystem::isPointerOver(Entity entity, Signature signature, float x, float 
     return isPointerInView(entity, x, y);
 }
 
-bool UISystem::eventOnPointerDown(float x, float y){
+bool UISystem::eventOnPointerDown(float x, float y, int pointerId){
     setNavigating(false);
 
     // a click moves the focus but doesn't start it, decided before any callback runs
     bool movesFocus = hasNavigationFocus();
     unsigned int request = focusRequest;
 
-    lastUIFromPointer = NULL_ENTITY;
-    lastPanelFromPointer = NULL_ENTITY;
-    lastPointerDownPos = Vector2(x, y);
-    lastPointerPos = Vector2(x, y);
+    Pointer& pointer = pointers[pointerId];
+    pointer.letGo();
+    pointer.downPos = Vector2(x, y);
+    pointer.lastPos = Vector2(x, y);
+    Entity pressedPanel = NULL_ENTITY;
     hideHint();
-    pointerDragging = false;
-    pointerInternalGesture = false;
-    draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
@@ -4331,8 +4341,8 @@ bool UISystem::eventOnPointerDown(float x, float y){
 
             if (isVisibleToCamera(transform)){
                 if (isPointerOver(entity, signature, x, y)){ //TODO: inside to polygon
-                    lastUIFromPointer = entity;
-                    lastPanelFromPointer = signature.test(scene->getComponentId<PanelComponent>()) ? entity : layout->panel;
+                    pointer.pressed = entity;
+                    pressedPanel = signature.test(scene->getComponentId<PanelComponent>()) ? entity : layout->panel;
                 }
 
                 if (signature.test(scene->getComponentId<UIComponent>())){
@@ -4354,50 +4364,71 @@ bool UISystem::eventOnPointerDown(float x, float y){
     }
 
     // a button can use the selection, and a bar only moves it
-    if (selectedText != NULL_ENTITY && selectedText != lastUIFromPointer && !scene->findComponent<ButtonComponent>(lastUIFromPointer) && !scene->findComponent<ScrollbarComponent>(lastUIFromPointer)){
+    if (selectedText != NULL_ENTITY && selectedText != pointer.pressed && !scene->findComponent<ButtonComponent>(pointer.pressed) && !scene->findComponent<ScrollbarComponent>(pointer.pressed)){
         selectText(NULL_ENTITY, 0, 0);
     }
 
-    if (isLiveUIEntity(lastUIFromPointer)){
-        Entity entity = lastUIFromPointer;
+    if (isLiveUIEntity(pointer.pressed)){
+        Entity entity = pointer.pressed;
         // holding a view that still moves stops it
         for (Entity parent = entity; parent != NULL_ENTITY; parent = scene->findComponent<Transform>(parent) ? scene->getComponent<Transform>(parent).parent : NULL_ENTITY){
             if (ScrollViewComponent* view = scene->findComponent<ScrollViewComponent>(parent))
                 view->velocity = Vector2(0, 0);
         }
         const int link = getLinkAt(entity, x, y);
-        pressedLink = link >= 0 ? scene->getComponent<TextComponent>(entity).layout->text.links[link].value : "";
-        pointerDownOnUI(entity, x, y, request);
+        pointer.pressedLink = link >= 0 ? scene->getComponent<TextComponent>(entity).layout->text.links[link].value : "";
+        pointerDownOnUI(pointer, entity, x, y, request);
 
         if (movesFocus && request == focusRequest && isNavigationTarget(entity)){
             navigationFocus = entity;
         }
     }else{
-        lastUIFromPointer = NULL_ENTITY;
+        pointer.pressed = NULL_ENTITY;
         hideVirtualKeyboard();
     }
 
-    if (PanelComponent* panel = scene->findComponent<PanelComponent>(lastPanelFromPointer)){
+    if (PanelComponent* panel = scene->findComponent<PanelComponent>(pressedPanel)){
         if (panel->canBringToFront){
-            scene->moveChildToTop(lastPanelFromPointer);
+            scene->moveChildToTop(pressedPanel);
         }
-    }else{
-        lastPanelFromPointer = NULL_ENTITY;
     }
 
-    if (!isLiveUIEntity(lastUIFromPointer)){
-        lastUIFromPointer = NULL_ENTITY;
+    if (!isLiveUIEntity(pointer.pressed)){
+        pointer.pressed = NULL_ENTITY;
     }
 
-    if (lastUIFromPointer != NULL_ENTITY)
+    if (pointer.pressed != NULL_ENTITY)
         return true;
 
     return false;
 }
 
-bool UISystem::eventOnPointerUp(float x, float y){
-    lastPointerPos = Vector2(-1, -1);
-    draggedView = NULL_ENTITY;
+bool UISystem::eventOnPointerUp(float x, float y, int pointerId){
+    return releasePointer(pointers[pointerId], x, y, true);
+}
+
+void UISystem::eventOnPointerCancel(int pointerId){
+    auto it = pointers.find(pointerId);
+    if (it == pointers.end())
+        return;
+
+    const Vector2 pos = it->second.lastPos;
+    releasePointer(it->second, pos.x, pos.y, false);
+    eventOnPointerLeave(pointerId);
+}
+
+bool UISystem::isPressedByOther(Entity entity, const Pointer& pointer) const{
+    for (const auto& [id, other] : pointers){
+        if (&other != &pointer && other.pressed == entity)
+            return true;
+    }
+
+    return false;
+}
+
+bool UISystem::releasePointer(Pointer& pointer, float x, float y, bool click){
+    pointer.lastPos = Vector2(-1, -1);
+    pointer.draggedView = NULL_ENTITY;
 
     auto layouts = scene->getComponentArray<UILayoutComponent>();
     Entity currentUIFromPointer = NULL_ENTITY;
@@ -4422,6 +4453,10 @@ bool UISystem::eventOnPointerUp(float x, float y){
         if (isVisibleToCamera(*transform) && isPointerOver(entity, signature, x, y)){
             currentUIFromPointer = entity;
         }
+
+        // let go when that finger lifts
+        if (isPressedByOther(entity, pointer))
+            continue;
 
         if (signature.test(scene->getComponentId<ButtonComponent>())){
             ButtonComponent* button = scene->findComponent<ButtonComponent>(entity);
@@ -4449,20 +4484,21 @@ bool UISystem::eventOnPointerUp(float x, float y){
             panel.edgePointerDown = PanelEdge::NONE;
         }
 
-        ui->onPointerUp(x - transform->worldPosition.x, y - transform->worldPosition.y);
+        if (click)
+            ui->onPointerUp(x - transform->worldPosition.x, y - transform->worldPosition.y);
     }
 
-    if (isLiveUIEntity(lastUIFromPointer)){
-        Signature signature = scene->getSignature(lastUIFromPointer);
-        Transform* transform = scene->findComponent<Transform>(lastUIFromPointer);
-        UIComponent* ui = scene->findComponent<UIComponent>(lastUIFromPointer);
+    if (isLiveUIEntity(pointer.pressed)){
+        Signature signature = scene->getSignature(pointer.pressed);
+        Transform* transform = scene->findComponent<Transform>(pointer.pressed);
+        UIComponent* ui = scene->findComponent<UIComponent>(pointer.pressed);
         if (transform && ui){
-            if (pointerDragging){
+            if (pointer.dragging){
                 ui->onDragEnd.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
-            }else if (!pointerInternalGesture && currentUIFromPointer == lastUIFromPointer){
+            }else if (click && !pointer.internalGesture && currentUIFromPointer == pointer.pressed){
                 bool canClick = true;
                 if (signature.test(scene->getComponentId<ButtonComponent>())){
-                    ButtonComponent* button = scene->findComponent<ButtonComponent>(lastUIFromPointer);
+                    ButtonComponent* button = scene->findComponent<ButtonComponent>(pointer.pressed);
                     canClick = button && !button->disabled;
                 }
 
@@ -4470,32 +4506,32 @@ bool UISystem::eventOnPointerUp(float x, float y){
                     float localX = x - transform->worldPosition.x;
                     float localY = y - transform->worldPosition.y;
                     // before the callback changes the text
-                    const int link = getLinkAt(lastUIFromPointer, x, y);
-                    const std::string linkValue = link >= 0 ? scene->getComponent<TextComponent>(lastUIFromPointer).layout->text.links[link].value : "";
+                    const int link = getLinkAt(pointer.pressed, x, y);
+                    const std::string linkValue = link >= 0 ? scene->getComponent<TextComponent>(pointer.pressed).layout->text.links[link].value : "";
                     ui->onClick.call(localX, localY);
 
-                    if (TextComponent* text = scene->findComponent<TextComponent>(lastUIFromPointer)){
-                        if (link >= 0 && linkValue == pressedLink)
+                    if (TextComponent* text = scene->findComponent<TextComponent>(pointer.pressed)){
+                        if (link >= 0 && linkValue == pointer.pressedLink)
                             text->onLinkClick.call(linkValue);
                     }
 
-                    transform = scene->findComponent<Transform>(lastUIFromPointer);
-                    ui = scene->findComponent<UIComponent>(lastUIFromPointer);
+                    transform = scene->findComponent<Transform>(pointer.pressed);
+                    ui = scene->findComponent<UIComponent>(pointer.pressed);
                     if (transform && ui){
                         double clickTime = Engine::getSystemTime();
-                        if (lastUIFromClick == lastUIFromPointer && clickTime - lastClickTime <= UI_DOUBLE_CLICK_TIME){
+                        if (lastUIFromClick == pointer.pressed && clickTime - lastClickTime <= UI_DOUBLE_CLICK_TIME){
                             ui->onDoubleClick.call(x - transform->worldPosition.x, y - transform->worldPosition.y);
-                            if (isLiveUIEntity(lastUIFromPointer) && isOverSelectable(lastUIFromPointer, x, y)){
+                            if (isLiveUIEntity(pointer.pressed) && isOverSelectable(pointer.pressed, x, y)){
                                 size_t start, end;
-                                const TextComponent& word = scene->getComponent<TextComponent>(lastUIFromPointer);
-                                word.layout->getWordAt(getTextPoint(lastUIFromPointer, word, x, y), word.charExtents, start, end);
+                                const TextComponent& word = scene->getComponent<TextComponent>(pointer.pressed);
+                                word.layout->getWordAt(getTextPoint(pointer.pressed, word, x, y), word.charExtents, start, end);
                                 const size_t shown = getRevealedEnd(word);
-                                selectText(lastUIFromPointer, (int)std::min(start, shown), (int)std::min(end, shown));
+                                selectText(pointer.pressed, (int)std::min(start, shown), (int)std::min(end, shown));
                             }
                             lastUIFromClick = NULL_ENTITY;
                             lastClickTime = -1.0;
                         }else{
-                            lastUIFromClick = lastUIFromPointer;
+                            lastUIFromClick = pointer.pressed;
                             lastClickTime = clickTime;
                         }
                     }
@@ -4504,19 +4540,15 @@ bool UISystem::eventOnPointerUp(float x, float y){
         }
     }
 
-    lastPanelFromPointer = NULL_ENTITY;
-    pointerDragging = false;
-    pointerInternalGesture = false;
-    textEditSelecting = NULL_ENTITY;
+    if (!isPressedByOther(textEditSelecting, pointer))
+        textEditSelecting = NULL_ENTITY;
 
-    if (lastUIFromPointer != NULL_ENTITY){
-        lastUIFromPointer = NULL_ENTITY;
-
+    const bool held = pointer.pressed != NULL_ENTITY;
+    pointer.letGo();
+    if (held)
         Engine::setMouseCursor(CursorType::ARROW);
-        return true;
-    }
 
-    return false;
+    return held;
 }
 
 void UISystem::applyScrollbarPointerPosition(Entity entity, float x, float y){
@@ -4585,7 +4617,7 @@ void UISystem::applyScrollbarPointerPosition(Entity entity, float x, float y){
 
 // Every user callback here can create or destroy entities, which invalidates the
 // component references, so they are fetched again after each call
-void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor){
+void UISystem::pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor){
     Transform* transform = scene->findComponent<Transform>(entity);
     UIComponent* ui = scene->findComponent<UIComponent>(entity);
     if (!transform || !ui)
@@ -4601,23 +4633,23 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
         return;
     ui->pointerMoved = true;
 
-    if (!pointerInternalGesture){
-        if (!pointerDragging && Vector2(x, y).squaredDistance(lastPointerDownPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE){
-            pointerDragging = true;
+    if (!pointer.internalGesture){
+        if (!pointer.dragging && Vector2(x, y).squaredDistance(pointer.downPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE){
+            pointer.dragging = true;
             ui->onDragStart.call(localX, localY);
             ui = scene->findComponent<UIComponent>(entity);
             if (!ui)
                 return;
         }
 
-        if (pointerDragging){
+        if (pointer.dragging){
             ui->onDrag.call(localX, localY);
             ui = scene->findComponent<UIComponent>(entity);
             if (!ui)
                 return;
         }
 
-        if (pointerDragging && selectedText == entity){
+        if (pointer.dragging && selectedText == entity){
             selectText(entity, scene->getComponent<TextComponent>(entity).selectionAnchor, getCaretAt(entity, x, y));
         }
 
@@ -4661,10 +4693,10 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
         const bool right = edge == PanelEdge::RIGHT || edge == PanelEdge::RIGHT_BOTTOM;
         const bool bottom = edge != PanelEdge::LEFT && edge != PanelEdge::RIGHT;
 
-        panelSizeAcc += toLocalVector(transform->modelMatrix, pointerDiff);
-        const int changeX = left ? -(int)panelSizeAcc.x : (right ? (int)panelSizeAcc.x : 0);
-        const int changeY = bottom ? (int)panelSizeAcc.y : 0;
-        panelSizeAcc -= Vector2((int)panelSizeAcc.x, (int)panelSizeAcc.y);
+        pointer.panelSizeAcc += toLocalVector(transform->modelMatrix, pointerDiff);
+        const int changeX = left ? -(int)pointer.panelSizeAcc.x : (right ? (int)pointer.panelSizeAcc.x : 0);
+        const int changeY = bottom ? (int)pointer.panelSizeAcc.y : 0;
+        pointer.panelSizeAcc -= Vector2((int)pointer.panelSizeAcc.x, (int)pointer.panelSizeAcc.y);
 
         // signed, past zero the sizes would wrap
         const int width = std::max({(int)layout->width + changeX, (int)panel->minWidth, 0});
@@ -4683,18 +4715,18 @@ void UISystem::pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerD
     }
 }
 
-void UISystem::setHovered(Entity entity, float x, float y){
-    if (entity != lastUIFromPointerHover){
-        if (isLiveUIEntity(lastUIFromPointerHover)){
-            Signature signature = scene->getSignature(lastUIFromPointerHover);
-            Transform* transform = scene->findComponent<Transform>(lastUIFromPointerHover);
-            UIComponent* ui = scene->findComponent<UIComponent>(lastUIFromPointerHover);
+void UISystem::setHovered(Pointer& pointer, Entity entity, float x, float y){
+    if (entity != pointer.hovered){
+        if (isLiveUIEntity(pointer.hovered)){
+            Signature signature = scene->getSignature(pointer.hovered);
+            Transform* transform = scene->findComponent<Transform>(pointer.hovered);
+            UIComponent* ui = scene->findComponent<UIComponent>(pointer.hovered);
             if (transform && ui){
                 if (signature.test(scene->getComponentId<ButtonComponent>())){
-                    ButtonComponent* button = scene->findComponent<ButtonComponent>(lastUIFromPointerHover);
+                    ButtonComponent* button = scene->findComponent<ButtonComponent>(pointer.hovered);
                     if (button){
                         button->hovered = false;
-                        applyButtonVisual(lastUIFromPointerHover, *button, *ui, true);
+                        applyButtonVisual(pointer.hovered, *button, *ui, true);
                     }
                 }
 
@@ -4719,11 +4751,11 @@ void UISystem::setHovered(Entity entity, float x, float y){
             }
         }
 
-        lastUIFromPointerHover = entity;
+        pointer.hovered = entity;
     }
 }
 
-void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
+void UISystem::updatePointerHover(Pointer& pointer, float x, float y, CursorType& cursor){
     auto layouts = scene->getComponentArray<UILayoutComponent>();
 
     Entity currentUIFromPointerHover = NULL_ENTITY;
@@ -4766,28 +4798,42 @@ void UISystem::updatePointerHover(float x, float y, CursorType& cursor){
     setHoveredLink(currentUIFromPointerHover, getLinkAt(currentUIFromPointerHover, x, y));
     // after the link events, which can change the text
     setHoveredHint(currentHintText, currentHintText != NULL_ENTITY ? getHintAt(currentHintText, x, y) : -1);
-    setHovered(currentUIFromPointerHover, x, y);
+    setHovered(pointer, currentUIFromPointerHover, x, y);
 }
 
-void UISystem::eventOnPointerLeave(){
+void UISystem::eventOnPointerLeave(int pointerId){
     hoverUpdates = 0;
     setHoveredLink(NULL_ENTITY, -1);
     setHoveredHint(NULL_ENTITY, -1);
-    setHovered(NULL_ENTITY, hoverPos.x, hoverPos.y);
+    setHovered(pointers[pointerId], NULL_ENTITY, hoverPos.x, hoverPos.y);
+
+    // the next touch can have another id
+    if (pointerId != MOUSE_POINTER)
+        pointers.erase(pointerId);
+}
+
+void UISystem::Pointer::letGo(){
+    const Entity lastHovered = hovered;
+    *this = Pointer();
+    hovered = lastHovered;
+}
+
+void UISystem::letGoLiftedPointers(){
+    for (auto& [id, pointer] : pointers){
+        const bool down = (id == MOUSE_POINTER) ? Input::isMousePressed(D_MOUSE_BUTTON_1) : Input::findTouchIndex(id) != size_t(-1);
+        if (!down)
+            pointer.letGo();
+    }
 }
 
 void UISystem::resetPointer(){
-    lastUIFromPointer = NULL_ENTITY;
-    lastUIFromPointerHover = NULL_ENTITY;
+    for (auto& [id, pointer] : pointers){
+        pointer = Pointer();
+    }
     lastUIFromClick = NULL_ENTITY;
-    lastPanelFromPointer = NULL_ENTITY;
     textEditSelecting = NULL_ENTITY;
     selectedText = NULL_ENTITY;
-    draggedView = NULL_ENTITY;
     hoveredLinkText = NULL_ENTITY;
-    pointerDragging = false;
-    pointerInternalGesture = false;
-    lastPointerPos = Vector2(-1, -1);
     hoverUpdates = 0;
 
     hideHint();
@@ -4809,33 +4855,35 @@ void UISystem::resetPointer(){
     }
 }
 
-bool UISystem::eventOnPointerMove(float x, float y){
+bool UISystem::eventOnPointerMove(float x, float y, int pointerId){
+    Pointer& pointer = pointers[pointerId];
+
     // a still pointer can keep sending its position, and the first one is no move
-    if (lastPointerPos != Vector2(-1, -1) && Vector2(x, y) != lastPointerPos){
+    if (pointer.lastPos != Vector2(-1, -1) && Vector2(x, y) != pointer.lastPos){
         setNavigating(false);
     }
 
     CursorType cursor = CursorType::ARROW;
-    updatePointerHover(x, y, cursor);
+    updatePointerHover(pointer, x, y, cursor);
     hoverPos = Vector2(x, y);
 
     const Vector2 pointerPos(x, y);
-    const bool moved = pointerPos.squaredDistance(lastPointerDownPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE;
-    if (draggedView != NULL_ENTITY){
-        scrollDrag(pointerPos - lastPointerPos);
-    }else if (isLiveUIEntity(lastUIFromPointer)){
-        if (moved && !pointerDragging && !pointerInternalGesture && startScrollDrag(lastUIFromPointer, lastPointerDownPos - pointerPos)){
-            scrollDrag(pointerPos - lastPointerDownPos);
+    const bool moved = pointerPos.squaredDistance(pointer.downPos) >= UI_DRAG_START_DISTANCE * UI_DRAG_START_DISTANCE;
+    if (pointer.draggedView != NULL_ENTITY){
+        scrollDrag(pointer, pointerPos - pointer.lastPos);
+    }else if (isLiveUIEntity(pointer.pressed)){
+        if (moved && !pointer.dragging && !pointer.internalGesture && startScrollDrag(pointer, pointer.downPos - pointerPos)){
+            scrollDrag(pointer, pointerPos - pointer.downPos);
         }else{
-            pointerMoveOnUI(lastUIFromPointer, x, y, pointerPos - lastPointerPos, cursor);
+            pointerMoveOnUI(pointer, pointer.pressed, x, y, pointerPos - pointer.lastPos, cursor);
         }
     }
 
     Engine::setMouseCursor(cursor);
 
-    lastPointerPos = Vector2(x, y);
+    pointer.lastPos = Vector2(x, y);
 
-    if (lastUIFromPointer != NULL_ENTITY)
+    if (pointer.pressed != NULL_ENTITY)
         return true;
 
     return false;
@@ -4889,13 +4937,15 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
         componentId == scene->getComponentId<UILayoutComponent>() ||
         componentId == scene->getComponentId<ImageComponent>() ||
         componentId == scene->getComponentId<Transform>()) {
-        if (entity == lastUIFromPointer) {
-            lastUIFromPointer = NULL_ENTITY;
-            pointerDragging = false;
-            pointerInternalGesture = false;
-        }
-        if (entity == lastUIFromPointerHover) {
-            lastUIFromPointerHover = NULL_ENTITY;
+        for (auto& [id, pointer] : pointers) {
+            if (entity == pointer.pressed) {
+                pointer.pressed = NULL_ENTITY;
+                pointer.dragging = false;
+                pointer.internalGesture = false;
+            }
+            if (entity == pointer.hovered) {
+                pointer.hovered = NULL_ENTITY;
+            }
         }
         if (entity == lastUIFromClick) {
             lastUIFromClick = NULL_ENTITY;
@@ -4971,8 +5021,10 @@ void UISystem::onComponentRemoved(Entity entity, ComponentId componentId) {
             }
             *bar = NULL_ENTITY;
         }
-        if (entity == draggedView) {
-            draggedView = NULL_ENTITY;
+        for (auto& [id, pointer] : pointers) {
+            if (entity == pointer.draggedView) {
+                pointer.draggedView = NULL_ENTITY;
+            }
         }
     } else if (componentId == scene->getComponentId<ProgressbarComponent>()) {
         ProgressbarComponent& progressbar = scene->getComponent<ProgressbarComponent>(entity);

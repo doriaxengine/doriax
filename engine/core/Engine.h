@@ -343,6 +343,8 @@ namespace doriax {
         // Copy for iteration outside sceneListMutex: callbacks invoked while iterating are
         // free to add or remove scenes without invalidating the caller's traversal.
         static std::vector<Scene*> getScenesSnapshot();
+        // releases what the finger holds in the UI, without a click
+        static void cancelUIPointer(int pointer);
         static bool ensureCompositeFramebuffer();
         static void beginCompositeFramebuffer();
         static void endCompositeFramebuffer();

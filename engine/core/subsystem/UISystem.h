@@ -8,6 +8,7 @@
 #include "System.h"
 #include "Engine.h"
 
+#include <map>
 #include <vector>
 
 #include "component/UILayoutComponent.h"
@@ -32,14 +33,26 @@ namespace doriax{
 
     private:
 
+        // what the mouse or a finger does
+        struct Pointer{
+            Entity hovered = NULL_ENTITY;
+            Entity pressed = NULL_ENTITY;
+            Entity draggedView = NULL_ENTITY; // scroll view it holds
+            std::string pressedLink;
+            Vector2 downPos = Vector2(-1, -1);
+            Vector2 lastPos = Vector2(-1, -1);
+            Vector2 panelSizeAcc; // to add accumulation from float to int
+            bool dragging = false;
+            bool internalGesture = false; // gesture captured by a built-in widget (panel move/resize, scrollbar)
+
+            void letGo();
+        };
+
         std::string eventId;
-        Entity lastUIFromPointer;
-        Entity lastUIFromPointerHover;
+        std::map<int, Pointer> pointers; // by finger, MOUSE_POINTER is the mouse
         Entity lastUIFromClick;
-        Entity lastPanelFromPointer;
         Entity textEditSelecting;
         Entity selectedText; // keys copy its selection
-        Entity draggedView; // scroll view the pointer holds
         Vector2 hoverPos;
         unsigned int hoverUpdates; // left until what the wheel moved is under the mouse
         Entity hoveredLinkText; // text whose hoveredLink is under the pointer
@@ -49,12 +62,6 @@ namespace doriax{
         std::string hint;
         double hintTime; // left until its box shows
         Entity hintBox;
-        std::string pressedLink;
-        Vector2 lastPointerDownPos;
-        Vector2 lastPointerPos;
-        Vector2 panelSizeAcc; // to add accumulation from float to int
-        bool pointerDragging;
-        bool pointerInternalGesture; // gesture captured by a built-in widget (panel move/resize, scrollbar)
         double lastClickTime; // monotonic wall-clock seconds (Engine::getSystemTime)
 
         bool navigating; // focus moved by keys or a gamepad, drawn until the pointer moves
@@ -118,10 +125,12 @@ namespace doriax{
         Entity getScrollView(Entity entity) const;
         // the view around the element that can go this way
         Entity findScrollView(Entity entity, Vector2 offset) const;
-        bool startScrollDrag(Entity entity, Vector2 offset);
-        void scrollDrag(Vector2 pointerDiff);
-        void updatePointerHover(float x, float y, CursorType& cursor);
-        void setHovered(Entity entity, float x, float y);
+        bool startScrollDrag(Pointer& pointer, Vector2 offset);
+        void scrollDrag(const Pointer& pointer, Vector2 pointerDiff);
+        // the one that drags the view, or NULL
+        const Pointer* getViewPointer(Entity view) const;
+        void updatePointerHover(Pointer& pointer, float x, float y, CursorType& cursor);
+        void setHovered(Pointer& pointer, Entity entity, float x, float y);
         bool isInsideScrollViews(Entity entity, float x, float y);
 
         //Progressbar
@@ -173,8 +182,10 @@ namespace doriax{
         bool hasNavigationFocus() const;
         bool releaseSubmit(bool click);
 
-        void pointerDownOnUI(Entity entity, float x, float y, unsigned int request);
-        void pointerMoveOnUI(Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor);
+        bool isPressedByOther(Entity entity, const Pointer& pointer) const;
+        void pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y, unsigned int request);
+        void pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor);
+        bool releasePointer(Pointer& pointer, float x, float y, bool click);
         void applyScrollbarPointerPosition(Entity entity, float x, float y);
 
         static Rect transformRectToWorldAxisAligned(const Rect& rect, const Matrix4& matrix);
@@ -217,6 +228,9 @@ namespace doriax{
         bool isEntityChild(Entity child, Entity parent) const;
 
     public:
+
+        static constexpr int MOUSE_POINTER = -1;
+
         // An anchored element's offset is measured in its nearest layout parent's space,
         // its position in its own parent's space
         Vector2 parentToLayoutSpace(Entity entity, const Vector2& point) const;
@@ -253,7 +267,9 @@ namespace doriax{
         std::string getSelectedText(Entity entity) const;
 
         void resetButtonStates();
-        // forgets what the pointer is over and holds, without events
+        // forgets the fingers lifted while the scene was out of the engine
+        void letGoLiftedPointers();
+        // forgets what the pointers are over and hold, without events
         void resetPointer();
 
         // the focus that keys and gamepads move, NULL_ENTITY clears it
@@ -263,10 +279,13 @@ namespace doriax{
 
         bool eventOnCharInput(wchar_t input);
         bool eventOnKeyDown(int key, bool repeat, int mods);
-        bool eventOnPointerDown(float x, float y);
-        bool eventOnPointerUp(float x, float y);
-        bool eventOnPointerMove(float x, float y);
-        void eventOnPointerLeave();
+        // pointer is the finger, each one holds and releases its own element
+        bool eventOnPointerDown(float x, float y, int pointer = MOUSE_POINTER);
+        bool eventOnPointerUp(float x, float y, int pointer = MOUSE_POINTER);
+        bool eventOnPointerMove(float x, float y, int pointer = MOUSE_POINTER);
+        void eventOnPointerLeave(int pointer = MOUSE_POINTER);
+        // lets go of what a finger holds without a click
+        void eventOnPointerCancel(int pointer);
         bool eventOnPointerScroll(float x, float y, float xoffset, float yoffset);
         bool eventOnNavigate(NavigationDirection direction);
         bool eventOnSubmitDown();

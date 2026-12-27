@@ -1364,8 +1364,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     Engine::systemTouchMove(0, x, y);
                 }
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && playPressedMouseButtons.count(ImGuiMouseButton_Left)) {
+                    // out there it is cancelled
                     Engine::systemTouchEnd(0, x, y);
-                    if (accepted) playPressedMouseButtons.erase(ImGuiMouseButton_Left);
+                    playPressedMouseButtons.erase(ImGuiMouseButton_Left);
                 }
             } else {
                 if (moved || mouseEntered) {
