@@ -1059,22 +1059,28 @@ void Engine::calculateCanvas(){
     int scale = 0;
     int width = 0;
     int height = 0;
+    Vector2 fitSize((float)screenWidth, (float)screenHeight);
     if (fitIntegerScale(screenWidth, screenHeight, scale, width, height)){
         screenWidth = scale * width;
         screenHeight = scale * height;
+        fitSize = integerScaleSize * (float)scale;
     }
 
     //When canvas size is changed
     if (screenWidth != 0 && screenHeight != 0){
-        // expand is the fit that shows the whole canvas
-        const bool isNarrower = (int64_t)screenWidth * preferredCanvasHeight < (int64_t)screenHeight * preferredCanvasWidth;
-        if (scalingMode == Scaling::FITWIDTH || (scalingMode == Scaling::EXPAND && isNarrower)){
+        if (scalingMode == Scaling::FITWIDTH){
             Engine::canvasWidth = preferredCanvasWidth;
             Engine::canvasHeight = screenHeight * preferredCanvasWidth / screenWidth;
         }
-        if (scalingMode == Scaling::FITHEIGHT || (scalingMode == Scaling::EXPAND && !isNarrower)){
+        if (scalingMode == Scaling::FITHEIGHT){
             Engine::canvasHeight = preferredCanvasHeight;
             Engine::canvasWidth = screenWidth * preferredCanvasHeight / screenHeight;
+        }
+        if (scalingMode == Scaling::EXPAND){
+            // the whole canvas fits, and what is left shows more
+            const float unit = std::max(preferredCanvasWidth / fitSize.x, preferredCanvasHeight / fitSize.y);
+            Engine::canvasWidth = (int)std::round(screenWidth * unit);
+            Engine::canvasHeight = (int)std::round(screenHeight * unit);
         }
         if (scalingMode == Scaling::NATIVE){
             Engine::canvasHeight = screenHeight;
