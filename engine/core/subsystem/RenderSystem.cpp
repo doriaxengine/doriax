@@ -254,6 +254,14 @@ namespace {
         return true;
     }
 
+    bool isInsidePlanes(const Plane* planes, int count, const Vector3& center, float radius){
+        for (int i = 0; i < count; i++){
+            if (planes[i].getDistance(center) < -radius)
+                return false;
+        }
+        return true;
+    }
+
     // getCenter() asserts on null/infinite boxes. New foliage (and any empty
     // instanced mesh) leaves worldAABB null; AABB::ZERO is the unloaded default
     // and is not a useful sample point.
@@ -5621,7 +5629,7 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             continue;
         }
         buildInstanceView(0, instmesh, *mesh, *transform, mainCamera.farClip, mainCamera.frustumPlanes, mainLodView,
-            eye, eye, Vector3::ZERO, keepOrder, indices);
+            nullptr, eye, eye, Vector3::ZERO, keepOrder, indices);
 
         for (const ShadowSlot& shadow : shadowSlots){
             if (!mesh->castShadows){
@@ -5631,8 +5639,9 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             const LightCamera& lightCamera = shadow.light->cameras[shadow.cameraIndex];
             LodView lodView = shadowLodView(*shadow.light, shadow.cameraIndex, shadow.slot);
             Vector3 direction = (shadow.light->type == LightType::DIRECTIONAL) ? shadow.light->worldDirection : Vector3::ZERO;
+            const ShadowReceivers* receivers = transform->billboard ? nullptr : &shadowReceivers[shadow.slot];
             buildInstanceView(1 + shadow.slot, instmesh, *mesh, *transform, lightCamera.nearFar.y, lightCamera.frustumPlanes, lodView,
-                eye, lodView.origin, direction, false, indices);
+                receivers, eye, lodView.origin, direction, false, indices);
         }
 
         if (particleCompute && submitMeshParticles(entity, instmesh)){
@@ -5665,9 +5674,9 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
     }
 }
 
-// instances inside the frustum and the cull distance from the eye, nearest first (along
-// direction when given), grouped by level
-void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices){
+// instances inside the frustum and the cull distance from the eye, and that shadow the
+// receivers when given, nearest first (along direction when given), grouped by level
+void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const ShadowReceivers* receivers, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices){
     struct Candidate{
         unsigned int index;
         unsigned int lod;
@@ -5690,7 +5699,10 @@ void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& inst
         const Vector3 center = transform.modelMatrix * bounds.center;
         const float radius = bounds.radius * entityScale;
         if (instmesh.cullInstances){
-            if (!isInsideCamera(cameraFar, frustumPlanes, center, radius + instmesh.viewSettings.offsetReach))
+            const float reach = radius + instmesh.viewSettings.offsetReach;
+            if (!isInsideCamera(cameraFar, frustumPlanes, center, reach))
+                continue;
+            if (receivers && !isInsidePlanes(receivers->planes, receivers->count, center, reach))
                 continue;
             if (limitDistance && (center - eye).length() - radius > instmesh.cullDistance)
                 continue;
@@ -13758,18 +13770,25 @@ int RenderSystem::getShadowReceiverPlanes(const CameraComponent& camera, const L
 // Not when other cameras or probes reuse the maps, or a negative bias lets casters behind
 // a receiver count
 void RenderSystem::updateShadowReceivers(const CameraComponent* camera){
-    for (auto& receivers : shadowReceivers) receivers.count = 0;
-    if (!camera || !hasShadows || !hasShadowAtlas || hasMultipleCameras || hasReflectionProbes) return;
+    int changed = 0;
+    for (auto& receivers : shadowReceivers){
+        changed += receivers.count;
+        receivers.count = 0;
+    }
+    const bool cull = camera && hasShadows && hasShadowAtlas && !hasMultipleCameras && !hasReflectionProbes;
     auto lights = scene->getComponentArray<LightComponent>();
-    for (size_t l = 0; l < lights->size(); ++l){
+    for (size_t l = 0; cull && l < lights->size(); ++l){
         const auto& light = lights->getComponentFromIndex(l);
         if (light.type != LightType::DIRECTIONAL || !light.shadows || light.intensity <= 0 || light.shadowBias < 0.0f || light.shadowMapIndex < 0) continue;
         const int cascades = std::min<int>(getShadowCascades(light), shadowAtlasUsedSlots - light.shadowMapIndex);
         for (int c = 0; c < cascades; ++c){
             ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
             receivers.count = getShadowReceiverPlanes(*camera, light, c, receivers.planes);
+            changed -= receivers.count;
         }
     }
+    // the instance views leave casters out by them
+    if (changed != 0) instanceViewsDirty = true;
 }
 
 void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
