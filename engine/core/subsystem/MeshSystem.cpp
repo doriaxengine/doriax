@@ -6206,7 +6206,8 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
             // Creating the skeleton's bone entities mutates the ECS, which is only safe on the main
             // thread, so the off-thread thumbnail worker skips it (building bones off-thread desyncs
             // the BoneComponent ComponentArray maps and crashes when the preview scene is torn down).
-            if (!Engine::isAsyncThread()) {
+            // without entities there are no bones, unless the model has its own to keep
+            if (!Engine::isAsyncThread() && (!skipEntities || !model.bonesIdMapping.empty())) {
                 if (!skipEntities) {
                     model.bonesNameMapping.clear();
                     model.bonesIdMapping.clear();
@@ -6436,6 +6437,11 @@ void MeshSystem::createModelClips(Entity entity, ModelComponent& model, const Mo
             const bool mappedNode = mapped && findUniqueGLTFName(model.gltfModel->nodes, nodeName) == channel.target_node;
 
             if (knownClip && (!mappedNode || known.count({animName, nodeName, channel.target_path}))) {
+                continue;
+            }
+            // of a channel that the file lost and has again
+            auto kept = model.animationTracksMapping.find({animation.name, nodeName, channel.target_path});
+            if (knownClip && kept != model.animationTracksMapping.end() && scene->isEntityCreated(kept->second.entity)) {
                 continue;
             }
 
