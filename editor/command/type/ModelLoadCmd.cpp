@@ -11,6 +11,7 @@
 #include "subsystem/MeshSystem.h"
 #include "Backend.h"
 #include <algorithm>
+#include <fstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -201,31 +202,60 @@ static bool isAtPose(const Transform& transform, const Matrix4& pose) {
         std::abs(transform.rotation.dot(rotation)) >= 1.0f - 1e-5f;
 }
 
-// A script, a joint or a clip of the user that points at one of the parts
-static bool arePartsReferenced(editor::SceneProject* sceneProject, const ModelComponent& model) {
-    Scene* scene = sceneProject->scene;
+// By the scene alone: keeping parts nothing points at does no harm
+static bool isSceneReferenced(const fs::path& file, uint32_t sceneId) {
+    std::ifstream stream(file, std::ios::binary);
+    const std::string reference = "sceneId: " + std::to_string(sceneId);
+    for (std::string line; std::getline(stream, line);) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line.size() >= reference.size() && line.compare(line.size() - reference.size(), reference.size(), reference) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A script, joint or clip of the user that points at a part, also from another scene
+static bool arePartsReferenced(editor::Project* project, uint32_t sceneId, const ModelComponent& model) {
     std::vector<Entity> own;
-    editor::ProjectUtils::collectModelEntities(scene, model, own);
+    editor::ProjectUtils::collectModelEntities(project->getScene(sceneId)->scene, model, own);
+    if (own.empty()) {
+        return false;
+    }
     const std::unordered_set<Entity> parts(own.begin(), own.end());
 
-    for (Entity candidate : sceneProject->entities) {
-        if (parts.count(candidate)) {
+    for (uint32_t relatedId : project->getRelatedScenes(sceneId)) {
+        const editor::SceneProject* sceneProject = project->getScene(relatedId);
+        const bool sameScene = relatedId == sceneId;
+        Scene* scene = sceneProject->scene;
+        if (!scene) {
+            if (!sceneProject->filepath.empty() && isSceneReferenced(project->getProjectPath() / sceneProject->filepath, sceneId)) {
+                return true;
+            }
             continue;
         }
-        for (editor::ComponentType type : editor::Catalog::findComponents(scene, candidate)) {
-            if (type == editor::ComponentType::ModelComponent) { // the nodes of its own load
+        for (Entity candidate : sceneProject->entities) {
+            if (sameScene && parts.count(candidate)) {
                 continue;
             }
-            for (const auto& [name, property] : editor::Catalog::findEntityProperties(scene, candidate, type)) {
-                Entity target = NULL_ENTITY;
-                if (property.ref && property.type == editor::PropertyType::Entity) {
-                    target = *static_cast<Entity*>(property.ref);
-                } else if (property.ref && property.type == editor::PropertyType::EntityReference) {
-                    const EntityReference& reference = *static_cast<EntityReference*>(property.ref);
-                    target = reference.sceneId == 0 ? reference.entity : NULL_ENTITY;
+            for (editor::ComponentType type : editor::Catalog::findComponents(scene, candidate)) {
+                // a model refers to its own nodes, the others to no entity
+                if (type == editor::ComponentType::ModelComponent || type == editor::ComponentType::MeshComponent || type == editor::ComponentType::Transform) {
+                    continue;
                 }
-                if (target != NULL_ENTITY && parts.count(target)) {
-                    return true;
+                for (const auto& [name, property] : editor::Catalog::findEntityProperties(scene, candidate, type)) {
+                    Entity target = NULL_ENTITY;
+                    if (property.ref && property.type == editor::PropertyType::Entity && sameScene) {
+                        target = *static_cast<Entity*>(property.ref);
+                    } else if (property.ref && property.type == editor::PropertyType::EntityReference) {
+                        const EntityReference& reference = *static_cast<EntityReference*>(property.ref);
+                        target = reference.sceneId == (sameScene ? 0 : sceneId) ? reference.entity : NULL_ENTITY;
+                    }
+                    if (target != NULL_ENTITY && parts.count(target)) {
+                        return true;
+                    }
                 }
             }
         }
@@ -240,7 +270,7 @@ bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelCompo
     const bool flat = model.nodesIdMapping.empty();
     bool edited = (flat && ProjectUtils::hasCustomMeshParenting(scene, entity)) ||
         (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities)) ||
-        arePartsReferenced(sceneProject, model);
+        arePartsReferenced(project, sceneId, model);
 
     for (const auto& [part, pose] : scene->getSystem<MeshSystem>()->getModelNodePoses(entity, model)) {
         if (isAtPose(scene->getComponent<Transform>(part), pose)) {
