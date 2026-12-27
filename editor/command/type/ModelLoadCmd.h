@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -70,6 +71,8 @@ namespace doriax::editor{
 
         // Parts the reload keeps, so undo only removes the ones it created
         std::vector<Entity> reusedEntities;
+        // Clips and tracks before the reload, a kept model gains the others
+        std::optional<MeshSystem::ModelTrackSources> oldSources;
         // Kept parts and tracks that are as the file has them, which follow its changes
         std::unordered_set<Entity> fileParts;
         std::unordered_set<Entity> fileTracks;
@@ -113,6 +116,7 @@ namespace doriax::editor{
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);
+        void removeAddedParts(SceneProject* sceneProject);
         void restoreModel(SceneProject* sceneProject);
         void rebuildRuntimeNodes(SceneProject* sceneProject);
 

@@ -2680,8 +2680,12 @@ std::string editor::Factory::createModelComponent(int indentSpaces, EntityRegist
     if (!scene->findComponent<ModelComponent>(entity)) return "";
     ModelComponent model = scene->getComponent<ModelComponent>(entity);
     // nodes the scene doesn't list are built by the load
-    if (scene == sourceRegistry && ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
-        ProjectUtils::clearModelNodes(model);
+    if (scene == sourceRegistry) {
+        if (ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
+            ProjectUtils::clearModelNodes(model);
+        } else {
+            ProjectUtils::removeUntrackedModelNodes(model, *sourceEntities);
+        }
     }
     std::ostringstream code;
     const std::string ind = indentation(indentSpaces);

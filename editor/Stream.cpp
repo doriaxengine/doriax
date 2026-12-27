@@ -1487,19 +1487,6 @@ static bool hasTexture(const Texture& texture) {
     return !texture.empty() || !texture.getId().empty();
 }
 
-// An override keeps only the model's file when the nodes are built by the load, which is
-// the case unless they were made in the editor and are saved with the scene
-static YAML::Node encodeOverrideComponents(Entity entity, const EntityRegistry* registry, Signature signature, const editor::SceneProject* sceneProject) {
-    YAML::Node components = editor::Stream::encodeComponents(entity, registry, signature);
-    if (signature.test(registry->getComponentId<ModelComponent>())) {
-        const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
-        if (!editor::ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
-            components[editor::Catalog::getComponentName(editor::ComponentType::ModelComponent, true)] = editor::Stream::encodeModelComponent(model, true);
-        }
-    }
-    return components;
-}
-
 // Model texture ids start with the model's absolute path, files keep it relative to the assets
 static std::string encodeModelTextureId(const std::string& id) {
     const size_t separator = id.find("|gltf-image|");
@@ -3004,6 +2991,20 @@ YAML::Node encodeBundleMembers(const EntityRegistry* registry, const editor::Pro
 
 } // namespace
 
+// An override keeps only the model's file when the nodes are built by the load, which is
+// the case unless they were made in the editor and are saved with the scene
+static YAML::Node encodeOverrideComponents(Entity entity, const EntityRegistry* registry, Signature signature, const editor::SceneProject* sceneProject) {
+    YAML::Node components = editor::Stream::encodeComponents(entity, registry, signature);
+    if (signature.test(registry->getComponentId<ModelComponent>())) {
+        ModelComponent model = registry->getComponent<ModelComponent>(entity);
+        const bool onlyFile = !editor::ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
+        if (onlyFile || editor::ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities)) {
+            components[editor::Catalog::getComponentName(editor::ComponentType::ModelComponent, true)] = editor::Stream::encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
+        }
+    }
+    return components;
+}
+
 YAML::Node editor::Stream::encodeSceneProject(const Project* project, const SceneProject* sceneProject) {
     YAML::Node root;
     root["id"] = sceneProject->id;
@@ -4076,11 +4077,12 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
         Signature signature = registry->getSignature(entity);
         YAML::Node components = encodeComponents(entity, registry, signature);
-        // the load builds the nodes of a model the scene has only the file of
+        // the load builds the nodes the scene doesn't list
         if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
-            const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
-            if (ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
-                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, true);
+            ModelComponent model = registry->getComponent<ModelComponent>(entity);
+            const bool onlyFile = ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
+            if (onlyFile || ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities)) {
+                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
             }
         }
 

@@ -7062,17 +7062,20 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         const std::vector<Entity> foliage = meshSystem->getFoliageEntities(terrains->getEntity(i));
         shaderEntities.insert(shaderEntities.end(), foliage.begin(), foliage.end());
     }
-    // Nor are the nodes of a model the scene has only the file of
+    // Nor are the nodes a model builds as it loads
+    std::vector<Entity> modelEntities;
     auto models = scene->getComponentArray<ModelComponent>();
     for (size_t i = 0; i < models->size(); ++i) {
-        const ModelComponent& model = models->getComponentFromIndex(i);
-        if (ProjectUtils::hasUntrackedModelEntities(scene, model, sceneProject->entities)) {
-            ProjectUtils::collectModelEntities(scene, model, shaderEntities);
+        ProjectUtils::collectModelEntities(scene, models->getComponentFromIndex(i), modelEntities);
+    }
+    std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
+    for (Entity entity : modelEntities) {
+        if (scene->isEntityCreated(entity) && listed.insert(entity).second) {
+            shaderEntities.push_back(entity);
         }
     }
     // Nor are the entities scripts create during Play; the editor's own are in the system pool
     if (includeRuntimeEntities) {
-        const std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
         for (Entity entity : scene->getEntityList()) {
             if (EntityManager::isUserEntity(entity) && listed.count(entity) == 0) {
                 shaderEntities.push_back(entity);

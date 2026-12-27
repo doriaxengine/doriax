@@ -12,6 +12,7 @@
 #include "Backend.h"
 #include <algorithm>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -265,6 +266,36 @@ static bool arePartsReferenced(editor::Project* project, uint32_t sceneId, const
 
 // Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
 // are as the file has them, which follow it when they are kept.
+// What the scene has of the file, which may have changed while closed
+static MeshSystem::ModelTrackSources getSceneTrackSources(Scene* scene, const ModelComponent& model) {
+    MeshSystem::ModelTrackSources sources = MeshSystem::getModelTrackSources(model);
+    if (model.animationTracksMapping.empty() && !model.animations.empty()) {
+        return sources; // saved by v0.8.5
+    }
+
+    std::set<std::string> newClips;
+    for (auto source = sources.begin(); source != sources.end();) {
+        const auto& [clip, node, path] = *source;
+        ModelTrackKeys keys;
+        if (!path.empty() && !model.animationTracksMapping.count(*source) && MeshSystem::getModelTrackKeys(model, clip, node, path, keys)) {
+            newClips.insert(clip);
+            source = sources.erase(source);
+        } else {
+            ++source;
+        }
+    }
+    for (const auto& [source, track] : model.animationTracksMapping) {
+        newClips.erase(std::get<0>(source));
+    }
+    for (Entity clip : model.animations) {
+        newClips.erase(scene->getEntityName(clip));
+    }
+    for (const std::string& clip : newClips) {
+        sources.erase({clip, "", ""});
+    }
+    return sources;
+}
+
 bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelComponent& model) {
     Scene* scene = sceneProject->scene;
     const bool flat = model.nodesIdMapping.empty();
@@ -488,8 +519,19 @@ ResourceLoadState editor::ModelLoadCmd::tryLoad(){
     Scene* scene = project->getScene(sceneId)->scene;
     Entity firstIds = firstRunIds;
     ScopedRedoEntityIds redoIds(*scene, firstIds);
-    const ResourceLoadState state = scene->getSystem<MeshSystem>()->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
+    std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
+    const ResourceLoadState state = meshSys->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
     if (state == ResourceLoadState::Finished){
+        if (reuseHierarchy && oldSources){
+            ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+            const MeshSystem::ModelTrackSources sources = MeshSystem::getModelTrackSources(model);
+            if (!project->isEntityInBundle(sceneId, entity)){
+                meshSys->createModelClips(entity, model, *oldSources);
+            }else if (!std::includes(oldSources->begin(), oldSources->end(), sources.begin(), sources.end())){
+                Out::warning("New clips or tracks of '%s' are not added to '%s', which is in a bundle: insert the model into the bundle again",
+                    modelPath.c_str(), scene->getEntityName(entity).c_str());
+            }
+        }
         firstRunIds = firstIds;
     }
     return state;
@@ -510,8 +552,11 @@ void editor::ModelLoadCmd::finalizeLoad(){
         newModel.loadedMergeStaticMeshes = false;
     }
 
+    // a bundle does not save them, each load makes them
     std::vector<Entity> newSubEntities;
-    ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
+    if (!reuseHierarchy || !project->isEntityInBundle(sceneId, entity)) {
+        ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
+    }
     for (const auto& e : newSubEntities){
         if (std::find(sceneProject->entities.begin(), sceneProject->entities.end(), e) == sceneProject->entities.end()){
             sceneProject->entities.push_back(e);
@@ -683,9 +728,14 @@ bool editor::ModelLoadCmd::execute(){
         reuseHierarchy = sameModelFile && !mergeStaticMeshesChanged && checkPartEdits(sceneProject, model);
     }
 
-    // after an undo the scene has loaded the parts the file gained
     if (firstExecution && reuseHierarchy) {
         ProjectUtils::collectModelEntities(scene, model, reusedEntities);
+        if (model.gltfModel) {
+            oldSources = getSceneTrackSources(scene, model);
+        }
+    } else if (reuseHierarchy) {
+        // after an undo the scene has loaded some of them, with other ids
+        removeAddedParts(sceneProject);
     }
 
     // A different asset is a fresh import and its own materials win. Reloading the same file keeps
@@ -858,6 +908,34 @@ void editor::ModelLoadCmd::undo(){
     }
 }
 
+// The kept parts stay, without what the file added to them
+void editor::ModelLoadCmd::removeAddedParts(SceneProject* sceneProject){
+    Scene* scene = sceneProject->scene;
+    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const std::vector<Entity> clips = model.animations;
+
+    std::vector<Entity> added;
+    ProjectUtils::collectModelEntities(scene, model, added);
+    added.erase(std::remove_if(added.begin(), added.end(), [this](Entity part) {
+        return std::find(reusedEntities.begin(), reusedEntities.end(), part) != reusedEntities.end();
+    }), added.end());
+    if (added.empty()) {
+        return;
+    }
+    // a delete command does not see those the scene made
+    scene->destroyEntities(added);
+    ProjectUtils::reconcileTrackedEntities(scene, sceneProject->entities, project, sceneId);
+
+    for (Entity clip : clips) {
+        if (AnimationComponent* animation = scene->findComponent<AnimationComponent>(clip)) {
+            std::vector<ActionFrame>& actions = animation->actions;
+            actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const ActionFrame& frame) {
+                return std::find(added.begin(), added.end(), frame.action) != added.end();
+            }), actions.end());
+        }
+    }
+}
+
 // Takes out what the load built and puts back the model it replaced
 void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
     Scene* scene = sceneProject->scene;
@@ -868,17 +946,14 @@ void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
         // The attached entities sit on nodes this load created, which are removed below
         parkEntities(sceneProject, entity, parkedEntities);
 
-        std::vector<Entity> newSubEntityRoots = collectModelDeleteRoots(scene, model);
         if (reuseHierarchy) {
-            // The kept children stay, so only the nodes this load added are removed
-            newSubEntityRoots.erase(std::remove_if(newSubEntityRoots.begin(), newSubEntityRoots.end(),
-                [this](Entity root) {
-                    return std::find(reusedEntities.begin(), reusedEntities.end(), root) != reusedEntities.end();
-                }), newSubEntityRoots.end());
-        }
-        if (!newSubEntityRoots.empty()) {
-            DeleteEntityCmd newSubEntitiesDeleteCmd(project, sceneId, newSubEntityRoots, true);
-            newSubEntitiesDeleteCmd.execute();
+            removeAddedParts(sceneProject);
+        } else {
+            std::vector<Entity> newSubEntityRoots = collectModelDeleteRoots(scene, model);
+            if (!newSubEntityRoots.empty()) {
+                DeleteEntityCmd newSubEntitiesDeleteCmd(project, sceneId, newSubEntityRoots, true);
+                newSubEntitiesDeleteCmd.execute();
+            }
         }
     }
 

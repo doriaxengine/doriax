@@ -163,11 +163,13 @@ namespace doriax{
         Matrix4 getGLTFNodeMatrix(int nodeIndex, ModelComponent& model);
         Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
-        bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent);
+        // Only the nodes without an entity
+        bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent, std::vector<Entity>& createdMeshes);
         // Entities left without a node stay in the scene, dropped from the mapping
         void remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const;
         void remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const;
         void buildGLTFSkinBindings(Entity entity, ModelComponent& model);
+        Entity findModelClip(const ModelComponent& model, const std::string& name) const;
         Entity generateSketetalStructure(Entity entity, ModelComponent& model, int nodeIndex, int skinIndex);
         static TextureFilter convertFilter(int filter);
         TextureWrap convertWrap(int wrap);
@@ -323,6 +325,11 @@ namespace doriax{
         static bool getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys);
         void setModelTrackKeys(Entity track, ModelTrackKeys& keys);
         void clearModelTrackKeys(Entity track);
+        // Clip, node and path of each track in the file, and each clip with no node or path
+        typedef std::set<std::tuple<std::string, std::string, std::string>> ModelTrackSources;
+        static ModelTrackSources getModelTrackSources(const ModelComponent& model);
+        // The clips and tracks of the file that are not in known
+        void createModelClips(Entity entity, ModelComponent& model, const ModelTrackSources& known = {});
         bool loadOBJ(Entity entity, const std::string filename, bool asyncLoad=false);
 
         // Parses a model file into ModelPool without a scene, for SceneManager::preloadScene().

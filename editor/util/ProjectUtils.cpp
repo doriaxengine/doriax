@@ -751,6 +751,24 @@ void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
     model.skinBindings.clear();
 }
 
+bool editor::ProjectUtils::removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities){
+    bool removed = false;
+    auto removeFrom = [&](auto& mapping) {
+        for (auto node = mapping.begin(); node != mapping.end();) {
+            const bool tracked = std::find(entities.begin(), entities.end(), node->second) != entities.end();
+            node = tracked ? std::next(node) : mapping.erase(node);
+            removed = removed || !tracked;
+        }
+    };
+    removeFrom(model.nodesIdMapping);
+    removeFrom(model.meshNodesMapping);
+    removeFrom(model.bonesIdMapping);
+    if (removed) {
+        removeFrom(model.bonesNameMapping);
+    }
+    return removed;
+}
+
 bool editor::ProjectUtils::hasModelMeshChildrenWithoutRootGeometry(EntityRegistry* registry, Entity entity){
     if (!registry)
         return false;

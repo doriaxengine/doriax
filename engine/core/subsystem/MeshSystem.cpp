@@ -3110,7 +3110,8 @@ Matrix4 MeshSystem::getGLTFInverseBindMatrix(const ModelComponent& model, int sk
 }
 
 bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
-                                        const std::map<int, int>& nodesParent){
+                                        const std::map<int, int>& nodesParent,
+                                        std::vector<Entity>& createdMeshes){
     if (!model.gltfModel)
         return false;
 
@@ -3121,13 +3122,11 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
             jointSlots.emplace(skin.joints[jointIndex], std::make_pair(static_cast<int>(skinIndex), jointIndex));
     }
 
-    model.nodesIdMapping.clear();
-    model.bonesIdMapping.clear();
-    model.bonesNameMapping.clear();
-    model.meshNodesMapping.clear();
-    model.skeleton = NULL_ENTITY;
-
+    std::set<int> createdNodes;
     for (size_t i = 0; i < model.gltfModel->nodes.size(); i++) {
+        if (model.nodesIdMapping.count(static_cast<int>(i))) {
+            continue; // kept by a reload
+        }
         const tinygltf::Node& node = model.gltfModel->nodes[i];
         Entity nodeEntity = scene->createEntity();
         if (nodeEntity == NULL_ENTITY) {
@@ -3144,10 +3143,12 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
         scene->setEntityName(nodeEntity,
             node.name.empty() ? "Node " + std::to_string(i) : node.name);
         model.nodesIdMapping[static_cast<int>(i)] = nodeEntity;
+        createdNodes.insert(static_cast<int>(i));
 
         if (node.mesh >= 0) {
             scene->addComponent<MeshComponent>(nodeEntity);
             model.meshNodesMapping[static_cast<int>(i)] = nodeEntity;
+            createdMeshes.push_back(nodeEntity);
         }
 
         auto joint = jointSlots.find(static_cast<int>(i));
@@ -3166,6 +3167,9 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
     }
 
     for (const auto& mappedNode : model.nodesIdMapping) {
+        if (!createdNodes.count(mappedNode.first)) {
+            continue;
+        }
         auto parent = nodesParent.find(mappedNode.first);
         Entity parentEntity = entity;
         if (parent != nodesParent.end() && parent->second >= 0) {
@@ -3245,42 +3249,47 @@ Entity MeshSystem::generateSketetalStructure(Entity entity, ModelComponent& mode
 
     Entity bone;
 
-    // the scene's own pool, kept out of the saved list like mesh nodes
-    bone = scene->createEntity();
-    if (bone == NULL_ENTITY) {
-        return NULL_ENTITY;
+    auto kept = model.bonesIdMapping.find(nodeIndex);
+    if (kept != model.bonesIdMapping.end()) {
+        bone = kept->second;
+    } else {
+        // the scene's own pool, kept out of the saved list like mesh nodes
+        bone = scene->createEntity();
+        if (bone == NULL_ENTITY) {
+            return NULL_ENTITY;
+        }
+        scene->addComponent<Transform>(bone);
+        scene->addComponent<BoneComponent>(bone);
+
+        Transform& bonetransform = scene->getComponent<Transform>(bone);
+        BoneComponent& bonecomp = scene->getComponent<BoneComponent>(bone);
+
+        bonecomp.index = index;
+        scene->setEntityName(bone, node.name);
+
+        Matrix4 matrix = getGLTFNodeMatrix(nodeIndex, model);
+        matrix.decompose(bonecomp.bindPosition, bonecomp.bindScale, bonecomp.bindRotation);
+
+        // move to bind
+        bonetransform.position = bonecomp.bindPosition;
+        bonetransform.rotation = bonecomp.bindRotation;
+        bonetransform.scale = bonecomp.bindScale;
+
+        bonecomp.offsetMatrix = offsetMatrix;
+        bonecomp.model = entity;
+
+        model.bonesNameMapping[scene->getEntityName(bone)] = bone;
+        model.bonesIdMapping[nodeIndex] = bone;
     }
-    scene->addComponent<Transform>(bone);
-    scene->addComponent<BoneComponent>(bone);
-
-    Transform& bonetransform = scene->getComponent<Transform>(bone);
-    BoneComponent& bonecomp = scene->getComponent<BoneComponent>(bone);
-
-    bonecomp.index = index;
-    scene->setEntityName(bone, node.name);
-
-    Matrix4 matrix = getGLTFNodeMatrix(nodeIndex, model);
-    matrix.decompose(bonecomp.bindPosition, bonecomp.bindScale, bonecomp.bindRotation);
-
-    // move to bind
-    bonetransform.position = bonecomp.bindPosition;
-    bonetransform.rotation = bonecomp.bindRotation;
-    bonetransform.scale = bonecomp.bindScale;
-
-    bonecomp.offsetMatrix = offsetMatrix;
-    bonecomp.model = entity;
-
-    model.bonesNameMapping[scene->getEntityName(bone)] = bone;
-    model.bonesIdMapping[nodeIndex] = bone;
 
     for (size_t i = 0; i < node.children.size(); i++){
-        // here bonetransform and bonecomp losts references
         if (!isValidGLTFIndex(node.children[i], model.gltfModel->nodes)) {
             continue;
         }
 
+        const bool keptChild = model.bonesIdMapping.count(node.children[i]) > 0;
         Entity child = generateSketetalStructure(entity, model, node.children[i], skinIndex);
-        if (child != NULL_ENTITY) {
+        if (child != NULL_ENTITY && !keptChild) {
             scene->addEntityChild(bone, child, false);
         }
     }
@@ -5587,8 +5596,14 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
         }
     }
 
-    if (useNodeHierarchy && !skipEntities &&
-            !buildGLTFNodeHierarchy(entity, model, nodesParent)) {
+    if (useNodeHierarchy && !skipEntities) {
+        model.nodesIdMapping.clear();
+        model.bonesIdMapping.clear();
+        model.bonesNameMapping.clear();
+        model.meshNodesMapping.clear();
+        model.skeleton = NULL_ENTITY;
+    }
+    if (useNodeHierarchy && !buildGLTFNodeHierarchy(entity, model, nodesParent, createdMeshes)) {
         Log::error("Cannot create GLTF node hierarchy: %s", filename.c_str());
         if (asyncLoad)
             ResourceProgress::failBuild(buildId);
@@ -6191,14 +6206,20 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
             // Creating the skeleton's bone entities mutates the ECS, which is only safe on the main
             // thread, so the off-thread thumbnail worker skips it (building bones off-thread desyncs
             // the BoneComponent ComponentArray maps and crashes when the preview scene is torn down).
-            if (!skipEntities && !Engine::isAsyncThread()) {
-                model.bonesNameMapping.clear();
-                model.bonesIdMapping.clear();
+            if (!Engine::isAsyncThread()) {
+                if (!skipEntities) {
+                    model.bonesNameMapping.clear();
+                    model.bonesIdMapping.clear();
+                }
 
-                model.skeleton = generateSketetalStructure(entity, model, skeletonRoot, skinIndex);
+                const bool keptSkeleton = model.bonesIdMapping.count(skeletonRoot) > 0;
+                Entity skeleton = generateSketetalStructure(entity, model, skeletonRoot, skinIndex);
 
-                if (model.skeleton != NULL_ENTITY) {
-                    scene->addEntityChild(entity, model.skeleton, false);
+                if (!keptSkeleton) {
+                    model.skeleton = skeleton;
+                    if (skeleton != NULL_ENTITY) {
+                        scene->addEntityChild(entity, skeleton, false);
+                    }
                 }
             }
 
@@ -6233,84 +6254,8 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
     if (!skipEntities && !Engine::isAsyncThread()) {
         model.animations.clear();
         model.animationTracksMapping.clear();
-
-        for (size_t i = 0; i < model.gltfModel->animations.size(); i++) {
-            const tinygltf::Animation &animation = model.gltfModel->animations[i];
-
-            Entity anim;
-
-            anim = scene->createEntity();
-            if (anim == NULL_ENTITY) {
-                continue;
-            }
-            scene->addComponent<ActionComponent>(anim);
-            scene->addComponent<AnimationComponent>(anim);
-
-            AnimationComponent& animcomp = scene->getComponent<AnimationComponent>(anim);
-
-            std::string animName = animation.name.empty() ? "Animation " + std::to_string(i) : animation.name;
-            scene->setEntityName(anim, animName);
-
-            model.animations.push_back(anim);
-
-            // a clip is found by name, so only a unique one is mapped
-            const bool mapped = findUniqueGLTFName(model.gltfModel->animations, animation.name) == (int)i;
-
-            for (size_t j = 0; j < animation.channels.size(); j++) {
-
-                const tinygltf::AnimationChannel &channel = animation.channels[j];
-
-                ModelTrackKeys keys;
-                if (!getGLTFChannelKeys(model, (int)i, (int)j, keys)) {
-                    continue;
-                }
-
-                float duration = keys.keyframe.times.back();
-
-                Entity track;
-
-                track = scene->createEntity();
-                if (track == NULL_ENTITY) {
-                    continue;
-                }
-
-                std::string trackName = animName + " " + channel.target_path;
-                if (channel.target_node >= 0 && channel.target_node < model.gltfModel->nodes.size()) {
-                    std::string nodeName = model.gltfModel->nodes[channel.target_node].name;
-                    if (!nodeName.empty()) {
-                        trackName = nodeName + " " + channel.target_path;
-                    }
-                }
-                scene->setEntityName(track, trackName);
-
-                scene->addComponent<ActionComponent>(track);
-                setModelTrackKeys(track, keys);
-
-                ActionComponent& actiontrack = scene->getComponent<ActionComponent>(track);
-
-                auto targetNode = model.nodesIdMapping.find(channel.target_node);
-                if (targetNode != model.nodesIdMapping.end())
-                    actiontrack.target = targetNode->second;
-                else if (model.bonesIdMapping.count(channel.target_node))
-                    actiontrack.target = model.bonesIdMapping[channel.target_node];
-                else if (model.meshNodesMapping.count(channel.target_node))
-                    actiontrack.target = model.meshNodesMapping[channel.target_node];
-                else
-                    actiontrack.target = entity;
-                animcomp.actions.push_back({0, duration, track});
-                const std::string& nodeName = isValidGLTFIndex(channel.target_node, model.gltfModel->nodes) ? model.gltfModel->nodes[channel.target_node].name : std::string();
-                if (mapped && findUniqueGLTFName(model.gltfModel->nodes, nodeName) == channel.target_node) {
-                    model.animationTracksMapping[{animation.name, nodeName, channel.target_path}] = {track, false};
-                }
-            }
-
-            // need to get here because other actions were created
-            ActionComponent& anim_actioncomp = scene->getComponent<ActionComponent>(anim);
-
-            anim_actioncomp.target = entity;
-
-        }
-    } // !skipEntities
+        createModelClips(entity, model);
+    }
 
     // pending tracks take their keys and length from the file
     if (skipEntities && !Engine::isAsyncThread()) {
@@ -6436,6 +6381,121 @@ int MeshSystem::findUniqueGLTFName(const std::vector<T>& values, const std::stri
     }
 
     return found;
+}
+
+static std::string getGLTFClipName(const tinygltf::Model& gltfModel, size_t index){
+    const std::string& name = gltfModel.animations[index].name;
+    return name.empty() ? "Animation " + std::to_string(index) : name;
+}
+
+MeshSystem::ModelTrackSources MeshSystem::getModelTrackSources(const ModelComponent& model){
+    ModelTrackSources sources;
+    for (size_t i = 0; model.gltfModel && i < model.gltfModel->animations.size(); i++) {
+        const std::string clip = getGLTFClipName(*model.gltfModel, i);
+        sources.insert({clip, "", ""});
+        for (const tinygltf::AnimationChannel& channel : model.gltfModel->animations[i].channels) {
+            sources.insert({clip, getModelNodeName(model, channel.target_node), channel.target_path});
+        }
+    }
+
+    return sources;
+}
+
+void MeshSystem::createModelClips(Entity entity, ModelComponent& model, const ModelTrackSources& known){
+    if (!model.gltfModel) {
+        return;
+    }
+
+    for (size_t i = 0; i < model.gltfModel->animations.size(); i++) {
+        const tinygltf::Animation &animation = model.gltfModel->animations[i];
+        const std::string animName = getGLTFClipName(*model.gltfModel, i);
+        // a clip is found by name, so only a unique one is mapped
+        const bool mapped = findUniqueGLTFName(model.gltfModel->animations, animation.name) == (int)i;
+        const bool knownClip = known.count({animName, "", ""}) > 0;
+
+        Entity anim = NULL_ENTITY;
+        if (knownClip) {
+            anim = mapped ? findModelClip(model, animName) : NULL_ENTITY;
+        } else {
+            anim = scene->createEntity();
+        }
+        if (anim == NULL_ENTITY) {
+            continue;
+        }
+        if (!knownClip) {
+            scene->addComponent<ActionComponent>(anim);
+            scene->addComponent<AnimationComponent>(anim);
+            scene->setEntityName(anim, animName);
+            model.animations.push_back(anim);
+        }
+
+        for (size_t j = 0; j < animation.channels.size(); j++) {
+
+            const tinygltf::AnimationChannel &channel = animation.channels[j];
+            const std::string nodeName = getModelNodeName(model, channel.target_node);
+            const bool mappedNode = mapped && findUniqueGLTFName(model.gltfModel->nodes, nodeName) == channel.target_node;
+
+            if (knownClip && (!mappedNode || known.count({animName, nodeName, channel.target_path}))) {
+                continue;
+            }
+
+            ModelTrackKeys keys;
+            if (!getGLTFChannelKeys(model, (int)i, (int)j, keys)) {
+                continue;
+            }
+
+            float duration = keys.keyframe.times.back();
+
+            Entity track;
+
+            track = scene->createEntity();
+            if (track == NULL_ENTITY) {
+                continue;
+            }
+
+            scene->setEntityName(track, (nodeName.empty() ? animName : nodeName) + " " + channel.target_path);
+
+            scene->addComponent<ActionComponent>(track);
+            setModelTrackKeys(track, keys);
+
+            ActionComponent& actiontrack = scene->getComponent<ActionComponent>(track);
+
+            auto targetNode = model.nodesIdMapping.find(channel.target_node);
+            if (targetNode != model.nodesIdMapping.end())
+                actiontrack.target = targetNode->second;
+            else if (model.bonesIdMapping.count(channel.target_node))
+                actiontrack.target = model.bonesIdMapping[channel.target_node];
+            else if (model.meshNodesMapping.count(channel.target_node))
+                actiontrack.target = model.meshNodesMapping[channel.target_node];
+            else
+                actiontrack.target = entity;
+            scene->getComponent<AnimationComponent>(anim).actions.push_back({0, duration, track});
+            if (mappedNode) {
+                model.animationTracksMapping[{animation.name, nodeName, channel.target_path}] = {track, false};
+            }
+        }
+
+        // need to get here because other actions were created
+        ActionComponent& anim_actioncomp = scene->getComponent<ActionComponent>(anim);
+
+        anim_actioncomp.target = entity;
+
+    }
+}
+
+// By the tracks it still has, the user may have renamed it
+Entity MeshSystem::findModelClip(const ModelComponent& model, const std::string& name) const{
+    for (Entity clip : model.animations) {
+        const AnimationComponent* animation = scene->findComponent<AnimationComponent>(clip);
+        for (const auto& [source, track] : model.animationTracksMapping) {
+            if (animation && std::get<0>(source) == name && std::any_of(animation->actions.begin(), animation->actions.end(),
+                    [&track = track](const ActionFrame& frame) { return frame.action == track.entity; })) {
+                return clip;
+            }
+        }
+    }
+
+    return NULL_ENTITY;
 }
 
 bool MeshSystem::getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys){
