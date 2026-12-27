@@ -850,6 +850,12 @@ void editor::ModelLoadCmd::rebuildRuntimeNodes(SceneProject* sceneProject){
     if (!oldRuntimeNodesDestroyed) return;
     oldRuntimeNodesDestroyed = false;
 
+    // with the listed parts back, the load makes the others
+    Scene* scene = sceneProject->scene;
+    if (ProjectUtils::hasTrackedModelEntities(scene, scene->getComponent<ModelComponent>(entity), sceneProject->entities)) {
+        return;
+    }
+
     if (rebuildNodes(sceneProject->scene, entity, savedMeshSettings)) {
         restoreArrangement(sceneProject, sceneProject->scene->getComponent<ModelComponent>(entity));
     }

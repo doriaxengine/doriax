@@ -726,6 +726,16 @@ bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelCompone
     return destroyed;
 }
 
+void editor::ProjectUtils::destroyUntrackedModelNodes(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+    std::vector<Entity> nodes;
+    collectModelEntities(scene, model, nodes);
+    for (Entity node : nodes){
+        if (scene->isEntityCreated(node) && std::find(entities.begin(), entities.end(), node) == entities.end()){
+            scene->destroyEntity(node);
+        }
+    }
+}
+
 bool editor::ProjectUtils::hasTrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
     std::vector<Entity> modelEntities;
     collectModelEntities(scene, model, modelEntities);
@@ -765,6 +775,9 @@ bool editor::ProjectUtils::removeUntrackedModelNodes(ModelComponent& model, cons
     removeFrom(model.bonesIdMapping);
     if (removed) {
         removeFrom(model.bonesNameMapping);
+        if (std::find(entities.begin(), entities.end(), model.skeleton) == entities.end()) {
+            model.skeleton = NULL_ENTITY;
+        }
     }
     return removed;
 }
@@ -2343,9 +2356,7 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
             if (encodeComponent){
                 oldComponent = Stream::encodeModelComponent(model, onlyFile);
             }
-            if (onlyFile){
-                destroyModelNodes(registry, model);
-            }
+            destroyUntrackedModelNodes(registry, model, entities);
             registry->removeComponent<ModelComponent>(entity);
             break;
         }

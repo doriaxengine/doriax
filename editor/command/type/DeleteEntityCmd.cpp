@@ -55,9 +55,8 @@ void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& en
             continue;
         }
         // no system deletes the nodes a model built as it loaded
-        ModelComponent* model = registry->findComponent<ModelComponent>(entity);
-        if (model && editor::ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
-            editor::ProjectUtils::destroyModelNodes(registry, *model);
+        if (ModelComponent* model = registry->findComponent<ModelComponent>(entity)) {
+            editor::ProjectUtils::destroyUntrackedModelNodes(registry, *model, entities);
         }
         camera = camera || registry->findComponent<CameraComponent>(entity) != nullptr;
         bool light = registry->findComponent<LightComponent>(entity) != nullptr;

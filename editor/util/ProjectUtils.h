@@ -81,6 +81,8 @@ public:
     static void collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out);
     // Also the runtime nodes of a bundle member, which DeleteEntityCmd cannot see
     static bool destroyModelNodes(EntityRegistry* scene, ModelComponent& model);
+    // The ones the scene does not list, which a delete command does not see
+    static void destroyUntrackedModelNodes(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities);
     static void clearModelNodes(ModelComponent& model);
     // Those a changed file added to a model with saved nodes, each load makes them
     static bool removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities);

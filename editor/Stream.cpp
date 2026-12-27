@@ -4081,7 +4081,8 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
         if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
             ModelComponent model = registry->getComponent<ModelComponent>(entity);
             const bool onlyFile = ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
-            if (onlyFile || ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities)) {
+            // but the snapshot of Play goes back onto the nodes that are alive
+            if (onlyFile || (project && ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities))) {
                 components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
             }
         }
