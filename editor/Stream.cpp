@@ -8223,6 +8223,11 @@ YAML::Node editor::Stream::encodeBody2DComponent(const Body2DComponent& body) {
     YAML::Node node;
 
     node["type"] = bodyTypeToString(body.type);
+    node["linearDamping"] = body.linearDamping;
+    node["angularDamping"] = body.angularDamping;
+    node["gravityScale"] = body.gravityScale;
+    node["fixedRotation"] = body.fixedRotation;
+    node["bullet"] = body.bullet;
     node["affectedByWind"] = body.affectedByWind;
     node["windDrag"] = body.windDrag;
     node["windLift"] = body.windLift;
@@ -8274,6 +8279,11 @@ Body2DComponent editor::Stream::decodeBody2DComponent(const YAML::Node& node, co
     }
 
     if (node["type"]) body.type = stringToBodyType(node["type"].as<std::string>());
+    if (node["linearDamping"]) body.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) body.angularDamping = node["angularDamping"].as<float>();
+    if (node["gravityScale"]) body.gravityScale = node["gravityScale"].as<float>();
+    if (node["fixedRotation"]) body.fixedRotation = node["fixedRotation"].as<bool>();
+    if (node["bullet"]) body.bullet = node["bullet"].as<bool>();
     if (node["affectedByWind"]) body.affectedByWind = node["affectedByWind"].as<bool>();
     if (node["windDrag"]) body.windDrag = node["windDrag"].as<float>();
     if (node["windLift"]) body.windLift = node["windLift"].as<float>();

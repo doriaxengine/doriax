@@ -1189,6 +1189,21 @@ namespace {
         if (propertyName == "type") {
             return {PropertyType::Enum, UpdateFlags_Body2D, (void*)&defaultBody2D.type, (void*)&comp->type};
         }
+        if (propertyName == "linearDamping") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.linearDamping, (void*)&comp->linearDamping};
+        }
+        if (propertyName == "angularDamping") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.angularDamping, (void*)&comp->angularDamping};
+        }
+        if (propertyName == "gravityScale") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.gravityScale, (void*)&comp->gravityScale};
+        }
+        if (propertyName == "fixedRotation") {
+            return {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defaultBody2D.fixedRotation, (void*)&comp->fixedRotation};
+        }
+        if (propertyName == "bullet") {
+            return {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defaultBody2D.bullet, (void*)&comp->bullet};
+        }
         if (propertyName == "affectedByWind") {
             return {PropertyType::Bool, UpdateFlags_None, (void*)&defaultBody2D.affectedByWind, (void*)&comp->affectedByWind};
         }
@@ -3135,6 +3150,11 @@ namespace {
         Body2DComponent& def = getDefaultComponent<Body2DComponent>();
 
         ps["type"] = {PropertyType::Enum, UpdateFlags_Body2D, (void*)&def.type, compRef ? (void*)&comp->type : nullptr};
+        ps["linearDamping"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.linearDamping, compRef ? (void*)&comp->linearDamping : nullptr};
+        ps["angularDamping"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.angularDamping, compRef ? (void*)&comp->angularDamping : nullptr};
+        ps["gravityScale"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.gravityScale, compRef ? (void*)&comp->gravityScale : nullptr};
+        ps["fixedRotation"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&def.fixedRotation, compRef ? (void*)&comp->fixedRotation : nullptr};
+        ps["bullet"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&def.bullet, compRef ? (void*)&comp->bullet : nullptr};
         ps["affectedByWind"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.affectedByWind, compRef ? (void*)&comp->affectedByWind : nullptr};
         ps["windDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windDrag, compRef ? (void*)&comp->windDrag : nullptr};
         ps["windLift"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windLift, compRef ? (void*)&comp->windLift : nullptr};

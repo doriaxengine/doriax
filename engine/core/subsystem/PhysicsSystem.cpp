@@ -3189,6 +3189,11 @@ bool PhysicsSystem::loadBody2D(Entity entity){
         }else{
             bodyDef.type = b2_dynamicBody;
         }
+        bodyDef.linearDamping = body.linearDamping;
+        bodyDef.angularDamping = body.angularDamping;
+        bodyDef.gravityScale = body.gravityScale;
+        bodyDef.motionLocks.angularZ = body.fixedRotation;
+        bodyDef.isBullet = body.bullet;
         bodyDef.userData = reinterpret_cast<void*>((uint64_t)entity);
         // where its entity is, readable before the first step
         if (Transform* transform = scene->findComponent<Transform>(entity)){

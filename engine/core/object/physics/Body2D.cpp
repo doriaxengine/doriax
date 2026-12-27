@@ -908,8 +908,10 @@ void Body2D::setLinearDamping(float linearDamping){
 
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    b2Body_SetLinearDamping(body.body, linearDamping);
+    body.linearDamping = linearDamping;
+    if (b2Body_IsValid(body.body)){
+        b2Body_SetLinearDamping(body.body, linearDamping);
+    }
 }
 
 void Body2D::setAngularDamping(float angularDamping){
@@ -917,8 +919,10 @@ void Body2D::setAngularDamping(float angularDamping){
 
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    b2Body_SetAngularDamping(body.body, angularDamping);
+    body.angularDamping = angularDamping;
+    if (b2Body_IsValid(body.body)){
+        b2Body_SetAngularDamping(body.body, angularDamping);
+    }
 }
 
 void Body2D::setEnableSleep(bool enableSleep){
@@ -944,10 +948,12 @@ void Body2D::setFixedRotation(bool fixedRotation){
 
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    b2MotionLocks locks = b2Body_GetMotionLocks(body.body);
-    locks.angularZ = fixedRotation;
-    b2Body_SetMotionLocks(body.body, locks);
+    body.fixedRotation = fixedRotation;
+    if (b2Body_IsValid(body.body)){
+        b2MotionLocks locks = b2Body_GetMotionLocks(body.body);
+        locks.angularZ = fixedRotation;
+        b2Body_SetMotionLocks(body.body, locks);
+    }
 }
 
 void Body2D::setMotionLocks(bool linearX, bool linearY, bool angularZ){
@@ -956,6 +962,7 @@ void Body2D::setMotionLocks(bool linearX, bool linearY, bool angularZ){
     Body2DComponent& body = getComponent<Body2DComponent>();
 
     checkBody(body);
+    body.fixedRotation = angularZ;
     b2Body_SetMotionLocks(body.body, {linearX, linearY, angularZ});
 }
 
@@ -964,8 +971,10 @@ void Body2D::setBullet(bool bullet){
 
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    b2Body_SetBullet(body.body, bullet);
+    body.bullet = bullet;
+    if (b2Body_IsValid(body.body)){
+        b2Body_SetBullet(body.body, bullet);
+    }
 }
 
 void Body2D::setType(BodyType type){
@@ -997,8 +1006,10 @@ void Body2D::setGravityScale(float gravityScale){
 
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    b2Body_SetGravityScale(body.body, gravityScale);
+    body.gravityScale = gravityScale;
+    if (b2Body_IsValid(body.body)){
+        b2Body_SetGravityScale(body.body, gravityScale);
+    }
 }
 
 Vector2 Body2D::getLinearVelocity() const{
@@ -1021,15 +1032,13 @@ float Body2D::getAngularVelocity() const{
 float Body2D::getLinearDamping() const{
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    return b2Body_GetLinearDamping(body.body);
+    return body.linearDamping;
 }
 
 float Body2D::getAngularDamping() const{
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    return b2Body_GetAngularDamping(body.body);
+    return body.angularDamping;
 }
 
 bool Body2D::isEnableSleep() const{
@@ -1049,8 +1058,7 @@ bool Body2D::isAwake() const{
 bool Body2D::isFixedRotation() const{
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    return b2Body_GetMotionLocks(body.body).angularZ;
+    return body.fixedRotation;
 }
 
 bool Body2D::isLinearXLocked() const{
@@ -1070,8 +1078,7 @@ bool Body2D::isLinearYLocked() const{
 bool Body2D::isBullet() const{
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    return b2Body_IsBullet(body.body);
+    return body.bullet;
 }
 
 BodyType Body2D::getType() const{
@@ -1093,8 +1100,7 @@ bool Body2D::isEnabled() const{
 float Body2D::getGravityScale() const{
     Body2DComponent& body = getComponent<Body2DComponent>();
 
-    checkBody(body);
-    return b2Body_GetGravityScale(body.body);
+    return body.gravityScale;
 }
 
 void Body2D::setBitsFilter(uint16_t categoryBits, uint16_t maskBits){

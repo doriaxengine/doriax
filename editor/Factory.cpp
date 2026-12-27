@@ -2098,6 +2098,11 @@ std::string editor::Factory::createBody2DComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "Body2DComponent body2d;\n";
     code << ind << "body2d.type = " << formatBodyType(body.type) << ";\n";
+    code << ind << "body2d.linearDamping = " << formatFloat(body.linearDamping) << ";\n";
+    code << ind << "body2d.angularDamping = " << formatFloat(body.angularDamping) << ";\n";
+    code << ind << "body2d.gravityScale = " << formatFloat(body.gravityScale) << ";\n";
+    code << ind << "body2d.fixedRotation = " << formatBool(body.fixedRotation) << ";\n";
+    code << ind << "body2d.bullet = " << formatBool(body.bullet) << ";\n";
     code << ind << "body2d.affectedByWind = " << formatBool(body.affectedByWind) << ";\n";
     code << ind << "body2d.windDrag = " << formatFloat(body.windDrag) << ";\n";
     code << ind << "body2d.windLift = " << formatFloat(body.windLift) << ";\n";

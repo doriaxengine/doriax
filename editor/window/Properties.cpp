@@ -11970,8 +11970,19 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
     RowSettings settingsBodyType;
     settingsBodyType.enumEntries = &entriesBodyType;
 
-    beginTable(cpType, getLabelSize("Update Shapes"));
+    RowSettings settingsDamping;
+    settingsDamping.stepSize = 0.01f;
+
+    RowSettings settingsBullet;
+    settingsBullet.help = "For small fast bodies, so they don't pass through other moving bodies.";
+
+    beginTable(cpType, getLabelSize("Angular Damping"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
+    propertyRow(RowPropertyType::Float, cpType, "gravityScale", "Gravity Scale", sceneProject, entities);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsDamping);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsDamping);
+    propertyRow(RowPropertyType::Bool, cpType, "fixedRotation", "Fixed Rotation", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "bullet", "Bullet", sceneProject, entities, settingsBullet);
     endTable();
 
     ImGui::SeparatorText("Wind");
