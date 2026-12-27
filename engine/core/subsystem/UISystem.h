@@ -183,8 +183,7 @@ namespace doriax{
         bool hasNavigationFocus() const;
         bool releaseSubmit(bool click);
 
-        // by the submit key or a pointer other than this one
-        bool isHeld(Entity entity, const Pointer* pointer = NULL) const;
+        bool isPressedByOther(Entity entity, const Pointer& pointer) const;
         void pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y, unsigned int request);
         void pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y, Vector2 pointerDiff, CursorType& cursor);
         bool releasePointer(Pointer& pointer, float x, float y, bool click);

@@ -1793,8 +1793,11 @@ void Engine::systemTouchCancel(int pointer){
         return;
     }
     size_t index = Input::findTouchIndex(pointer);
-    if (index == -1)
+    if (index == -1){
+        // one that began outside the canvas can be over a button
+        cancelUIPointer(pointer);
         return;
+    }
     Vector2 pos = Input::getTouchPosition(pointer);
     Input::removeTouch(pointer);
     if (callMouseInTouchEvent && Input::numTouches() == 0) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
