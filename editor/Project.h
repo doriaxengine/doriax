@@ -820,6 +820,9 @@ namespace doriax::editor{
         bool hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash = {}) const;
         // Changes not drawn yet or pending loads would leave a save without all its keys
         bool wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const;
+        // Listed keys the scenes do not use as they are; those of a scene not drawn yet count as used
+        std::set<ShaderKey> findUnusedShaderKeys() const;
+        void forgetShaderKeys(const std::set<ShaderKey>& shaderKeys);
 
         std::string getName() const;
         void setName(std::string name);

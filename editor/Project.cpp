@@ -6,6 +6,7 @@
 #include "Workspace.h"
 
 #include "EditorHost.h"
+#include "Exporter.h"
 #include "util/PluginImports.h"
 #include "util/PluginScripts.h"
 #include "util/FileUtils.h"
@@ -10286,11 +10287,8 @@ static bool canDerive2DShaderKeys(const editor::SceneProject& project) {
     return hasDrawable;
 }
 
-bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
-    // a renamed path changes no key of a scene that was never drawn
-    if (sceneProject->temporary) {
-        return sceneProject->shaderKeysStale;
-    }
+// so collectSceneShaderKeys finds all the scene needs as it is
+static bool hasDrawnAll(const editor::SceneProject* sceneProject) {
     auto meshSystem = sceneProject->scene->getSystem<MeshSystem>();
     bool keysComplete = !sceneProject->needUpdateRender && sceneProject->scene->getSystem<RenderSystem>()->isAllLoaded() &&
         !meshSystem->hasPendingAsyncModelLoads() && !meshSystem->hasPendingFoliageUpdates();
@@ -10305,7 +10303,43 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
         const ModelComponent& model = models->getComponentFromIndex(i);
         keysComplete = model.filename.empty() || model.loadedFilename == MeshSystem::getModelFilenameKey(model.filename);
     }
-    return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
+    return keysComplete;
+}
+
+bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
+    // a renamed path changes no key of a scene that was never drawn
+    if (sceneProject->temporary) {
+        return sceneProject->shaderKeysStale;
+    }
+    return (sceneProject->shaderKeysStale || sceneProject->isModified) && !hasDrawnAll(sceneProject) && !canDerive2DShaderKeys(*sceneProject);
+}
+
+std::set<ShaderKey> editor::Project::findUnusedShaderKeys() const {
+    std::set<ShaderKey> used, unused;
+    for (const SceneProject& sceneProject : scenes) {
+        const bool known = sceneProject.scene && sceneProject.playState == ScenePlayState::STOPPED && hasDrawnAll(&sceneProject);
+        for (ShaderKey key : sceneProject.shaderKeys) {
+            (known ? unused : used).insert(ShaderPool::normalizeKey(key));
+        }
+        collectSceneShaderKeys(&sceneProject, used);
+    }
+    for (ShaderKey key : used) {
+        for (ShaderKey variant : Exporter::getPairedShaderKeys(key)) unused.erase(variant);
+    }
+    return unused;
+}
+
+void editor::Project::forgetShaderKeys(const std::set<ShaderKey>& shaderKeys) {
+    for (SceneProject& sceneProject : scenes) {
+        for (auto it = sceneProject.shaderKeys.begin(); it != sceneProject.shaderKeys.end();) {
+            if (shaderKeys.count(ShaderPool::normalizeKey(*it))) {
+                it = sceneProject.shaderKeys.erase(it);
+                sceneProject.isModified = true;
+            } else {
+                ++it;
+            }
+        }
+    }
 }
 
 void editor::Project::saveScene(uint32_t sceneId, std::function<void(bool)> callback) {

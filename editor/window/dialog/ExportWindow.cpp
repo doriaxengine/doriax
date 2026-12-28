@@ -99,6 +99,7 @@ void ExportWindow::populateShaderList() {
     m_shaderEntries.clear();
 
     if (!m_project) return;
+    m_unusedShaders = m_project->findUnusedShaderKeys();
 
     // Collect all shaderKeys from all scenes (pre-populated list). The stored
     // keys are refreshed on scene save, so union them with a live collection —
@@ -668,7 +669,8 @@ void ExportWindow::drawShaderSection() {
             bool isSelected = (m_selectedShaderIndex == i);
             const bool isOverride = m_shaderAdditions.count(entry.key) > 0;
             const bool isExcluded = m_shaderExclusions.count(entry.key) > 0;
-            const char* icon = isExcluded ? ICON_FA_TRASH : isOverride ? ICON_FA_CIRCLE_PLUS : ICON_FA_CUBES;
+            const bool isUnused = m_unusedShaders.count(entry.key) > 0;
+            const char* icon = isExcluded ? ICON_FA_TRASH : isOverride ? ICON_FA_CIRCLE_PLUS : isUnused ? ICON_FA_CLOCK_ROTATE_LEFT : ICON_FA_CUBES;
             const std::string label = std::string(icon) + "  " + entry.displayName +
                                       (isExcluded ? " (Excluded)" : "") + "###shader_" + std::to_string(entry.key);
 
@@ -680,6 +682,7 @@ void ExportWindow::drawShaderSection() {
             if (isExcluded) ImGui::PopStyleColor();
             ImGui::SetItemTooltip("%s", isExcluded ? "Excluded from the export. Select this shader and click Restore to include it again."
                                        : isOverride ? "Shader override: manually added to the export."
+                                       : isUnused ? "The scenes do not use it as they are: Play found it, or a setting has changed since."
                                                     : "Collected from project scenes.");
         }
     }
@@ -693,6 +696,14 @@ void ExportWindow::drawShaderSection() {
         saveCurrentSettingsToProject();
     }
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_unusedShaders.empty());
+    if (ImGui::Button(("Forget Unused (" + std::to_string(m_unusedShaders.size()) + ")###ForgetUnused").c_str())) {
+        m_project->forgetShaderKeys(m_unusedShaders);
+        refreshShaderSelection();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Takes out of the scenes the shaders they do not use as they are.\nPlay the scenes afterwards, to find again those that scripts turn on.");
     drawAddShaderDialog();
 }
 

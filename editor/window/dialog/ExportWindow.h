@@ -53,6 +53,7 @@ namespace doriax::editor {
         int m_selectedShaderIndex = -1;
         std::set<ShaderKey> m_shaderAdditions;
         std::set<ShaderKey> m_shaderExclusions;
+        std::set<ShaderKey> m_unusedShaders;
 
         // Add Shader dialog state
         bool m_addShaderOpen = false;

@@ -5968,8 +5968,10 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
         return true;
     };
 
-    if (arguments.contains("clear") && !arguments["clear"].is_boolean()) {
-        return failResult("clear must be a boolean.");
+    for (const char* field : {"clear", "forget_unused"}) {
+        if (arguments.contains(field) && !arguments[field].is_boolean()) {
+            return failResult(std::string(field) + " must be a boolean.");
+        }
     }
     std::vector<ShaderKey> add, remove, exclude, include;
     std::string error;
@@ -6021,8 +6023,12 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
         }
         return list;
     };
+    const std::set<ShaderKey> unused = project->findUnusedShaderKeys();
+    if (arguments.value("forget_unused", false)) {
+        project->forgetShaderKeys(unused);
+    }
     return okResult(changing ? "Updated the export shader overrides." : "Read the export shader overrides.",
-        Json{{"additions", specs(shaders.additions)}, {"exclusions", specs(shaders.exclusions)}});
+        Json{{"additions", specs(shaders.additions)}, {"exclusions", specs(shaders.exclusions)}, {"unused", specs(unused)}});
 }
 
 ActionResult EditorActionExecutor::generateShaders(const Json& arguments, const std::atomic<bool>* cancel) {

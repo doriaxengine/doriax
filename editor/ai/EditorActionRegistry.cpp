@@ -1075,13 +1075,14 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "set_export_shaders",
-            "Edit the shader variants every export adds to or leaves out of what the saved scenes use (project.yaml export.shaderAdditions/shaderExclusions, the overrides the Export window lists), and return both lists. An export ships only the shaders of each scene's saved state, so a variant that appears only at runtime, such as a script toggling Scene.gtaoEnabled or ssrEnabled, must be added here or its meshes fail to load in the exported game. A spec is type or type:properties with a decimal or 0x property mask or property names, as scene files and the shaders command write them: mesh:4184, mesh:Uv1,Nor, gtao, gbuffer:12. A shader file follows @: mesh:8@shaders/wind.glsl. A built-in lit mesh variant (property bit 3), also one with only a shader file, ships with its bit 28 twin, so every field applies to both. Call with no arguments to read the lists.",
+            "Edit the shader variants every export adds to or leaves out of what the saved scenes use (project.yaml export.shaderAdditions/shaderExclusions, the overrides the Export window lists), and return both lists. An export ships the shaders each scene lists: those of its saved state and those a Play found, so a variant that appears only at runtime, such as a script toggling Scene.gtaoEnabled or ssrEnabled, must be drawn in a Play or added here, or its meshes fail to load in the exported game. The result also has unused, the listed variants that the open scenes do not use as they are: a Play found them, or a setting has changed since. A spec is type or type:properties with a decimal or 0x property mask or property names, as scene files and the shaders command write them: mesh:4184, mesh:Uv1,Nor, gtao, gbuffer:12. A shader file follows @: mesh:8@shaders/wind.glsl. A built-in lit mesh variant (property bit 3), also one with only a shader file, ships with its bit 28 twin, so every field applies to both. Call with no arguments to read the lists.",
             objectSchema({
                 {"add", {{"type", "array"}, {"description", "Specs to add to the additions (taken out of the exclusions)"}, {"items", {{"type", "string"}}}}},
                 {"remove", {{"type", "array"}, {"description", "Specs to take out of the additions"}, {"items", {{"type", "string"}}}}},
                 {"exclude", {{"type", "array"}, {"description", "Specs no export should ship (taken out of the additions)"}, {"items", {{"type", "string"}}}}},
                 {"include", {{"type", "array"}, {"description", "Specs to take out of the exclusions"}, {"items", {{"type", "string"}}}}},
-                {"clear", boolSchema("Empty both lists before applying the other fields")}
+                {"clear", boolSchema("Empty both lists before applying the other fields")},
+                {"forget_unused", boolSchema("Take the unused variants out of the scenes' lists. Save the scenes, then play them to find again those that scripts turn on")}
             }),
             false
         },
