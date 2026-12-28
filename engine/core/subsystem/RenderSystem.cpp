@@ -14811,6 +14811,10 @@ void RenderSystem::update(double dt){
                         shaderTerrainIndex != (terrainSurface && hasTerrainMaterialIndex(*terrain))){
                         mesh.needReload = true;
                     }
+                    // the first blend map brings texture coordinates
+                    if (terrain->needUpdateTexture && changesVariant(mesh, s, terrain)){
+                        mesh.needReload = true;
+                    }
                 }
 
                 // Texture edits only rebind the color pass, but they select the G-buffer variant
