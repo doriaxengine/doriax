@@ -7238,6 +7238,17 @@ YAML::Node editor::Stream::encodeModelComponent(const ModelComponent& model, boo
         node["nodesIdMapping"] = nodesNode;
     }
 
+    if (!model.emptyNodesMapping.empty()) {
+        YAML::Node emptyNodesNode;
+        for (const auto& emptyNode : model.emptyNodesMapping) {
+            YAML::Node n;
+            n["node"] = emptyNode.first;
+            n["entity"] = static_cast<uint32_t>(emptyNode.second);
+            emptyNodesNode.push_back(n);
+        }
+        node["emptyNodesMapping"] = emptyNodesNode;
+    }
+
     YAML::Node tracksNode;
     for (const auto& [source, track] : model.animationTracksMapping) {
         YAML::Node n;
@@ -7306,6 +7317,7 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
     // A node written with onlyFile has no skeleton, and keeps the nodes already loaded
     if (node["skeleton"]) {
         model.nodesIdMapping.clear();
+        model.emptyNodesMapping.clear();
         model.animationTracksMapping.clear();
     }
     if (node["nodesIdMapping"]) {
@@ -7313,6 +7325,13 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
             int nodeIdx = mappedNode["node"].as<int>();
             Entity nodeEntity = static_cast<Entity>(mappedNode["entity"].as<uint32_t>());
             model.nodesIdMapping[nodeIdx] = nodeEntity;
+        }
+    }
+    if (node["emptyNodesMapping"]) {
+        for (const auto& emptyNode : node["emptyNodesMapping"]) {
+            int nodeIdx = emptyNode["node"].as<int>();
+            Entity nodeEntity = static_cast<Entity>(emptyNode["entity"].as<uint32_t>());
+            model.emptyNodesMapping[nodeIdx] = nodeEntity;
         }
     }
 
@@ -7327,7 +7346,8 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
             model.mergeStaticMeshes != oldModel->mergeStaticMeshes ||
             model.bonesIdMapping != oldModel->bonesIdMapping ||
             model.meshNodesMapping != oldModel->meshNodesMapping ||
-            model.nodesIdMapping != oldModel->nodesIdMapping) {
+            model.nodesIdMapping != oldModel->nodesIdMapping ||
+            model.emptyNodesMapping != oldModel->emptyNodesMapping) {
         model.skinBindings.clear();
         model.loadedFilename.clear();
         model.needUpdateModel = true;

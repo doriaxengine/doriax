@@ -2728,6 +2728,9 @@ namespace {
             for (auto& [nodeIdx, nodeEntity] : comp->nodesIdMapping) {
                 ps["nodesIdMapping[" + std::to_string(nodeIdx) + "]"] = {PropertyType::Entity, UpdateFlags_None, (void*)&defEntity, (void*)&nodeEntity};
             }
+            for (auto& [nodeIdx, nodeEntity] : comp->emptyNodesMapping) {
+                ps["emptyNodesMapping[" + std::to_string(nodeIdx) + "]"] = {PropertyType::Entity, UpdateFlags_None, (void*)&defEntity, (void*)&nodeEntity};
+            }
             // by position, names can hold any character
             size_t trackIndex = 0;
             for (auto& [source, track] : comp->animationTracksMapping) {

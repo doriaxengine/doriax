@@ -202,4 +202,8 @@ bool EntityBundle::hasComponentOverride(uint32_t sceneId, Entity entity, Compone
 	return false;
 }
 
+bool EntityBundle::isComponentShared(uint32_t sceneId, Entity entity, ComponentType componentType) const {
+	return getRegistryEntity(sceneId, entity) != NULL_ENTITY && !hasComponentOverride(sceneId, entity, componentType);
+}
+
 } // namespace doriax::editor

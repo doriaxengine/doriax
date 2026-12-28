@@ -103,8 +103,10 @@ std::vector<Entity> editor::ModelLoadCmd::collectModelDeleteRoots(Scene* scene, 
     if (model.skeleton != NULL_ENTITY) {
         roots.push_back(model.skeleton);
     }
-    for (const auto& node : model.meshNodesMapping) {
-        roots.push_back(node.second);
+    for (const auto* mapping : {&model.meshNodesMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            roots.push_back(node.second);
+        }
     }
     return roots;
 }
@@ -128,24 +130,23 @@ Entity editor::ModelLoadCmd::findModelNode(const ModelComponent& model, const No
         return NULL_ENTITY;
     }
 
-    // The flat path keeps parts and bones in their own maps, and a re-export can switch paths
-    const std::map<int, Entity>* nodes = &model.nodesIdMapping;
-    if (nodes->empty()) {
-        nodes = ref.bone ? &model.bonesIdMapping : &model.meshNodesMapping;
-    }
+    // The flat path keeps parts, bones and empties in their own maps, and a re-export can switch paths
+    const auto& own = !model.nodesIdMapping.empty() ? model.nodesIdMapping : ref.bone ? model.bonesIdMapping : model.meshNodesMapping;
+    std::vector<std::pair<int, Entity>> nodes(own.begin(), own.end());
+    nodes.insert(nodes.end(), model.emptyNodesMapping.begin(), model.emptyNodesMapping.end());
     // Same index and name first, then the name alone, then the index alone.
-    auto sameIndex = nodes->find(ref.index);
-    if (sameIndex != nodes->end() && MeshSystem::getModelNodeName(model, ref.index) == ref.name) {
+    auto sameIndex = std::find_if(nodes.begin(), nodes.end(), [&](const auto& node) { return node.first == ref.index; });
+    if (sameIndex != nodes.end() && MeshSystem::getModelNodeName(model, ref.index) == ref.name) {
         return sameIndex->second;
     }
     if (!ref.name.empty()) {
-        for (const auto& node : *nodes) {
+        for (const auto& node : nodes) {
             if (MeshSystem::getModelNodeName(model, node.first) == ref.name) {
                 return node.second;
             }
         }
     }
-    return sameIndex != nodes->end() ? sameIndex->second : NULL_ENTITY;
+    return sameIndex != nodes.end() ? sameIndex->second : NULL_ENTITY;
 }
 
 // The local is kept: an offset from a bone is the user's placement, the file drives the rest
@@ -163,8 +164,10 @@ std::unordered_map<Entity, editor::ModelLoadCmd::NodeRef> editor::ModelLoadCmd::
     for (const auto& node : model.nodesIdMapping) {
         modelNodes.emplace(node.second, makeNodeRef(model, node.first, scene->findComponent<BoneComponent>(node.second) != nullptr));
     }
-    for (const auto& node : model.meshNodesMapping) {
-        modelNodes.emplace(node.second, makeNodeRef(model, node.first, false));
+    for (const auto* mapping : {&model.meshNodesMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            modelNodes.emplace(node.second, makeNodeRef(model, node.first, false));
+        }
     }
     for (const auto& bone : model.bonesIdMapping) {
         modelNodes.emplace(bone.second, makeNodeRef(model, bone.first, true));
@@ -581,9 +584,10 @@ void editor::ModelLoadCmd::finalizeLoad(){
         newModel.loadedMergeStaticMeshes = false;
     }
 
-    // a bundle does not save them, each load makes them
+    // those of a file that follows a bundle are not saved, each load makes them
+    const EntityBundle* bundle = project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entity));
     std::vector<Entity> newSubEntities;
-    if (!reuseHierarchy || !project->isEntityInBundle(sceneId, entity)) {
+    if (!bundle || (!reuseHierarchy && !bundle->isComponentShared(sceneId, entity, ComponentType::ModelComponent))) {
         ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
     }
     for (const auto& e : newSubEntities){
@@ -599,6 +603,13 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
     if (reuseHierarchy) {
         followFile(scene, newModel);
+
+        // a kept part the file lost is a plain entity, but not if no list has it
+        std::vector<Entity> kept = sceneProject->entities;
+        ProjectUtils::collectModelEntities(scene, newModel, kept);
+        for (Entity part : reusedEntities) {
+            if (std::find(kept.begin(), kept.end(), part) == kept.end() && scene->isEntityCreated(part)) scene->destroyEntity(part);
+        }
     }
 
     // Put back on whichever mesh the primitive ended up in, which a merge change moves.
@@ -974,7 +985,7 @@ void editor::ModelLoadCmd::removeAddedParts(SceneProject* sceneProject){
 // Takes out what the load built and puts back the model it replaced
 void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
     Scene* scene = sceneProject->scene;
-    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
     // Still in flight, it has created no sub-entities yet
     if (!asyncPending) {
@@ -989,6 +1000,7 @@ void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
                 DeleteEntityCmd newSubEntitiesDeleteCmd(project, sceneId, newSubEntityRoots, true);
                 newSubEntitiesDeleteCmd.execute();
             }
+            ProjectUtils::destroyModelNodes(scene, model); // those not listed
         }
     }
 

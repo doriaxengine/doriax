@@ -691,11 +691,10 @@ void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const Mod
             out.push_back(node.second);
         }
     } else {
-        for (const auto& bone : model.bonesIdMapping){
-            out.push_back(bone.second);
-        }
-        for (const auto& node : model.meshNodesMapping){
-            out.push_back(node.second);
+        for (const auto* mapping : {&model.bonesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping}) {
+            for (const auto& node : *mapping){
+                out.push_back(node.second);
+            }
         }
     }
     for (const auto& anim : model.animations){
@@ -758,6 +757,7 @@ void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
     model.animationTracksMapping.clear();
     model.meshNodesMapping.clear();
     model.nodesIdMapping.clear();
+    model.emptyNodesMapping.clear();
     model.skinBindings.clear();
 }
 
@@ -772,6 +772,7 @@ bool editor::ProjectUtils::removeUntrackedModelNodes(ModelComponent& model, cons
     };
     removeFrom(model.nodesIdMapping);
     removeFrom(model.meshNodesMapping);
+    removeFrom(model.emptyNodesMapping);
     removeFrom(model.bonesIdMapping);
     if (removed) {
         removeFrom(model.bonesNameMapping);
@@ -848,7 +849,7 @@ bool editor::ProjectUtils::isModelNode(const ModelComponent& model, Entity entit
     if (entity == model.skeleton) {
         return true;
     }
-    for (const auto* mapping : {&model.nodesIdMapping, &model.meshNodesMapping, &model.bonesIdMapping}) {
+    for (const auto* mapping : {&model.nodesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping, &model.bonesIdMapping}) {
         for (const auto& node : *mapping) {
             if (node.second == entity) {
                 return true;
@@ -976,33 +977,12 @@ Entity editor::ProjectUtils::getLockedEntityParent(Scene* scene, Entity entity){
             }
         }
 
-        for (const auto& bone : model.bonesIdMapping) {
-            if (bone.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
+        if (isModelNode(model, entity)) {
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (transform && transform->parent != NULL_ENTITY) {
+                return transform->parent;
             }
-        }
-
-        for (const auto& node : model.meshNodesMapping) {
-            if (node.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
-            }
-        }
-        for (const auto& node : model.nodesIdMapping) {
-            if (node.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
-            }
+            return modelEntity;
         }
     }
 
@@ -1038,14 +1018,10 @@ std::unordered_set<Entity> editor::ProjectUtils::getOwnedEntities(Scene* scene){
                 }
             }
         }
-        for (const auto& bone : model.bonesIdMapping) {
-            owned.insert(bone.second);
-        }
-        for (const auto& node : model.meshNodesMapping) {
-            owned.insert(node.second);
-        }
-        for (const auto& node : model.nodesIdMapping) {
-            owned.insert(node.second);
+        for (const auto* mapping : {&model.bonesIdMapping, &model.meshNodesMapping, &model.nodesIdMapping, &model.emptyNodesMapping}) {
+            for (const auto& node : *mapping) {
+                owned.insert(node.second);
+            }
         }
     }
     owned.erase(NULL_ENTITY);

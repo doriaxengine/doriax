@@ -70,6 +70,8 @@ public:
     void setComponentOverride(uint32_t sceneId, Entity entity, ComponentType componentType);
     void clearComponentOverride(uint32_t sceneId, Entity entity, ComponentType componentType);
     bool hasComponentOverride(uint32_t sceneId, Entity entity, ComponentType componentType) const;
+    // Bundle roots have no registry entity, so their components are local
+    bool isComponentShared(uint32_t sceneId, Entity entity, ComponentType componentType) const;
 
 };
 

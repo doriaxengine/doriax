@@ -48,6 +48,9 @@ namespace doriax{
         // Full glTF node hierarchy. Bone and mesh mappings point into these entities.
         NothrowMap<int, Entity> nodesIdMapping;
 
+        // The named empty nodes of a model without the full hierarchy.
+        NothrowMap<int, Entity> emptyNodesMapping;
+
         // Runtime bindings are rebuilt from the glTF source on load. Each skinned mesh keeps its
         // own joint order and inverse-bind matrices, so models may use more than one skin.
         std::vector<ModelSkinBinding> skinBindings;

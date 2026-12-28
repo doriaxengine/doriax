@@ -160,14 +160,25 @@ namespace doriax{
         int convertGLTFColorToVec4(const tinygltf::Accessor& accessor, ModelComponent& model);
         bool loadGLTFTexture(int textureIndex, ModelComponent& model, Texture& texture, const std::string& textureName);
         std::string getBufferName(int bufferViewIndex, ModelComponent& model);
-        Matrix4 getGLTFNodeMatrix(int nodeIndex, ModelComponent& model);
-        Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent);
+        static Matrix4 getGLTFNodeMatrix(int nodeIndex, const ModelComponent& model);
+        static Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, const ModelComponent& model, const std::map<int, int>& nodesParent);
+        static std::map<int, int> getGLTFNodeParents(const ModelComponent& model);
+        // The scene root, whose transform the model takes when it holds the mesh or the skeleton
+        static int getGLTFTransformNode(const ModelComponent& model);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
         // Only the nodes without an entity
         bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent, std::vector<Entity>& createdMeshes);
         // Entities left without a node stay in the scene, dropped from the mapping
         void remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const;
         void remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const;
+        // A named node with no mesh or joint at or below it, as an author marks a grip or a seat
+        struct EmptyNode{
+            int node = -1;
+            Entity parent = NULL_ENTITY; //of the nearest node that has one, else the model
+            Matrix4 pose;
+        };
+        static std::vector<EmptyNode> getGLTFEmptyNodes(Entity entity, const ModelComponent& model);
+        void buildGLTFEmptyNodes(Entity entity, ModelComponent& model);
         void buildGLTFSkinBindings(Entity entity, ModelComponent& model);
         Entity findModelClip(const ModelComponent& model, const std::string& name) const;
         Entity generateSketetalStructure(Entity entity, ModelComponent& model, int nodeIndex, int skinIndex);
@@ -261,6 +272,8 @@ namespace doriax{
         std::map<int, Entity> getModelNodeDefaultParents(Entity modelEntity, const ModelComponent& model) const;
         // The local pose the file gives each node that is under the parent the file gives it
         std::map<Entity, Matrix4> getModelNodePoses(Entity modelEntity, ModelComponent& model);
+        // Made by an earlier load, a new one keeps them
+        bool hasModelParts(const ModelComponent& model) const;
         // The glTF node name, empty when the file has none or the model is not loaded
         static std::string getModelNodeName(const ModelComponent& model, int nodeIdx);
         bool hasCustomMeshParenting(Entity modelEntity, const ModelComponent& model) const;
