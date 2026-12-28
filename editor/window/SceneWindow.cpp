@@ -209,7 +209,7 @@ Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x,
     // bones are drawn over the sprites
     Entity hitEntity = findSelectableBone(project->getScene(sceneId), x, y);
     if (hitEntity == NULL_ENTITY) {
-        hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, precise, outInstance);
+        hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, true, precise, outInstance);
     }
     if (outSceneId) {
         *outSceneId = hitSceneId;
@@ -647,7 +647,13 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 float x = mousePos.x - windowPos.x;
                 float y = mousePos.y - windowPos.y;
                 toEngineCanvas(sceneProject->id, x, y);
-                Entity selEntity = project->findObjectByRay(sceneProject->id, x, y);
+
+                // a kind of file an editor extension makes entities of
+                ExtensionManager& extensions = Backend::getApp().getExtensions();
+                const bool pluginDrop = insideAssets && extensions.canDrop(droppedRelativePath);
+
+                // a new entity stands on anything, other files change what a click picks
+                Entity selEntity = project->findObjectByRay(sceneProject->id, x, y, nullptr, !isModel && !pluginDrop);
 
                 if (selEntity == NULL_ENTITY || lastSelEntity != selEntity || newTab) {
                     if (selMesh) {
@@ -683,10 +689,6 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                     tempImage = nullptr;
                     draggingSceneId = sceneProject->id;
                 }
-
-                // a kind of file an editor extension makes entities of
-                ExtensionManager& extensions = Backend::getApp().getExtensions();
-                const bool pluginDrop = insideAssets && extensions.canDrop(droppedRelativePath);
 
                 if (pluginDrop) {
                     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("resource_files", ImGuiDragDropFlags_AcceptBeforeDelivery)) {

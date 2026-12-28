@@ -543,7 +543,7 @@ namespace doriax::editor{
             size_t index = 0;
         };
         // render: the scene's view, whose hidden gizmos are skipped
-        void findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool precise, RayHit& best) const;
+        void findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool selectableOnly, bool precise, RayHit& best) const;
         // FLT_MAX for a miss, false when only the GPU knows the shape
         bool raycastMesh(Scene* scene, Entity entity, const Matrix4& matrix, const Ray& ray, float& nearest) const;
         bool raycastShape(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float& nearest, int& instance) const;
@@ -1212,7 +1212,7 @@ namespace doriax::editor{
         std::vector<uint32_t> getRelatedScenes(uint32_t sceneId);
 
         // precise: by the triangles of a mesh, not by its box
-        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr, bool precise = false, int* outInstance = nullptr);
+        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr, bool selectableOnly = false, bool precise = false, int* outInstance = nullptr);
         // where a ray from inside the box meets the mesh or leaves
         float getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const;
         void clearRayMeshes();

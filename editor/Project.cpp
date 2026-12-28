@@ -11207,7 +11207,7 @@ void editor::Project::clearRayMeshes(){
     rayMeshes.clear();
 }
 
-void editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool precise, RayHit& best) const{
+void editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool selectableOnly, bool precise, RayHit& best) const{
     Vector3 rayDirection = ray.getDirection();
     float rayLengthSq = rayDirection.dotProduct(rayDirection);
     if (rayLengthSq <= std::numeric_limits<float>::epsilon()) return;
@@ -11221,7 +11221,7 @@ void editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, S
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
         if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
-        if (edited && !isEntitySelectable(edited, entity)) continue;
+        if (selectableOnly && edited && !isEntitySelectable(edited, entity)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         // a scene drawn inside another shows no guides
         if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
@@ -11321,17 +11321,17 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     return found;
 }
 
-Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool precise, int* outInstance){
+Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool selectableOnly, bool precise, int* outInstance){
     SceneProject* scenedata = getScene(sceneId);
     Camera* camera = scenedata->sceneRender->getCamera();
     Ray ray = camera->screenToRay(x, y);
     const CameraComponent& view = scenedata->scene->getComponent<CameraComponent>(camera->getEntity());
 
     RayHit hit;
-    findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, precise, hit);
+    findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, selectableOnly, precise, hit);
 
     // entities the game created, listed by the Structure while playing
-    findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, precise, hit);
+    findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, selectableOnly, precise, hit);
 
     // an inline child is picked whole
     if (outInstance) *outInstance = hit.instance;
@@ -11357,7 +11357,7 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
             childRay = screenToRayFromCamera(*childView, x, y);
         }
 
-        findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, *childView, childScene->sceneRender, precise, hit);
+        findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, *childView, childScene->sceneRender, selectableOnly, precise, hit);
 
         if (hit.entity != NULL_ENTITY) {
             if (outSceneId) *outSceneId = childId;
