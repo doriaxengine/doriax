@@ -103,20 +103,16 @@ static float getLargestScale(const Vector3& scale){
     return std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
 }
 
-static bool hasDistanceFade(const InstancedMeshComponent& instmesh, const MeshComponent& mesh){
+// the size the distance fade leaves, the eye in model space
+static float getFadeScale(const InstancedMeshComponent& instmesh, const MeshComponent& mesh, const InstanceData& inst, const Vector3& localEye){
     if (!instmesh.distanceFade || !(instmesh.fadeEnd > instmesh.fadeStart) || instmesh.fadeEnd < 0.0f ||
         !std::isfinite(instmesh.fadeStart) || !std::isfinite(instmesh.fadeEnd)){
-        return false;
+        return 1.0f;
     }
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
         const PrimitiveType primitive = mesh.submeshes[s].primitiveType;
-        if (primitive != PrimitiveType::TRIANGLES && primitive != PrimitiveType::TRIANGLE_STRIP) return false;
+        if (primitive != PrimitiveType::TRIANGLES && primitive != PrimitiveType::TRIANGLE_STRIP) return 1.0f;
     }
-    return true;
-}
-
-// the size the distance fade leaves, the eye in model space
-static float getFadeScale(const InstancedMeshComponent& instmesh, const InstanceData& inst, const Vector3& localEye){
     const float distance = std::hypot(inst.position.x - localEye.x, inst.position.z - localEye.z);
     return std::clamp((instmesh.fadeEnd - distance) / (instmesh.fadeEnd - instmesh.fadeStart), 0.0f, 1.0f);
 }
@@ -138,12 +134,11 @@ AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const C
     const Vector3 localEye = transform.modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
     const Matrix4 rotation = (transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view)).getRotationMatrix();
     const size_t count = std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
-    const bool fades = hasDistanceFade(instmesh, mesh);
 
     AABB aabb;
     for (size_t i = 0; i < count; i++){
         const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || (fades && getFadeScale(instmesh, inst, localEye) == 0.0f)) continue;
+        if (!inst.visible || getFadeScale(instmesh, mesh, inst, localEye) == 0.0f) continue;
         aabb.merge(Matrix4::translateMatrix(inst.position) * rotation * Matrix4::scaleMatrix(inst.scale) * mesh.verticesAABB);
     }
     if (local || aabb.isNull()) return aabb;
@@ -2936,7 +2931,9 @@ OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool v
     if (instanceIndex < 0 || instanceIndex >= (int)instmesh.instances.size()) return OBB();
 
     const CameraComponent& view = scene->getComponent<CameraComponent>(camera->getEntity());
-    const Matrix4 instanceMatrix = getInstanceMatrix(scene, entity, instanceIndex, view);
+    const Vector3 localEye = scene->getComponent<Transform>(entity).modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
+    const float fade = getFadeScale(instmesh, mesh, instmesh.instances[instanceIndex], localEye);
+    const Matrix4 instanceMatrix = getInstanceMatrix(scene, entity, instanceIndex, view) * Matrix4::scaleMatrix(Vector3(fade, fade, fade));
     const AABB localAABB = getInstanceAABB(mesh);
 
     return visual ? transformAABBPreservingShear(instanceMatrix, localAABB)
@@ -2979,7 +2976,6 @@ std::vector<editor::InstanceHit> editor::SceneRender::hitTestInstances(Scene* sc
     const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
     const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
     const float radius = mesh.verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
-    const bool fades = hasDistanceFade(instmesh, mesh);
     const AABB aabb = getInstanceAABB(mesh);
 
     // Only instances within maxInstances are actually rendered, so restrict picking to them.
@@ -2987,7 +2983,7 @@ std::vector<editor::InstanceHit> editor::SceneRender::hitTestInstances(Scene* sc
 
     for (int i = 0; i < renderedCount; i++){
         const InstanceData& inst = instmesh.instances[i];
-        const float fade = fades ? getFadeScale(instmesh, inst, localEye) : 1.0f;
+        const float fade = getFadeScale(instmesh, mesh, inst, localEye);
         if (!inst.visible || fade == 0.0f) continue;
         Matrix4 matrix = getInstanceMatrix(scene, entity, i, view);
         if (limitDistance && (matrix * aabb.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
