@@ -12670,6 +12670,11 @@ std::vector<std::string> editor::Project::findMissingFiles() const {
         collect(bundlePath, bundle && bundle->isModified ? YAML::Dump(encodeEntityBundleNode(bundlePath)) : "");
     }
 
+    // a new copy of a project has yet to import
+    const std::vector<NativePluginInfo> plugins = collectEnabledPlugins(false);
+    const bool toImport = PluginImports::read(projectPath).imports.empty() &&
+        std::any_of(plugins.begin(), plugins.end(), [](const NativePluginInfo& plugin) { return plugin.hasEditor; });
+
     std::vector<std::string> missing;
     for (const auto& [file, sources] : named) {
         const auto& [root, name] = file;
@@ -12682,7 +12687,7 @@ std::vector<std::string> editor::Project::findMissingFiles() const {
         bool found = name.empty() || name.find("://") != std::string::npos || fs::exists(fullPath, ec) || (asset && fs::exists(getImportPath() / path, ec));
         // a plugin makes hero.ase.png from hero.ase
         for (fs::path source = fullPath; asset && !found && source.replace_extension().has_extension(); ) {
-            found = fs::exists(source, ec);
+            found = fs::exists(source, ec) && (toImport || isPluginImportSource(source));
         }
         if (found) continue;
         const std::string others = sources.size() > 1 ? " and " + std::to_string(sources.size() - 1) + " more" : "";
