@@ -2947,6 +2947,7 @@ std::unordered_set<Entity> getSceneReferences(const editor::Project* project, co
         if (!members.count(entity)) addReferences(sceneProject->scene, entity, nullptr, references);
     }
     references.insert(sceneProject->mainCamera);
+    references.insert(sceneProject->unselectableEntities.begin(), sceneProject->unselectableEntities.end());
     return references;
 }
 
