@@ -1602,23 +1602,6 @@ namespace {
         return readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
     }
 
-    // keys above a line, nearest first, up to its components
-    std::vector<std::string> parentKeys(const std::string& text, const YamlLine& line) {
-        std::vector<std::string> keys;
-        size_t column = line.keyColumn;
-        size_t start = line.start;
-        while (start > 0 && column > 0) {
-            const YamlLine previous = previousYamlLine(text, start);
-            start = previous.start;
-            if (previous.hasKey && previous.keyColumn < column) {
-                keys.push_back(previous.key);
-                if (previous.key == "components") break;
-                column = previous.keyColumn;
-            }
-        }
-        return keys;
-    }
-
     // the value of a sibling key, empty without one
     std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
         auto isKey = [&](const YamlLine& other) {
@@ -1718,12 +1701,18 @@ namespace {
         return ScalarFind::FOUND;
     }
 
+    // a key or value as is: no mark, comment or space around it
+    bool isPlainScalar(const std::string& scalar) {
+        static const std::string marks = " #!&*?%@`|>'\"{}[],";
+        return !scalar.empty() && marks.find(scalar[0]) == std::string::npos && scalar.back() != ' ' && scalar.find(" #") == std::string::npos;
+    }
+
     // a line as yaml-cpp writes it: quotes only where needed, no comments, nothing that goes on
     bool isEmittedLine(const std::string& text, const YamlLine& line) {
         const std::string value = text.substr(line.valueStart, line.end - line.valueStart);
         if (value == "{}" || value == "[]") return true;
         if (!line.hasKey && line.keyColumn == line.indent) return value.empty();
-        if (line.hasKey && (line.key.empty() || line.key[0] == '#' || line.key.back() == ' ')) return false;
+        if (line.hasKey && !isPlainScalar(line.key)) return false;
         if (value.empty()) return true;
         if (value[0] == '[') return value.back() == ']' && value.find_first_of("{'#") == std::string::npos;
 
@@ -1731,7 +1720,27 @@ namespace {
         if (findScalar(text, line, line.valueStart, scalar) != ScalarFind::FOUND) return false;
         std::string decoded;
         if (scalar.quoted) return decodeQuoted(value.substr(1, value.size() - 2), decoded) && emitScalar(decoded, false) == value;
-        return value[0] != ' ' && value.find(" #") == std::string::npos;
+        return isPlainScalar(value);
+    }
+
+    // keys above a line, nearest first, up to its components;
+    // readable is cleared at one that yaml-cpp writes otherwise
+    std::vector<std::string> parentKeys(const std::string& text, const YamlLine& line, bool& readable) {
+        std::vector<std::string> keys;
+        size_t column = line.keyColumn;
+        size_t start = line.start;
+        while (start > 0 && column > 0) {
+            const YamlLine previous = previousYamlLine(text, start);
+            start = previous.start;
+            if (previous.keyColumn >= column) continue;
+            readable = readable && isEmittedLine(text, previous);
+            if (previous.hasKey) {
+                keys.push_back(previous.key);
+                if (previous.key == "components") break;
+                column = previous.keyColumn;
+            }
+        }
+        return keys;
     }
 
     // what a node holds, each value on its line
@@ -1866,8 +1875,8 @@ namespace {
             }
             if (!line.hasKey) {
                 // yaml-cpp writes lists of paths in flow style
-                const std::vector<std::string> parents = parentKeys(text, line);
-                readable = parents.empty() || !isPathKey(parents[0]);
+                const std::vector<std::string> parents = parentKeys(text, line, readable);
+                if (!parents.empty() && isPathKey(parents[0])) readable = false;
                 return line.end;
             }
             if (!isPathKey(line.key)) {
@@ -1888,7 +1897,7 @@ namespace {
                 return line.end;
             }
 
-            auto rootOf = [&](PathRoot& root) { return findPathRoot(text, line, parentKeys(text, line), root); };
+            auto rootOf = [&](PathRoot& root) { return findPathRoot(text, line, parentKeys(text, line, readable), root); };
 
             std::string updated = value;
             bool changed = false;
