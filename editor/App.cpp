@@ -840,7 +840,8 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "Q    2D gizmo (2D scenes)\n"
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
-                "F / Home    Frame selection / all objects (3D)\n\n"
+                "F / Home    Frame selection / all objects (3D)\n"
+                "Ctrl+Shift+Click    Precise selection (3D)\n\n"
                 "F1    Documentation" + pluginShortcuts,
                 "While a running scene has the keyboard, only the playback keys stay with the editor. "
                 "On macOS, menu shortcuts use Command instead of Ctrl.");
