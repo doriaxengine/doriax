@@ -67,10 +67,15 @@ bool editor::ComponentToBundleSharedCmd::execute() {
                 return false;
             }
 
+            Entity registryEntity = bundle->getRegistryEntity(sceneId, entityData.entity);
+            if ((bundle->registry->getSignature(registryEntity) & Catalog::componentTypeToSignature(bundle->registry.get(), componentType)).none()) {
+                Out::warning("The bundle has no %s to revert to, remove the component instead", Catalog::getComponentName(componentType).c_str());
+                return false;
+            }
+
             // Clear the override and copy values from the bundle registry
             bundle->clearComponentOverride(sceneProject->id, entityData.entity, componentType);
 
-            Entity registryEntity = bundle->getRegistryEntity(sceneId, entityData.entity);
             if (componentType == ComponentType::ModelComponent) {
                 rebuildModel(entityData, bundle->registry->getComponent<ModelComponent>(registryEntity));
             }

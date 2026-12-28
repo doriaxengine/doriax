@@ -5831,7 +5831,7 @@ ActionResult EditorActionExecutor::revertBundleComponent(const Json& arguments) 
     if (!parseComponentType(arguments.value("component", ""), component)) return failResult("Unknown component type.");
 
     if (!CommandHandle::get(sceneId)->addCommandNoMerge(new ComponentToBundleSharedCmd(project, sceneId, entity, component))) {
-        return failResult("The component has no local override to revert.");
+        return failResult("The component has no local override, or the bundle no longer has it.");
     }
     return okResult("Reverted bundle component through the command history.");
 }
