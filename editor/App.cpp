@@ -1249,6 +1249,8 @@ void editor::App::showAlert(){
                                 ImGuiWindowFlags_Modal;
 
         if (ImGui::BeginPopupModal((alert.title + "##AlertModal").c_str(), nullptr, flags)) {
+            // an idle loop draws only when asked
+            if (ImGui::IsWindowAppearing()) requestRedraw();
             // the agent opened another project before the user answered
             if (!alert.project.empty() && alert.project != project.getProjectPath()) {
                 alert = {};
