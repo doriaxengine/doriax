@@ -302,7 +302,7 @@ RayReturn Ray::intersects(const Sphere& sphere) const{
         if (t < 0){
             t = ( -b + sqrt(d) ) / (2 * a);
         }
-        if (t < 0 || t > 1){
+        if (!(t >= 0 && t <= 1)){ // also NaN, from a zero direction
             return NO_HIT;
         }
 
