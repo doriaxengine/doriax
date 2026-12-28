@@ -198,6 +198,7 @@ void ExportWindow::refreshEmsdkStatus() {
 void ExportWindow::selectMode(ExportMode mode) {
     m_mode = mode;
     loadSettingsFromProject();
+    m_missingFiles = Project::shortenMissingFiles(m_project->findMissingFiles());
     // Both probes spawn processes, so run them once here rather than per-frame.
     if (mode == ExportMode::Desktop) {
         m_missingBuildTools = Generator::checkBuildTools();
@@ -871,6 +872,12 @@ void ExportWindow::drawSettings() {
         return m_shaderExclusions.count(entry.key) == 0;
     })) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " No shaders selected for export");
+    }
+
+    if (!m_missingFiles.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+        ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " Missing files:\n%s", m_missingFiles.c_str());
+        ImGui::PopStyleColor();
     }
 
     if (m_mode == ExportMode::SourceCode) {

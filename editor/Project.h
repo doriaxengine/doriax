@@ -1334,6 +1334,10 @@ namespace doriax::editor{
         // the bundle of a file, with no instance yet
         bool loadBundleFile(const std::filesystem::path& filepath);
         std::vector<std::filesystem::path> findBundleFiles() const;
+        // files the scenes and bundles name that aren't there, and what names them
+        std::vector<std::string> findMissingFiles() const;
+        // the first ones, for a dialog
+        static std::string shortenMissingFiles(const std::vector<std::string>& files);
 
         void saveEntityBundleToDisk(const std::filesystem::path& filepath);
 

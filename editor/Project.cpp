@@ -1695,6 +1695,121 @@ namespace {
         return keys.count(key) > 0;
     }
 
+    // the root of a path key's value, as loaded scenes: not
+    // script values, tracks or bundles
+    bool findPathRoot(const std::string& text, const YamlLine& line, const std::vector<std::string>& parents, PathRoot& root) {
+        const std::string parent = parents.empty() ? std::string() : parents[0];
+        auto above = [&](const char* key) { return std::find(parents.begin(), parents.end(), key) != parents.end(); };
+        if (above("properties")) return false;
+        if (line.key == "name") {
+            root = PathRoot::MATERIAL;
+            return parent == "material";
+        }
+        if (line.key == "text") return siblingValue(text, line, "richText") == "true";
+        if (parent == "scripts" || parent == "cppScripts") {
+            const std::string type = siblingValue(text, line, "type");
+            root = (parent == "scripts" && (type == "lua" || type == "script_lua")) ? PathRoot::LUA : PathRoot::PROJECT;
+            return line.key == "path" || line.key == "headerPath";
+        }
+        if (line.key == "headerPath" || parent == "bundle") return false;
+        return line.key != "path" || !above("animationTracksMapping");
+    }
+
+    // {a: b, c: d} or [{a: b}, {c: d}] with one item on each line
+    std::string splitFlow(const std::string& flow, size_t column) {
+        const std::string newLine = "\n" + std::string(column, ' ') + (flow[0] == '[' ? "- " : "");
+        std::string lines = newLine.substr(1);
+        int depth = 0;
+        bool quoted = false;
+        for (size_t i = 1; i < flow.size(); i++) {
+            const char c = flow[i];
+            if (c == '\\') lines += flow[i++];
+            else if (c == '"') quoted = !quoted;
+            else if (!quoted && (c == '{' || c == '[')) depth++;
+            else if (!quoted && (c == '}' || c == ']') && --depth < 0) break;
+            else if (!quoted && c == ',' && depth == 0) {
+                lines += newLine;
+                while (i + 1 < flow.size() && flow[i + 1] == ' ') i++;
+                continue;
+            }
+            if (i < flow.size()) lines += flow[i];
+        }
+        return lines;
+    }
+
+    // a scalar in any style, without the comment after it
+    std::string readScalar(const std::string& written) {
+        std::string value;
+        if (written[0] == '\'') {
+            for (size_t i = 1; i < written.size(); i++) {
+                if (written[i] == '\'' && written[++i] != '\'') break;
+                value += written[i];
+            }
+        } else if (written[0] == '"') {
+            size_t end = 1;
+            while (end < written.size() && written[end] != '"') end += (written[end] == '\\') ? 2 : 1;
+            if (end >= written.size() || !decodeQuoted(written.substr(1, end - 1), value)) value.clear();
+        } else {
+            value = written.substr(0, written.find(" #"));
+            value.erase(value.find_last_not_of(' ') + 1);
+        }
+        return value;
+    }
+
+    // the files scene or bundle text names, each with its root, also as other tools write it;
+    // above has the keys over it, as parentKeys is slow for all lines
+    void visitFilesInText(const std::string& text, const std::function<void(const std::string&, PathRoot)>& visit, std::vector<YamlLine> above = {}) {
+        for (size_t start = 0; start < text.size(); ) {
+            const YamlLine line = readYamlLine(text, start);
+            start = line.end + 1;
+            while (!above.empty() && above.back().keyColumn >= line.keyColumn) above.pop_back();
+            if (line.hasKey) above.push_back(line);
+            // an item of a list is a value of its key
+            const bool item = line.keyColumn > line.indent;
+            if (above.empty() || (!line.hasKey && !item) || line.valueStart >= line.end) continue;
+            const YamlLine& owner = above.back();
+            const bool shader = owner.key == "shader" || owner.key.find("Shader") != std::string::npos;
+            const bool named = shader || isPathKey(owner.key);
+
+            // {a: b, c: d}
+            if (text[line.valueStart] == '{' || text.compare(line.valueStart, 2, "[{") == 0 || (named && text[line.valueStart] == '[')) {
+                visitFilesInText(splitFlow(text.substr(line.valueStart, line.end - line.valueStart), line.keyColumn + 2), visit, above);
+                continue;
+            }
+            if (!named) continue;
+            // not a value that goes on in the next line
+            const size_t next = text.find_first_not_of(' ', start);
+            if (next != std::string::npos && next > start + (line.hasKey ? line.keyColumn : line.indent)) continue;
+
+            std::vector<std::string> parents;
+            for (auto it = above.rbegin() + 1; it != above.rend(); ++it) {
+                parents.push_back(it->key);
+                if (it->key == "components") break;
+            }
+            const std::string parent = parents.empty() ? std::string() : parents[0];
+            // the shaders that were drawn, as saved
+            if (parent == "shaderKeys") continue;
+            PathRoot root = PathRoot::ASSETS;
+            if (shader || (owner.key == "path" && parent == "bundle")) root = PathRoot::PROJECT;
+            else if (!findPathRoot(text, owner, parents, root)) continue;
+
+            std::string value = readScalar(text.substr(line.valueStart, line.end - line.valueStart));
+            if (owner.key == "text") {
+                visitTagValues(value, "font", "", [&](std::string& font) { visit(font, root); return false; });
+                visitTagValues(value, "img", "[/img]", [&](std::string& image) {
+                    if (image.find('.') != std::string::npos) visit(image, root);
+                    return false;
+                });
+                continue;
+            }
+            if (shader && (!editor::Util::isShaderFile(value) || editor::ProjectUtils::isEngineShader(value))) continue;
+            if (owner.key == "name" && !editor::Util::isMaterialFile(value)) continue;
+            // what old versions wrote: 'a\b.lua' on Windows, "a.svg?svgScale=2"
+            if (parent == "scripts" || parent == "cppScripts") std::replace(value.begin(), value.end(), '\\', '/');
+            visit(TextureData::parseSvgScalePath(value), root);
+        }
+    }
+
     // a move in scene or bundle text, false if it can't read it
     bool rewritePathsInText(std::string& text, const std::string& name, const RemapPath& remap) {
         if (!isEmittedText(text)) {
@@ -1737,23 +1852,7 @@ namespace {
                 return line.end;
             }
 
-            // as loaded scenes: not script values, tracks or bundles
-            std::vector<std::string> parents;
-            auto rootOf = [&](PathRoot& root) {
-                parents = parentKeys(text, line);
-                const std::string parent = parents.empty() ? std::string() : parents[0];
-                auto above = [&](const char* key) { return std::find(parents.begin(), parents.end(), key) != parents.end(); };
-                if (above("properties")) return false;
-                if (line.key == "name") return parent == "material";
-                if (line.key == "text") return siblingValue(text, line, "richText") == "true";
-                if (parent == "scripts" || parent == "cppScripts") {
-                    const std::string type = siblingValue(text, line, "type");
-                    root = (parent == "scripts" && (type == "lua" || type == "script_lua")) ? PathRoot::LUA : PathRoot::PROJECT;
-                    return line.key == "path" || line.key == "headerPath";
-                }
-                if (line.key == "headerPath" || parent == "bundle") return false;
-                return line.key != "path" || !above("animationTracksMapping");
-            };
+            auto rootOf = [&](PathRoot& root) { return findPathRoot(text, line, parentKeys(text, line), root); };
 
             std::string updated = value;
             bool changed = false;
@@ -10039,6 +10138,15 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         }
 
         Out::info("Project loaded successfully: \"%s\"", projectPath.string().c_str());
+
+        // opened by the user, not to run or export it
+        const std::vector<std::string> missing = updateLastOpened ? findMissingFiles() : std::vector<std::string>();
+        for (const std::string& file : missing) {
+            Out::warning("Missing file: %s", file.c_str());
+        }
+        if (!missing.empty()) {
+            editor::getEditorHost().registerAlert("Missing Files", "These files were not found:\n\n" + shortenMissingFiles(missing));
+        }
         return true;
 
     } catch (const YAML::Exception& e) {
@@ -12446,6 +12554,60 @@ std::vector<std::filesystem::path> editor::Project::findProjectFiles(const std::
 
 std::vector<std::filesystem::path> editor::Project::findBundleFiles() const {
     return findProjectFiles(&Util::isBundleFile);
+}
+
+std::vector<std::string> editor::Project::findMissingFiles() const {
+    std::map<std::pair<PathRoot, std::string>, std::vector<std::string>> named;
+    for (const auto& [position, scenePath] : unresolvedScenes) {
+        named[{PathRoot::PROJECT, FileUtils::pathToGenericUtf8(scenePath)}] = {"project.yaml"};
+    }
+    auto collect = [&](const fs::path& file, const std::string& unsaved) {
+        std::ifstream stream(getProjectPath() / file, std::ios::binary);
+        std::string text = !unsaved.empty() ? unsaved : std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+        const std::string source = FileUtils::pathToGenericUtf8(file);
+        visitFilesInText(text, [&](const std::string& path, PathRoot root) {
+            std::vector<std::string>& sources = named[{root, path}];
+            if (sources.empty() || sources.back() != source) sources.push_back(source);
+        });
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        if (sceneProject.filepath.empty()) continue;
+        collect(sceneProject.filepath, sceneProject.scene && sceneProject.isModified ? YAML::Dump(Stream::encodeSceneProject(this, &sceneProject)) : "");
+    }
+    for (const fs::path& bundlePath : findBundleFiles()) {
+        const EntityBundle* bundle = getEntityBundle(bundlePath);
+        collect(bundlePath, bundle && bundle->isModified ? YAML::Dump(encodeEntityBundleNode(bundlePath)) : "");
+    }
+
+    std::vector<std::string> missing;
+    for (const auto& [file, sources] : named) {
+        const auto& [root, name] = file;
+        const bool asset = root == PathRoot::ASSETS;
+        // a sheet's image is made from the sheet
+        const std::string sheet = asset ? SpriteSheet::getSheetPath(name) : std::string();
+        const fs::path path = FileUtils::pathFromUtf8(TextEncoding::legacyToUtf8(sheet.empty() ? name : sheet));
+        const fs::path fullPath = asset ? resolveAssetPath(path) : root == PathRoot::LUA ? resolveLuaPath(path) : getProjectPath() / path;
+        std::error_code ec;
+        bool found = name.empty() || name.find("://") != std::string::npos || fs::exists(fullPath, ec) || (asset && fs::exists(getImportPath() / path, ec));
+        // a plugin makes hero.ase.png from hero.ase
+        for (fs::path source = fullPath; asset && !found && source.replace_extension().has_extension(); ) {
+            found = fs::exists(source, ec);
+        }
+        if (found) continue;
+        const std::string others = sources.size() > 1 ? " and " + std::to_string(sources.size() - 1) + " more" : "";
+        missing.push_back(FileUtils::pathToGenericUtf8(normalizeToProjectRelative(fullPath)) + " (" + sources.front() + others + ")");
+    }
+    std::sort(missing.begin(), missing.end());
+    return missing;
+}
+
+std::string editor::Project::shortenMissingFiles(const std::vector<std::string>& files) {
+    std::string text;
+    for (size_t i = 0; i < std::min<size_t>(files.size(), 10); i++) {
+        text += (i ? "\n" : "") + files[i];
+    }
+    return files.size() > 10 ? text + "\nand " + std::to_string(files.size() - 10) + " more, in the Output window" : text;
 }
 
 void editor::Project::saveEntityBundleToDisk(const std::filesystem::path& filepath) {

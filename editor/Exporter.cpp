@@ -2284,6 +2284,12 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 ok = false;
             }
 
+            if (ok) {
+                for (const std::string& file : project->findMissingFiles()) {
+                    Out::warning("Missing file: %s", file.c_str());
+                }
+            }
+
             if (ok) ok = report("Finalizing scene sources...", 0.19f);
 
             // A disabled backend silently drops its components from the generated sources
