@@ -6650,15 +6650,14 @@ void MeshSystem::createModelClips(Entity entity, ModelComponent& model, const Mo
 
             ActionComponent& actiontrack = scene->getComponent<ActionComponent>(track);
 
-            auto targetNode = model.nodesIdMapping.find(channel.target_node);
-            if (targetNode != model.nodesIdMapping.end())
-                actiontrack.target = targetNode->second;
-            else if (model.bonesIdMapping.count(channel.target_node))
-                actiontrack.target = model.bonesIdMapping[channel.target_node];
-            else if (model.meshNodesMapping.count(channel.target_node))
-                actiontrack.target = model.meshNodesMapping[channel.target_node];
-            else
-                actiontrack.target = entity;
+            actiontrack.target = entity;
+            for (const auto* mapping : {&model.nodesIdMapping, &model.bonesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping}) {
+                auto targetNode = mapping->find(channel.target_node);
+                if (targetNode != mapping->end()) {
+                    actiontrack.target = targetNode->second;
+                    break;
+                }
+            }
             scene->getComponent<AnimationComponent>(anim).actions.push_back({0, duration, track});
             if (mappedNode) {
                 model.animationTracksMapping[{animation.name, nodeName, channel.target_path}] = {track, false};
