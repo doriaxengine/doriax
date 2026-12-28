@@ -38,6 +38,12 @@ namespace {
         return nullptr;
     }
 
+    // growing a list moves its slots: grow it before taking their addresses
+    template<typename List>
+    void reachSlots(List& list, unsigned int count) {
+        if (count > 0) list[count - 1];
+    }
+
     template<typename Component>
     Component& getDefaultComponent() {
         static Component component{};
@@ -2829,10 +2835,12 @@ namespace {
 
         // the frame lists, as far as their sizes go
         if (SpriteAnimationComponent* comp = static_cast<SpriteAnimationComponent*>(compRef)) {
+            reachSlots(comp->frames, comp->framesSize);
             for (unsigned int i = 0; i < comp->framesSize; i++) {
                 std::string name = "frames[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
             }
+            reachSlots(comp->framesTime, comp->framesTimeSize);
             for (unsigned int i = 0; i < comp->framesTimeSize; i++) {
                 std::string name = "framesTime[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
@@ -2908,6 +2916,7 @@ namespace {
 
         ps["numFramesRect"] = {PropertyType::UInt, UpdateFlags_None, (void*)&def.numFramesRect, compRef ? (void*)&comp->numFramesRect : nullptr};
 
+        if (compRef) reachSlots(comp->framesRect, comp->numFramesRect);
         for (unsigned int i = 0; i < (compRef ? comp->numFramesRect : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2930,6 +2939,7 @@ namespace {
         ps["numTiles"] = {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTiles, compRef ? (void*)&comp->numTiles : nullptr};
         ps["numFrames"] = {PropertyType::UInt, UpdateFlags_Tilemap, (void*)&def.numFrames, compRef ? (void*)&comp->numFrames : nullptr};
 
+        if (compRef) reachSlots(comp->tilesRect, comp->numTilesRect);
         for (unsigned int i = 0; i < (compRef ? comp->numTilesRect : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2942,6 +2952,7 @@ namespace {
             ps["tilesRect[" + idx + "].collision"] = {PropertyType::Bool, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTileRect.collision, (void*)&tileRect.collision};
         }
 
+        if (compRef) reachSlots(comp->tiles, comp->numTiles);
         for (unsigned int i = 0; i < (compRef ? comp->numTiles : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2958,6 +2969,7 @@ namespace {
             ps["tiles[" + idx + "].flipD"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipD, (void*)&tile.flipD};
         }
 
+        if (compRef) reachSlots(comp->frames, comp->numFrames);
         for (unsigned int i = 0; i < (compRef ? comp->numFrames : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -3215,6 +3227,7 @@ namespace {
         ps["windWake"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.windWake, compRef ? (void*)&comp->windWake : nullptr};
         ps["numShapes"] = {PropertyType::UInt, UpdateFlags_Body2D, (void*)&def.numShapes, compRef ? (void*)&comp->numShapes : nullptr};
 
+        if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
             std::string idx = compRef ? std::to_string(s) : "";
 
@@ -3269,6 +3282,7 @@ namespace {
         ps["solidBoxSize"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.solidBoxSize, compRef ? (void*)&comp->solidBoxSize : nullptr};
         ps["solidBoxDensity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.solidBoxDensity, compRef ? (void*)&comp->solidBoxDensity : nullptr};
 
+        if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
             std::string idx = compRef ? std::to_string(s) : "";
 
@@ -3636,6 +3650,7 @@ namespace {
 
         if (comp) {
             ps["numFramesRect"] = {PropertyType::UInt, UpdateFlags_None, (void*)&def.numFramesRect, (void*)&comp->numFramesRect};
+            reachSlots(comp->framesRect, comp->numFramesRect);
             for (unsigned int i = 0; i < comp->numFramesRect; i++) {
                 std::string idx = std::to_string(i);
                 ps["framesRect[" + idx + "].name"] = {PropertyType::String, UpdateFlags_None, (void*)&def.framesRect[0].name, (void*)&comp->framesRect[i].name};
