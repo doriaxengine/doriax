@@ -1753,7 +1753,9 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
             }
 
             ImGui::Separator();
-            bool entityDeleted = false;
+            // a script may destroy it with the menu open
+            const SceneProject* menuScene = project->getSelectedScene();
+            bool entityDeleted = !node.isScene && menuScene && !menuScene->scene->isEntityCreated(node.id);
             if (ImGui::MenuItem(ICON_FA_COPY"  Duplicate", "Ctrl+D", false, !node.isScene && !node.isLocked)){
                 std::vector<Entity> entitiesToDuplicate = getTopLevelSelectedEntities(node.id, true);
                 CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DuplicateEntityCmd(project, project->getSelectedSceneId(), entitiesToDuplicate));
