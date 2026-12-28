@@ -1817,7 +1817,6 @@ YAML::Node editor::Stream::encodeSubmesh(const Submesh& submesh, bool embedTextu
     node["material"] = encodeMaterial(submesh.material, embedTextureData);
     node["textureRect"] = encodeRect(submesh.textureRect);
     node["primitiveType"] = primitiveTypeToString(submesh.primitiveType);
-    node["vertexCount"] = submesh.vertexCount;
     node["faceCulling"] = submesh.faceCulling;
     node["textureShadow"] = submesh.textureShadow;
 
@@ -1826,18 +1825,8 @@ YAML::Node editor::Stream::encodeSubmesh(const Submesh& submesh, bool embedTextu
         node["overrideFields"] = submesh.overrideFields;
     }
 
-    // Flags
-    node["hasTexCoord1"] = submesh.hasTexCoord1;
-    node["hasTexCoord2"] = submesh.hasTexCoord2;
-    node["hasNormalMap"] = submesh.hasNormalMap;
-    node["hasTangent"] = submesh.hasTangent;
-    node["hasVertexColor3"] = submesh.hasVertexColor3;
-    node["hasVertexColor4"] = submesh.hasVertexColor4;
+    // the mesh load works out the other flags and the vertex count
     node["hasTextureRect"] = submesh.hasTextureRect;
-    node["hasSkinning"] = submesh.hasSkinning;
-    node["hasMorphTarget"] = submesh.hasMorphTarget;
-    node["hasMorphNormal"] = submesh.hasMorphNormal;
-    node["hasMorphTangent"] = submesh.hasMorphTangent;
 
     if (submesh.hasSkinningNormalization) {
         node["normAdjustJoint"] = submesh.normAdjustJoint;
@@ -1857,25 +1846,13 @@ Submesh editor::Stream::decodeSubmesh(const YAML::Node& node, const Submesh* old
     if (node["material"]) submesh.material = decodeMaterial(node["material"], &submesh.material);
     if (node["textureRect"]) submesh.textureRect = decodeRect(node["textureRect"]);
     if (node["primitiveType"]) submesh.primitiveType = stringToPrimitiveType(node["primitiveType"].as<std::string>());
-    if (node["vertexCount"]) submesh.vertexCount = node["vertexCount"].as<uint32_t>();
     if (node["faceCulling"]) submesh.faceCulling = node["faceCulling"].as<bool>();
     if (node["textureShadow"]) submesh.textureShadow = node["textureShadow"].as<bool>();
 
     // Omitted at its default, so an absent key is a value, not a reason to keep the old one.
     submesh.overrideFields = node["overrideFields"] ? node["overrideFields"].as<uint32_t>() : 0;
 
-    // Flags
-    if (node["hasTexCoord1"]) submesh.hasTexCoord1 = node["hasTexCoord1"].as<bool>();
-    if (node["hasTexCoord2"]) submesh.hasTexCoord2 = node["hasTexCoord2"].as<bool>();
-    if (node["hasNormalMap"]) submesh.hasNormalMap = node["hasNormalMap"].as<bool>();
-    if (node["hasTangent"]) submesh.hasTangent = node["hasTangent"].as<bool>();
-    if (node["hasVertexColor3"]) submesh.hasVertexColor3 = node["hasVertexColor3"].as<bool>();
-    if (node["hasVertexColor4"]) submesh.hasVertexColor4 = node["hasVertexColor4"].as<bool>();
     if (node["hasTextureRect"]) submesh.hasTextureRect = node["hasTextureRect"].as<bool>();
-    if (node["hasSkinning"]) submesh.hasSkinning = node["hasSkinning"].as<bool>();
-    if (node["hasMorphTarget"]) submesh.hasMorphTarget = node["hasMorphTarget"].as<bool>();
-    if (node["hasMorphNormal"]) submesh.hasMorphNormal = node["hasMorphNormal"].as<bool>();
-    if (node["hasMorphTangent"]) submesh.hasMorphTangent = node["hasMorphTangent"].as<bool>();
 
     submesh.hasSkinningNormalization = false;
     if (node["normAdjustJoint"] || node["normAdjustWeight"]) {
@@ -4010,6 +3987,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                                 if (memberSet.find(childEnt) == memberSet.end()) {
                                     // This is a local entity
                                     YAML::Node localEntNode = encodeEntity(childEnt, registry, project, sceneProject);
+                                    if (!localEntNode.IsMap()) continue; // made by the load of a model
                                     localEntNode["parentRegistryEntity"] = parentReg;
                                     localEntNode["childIndex"] = childPos;
                                     localEntsNode.push_back(localEntNode);
@@ -4059,6 +4037,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                                         }
                                         if (nestedMemberSet.find(childEnt) == nestedMemberSet.end()) {
                                             YAML::Node localEntNode = encodeEntity(childEnt, registry, project, sceneProject);
+                                            if (!localEntNode.IsMap()) continue;
                                             localEntNode["parentRegistryEntity"] = nParentReg;
                                             localEntNode["childIndex"] = nChildPos;
                                             localEntNode["bundlePath"] = nestedBCLoc.path;
@@ -4092,8 +4071,9 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
         // the load builds the nodes the scene doesn't list
         if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
             ModelComponent model = registry->getComponent<ModelComponent>(entity);
-            const bool onlyFile = ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
             // but the snapshot of Play goes back onto the nodes that are alive
+            const bool onlyFile = project ? !ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities)
+                : ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
             if (onlyFile || (project && ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities))) {
                 components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
             }
@@ -6049,12 +6029,8 @@ YAML::Node editor::Stream::encodeMeshComponent(const MeshComponent& mesh, bool e
     node["normAdjustJoint"] = mesh.normAdjustJoint;
     node["normAdjustWeight"] = mesh.normAdjustWeight;
 
-    // Encode morph weights array, only used by meshes with morph targets
-    bool hasMorphTargets = false;
-    for (unsigned int i = 0; i < mesh.numSubmeshes; i++) {
-        if (mesh.submeshes[i].hasMorphTarget) hasMorphTargets = true;
-    }
-    if (hasMorphTargets) {
+    // Written only when set
+    if (std::any_of(std::begin(mesh.morphWeights), std::end(mesh.morphWeights), [](float weight) { return weight != 0.0f; })) {
         YAML::Node morphWeightsNode;
         morphWeightsNode.SetStyle(YAML::EmitterStyle::Flow);
         for(int i = 0; i < MAX_MORPHTARGETS; i++) {
@@ -6130,12 +6106,9 @@ MeshComponent editor::Stream::decodeMeshComponent(const YAML::Node& node, const 
     if (node["normAdjustJoint"]) mesh.normAdjustJoint = node["normAdjustJoint"].as<float>();
     if (node["normAdjustWeight"]) mesh.normAdjustWeight = node["normAdjustWeight"].as<float>();
 
-    // Decode morph weights
-    if (node["morphWeights"]) {
-        auto morphWeightsNode = node["morphWeights"];
-        for(int i = 0; i < MAX_MORPHTARGETS; i++) {
-            mesh.morphWeights[i] = morphWeightsNode[i].as<float>();
-        }
+    // Written only when set
+    for(int i = 0; i < MAX_MORPHTARGETS; i++) {
+        mesh.morphWeights[i] = node["morphWeights"] ? node["morphWeights"][i].as<float>() : 0.0f;
     }
 
     if (node["aabb"]) mesh.aabb = decodeAABB(node["aabb"]);
