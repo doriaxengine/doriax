@@ -4190,11 +4190,12 @@ void editor::Project::reloadTextureFile(const std::string& path) {
 
     // a texture set again loads the file anew
     const auto reload = [&](std::string& assetPath) { return assetPath == path; };
-    for (SceneProject& sceneProject : scenes) {
-        if (sceneProject.scene && visitAssetPathsInRegistry(sceneProject.scene, reload)) {
+    forEachLoadedScene([&](SceneProject& sceneProject) {
+        if (visitAssetPathsInRegistry(sceneProject.scene, reload)) {
+            sceneProject.scene->getSystem<RenderSystem>()->needReloadTerrainLayers(path);
             sceneProject.needUpdateRender = true;
         }
-    }
+    });
     for (auto& [bundlePath, bundle] : entityBundles) {
         if (bundle.registry) {
             visitAssetPathsInRegistry(bundle.registry.get(), reload);
@@ -7341,14 +7342,27 @@ void editor::Project::invalidateCustomShader(const std::string& shader) {
     }
 }
 
+void editor::Project::forEachLoadedScene(const std::function<void(SceneProject&)>& visit) {
+    for (SceneProject& sceneProject : scenes) {
+        if (sceneProject.scene)
+            visit(sceneProject);
+    }
+
+    std::scoped_lock lock(playSessionMutex);
+    if (activePlaySession) {
+        for (const auto& entry : activePlaySession->runtimeScenes) {
+            if (entry.ownedRuntime && entry.runtime && entry.runtime->scene)
+                visit(*entry.runtime);
+        }
+    }
+}
+
 void editor::Project::flagCustomShaderUsers(const std::string* shader) {
     // graph previews draw outside the project scenes
     if (GraphEditorWindow* graphEditor = editor::getEditorHost().getGraphEditorWindow())
         graphEditor->reloadPreviews();
 
-    auto invalidate = [shader](SceneProject& sceneProject) {
-        if (!sceneProject.scene)
-            return;
+    forEachLoadedScene([shader](SceneProject& sceneProject) {
         Scene* scene = sceneProject.scene;
 
         // a slot draws with its own shader, else the scene default
@@ -7408,21 +7422,30 @@ void editor::Project::flagCustomShaderUsers(const std::string* shader) {
             scene->getSystem<RenderSystem>()->needReloadPostProcess();
             sceneProject.needUpdateRender = true;
         }
+    });
+}
+
+std::set<std::string> editor::Project::getTerrainImages() {
+    std::set<std::string> images;
+    const auto add = [&images](const Texture& texture) {
+        if (!texture.isFramebuffer() && !texture.getPath().empty())
+            images.insert(texture.getPath());
     };
-
-    for (auto& sceneProject : getScenes()) {
-        invalidate(sceneProject);
-    }
-
-    // Play runs copies of child scenes and layers, which are not in the project's list
-    std::scoped_lock lock(playSessionMutex);
-    if (activePlaySession) {
-        for (const auto& entry : activePlaySession->runtimeScenes) {
-            if (entry.ownedRuntime && entry.runtime) {
-                invalidate(*entry.runtime);
-            }
+    forEachLoadedScene([&](SceneProject& sceneProject) {
+        auto terrains = sceneProject.scene->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); i++) {
+            TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            add(terrain.heightMap);
+            add(terrain.materialMap);
+            for (const Texture& blendMap : terrain.blendMaps)
+                add(blendMap);
+            for (const TerrainFoliageLayer& layer : terrain.foliageLayers)
+                add(layer.densityMap);
+            for (TerrainSurfaceLayer& layer : terrain.surfaceLayers)
+                forEachTerrainLayerTexture(layer, add);
         }
-    }
+    });
+    return images;
 }
 
 bool editor::Project::reloadChangedTextures() {
@@ -7432,7 +7455,10 @@ bool editor::Project::reloadChangedTextures() {
         if (now < nextTextureRound)
             return false;
         nextTextureRound = now + std::chrono::seconds(1);
-        textureChecks = Texture::getLoadedFiles();
+        const std::vector<std::string> loaded = Texture::getLoadedFiles();
+        std::set<std::string> files = getTerrainImages();
+        files.insert(loaded.begin(), loaded.end());
+        textureChecks.assign(files.begin(), files.end());
         // files no longer loaded are forgotten
         for (auto it = textureFileTimes.begin(); it != textureFileTimes.end();) {
             if (std::binary_search(textureChecks.begin(), textureChecks.end(), it->first))
@@ -7460,10 +7486,20 @@ bool editor::Project::reloadChangedTextures() {
 
         // one that fails to read is tried again when it changes
         known->second = time;
+        // what the brushes write is already in memory
+        const bool terrain = getTerrainImages().count(file) > 0;
+        if (terrain && TerrainMapFileWriter::get().wrote(resolveAssetPath(FileUtils::pathFromUtf8(file)), time))
+            continue;
+
         bool reshaped = false;
         reloaded = Texture::reloadFile(file, reshaped);
         if (reshaped)
             flagTextureUsers(file);
+        // terrains keep the pixels of their maps
+        if (terrain) {
+            reloadTextureFile(file);
+            reloaded = true;
+        }
         break;
     }
 
@@ -7477,9 +7513,7 @@ bool editor::Project::reloadChangedTextures() {
 }
 
 void editor::Project::flagTextureUsers(const std::string& path) {
-    auto flag = [&path](SceneProject& sceneProject) {
-        if (!sceneProject.scene)
-            return;
+    forEachLoadedScene([&path](SceneProject& sceneProject) {
         Scene* scene = sceneProject.scene;
 
         // transparency picks the pipeline, the size a sprite's quad
@@ -7513,21 +7547,7 @@ void editor::Project::flagTextureUsers(const std::string& path) {
             if (points.texture.getPath() == path)
                 points.needReload = true;
         }
-    };
-
-    for (SceneProject& sceneProject : scenes) {
-        flag(sceneProject);
-    }
-
-    // and the copies Play runs of child scenes and layers
-    std::scoped_lock lock(playSessionMutex);
-    if (activePlaySession) {
-        for (const auto& entry : activePlaySession->runtimeScenes) {
-            if (entry.ownedRuntime && entry.runtime) {
-                flag(*entry.runtime);
-            }
-        }
-    }
+    });
 }
 
 Entity editor::Project::getSceneCamera(const SceneProject* sceneProject) const {

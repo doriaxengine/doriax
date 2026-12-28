@@ -1007,6 +1007,8 @@ namespace doriax{
 			TextureWrap wrapU = TextureWrap::REPEAT;
 			TextureWrap wrapV = TextureWrap::REPEAT;
 			bool failed = false;
+			// a source file changed
+			bool outdated = false;
 		};
 		std::unordered_map<Entity, TerrainDetailArray> terrainDetailArrays;
 
@@ -1468,6 +1470,8 @@ namespace doriax{
 		void updateSpriteBatch(Entity entity);
 		void needReloadPostProcess();
 		void needUpdatePostProcessUniforms();
+		// packs again the terrain layers that use this image file
+		void needReloadTerrainLayers(const std::string& path);
 		// components inheriting the default shader of this type rewrite their parameters
 		void needUpdateDefaultShaderUniforms(ShaderType type);
 		void needReloadUIs();

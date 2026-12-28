@@ -3510,7 +3510,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     const TextureFilter minFilter = getTerrainMinFilter(sampled->getMinFilter());
 
     auto matches = [&](const TerrainDetailArray& other){
-        return other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&
+        return !other.outdated && other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&
                other.wrapU == sampled->getWrapU() && other.wrapV == sampled->getWrapV();
     };
 
@@ -3676,6 +3676,14 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     }
 
     return &detail;
+}
+
+void RenderSystem::needReloadTerrainLayers(const std::string& path){
+    for (auto& [entity, detail] : terrainDetailArrays){
+        for (const std::string& key : detail.sliceKeys){
+            detail.outdated = detail.outdated || key.find(path) != std::string::npos;
+        }
+    }
 }
 
 void RenderSystem::destroyTerrainDetailArray(Entity entity){

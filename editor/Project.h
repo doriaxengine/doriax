@@ -772,10 +772,14 @@ namespace doriax::editor{
         // false when another editor holds the folder
         bool lockFolder(const std::filesystem::path& path, ProjectLock& lock) const;
 
+        // the open scenes, and the copies Play runs of child scenes and layers
+        void forEachLoadedScene(const std::function<void(SceneProject&)>& visit);
         // reloads what uses the shader, or any shader file when null
         void flagCustomShaderUsers(const std::string* shader);
         // what was built from the image's size or transparency
         void flagTextureUsers(const std::string& path);
+        // the maps of the loaded terrains, and the images of their layers
+        std::set<std::string> getTerrainImages();
         // the image files of loaded textures, as last seen
         std::unordered_map<std::string, std::filesystem::file_time_type> textureFileTimes;
         std::vector<std::string> textureChecks;
