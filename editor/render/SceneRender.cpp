@@ -1123,7 +1123,7 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
     // no editing while playing, hiding also clears the hovered side
     if (terrainEditing || tilemapEditing || isPlaying){
         toolslayer.setGizmoVisible(false);
-    }else if (selectedInstances.size() > 1){
+    }else if (selectedInstances.size() > 1 || (multipleEntitiesSelected && !selectedInstances.empty())){
         toolslayer.setGizmoVisible(false);
     }else if (toolslayer.getGizmoSelected() == GizmoSelected::OBJECT2D && !sameRotation){
         toolslayer.setGizmoVisible(false);
