@@ -9566,6 +9566,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             ProjectUtils::sortTransformsByEntityOrder(sceneProject->scene, playStartOrder);
             ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
             restoreTrackKeys(sceneProject->scene, sceneProject->playStateKeys);
+            ProjectUtils::reloadLostModelMeshes(sceneProject->scene);
 
             // the cleanup below would destroy overlays a detached view made while playing
             if (sceneProject->sceneRender) {

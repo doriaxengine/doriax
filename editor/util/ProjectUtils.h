@@ -81,6 +81,8 @@ public:
     static void collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out);
     // The nodes that the models of a scene built as they loaded
     static std::vector<Entity> getUnlistedModelNodes(EntityRegistry* scene, const std::vector<Entity>& entities);
+    // A mesh made again without its geometry gets it from the model's file
+    static void reloadLostModelMeshes(EntityRegistry* scene);
     // Also the runtime nodes of a bundle member, which DeleteEntityCmd cannot see
     static bool destroyModelNodes(EntityRegistry* scene, ModelComponent& model);
     // The ones the scene does not list, which a delete command does not see

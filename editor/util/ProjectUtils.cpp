@@ -723,6 +723,23 @@ std::vector<Entity> editor::ProjectUtils::getUnlistedModelNodes(EntityRegistry* 
     return nodes;
 }
 
+void editor::ProjectUtils::reloadLostModelMeshes(EntityRegistry* scene){
+    auto isLost = [scene](Entity entity) {
+        const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+        return mesh && mesh->numSubmeshes > 0 && !MeshSystem::hasGeometry(*mesh);
+    };
+    auto models = scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); ++i) {
+        ModelComponent& model = models->getComponentFromIndex(i);
+        const auto& nodes = model.meshNodesMapping;
+        if (!model.loadedFilename.empty() && (isLost(models->getEntity(i)) ||
+                std::any_of(nodes.begin(), nodes.end(), [&](const auto& node) { return isLost(node.second); }))) {
+            model.loadedFilename.clear();
+            model.needUpdateModel = true;
+        }
+    }
+}
+
 bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelComponent& model){
     std::vector<Entity> entities;
     collectModelEntities(scene, model, entities);
