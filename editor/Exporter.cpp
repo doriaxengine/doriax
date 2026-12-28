@@ -2234,6 +2234,11 @@ bool editor::Exporter::loadAndSaveAllScenes() {
 
         bool ok = false;
         try {
+            // before what a missing file stops
+            for (const std::string& file : project->findMissingFiles()) {
+                Out::warning("Missing file: %s", file.c_str());
+            }
+
             // Imports done before this export reload into the open scenes first
             ok = report("Preparing scenes...", 0.05f) && project->flushModelReloads(error);
 
@@ -2282,12 +2287,6 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             if (!unmade.empty()) {
                 error = "Cannot export: " + unmade;
                 ok = false;
-            }
-
-            if (ok) {
-                for (const std::string& file : project->findMissingFiles()) {
-                    Out::warning("Missing file: %s", file.c_str());
-                }
             }
 
             if (ok) ok = report("Finalizing scene sources...", 0.19f);
