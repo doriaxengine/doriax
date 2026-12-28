@@ -442,6 +442,7 @@ namespace doriax::editor{
         // createTempProject() resets it and then points projectPath at the project it
         // is about to open, so a non-empty projectPath alone does not imply it.
         bool modelLoaded = false;
+        bool missingFilesWait = false;
 
         // True when the standalone build sources need an update on the main thread
         std::atomic<bool> generatedSourcesDirty{false};
@@ -1341,6 +1342,9 @@ namespace doriax::editor{
         std::vector<std::filesystem::path> findBundleFiles() const;
         // files the scenes and bundles name that aren't there, and what names them
         std::vector<std::string> findMissingFiles() const;
+        // of a project just opened, once its plugins imported
+        bool waitsForMissingFiles() const;
+        void reportMissingFiles();
         // the first ones, for a dialog
         static std::string shortenMissingFiles(const std::vector<std::string>& files);
 

@@ -2267,6 +2267,7 @@ void editor::App::show(){
             // its Yes would trust this project, not the one open by then
             alert.project = projectPath;
         }
+        if (project.waitsForMissingFiles() && !hasOpenDialog() && !extensions.isImporting()) project.reportMissingFiles();
     }
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {

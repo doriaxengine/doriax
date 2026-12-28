@@ -278,7 +278,8 @@ void editor::ExtensionManager::updateFiles(const fs::path& projectPath, double n
                 // not under an export, which copies what imports made
                 if (imports && !(project && project->areFbxImportsPaused())) {
                     reconcileImports(files, !importsChecked);
-                    importsChecked = true;
+                    // a part that still builds adds its types later
+                    importsChecked = importsChecked || !isLoading();
                 }
             }
         }
@@ -1386,6 +1387,15 @@ void editor::ExtensionManager::runImports(double seconds) {
         importAsset(path, failure);
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= seconds) break;
     }
+}
+
+bool editor::ExtensionManager::isImporting() const {
+    if (!untrustedPlugins.empty() && !trustAsked) return true;
+    return isLoading() || (hasImports() && (!importsChecked || !importQueue.empty()));
+}
+
+bool editor::ExtensionManager::isLoading() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) { return extension->isLoading(); });
 }
 
 std::string editor::ExtensionManager::importAll() {

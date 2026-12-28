@@ -10216,13 +10216,7 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         Out::info("Project loaded successfully: \"%s\"", projectPath.string().c_str());
 
         // opened by the user, not to run or export it
-        const std::vector<std::string> missing = updateLastOpened ? findMissingFiles() : std::vector<std::string>();
-        for (const std::string& file : missing) {
-            Out::warning("Missing file: %s", file.c_str());
-        }
-        if (!missing.empty()) {
-            editor::getEditorHost().registerAlert("Missing Files", "These files were not found:\n\n" + shortenMissingFiles(missing));
-        }
+        missingFilesWait = updateLastOpened;
         return true;
 
     } catch (const YAML::Exception& e) {
@@ -12700,11 +12694,6 @@ std::vector<std::string> editor::Project::findMissingFiles() const {
         collect(bundlePath, bundle && bundle->isModified ? YAML::Dump(encodeEntityBundleNode(bundlePath)) : "");
     }
 
-    // a new copy of a project has yet to import
-    const std::vector<NativePluginInfo> plugins = collectEnabledPlugins(false);
-    const bool toImport = PluginImports::read(projectPath).imports.empty() &&
-        std::any_of(plugins.begin(), plugins.end(), [](const NativePluginInfo& plugin) { return plugin.hasEditor; });
-
     std::vector<std::string> missing;
     for (const auto& [file, sources] : named) {
         const auto& [root, name] = file;
@@ -12714,17 +12703,28 @@ std::vector<std::string> editor::Project::findMissingFiles() const {
         const fs::path path = FileUtils::pathFromUtf8(TextEncoding::legacyToUtf8(sheet.empty() ? name : sheet));
         const fs::path fullPath = asset ? resolveAssetPath(path) : root == PathRoot::LUA ? resolveLuaPath(path) : getProjectPath() / path;
         std::error_code ec;
-        bool found = name.empty() || name.find("://") != std::string::npos || fs::exists(fullPath, ec) || (asset && fs::exists(getImportPath() / path, ec));
-        // a plugin makes hero.ase.png from hero.ase
-        for (fs::path source = fullPath; asset && !found && source.replace_extension().has_extension(); ) {
-            found = fs::exists(source, ec) && (toImport || isPluginImportSource(source));
-        }
+        const bool found = name.empty() || name.find("://") != std::string::npos || fs::exists(fullPath, ec) || (asset && fs::exists(getImportPath() / path, ec));
         if (found) continue;
         const std::string others = sources.size() > 1 ? " and " + std::to_string(sources.size() - 1) + " more" : "";
         missing.push_back(FileUtils::pathToGenericUtf8(normalizeToProjectRelative(fullPath)) + " (" + sources.front() + others + ")");
     }
     std::sort(missing.begin(), missing.end());
     return missing;
+}
+
+bool editor::Project::waitsForMissingFiles() const {
+    return missingFilesWait;
+}
+
+void editor::Project::reportMissingFiles() {
+    missingFilesWait = false;
+    const std::vector<std::string> missing = findMissingFiles();
+    for (const std::string& file : missing) {
+        Out::warning("Missing file: %s", file.c_str());
+    }
+    if (!missing.empty()) {
+        editor::getEditorHost().registerAlert("Missing Files", "These files were not found:\n\n" + shortenMissingFiles(missing));
+    }
 }
 
 std::string editor::Project::shortenMissingFiles(const std::vector<std::string>& files) {

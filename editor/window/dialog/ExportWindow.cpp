@@ -199,7 +199,8 @@ void ExportWindow::refreshEmsdkStatus() {
 void ExportWindow::selectMode(ExportMode mode) {
     m_mode = mode;
     loadSettingsFromProject();
-    m_missingFiles = Project::shortenMissingFiles(m_project->findMissingFiles());
+    // what plugins have yet to import is not missing
+    m_missingFiles = Backend::getApp().getExtensions().isImporting() ? "" : Project::shortenMissingFiles(m_project->findMissingFiles());
     // Both probes spawn processes, so run them once here rather than per-frame.
     if (mode == ExportMode::Desktop) {
         m_missingBuildTools = Generator::checkBuildTools();
