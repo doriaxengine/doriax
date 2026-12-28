@@ -1619,23 +1619,32 @@ namespace {
         return keys;
     }
 
-    // the raw value of a sibling key, empty without one
+    // the value of a sibling key, empty without one
     std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
         auto isKey = [&](const YamlLine& other) {
             return other.hasKey && other.keyColumn == line.keyColumn && other.key == key;
+        };
+        // others may write it in quotes or with a comment
+        auto valueOf = [&](const YamlLine& other) {
+            const std::string value = text.substr(other.valueStart, other.end - other.valueStart);
+            try {
+                return YAML::Load(value).Scalar();
+            } catch (const YAML::Exception&) {
+                return value;
+            }
         };
         // after it, past what is nested, to the end of the map
         for (size_t start = line.end + 1; start < text.size(); ) {
             const YamlLine next = readYamlLine(text, start);
             if (next.indent < line.keyColumn) break;
-            if (next.indent == line.keyColumn && isKey(next)) return text.substr(next.valueStart, next.end - next.valueStart);
+            if (next.indent == line.keyColumn && isKey(next)) return valueOf(next);
             start = next.end + 1;
         }
         // before it, back to the "- " line the map starts on
         for (size_t start = line.start; line.indent == line.keyColumn && start > 0; ) {
             const YamlLine previous = previousYamlLine(text, start);
             start = previous.start;
-            if (previous.indent <= line.keyColumn && isKey(previous)) return text.substr(previous.valueStart, previous.end - previous.valueStart);
+            if (previous.indent <= line.keyColumn && isKey(previous)) return valueOf(previous);
             if (previous.indent < line.keyColumn) break;
         }
         return "";
@@ -1709,6 +1718,40 @@ namespace {
         return ScalarFind::FOUND;
     }
 
+    // a line as yaml-cpp writes it: quotes only where needed, no comments, nothing that goes on
+    bool isEmittedLine(const std::string& text, const YamlLine& line) {
+        const std::string value = text.substr(line.valueStart, line.end - line.valueStart);
+        if (value == "{}" || value == "[]") return true;
+        if (!line.hasKey && line.keyColumn == line.indent) return value.empty();
+        if (line.hasKey && (line.key.empty() || line.key[0] == '#' || line.key.back() == ' ')) return false;
+        if (value.empty()) return true;
+        if (value[0] == '[') return value.back() == ']' && value.find_first_of("{'#") == std::string::npos;
+
+        Scalar scalar;
+        if (findScalar(text, line, line.valueStart, scalar) != ScalarFind::FOUND) return false;
+        std::string decoded;
+        if (scalar.quoted) return decodeQuoted(value.substr(1, value.size() - 2), decoded) && emitScalar(decoded, false) == value;
+        return value[0] != ' ' && value.find(" #") == std::string::npos;
+    }
+
+    // what a node holds, each value on its line
+    void emitBlocks(YAML::Emitter& out, const YAML::Node& node) {
+        if (node.IsMap()) {
+            out << YAML::BeginMap;
+            for (const auto& entry : node) {
+                out << YAML::Key << entry.first.Scalar() << YAML::Value;
+                emitBlocks(out, entry.second);
+            }
+            out << YAML::EndMap;
+        } else if (node.IsSequence()) {
+            out << YAML::BeginSeq;
+            for (const auto& item : node) emitBlocks(out, item);
+            out << YAML::EndSeq;
+        } else {
+            out << node.Scalar();
+        }
+    }
+
     // the keys whose values name files, as loaded scenes remap
     bool isPathKey(const std::string& key) {
         static const std::set<std::string> keys = {"path", "paths", "headerPath", "filename", "font", "boldFont",
@@ -1736,50 +1779,21 @@ namespace {
         return line.key != "path" || !above("animationTracksMapping");
     }
 
-    // {a: b, c: d} or [{a: b}, {c: d}] with one item on each line
-    std::string splitFlow(const std::string& flow, size_t column) {
-        const std::string newLine = "\n" + std::string(column, ' ') + (flow[0] == '[' ? "- " : "");
-        std::string lines = newLine.substr(1);
-        int depth = 0;
-        bool quoted = false;
-        for (size_t i = 1; i < flow.size(); i++) {
-            const char c = flow[i];
-            if (c == '\\') lines += flow[i++];
-            else if (c == '"') quoted = !quoted;
-            else if (!quoted && (c == '{' || c == '[')) depth++;
-            else if (!quoted && (c == '}' || c == ']') && --depth < 0) break;
-            else if (!quoted && c == ',' && depth == 0) {
-                lines += newLine;
-                while (i + 1 < flow.size() && flow[i + 1] == ' ') i++;
-                continue;
-            }
-            if (i < flow.size()) lines += flow[i];
+    // the files that scene or bundle text names, each with its root
+    void visitFilesInText(std::string text, const std::function<void(const std::string&, PathRoot)>& visit) {
+        bool emitted = isEmittedText(text);
+        for (size_t start = 0; emitted && start < text.size(); ) {
+            const YamlLine line = readYamlLine(text, start);
+            emitted = isEmittedLine(text, line);
+            start = line.end + 1;
         }
-        return lines;
-    }
-
-    // a scalar in any style, without the comment after it
-    std::string readScalar(const std::string& written) {
-        std::string value;
-        if (written[0] == '\'') {
-            for (size_t i = 1; i < written.size(); i++) {
-                if (written[i] == '\'' && written[++i] != '\'') break;
-                value += written[i];
-            }
-        } else if (written[0] == '"') {
-            size_t end = 1;
-            while (end < written.size() && written[end] != '"') end += (written[end] == '\\') ? 2 : 1;
-            if (end >= written.size() || !decodeQuoted(written.substr(1, end - 1), value)) value.clear();
-        } else {
-            value = written.substr(0, written.find(" #"));
-            value.erase(value.find_last_not_of(' ') + 1);
+        if (!emitted) {
+            YAML::Emitter blocks;
+            emitBlocks(blocks, YAML::Load(text));
+            text = blocks.c_str();
         }
-        return value;
-    }
-
-    // the files scene or bundle text names, each with its root, also as other tools write it;
-    // above has the keys over it, as parentKeys is slow for all lines
-    void visitFilesInText(const std::string& text, const std::function<void(const std::string&, PathRoot)>& visit, std::vector<YamlLine> above = {}) {
+        // the keys over a line, as parentKeys is slow for all of them
+        std::vector<YamlLine> above;
         for (size_t start = 0; start < text.size(); ) {
             const YamlLine line = readYamlLine(text, start);
             start = line.end + 1;
@@ -1790,17 +1804,7 @@ namespace {
             if (above.empty() || (!line.hasKey && !item) || line.valueStart >= line.end) continue;
             const YamlLine& owner = above.back();
             const bool shader = owner.key == "shader" || owner.key.find("Shader") != std::string::npos;
-            const bool named = shader || isPathKey(owner.key);
-
-            // {a: b, c: d}
-            if (text[line.valueStart] == '{' || text.compare(line.valueStart, 2, "[{") == 0 || (named && text[line.valueStart] == '[')) {
-                visitFilesInText(splitFlow(text.substr(line.valueStart, line.end - line.valueStart), line.keyColumn + 2), visit, above);
-                continue;
-            }
-            if (!named) continue;
-            // not a value that goes on in the next line
-            const size_t next = text.find_first_not_of(' ', start);
-            if (next != std::string::npos && next > start + (line.hasKey ? line.keyColumn : line.indent)) continue;
+            if (!shader && !isPathKey(owner.key)) continue;
 
             std::vector<std::string> parents;
             for (auto it = above.rbegin() + 1; it != above.rend(); ++it) {
@@ -1814,20 +1818,27 @@ namespace {
             if (shader || (owner.key == "path" && parent == "bundle")) root = PathRoot::PROJECT;
             else if (!findPathRoot(text, owner, parents, root)) continue;
 
-            std::string value = readScalar(text.substr(line.valueStart, line.end - line.valueStart));
-            if (owner.key == "text") {
-                visitTagValues(value, "font", "", [&](std::string& font) { visit(font, root); return false; });
-                visitTagValues(value, "img", "[/img]", [&](std::string& image) {
-                    if (image.find('.') != std::string::npos) visit(image, root);
-                    return false;
-                });
-                continue;
+            const std::string written = text.substr(line.valueStart, line.end - line.valueStart);
+            std::vector<std::string> values = {written};
+            if (written[0] == '"' || written[0] == '[') {
+                const YAML::Node node = YAML::Load(written);
+                values = node.IsSequence() ? node.as<std::vector<std::string>>() : std::vector<std::string>{node.Scalar()};
             }
-            if (shader && (!editor::Util::isShaderFile(value) || editor::ProjectUtils::isEngineShader(value))) continue;
-            if (owner.key == "name" && !editor::Util::isMaterialFile(value)) continue;
-            // what old versions wrote: 'a\b.lua' on Windows, "a.svg?svgScale=2"
-            if (parent == "scripts" || parent == "cppScripts") std::replace(value.begin(), value.end(), '\\', '/');
-            visit(TextureData::parseSvgScalePath(value), root);
+            for (std::string& value : values) {
+                if (owner.key == "text") {
+                    visitTagValues(value, "font", "", [&](std::string& font) { visit(font, root); return false; });
+                    visitTagValues(value, "img", "[/img]", [&](std::string& image) {
+                        if (image.find('.') != std::string::npos) visit(image, root);
+                        return false;
+                    });
+                    continue;
+                }
+                if (shader && (!editor::Util::isShaderFile(value) || editor::ProjectUtils::isEngineShader(value))) continue;
+                if (owner.key == "name" && !editor::Util::isMaterialFile(value)) continue;
+                // what old versions wrote: 'a\b.lua' on Windows, "a.svg?svgScale=2"
+                if (parent == "scripts" || parent == "cppScripts") std::replace(value.begin(), value.end(), '\\', '/');
+                visit(TextureData::parseSvgScalePath(value), root);
+            }
         }
     }
 
@@ -1849,6 +1860,10 @@ namespace {
         auto visit = [&](size_t pos) -> size_t {
             const size_t newline = (pos > 0) ? text.rfind('\n', pos - 1) : std::string::npos;
             const YamlLine line = readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
+            if (!isEmittedLine(text, line)) {
+                readable = false;
+                return line.end;
+            }
             if (!line.hasKey) {
                 // yaml-cpp writes lists of paths in flow style
                 const std::vector<std::string> parents = parentKeys(text, line);
@@ -12637,10 +12652,14 @@ std::vector<std::string> editor::Project::findMissingFiles() const {
         std::string text = !unsaved.empty() ? unsaved : std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
         text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
         const std::string source = FileUtils::pathToGenericUtf8(file);
-        visitFilesInText(text, [&](const std::string& path, PathRoot root) {
-            std::vector<std::string>& sources = named[{root, path}];
-            if (sources.empty() || sources.back() != source) sources.push_back(source);
-        });
+        try {
+            visitFilesInText(text, [&](const std::string& path, PathRoot root) {
+                std::vector<std::string>& sources = named[{root, path}];
+                if (sources.empty() || sources.back() != source) sources.push_back(source);
+            });
+        } catch (const YAML::Exception& e) {
+            Out::warning("The files that %s names are not checked: %s", source.c_str(), e.what());
+        }
     };
     for (const SceneProject& sceneProject : scenes) {
         if (sceneProject.filepath.empty()) continue;
