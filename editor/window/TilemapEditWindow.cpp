@@ -1485,6 +1485,7 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
 
     rectImage(MeshSystem::getShownTileRect(tilemap, selectedRectId, ImGui::GetTime()), blockSize);
     if (!rows.empty()){
+        Backend::getApp().requestFrame();
         ImGui::SetItemTooltip("%d frames, %lld ms", static_cast<int>(rows.size()), static_cast<long long>(duration));
     }
     ImGui::SameLine();
