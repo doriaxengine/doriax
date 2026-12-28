@@ -11111,22 +11111,12 @@ static bool isDrawnBy(const Transform& transform, const CameraComponent& view){
 }
 
 float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const{
-    const Vector3 origin = ray.getOrigin();
-    const Vector3 direction = ray.getDirection();
-    float exit = FLT_MAX;
-    for (int i = 0; i < 3; i++){
-        if (direction[i] != 0.0f){
-            const float side = (direction[i] > 0.0f) ? aabb.getMaximum()[i] : aabb.getMinimum()[i];
-            exit = std::min(exit, (side - origin[i]) / direction[i]);
-        }
-    }
-
     float nearest = FLT_MAX;
     const Transform* transform = scene->findComponent<Transform>(entity);
     if (transform && !scene->findComponent<InstancedMeshComponent>(entity)){
         raycastMesh(scene, entity, transform->modelMatrix, ray, nearest);
     }
-    return (nearest != FLT_MAX) ? nearest : exit;
+    return (nearest != FLT_MAX) ? nearest : SceneRender::getBoxExit(ray, aabb);
 }
 
 bool editor::Project::raycastMesh(Scene* scene, Entity entity, const Matrix4& matrix, const Ray& ray, float& nearest) const{
@@ -11189,15 +11179,13 @@ bool editor::Project::raycastShape(Scene* scene, Entity entity, const Ray& ray, 
     }
 
     nearest = FLT_MAX;
-    for (const auto& [boxDistance, index] : SceneRender::hitTestInstances(scene, entity, ray, view)){
-        if (boxDistance >= nearest) break;
-        float distance = boxDistance;
-        const Matrix4 matrix = SceneRender::getInstanceMatrix(scene, entity, index, view);
-        // from inside the box of a shape it does not know, the ray passes it
-        if (!raycastMesh(scene, entity, matrix, ray, distance) && boxDistance == 0.0f) continue;
+    for (const InstanceHit& hit : SceneRender::hitTestInstances(scene, entity, ray, view)){
+        if (hit.entry >= nearest) break;
+        float distance = hit.distance; // stays for a shape it does not know
+        raycastMesh(scene, entity, hit.matrix, ray, distance);
         if (distance < nearest){
             nearest = distance;
-            instance = index;
+            instance = hit.index;
         }
     }
     return true;

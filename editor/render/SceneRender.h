@@ -48,6 +48,13 @@ namespace doriax::editor{
         float rotationSnapDegrees = 15.0f;
     };
 
+    struct InstanceHit{
+        Matrix4 matrix;
+        int index;
+        float entry; // 0 from inside
+        float distance; // the exit from inside
+    };
+
     struct CameraObjects{
         Sprite* icon = nullptr;
         Lines* lines = nullptr;
@@ -166,8 +173,8 @@ namespace doriax::editor{
         // (Ray::intersects) and OBB::enclose, which assume orthonormal axes.
         OBB getOBB(Scene* scene, Entity entity, bool local, bool visual = false);
         OBB getFamilyVisualOBB(Scene* scene, Entity entity, float offset);
+        static Matrix4 getInstanceMatrix(Scene* scene, Entity entity, int instanceIndex, const CameraComponent& view);
         static OBB transformAABBPreservingShear(const Matrix4& modelMatrix, const AABB& localAABB);
-        static OBB getInstanceOBB(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& view);
         void updateTerrainBrushCursor();
         float snapRotationAngle(float angle, bool invertRotationSnap) const;
         static Vector3 getMatrixScale(const Matrix4& matrix);
@@ -316,9 +323,9 @@ namespace doriax::editor{
         void pruneInstanceSelection(const std::vector<Entity>& selEntities);
         void clearInstanceSelection();
         int hitTestInstance(Entity entity, float x, float y);
-        // distance and index of those whose box the ray meets, nearest first
-        static std::vector<std::pair<float, int>> hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view);
-        static Matrix4 getInstanceMatrix(Scene* scene, Entity entity, int instanceIndex, const CameraComponent& view);
+        // those whose box the ray meets, by entry
+        static std::vector<InstanceHit> hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view);
+        static float getBoxExit(const Ray& ray, const AABB& aabb);
         OBB getInstanceOBB(Entity entity, int instanceIndex, bool visual = false);
         Quaternion getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const;
 
