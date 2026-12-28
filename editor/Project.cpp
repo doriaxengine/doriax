@@ -567,6 +567,12 @@ bool editor::Project::remapRelativeString(const fs::path& oldRelative, const fs:
     return true;
 }
 
+// a logic graph or a plugin's script, also of one that is off, names its class
+static std::string movedClassName(const std::string& className, const std::string& from, const std::string& to) {
+    auto nameOf = [](const std::string& path) { return editor::Factory::toIdentifier(fs::path(path).stem().string()); };
+    return !editor::Util::isScriptFile(to) && className == nameOf(from) ? nameOf(to) : className;
+}
+
 bool editor::Project::remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::path& oldRelative,
                                             const fs::path& newRelative) {
     bool changed = false;
@@ -574,11 +580,7 @@ bool editor::Project::remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::
     if (!scriptEntry.path.empty()) {
         std::string updatedPath;
         if (remapRelativeString(oldRelative, newRelative, scriptEntry.path, updatedPath)) {
-            // a logic graph's or a plugin script's file names its script
-            const auto className = [](const std::string& path) { return Factory::toIdentifier(fs::path(path).stem().string()); };
-            if ((Util::isLogicGraphFile(updatedPath) || PluginScripts::find(updatedPath)) && scriptEntry.className == className(scriptEntry.path)) {
-                scriptEntry.className = className(updatedPath);
-            }
+            scriptEntry.className = movedClassName(scriptEntry.className, scriptEntry.path, updatedPath);
             scriptEntry.path = updatedPath;
             changed = true;
         }
@@ -1602,35 +1604,45 @@ namespace {
         return readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
     }
 
-    // the value of a sibling key, empty without one
-    std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
+    // the line of a sibling key
+    bool findSibling(const std::string& text, const YamlLine& line, const std::string& key, YamlLine& sibling) {
         auto isKey = [&](const YamlLine& other) {
             return other.hasKey && other.keyColumn == line.keyColumn && other.key == key;
-        };
-        // others may write it in quotes or with a comment
-        auto valueOf = [&](const YamlLine& other) {
-            const std::string value = text.substr(other.valueStart, other.end - other.valueStart);
-            try {
-                return YAML::Load(value).Scalar();
-            } catch (const YAML::Exception&) {
-                return value;
-            }
         };
         // after it, past what is nested, to the end of the map
         for (size_t start = line.end + 1; start < text.size(); ) {
             const YamlLine next = readYamlLine(text, start);
             if (next.indent < line.keyColumn) break;
-            if (next.indent == line.keyColumn && isKey(next)) return valueOf(next);
+            if (next.indent == line.keyColumn && isKey(next)) {
+                sibling = next;
+                return true;
+            }
             start = next.end + 1;
         }
         // before it, back to the "- " line the map starts on
         for (size_t start = line.start; line.indent == line.keyColumn && start > 0; ) {
             const YamlLine previous = previousYamlLine(text, start);
             start = previous.start;
-            if (previous.indent <= line.keyColumn && isKey(previous)) return valueOf(previous);
+            if (previous.indent <= line.keyColumn && isKey(previous)) {
+                sibling = previous;
+                return true;
+            }
             if (previous.indent < line.keyColumn) break;
         }
-        return "";
+        return false;
+    }
+
+    // its value, empty without one
+    std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
+        YamlLine sibling;
+        if (!findSibling(text, line, key, sibling)) return "";
+        // others may write it in quotes or with a comment
+        const std::string value = text.substr(sibling.valueStart, sibling.end - sibling.valueStart);
+        try {
+            return YAML::Load(value).Scalar();
+        } catch (const YAML::Exception&) {
+            return value;
+        }
     }
 
     enum class ScalarFind { FOUND, KEY, UNREADABLE };
@@ -1897,7 +1909,11 @@ namespace {
                 return line.end;
             }
 
-            auto rootOf = [&](PathRoot& root) { return findPathRoot(text, line, parentKeys(text, line, readable), root); };
+            std::vector<std::string> parents;
+            auto rootOf = [&](PathRoot& root) {
+                parents = parentKeys(text, line, readable);
+                return findPathRoot(text, line, parents, root);
+            };
 
             std::string updated = value;
             bool changed = false;
@@ -1934,6 +1950,17 @@ namespace {
                 return scalar.end;
             }
             edits.push_back({scalar.begin, scalar.end, replacement});
+
+            YamlLine classLine;
+            const bool script = !parents.empty() && (parents[0] == "scripts" || parents[0] == "cppScripts");
+            if (script && line.key == "path" && findSibling(text, line, "className", classLine)) {
+                const std::string className = siblingValue(text, line, "className");
+                const std::string moved = movedClassName(className, value, updated);
+                if (moved != className) {
+                    readable = readable && isEmittedLine(text, classLine);
+                    edits.push_back({classLine.valueStart, classLine.end, emitScalar(moved, false)});
+                }
+            }
             return scalar.end;
         };
 
@@ -1943,6 +1970,7 @@ namespace {
             pos = text.find(name, next);
         }
 
+        std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
         for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
             text.replace(it->begin, it->end - it->begin, it->replacement);
         }
@@ -2112,11 +2140,11 @@ bool editor::Project::canRewriteClosedFiles(const std::vector<std::pair<std::fil
             files.push_back(from);
         }
         // only a load renames these: bundle instances, sheet frames,
-        // shader keys, logic graph and plugins' C++ scripts, plugin imports
+        // shader keys, logic graph scripts, plugin imports
         for (const fs::path& file : files) {
             const std::string extension = file.extension().string();
             if (Util::isBundleFile(extension) || SpriteSheet::isSheetFile(file) || Util::isShaderFile(extension) ||
-                    Util::isLogicGraphFile(extension) || PluginScripts::isCpp(extension) || (SpriteSheet::isSourceImage(file) && inSheet(file)) || isPluginImportSource(file)) {
+                    Util::isLogicGraphFile(extension) || (SpriteSheet::isSourceImage(file) && inSheet(file)) || isPluginImportSource(file)) {
                 return false;
             }
         }
@@ -2260,6 +2288,7 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
         invalidateSource(scenes[i]);
         // what the generator reads of a closed scene
         for (SceneScriptSource& script : scenes[i].cppScripts) {
+            const std::string oldPath = FileUtils::pathToGenericUtf8(script.path);
             for (fs::path* path : {&script.path, &script.headerPath}) {
                 std::string value = FileUtils::pathToGenericUtf8(*path);
                 if (!value.empty() && remap(value, PathRoot::PROJECT)) {
@@ -2267,6 +2296,7 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
                     scriptsChanged = true;
                 }
             }
+            script.className = movedClassName(script.className, oldPath, FileUtils::pathToGenericUtf8(script.path));
         }
     }
     if (scriptsChanged) {
