@@ -2741,7 +2741,8 @@ bool MeshSystem::canEditModelPart(const ModelComponent& model, Entity part, std:
         return reject("Joints cannot be reparented");
     }
     for (const auto& bone : model.bonesIdMapping) {
-        if (scene->isParentOf(part, bone.second)) {
+        // a script can destroy one
+        if (scene->isEntityCreated(bone.second) && scene->isParentOf(part, bone.second)) {
             return reject("Parts holding joints cannot be reparented");
         }
     }
