@@ -124,6 +124,7 @@ private:
     static bool multiViewportEnabled;
     static bool editorVSyncEnabled;
     static bool outputClearOnPlay;
+    static bool meshRaycastSelection;
     static float uiScale;
     static PanelVisibilitySettings panelVisibility;
 
@@ -235,6 +236,9 @@ public:
     // Output window is emptied when Play starts
     static bool getOutputClearOnPlay();
     static void setOutputClearOnPlay(bool enabled);
+
+    static bool getMeshRaycastSelection();
+    static void setMeshRaycastSelection(bool enabled);
 
     // Multiplies the display scale the system reports
     static float getUiScale();

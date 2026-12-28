@@ -326,6 +326,13 @@ void editor::Structure::clearSubSelectionForEntity(uint32_t sceneId, Entity enti
 
     if (sceneProject->sceneRender->getSelectedInstanceEntity() == entity) {
         sceneProject->sceneRender->clearInstanceSelection();
+    } else {
+        for (const auto& selectedInstance : sceneProject->sceneRender->getSelectedInstances()) {
+            if (selectedInstance.first == entity) {
+                sceneProject->sceneRender->clearInstanceSelection();
+                break;
+            }
+        }
     }
     if (sceneProject->sceneRender->getSelectedTileEntity() == entity) {
         sceneProject->sceneRender->clearTileSelection();

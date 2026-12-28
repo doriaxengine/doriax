@@ -3148,6 +3148,18 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
         root["entities"] = YAML::Node();
     }
 
+    if (!sceneProject->unselectableEntities.empty()) {
+        YAML::Node unselectableNode;
+        for (Entity entity : sceneProject->unselectableEntities) {
+            if (sceneProject->scene->isEntityCreated(entity)) {
+                unselectableNode.push_back(entity);
+            }
+        }
+        if (unselectableNode.size() > 0) {
+            root["unselectableEntities"] = unselectableNode;
+        }
+    }
+
     return root;
 }
 
@@ -3256,6 +3268,13 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
     if (node["imports"] && node["imports"].IsMap()) {
         for (const auto& entry : node["imports"]) {
             sceneProject->imports[entry.first.as<std::string>()] = entry.second.as<std::string>();
+        }
+    }
+
+    sceneProject->unselectableEntities.clear();
+    if (node["unselectableEntities"] && node["unselectableEntities"].IsSequence()) {
+        for (const auto& entityNode : node["unselectableEntities"]) {
+            sceneProject->unselectableEntities.insert(entityNode.as<Entity>());
         }
     }
 }

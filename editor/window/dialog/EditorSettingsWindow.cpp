@@ -212,6 +212,7 @@ void EditorSettingsWindow::open(Project* project, std::optional<Tab> tab, bool e
     m_detectedEditor.reset();
     m_debugInfo = projectBuildSettings().debugInfo;
     m_editorVSyncEnabled = AppSettings::getEditorVSyncEnabled();
+    m_meshRaycastSelection = AppSettings::getMeshRaycastSelection();
     m_uiScalePercent = static_cast<int>(std::lround(AppSettings::getUiScale() * 100.0f));
     m_defaultExportDirectory = AppSettings::getDefaultExportDirectory();
 
@@ -485,6 +486,14 @@ void EditorSettingsWindow::drawGeneralSettings() {
             m_editorVSyncEnabled = true;
         }
         ImGui::Checkbox("##EditorVSync", &m_editorVSyncEnabled);
+
+        if (beginSettingsRow("Precise Selection",
+                             "Select objects by their visible mesh shape instead of their bounding box. "
+                             "When off, hold Ctrl + Shift and click in the 3D view to use precise selection.",
+                             m_meshRaycastSelection != false)) {
+            m_meshRaycastSelection = false;
+        }
+        ImGui::Checkbox("##MeshRaycastSelection", &m_meshRaycastSelection);
 
         if (beginSettingsRow("UI Scale",
                              "Size of the editor text and panels, on top of the display scale the system reports.",
@@ -1095,6 +1104,7 @@ void EditorSettingsWindow::drawAdvancedSettings() {
 
 bool EditorSettingsWindow::applySettings() {
     AppSettings::setEditorVSyncEnabled(m_editorVSyncEnabled);
+    AppSettings::setMeshRaycastSelection(m_meshRaycastSelection);
     AppSettings::setUiScale(m_uiScalePercent / 100.0f);
     AppSettings::setDefaultExportDirectory(m_defaultExportDirectory);
     AppSettings::setCMakePath(m_cmakeOverride);
