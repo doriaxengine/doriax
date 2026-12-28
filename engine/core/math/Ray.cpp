@@ -208,11 +208,9 @@ RayReturn Ray::intersects(const OBB& obb) const{
     float tmin = -std::numeric_limits<float>::infinity();
     float tmax = std::numeric_limits<float>::infinity();
 
-    // Track which axis/face causes the intersection
+    // Track the axes of the entry and exit faces
     int minAxis = -1;
     int maxAxis = -1;
-    bool isMinFace = true; // entry face is the minimum face
-    bool exitMinFace = false; // exit face is the minimum face
 
     // Check intersection with each pair of planes
     for (int i = 0; i < 3; ++i) {
@@ -228,22 +226,18 @@ RayReturn Ray::intersects(const OBB& obb) const{
             float t2 = (max[i] - obbSpaceOrigin[i]) * ood;
 
             // Make t1 the intersection with the near plane, t2 with far plane
-            bool flipped = false;
             if (t1 > t2) {
                 std::swap(t1, t2);
-                flipped = true;
             }
 
             // Update tmin and tmax
             if (t1 > tmin) {
                 tmin = t1;
                 minAxis = i;
-                isMinFace = !flipped;
             }
             if (t2 < tmax) {
                 tmax = t2;
                 maxAxis = i;
-                exitMinFace = flipped;
             }
 
             // Exit early if no intersection
@@ -261,8 +255,6 @@ RayReturn Ray::intersects(const OBB& obb) const{
     // If tmin < 0, the ray origin is inside the OBB, use tmax and the exit normal
     const bool exiting = tmin < 0;
     float t = exiting ? tmax : tmin;
-    const int hitAxis = exiting ? maxAxis : minAxis;
-    const bool hitMinFace = exiting ? exitMinFace : isMinFace;
     if (t > 1.0f) { // Beyond the ray length
         return NO_HIT;
     }
@@ -270,15 +262,10 @@ RayReturn Ray::intersects(const OBB& obb) const{
     // Calculate the hit point in world space
     Vector3 hitPoint = getPoint(t);
 
-    // Determine the normal in OBB space
+    // Determine the normal in OBB space, along the ray only when it exits
+    const int hitAxis = exiting ? maxAxis : minAxis;
     Vector3 obbNormal = Vector3::ZERO;
-    if (hitAxis == 0) {
-        obbNormal = hitMinFace ? Vector3(-1, 0, 0) : Vector3(1, 0, 0);
-    } else if (hitAxis == 1) {
-        obbNormal = hitMinFace ? Vector3(0, -1, 0) : Vector3(0, 1, 0);
-    } else if (hitAxis == 2) {
-        obbNormal = hitMinFace ? Vector3(0, 0, -1) : Vector3(0, 0, 1);
-    }
+    obbNormal[hitAxis] = ((obbSpaceDirection[hitAxis] > 0) == exiting) ? 1 : -1;
 
     // Transform the normal back to world space
     Vector3 worldNormal = (
