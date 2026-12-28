@@ -1534,7 +1534,6 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     bool alreadySelected = project->isSelectedEntity(sceneId, hitEntity);
                     if (!alreadySelected || (io.KeyShift && !gizmoSideActive)) {
                         sceneProject->sceneRender->clearTileSelection();
-                        sceneProject->sceneRender->clearInstanceSelection();
                         sceneProject->sceneRender->clearOccluderPointSelection();
                         sceneProject->sceneRender->clearLinePointSelection();
                         sceneProject->sceneRender->clearPolygonPointSelection();
@@ -1899,9 +1898,6 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 bool soleHost = selAfter.size() == 1;
                 if (prevTileIndex >= 0 && !(soleHost && selAfter[0] == prevTileEntity)){
                     sceneProject->sceneRender->clearTileSelection();
-                }
-                if (!precise && !soleHost){
-                    sceneProject->sceneRender->clearInstanceSelection();
                 }
                 if (prevOccluderPointIndex >= 0 && !(soleHost && selAfter[0] == prevOccluderPointEntity)){
                     sceneProject->sceneRender->clearOccluderPointSelection();
