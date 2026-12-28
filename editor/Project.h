@@ -498,6 +498,7 @@ namespace doriax::editor{
             std::atomic<bool> startupSucceeded{false};   // True only if finalizeStart was called
             std::atomic<bool> faulted{false};            // A callback failed, Stop comes next
             bool started = false;                        // playStarted was sent
+            std::set<std::string> dataTextures;          // given as pixels before Play
         };
 
         mutable std::mutex playSessionMutex;
@@ -515,6 +516,7 @@ namespace doriax::editor{
         void retireRuntimeStack(uint32_t sceneId);
         Entity getSceneCamera(const SceneProject* sceneProject) const;
         void cleanupPlaySession(const std::shared_ptr<PlaySession>& session);
+        void forgetPlayTextures(const PlaySession& session) const;
 
         SceneRender* createSceneRender(SceneType type, Scene* scene) const;
         Entity createDefaultCamera(SceneType type, Scene* scene) const;

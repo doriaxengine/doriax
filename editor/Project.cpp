@@ -7616,6 +7616,17 @@ void editor::Project::cleanupPlaySession(const std::shared_ptr<PlaySession>& ses
     }
 }
 
+// the next Play may paint others under the same ids
+void editor::Project::forgetPlayTextures(const PlaySession& session) const {
+    for (const std::string& id : TextureDataPool::getDataIds()) {
+        // the editor's own windows keep theirs
+        if (!session.dataTextures.count(id) && id.rfind("editor:", 0) != 0) {
+            TextureDataPool::invalidate(id);
+            TexturePool::invalidate(id);
+        }
+    }
+}
+
 struct editor::Project::SceneFile {
     fs::path path;
     fs::file_time_type time;
@@ -14658,6 +14669,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 const std::vector<Entity> aliveBeforePlay = sceneProject->scene->getEntityList();
                 sceneProject->playStateEntities = std::set<Entity>(aliveBeforePlay.begin(), aliveBeforePlay.end());
                 keepPlayBundleInstances(sceneProject);
+                session->dataTextures = TextureDataPool::getDataIds();
 
                 std::vector<PlayRuntimeScene> runtimeScenesToInitialize;
                 {
@@ -15780,6 +15792,7 @@ void editor::Project::stop(uint32_t sceneId) {
 
             if (startupSucceeded) {
                 finalizeStop(mainSceneProject, runtimeScenes, playShaderKeys, session->started);
+                forgetPlayTextures(*session);
             } else {
                 cleanupPlaySession(session);
                 SceneManager::clearAll();

@@ -161,6 +161,7 @@ void TexturePool::add(const std::string& id, std::shared_ptr<TextureRender> rend
 	if (!id.empty() && render){
 		std::lock_guard<std::mutex> lock(getCacheMutex());
 		getMap()[id] = render;
+		getInvalidated().erase(id);
 	}
 }
 
@@ -202,7 +203,7 @@ void TexturePool::invalidate(const std::string& id){
 	std::lock_guard<std::mutex> lock(getCacheMutex());
 	auto& map = getMap();
 
-	for (const std::string& key : getKeys(id)){
+	for (const std::string& key : getKeys(id, {"|sampler=", "|ibl|", "|probe|"})){
 		auto it = map.find(key);
 
 		if (!it->second || it->second.use_count() <= 1){
@@ -216,16 +217,18 @@ void TexturePool::invalidate(const std::string& id){
 	}
 }
 
-std::vector<std::string> TexturePool::getKeys(const std::string& id){
+std::vector<std::string> TexturePool::getKeys(const std::string& id, const std::vector<std::string>& suffixes){
 	auto& map = getMap();
 
 	std::vector<std::string> keys;
 	if (map.count(id)){
 		keys.push_back(id);
 	}
-	const std::string prefix = id + "|sampler=";
-	for (auto it = map.lower_bound(prefix); it != map.end() && it->first.rfind(prefix, 0) == 0; ++it){
-		keys.push_back(it->first);
+	for (const std::string& suffix : suffixes){
+		const std::string prefix = id + suffix;
+		for (auto it = map.lower_bound(prefix); it != map.end() && it->first.rfind(prefix, 0) == 0; ++it){
+			keys.push_back(it->first);
+		}
 	}
 
 	return keys;
@@ -257,7 +260,7 @@ bool TexturePool::replace(const std::string& id, TextureType type, const std::sh
 	std::lock_guard<std::mutex> lock(getCacheMutex());
 	bool replaced = false;
 	TextureData& face = data->at(0);
-	for (const std::string& key : getKeys(id)){
+	for (const std::string& key : getKeys(id, {"|sampler="})){
 		std::shared_ptr<TextureRender>& render = getMap()[key];
 		if (render && render->replaceTexture(key, face.getWidth(), face.getHeight(), face.getColorFormat(), type, numFaces, data_array, size_array)){
 			render->setTransparent(face.isTransparent());
