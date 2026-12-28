@@ -5,49 +5,48 @@
 
 using namespace doriax;
 
-editor::SetEntitySelectableCmd::SetEntitySelectableCmd(Project* project, uint32_t sceneId, const std::vector<Entity>& entities, bool selectable) {
+editor::SetEntitySelectableCmd::SetEntitySelectableCmd(Project* project, uint32_t sceneId, const std::vector<Entity>& entities, bool selectable){
     this->project = project;
     this->sceneId = sceneId;
     this->entities = entities;
-    this->newSelectable = selectable;
+    this->selectable = selectable;
 
     SceneProject* sceneProject = project->getScene(sceneId);
-    if (sceneProject) this->wasModified = sceneProject->isModified;
+    if (sceneProject){
+        this->oldUnselectable = sceneProject->unselectableEntities;
+        this->wasModified = sceneProject->isModified;
+    }
 }
 
-bool editor::SetEntitySelectableCmd::execute() {
-    if (!project->getScene(sceneId)) {
+bool editor::SetEntitySelectableCmd::execute(){
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject){
         return false;
     }
 
-    oldSelectable.clear();
-    bool changed = false;
-    for (Entity entity : entities) {
-        bool oldValue = project->isEntitySelectable(sceneId, entity);
-        oldSelectable.push_back(oldValue);
-        if (oldValue != newSelectable) changed = true;
+    for (Entity entity : entities){
+        if (selectable){
+            sceneProject->unselectableEntities.erase(entity);
+        }else{
+            sceneProject->unselectableEntities.insert(entity);
+        }
     }
-    if (!changed) {
-        return false;
-    }
+    sceneProject->isModified = true;
 
-    for (Entity entity : entities) {
-        project->setEntitySelectable(sceneId, entity, newSelectable);
-    }
     return true;
 }
 
-void editor::SetEntitySelectableCmd::undo() {
-    for (size_t i = 0; i < entities.size() && i < oldSelectable.size(); i++) {
-        project->setEntitySelectable(sceneId, entities[i], oldSelectable[i]);
+void editor::SetEntitySelectableCmd::undo(){
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject){
+        return;
     }
 
-    SceneProject* sceneProject = project->getScene(sceneId);
-    if (sceneProject) {
-        sceneProject->isModified = wasModified;
-    }
+    sceneProject->unselectableEntities = oldUnselectable;
+    sceneProject->isModified = wasModified;
 }
 
-bool editor::SetEntitySelectableCmd::mergeWith(Command* otherCommand) {
+bool editor::SetEntitySelectableCmd::mergeWith(editor::Command* otherCommand){
+
     return false;
 }

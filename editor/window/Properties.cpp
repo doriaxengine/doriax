@@ -5626,7 +5626,7 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
     ImGui::TableSetColumnIndex(1);
     bool selectable = true;
     for (Entity entity : entities) {
-        selectable = selectable && project->isEntitySelectable(sceneProject->id, entity);
+        selectable = selectable && !sceneProject->unselectableEntities.count(entity);
     }
     if (ImGui::Checkbox("##selectable", &selectable)) {
         CommandHandle::get(sceneProject->id)->addCommand(new SetEntitySelectableCmd(project, sceneProject->id, entities, selectable));
@@ -10942,15 +10942,8 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
 
         std::string instanceLabel = "[" + std::to_string(i) + "] Instance " + std::to_string(i);
 
-        bool isInstanceSelected = false;
-        if (sceneProject->sceneRender) {
-            for (const auto& selectedInstance : sceneProject->sceneRender->getSelectedInstances()) {
-                if (selectedInstance.first == entities[0] && selectedInstance.second == (int)i) {
-                    isInstanceSelected = true;
-                    break;
-                }
-            }
-        }
+        bool isInstanceSelected = sceneProject->sceneRender &&
+            sceneProject->sceneRender->hasSelectedInstance(entities[0], (int)i);
 
         // sub-selected in the scene viewport: same marking as occluder points
         if (isInstanceSelected) {

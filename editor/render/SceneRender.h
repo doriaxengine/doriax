@@ -112,9 +112,7 @@ namespace doriax::editor{
         float tileStartWidth = 0;
         float tileStartHeight = 0;
 
-        // Instance sub-selection within an instanced mesh entity
-        Entity selectedInstanceEntity = 0;  // NULL_ENTITY
-        int selectedInstanceIndex = -1;
+        // Instance sub-selection within instanced mesh entities
         std::vector<std::pair<Entity, int>> selectedInstances;
         Vector3 instanceStartPosition;
         Quaternion instanceStartRotation;
@@ -169,7 +167,7 @@ namespace doriax::editor{
         OBB getOBB(Scene* scene, Entity entity, bool local, bool visual = false);
         OBB getFamilyVisualOBB(Scene* scene, Entity entity, float offset);
         static OBB transformAABBPreservingShear(const Matrix4& modelMatrix, const AABB& localAABB);
-        static OBB getInstanceOBBForView(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& viewCamera);
+        static OBB getInstanceOBB(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& view);
         void updateTerrainBrushCursor();
         float snapRotationAngle(float angle, bool invertRotationSnap) const;
         static Vector3 getMatrixScale(const Matrix4& matrix);
@@ -309,18 +307,19 @@ namespace doriax::editor{
         OBB getTileOBB(Entity entity, int tileIndex, bool visual = false);
 
         // Instance sub-selection
-        int getSelectedInstanceIndex() const { return selectedInstanceIndex; }
-        Entity getSelectedInstanceEntity() const { return selectedInstanceEntity; }
+        // index and entity of the only one selected
+        int getSelectedInstanceIndex() const { return selectedInstances.size() == 1 ? selectedInstances[0].second : -1; }
+        Entity getSelectedInstanceEntity() const { return selectedInstances.size() == 1 ? selectedInstances[0].first : NULL_ENTITY; }
         const std::vector<std::pair<Entity, int>>& getSelectedInstances() const { return selectedInstances; }
-        void selectInstance(Entity entity, int instanceIndex);
-        void addInstanceSelection(Entity entity, int instanceIndex);
-        void syncInstanceSelection(const std::vector<Entity>& entities);
+        bool hasSelectedInstance(Entity entity, int instanceIndex = -1) const;
+        void selectInstance(Entity entity, int instanceIndex, bool additive = false);
+        void pruneInstanceSelection(const std::vector<Entity>& selEntities);
         void clearInstanceSelection();
         int hitTestInstance(Entity entity, float x, float y);
-        static bool isMeshRaycastable(Scene* scene, Entity entity);
-        static bool raycastMesh(Scene* scene, Entity entity, const Ray& ray, float& distance, bool ignoreFaceCulling = false, float maxDistance = 1.0f);
-        static int raycastInstancedMesh(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float* outDistance = nullptr, bool ignoreFaceCulling = false, float maxDistance = 1.0f);
-        OBB getInstanceOBB(Entity entity, int instanceIndex, bool visual = false) const;
+        // distance and index of those whose box the ray meets, nearest first
+        static std::vector<std::pair<float, int>> hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view);
+        static Matrix4 getInstanceMatrix(Scene* scene, Entity entity, int instanceIndex, const CameraComponent& view);
+        OBB getInstanceOBB(Entity entity, int instanceIndex, bool visual = false);
         Quaternion getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const;
 
         // Occluder2D polygon point sub-selection

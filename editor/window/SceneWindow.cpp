@@ -199,24 +199,24 @@ Entity editor::SceneWindow::resolveStructureSelection(uint32_t viewportSceneId, 
     return resolved;
 }
 
-Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool meshRaycast, int* outInstanceIndex) {
+Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool precise, int* outInstance) {
     uint32_t hitSceneId = sceneId;
     // bones are drawn over the sprites
     Entity hitEntity = project->getScene(sceneId)->sceneRender->hitTestBone(x, y);
     if (hitEntity == NULL_ENTITY) {
-        hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, meshRaycast, outInstanceIndex);
+        hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, precise, outInstance);
     }
-    Entity resolved = resolveStructureSelection(sceneId, hitSceneId, hitEntity);
     if (outSceneId) {
         *outSceneId = hitSceneId;
     }
-    if (outInstanceIndex && resolved != hitEntity) {
-        *outInstanceIndex = -1;
+    const Entity resolved = resolveStructureSelection(sceneId, hitSceneId, hitEntity);
+    if (outInstance && resolved != hitEntity) {
+        *outInstance = -1;
     }
     return resolved;
 }
 
-bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed, bool meshRaycast) {
+bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed, bool precise) {
     SceneProject* sceneProject = project->getScene(sceneId);
     if (!sceneProject || !sceneProject->sceneRender) {
         return false;
@@ -225,8 +225,8 @@ bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, 
     project->setSelectedSceneForProperties(sceneId);
 
     uint32_t hitSceneId = sceneId;
-    int hitInstanceIndex = -1;
-    Entity hitEntity = findSelectableObjectByRay(sceneId, x, y, &hitSceneId, meshRaycast, &hitInstanceIndex);
+    int hitInstance = -1;
+    Entity hitEntity = findSelectableObjectByRay(sceneId, x, y, &hitSceneId, precise, &hitInstance);
 
     if (hitEntity != NULL_ENTITY) {
         if (hitSceneId != sceneId) {
@@ -236,17 +236,9 @@ bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, 
             project->clearAllSelections(sceneId);
         }
         project->addSelectedEntity(hitSceneId, hitEntity);
-        SceneProject* hitProject = project->getScene(hitSceneId);
-        if (hitProject && hitProject->sceneRender) {
-            if (meshRaycast && hitInstanceIndex >= 0) {
-                if (shiftPressed) {
-                    hitProject->sceneRender->addInstanceSelection(hitEntity, hitInstanceIndex);
-                } else {
-                    hitProject->sceneRender->selectInstance(hitEntity, hitInstanceIndex);
-                }
-            } else if (meshRaycast && !shiftPressed) {
-                hitProject->sceneRender->clearInstanceSelection();
-            }
+        if (SceneRender* hitRender = project->getScene(hitSceneId)->sceneRender) {
+            if (!shiftPressed || hitSceneId != sceneId) hitRender->clearInstanceSelection();
+            if (hitInstance >= 0) hitRender->selectInstance(hitEntity, hitInstance, true);
         }
         if (Structure* structure = Backend::getApp().getStructureWindow()) {
             structure->revealEntity(hitSceneId, hitEntity);
@@ -255,7 +247,6 @@ bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, 
     }
 
     project->clearAllSelections(sceneId);
-    sceneProject->sceneRender->clearInstanceSelection();
     return false;
 }
 
@@ -1500,6 +1491,10 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         spacePan;
     const bool disableSelection = selectionBlocked || gizmoSideActive;
 
+    // Ctrl + Shift picks one object by its shape, whatever the setting
+    const bool preciseShortcut = sceneProject->sceneType == SceneType::SCENE_3D && io.KeyCtrl && io.KeyShift;
+    const bool precise = preciseShortcut || (sceneProject->sceneType == SceneType::SCENE_3D && AppSettings::getPreciseSelection());
+
     if (isMouseInWindow){
 
         float logicalX = mousePos.x - windowPos.x;
@@ -1520,9 +1515,6 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse && !handPanEnabled && !(brushEditing && spacePan)){
             subSelectionClickConsumesRelease[sceneId] = false;
-            const bool meshShortcut = sceneProject->sceneType == SceneType::SCENE_3D && io.KeyCtrl && io.KeyShift;
-            const bool meshRaycast = sceneProject->sceneType == SceneType::SCENE_3D && (AppSettings::getMeshRaycastSelection() || meshShortcut);
-            const bool additiveSelect = io.KeyShift && !meshShortcut;
 
             // the points of the selected entity are over everything else
             const std::vector<Entity> selBefore = project->getSelectedEntities(sceneId);
@@ -1533,7 +1525,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 Entity hitEntity = findSelectableObjectByRay(sceneId, x, y);
                 if (hitEntity != NULL_ENTITY) {
                     bool alreadySelected = project->isSelectedEntity(sceneId, hitEntity);
-                    if (!alreadySelected || (additiveSelect && !gizmoSideActive)) {
+                    if (!alreadySelected || (io.KeyShift && !gizmoSideActive)) {
                         sceneProject->sceneRender->clearTileSelection();
                         sceneProject->sceneRender->clearInstanceSelection();
                         sceneProject->sceneRender->clearOccluderPointSelection();
@@ -1541,7 +1533,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                         sceneProject->sceneRender->clearPolygonPointSelection();
                         sceneProject->sceneRender->clearTrackPointSelection();
                         sceneProject->sceneRender->clearBody2DPointSelection();
-                        bool changed = selectObjectByRay(sceneId, x, y, additiveSelect, meshRaycast);
+                        bool changed = selectObjectByRay(sceneId, x, y, io.KeyShift);
                         if (changed) {
                             sceneProject->sceneRender->update(project->getSelectedEntities(sceneId), project->getEntities(sceneId), sceneProject->mainCamera, sceneProject->displaySettings);
                             sceneProject->sceneRender->mouseHoverEvent(x, y);
@@ -1749,9 +1741,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
 
             // Instance sub-selection within a selected InstancedMeshComponent entity
-            if (allowSubSelection) {
+            if (allowSubSelection && !precise) {
                 std::vector<Entity> selEntities = project->getSelectedEntities(sceneId);
-                if (selEntities.size() == 1 && !io.KeyShift && !meshRaycast && project->isEntitySelectable(sceneId, selEntities[0])) {
+                if (selEntities.size() == 1 && !io.KeyShift && !sceneProject->unselectableEntities.count(selEntities[0])) {
                     Entity selEntity = selEntities[0];
                     bool blockInstanceHit;
                     if (gizmoSelected == GizmoSelected::OBJECT2D) {
@@ -1890,25 +1882,18 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 int prevBody2DPointIndex = sceneProject->sceneRender->getSelectedBody2DPointIndex();
                 Entity prevBody2DPointEntity = sceneProject->sceneRender->getSelectedBody2DPointEntity();
 
-                const bool meshShortcut = sceneProject->sceneType == SceneType::SCENE_3D && io.KeyCtrl && io.KeyShift;
-                const bool meshRaycast = sceneProject->sceneType == SceneType::SCENE_3D && (AppSettings::getMeshRaycastSelection() || meshShortcut);
-                const bool additiveSelect = io.KeyShift && !meshShortcut;
-                selectObjectByRay(sceneId, x, y, additiveSelect, meshRaycast);
+                selectObjectByRay(sceneId, x, y, io.KeyShift && !preciseShortcut, precise);
 
                 // Sub-selection is only meaningful while its host entity is the sole
                 // selected entity. Clear it whenever that invariant no longer holds
                 // (different entity picked, nothing picked, or multi-select).
                 std::vector<Entity> selAfter = project->getSelectedEntities(sceneId);
-                sceneProject->sceneRender->syncInstanceSelection(selAfter);
-                if (!meshRaycast){
-                    const auto& selectedInstances = sceneProject->sceneRender->getSelectedInstances();
-                    if (selAfter.size() != 1 || selectedInstances.size() != 1 || selectedInstances[0].first != selAfter[0]){
-                        sceneProject->sceneRender->clearInstanceSelection();
-                    }
-                }
                 bool soleHost = selAfter.size() == 1;
                 if (prevTileIndex >= 0 && !(soleHost && selAfter[0] == prevTileEntity)){
                     sceneProject->sceneRender->clearTileSelection();
+                }
+                if (!precise && !soleHost){
+                    sceneProject->sceneRender->clearInstanceSelection();
                 }
                 if (prevOccluderPointIndex >= 0 && !(soleHost && selAfter[0] == prevOccluderPointEntity)){
                     sceneProject->sceneRender->clearOccluderPointSelection();
@@ -2860,7 +2845,7 @@ void editor::SceneWindow::showFullscreenCanvas(SceneProject& sceneProject, bool&
 
 void editor::SceneWindow::show() {
     // kept for the frames of a drag
-    if (!ImGui::GetDragDropPayload()) project->clearInnerHitMeshes();
+    if (!ImGui::GetDragDropPayload()) project->clearRayMeshes();
 
     spriteFromImagesDialog.show();
     if (closeWhenStopped != NULL_PROJECT_SCENE && !project->isAnyScenePlaying() && !project->isAnySceneLoading()) {

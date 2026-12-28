@@ -124,7 +124,7 @@ private:
     static bool multiViewportEnabled;
     static bool editorVSyncEnabled;
     static bool outputClearOnPlay;
-    static bool meshRaycastSelection;
+    static bool preciseSelection;
     static float uiScale;
     static PanelVisibilitySettings panelVisibility;
 
@@ -237,8 +237,8 @@ public:
     static bool getOutputClearOnPlay();
     static void setOutputClearOnPlay(bool enabled);
 
-    static bool getMeshRaycastSelection();
-    static void setMeshRaycastSelection(bool enabled);
+    static bool getPreciseSelection();
+    static void setPreciseSelection(bool enabled);
 
     // Multiplies the display scale the system reports
     static float getUiScale();

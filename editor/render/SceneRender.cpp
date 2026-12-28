@@ -25,7 +25,6 @@ extern unsigned int bulb_icon_png_len;
 #include <tuple>
 #include <cmath>
 #include <cfloat>
-#include <map>
 
 using namespace doriax;
 
@@ -870,7 +869,9 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
     CameraComponent& cameracomp = scene->getComponent<CameraComponent>(cameraEntity);
     Transform& cameratransform = scene->getComponent<Transform>(cameraEntity);
 
-    syncInstanceSelection(selEntities);
+    pruneInstanceSelection(selEntities);
+    const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+    const int selectedInstanceIndex = getSelectedInstanceIndex();
 
     // TODO: avoid get gizmo position and rotation every frame
     Vector3 gizmoPosition;
@@ -922,14 +923,7 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
                 gizmoRotation = transform->worldRotation;
             }
 
-            bool hasSelectedInstance = false;
-            for (const auto& selectedInstance : selectedInstances){
-                if (selectedInstance.first == entity){
-                    hasSelectedInstance = true;
-                    break;
-                }
-            }
-            if (!hasSelectedInstance){
+            if (!hasSelectedInstance(entity)){
                 selBB.push_back(getFamilyVisualOBB(scene, entity, selectionOffset));
             }
 
@@ -938,11 +932,8 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
 
     }
 
-    for (const auto& selectedInstance : selectedInstances){
-        OBB instOBB = getInstanceOBB(selectedInstance.first, selectedInstance.second, true);
-        if (!instOBB.isNull()){
-            selBB.push_back(instOBB);
-        }
+    for (const auto& [entity, index] : selectedInstances){
+        selBB.push_back(getInstanceOBB(entity, index, true));
     }
 
     toolslayer.setShowAnchorGizmo(showAnchorGizmo);
@@ -1025,7 +1016,7 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
         }
 
         // Override gizmo for selected instance within instanced mesh
-        if (selectedInstances.size() == 1 && selectedInstanceIndex >= 0 && selEntities.size() == 1 && selEntities[0] == selectedInstanceEntity){
+        if (selectedInstanceIndex >= 0 && selEntities.size() == 1 && selEntities[0] == selectedInstanceEntity){
             InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selectedInstanceEntity);
             Transform* instTransform = scene->findComponent<Transform>(selectedInstanceEntity);
             if (instmesh && instTransform && selectedInstanceIndex < (int)instmesh->instances.size()){
@@ -1347,7 +1338,9 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
         }
 
         // Store instance start state for instance sub-selection drag
-        if (selectedInstances.size() == 1 && selectedInstanceIndex >= 0 && selEntities.size() == 1 && selEntities[0] == selectedInstanceEntity){
+        const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+        const int selectedInstanceIndex = getSelectedInstanceIndex();
+        if (selectedInstanceIndex >= 0 && selEntities.size() == 1 && selEntities[0] == selectedInstanceEntity){
             InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selectedInstanceEntity);
             Transform* instTransform = scene->findComponent<Transform>(selectedInstanceEntity);
             if (instmesh && instTransform && selectedInstanceIndex < (int)instmesh->instances.size()){
@@ -1588,7 +1581,9 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
 
             SceneProject* sceneProject = project->getScene(sceneId);
 
-            bool isInstanceDrag = selectedInstances.size() == 1 && selectedInstanceIndex >= 0 && selEntities.size() == 1
+            const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+            const int selectedInstanceIndex = getSelectedInstanceIndex();
+            bool isInstanceDrag = selectedInstanceIndex >= 0 && selEntities.size() == 1
                                   && entity == selectedInstanceEntity
                                   && scene->findComponent<InstancedMeshComponent>(entity) != nullptr;
 
@@ -2874,54 +2869,26 @@ OBB editor::SceneRender::getTileOBB(Entity entity, int tileIndex, bool visual){
                   : transform.modelMatrix * tileAABB.getOBB();
 }
 
-void editor::SceneRender::selectInstance(Entity entity, int instanceIndex){
-    selectedInstanceEntity = entity;
-    selectedInstanceIndex = instanceIndex;
-    selectedInstances.clear();
-    if (entity != NULL_ENTITY && instanceIndex >= 0){
-        selectedInstances.emplace_back(entity, instanceIndex);
-    }
+bool editor::SceneRender::hasSelectedInstance(Entity entity, int instanceIndex) const{
+    return std::any_of(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selected){
+        return selected.first == entity && (instanceIndex < 0 || selected.second == instanceIndex);
+    });
 }
 
-void editor::SceneRender::addInstanceSelection(Entity entity, int instanceIndex){
-    if (entity == NULL_ENTITY || instanceIndex < 0) return;
-    for (const auto& selectedInstance : selectedInstances){
-        if (selectedInstance.first == entity && selectedInstance.second == instanceIndex){
-            return;
-        }
-    }
-    selectedInstances.emplace_back(entity, instanceIndex);
-    if (selectedInstances.size() == 1){
-        selectedInstanceEntity = entity;
-        selectedInstanceIndex = instanceIndex;
-    }
+void editor::SceneRender::selectInstance(Entity entity, int instanceIndex, bool additive){
+    if (!additive) selectedInstances.clear();
+    if (!hasSelectedInstance(entity, instanceIndex)) selectedInstances.emplace_back(entity, instanceIndex);
 }
 
-void editor::SceneRender::syncInstanceSelection(const std::vector<Entity>& entities){
-    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selectedInstance){
-        if (std::find(entities.begin(), entities.end(), selectedInstance.first) == entities.end()) return true;
-        InstancedMeshComponent* instmesh = scene ? scene->findComponent<InstancedMeshComponent>(selectedInstance.first) : nullptr;
-        return !instmesh || selectedInstance.second < 0 || selectedInstance.second >= (int)instmesh->instances.size();
+void editor::SceneRender::pruneInstanceSelection(const std::vector<Entity>& selEntities){
+    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selected){
+        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selected.first);
+        return !instmesh || selected.second >= (int)instmesh->instances.size() ||
+            std::find(selEntities.begin(), selEntities.end(), selected.first) == selEntities.end();
     }), selectedInstances.end());
-
-    if (selectedInstances.empty()){
-        selectedInstanceEntity = 0;
-        selectedInstanceIndex = -1;
-        return;
-    }
-
-    for (const auto& selectedInstance : selectedInstances){
-        if (selectedInstance.first == selectedInstanceEntity && selectedInstance.second == selectedInstanceIndex){
-            return;
-        }
-    }
-    selectedInstanceEntity = selectedInstances.front().first;
-    selectedInstanceIndex = selectedInstances.front().second;
 }
 
 void editor::SceneRender::clearInstanceSelection(){
-    selectedInstanceEntity = 0;
-    selectedInstanceIndex = -1;
     selectedInstances.clear();
 }
 
@@ -2934,26 +2901,36 @@ Quaternion editor::SceneRender::getInstanceWorldRotation(const Transform& transf
     return transform.worldRotation * inst.rotation;
 }
 
-OBB editor::SceneRender::getInstanceOBBForView(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& viewCamera){
+Matrix4 editor::SceneRender::getInstanceMatrix(Scene* scene, Entity entity, int instanceIndex, const CameraComponent& view){
+    const InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+
+    const InstanceData& inst = instmesh.instances[instanceIndex];
+    Quaternion rotation = inst.rotation;
+    if (instmesh.instancedBillboard){
+        // turned to this view's camera, not to an inline parent's
+        rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view);
+    }
+    return transform.modelMatrix * (Matrix4::translateMatrix(inst.position)
+                                    * rotation.getRotationMatrix()
+                                    * Matrix4::scaleMatrix(inst.scale));
+}
+
+OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool visual){
+    return getInstanceOBB(scene, entity, instanceIndex, visual, scene->getComponent<CameraComponent>(camera->getEntity()));
+}
+
+OBB editor::SceneRender::getInstanceOBB(Scene* scene, Entity entity, int instanceIndex, bool visual, const CameraComponent& view){
     if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return OBB();
     if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return OBB();
     if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return OBB();
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
     MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-    Transform& transform = scene->getComponent<Transform>(entity);
 
     if (instanceIndex < 0 || instanceIndex >= (int)instmesh.instances.size()) return OBB();
 
-    const InstanceData& inst = instmesh.instances[instanceIndex];
-    Quaternion rotation = inst.rotation;
-    if (instmesh.instancedBillboard){
-        // turned to this view's camera, not to an inline parent's
-        rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, viewCamera);
-    }
-    Matrix4 instanceMatrix = Matrix4::translateMatrix(inst.position)
-                             * rotation.getRotationMatrix()
-                             * Matrix4::scaleMatrix(inst.scale);
+    const Matrix4 instanceMatrix = getInstanceMatrix(scene, entity, instanceIndex, view);
 
     AABB localAABB = mesh.verticesAABB;
     if (localAABB.isNull() || (localAABB.getMinimum() == Vector3::ZERO && localAABB.getMaximum() == Vector3::ZERO)){
@@ -2961,28 +2938,28 @@ OBB editor::SceneRender::getInstanceOBBForView(Scene* scene, Entity entity, int 
         localAABB = AABB(Vector3(-0.5f, -0.5f, -0.5f), Vector3(0.5f, 0.5f, 0.5f));
     }
 
-    return visual ? transformAABBPreservingShear(transform.modelMatrix * instanceMatrix, localAABB)
-                  : (transform.modelMatrix * instanceMatrix) * localAABB.getOBB();
-}
-
-OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool visual) const{
-    const CameraComponent& viewCamera = scene->getComponent<CameraComponent>(camera->getEntity());
-    return getInstanceOBBForView(scene, entity, instanceIndex, visual, viewCamera);
+    return visual ? transformAABBPreservingShear(instanceMatrix, localAABB)
+                  : instanceMatrix * localAABB.getOBB();
 }
 
 int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
-    if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
-    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
+    const CameraComponent& view = scene->getComponent<CameraComponent>(camera->getEntity());
+    const std::vector<std::pair<float, int>> hits = hitTestInstances(scene, entity, camera->screenToRay(x, y), view);
+    return hits.empty() ? -1 : hits.front().second;
+}
+
+std::vector<std::pair<float, int>> editor::SceneRender::hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view){
+    std::vector<std::pair<float, int>> hits;
+    if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return hits;
+    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return hits;
+    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return hits;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return hits;
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
     const Transform& transform = scene->getComponent<Transform>(entity);
 
-    Ray ray = camera->screenToRay(x, y);
-
     // the distance cuts the render system makes
-    const Vector3 eye = scene->getComponent<Transform>(camera->getEntity()).worldPosition;
+    const Vector3 eye = view.viewMatrix.inverse() * Vector3::ZERO;
     const Vector3 localEye = transform.modelMatrix.inverse() * eye;
     const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
     const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
@@ -2992,230 +2969,18 @@ int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
     // Only instances within maxInstances are actually rendered, so restrict picking to them.
     int renderedCount = (int)std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
 
-    int bestIndex = -1;
-    float bestDistance = FLT_MAX;
     for (int i = 0; i < renderedCount; i++){
         const InstanceData& inst = instmesh.instances[i];
         if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
-        OBB instOBB = getInstanceOBB(entity, i);
+        OBB instOBB = getInstanceOBB(scene, entity, i, false, view);
         if (instOBB.isNull()) continue;
         if (limitDistance && (instOBB.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
         RayReturn rr = ray.intersects(instOBB);
-        if (rr && rr.distance < bestDistance){
-            bestDistance = rr.distance;
-            bestIndex = i;
-        }
+        if (rr) hits.push_back({rr.distance, i});
     }
 
-    return bestIndex;
-}
-
-namespace {
-
-struct MeshHitView{
-    Buffer* vertexBuffer = nullptr;
-    Attribute vertexAttr;
-    Buffer* indexBuffer = nullptr;
-    Attribute indexAttr;
-    bool culled = false;
-    float front = 1.0f;
-};
-
-std::vector<MeshHitView> collectMeshHitViews(MeshComponent* mesh, bool ignoreFaceCulling){
-    std::vector<MeshHitView> views;
-    if (!mesh) return views;
-
-    std::map<std::string, Buffer*> buffers;
-    if (mesh->buffer.getSize() > 0) buffers["vertices"] = &mesh->buffer;
-    if (mesh->indices.getSize() > 0) buffers["indices"] = &mesh->indices;
-    for (int i = 0; i < mesh->numExternalBuffers; i++) buffers[mesh->eBuffers[i].getName()] = &mesh->eBuffers[i];
-
-    MeshHitView view;
-    for (auto const& buf : buffers){
-        if (buf.second->getAttribute(AttributeType::POSITION)){
-            view.vertexBuffer = buf.second;
-            view.vertexAttr = *buf.second->getAttribute(AttributeType::POSITION);
-        }
-        if (buf.second->getAttribute(AttributeType::INDEX)){
-            view.indexBuffer = buf.second;
-            view.indexAttr = *buf.second->getAttribute(AttributeType::INDEX);
-        }
-    }
-
-    auto resolveNamedBuffer = [&buffers](const std::string& bufferName, Buffer* current) -> Buffer* {
-        if (bufferName.empty()) return current;
-        auto named = buffers.find(bufferName);
-        return named != buffers.end() ? named->second : nullptr;
-    };
-
-    const float front = ((mesh->windingOrder == WindingOrder::CCW) == (mesh->cullingMode == CullingMode::BACK)) ? 1.0f : -1.0f;
-    for (size_t i = 0; i < mesh->numSubmeshes; i++){
-        for (auto const& attr : mesh->submeshes[i].attributes){
-            if (attr.first == AttributeType::POSITION){
-                if (Buffer* resolved = resolveNamedBuffer(attr.second.getBufferName(), view.vertexBuffer)){
-                    view.vertexBuffer = resolved;
-                    view.vertexAttr = attr.second;
-                }
-            }
-            if (attr.first == AttributeType::INDEX){
-                if (Buffer* resolved = resolveNamedBuffer(attr.second.getBufferName(), view.indexBuffer)){
-                    view.indexBuffer = resolved;
-                    view.indexAttr = attr.second;
-                }
-            }
-        }
-
-        if (view.vertexBuffer){
-            view.culled = mesh->submeshes[i].faceCulling && !ignoreFaceCulling;
-            view.front = front;
-            views.push_back(view);
-        }
-    }
-
-    return views;
-}
-
-bool rayIntersectsMeshTriangle(const Vector3& origin, const Vector3& direction,
-        const Vector3& v0, const Vector3& v1, const Vector3& v2,
-        bool culled, float front, float maxDistance, float& outDistance){
-    const Vector3 edge1 = v1 - v0;
-    const Vector3 edge2 = v2 - v0;
-    const Vector3 p = direction.crossProduct(edge2);
-    const float det = edge1.dotProduct(p);
-    if (det == 0.0f || (culled && det * front < 0.0f)) return false;
-
-    const Vector3 t = origin - v0;
-    const float u = t.dotProduct(p) / det;
-    const Vector3 q = t.crossProduct(edge1);
-    const float v = direction.dotProduct(q) / det;
-    const float distance = edge2.dotProduct(q) / det;
-    if (u < 0.0f || v < 0.0f || u + v > 1.0f || distance < 0.0f || distance > maxDistance) return false;
-
-    outDistance = distance;
-    return true;
-}
-
-bool raycastMeshViews(std::vector<MeshHitView>& views, const Vector3& origin, const Vector3& direction,
-        float maxDistance, bool flipWinding, float& outDistance){
-    float nearest = FLT_MAX;
-    for (MeshHitView& view : views){
-        const bool wide = view.indexBuffer && view.indexAttr.getDataType() == AttributeDataType::UNSIGNED_INT;
-        const size_t count = view.indexBuffer ? view.indexAttr.getCount() : view.vertexAttr.getCount();
-        for (size_t i = 0; i + 2 < count; i += 3){
-            size_t i0 = i;
-            size_t i1 = i + 1;
-            size_t i2 = i + 2;
-            if (view.indexBuffer){
-                i0 = wide ? view.indexBuffer->getUInt32(&view.indexAttr, i0) : view.indexBuffer->getUInt16(&view.indexAttr, i0);
-                i1 = wide ? view.indexBuffer->getUInt32(&view.indexAttr, i1) : view.indexBuffer->getUInt16(&view.indexAttr, i1);
-                i2 = wide ? view.indexBuffer->getUInt32(&view.indexAttr, i2) : view.indexBuffer->getUInt16(&view.indexAttr, i2);
-            }
-            const Vector3 v0 = view.vertexBuffer->getVector3(&view.vertexAttr, i0);
-            const Vector3 v1 = view.vertexBuffer->getVector3(&view.vertexAttr, i1);
-            const Vector3 v2 = view.vertexBuffer->getVector3(&view.vertexAttr, i2);
-            const float front = flipWinding ? -view.front : view.front;
-            float hitDistance;
-            if (rayIntersectsMeshTriangle(origin, direction, v0, v1, v2, view.culled, front, maxDistance, hitDistance) && hitDistance < nearest){
-                nearest = hitDistance;
-            }
-        }
-    }
-
-    if (nearest == FLT_MAX) return false;
-    outDistance = nearest;
-    return true;
-}
-
-}
-
-bool editor::SceneRender::isMeshRaycastable(Scene* scene, Entity entity){
-    MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
-    if (!mesh || mesh->numSubmeshes == 0) return false;
-
-    for (unsigned int i = 0; i < mesh->numSubmeshes; i++){
-        const Submesh& submesh = mesh->submeshes[i];
-        if (submesh.hasSkinning || submesh.hasMorphTarget || submesh.primitiveType != PrimitiveType::TRIANGLES) return false;
-    }
-
-    return !collectMeshHitViews(mesh, true).empty();
-}
-
-bool editor::SceneRender::raycastMesh(Scene* scene, Entity entity, const Ray& ray, float& distance, bool ignoreFaceCulling, float maxDistance){
-    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return false;
-    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return false;
-
-    MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-    const Transform& transform = scene->getComponent<Transform>(entity);
-    std::vector<MeshHitView> views = collectMeshHitViews(&mesh, ignoreFaceCulling);
-    if (views.empty()) return false;
-
-    const Matrix4& worldMatrix = transform.modelMatrix;
-    const Matrix4 inverse = worldMatrix.inverse();
-    const Vector3 localOrigin = inverse * ray.getOrigin();
-    const Vector3 localDirection = inverse * (ray.getOrigin() + ray.getDirection()) - localOrigin;
-    float hitDistance;
-    if (!raycastMeshViews(views, localOrigin, localDirection, std::min(maxDistance, 1.0f), worldMatrix.determinant() < 0.0f, hitDistance)) return false;
-
-    distance = hitDistance;
-    return true;
-}
-
-int editor::SceneRender::raycastInstancedMesh(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float* outDistance, bool ignoreFaceCulling, float maxDistance){
-    if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
-
-    InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
-    MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-    const Transform& transform = scene->getComponent<Transform>(entity);
-    std::vector<MeshHitView> views = collectMeshHitViews(&mesh, ignoreFaceCulling);
-
-    const float limit = std::min(maxDistance, 1.0f);
-    const Vector3 eye = view.viewMatrix.inverse() * Vector3::ZERO;
-    const Vector3 localEye = transform.modelMatrix.inverse() * eye;
-    const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
-    const float radius = mesh.verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
-    const float fadeEnd = getFadeEnd(instmesh, mesh);
-    const int renderedCount = (int)std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
-
-    int bestIndex = -1;
-    float bestDistance = FLT_MAX;
-    for (int i = 0; i < renderedCount; i++){
-        const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
-        OBB instOBB = getInstanceOBBForView(scene, entity, i, false, view);
-        if (instOBB.isNull()) continue;
-        if (limitDistance && (instOBB.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
-        RayReturn rr = ray.intersects(instOBB);
-        if (!rr || rr.distance > limit || rr.distance > bestDistance) continue;
-
-        if (views.empty()){
-            bestIndex = i;
-            bestDistance = rr.distance;
-            continue;
-        }
-
-        Quaternion rotation = inst.rotation;
-        if (instmesh.instancedBillboard){
-            rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view);
-        }
-        const Matrix4 instanceMatrix = Matrix4::translateMatrix(inst.position)
-                                     * rotation.getRotationMatrix()
-                                     * Matrix4::scaleMatrix(inst.scale);
-        const Matrix4 worldMatrix = transform.modelMatrix * instanceMatrix;
-        const Matrix4 inverse = worldMatrix.inverse();
-        const Vector3 localOrigin = inverse * ray.getOrigin();
-        const Vector3 localDirection = inverse * (ray.getOrigin() + ray.getDirection()) - localOrigin;
-        float hitDistance;
-        if (raycastMeshViews(views, localOrigin, localDirection, std::min(bestDistance, limit),
-                worldMatrix.determinant() < 0.0f, hitDistance)){
-            bestDistance = hitDistance;
-            bestIndex = i;
-        }
-    }
-
-    if (bestIndex >= 0 && outDistance) *outDistance = bestDistance;
-    return bestIndex;
+    std::sort(hits.begin(), hits.end());
+    return hits;
 }
 
 void editor::SceneRender::setupCameraIcon(CameraObjects& co){

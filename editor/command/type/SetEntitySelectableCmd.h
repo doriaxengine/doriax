@@ -6,14 +6,16 @@
 #include "command/Command.h"
 #include "Project.h"
 
-namespace doriax::editor {
-    class SetEntitySelectableCmd : public Command {
+namespace doriax::editor{
+
+    class SetEntitySelectableCmd: public Command{
+
     private:
         Project* project;
         uint32_t sceneId;
         std::vector<Entity> entities;
-        bool newSelectable;
-        std::vector<bool> oldSelectable;
+        bool selectable;
+        std::set<Entity> oldUnselectable;
         ModifiedMark wasModified;
 
     public:
@@ -24,4 +26,5 @@ namespace doriax::editor {
 
         bool mergeWith(Command* otherCommand) override;
     };
+
 }

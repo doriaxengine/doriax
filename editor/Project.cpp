@@ -11120,33 +11120,47 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
         }
     }
 
-    const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    float nearest = FLT_MAX;
     const Transform* transform = scene->findComponent<Transform>(entity);
-    if (!mesh || !transform || scene->findComponent<InstancedMeshComponent>(entity)) return exit;
+    if (transform && !scene->findComponent<InstancedMeshComponent>(entity)){
+        raycastMesh(scene, entity, transform->modelMatrix, ray, nearest);
+    }
+    return (nearest != FLT_MAX) ? nearest : exit;
+}
+
+bool editor::Project::raycastMesh(Scene* scene, Entity entity, const Matrix4& matrix, const Ray& ray, float& nearest) const{
+    const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+    const float determinant = matrix.determinant();
+    if (!mesh || mesh->numSubmeshes == 0 || determinant == 0.0f) return false;
 
     size_t count = 0;
     for (unsigned int s = 0; s < mesh->numSubmeshes; s++){
         // shaped on the GPU, or not a triangle list
         const Submesh& submesh = mesh->submeshes[s];
-        if (submesh.hasSkinning || submesh.hasMorphTarget || submesh.primitiveType != PrimitiveType::TRIANGLES) return exit;
+        if (submesh.hasSkinning || submesh.hasMorphTarget || submesh.primitiveType != PrimitiveType::TRIANGLES) return false;
         count += submesh.vertexCount / 3 * 3;
     }
 
     // a drag asks every frame
-    InnerHitMesh& hitMesh = innerHitMeshes[{scene, entity}];
+    RayMesh& rayMesh = rayMeshes[{scene, entity}];
     const uint64_t signature = PhysicsSystem::getMeshSignature(scene, entity);
-    if (hitMesh.signature != signature || hitMesh.matrix != transform->modelMatrix){
-        hitMesh = {signature, transform->modelMatrix, {}};
-        PhysicsSystem::getMeshTriangles(scene, entity, hitMesh.matrix, hitMesh.corners);
+    if (rayMesh.signature != signature){
+        rayMesh = {signature, {}};
+        PhysicsSystem::getMeshTriangles(scene, entity, Matrix4(), rayMesh.corners);
     }
-    const std::vector<Vector3>& corners = hitMesh.corners;
-    if (corners.size() != count) return exit;
+    const std::vector<Vector3>& corners = rayMesh.corners;
+    if (corners.size() != count) return false;
+
+    const Matrix4 inverse = matrix.inverse();
+    const Vector3 origin = inverse * ray.getOrigin();
+    const Vector3 direction = inverse.linear() * ray.getDirection();
 
     // Play draws with the culling of each mesh
     const SceneProject* edited = getEditedScene(scene);
     const bool cullingOff = edited && edited->displaySettings.disableFaceCulling && edited->playState == ScenePlayState::STOPPED;
-    const float front = ((mesh->windingOrder == WindingOrder::CCW) == (mesh->cullingMode == CullingMode::BACK)) ? 1.0f : -1.0f;
-    float nearest = FLT_MAX;
+    float front = ((mesh->windingOrder == WindingOrder::CCW) == (mesh->cullingMode == CullingMode::BACK)) ? 1.0f : -1.0f;
+    if (determinant < 0.0f) front = -front; // mirrored
+    nearest = FLT_MAX;
     size_t c = 0;
     for (unsigned int s = 0; s < mesh->numSubmeshes; s++){
         const bool culled = mesh->submeshes[s].faceCulling && !cullingOff;
@@ -11162,32 +11176,51 @@ float editor::Project::getInnerHitDistance(Scene* scene, Entity entity, const Ra
             const Vector3 q = t.crossProduct(edge1);
             const float v = direction.dotProduct(q) / det;
             const float distance = edge2.dotProduct(q) / det;
-            if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f && distance >= 0.0f) nearest = std::min(nearest, distance);
+            if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f && distance >= 0.0f && distance <= 1.0f) nearest = std::min(nearest, distance);
         }
     }
-    return (nearest != FLT_MAX) ? nearest : exit;
+    return true;
 }
 
-void editor::Project::clearInnerHitMeshes(){
-    innerHitMeshes.clear();
+bool editor::Project::raycastShape(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float& nearest, int& instance) const{
+    if (!scene->findComponent<InstancedMeshComponent>(entity)){
+        return raycastMesh(scene, entity, scene->getComponent<Transform>(entity).modelMatrix, ray, nearest);
+    }
+
+    nearest = FLT_MAX;
+    for (const auto& [boxDistance, index] : SceneRender::hitTestInstances(scene, entity, ray, view)){
+        if (boxDistance >= nearest) break;
+        float distance = boxDistance;
+        const Matrix4 matrix = SceneRender::getInstanceMatrix(scene, entity, index, view);
+        // from inside the box of a shape it does not know, the ray passes it
+        if (!raycastMesh(scene, entity, matrix, ray, distance) && boxDistance == 0.0f) continue;
+        if (distance < nearest){
+            nearest = distance;
+            instance = index;
+        }
+    }
+    return true;
 }
 
-Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render, bool meshRaycast, int* outInstanceIndex) const{
-    Entity selEntity = NULL_ENTITY;
+void editor::Project::clearRayMeshes(){
+    rayMeshes.clear();
+}
+
+void editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool precise, RayHit& best) const{
     Vector3 rayDirection = ray.getDirection();
     float rayLengthSq = rayDirection.dotProduct(rayDirection);
-    if (rayLengthSq <= std::numeric_limits<float>::epsilon()) return NULL_ENTITY;
+    if (rayLengthSq <= std::numeric_limits<float>::epsilon()) return;
+    precise = precise && sceneType == SceneType::SCENE_3D;
 
     // drawn inside another scene too, whose view may be the last
     const SceneProject* edited = getEditedScene(scene);
     const CameraComponent* billboardView = (edited && edited->expandedInline) ? &view : nullptr;
-    const bool cullingOff = edited && edited->displaySettings.disableFaceCulling && edited->playState == ScenePlayState::STOPPED;
 
     for (auto& entity : entities) {
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
         if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
-        if (edited && edited->unselectableEntities.find(entity) != edited->unselectableEntities.end()) continue;
+        if (edited && edited->unselectableEntities.count(entity)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         // a scene drawn inside another shows no guides
         if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
@@ -11202,11 +11235,8 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
             if (terrainDistance < 0.0f || terrainDistance > 1.0f) continue;
 
             size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
-            if (terrainDistance < distance || (nIndex >= index && sceneType != SceneType::SCENE_3D)){
-                distance = terrainDistance;
-                index = nIndex;
-                selEntity = entity;
-                if (outInstanceIndex) *outInstanceIndex = -1;
+            if (terrainDistance < best.distance || (nIndex >= best.index && sceneType != SceneType::SCENE_3D)){
+                best = {entity, -1, terrainDistance, nIndex};
             }
             continue;
         }
@@ -11216,38 +11246,24 @@ Entity editor::Project::findBestEntityByRay(const std::vector<Entity>& entities,
         if (!aabb.isNull() && !aabb.isInfinite()){
             RayReturn rreturn = ray.intersects(aabb);
             if (rreturn.hit){
-                if (meshRaycast && rreturn.distance > distance) continue;
+                // no shape is nearer than its box
+                if (precise && rreturn.distance > best.distance) continue;
+
                 float hitDistance = rreturn.distance;
-                int hitInstanceIndex = -1;
-                bool raycasted = false;
-                if (meshRaycast && sceneType == SceneType::SCENE_3D &&
-                    signature.test(scene->getComponentId<MeshComponent>()) && SceneRender::isMeshRaycastable(scene, entity)){
-                    raycasted = true;
-                    if (signature.test(scene->getComponentId<InstancedMeshComponent>())){
-                        hitInstanceIndex = SceneRender::raycastInstancedMesh(scene, entity, ray, view, &hitDistance, cullingOff, distance);
-                        if (hitInstanceIndex < 0) continue;
-                    }else{
-                        if (!SceneRender::raycastMesh(scene, entity, ray, hitDistance, cullingOff, distance)){
-                            if (rreturn.distance != 0.0f) continue;
-                            hitDistance = getInnerHitDistance(scene, entity, ray, aabb);
-                        }
-                    }
-                }
-                if (!raycasted && sceneType == SceneType::SCENE_3D && hitDistance == 0.0f){
+                int instance = -1;
+                const bool byShape = precise && raycastShape(scene, entity, ray, view, hitDistance, instance);
+                if (hitDistance == FLT_MAX) continue;
+                if (!byShape && sceneType == SceneType::SCENE_3D && hitDistance == 0.0f){
                     hitDistance = getInnerHitDistance(scene, entity, ray, aabb);
                 }
                 size_t nIndex = scene->getComponentArray<Transform>()->getIndex(entity);
                 // on the same plane, as a child in front of its parent
-                if (hitDistance < distance || (nIndex >= index && (sceneType != SceneType::SCENE_3D || hitDistance == distance))){
-                    distance = hitDistance;
-                    index = nIndex;
-                    selEntity = entity;
-                    if (outInstanceIndex) *outInstanceIndex = hitInstanceIndex;
+                if (hitDistance < best.distance || (nIndex >= best.index && (sceneType != SceneType::SCENE_3D || hitDistance == best.distance))){
+                    best = {entity, instance, hitDistance, nIndex};
                 }
             }
         }
     }
-    return selEntity;
 }
 
 bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const CameraComponent& view, Vector2 start, Vector2 end, bool inlineChild){
@@ -11263,7 +11279,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
         if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
-        if (rectScene && rectScene->unselectableEntities.find(entity) != rectScene->unselectableEntities.end()) continue;
+        if (rectScene && rectScene->unselectableEntities.count(entity)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
@@ -11304,25 +11320,25 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     return found;
 }
 
-Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool meshRaycast, int* outInstanceIndex){
-    if (outInstanceIndex) *outInstanceIndex = -1;
+Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool precise, int* outInstance){
     SceneProject* scenedata = getScene(sceneId);
     Camera* camera = scenedata->sceneRender->getCamera();
     Ray ray = camera->screenToRay(x, y);
     const CameraComponent& view = scenedata->scene->getComponent<CameraComponent>(camera->getEntity());
 
-    float distance = FLT_MAX;
-    size_t index = 0;
-    Entity selEntity = findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, distance, index, scenedata->sceneRender, meshRaycast, outInstanceIndex);
+    RayHit hit;
+    findBestEntityByRay(scenedata->entities, scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, precise, hit);
 
     // entities the game created, listed by the Structure while playing
-    Entity playEntity = findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, distance, index, scenedata->sceneRender, meshRaycast, outInstanceIndex);
-    if (playEntity != NULL_ENTITY) selEntity = playEntity;
+    findBestEntityByRay(getPlayCreatedEntities(scenedata), scenedata->scene, ray, scenedata->scene, scenedata->sceneType, view, scenedata->sceneRender, precise, hit);
+
+    // an inline child is picked whole
+    if (outInstance) *outInstance = hit.instance;
 
     // inline child scenes are only drawn while stopped
-    if (selEntity != NULL_ENTITY || !outSceneId || scenedata->playState != ScenePlayState::STOPPED) {
+    if (hit.entity != NULL_ENTITY || !outSceneId || scenedata->playState != ScenePlayState::STOPPED) {
         if (outSceneId) *outSceneId = sceneId;
-        return selEntity;
+        return hit.entity;
     }
 
     for (const ChildSceneRef& childSceneRef : scenedata->childScenes) {
@@ -11340,15 +11356,11 @@ Entity editor::Project::findObjectByRay(uint32_t sceneId, float x, float y, uint
             childRay = screenToRayFromCamera(*childView, x, y);
         }
 
-        distance = FLT_MAX;
-        index = 0;
-        int childInstanceIndex = -1;
-        selEntity = findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, *childView, distance, index, childScene->sceneRender, meshRaycast, &childInstanceIndex);
+        findBestEntityByRay(childScene->entities, childScene->scene, childRay, scenedata->scene, childScene->sceneType, *childView, childScene->sceneRender, precise, hit);
 
-        if (selEntity != NULL_ENTITY) {
-            if (outInstanceIndex) *outInstanceIndex = childInstanceIndex;
+        if (hit.entity != NULL_ENTITY) {
             if (outSceneId) *outSceneId = childId;
-            return selEntity;
+            return hit.entity;
         }
     }
 
@@ -11363,26 +11375,9 @@ bool editor::Project::isEntityPickable(uint32_t sceneId, Entity entity) const{
     Scene* scene = scenedata->scene;
     if (!scene->isEntityCreated(entity)) return false;
     if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) return false;
-    if (scenedata->unselectableEntities.find(entity) != scenedata->unselectableEntities.end()) return false;
 
     AABB aabb = getEntityLocalAABB(scene, entity);
     return !aabb.isNull() && !aabb.isInfinite();
-}
-
-bool editor::Project::isEntitySelectable(uint32_t sceneId, Entity entity) const{
-    const SceneProject* scenedata = getScene(sceneId);
-    if (!scenedata || !scenedata->scene || !scenedata->scene->isEntityCreated(entity)) return false;
-    return scenedata->unselectableEntities.find(entity) == scenedata->unselectableEntities.end();
-}
-
-void editor::Project::setEntitySelectable(uint32_t sceneId, Entity entity, bool selectable){
-    SceneProject* scenedata = getScene(sceneId);
-    if (!scenedata || !scenedata->scene || !scenedata->scene->isEntityCreated(entity)) return;
-    if (selectable){
-        if (scenedata->unselectableEntities.erase(entity) > 0) scenedata->isModified = true;
-    }else{
-        if (scenedata->unselectableEntities.insert(entity).second) scenedata->isModified = true;
-    }
 }
 
 bool editor::Project::selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed){
