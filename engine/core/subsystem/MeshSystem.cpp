@@ -586,36 +586,6 @@ static unsigned int getTileSubmesh(const TileRectData& rectData, const MeshCompo
     return (rectData.submeshId >= 0 && (unsigned int)rectData.submeshId < mesh.numSubmeshes) ? rectData.submeshId : 0;
 }
 
-// the rect an animated rect shows, a frame of another texture is left out
-static int getShownRect(const TilemapComponent& tilemap, const MeshComponent& mesh, int rectId, double time, double& nextFrameTime){
-    unsigned int frame = 0;
-    while (frame < tilemap.numFrames && tilemap.frames[frame].rectId != rectId)
-        frame++;
-
-    int64_t duration = 0;
-    unsigned int end = frame;
-    for (; end < tilemap.numFrames && tilemap.frames[end].rectId == rectId; end++)
-        duration += std::max(tilemap.frames[end].time, 0);
-
-    if (frame == end)
-        return rectId;
-
-    if (duration > 0 && end - frame > 1){
-        const int64_t now = static_cast<int64_t>(time * 1000);
-        int64_t left = now % duration;
-        while (left >= tilemap.frames[frame].time)
-            left -= std::max(tilemap.frames[frame++].time, 0);
-        nextFrameTime = std::min(nextFrameTime, static_cast<double>(now + tilemap.frames[frame].time - left));
-    }
-
-    const int frameId = tilemap.frames[frame].frameId;
-    if (frameId < 0 || (unsigned int)frameId >= tilemap.numTilesRect ||
-            getTileSubmesh(tilemap.tilesRect[frameId], mesh) != getTileSubmesh(tilemap.tilesRect[rectId], mesh))
-        return rectId;
-
-    return frameId;
-}
-
 // the texture of the first submesh when its own is empty
 static Texture* getTileTexture(unsigned int submeshId, MeshComponent& mesh){
     Texture& texture = mesh.submeshes[submeshId].material.baseColorTexture;
@@ -633,6 +603,42 @@ static uint64_t getTexturesKey(const MeshComponent& mesh){
         }
     }
     return key;
+}
+
+bool MeshSystem::isTileFrameValid(const TilemapComponent& tilemap, int rectId, int frameId){
+    return frameId >= 0 && (unsigned int)frameId < tilemap.numTilesRect &&
+        std::max(tilemap.tilesRect[frameId].submeshId, 0) == std::max(tilemap.tilesRect[rectId].submeshId, 0);
+}
+
+int MeshSystem::getShownTileRect(const TilemapComponent& tilemap, int rectId, double time, double* nextFrameTime){
+    int64_t duration = 0;
+    unsigned int count = 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        if (tilemap.frames[i].rectId == rectId){
+            duration += std::max(tilemap.frames[i].time, 0);
+            count++;
+        }
+    }
+
+    const int64_t now = static_cast<int64_t>(time * 1000);
+    int64_t left = duration > 0 ? now % duration : 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        const TileFrameData& frame = tilemap.frames[i];
+        if (frame.rectId != rectId)
+            continue;
+
+        if (duration > 0 && left >= frame.time){
+            left -= std::max(frame.time, 0);
+            continue;
+        }
+
+        if (nextFrameTime && duration > 0 && count > 1)
+            *nextFrameTime = std::min(*nextFrameTime, static_cast<double>(now + frame.time - left));
+
+        return isTileFrameValid(tilemap, rectId, frame.frameId) ? frame.frameId : rectId;
+    }
+
+    return rectId;
 }
 
 bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera){
@@ -1187,7 +1193,7 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
         const TileData& tile = tilemap.tiles[i];
         const unsigned int submeshId = getTileSubmesh(tilemap.tilesRect[tile.rectId], mesh);
         if (shownRects[tile.rectId] < 0){
-            shownRects[tile.rectId] = getShownRect(tilemap, mesh, tile.rectId, time, tilemap.nextFrameTime);
+            shownRects[tile.rectId] = getShownTileRect(tilemap, tile.rectId, time, &tilemap.nextFrameTime);
         }
         Rect tileRect = tilemap.tilesRect[shownRects[tile.rectId]].rect;
 

@@ -43,7 +43,7 @@ namespace doriax{
         bool flipD = false;
     };
 
-    // a frame of an animated rect, the frames of a rect are in a row
+    // a frame of an animated rect
     struct TileFrameData{
         int rectId = -1;
         int frameId = -1; // rect shown

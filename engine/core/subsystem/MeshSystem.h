@@ -228,6 +228,10 @@ namespace doriax{
         // the rect and the region a trimmed frame fills
         static void setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, const SpriteFrameData& frame);
         static void setSpriteFrameRegion(SpriteComponent& sprite, Rect region);
+        // the frames of an animated rect are rects of its submesh
+        static bool isTileFrameValid(const TilemapComponent& tilemap, int rectId, int frameId);
+        // the frame of a rect at a time in seconds, itself when not animated
+        static int getShownTileRect(const TilemapComponent& tilemap, int rectId, double time, double* nextFrameTime = nullptr);
         // true when a frame of another size needs the sprite rebuilt for its texture scale factor
         static bool changesSpriteInset(const SpriteComponent& sprite, const Rect& oldRect, const Rect& newRect);
 

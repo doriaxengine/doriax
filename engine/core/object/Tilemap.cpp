@@ -239,6 +239,9 @@ void Tilemap::setRectAnimation(int rectId, const std::vector<int>& frames, const
             Log::warn("Tilemap frames truncated, max is %i", MAX_TILEMAP_FRAMES);
             break;
         }
+        if (!MeshSystem::isTileFrameValid(tilemap, rectId, frames[i])){
+            Log::warn("Rect with id %i cannot show frame %i, which is not a rect of the same texture", rectId, frames[i]);
+        }
         tilemap.frames[tilemap.numFrames++] = {rectId, frames[i], framesTime[i % framesTime.size()]};
     }
 }

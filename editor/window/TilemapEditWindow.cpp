@@ -12,6 +12,7 @@
 #include "command/type/TilemapEditCmd.h"
 #include "external/IconsFontAwesome6.h"
 #include "render/SceneRender.h"
+#include "subsystem/MeshSystem.h"
 #include "util/ProjectUtils.h"
 #include "util/UIUtils.h"
 #include "window/Widgets.h"
@@ -1475,18 +1476,6 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
         ImGui::Dummy(ImVec2(size, size));
     };
 
-    int shownRectId = rows.empty() ? selectedRectId : tilemap.frames[rows[0]].frameId;
-    if (duration > 0){
-        int64_t left = static_cast<int64_t>(ImGui::GetTime() * 1000.0) % duration;
-        for (unsigned int i : rows){
-            shownRectId = tilemap.frames[i].frameId;
-            left -= std::max(tilemap.frames[i].time, 0);
-            if (left < 0){
-                break;
-            }
-        }
-    }
-
     const float btnH = ImGui::GetFrameHeight();
     const ImVec2 btnSize(btnH, btnH);
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -1494,7 +1483,7 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
     int removeFrom = -1;
     int removeTo = -1;
 
-    rectImage(shownRectId, blockSize);
+    rectImage(MeshSystem::getShownTileRect(tilemap, selectedRectId, ImGui::GetTime()), blockSize);
     if (!rows.empty()){
         ImGui::SetItemTooltip("%d frames, %lld ms", static_cast<int>(rows.size()), static_cast<long long>(duration));
     }
@@ -1527,8 +1516,14 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
             ImGui::SameLine();
         }
         ImGui::BeginGroup();
-        rectImage(frame.frameId, btnH);
-        ImGui::SetItemTooltip("[%d]", frame.frameId);
+        if (MeshSystem::isTileFrameValid(tilemap, selectedRectId, frame.frameId)){
+            rectImage(frame.frameId, btnH);
+            ImGui::SetItemTooltip("[%d]", frame.frameId);
+        }else{
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION);
+            ImGui::SetItemTooltip("[%d] is not a tile of the same texture, so [%d] shows in its place", frame.frameId, selectedRectId);
+        }
         ImGui::SameLine();
         if (iconButton(ICON_FA_TRASH_CAN, "remove_frame", "Remove this frame", false, btnSize)){
             removeFrom = removeTo = r;
