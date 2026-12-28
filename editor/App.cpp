@@ -3564,7 +3564,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v133: ocean waves reflect the horizon without outlines.
     // v134: tall casters keep their shadows under a low directional light.
     // v135: the empty pixels of texts and images write no depth.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v135";
+    // v136: GPU culling leaves out the instances that cannot shadow the view.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v136";
 }
 
 void editor::App::pushTabNotificationStyle(){

@@ -5297,9 +5297,9 @@ struct RenderSystem::InstanceComputeBuffers {
     static constexpr unsigned int maxCommands = (1 + MAX_SHADOW_ATLAS_SLOTS) * MAX_MESH_LODS;
     struct Cull {
         Matrix4 model;
-        Vector4 planes[6], eyeLimit, originScale, lod, errors, batch;
+        Vector4 planes[24], eyeLimit, originScale, lod, errors, batch;
     } mainCull;
-    static_assert(sizeof(Cull) == 15 * sizeof(Vector4));
+    static_assert(sizeof(Cull) == 33 * sizeof(Vector4));
     static bool grow(BufferRender& buffer, unsigned int& capacity, unsigned int needed,
                      unsigned int limit, unsigned int stride, BufferType type, BufferUsage usage){
         if (needed > limit) return false;
@@ -5518,14 +5518,17 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
     for (unsigned int i = 1; i < levels; ++i) params.errors[i] = mesh.lodError[i];
     for (auto& slice : buffers.slices) slice = {};
     unsigned int command = 0;
-    auto dispatch = [&](unsigned int index, float farClip, const Plane* planes, const LodView& view){
+    auto dispatch = [&](unsigned int index, float farClip, const Plane* planes, const ShadowReceivers* receivers, const LodView& view){
         for (int p = 0; p < 6; ++p)
             params.planes[p] = p == FRUSTUM_PLANE_FAR && farClip == 0
                 ? Vector4(0.0f) : Vector4(planes[p].normal, planes[p].d);
+        const int extra = receivers ? receivers->count : 0;
+        for (int p = 0; p < extra; ++p)
+            params.planes[6 + p] = Vector4(receivers->planes[p].normal, receivers->planes[p].d);
         params.originScale = Vector4(view.origin, worldScale);
         params.lod = Vector4(view.threshold / std::max(mesh.lodBias, 0.001f), view.perUnit, view.constant, instances.viewSettings.offsetReach);
         const unsigned int active = view.enabled ? levels : 1;
-        params.batch = Vector4(float(count), float(active), float(command), instances.cullInstances ? 1.f : 0.f);
+        params.batch = Vector4(float(count), float(active), float(command), instances.cullInstances ? float(6 + extra) : 0.f);
         if (index == 0) buffers.mainCull = params;
         buffers.slices[index] = {command, active};
         command += levels;
@@ -5534,11 +5537,12 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
              {"Instances", &buffers.vertices}, {"Commands", &buffers.commands}},
             {{"Cull", &params, sizeof(params)}});
     };
-    if (!dispatch(0, camera.farClip, camera.frustumPlanes, mainLodView)) return false;
+    if (!dispatch(0, camera.farClip, camera.frustumPlanes, nullptr, mainLodView)) return false;
     if (mesh.castShadows){
         for (const auto& shadow : shadows){
             const auto& light = shadow.light->cameras[shadow.cameraIndex];
-            if (!dispatch(1 + shadow.slot, light.nearFar.y, light.frustumPlanes,
+            const ShadowReceivers* receivers = transform.billboard ? nullptr : &shadowReceivers[shadow.slot];
+            if (!dispatch(1 + shadow.slot, light.nearFar.y, light.frustumPlanes, receivers,
                     shadowLodView(*shadow.light, shadow.cameraIndex, shadow.slot))) return false;
         }
     }
