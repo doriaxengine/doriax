@@ -736,6 +736,7 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addFunction("intersects", 
             luabridge::overload<const AABB&>(&Ray::intersects),
             luabridge::overload<const OBB&>(&Ray::intersects),
+            luabridge::overload<const Sphere&>(&Ray::intersects),
             luabridge::overload<const Plane&>(&Ray::intersects),
 #ifdef DORIAX_PHYSICS_2D
             luabridge::overload<const Body2D&>(&Ray::intersects),
