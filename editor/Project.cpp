@@ -7450,9 +7450,10 @@ void editor::Project::buildStandaloneShaderCache() {
     // the generated main.cpp registers every scene stack, so any of them can be loaded
     std::set<ShaderKey> shaderKeys;
     for (const auto& sceneProject : getScenes()) {
-        shaderKeys.insert(sceneProject.shaderKeys.begin(), sceneProject.shaderKeys.end());
+        std::set<ShaderKey> sceneKeys = sceneProject.shaderKeys;
         // stored keys are only as new as the last save of that scene
-        collectSceneShaderKeys(&sceneProject, shaderKeys);
+        collectSceneShaderKeys(&sceneProject, sceneKeys);
+        shaderKeys.insert(sceneKeys.begin(), sceneKeys.end());
     }
 
     if (loadingSettings.splash.enabled) {
@@ -10337,7 +10338,10 @@ std::set<ShaderKey> editor::Project::findUnusedShaderKeys() const {
         for (ShaderKey key : sceneProject.shaderKeys) {
             (known ? unused : used).insert(ShaderPool::normalizeKey(key));
         }
-        collectSceneShaderKeys(&sceneProject, used);
+        // alone, as its fog and sky add variants of every mesh in the set
+        std::set<ShaderKey> sceneKeys;
+        collectSceneShaderKeys(&sceneProject, sceneKeys);
+        used.insert(sceneKeys.begin(), sceneKeys.end());
     }
     for (ShaderKey key : used) {
         for (ShaderKey variant : Exporter::getPairedShaderKeys(key)) unused.erase(variant);
