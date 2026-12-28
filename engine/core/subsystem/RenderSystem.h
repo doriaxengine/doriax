@@ -38,6 +38,7 @@
 #include <array>
 #include <memory>
 #include <queue>
+#include <climits>
 #include <string>
 #include <unordered_map>
 
@@ -466,11 +467,16 @@ namespace doriax{
 
 		std::unordered_map<Entity, std::unique_ptr<ReflectionProbeRuntime>> reflectionProbeRuntimes;
 
+		// box-filtered mip chain of a capture, which its filtered maps sample
+		struct EnvironmentChain{
+			TextureRender map;
+			TextureRender reduced; // scratch target while building the map
+			int size = 0;
+		};
+
 		// prefilter of the finished captures (probe_filter.frag)
 		bool probeFilterLoaded;
-		TextureRender probeSourceMap; // box-filtered mip chain of the capture
-		TextureRender probeReduceMap; // scratch target while building the source chain
-		int probeSourceSize;
+		EnvironmentChain probeChain;
 		CameraRender probeFilterPassRender;
 		ObjectRender probeFilterRender;
 		std::shared_ptr<ShaderRender> probeFilterShader;
@@ -483,7 +489,10 @@ namespace doriax{
 		std::shared_ptr<TextureRender> skyCaptureIrradiance;
 		std::shared_ptr<TextureRender> skyCapturePrefiltered;
 		std::vector<uint8_t> skyCaptureInputs; // what the sky shader read for the last capture
+		std::vector<uint8_t> skyFilterInputs; // and for the one in the lighting maps
 		float skyCaptureElapsed;
+		int skyFilterPass; // next one of a filter spread over frames, 0 without one
+		EnvironmentChain skyChain;
 		fs_sky_t fs_sky;
 
 		// Each mirror's reflection camera. Kept here so the authored component stays copiable.
@@ -943,7 +952,8 @@ namespace doriax{
 		void destroyProbeFilter();
 		void filterReflectionProbes();
 		// prefilters a captured cube into the GGX levels, and the irradiance map when given
-		bool filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, TextureRender& prefiltered, TextureRender* irradiance);
+		void destroyEnvironmentChain(EnvironmentChain& chain);
+		int filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, EnvironmentChain& chain, TextureRender& prefiltered, TextureRender* irradiance, int firstPass = 0, int lastPass = INT_MAX);
 		// the cube face camera of a capture at position
 		void setCaptureCamera(CameraComponent& camera, Transform& transform, const Vector3& position, int face, float nearClip, float farClip);
 		void releaseReflectionProbeMaps(ReflectionProbeRuntime& runtime);

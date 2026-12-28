@@ -54,6 +54,11 @@ namespace {
     // a shader sky's capture size, and how often a sky that keeps changing is captured again
     constexpr int SKY_CAPTURE_SIZE = 256;
     constexpr float SKY_CAPTURE_INTERVAL = 0.1f;
+    // the least change worth a capture, and worth filtering it into the lighting maps,
+    // 144 passes spread over frames
+    constexpr float SKY_CAPTURE_STEP = 0.001f;
+    constexpr float SKY_FILTER_STEP = 0.01f;
+    constexpr int SKY_FILTER_PASSES = 24;
     // seconds a light in view takes to give up its slot, and the next one to light up
     constexpr float LIGHT_SWAP_TIME = 0.25f;
 
@@ -61,6 +66,23 @@ namespace {
     bool hasAffineModel(const Transform& transform){
         const float* model = transform.modelMatrix;
         return model[3] == 0 && model[7] == 0 && model[11] == 0 && model[15] == 1;
+    }
+
+    // whether what a sky reads changed by a step of a color, of the sun's height, which the
+    // light follows, or of its direction, or by any of the shader's parameters
+    bool changesSky(const std::vector<uint8_t>& from, const std::vector<uint8_t>& to, float step){
+        float a[16], b[16]; // color, sunDirection, sunColor and the background
+        static_assert(sizeof(a) == sizeof(fs_sky_t) + sizeof(Vector4));
+        if (from.size() != to.size() || !std::equal(to.begin() + sizeof(b), to.end(), from.begin() + sizeof(a)))
+            return true;
+        std::memcpy(a, from.data(), sizeof(a));
+        std::memcpy(b, to.data(), sizeof(b));
+        for (int i = 0; i < 16; i++){
+            const float size = (i == 4 || i == 6) ? 1.0f : std::max(std::abs(a[i]), std::abs(b[i]));
+            if (std::abs(a[i] - b[i]) > step * size)
+                return true;
+        }
+        return false;
     }
 
     // the signature already tells which components exist, so absent ones cost no lookup
@@ -608,8 +630,8 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     blitSlotParams = -1;
 
     probeFilterLoaded = false;
-    probeSourceSize = 0;
     skyCaptureElapsed = 0.0f;
+    skyFilterPass = 0;
     probeFilterSlotParams = -1;
 
     postProcessLoaded = false;
@@ -2030,44 +2052,61 @@ void RenderSystem::captureSky(SkyComponent& sky){
     // a framebuffer it samples changes without a value changing; a sky that keeps changing
     // is captured again every SKY_CAPTURE_INTERVAL at most
     const bool live = sky.texture.isFramebuffer() || samplesFramebuffer(sky.shaderTextures, sky.shaderRender->shaderData);
-    const bool changed = live || inputs != skyCaptureInputs;
-    if (!sky.needUpdateEnvironment && (!changed || skyCaptureElapsed < SKY_CAPTURE_INTERVAL))
-        return;
-
+    const bool changed = live || changesSky(skyCaptureInputs, inputs, SKY_CAPTURE_STEP);
     const ColorFormat format = environmentFormat();
-    if (!skyCaptureFramebuffer.isCreated() && !skyCaptureFramebuffer.createFramebuffer(TextureType::TEXTURE_CUBE,
-            SKY_CAPTURE_SIZE, SKY_CAPTURE_SIZE, TextureFilter::LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, false, format))
-        return;
+    if (sky.needUpdateEnvironment || skyCaptureInputs.empty() || (changed && skyCaptureElapsed >= SKY_CAPTURE_INTERVAL)){
+        if (!skyCaptureFramebuffer.isCreated() && !skyCaptureFramebuffer.createFramebuffer(TextureType::TEXTURE_CUBE,
+                SKY_CAPTURE_SIZE, SKY_CAPTURE_SIZE, TextureFilter::LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, false, format))
+            return;
 
-    const Matrix4 viewProjection = sky.skyViewProjectionMatrix;
-    capturingReflectionProbe = true;
-    passResolution = resolution;
-    skyCapturePass.setClearColor(background);
-    for (int face = 0; face < 6; face++){
-        setCaptureCamera(captureCamera, captureTransform, Vector3(0.0f, 0.0f, 0.0f), face, 0.1f, 10.0f);
-        setEffectView(NULL_ENTITY, captureCamera, captureTransform);
-        effectView.pass = ShaderPass::SKY_CAPTURE;
-        sky.skyViewProjectionMatrix = getSkyViewProjection(captureCamera, 0.0f);
-        skyCapturePass.startRenderPass(&skyCaptureFramebuffer, (size_t)face);
-        drawSky(sky, PIP_RTT_INVERT);
-        skyCapturePass.endRenderPass();
+        const Matrix4 viewProjection = sky.skyViewProjectionMatrix;
+        capturingReflectionProbe = true;
+        passResolution = resolution;
+        skyCapturePass.setClearColor(background);
+        for (int face = 0; face < 6; face++){
+            setCaptureCamera(captureCamera, captureTransform, Vector3(0.0f, 0.0f, 0.0f), face, 0.1f, 10.0f);
+            setEffectView(NULL_ENTITY, captureCamera, captureTransform);
+            effectView.pass = ShaderPass::SKY_CAPTURE;
+            sky.skyViewProjectionMatrix = getSkyViewProjection(captureCamera, 0.0f);
+            skyCapturePass.startRenderPass(&skyCaptureFramebuffer, (size_t)face);
+            drawSky(sky, PIP_RTT_INVERT);
+            skyCapturePass.endRenderPass();
+        }
+        capturingReflectionProbe = false;
+        sky.skyViewProjectionMatrix = viewProjection;
+
+        // a texture still loading left the faces undrawn
+        if (sky.needUpdateTexture)
+            return;
+
+        skyCaptureInputs = std::move(inputs);
+        skyCaptureElapsed = 0.0f;
+        if (live)
+            skyFilterInputs.clear();
     }
-    capturingReflectionProbe = false;
-    sky.skyViewProjectionMatrix = viewProjection;
 
-    // a texture still loading left the faces undrawn
-    if (sky.needUpdateTexture)
-        return;
+    // a new sky is filtered at once, one that changes over some frames
+    if (sky.needUpdateEnvironment)
+        skyFilterPass = 0;
+    if (skyFilterPass == 0){
+        if (!sky.needUpdateEnvironment && !changesSky(skyFilterInputs, skyCaptureInputs, SKY_FILTER_STEP))
+            return;
+        skyFilterInputs = skyCaptureInputs;
+    }
 
     if (!skyCaptureIrradiance)
         skyCaptureIrradiance = std::make_shared<TextureRender>();
     if (!skyCapturePrefiltered)
         skyCapturePrefiltered = std::make_shared<TextureRender>();
-    if (!filterEnvironment(skyCaptureFramebuffer.getColorTexture(), SKY_CAPTURE_SIZE, format, *skyCapturePrefiltered, skyCaptureIrradiance.get()))
+    const int lastPass = sky.needUpdateEnvironment ? INT_MAX : skyFilterPass + SKY_FILTER_PASSES;
+    const int passes = filterEnvironment(skyCaptureFramebuffer.getColorTexture(), SKY_CAPTURE_SIZE, format, skyChain,
+            *skyCapturePrefiltered, skyCaptureIrradiance.get(), skyFilterPass, lastPass);
+    skyFilterPass = passes > lastPass ? lastPass : 0;
+    if (passes == 0) // again in the next frame
+        skyFilterInputs.clear();
+    if (passes == 0 || skyFilterPass > 0)
         return;
 
-    skyCaptureInputs = std::move(inputs);
-    skyCaptureElapsed = 0.0f;
     sky.needUpdateEnvironment = false;
     // the meshes drew with the IBL variant all along and bind the maps on each draw
     if (sky.irradianceMap != skyCaptureIrradiance){
@@ -2107,7 +2146,10 @@ void RenderSystem::destroySkyCapture(){
         skyCapturePrefiltered->destroyTexture();
     skyCaptureIrradiance.reset();
     skyCapturePrefiltered.reset();
+    destroyEnvironmentChain(skyChain);
     skyCaptureInputs.clear();
+    skyFilterInputs.clear();
+    skyFilterPass = 0;
 }
 
 // generates (or regenerates) the IBL environment maps from the sky texture,
@@ -2502,6 +2544,9 @@ void RenderSystem::renderReflectionProbeCapture(){
     int face = runtime.nextFace;
     Vector3 capturePosition = runtime.capturePosition;
     if (face == 0){
+        // the sky's light is not complete yet
+        if (skyFilterPass > 0)
+            return;
         const bool manual = probe->mode == ReflectionProbeMode::DYNAMIC && probe->updateMode == ReflectionProbeUpdateMode::MANUAL;
         runtime.partial = !manual && (!isAllLoaded() || waitingTextures);
     }
@@ -2634,10 +2679,7 @@ void RenderSystem::destroyProbeFilter(){
         ShaderPool::remove(ShaderType::PROBE_FILTER, 0);
     }
 
-    probeSourceMap.destroyTexture();
-    probeReduceMap.destroyTexture();
-
-    probeSourceSize = 0;
+    destroyEnvironmentChain(probeChain);
     probeFilterSlotParams = -1;
     probeFilterLoaded = false;
 }
@@ -2652,17 +2694,24 @@ void RenderSystem::filterReflectionProbes(){
         if (!probeFilterLoaded)
             return;
 
-        if (filterEnvironment(runtime.captureFramebuffer.getColorTexture(), (int)runtime.resolution, environmentFormat(), runtime.filteredMap, nullptr))
+        if (filterEnvironment(runtime.captureFramebuffer.getColorTexture(), (int)runtime.resolution, environmentFormat(), probeChain, runtime.filteredMap, nullptr) > 0)
             runtime.needFilter = false;
     }
 }
 
+void RenderSystem::destroyEnvironmentChain(EnvironmentChain& chain){
+    chain.map.destroyTexture();
+    chain.reduced.destroyTexture();
+    chain.size = 0;
+}
+
 // Prefilters a capture like IBLEnvironment does a sky texture: a box mip chain of it,
 // then one GGX roughness per level sampled from it, and the irradiance from the same chain.
-bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, TextureRender& prefiltered, TextureRender* irradiance){
+// Returns how many passes it takes, 0 on failure, and draws those from firstPass to lastPass.
+int RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, EnvironmentChain& chain, TextureRender& prefiltered, TextureRender* irradiance, int firstPass, int lastPass){
     loadProbeFilter();
     if (!probeFilterLoaded)
-        return false;
+        return 0;
 
     const int size = IBLEnvironment::SPECULAR_BASE_SIZE;
     const int levels = IBLEnvironment::SPECULAR_MIPS;
@@ -2680,20 +2729,23 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
                 mapLevels > 1 ? TextureFilter::LINEAR_MIPMAP_LINEAR : TextureFilter::LINEAR, TextureFilter::LINEAR,
                 TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, format, mapLevels);
     };
-    if (!probeSourceMap.isCreated() || probeSourceSize != sourceSize || probeSourceMap.getColorFormat() != format){
-        probeSourceMap.destroyTexture();
-        probeReduceMap.destroyTexture();
-        if (!createMap(probeSourceMap, sourceSize, sourceLevels) || !createMap(probeReduceMap, sourceSize, sourceLevels))
-            return false;
-        probeSourceSize = sourceSize;
+    if (!chain.map.isCreated() || chain.size != sourceSize || chain.map.getColorFormat() != format){
+        destroyEnvironmentChain(chain);
+        if (!createMap(chain.map, sourceSize, sourceLevels) || !createMap(chain.reduced, sourceSize, sourceLevels))
+            return 0;
+        chain.size = sourceSize;
     }
     if (!createMap(prefiltered, size, levels))
-        return false;
+        return 0;
     if (irradiance && !createMap(*irradiance, IBLEnvironment::IRRADIANCE_SIZE, 1))
-        return false;
+        return 0;
 
+    int passes = 0;
     ShaderData& sd = probeFilterShader.get()->shaderData;
     auto filterPass = [&](TextureRender& target, TextureRender& source, int level, int face){
+        const int pass = passes++;
+        if (pass < firstPass || pass >= lastPass)
+            return;
         probeFilterPassRender.startRenderPass(&target, (size_t)face, level);
         if (probeFilterRender.beginDraw(PIP_RTT_COLORONLY)){
             probeFilterRender.addTexture(sd.getTextureIndex(TextureShaderType::PROBESOURCE), ShaderStageType::FRAGMENT, &source);
@@ -2714,12 +2766,12 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         }
     };
 
-    // each level is a 2x2 box of the one above, reduced into probeReduceMap and
+    // each level is a 2x2 box of the one above, reduced into chain.reduced and
     // copied back, as a pass can't sample the texture it renders to
-    downsampleLevel(probeSourceMap, capture, 0, 0, captureSize);
+    downsampleLevel(chain.map, capture, 0, 0, captureSize);
     for (int level = 1; level < sourceLevels; level++){
-        downsampleLevel(probeReduceMap, probeSourceMap, level, level - 1, sourceSize);
-        downsampleLevel(probeSourceMap, probeReduceMap, level, level, sourceSize);
+        downsampleLevel(chain.reduced, chain.map, level, level - 1, sourceSize);
+        downsampleLevel(chain.map, chain.reduced, level, level, sourceSize);
     }
 
     for (int level = 0; level < levels; level++){
@@ -2727,7 +2779,7 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         for (int face = 0; face < 6; face++){
             fs_probe_filter.params = Vector4(roughness, (float)face, 64.0f, 0.0f);
             fs_probe_filter.source = Vector4((float)(size >> level), (float)sourceSize, (float)sourceLevels, 0.0f);
-            filterPass(prefiltered, probeSourceMap, level, face);
+            filterPass(prefiltered, chain.map, level, face);
         }
     }
 
@@ -2735,11 +2787,11 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         for (int face = 0; face < 6; face++){
             fs_probe_filter.params = Vector4(0.0f, (float)face, 128.0f, 2.0f);
             fs_probe_filter.source = Vector4((float)IBLEnvironment::IRRADIANCE_SIZE, (float)sourceSize, (float)sourceLevels, 0.0f);
-            filterPass(*irradiance, probeSourceMap, 0, face);
+            filterPass(*irradiance, chain.map, 0, face);
         }
     }
 
-    return true;
+    return passes;
 }
 
 void RenderSystem::initShadowAtlasRects(){
