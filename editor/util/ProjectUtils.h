@@ -184,9 +184,9 @@ public:
     // Returns the command (caller must add it to CommandHandle) or nullptr if invalid.
     static Command* buildDeleteTileCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int tileIndex);
 
-    // Builds a PropertyCmd that removes the instance at instanceIndex from an InstancedMeshComponent.
+    // Builds a PropertyCmd that removes the instances at the indices from an InstancedMeshComponent.
     // Returns the command (caller must add it to CommandHandle) or nullptr if invalid.
-    static Command* buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex);
+    static Command* buildDeleteInstancesCmd(Project* project, uint32_t sceneId, Entity entity, std::vector<int> indices);
 
     // Builds a PropertyCmd that duplicates the instance at instanceIndex in an InstancedMeshComponent.
     // Returns the command (caller must add it to CommandHandle) or nullptr if invalid.

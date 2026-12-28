@@ -25,6 +25,7 @@
 
 #include "yaml-cpp/yaml.h"
 
+#include <cfloat>
 #include <filesystem>
 #include <chrono>
 #include <map>
@@ -132,6 +133,8 @@ namespace doriax::editor{
         Scene* scene = nullptr;
         SceneType sceneType;
         std::vector<Entity> entities;
+        // a click in the viewport passes these and their children
+        std::set<Entity> unselectableEntities;
         Entity mainCamera = NULL_ENTITY;
         Entity defaultCamera = NULL_ENTITY;
         // copy of the camera of the parent scene that shows this one inline
@@ -533,8 +536,17 @@ namespace doriax::editor{
         AABB getEntityWorldAABB(Scene* scene, Entity entity, Scene* mainScene, const CameraComponent* billboardView) const;
         // showsGuides: icons, bones and occluders of the scene
         AABB getEntityLocalAABB(Scene* scene, Entity entity, bool showsGuides = true, const CameraComponent* billboardView = nullptr) const;
+        struct RayHit {
+            Entity entity = NULL_ENTITY;
+            int instance = -1;
+            float distance = FLT_MAX;
+            size_t index = 0;
+        };
         // render: the scene's view, whose hidden gizmos are skipped
-        Entity findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, float& distance, size_t& index, const SceneRender* render = nullptr) const;
+        void findBestEntityByRay(const std::vector<Entity>& entities, Scene* scene, const Ray& ray, Scene* mainScene, SceneType sceneType, const CameraComponent& view, const SceneRender* render, bool selectableOnly, bool precise, RayHit& best) const;
+        // FLT_MAX for a miss, false when only the GPU knows the shape
+        bool raycastMesh(Scene* scene, Entity entity, const Matrix4& matrix, const Ray& ray, float& nearest) const;
+        bool raycastShape(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view, float& nearest, int& instance) const;
         bool selectEntitiesInRect(uint32_t sceneId, const std::vector<Entity>& entities, Scene* scene, const CameraComponent& view, Vector2 start, Vector2 end, bool inlineChild = false);
         uint32_t selectedScene;
         uint32_t selectedSceneForProperties;
@@ -551,13 +563,12 @@ namespace doriax::editor{
         // isTempProject() cache
         mutable std::filesystem::path tempCheckPath;
         mutable bool tempCheckResult = false;
-        // world triangles of the meshes a drag is inside of
-        struct InnerHitMesh {
+        // triangles of the meshes under the mouse
+        struct RayMesh {
             uint64_t signature = 0;
-            Matrix4 matrix;
             std::vector<Vector3> corners;
         };
-        mutable std::map<std::pair<const Scene*, Entity>, InnerHitMesh> innerHitMeshes;
+        mutable std::map<std::pair<const Scene*, Entity>, RayMesh> rayMeshes;
         bool resourcesFocused;
         std::map<MaterialLinkKey, MaterialLinkEntry> materialFileLinks;
         std::chrono::steady_clock::time_point lastMaterialRefreshTime;
@@ -1200,12 +1211,14 @@ namespace doriax::editor{
         // The scene, its ancestors and their descendants
         std::vector<uint32_t> getRelatedScenes(uint32_t sceneId);
 
-        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr);
+        // precise: by the triangles of a mesh, not by its box
+        Entity findObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId = nullptr, bool selectableOnly = false, bool precise = false, int* outInstance = nullptr);
         // where a ray from inside the box meets the mesh or leaves
         float getInnerHitDistance(Scene* scene, Entity entity, const Ray& ray, const AABB& aabb) const;
-        void clearInnerHitMeshes();
+        void clearRayMeshes();
         // A viewport click only lands on entities with a Transform and bounds of their own
         bool isEntityPickable(uint32_t sceneId, Entity entity) const;
+        static bool isEntitySelectable(const SceneProject* sceneProject, Entity entity);
 
         bool selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed);
         bool selectObjectsByRect(uint32_t sceneId, Vector2 start, Vector2 end);

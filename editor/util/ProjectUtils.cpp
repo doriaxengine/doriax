@@ -2955,21 +2955,31 @@ void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* 
     setTileFrames(multiCmd, project, sceneId, entity, tilemap, frames);
 }
 
-editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex) {
+editor::Command* editor::ProjectUtils::buildDeleteInstancesCmd(Project* project, uint32_t sceneId, Entity entity, std::vector<int> indices) {
     SceneProject* sceneProject = project->getScene(sceneId);
     if (!sceneProject || !sceneProject->scene) {
         return nullptr;
     }
 
     InstancedMeshComponent* instmesh = sceneProject->scene->findComponent<InstancedMeshComponent>(entity);
-    if (!instmesh || instanceIndex >= instmesh->instances.size()) {
+    std::sort(indices.rbegin(), indices.rend());
+    if (!instmesh || indices.empty() || indices.front() >= (int)instmesh->instances.size()) {
         return nullptr;
     }
 
     std::vector<InstanceData> newInstances = instmesh->instances;
-    newInstances.erase(newInstances.begin() + instanceIndex);
+    for (int index : indices) newInstances.erase(newInstances.begin() + index);
 
-    auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances);
+    // back by undo, they are selected again and not the whole mesh
+    const size_t count = instmesh->instances.size();
+    auto reselect = [=](){
+        SceneProject* sceneProject = project->getScene(sceneId);
+        const InstancedMeshComponent* instmesh = sceneProject->scene->findComponent<InstancedMeshComponent>(entity);
+        if (!sceneProject->sceneRender || !instmesh || instmesh->instances.size() != count) return;
+        for (int index : indices) sceneProject->sceneRender->selectInstance(entity, index, true);
+    };
+
+    auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances, reselect);
     editor::Command::seal(cmd);
     return cmd;
 }

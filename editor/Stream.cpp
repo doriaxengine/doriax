@@ -2947,6 +2947,7 @@ std::unordered_set<Entity> getSceneReferences(const editor::Project* project, co
         if (!members.count(entity)) addReferences(sceneProject->scene, entity, nullptr, references);
     }
     references.insert(sceneProject->mainCamera);
+    references.insert(sceneProject->unselectableEntities.begin(), sceneProject->unselectableEntities.end());
     return references;
 }
 
@@ -3148,6 +3149,12 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
         root["entities"] = YAML::Node();
     }
 
+    for (Entity entity : sceneProject->unselectableEntities) {
+        if (sceneProject->scene->isEntityCreated(entity)) {
+            root["unselectableEntities"].push_back(entity);
+        }
+    }
+
     return root;
 }
 
@@ -3257,6 +3264,11 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         for (const auto& entry : node["imports"]) {
             sceneProject->imports[entry.first.as<std::string>()] = entry.second.as<std::string>();
         }
+    }
+
+    sceneProject->unselectableEntities.clear();
+    for (const auto& entityNode : node["unselectableEntities"]) {
+        sceneProject->unselectableEntities.insert(entityNode.as<Entity>());
     }
 }
 

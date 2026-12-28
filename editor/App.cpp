@@ -840,7 +840,8 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "Q    2D gizmo (2D scenes)\n"
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
-                "F / Home    Frame selection / all objects (3D)\n\n"
+                "F / Home    Frame selection / all objects (3D)\n"
+                "Ctrl+Shift+Click    Precise selection (3D)\n\n"
                 "F1    Documentation" + pluginShortcuts,
                 "While a running scene has the keyboard, only the playback keys stay with the editor. "
                 "On macOS, menu shortcuts use Command instead of Ctrl.");
@@ -1943,6 +1944,9 @@ void editor::App::deleteSelection() {
 
     // Check if a tile is selected — delete it instead of the entity
     SceneProject* sp = project.getScene(targetSceneId);
+    std::vector<Entity> selectedEntities = project.getSelectedEntities(targetSceneId);
+    CommandHistory* history = CommandHandle::get(sceneId);
+    const size_t historyStart = history->getIndex();
     bool tileDeleted = false;
     bool instanceDeleted = false;
     if (sp && sp->sceneRender) {
@@ -1951,37 +1955,35 @@ void editor::App::deleteSelection() {
         if (tileIdx >= 0) {
             Command* deleteCmd = ProjectUtils::buildDeleteTileCmd(&project, targetSceneId, tileEntity, (unsigned int)tileIdx);
             if (deleteCmd) {
-                CommandHandle::get(sceneId)->addCommand(deleteCmd);
+                history->addCommand(deleteCmd);
                 sp->sceneRender->clearTileSelection();
                 tileDeleted = true;
             }
         }
 
-        int instIdx = sp->sceneRender->getSelectedInstanceIndex();
-        Entity instEntity = sp->sceneRender->getSelectedInstanceEntity();
-        if (!tileDeleted && instIdx >= 0) {
-            Command* deleteCmd = ProjectUtils::buildDeleteInstanceCmd(&project, targetSceneId, instEntity, (unsigned int)instIdx);
-            if (deleteCmd) {
-                CommandHandle::get(sceneId)->addCommand(deleteCmd);
-                sp->sceneRender->clearInstanceSelection();
-                instanceDeleted = true;
+        if (!tileDeleted) {
+            sp->sceneRender->pruneInstanceSelection(selectedEntities);
+            std::map<Entity, std::vector<int>> instances;
+            for (const SelectedInstance& selected : sp->sceneRender->getSelectedInstances()) instances[selected.entity].push_back(selected.index);
+            for (const auto& [entity, indices] : instances) {
+                history->addCommand(ProjectUtils::buildDeleteInstancesCmd(&project, targetSceneId, entity, indices));
+                selectedEntities.erase(std::remove(selectedEntities.begin(), selectedEntities.end(), entity), selectedEntities.end());
             }
+            sp->sceneRender->clearInstanceSelection();
+            instanceDeleted = !instances.empty();
         }
     }
 
-    if (!tileDeleted && !instanceDeleted) {
-        const std::vector<Entity>& selectedEntities = project.getSelectedEntities(targetSceneId);
-
-        if (!selectedEntities.empty()) {
-            CommandHandle::get(sceneId)->addCommandNoMerge(new DeleteEntityCmd(&project, targetSceneId, selectedEntities));
-        } else {
-            if (selectedSceneForProperties != NULL_PROJECT_SCENE &&
-                selectedSceneForProperties != sceneId &&
-                project.hasChildScene(sceneId, selectedSceneForProperties)) {
-                    CommandHandle::get(sceneId)->addCommandNoMerge(new RemoveChildSceneCmd(&project, sceneId, selectedSceneForProperties));
-            }
+    if (!tileDeleted && !selectedEntities.empty()) {
+        history->addCommandNoMerge(new DeleteEntityCmd(&project, targetSceneId, selectedEntities));
+    } else if (!tileDeleted && !instanceDeleted) {
+        if (selectedSceneForProperties != NULL_PROJECT_SCENE &&
+            selectedSceneForProperties != sceneId &&
+            project.hasChildScene(sceneId, selectedSceneForProperties)) {
+                history->addCommandNoMerge(new RemoveChildSceneCmd(&project, sceneId, selectedSceneForProperties));
         }
     }
+    history->groupFrom(historyStart);
 }
 
 void editor::App::duplicateSelection() {

@@ -10929,8 +10929,7 @@ void editor::Properties::drawInstancedMeshComponent(ComponentType cpType, SceneP
         std::string instanceLabel = "[" + std::to_string(i) + "] Instance " + std::to_string(i);
 
         bool isInstanceSelected = sceneProject->sceneRender &&
-            sceneProject->sceneRender->getSelectedInstanceIndex() == (int)i &&
-            sceneProject->sceneRender->getSelectedInstanceEntity() == entities[0];
+            sceneProject->sceneRender->hasSelectedInstance(entities[0], (int)i);
 
         // sub-selected in the scene viewport: same marking as occluder points
         if (isInstanceSelected) {

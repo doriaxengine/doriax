@@ -28,6 +28,7 @@
 #include "command/type/ImportEntityBundleCmd.h"
 #include "command/type/RemoveEntityFromBundleCmd.h"
 #include "command/type/AddEntityToBundleCmd.h"
+#include "command/type/SetEntitySelectableCmd.h"
 #include "command/type/SetMainCameraCmd.h"
 #include "util/CameraTextureLink.h"
 #include "util/EntityPayload.h"
@@ -53,6 +54,22 @@ static bool hasScripts(Scene* scene, Entity entity) {
 static bool isOnDemand(Scene* scene, Entity entity) {
     BundleComponent* bundle = scene->findComponent<BundleComponent>(entity);
     return bundle && bundle->onDemand;
+}
+
+// under: a fainter icon below the first one
+static void drawNodeMark(const char* icon, const char* under = nullptr) {
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::PushStyleColor(ImGuiCol_Text, editor::Theme::Colors::TreeMarkText);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y * 0.5f);
+    ImGui::SetWindowFontScale(0.7f);
+    if (under) {
+        ImVec2 pos = ImGui::GetCursorScreenPos();
+        pos.x += (ImGui::CalcTextSize(icon).x - ImGui::CalcTextSize(under).x) * 0.5f;
+        ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text, 0.5f), under);
+    }
+    ImGui::TextUnformatted(icon);
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::PopStyleColor();
 }
 
 // Collapsed bundle roots also show the script icon when any child has a script
@@ -324,9 +341,7 @@ void editor::Structure::clearSubSelectionForEntity(uint32_t sceneId, Entity enti
         return;
     }
 
-    if (sceneProject->sceneRender->getSelectedInstanceEntity() == entity) {
-        sceneProject->sceneRender->clearInstanceSelection();
-    }
+    sceneProject->sceneRender->clearInstanceSelection(entity);
     if (sceneProject->sceneRender->getSelectedTileEntity() == entity) {
         sceneProject->sceneRender->clearTileSelection();
     }
@@ -1736,7 +1751,9 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
             }
 
             ImGui::Separator();
-            bool entityDeleted = false;
+            // a script may destroy it with the menu open
+            const SceneProject* menuScene = project->getSelectedScene();
+            bool entityDeleted = !node.isScene && menuScene && !menuScene->scene->isEntityCreated(node.id);
             if (ImGui::MenuItem(ICON_FA_COPY"  Duplicate", "Ctrl+D", false, !node.isScene && !node.isLocked)){
                 std::vector<Entity> entitiesToDuplicate = getTopLevelSelectedEntities(node.id, true);
                 CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new DuplicateEntityCmd(project, project->getSelectedSceneId(), entitiesToDuplicate));
@@ -1748,7 +1765,21 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
             if (!entityDeleted && !node.isScene && node.hasTransform) {
                 SceneProject* selectedScene = project->getSelectedScene();
 
+                // the clicked entity goes with its selection
+                std::vector<Entity> targets = {node.id};
+                if (selectedScene && project->isSelectedEntity(selectedScene->id, node.id)) targets = project->getSelectedEntities(selectedScene->id);
+
                 if (selectedScene && selectedScene->scene) {
+                    const Transform* transform = selectedScene->scene->findComponent<Transform>(node.id);
+                    const bool parentSelectable = !transform || Project::isEntitySelectable(selectedScene, transform->parent);
+                    const bool canChange = parentSelectable && selectedScene->playState == ScenePlayState::STOPPED;
+                    if (ImGui::MenuItem(ICON_FA_ARROW_POINTER "  Selectable", nullptr, parentSelectable && !node.unselectable, canChange)) {
+                        CommandHandle::get(selectedScene->id)->addCommand(new SetEntitySelectableCmd(project, selectedScene->id, targets, node.unselectable));
+                    }
+                    if (!canChange && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                        ImGui::SetTooltip(parentSelectable ? "Stop the scene to change it" : "Its parent is not selectable");
+                    }
+
                     ModelComponent* model = selectedScene->scene->findComponent<ModelComponent>(node.id);
                     if (model && !model->filename.empty()) {
                         ImGui::Separator();
@@ -1809,10 +1840,6 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                     Scene* scene = selectedScene->scene;
                     const uint32_t sceneId = selectedScene->id;
                     const bool is3D = selectedScene->sceneType == SceneType::SCENE_3D;
-
-                    // the clicked entity goes with its selection
-                    std::vector<Entity> targets = {node.id};
-                    if (project->isSelectedEntity(sceneId, node.id)) targets = project->getSelectedEntities(sceneId);
 
                     auto has = [scene](Entity entity, ComponentId component) {
                         return scene->getSignature(entity).test(component);
@@ -2012,46 +2039,25 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
     }
 
     if (node.isMainCamera) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::TreeMarkText);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y * 0.5f);
-        ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(ICON_FA_EYE);
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopStyleColor();
+        drawNodeMark(ICON_FA_EYE);
     }
 
     if (node.hasScript || (node.hasChildScript && !nodeOpen)) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::TreeMarkText);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y * 0.5f);
-        ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(ICON_FA_FILE_CODE);
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopStyleColor();
+        drawNodeMark(ICON_FA_FILE_CODE);
     }
 
     if (node.onDemand) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::TreeMarkText);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y * 0.5f);
-        ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(ICON_FA_DOWNLOAD);
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopStyleColor();
+        drawNodeMark(ICON_FA_DOWNLOAD);
         ImGui::SetItemTooltip("Loaded on demand");
     }
 
+    if (node.unselectable) {
+        drawNodeMark(ICON_FA_SLASH, ICON_FA_ARROW_POINTER);
+        ImGui::SetItemTooltip("Not selectable in the Scene view");
+    }
+
     if (instanceCount > 0) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Colors::TreeMarkText);
-        if (!node.isMainCamera) {
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y * 0.5f);
-        }
-        ImGui::SetWindowFontScale(0.7f);
-        ImGui::TextUnformatted(ICON_FA_CLONE);
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopStyleColor();
+        drawNodeMark(ICON_FA_CLONE);
         ImGui::SetItemTooltip("%zu instance%s", instanceCount, instanceCount == 1 ? "" : "s");
     }
 
@@ -2333,6 +2339,7 @@ void editor::Structure::rebuildEntityTree(SceneProject* sceneProject, TreeNode& 
                     enode.isBone = signature.test(childScene->scene->getComponentId<BoneComponent>());
                     enode.isBundleRoot = signature.test(childScene->scene->getComponentId<BundleComponent>());
                     enode.hasTransform = true;
+                    enode.unselectable = childScene->unselectableEntities.count(entity) > 0;
                     enode.isLocked = ProjectUtils::isEntityLocked(childScene->scene, entity, childOwnedEntities);
                     enode.order = order++;
                     enode.name = childScene->scene->getEntityName(entity);
@@ -2465,6 +2472,7 @@ void editor::Structure::rebuildEntityTree(SceneProject* sceneProject, TreeNode& 
             child.onDemand = isOnDemand(sceneProject->scene, entity);
             child.isBone = signature.test(sceneProject->scene->getComponentId<BoneComponent>());
             child.hasTransform = true;
+            child.unselectable = sceneProject->unselectableEntities.count(entity) > 0;
             child.isPlayCreated = cachedPlayCreatedEntities.count(entity) > 0;
             child.isLocked = child.isPlayCreated
                 || ProjectUtils::isEntityLocked(sceneProject->scene, entity, ownedEntities)

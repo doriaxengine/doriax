@@ -103,24 +103,27 @@ static float getLargestScale(const Vector3& scale){
     return std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
 }
 
-// where the distance fade ends, negative without one
-static float getFadeEnd(const InstancedMeshComponent& instmesh, const MeshComponent& mesh){
+// the size the distance fade leaves, the eye in model space
+static float getFadeScale(const InstancedMeshComponent& instmesh, const MeshComponent& mesh, const InstanceData& inst, const Vector3& localEye){
     if (!instmesh.distanceFade || !(instmesh.fadeEnd > instmesh.fadeStart) || instmesh.fadeEnd < 0.0f ||
         !std::isfinite(instmesh.fadeStart) || !std::isfinite(instmesh.fadeEnd)){
-        return -1.0f;
+        return 1.0f;
     }
     for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
         const PrimitiveType primitive = mesh.submeshes[s].primitiveType;
-        if (primitive != PrimitiveType::TRIANGLES && primitive != PrimitiveType::TRIANGLE_STRIP) return -1.0f;
+        if (primitive != PrimitiveType::TRIANGLES && primitive != PrimitiveType::TRIANGLE_STRIP) return 1.0f;
     }
-    return instmesh.fadeEnd;
+    const float distance = std::hypot(inst.position.x - localEye.x, inst.position.z - localEye.z);
+    return std::clamp((instmesh.fadeEnd - distance) / (instmesh.fadeEnd - instmesh.fadeStart), 0.0f, 1.0f);
 }
 
-// past the end of the distance fade, the eye in model space
-static bool isInstanceFadedOut(float fadeEnd, const InstanceData& inst, const Vector3& localEye){
-    const float dx = inst.position.x - localEye.x;
-    const float dz = inst.position.z - localEye.z;
-    return fadeEnd >= 0.0f && dx * dx + dz * dz > fadeEnd * fadeEnd;
+static AABB getInstanceAABB(const MeshComponent& mesh){
+    const AABB& aabb = mesh.verticesAABB;
+    if (aabb.isNull() || (aabb.getMinimum() == Vector3::ZERO && aabb.getMaximum() == Vector3::ZERO)){
+        // Fallback to a small unit cube around origin so the instance is still selectable
+        return AABB(Vector3(-0.5f, -0.5f, -0.5f), Vector3(0.5f, 0.5f, 0.5f));
+    }
+    return aabb;
 }
 
 AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const CameraComponent& view, bool local){
@@ -131,12 +134,11 @@ AABB editor::SceneRender::getBillboardsAABB(Scene* scene, Entity entity, const C
     const Vector3 localEye = transform.modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
     const Matrix4 rotation = (transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view)).getRotationMatrix();
     const size_t count = std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
-    const float fadeEnd = getFadeEnd(instmesh, mesh);
 
     AABB aabb;
     for (size_t i = 0; i < count; i++){
         const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
+        if (!inst.visible || getFadeScale(instmesh, mesh, inst, localEye) == 0.0f) continue;
         aabb.merge(Matrix4::translateMatrix(inst.position) * rotation * Matrix4::scaleMatrix(inst.scale) * mesh.verticesAABB);
     }
     if (local || aabb.isNull()) return aabb;
@@ -869,6 +871,10 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
     CameraComponent& cameracomp = scene->getComponent<CameraComponent>(cameraEntity);
     Transform& cameratransform = scene->getComponent<Transform>(cameraEntity);
 
+    pruneInstanceSelection(selEntities);
+    const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+    const int selectedInstanceIndex = getSelectedInstanceIndex();
+
     // TODO: avoid get gizmo position and rotation every frame
     Vector3 gizmoPosition;
     Quaternion gizmoRotation;
@@ -919,11 +925,17 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
                 gizmoRotation = transform->worldRotation;
             }
 
-            selBB.push_back(getFamilyVisualOBB(scene, entity, selectionOffset));
+            if (!hasSelectedInstance(entity)){
+                selBB.push_back(getFamilyVisualOBB(scene, entity, selectionOffset));
+            }
 
             totalSelBB.enclose(getOBB(scene, entity, false));
         }
 
+    }
+
+    for (const SelectedInstance& selected : selectedInstances){
+        selBB.push_back(getInstanceOBB(selected.entity, selected.index, true));
     }
 
     toolslayer.setShowAnchorGizmo(showAnchorGizmo);
@@ -1016,9 +1028,6 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
                     Quaternion instWorldRotation = getInstanceWorldRotation(*instTransform, *instmesh, inst);
                     Vector3 instCenter = instOBB.getCenter();
                     toolslayer.updateGizmo(camera, instCenter, instWorldRotation, computeGizmoScale(instCenter), instOBB, mouseRay, mouseClicked, anchorData, anchorArea);
-                    // Replace selection outline with the instance OBB
-                    selBB.clear();
-                    selBB.push_back(instOBB);
                 }
             }
         }
@@ -1115,6 +1124,8 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
 
     // no editing while playing, hiding also clears the hovered side
     if (terrainEditing || tilemapEditing || isPlaying){
+        toolslayer.setGizmoVisible(false);
+    }else if (selectedInstances.size() > 1 || (multipleEntitiesSelected && !selectedInstances.empty())){
         toolslayer.setGizmoVisible(false);
     }else if (toolslayer.getGizmoSelected() == GizmoSelected::OBJECT2D && !sameRotation){
         toolslayer.setGizmoVisible(false);
@@ -1329,6 +1340,8 @@ void editor::SceneRender::mouseClickEvent(float x, float y, std::vector<Entity> 
         }
 
         // Store instance start state for instance sub-selection drag
+        const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+        const int selectedInstanceIndex = getSelectedInstanceIndex();
         if (selectedInstanceIndex >= 0 && selEntities.size() == 1 && selEntities[0] == selectedInstanceEntity){
             InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selectedInstanceEntity);
             Transform* instTransform = scene->findComponent<Transform>(selectedInstanceEntity);
@@ -1570,6 +1583,8 @@ void editor::SceneRender::mouseDragEvent(float x, float y, float origX, float or
 
             SceneProject* sceneProject = project->getScene(sceneId);
 
+            const Entity selectedInstanceEntity = getSelectedInstanceEntity();
+            const int selectedInstanceIndex = getSelectedInstanceIndex();
             bool isInstanceDrag = selectedInstanceIndex >= 0 && selEntities.size() == 1
                                   && entity == selectedInstanceEntity
                                   && scene->findComponent<InstancedMeshComponent>(entity) != nullptr;
@@ -2856,14 +2871,31 @@ OBB editor::SceneRender::getTileOBB(Entity entity, int tileIndex, bool visual){
                   : transform.modelMatrix * tileAABB.getOBB();
 }
 
-void editor::SceneRender::selectInstance(Entity entity, int instanceIndex){
-    selectedInstanceEntity = entity;
-    selectedInstanceIndex = instanceIndex;
+bool editor::SceneRender::hasSelectedInstance(Entity entity, int instanceIndex) const{
+    return std::any_of(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        return selected.entity == entity && (instanceIndex < 0 || selected.index == instanceIndex);
+    });
 }
 
-void editor::SceneRender::clearInstanceSelection(){
-    selectedInstanceEntity = 0;
-    selectedInstanceIndex = -1;
+void editor::SceneRender::selectInstance(Entity entity, int instanceIndex, bool additive){
+    if (!additive) selectedInstances.clear();
+    if (hasSelectedInstance(entity, instanceIndex)) return;
+    selectedInstances.push_back({entity, instanceIndex, scene->getComponent<InstancedMeshComponent>(entity).instances.size()});
+}
+
+void editor::SceneRender::pruneInstanceSelection(const std::vector<Entity>& selEntities){
+    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selected.entity);
+        // with one added or removed, the indices may be of others
+        return !instmesh || instmesh->instances.size() != selected.count ||
+            std::find(selEntities.begin(), selEntities.end(), selected.entity) == selEntities.end();
+    }), selectedInstances.end());
+}
+
+void editor::SceneRender::clearInstanceSelection(Entity entity){
+    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        return entity == NULL_ENTITY || selected.entity == entity;
+    }), selectedInstances.end());
 }
 
 Quaternion editor::SceneRender::getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const{
@@ -2875,6 +2907,21 @@ Quaternion editor::SceneRender::getInstanceWorldRotation(const Transform& transf
     return transform.worldRotation * inst.rotation;
 }
 
+Matrix4 editor::SceneRender::getInstanceMatrix(Scene* scene, Entity entity, int instanceIndex, const CameraComponent& view){
+    const InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+
+    const InstanceData& inst = instmesh.instances[instanceIndex];
+    Quaternion rotation = inst.rotation;
+    if (instmesh.instancedBillboard){
+        // turned to this view's camera, not to an inline parent's
+        rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, view);
+    }
+    return transform.modelMatrix * (Matrix4::translateMatrix(inst.position)
+                                    * rotation.getRotationMatrix()
+                                    * Matrix4::scaleMatrix(inst.scale));
+}
+
 OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool visual){
     if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return OBB();
     if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return OBB();
@@ -2882,69 +2929,78 @@ OBB editor::SceneRender::getInstanceOBB(Entity entity, int instanceIndex, bool v
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
     MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
-    Transform& transform = scene->getComponent<Transform>(entity);
 
     if (instanceIndex < 0 || instanceIndex >= (int)instmesh.instances.size()) return OBB();
 
-    const InstanceData& inst = instmesh.instances[instanceIndex];
-    Quaternion rotation = inst.rotation;
-    if (instmesh.instancedBillboard){
-        // turned to this view's camera, not to an inline parent's
-        const CameraComponent& viewCamera = scene->getComponent<CameraComponent>(camera->getEntity());
-        rotation = transform.worldRotation.inverse() * RenderSystem::getInstancedBillboardRotation(instmesh, viewCamera);
-    }
-    Matrix4 instanceMatrix = Matrix4::translateMatrix(inst.position)
-                             * rotation.getRotationMatrix()
-                             * Matrix4::scaleMatrix(inst.scale);
+    const CameraComponent& view = scene->getComponent<CameraComponent>(camera->getEntity());
+    const Vector3 localEye = scene->getComponent<Transform>(entity).modelMatrix.inverse() * (view.viewMatrix.inverse() * Vector3::ZERO);
+    const float fade = getFadeScale(instmesh, mesh, instmesh.instances[instanceIndex], localEye);
+    const Matrix4 instanceMatrix = getInstanceMatrix(scene, entity, instanceIndex, view) * Matrix4::scaleMatrix(Vector3(fade, fade, fade));
+    const AABB localAABB = getInstanceAABB(mesh);
 
-    AABB localAABB = mesh.verticesAABB;
-    if (localAABB.isNull() || (localAABB.getMinimum() == Vector3::ZERO && localAABB.getMaximum() == Vector3::ZERO)){
-        // Fallback to a small unit cube around origin so the instance is still selectable
-        localAABB = AABB(Vector3(-0.5f, -0.5f, -0.5f), Vector3(0.5f, 0.5f, 0.5f));
-    }
-
-    return visual ? transformAABBPreservingShear(transform.modelMatrix * instanceMatrix, localAABB)
-                  : (transform.modelMatrix * instanceMatrix) * localAABB.getOBB();
+    return visual ? transformAABBPreservingShear(instanceMatrix, localAABB)
+                  : instanceMatrix * localAABB.getOBB();
 }
 
 int editor::SceneRender::hitTestInstance(Entity entity, float x, float y){
-    if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return -1;
-    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return -1;
-    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return -1;
+    const CameraComponent& view = scene->getComponent<CameraComponent>(camera->getEntity());
+    const std::vector<InstanceHit> hits = hitTestInstances(scene, entity, camera->screenToRay(x, y), view);
+    const auto nearest = std::min_element(hits.begin(), hits.end(), [](const InstanceHit& a, const InstanceHit& b){ return a.distance < b.distance; });
+    return nearest == hits.end() ? -1 : nearest->index;
+}
+
+float editor::SceneRender::getBoxExit(const Ray& ray, const AABB& aabb){
+    const Vector3 origin = ray.getOrigin();
+    const Vector3 direction = ray.getDirection();
+    float exit = FLT_MAX;
+    for (int i = 0; i < 3; i++){
+        if (direction[i] != 0.0f){
+            const float side = (direction[i] > 0.0f) ? aabb.getMaximum()[i] : aabb.getMinimum()[i];
+            exit = std::min(exit, (side - origin[i]) / direction[i]);
+        }
+    }
+    return exit;
+}
+
+std::vector<editor::InstanceHit> editor::SceneRender::hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view){
+    std::vector<InstanceHit> hits;
+    if (!scene->getComponentArray<InstancedMeshComponent>()->hasEntity(entity)) return hits;
+    if (!scene->getComponentArray<MeshComponent>()->hasEntity(entity)) return hits;
+    if (!scene->getComponentArray<Transform>()->hasEntity(entity)) return hits;
+    if (!scene->getComponent<Transform>(entity).visibleInHierarchy) return hits;
 
     InstancedMeshComponent& instmesh = scene->getComponent<InstancedMeshComponent>(entity);
     const Transform& transform = scene->getComponent<Transform>(entity);
 
-    Ray ray = camera->screenToRay(x, y);
-
     // the distance cuts the render system makes
-    const Vector3 eye = scene->getComponent<Transform>(camera->getEntity()).worldPosition;
+    const Vector3 eye = view.viewMatrix.inverse() * Vector3::ZERO;
     const Vector3 localEye = transform.modelMatrix.inverse() * eye;
     const bool limitDistance = instmesh.cullInstances && std::isfinite(instmesh.cullDistance) && instmesh.cullDistance > 0.0f;
     const MeshComponent& mesh = scene->getComponent<MeshComponent>(entity);
     const float radius = mesh.verticesAABB.getHalfSize().length() * getLargestScale(transform.worldScale);
-    const float fadeEnd = getFadeEnd(instmesh, mesh);
+    const AABB aabb = getInstanceAABB(mesh);
 
     // Only instances within maxInstances are actually rendered, so restrict picking to them.
     int renderedCount = (int)std::min<size_t>(instmesh.instances.size(), instmesh.maxInstances);
 
-    int bestIndex = -1;
-    float bestDistance = FLT_MAX;
     for (int i = 0; i < renderedCount; i++){
         const InstanceData& inst = instmesh.instances[i];
-        if (!inst.visible || isInstanceFadedOut(fadeEnd, inst, localEye)) continue;
-        OBB instOBB = getInstanceOBB(entity, i);
-        if (instOBB.isNull()) continue;
-        if (limitDistance && (instOBB.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
-        RayReturn rr = ray.intersects(instOBB);
-        if (rr && rr.distance < bestDistance){
-            bestDistance = rr.distance;
-            bestIndex = i;
-        }
+        const float fade = getFadeScale(instmesh, mesh, inst, localEye);
+        if (!inst.visible || fade == 0.0f) continue;
+        Matrix4 matrix = getInstanceMatrix(scene, entity, i, view);
+        if (limitDistance && (matrix * aabb.getCenter() - eye).length() - radius * getLargestScale(inst.scale) > instmesh.cullDistance) continue;
+        matrix = matrix * Matrix4::scaleMatrix(Vector3(fade, fade, fade));
+
+        // a flattened one has no inverse, its OBB will do
+        const bool flat = matrix.determinant() == 0.0f;
+        const Matrix4 inverse = flat ? Matrix4() : matrix.inverse();
+        const Ray localRay(inverse * ray.getOrigin(), inverse.linear() * ray.getDirection());
+        const RayReturn rr = flat ? ray.intersects(matrix * aabb.getOBB()) : localRay.intersects(aabb);
+        if (rr) hits.push_back({matrix, i, rr.distance, (rr.distance > 0.0f) ? rr.distance : getBoxExit(localRay, aabb)});
     }
 
-    return bestIndex;
+    std::stable_sort(hits.begin(), hits.end(), [](const InstanceHit& a, const InstanceHit& b){ return a.entry < b.entry; });
+    return hits;
 }
 
 void editor::SceneRender::setupCameraIcon(CameraObjects& co){
