@@ -3565,7 +3565,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v134: tall casters keep their shadows under a low directional light.
     // v135: the empty pixels of texts and images write no depth.
     // v136: GPU culling leaves out the instances that cannot shadow the view.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v136";
+    // v137: the base of a terrain has a blending height.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v137";
 }
 
 void editor::App::pushTabNotificationStyle(){

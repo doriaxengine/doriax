@@ -9528,10 +9528,14 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
     propertyRow(RowPropertyType::Vector2, cpType, "offset", "Offset", sceneProject, entities);
     endTable();
 
+    RowSettings settingsBlendHeight = settingsFloat;
+    settingsBlendHeight.help = "What the base counts as against the height maps of the layers. Lower it when a painted layer gives way to the base.";
+
     ImGui::SeparatorText("Texturing");
-    beginTable(cpType, getLabelSize("Detail Tiles"), "terrain_tiling");
+    beginTable(cpType, getLabelSize("Base Blend Height"), "terrain_tiling");
     propertyRow(RowPropertyType::FloatPositive, cpType, "textureBaseTiles", "Base Tiles", sceneProject, entities, settingsResolution);
     propertyRow(RowPropertyType::FloatPositive, cpType, "textureDetailTiles", "Detail Tiles", sceneProject, entities, settingsResolution);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "baseBlendHeight", "Base Blend Height", sceneProject, entities, settingsBlendHeight);
     endTable();
 
     ImGui::SeparatorText("Ranges");

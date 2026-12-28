@@ -150,6 +150,7 @@ namespace doriax{
 
         Texture materialMap;
         bool materialIndexMode = false;
+        float baseBlendHeight = 1; //what the base counts as against the height maps of the layers, 0 to 1
 
         std::vector<TerrainFoliageLayer> foliageLayers;
         // Runtime quality setting: scales every foliage layer's draw distances (1 = as authored)
@@ -227,13 +228,14 @@ namespace doriax{
         return (filter == TextureFilter::LINEAR) ? TextureFilter::LINEAR_MIPMAP_ANISOTROPIC : filter;
     }
 
-    // A layer with its own surface, or its own tiling, needs the wider terrain shader
+    // A layer with its own surface or tiling, or over a base with its own height, needs the
+    // wider terrain shader
     inline bool hasTerrainSurfaceLayers(const TerrainComponent& terrain){
         if (terrain.materialIndexMode){
             return true;
         }
         for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers){
-            if (layer.pbr || layer.uvScale != Vector2(1, 1) || layer.uvOffset != Vector2(0, 0)){
+            if (layer.pbr || layer.uvScale != Vector2(1, 1) || layer.uvOffset != Vector2(0, 0) || terrain.baseBlendHeight < 1){
                 return true;
             }
         }

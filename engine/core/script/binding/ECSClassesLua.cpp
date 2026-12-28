@@ -1283,6 +1283,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("maxHeight", &TerrainComponent::maxHeight, &TerrainComponent::maxHeight)
         .addProperty("textureBaseTiles", &TerrainComponent::textureBaseTiles, &TerrainComponent::textureBaseTiles)
         .addProperty("textureDetailTiles", &TerrainComponent::textureDetailTiles, &TerrainComponent::textureDetailTiles)
+        .addProperty("baseBlendHeight", &TerrainComponent::baseBlendHeight, &TerrainComponent::baseBlendHeight)
         // read each frame, only validated on a rebuild
         .addProperty("autoSetRanges", &TerrainComponent::autoSetRanges)
         .addProperty("ranges", &TerrainComponent::ranges)

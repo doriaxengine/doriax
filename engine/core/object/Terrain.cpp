@@ -276,6 +276,14 @@ int Terrain::getTextureDetailTiles() const{
     return (int)terrain.textureDetailTiles;
 }
 
+void Terrain::setBaseBlendHeight(float baseBlendHeight){
+    getComponent<TerrainComponent>().baseBlendHeight = baseBlendHeight;
+}
+
+float Terrain::getBaseBlendHeight() const{
+    return getComponent<TerrainComponent>().baseBlendHeight;
+}
+
 void Terrain::setRootGridSize(int rootGridSize){
     TerrainComponent& terrain = getComponent<TerrainComponent>();
     MeshComponent& mesh = getComponent<MeshComponent>();

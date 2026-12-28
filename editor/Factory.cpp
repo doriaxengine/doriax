@@ -1523,6 +1523,7 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
     code << ind << "terrain.resolution = " << formatFloat(terrain.resolution) << ";\n";
     code << ind << "terrain.textureBaseTiles = " << formatFloat(terrain.textureBaseTiles) << ";\n";
     code << ind << "terrain.textureDetailTiles = " << formatFloat(terrain.textureDetailTiles) << ";\n";
+    code << ind << "terrain.baseBlendHeight = " << formatFloat(terrain.baseBlendHeight) << ";\n";
     code << ind << "terrain.rootGridSize = " << formatInt(terrain.rootGridSize) << ";\n";
     code << ind << "terrain.levels = " << formatInt(terrain.levels) << ";\n";
     if (!terrain.ranges.empty()) {

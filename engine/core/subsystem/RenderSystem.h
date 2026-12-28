@@ -75,7 +75,7 @@ namespace doriax{
 		Vector4 colorFactor[MAX_TERRAIN_LAYERS]; // rgb = linear tint, w = 1 on a PBR layer
 		Vector4 uvTransform[MAX_TERRAIN_LAYERS]; // xy = detail tiling scale, zw = offset
 		Vector4 surface[MAX_TERRAIN_LAYERS];     // roughness, metallic, normal strength, occlusion strength
-		Vector4 slices[MAX_TERRAIN_LAYERS];      // color, normal and packed surface slice (-1 = none)
+		Vector4 slices[MAX_TERRAIN_LAYERS];      // color, normal and packed surface slice (-1 = none), w = height scale
 	} fs_terrain_layers_t;
 
 	typedef struct fs_reflection_probe_t {
@@ -1011,6 +1011,8 @@ namespace doriax{
 			// where a layer's normal and packed surface slices landed, -1 when it has none
 			std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
 			std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
+			// whether a layer's color has an alpha, which is its height without PBR
+			std::array<bool, MAX_TERRAIN_MATERIALS> colorAlpha;
 			// one sampler serves every slice, so its settings are part of what the cache holds
 			TextureFilter minFilter = TextureFilter::LINEAR;
 			TextureFilter magFilter = TextureFilter::LINEAR;

@@ -849,6 +849,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("resolution", &Terrain::getResolution, &Terrain::setResolution)
         .addProperty("textureBaseTiles", &Terrain::getTextureBaseTiles, &Terrain::setTextureBaseTiles)
         .addProperty("textureDetailTiles", &Terrain::getTextureDetailTiles, &Terrain::setTextureDetailTiles)
+        .addProperty("baseBlendHeight", &Terrain::getBaseBlendHeight, &Terrain::setBaseBlendHeight)
         .addProperty("rootGridSize", &Terrain::getRootGridSize, &Terrain::setRootGridSize)
         .addProperty("levels", &Terrain::getLevels, &Terrain::setLevels)
         .addFunction("getTerrainComponent", &Terrain::getComponent<TerrainComponent>)

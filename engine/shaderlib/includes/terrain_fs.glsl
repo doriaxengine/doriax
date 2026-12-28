@@ -47,7 +47,7 @@ const int TERRAIN_BLENDMAPS = 3;
         vec4 colorFactor[MAX_TERRAIN_LAYERS]; //rgb tint (linear), a = 1.0 on a PBR layer
         vec4 uvTransform[MAX_TERRAIN_LAYERS]; //xy scale of the detail tiling, zw offset
         vec4 surface[MAX_TERRAIN_LAYERS];     //roughness, metallic, normal strength, occlusion strength
-        vec4 slices[MAX_TERRAIN_LAYERS];      //color, normal and surface slice
+        vec4 slices[MAX_TERRAIN_LAYERS];      //color, normal and surface slice, w scales the height
     } terrainLayers;
     #endif
 
@@ -274,7 +274,7 @@ vec4 getTerrainColor(vec4 color){
             #endif
         }
 
-        float weight = mapWeight * pow(height, TERRAIN_HEIGHT_CONTRAST);
+        float weight = mapWeight * pow(height * slices.w, TERRAIN_HEIGHT_CONTRAST);
         sumColor += color * weight;
         sumNormal += normal * weight;
         sumRoughness += roughness * weight;
@@ -410,7 +410,7 @@ TerrainSurface getTerrainSurface(vec4 baseColor, vec3 baseNormal, float baseRoug
                 #endif
             }
 
-            float weight = mapWeight * pow(height, TERRAIN_HEIGHT_CONTRAST);
+            float weight = mapWeight * pow(height * terrainLayers.slices[index].w, TERRAIN_HEIGHT_CONTRAST);
             sumColor += color * weight;
             sumNormal += normal * weight;
             sumRoughness += roughness * weight;

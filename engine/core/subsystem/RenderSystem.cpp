@@ -3527,8 +3527,10 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     std::vector<std::string> sliceKeys(colorSlices);
     std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
     std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
+    std::array<bool, MAX_TERRAIN_MATERIALS> colorAlpha;
     normalSlice.fill(-1);
     surfaceSlice.fill(-1);
+    colorAlpha.fill(false);
 
     bool anySource = false;
     for (size_t i = 0; i < layerCount; i++){
@@ -3589,6 +3591,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         entry.colorSlices = (int)colorSlices;
         entry.normalSlice = normalSlice;
         entry.surfaceSlice = surfaceSlice;
+        entry.colorAlpha = colorAlpha;
         entry.minFilter = minFilter;
         entry.magFilter = sampled->getMagFilter();
         entry.wrapU = sampled->getWrapU();
@@ -3601,6 +3604,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     for (const auto& entry : terrainDetailArrays){
         if (!entry.second.failed && matches(entry.second)){
             shared = entry.second.render;
+            colorAlpha = entry.second.colorAlpha;
             break;
         }
     }
@@ -3648,6 +3652,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     for (size_t i = 0; i < layerCount; i++){
         const TerrainSurfaceLayer& layer = terrain.surfaceLayers[i];
         sliceSources[i].color = source(layer.colorTexture);
+        colorAlpha[i] = sliceSources[i].color && sliceSources[i].color->isTransparent();
         if (normalSlice[i] >= 0){
             sliceSources[normalSlice[i]].kind = SliceSources::SLICE_NORMAL;
             sliceSources[normalSlice[i]].normal = source(layer.normalTexture);
@@ -3779,6 +3784,7 @@ void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uv
     static const TerrainSurfaceLayer emptyLayer;
     const size_t colorDepth = detail ? (size_t)detail->colorSlices : 0;
     const size_t totalSlices = detail ? detail->sliceKeys.size() : 0;
+    const float heightScale = 1.0f / std::clamp(terrain.baseBlendHeight, 0.01f, 1.0f);
 
     for (int i = 0; i < count; i++){
         const bool present = i < (int)terrain.surfaceLayers.size();
@@ -3794,8 +3800,9 @@ void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uv
         const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
         const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
         const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
-        // w marks an entry the indexed shader may use
-        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, present ? 1.0f : 0.0f);
+        // w weighs the layer's height, if it has one, against the base's; the indexed shader skips an entry at 0
+        const bool hasHeight = pbr ? !layer.heightTexture.empty() : (!terrain.materialIndexMode && detail && detail->colorAlpha[i]);
+        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, (!present && terrain.materialIndexMode) ? 0.0f : hasHeight ? heightScale : 1.0f);
     }
 }
 

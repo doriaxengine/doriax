@@ -7020,6 +7020,9 @@ YAML::Node editor::Stream::encodeTerrainComponent(const TerrainComponent& terrai
     node["resolution"] = terrain.resolution;
     node["textureBaseTiles"] = terrain.textureBaseTiles;
     node["textureDetailTiles"] = terrain.textureDetailTiles;
+    if (terrain.baseBlendHeight != 1.0f) {
+        node["baseBlendHeight"] = terrain.baseBlendHeight;
+    }
     node["rootGridSize"] = terrain.rootGridSize;
     node["levels"] = terrain.levels;
 
@@ -7113,6 +7116,7 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
     if (node["resolution"]) terrain.resolution = node["resolution"].as<float>();
     if (node["textureBaseTiles"]) terrain.textureBaseTiles = node["textureBaseTiles"].as<float>();
     if (node["textureDetailTiles"]) terrain.textureDetailTiles = node["textureDetailTiles"].as<float>();
+    terrain.baseBlendHeight = node["baseBlendHeight"] ? node["baseBlendHeight"].as<float>() : 1.0f;
     if (node["rootGridSize"]) terrain.rootGridSize = node["rootGridSize"].as<int>();
     if (node["levels"]) terrain.levels = node["levels"].as<int>();
 

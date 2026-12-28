@@ -2651,6 +2651,14 @@ void editor::TerrainEditWindow::drawTextureLayers(TerrainComponent& terrain){
 
     const bool indexed = terrain.materialIndexMode;
     layerRow("Base", indexed ? "The material's base color. Painting it clears the weight map's three slots and lets the base back in." : "The material's base color. Painting it clears the blend map the selected layer sits on.", basePath, -1);
+    if (!terrain.surfaceLayers.empty()){
+        terrainPropertyRow("Blend Height", "What the base counts as against the height maps of the layers. Lower it when a painted layer gives way to the base.", true);
+        float blendHeight = terrain.baseBlendHeight;
+        if (UIUtils::sliderFloat("##base_blend_height", &blendHeight, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)){
+            CommandHandle::get(sceneProject->id)->addCommand(new PropertyCmd<float>(
+                project, sceneProject->id, selectedEntity, ComponentType::TerrainComponent, "baseBlendHeight", blendHeight));
+        }
+    }
 
     // The renderer samples this many, so the list never offers a layer that cannot paint
     const int layerLimit = getTerrainLayerLimit(terrain);
