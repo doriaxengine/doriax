@@ -178,6 +178,10 @@ RayReturn Ray::intersects(const AABB& box) const{
 }
 
 RayReturn Ray::intersects(const OBB& obb) const{
+
+    if (obb.isNull()) return NO_HIT;
+    if (obb.isInfinite()) return NO_HIT;
+
     // First transform the ray into the OBB's local space
     Vector3 localOrigin = origin - obb.getCenter();
 
