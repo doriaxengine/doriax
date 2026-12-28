@@ -3563,7 +3563,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v132: GTAO and shadow lookups on Direct3D 11, point sprites in flipped passes.
     // v133: ocean waves reflect the horizon without outlines.
     // v134: tall casters keep their shadows under a low directional light.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v134";
+    // v135: the empty pixels of texts and images write no depth.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v135";
 }
 
 void editor::App::pushTabNotificationStyle(){

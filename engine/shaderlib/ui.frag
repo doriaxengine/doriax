@@ -117,5 +117,9 @@ void main() {
         vec4 color = getBaseColor();
     #endif
 
+    // the empty pixels write no depth, glass behind shows
+    if (color.a < 0.001)
+        discard;
+
     g_finalColor = (vec4(linearTosRGB(color.rgb), color.a));
 }
