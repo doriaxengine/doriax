@@ -7205,17 +7205,9 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         shaderEntities.insert(shaderEntities.end(), foliage.begin(), foliage.end());
     }
     // Nor are the nodes a model builds as it loads
-    std::vector<Entity> modelEntities;
-    auto models = scene->getComponentArray<ModelComponent>();
-    for (size_t i = 0; i < models->size(); ++i) {
-        ProjectUtils::collectModelEntities(scene, models->getComponentFromIndex(i), modelEntities);
-    }
+    const std::vector<Entity> modelNodes = ProjectUtils::getUnlistedModelNodes(scene, shaderEntities);
+    shaderEntities.insert(shaderEntities.end(), modelNodes.begin(), modelNodes.end());
     std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
-    for (Entity entity : modelEntities) {
-        if (scene->isEntityCreated(entity) && listed.insert(entity).second) {
-            shaderEntities.push_back(entity);
-        }
-    }
     // Nor are the entities scripts create during Play; the editor's own are in the system pool
     if (includeRuntimeEntities) {
         for (Entity entity : scene->getEntityList()) {
@@ -9507,6 +9499,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
             // entities are still live, so the decode also removes components added during play
             auto entitiesNode = sceneProject->playStateSnapshot["entities"];
+            const std::unordered_set<Entity> modelNodes(sceneProject->playModelNodes.begin(), sceneProject->playModelNodes.end());
             std::vector<Entity> playStartOrder;
             size_t insertAt = 0;
             for (const auto& entityNode : entitiesNode) {
@@ -9516,6 +9509,9 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
                 // A script can destroy entities while playing and the decode recreates them, but
                 // only the tracked list makes them visible to the editor again
                 for (Entity entity : restored) {
+                    if (modelNodes.count(entity)) {
+                        continue;
+                    }
                     auto it = std::find(sceneProject->entities.begin(), sceneProject->entities.end(), entity);
                     if (it != sceneProject->entities.end()) {
                         insertAt = std::distance(sceneProject->entities.begin(), it) + 1;
@@ -9549,6 +9545,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             CommandHandle::get(sceneProject->id)->endPlay();
             sceneProject->playStateKeys.clear();
             sceneProject->playStateEntities.clear();
+            sceneProject->playModelNodes.clear();
         }
         restorePlayBundleEntities(sceneProject);
 
@@ -14996,7 +14993,12 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 }
 
                 // only here, the scene can be edited until now
+                // with the nodes that models built as they loaded
+                const size_t listedEntities = sceneProject->entities.size();
+                sceneProject->playModelNodes = ProjectUtils::getUnlistedModelNodes(sceneProject->scene, sceneProject->entities);
+                sceneProject->entities.insert(sceneProject->entities.end(), sceneProject->playModelNodes.begin(), sceneProject->playModelNodes.end());
                 sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                sceneProject->entities.resize(listedEntities);
                 CommandHandle::get(sceneId)->beginPlay();
                 sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
                 // Play reuses the edit-time Scene, so anything alive now is authored or engine

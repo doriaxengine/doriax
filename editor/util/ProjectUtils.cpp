@@ -710,6 +710,19 @@ void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const Mod
     }
 }
 
+std::vector<Entity> editor::ProjectUtils::getUnlistedModelNodes(EntityRegistry* scene, const std::vector<Entity>& entities){
+    std::vector<Entity> nodes;
+    auto models = scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); ++i) {
+        collectModelEntities(scene, models->getComponentFromIndex(i), nodes);
+    }
+    std::unordered_set<Entity> listed(entities.begin(), entities.end());
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](Entity node) {
+        return !scene->isEntityCreated(node) || !listed.insert(node).second;
+    }), nodes.end());
+    return nodes;
+}
+
 bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelComponent& model){
     std::vector<Entity> entities;
     collectModelEntities(scene, model, entities);

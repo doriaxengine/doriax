@@ -167,6 +167,8 @@ namespace doriax::editor{
         // track keys, which the snapshot may leave out
         std::unordered_map<Entity, ModelTrackKeys> playStateKeys;
         std::set<Entity> playStateEntities;
+        // in the snapshot and not in the list
+        std::vector<Entity> playModelNodes;
         // as Play found them, on the editor's scene
         std::map<std::filesystem::path, std::vector<EntityBundle::Instance>> playBundleInstances;
         Entity playMainCamera = NULL_ENTITY;

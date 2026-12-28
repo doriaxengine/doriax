@@ -79,6 +79,8 @@ public:
     static void loadLuaScriptPropertiesFromString(ScriptEntry& entry, const std::string& scriptContent, const std::string& chunkName);
 
     static void collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out);
+    // The nodes that the models of a scene built as they loaded
+    static std::vector<Entity> getUnlistedModelNodes(EntityRegistry* scene, const std::vector<Entity>& entities);
     // Also the runtime nodes of a bundle member, which DeleteEntityCmd cannot see
     static bool destroyModelNodes(EntityRegistry* scene, ModelComponent& model);
     // The ones the scene does not list, which a delete command does not see
