@@ -1963,11 +1963,10 @@ void editor::App::deleteSelection() {
 
         if (!tileDeleted) {
             sp->sceneRender->pruneInstanceSelection(selectedEntities);
-            std::vector<std::pair<Entity, int>> instances = sp->sceneRender->getSelectedInstances();
-            // the last ones first, so the other indices still hold
-            std::sort(instances.rbegin(), instances.rend());
-            for (const auto& [entity, index] : instances) {
-                history->addCommand(ProjectUtils::buildDeleteInstanceCmd(&project, targetSceneId, entity, (unsigned int)index));
+            std::map<Entity, std::vector<int>> instances;
+            for (const auto& [entity, index] : sp->sceneRender->getSelectedInstances()) instances[entity].push_back(index);
+            for (const auto& [entity, indices] : instances) {
+                history->addCommand(ProjectUtils::buildDeleteInstancesCmd(&project, targetSceneId, entity, indices));
                 selectedEntities.erase(std::remove(selectedEntities.begin(), selectedEntities.end(), entity), selectedEntities.end());
             }
             sp->sceneRender->clearInstanceSelection();

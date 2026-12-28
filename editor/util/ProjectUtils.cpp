@@ -2955,19 +2955,20 @@ void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* 
     setTileFrames(multiCmd, project, sceneId, entity, tilemap, frames);
 }
 
-editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex) {
+editor::Command* editor::ProjectUtils::buildDeleteInstancesCmd(Project* project, uint32_t sceneId, Entity entity, std::vector<int> indices) {
     SceneProject* sceneProject = project->getScene(sceneId);
     if (!sceneProject || !sceneProject->scene) {
         return nullptr;
     }
 
     InstancedMeshComponent* instmesh = sceneProject->scene->findComponent<InstancedMeshComponent>(entity);
-    if (!instmesh || instanceIndex >= instmesh->instances.size()) {
+    std::sort(indices.rbegin(), indices.rend());
+    if (!instmesh || indices.empty() || indices.front() >= (int)instmesh->instances.size()) {
         return nullptr;
     }
 
     std::vector<InstanceData> newInstances = instmesh->instances;
-    newInstances.erase(newInstances.begin() + instanceIndex);
+    for (int index : indices) newInstances.erase(newInstances.begin() + index);
 
     auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances);
     editor::Command::seal(cmd);
