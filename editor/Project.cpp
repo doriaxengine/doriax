@@ -3835,6 +3835,7 @@ bool editor::Project::reloadModelFile(const fs::path& modelPath, bool synchronou
     if (synchronous) {
         Engine::setAsyncLoading(false);
     }
+    const auto movedBundleParts = std::make_shared<ModelLoadCmd::BundleParts>();
     for (const auto& [sceneProject, users] : reloads) {
         std::shared_ptr<MeshSystem> meshSystem = sceneProject->scene->getSystem<MeshSystem>();
         meshSystem->reloadFoliageMesh(filename);
@@ -3843,8 +3844,9 @@ bool editor::Project::reloadModelFile(const fs::path& modelPath, bool synchronou
 
         for (Entity entity : users) {
             const ModelComponent& model = sceneProject->scene->getComponent<ModelComponent>(entity);
-            CommandHandle::get(sceneProject->id)->addCommandNoMerge(
-                new ModelLoadCmd(this, sceneProject->id, entity, model.filename, model.mergeStaticMeshes));
+            ModelLoadCmd* reload = new ModelLoadCmd(this, sceneProject->id, entity, model.filename, model.mergeStaticMeshes);
+            reload->setMovedBundleParts(movedBundleParts);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(reload);
         }
     }
     Engine::setAsyncLoading(wasAsync);

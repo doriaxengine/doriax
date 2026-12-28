@@ -374,6 +374,41 @@ void editor::ModelLoadCmd::setPartPose(Scene* scene, Entity part, const LocalPos
     shareInBundle(part, ComponentType::Transform, {"position", "rotation", "scale"});
 }
 
+// A first clip or a second mesh takes the file's root transform from the model to the parts
+void editor::ModelLoadCmd::followRootTransform(Scene* scene, const std::vector<Entity>& entities) {
+    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const std::optional<Matrix4> newRoot = MeshSystem::getModelRootTransform(model);
+    if (!oldRootKnown || !model.gltfModel || oldRoot.has_value() == newRoot.has_value()) {
+        return;
+    }
+    const Matrix4 change = newRoot ? *newRoot : oldRoot->inverse();
+    if (change == Matrix4()) {
+        return;
+    }
+
+    rootMoved = true;
+    for (Entity moved : entities) {
+        Transform* transform = scene->findComponent<Transform>(moved);
+        if (!transform || (moved != entity && transform->parent != entity)) {
+            continue;
+        }
+        const LocalPose old = {transform->position, transform->rotation, transform->scale};
+        const fs::path bundlePath = project->findEntityBundlePathFor(sceneId, moved);
+        const EntityBundle* bundle = project->getEntityBundle(bundlePath);
+        const Entity shared = bundle && !bundle->hasComponentOverride(sceneId, moved, ComponentType::Transform)
+            ? bundle->getRegistryEntity(sceneId, moved) : NULL_ENTITY;
+        if (shared == NULL_ENTITY) {
+            oldPoses.push_back({moved, old});
+        } else if (!movedBundleParts->insert({bundlePath, shared}).second) {
+            continue; // by another instance
+        }
+        const Matrix4 local = Matrix4::translateMatrix(old.position) * old.rotation.getRotationMatrix() * Matrix4::scaleMatrix(old.scale);
+        LocalPose pose;
+        (moved == entity ? local * change : change.inverse() * local).decompose(pose.position, pose.scale, pose.rotation);
+        setPartPose(scene, moved, pose);
+    }
+}
+
 // The kept parts and clips the user did not change take what the file has now
 void editor::ModelLoadCmd::followFile(Scene* scene, ModelComponent& model) {
     std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
@@ -584,6 +619,7 @@ void editor::ModelLoadCmd::finalizeLoad(){
         newModel.loadedMergeStaticMeshes = false;
     }
 
+    const std::vector<Entity> oldEntities = sceneProject->entities;
     // those of a file that follows a bundle are not saved, each load makes them
     const EntityBundle* bundle = project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entity));
     std::vector<Entity> newSubEntities;
@@ -600,6 +636,7 @@ void editor::ModelLoadCmd::finalizeLoad(){
 
     if (sameModelFile) {
         restoreArrangement(sceneProject, newModel);
+        followRootTransform(scene, oldEntities);
     }
     if (reuseHierarchy) {
         followFile(scene, newModel);
@@ -771,6 +808,9 @@ bool editor::ModelLoadCmd::execute(){
     if (firstExecution) {
         reuseHierarchy = sameModelFile && !mergeStaticMeshesChanged && checkPartEdits(sceneProject, model);
     }
+    oldRootKnown = model.gltfModel != nullptr;
+    oldRoot = MeshSystem::getModelRootTransform(model);
+    rootMoved = false;
 
     if (firstExecution && reuseHierarchy) {
         ProjectUtils::collectModelEntities(scene, model, reusedEntities);
@@ -941,8 +981,18 @@ void editor::ModelLoadCmd::undo(){
         scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, model.loadingFilename);
     }
     // not after a failed load, the user may have moved it since
-    restoreTransform(scene);
+    if (isNewModel) restoreTransform(scene);
     restoreModel(sceneProject);
+    if (rootMoved) {
+        // the file stays the new one, and what is back follows it
+        const ModelComponent& restoredModel = scene->getComponent<ModelComponent>(entity);
+        if (restoredModel.needUpdateModel) {
+            std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
+            meshSys->loadModel(entity, modelPath, false, false, meshSys->hasModelParts(restoredModel), false);
+        }
+        followRootTransform(scene, sceneProject->entities);
+        oldPoses.clear();
+    }
 
     sceneProject->isModified = wasModified;
     shareFileInBundle();
@@ -1005,8 +1055,8 @@ void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
 
     setLoading(false);
 
-    for (const auto& [part, pose] : oldPoses) {
-        setPartPose(scene, part, pose);
+    for (auto old = oldPoses.rbegin(); old != oldPoses.rend(); ++old) {
+        setPartPose(scene, old->first, old->second);
     }
     oldPoses.clear();
 

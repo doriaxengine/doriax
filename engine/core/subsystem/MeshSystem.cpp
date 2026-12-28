@@ -2805,6 +2805,24 @@ bool MeshSystem::hasModelParts(const ModelComponent& model) const {
     return std::any_of(model.animations.begin(), model.animations.end(), [this](Entity clip) { return scene->isEntityCreated(clip); });
 }
 
+std::optional<Matrix4> MeshSystem::getModelRootTransform(const ModelComponent& model) {
+    if (!model.gltfModel || !model.nodesIdMapping.empty()) {
+        return std::nullopt;
+    }
+    int meshNodes = 0;
+    bool skinned = false;
+    for (const tinygltf::Node& node : model.gltfModel->nodes) {
+        if (node.mesh >= 0) {
+            meshNodes++;
+            skinned = skinned || node.skin >= 0;
+        }
+    }
+    if (meshNodes > 1 && !skinned) {
+        return std::nullopt;
+    }
+    return getGLTFMeshGlobalMatrix(getGLTFTransformNode(model), model, getGLTFNodeParents(model));
+}
+
 std::string MeshSystem::getModelNodeName(const ModelComponent& model, int nodeIdx) {
     if (!model.gltfModel || !isValidGLTFIndex(nodeIdx, model.gltfModel->nodes)) {
         return "";
@@ -3171,23 +3189,14 @@ std::vector<MeshSystem::EmptyNode> MeshSystem::getGLTFEmptyNodes(Entity entity, 
             node = parentOf(node);
         }
     };
-    int meshNodes = 0;
-    bool skinned = false;
     for (size_t i = 0; i < nodes.size(); i++) {
-        if (nodes[i].mesh >= 0) {
-            use(static_cast<int>(i));
-            meshNodes++;
-            skinned = skinned || nodes[i].skin >= 0;
-        }
+        if (nodes[i].mesh >= 0) use(static_cast<int>(i));
     }
     for (const tinygltf::Skin& skin : model.gltfModel->skins) {
         for (int joint : skin.joints) use(joint);
     }
 
-    Matrix4 toModel;
-    if (meshNodes == 1 || skinned) {
-        toModel = getGLTFMeshGlobalMatrix(getGLTFTransformNode(model), model, parents).inverse();
-    }
+    const Matrix4 toModel = getModelRootTransform(model).value_or(Matrix4()).inverse();
 
     std::vector<EmptyNode> empties;
     for (int i = 0; i < static_cast<int>(nodes.size()); i++) {

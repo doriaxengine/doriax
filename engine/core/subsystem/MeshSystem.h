@@ -30,6 +30,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -163,7 +164,7 @@ namespace doriax{
         static Matrix4 getGLTFNodeMatrix(int nodeIndex, const ModelComponent& model);
         static Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, const ModelComponent& model, const std::map<int, int>& nodesParent);
         static std::map<int, int> getGLTFNodeParents(const ModelComponent& model);
-        // The scene root, whose transform the model takes when it holds the mesh or the skeleton
+        // The scene root, or the first mesh
         static int getGLTFTransformNode(const ModelComponent& model);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
         // Only the nodes without an entity
@@ -274,6 +275,8 @@ namespace doriax{
         std::map<Entity, Matrix4> getModelNodePoses(Entity modelEntity, ModelComponent& model);
         // Made by an earlier load, a new one keeps them
         bool hasModelParts(const ModelComponent& model) const;
+        // The transform an import moves from the scene root to the model, if its parts don't have it
+        static std::optional<Matrix4> getModelRootTransform(const ModelComponent& model);
         // The glTF node name, empty when the file has none or the model is not loaded
         static std::string getModelNodeName(const ModelComponent& model, int nodeIdx);
         bool hasCustomMeshParenting(Entity modelEntity, const ModelComponent& model) const;
