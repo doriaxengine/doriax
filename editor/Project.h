@@ -1363,6 +1363,8 @@ namespace doriax::editor{
 
         bool bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself = false);
         bool bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself = false);
+        // After a model took other nodes, those that are not members are made by each load
+        void bundleModelNodesChanged(uint32_t sceneId, Entity entity);
         bool isEntityInBundle(uint32_t sceneId, Entity entity) const;
 
         bool addComponentToBundle(uint32_t sceneId, Entity entity, ComponentType componentType, bool addToItself = true);

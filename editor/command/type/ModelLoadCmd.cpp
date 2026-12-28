@@ -619,12 +619,16 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
 
     sceneProject->isModified = true;
+    shareFileInBundle();
+}
 
-    if (project->isEntityInBundle(sceneId, entity)){
-        std::vector<std::string> properties = {"filename"};
-        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
-        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
-    }
+void editor::ModelLoadCmd::shareFileInBundle(){
+    if (!project->isEntityInBundle(sceneId, entity)) return;
+
+    std::vector<std::string> properties = {"filename"};
+    if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
+    project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
+    if (!sameModelFile || mergeStaticMeshesChanged) project->bundleModelNodesChanged(sceneId, entity);
 }
 
 // No file: the entity keeps all but the model
@@ -941,12 +945,7 @@ void editor::ModelLoadCmd::undo(){
     restoreModel(sceneProject);
 
     sceneProject->isModified = wasModified;
-
-    if (project->isEntityInBundle(sceneId, entity)){
-        std::vector<std::string> properties = {"filename"};
-        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
-        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
-    }
+    shareFileInBundle();
 
     if (createEntityCmd) {
         createEntityCmd->undo();

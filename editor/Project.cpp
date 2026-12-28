@@ -370,12 +370,32 @@ static bool componentHasExternalEntityRef(EntityRegistry* registry, Entity entit
     return false;
 }
 
+// A model keeps the nodes that are members, those of a file it had before are gone
+static void removeMissingModelNodes(editor::EntityBundle& bundle) {
+    std::unordered_map<Entity, Entity> members;
+    for (Entity entity : bundle.registryEntities) {
+        members[entity] = entity;
+    }
+    for (Entity entity : bundle.registryEntities) {
+        if (ModelComponent* model = bundle.registry->findComponent<ModelComponent>(entity)) {
+            editor::ProjectUtils::copyModelNodes(ModelComponent(*model), *model, members);
+        }
+    }
+}
+
 void editor::Project::remapEntityProperties(EntityRegistry* registry, const std::vector<Entity>& entities, const std::unordered_map<Entity, Entity>& entityMap, bool clearUnmapped) {
     if (!clearUnmapped && entityMap.empty()) {
         return;
     }
     for (Entity entity : entities) {
         for (ComponentType componentType : Catalog::findComponents(registry, entity)) {
+            // a bundle's file can name nodes the model no longer has
+            if (clearUnmapped && componentType == ComponentType::ModelComponent) {
+                ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+                ProjectUtils::copyModelNodes(ModelComponent(model), model, entityMap);
+                continue;
+            }
+
             uint64_t updateFlags = 0;
 
             for (auto& [propertyName, property] : Catalog::findEntityProperties(registry, entity, componentType)) {
@@ -12479,6 +12499,7 @@ bool editor::Project::loadBundleFile(const std::filesystem::path& filepath) {
     try {
         YAML::Node node = TextEncoding::loadYamlFile(getProjectPath() / filepath);
         Stream::decodeEntitySelection(node, bundle.registry.get(), &bundle.registryEntities);
+        removeMissingModelNodes(bundle);
         entityBundles.emplace(filepath, std::move(bundle));
         return true;
     } catch (const std::exception& e) {
@@ -12813,6 +12834,7 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
                 bundle.registry->clear();
                 bundle.registryEntities.clear();
                 Stream::decodeEntitySelection(fileNode, bundle.registry.get(), &bundle.registryEntities);
+                removeMissingModelNodes(bundle);
                 bundle.source = EntityBundle::Source{fileNode, SHA1::hash(YAML::Dump(fileNode)), time};
             }
         } catch (const std::exception& e) {
@@ -14115,6 +14137,50 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
     bundle->isModified = true;
 
     return true;
+}
+
+void editor::Project::bundleModelNodesChanged(uint32_t sceneId, Entity entity){
+    EntityBundle* bundle = getEntityBundle(findEntityBundlePathFor(sceneId, entity));
+    const Entity registryEntity = bundle ? bundle->getRegistryEntity(sceneId, entity) : NULL_ENTITY;
+    // the bundle may have lost the model that this instance keeps
+    ModelComponent* shared = registryEntity != NULL_ENTITY ? bundle->registry->findComponent<ModelComponent>(registryEntity) : nullptr;
+    if (!shared || isScenePlaying(sceneId)) {
+        return;
+    }
+
+    removeMissingModelNodes(*bundle);
+    const ModelComponent& model = getScene(sceneId)->scene->getComponent<ModelComponent>(entity);
+    if (model.filename == shared->filename) {
+        std::unordered_map<Entity, Entity> localToRegistry;
+        for (const auto& member : bundle->getInstance(sceneId, entity)->members) {
+            localToRegistry[member.localEntity] = member.registryEntity;
+        }
+        ProjectUtils::copyModelNodes(model, *shared, localToRegistry);
+    }
+
+    for (const auto& [otherSceneId, sceneInstances] : bundle->instances) {
+        SceneProject* otherScene = getScene(otherSceneId);
+        for (const EntityBundle::Instance& instance : sceneInstances) {
+            const Entity otherEntity = bundle->getLocalEntity(otherSceneId, instance.instanceId, registryEntity);
+            ModelComponent* otherModel = otherScene && otherScene->scene ? otherScene->scene->findComponent<ModelComponent>(otherEntity) : nullptr;
+            if (!otherModel || (otherSceneId == sceneId && otherEntity == entity)) {
+                continue;
+            }
+            // one with a file of its own and nodes of its own
+            if (otherModel->filename != shared->filename && otherScene->scene->getSystem<MeshSystem>()->hasModelParts(*otherModel)) {
+                continue;
+            }
+
+            std::unordered_map<Entity, Entity> registryToLocal;
+            for (const auto& member : instance.members) {
+                registryToLocal[member.registryEntity] = member.localEntity;
+            }
+            ProjectUtils::destroyUntrackedModelNodes(otherScene->scene, *otherModel, otherScene->entities);
+            ProjectUtils::copyModelNodes(*shared, *otherModel, registryToLocal);
+            otherModel->loadedFilename.clear();
+            otherModel->needUpdateModel = true;
+        }
+    }
 }
 
 bool editor::Project::bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself){

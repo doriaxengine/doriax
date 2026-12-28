@@ -84,6 +84,8 @@ public:
     // The ones the scene does not list, which a delete command does not see
     static void destroyUntrackedModelNodes(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities);
     static void clearModelNodes(ModelComponent& model);
+    // The target takes the nodes that are in the map, with the ids it gives them
+    static void copyModelNodes(const ModelComponent& source, ModelComponent& target, const std::unordered_map<Entity, Entity>& entityMap);
     // Those a changed file added to a model with saved nodes, each load makes them
     static bool removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities);
     // Nodes made in the editor are tracked and saved, a bundle member builds them when it loads

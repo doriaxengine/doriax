@@ -761,6 +761,32 @@ void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
     model.skinBindings.clear();
 }
 
+void editor::ProjectUtils::copyModelNodes(const ModelComponent& source, ModelComponent& target, const std::unordered_map<Entity, Entity>& entityMap){
+    auto map = [&](Entity node) {
+        auto it = entityMap.find(node);
+        return it != entityMap.end() ? it->second : NULL_ENTITY;
+    };
+    auto copy = [&](const auto& from, auto& to) {
+        for (const auto& [key, node] : from) {
+            if (map(node) != NULL_ENTITY) to[key] = map(node);
+        }
+    };
+
+    clearModelNodes(target);
+    target.skeleton = map(source.skeleton);
+    copy(source.bonesIdMapping, target.bonesIdMapping);
+    copy(source.bonesNameMapping, target.bonesNameMapping);
+    copy(source.meshNodesMapping, target.meshNodesMapping);
+    copy(source.nodesIdMapping, target.nodesIdMapping);
+    copy(source.emptyNodesMapping, target.emptyNodesMapping);
+    for (Entity clip : source.animations) {
+        if (map(clip) != NULL_ENTITY) target.animations.push_back(map(clip));
+    }
+    for (const auto& [track, node] : source.animationTracksMapping) {
+        if (map(node.entity) != NULL_ENTITY) target.animationTracksMapping[track] = {map(node.entity), node.pending};
+    }
+}
+
 bool editor::ProjectUtils::removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities){
     bool removed = false;
     auto removeFrom = [&](auto& mapping) {
@@ -834,7 +860,7 @@ Entity editor::ProjectUtils::getModelBranchOwner(Scene* scene, Entity entity) {
 
     // A local group answers to the model only while it holds imported parts
     for (const auto& node : model.meshNodesMapping) {
-        if (scene->isParentOf(entity, node.second)) {
+        if (scene->isEntityCreated(node.second) && scene->isParentOf(entity, node.second)) {
             return owner;
         }
     }

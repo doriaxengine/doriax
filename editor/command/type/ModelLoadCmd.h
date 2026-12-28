@@ -106,6 +106,7 @@ namespace doriax::editor{
         void followFile(Scene* scene, ModelComponent& model);
         void setPartPose(Scene* scene, Entity part, const LocalPose& pose);
         void shareInBundle(Entity part, ComponentType type, const std::vector<std::string>& properties);
+        void shareFileInBundle();
         void recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts);
         void restoreArrangement(SceneProject* sceneProject, const ModelComponent& model);
 
