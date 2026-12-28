@@ -91,6 +91,7 @@ RayReturn Ray::intersects(const AABB& box) const{
     float t;
     bool hit = false;
     Vector3 hitpoint;
+    Vector3 normal;
     const Vector3& min = box.getMinimum();
     const Vector3& max = box.getMaximum();
     const Vector3& rayorig = getOrigin();
@@ -109,6 +110,7 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.y >= min.y && hitpoint.y <= max.y && hitpoint.z >= min.z && hitpoint.z <= max.z && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(-1, 0, 0);
         }
     }
     // Max x
@@ -119,6 +121,7 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.y >= min.y && hitpoint.y <= max.y && hitpoint.z >= min.z && hitpoint.z <= max.z && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(1, 0, 0);
         }
     }
     // Min y
@@ -129,6 +132,7 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.x >= min.x && hitpoint.x <= max.x && hitpoint.z >= min.z && hitpoint.z <= max.z && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(0, -1, 0);
         }
     }
     // Max y
@@ -139,6 +143,7 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.x >= min.x && hitpoint.x <= max.x && hitpoint.z >= min.z && hitpoint.z <= max.z && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(0, 1, 0);
         }
     }
     // Min z
@@ -149,6 +154,7 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.x >= min.x && hitpoint.x <= max.x && hitpoint.y >= min.y && hitpoint.y <= max.y && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(0, 0, -1);
         }
     }
     // Max z
@@ -159,29 +165,13 @@ RayReturn Ray::intersects(const AABB& box) const{
         if (hitpoint.x >= min.x && hitpoint.x <= max.x && hitpoint.y >= min.y && hitpoint.y <= max.y && (!hit || t < lowt)) {
             hit = true;
             lowt = t;
+            normal = Vector3(0, 0, 1);
         }
     }
 
     if (hit)
         if ((lowt >= 0) && (lowt <= 1)){ // anything beyond this length will not be a hit
-
-            Vector3 point = getPoint(lowt);
-            Vector3 normal = Vector3::ZERO;
-
-            if (point.x == min.x)
-                normal = Vector3(-1, 0, 0); // Left face
-            if (point.x == max.x)
-                normal = Vector3(1, 0, 0); // Right face
-            if (point.y == min.y)
-                normal = Vector3(0, -1, 0); // Bottom face
-            if (point.y == max.y)
-                normal = Vector3(0, 1, 0); // Top face
-            if (point.z == min.z)
-                normal = Vector3(0, 0, -1); // Front face
-            if (point.z == max.z)
-                normal = Vector3(0, 0, 1); // Back face
-
-            return {true, lowt, point, normal, NULL_ENTITY, 0};
+            return {true, lowt, getPoint(lowt), normal, NULL_ENTITY, 0};
         }
 
     return NO_HIT;
