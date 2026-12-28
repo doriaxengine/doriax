@@ -226,15 +226,13 @@ bool editor::TilemapEditWindow::iconButton(const char* icon, const char* id, con
     std::string label = "##" + std::string(id);
 
     if (selected){
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+        ImGui::PushStyleColor(ImGuiCol_Button, Theme::Colors::ButtonActivated);
     }
 
     bool clicked = Widgets::iconButton(label.c_str(), icon, size);
 
     if (selected){
-        ImGui::PopStyleColor(3);
+        ImGui::PopStyleColor();
     }
 
     showTooltip(tooltip, ImGuiHoveredFlags_AllowWhenDisabled);
