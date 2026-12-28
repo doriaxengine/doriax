@@ -247,8 +247,9 @@ typedef struct DoriaxEditorApi {
     int (*stopPlay)(void* host, const char* reason);
     /* Returns NULL, or why not */
     const char* (*addScriptType)(void* host, const DoriaxEditorScriptType* type);
-    /* Where what is made of script types goes: Lua at the script's path in
-     * the Lua folder, a .h and a .cpp at its path in the project */
+    /* The plugin's folder for what it makes of its script types: Lua at the
+     * script's path in the Lua folder, a .h and a .cpp at its path in the
+     * project */
     const char* (*scriptOutputPath)(void* host);
     /* A line after the items the menu of path has so far, as "My Tools";
      * "" is the Plugins menu. Returns NULL, or why not */

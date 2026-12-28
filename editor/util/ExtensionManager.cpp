@@ -1005,6 +1005,11 @@ void editor::ExtensionManager::shareScriptTypes() {
         }
     }
     PluginScripts::set(std::move(types));
+    std::vector<std::string> luaRoots;
+    if (project) {
+        for (const fs::path& made : project->getScriptOutputPaths(false)) luaRoots.push_back(FileUtils::pathToUtf8(made));
+    }
+    LuaBinding::setLuaRoots(luaRoots);
 }
 
 std::string editor::ExtensionManager::findScriptType(const std::string& extension, const EditorExtension& asking) const {

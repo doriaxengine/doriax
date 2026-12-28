@@ -55,9 +55,13 @@ bool editor::PluginScripts::isCpp(const std::string& path) {
     return find(path, &type) && type.cpp;
 }
 
-bool editor::PluginScripts::hasAny(bool cpp) {
+std::vector<std::string> editor::PluginScripts::getPlugins(bool cpp) {
     std::lock_guard<std::mutex> lock(typesMutex);
-    return std::any_of(registered.begin(), registered.end(), [cpp](const Type& type) { return type.cpp == cpp; });
+    std::vector<std::string> plugins;
+    for (const Type& type : registered) {
+        if (type.cpp == cpp && std::find(plugins.begin(), plugins.end(), type.plugin) == plugins.end()) plugins.push_back(type.plugin);
+    }
+    return plugins;
 }
 
 bool editor::PluginScripts::isDeclaration(const std::string& path, const std::string& extension) {

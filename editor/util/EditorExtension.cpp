@@ -347,7 +347,12 @@ void editor::EditorExtension::clearCode() {
 
 std::string editor::EditorExtension::getScriptOutputPath() const {
     const Project* project = manager.getProject();
-    return project ? FileUtils::pathToGenericUtf8(project->getScriptOutputPath()) : std::string();
+    if (!project) return "";
+    const fs::path path = project->getScriptOutputPath(plugin);
+    // the plugin makes its own folder in it
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    return FileUtils::pathToGenericUtf8(path);
 }
 
 std::string editor::EditorExtension::addScriptType(ScriptType type) {

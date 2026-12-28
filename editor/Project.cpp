@@ -5144,9 +5144,8 @@ const std::vector<std::filesystem::path>& editor::Project::getScriptDirs() const
 std::vector<std::filesystem::path> editor::Project::getBuildScriptDirs() const{
     std::vector<fs::path> dirs = scriptDirs;
     std::error_code ec;
-    // not what a plugin that no longer runs left there
-    if (PluginScripts::hasAny(true) && fs::is_directory(getScriptOutputPath(), ec)) {
-        dirs.push_back(getScriptOutputPath().lexically_relative(getProjectPath()));
+    for (const fs::path& made : getScriptOutputPaths(true)) {
+        if (fs::is_directory(made, ec)) dirs.push_back(made.lexically_relative(getProjectPath()));
     }
     return dirs;
 }
@@ -5342,9 +5341,10 @@ std::filesystem::path editor::Project::resolveLuaSource(const std::filesystem::p
     const std::string path = FileUtils::pathToGenericUtf8(luaRelative);
     if (Util::isLogicGraphFile(path))
         return ProjectUtils::buildLogicScript(this, resolveLuaPath(luaRelative));
-    if (PluginScripts::isLua(path)) {
+    PluginScripts::Type type;
+    if (PluginScripts::find(path, &type) && !type.cpp) {
         const fs::path relative = normalizeToLuaRelative(resolveLuaPath(luaRelative));
-        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(), relative) : fs::path();
+        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative) : fs::path();
     }
     return resolveLuaPath(luaRelative);
 }
@@ -5354,9 +5354,10 @@ std::filesystem::path editor::Project::normalizeToLuaRelative(const std::filesys
 }
 
 std::filesystem::path editor::Project::resolveScriptHeader(const std::filesystem::path& path, const std::filesystem::path& headerPath) const{
-    if (PluginScripts::isCpp(FileUtils::pathToGenericUtf8(path))) {
+    PluginScripts::Type type;
+    if (PluginScripts::find(FileUtils::pathToGenericUtf8(path), &type) && type.cpp) {
         const fs::path relative = normalizeToProjectRelative(path);
-        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(), relative, true) : fs::path();
+        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, true) : fs::path();
     }
     return headerPath.empty() || headerPath.is_absolute() ? headerPath : getProjectPath() / headerPath;
 }
@@ -9601,7 +9602,6 @@ bool editor::Project::createTempProject(std::string projectName, bool deleteIfEx
         return false;
     }
 
-    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     return true;
 }
 
@@ -9913,7 +9913,6 @@ bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
     if (!isTempProject() && editor::getEditorHost().recordsRecentProjects()){
         AppSettings::setLastProjectPath(path);
     }
-    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     editor::getEditorHost().updateResourcesPath();
 
     return true;
@@ -10021,7 +10020,6 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
             copyEngineApiToProject();
         }
         updateDebuggerAccess();
-        LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
 
         editor::getEditorHost().updateResourcesPath();
 
@@ -11377,8 +11375,14 @@ std::filesystem::path editor::Project::getProjectPath() const{
     return projectPath;
 }
 
-std::filesystem::path editor::Project::getScriptOutputPath() const{
-    return getProjectInternalPath() / "scripts";
+std::filesystem::path editor::Project::getScriptOutputPath(const std::string& plugin) const{
+    return getProjectInternalPath() / "scripts" / plugin;
+}
+
+std::vector<std::filesystem::path> editor::Project::getScriptOutputPaths(bool cpp) const{
+    std::vector<fs::path> paths;
+    for (const std::string& plugin : PluginScripts::getPlugins(cpp)) paths.push_back(getScriptOutputPath(plugin));
+    return paths;
 }
 
 std::string editor::Project::checkScriptOutput(const ScriptEntry& script) const{
@@ -11422,13 +11426,15 @@ std::string editor::Project::findUnmadeScript(EntityRegistry* also) const{
 
 // what plugins made of a moved or deleted script, or folder
 void editor::Project::removeScriptOutput(const fs::path& path) const{
-    const std::string script = FileUtils::pathToGenericUtf8(path);
+    PluginScripts::Type script;
+    PluginScripts::find(FileUtils::pathToGenericUtf8(path), &script);
     const fs::path file = getProjectPath() / path;
-    for (const bool cpp : {false, true}) {
+    for (const PluginScripts::Type& type : PluginScripts::getAll()) {
+        const bool cpp = type.cpp;
         const fs::path relative = cpp ? normalizeToProjectRelative(file) : normalizeToLuaRelative(file).lexically_normal();
-        if (!PluginScripts::hasAny(cpp) || !Util::isSafeRelativePath(relative) || relative == ".") continue;
+        if (!Util::isSafeRelativePath(relative) || relative == ".") continue;
         std::error_code ec;
-        const fs::path folder = getScriptOutputPath() / relative;
+        const fs::path folder = getScriptOutputPath(type.plugin) / relative;
         if (fs::is_directory(folder, ec)) {
             // scripts of the other kind, from another root, may share it
             std::vector<fs::path> made;
@@ -11437,8 +11443,8 @@ void editor::Project::removeScriptOutput(const fs::path& path) const{
                 if (!it->is_directory(ec) && (extension == ".lua" || extension == ".map") != cpp) made.push_back(it->path());
             }
             for (const fs::path& output : made) fs::remove(output, ec);
-        } else if (cpp ? PluginScripts::isCpp(script) : PluginScripts::isLua(script)) {
-            const fs::path output = PluginScripts::getOutput(getScriptOutputPath(), relative, cpp);
+        } else if (type.extension == script.extension) {
+            const fs::path output = PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, cpp);
             fs::remove(output, ec);
             fs::remove(cpp ? fs::path(output).replace_extension(".cpp") : fs::path(output).concat(".map"), ec);
         }
@@ -11450,8 +11456,11 @@ std::filesystem::path editor::Project::resolveLuaChunk(const std::string& chunk)
     const fs::path inLua = resolveLuaPath(relative);
     std::error_code ec;
     if (fs::is_regular_file(inLua, ec)) return inLua;
-    const fs::path made = resolveAgainstRoot(getScriptOutputPath(), relative);
-    return fs::is_regular_file(made, ec) ? made : inLua;
+    for (const fs::path& root : getScriptOutputPaths(false)) {
+        const fs::path made = resolveAgainstRoot(root, relative);
+        if (fs::is_regular_file(made, ec)) return made;
+    }
+    return inLua;
 }
 
 std::filesystem::path editor::Project::getProjectInternalPath() const{
@@ -15948,7 +15957,9 @@ bool editor::Project::isDebugging() const {
 }
 
 editor::SourceMaps& editor::Project::getSourceMaps() {
-    sourceMaps.setRoots({getLuaPath(), getScriptOutputPath()});
+    std::vector<fs::path> roots = getScriptOutputPaths(false);
+    roots.insert(roots.begin(), getLuaPath());
+    sourceMaps.setRoots(roots);
     return sourceMaps;
 }
 

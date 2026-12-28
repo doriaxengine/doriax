@@ -1244,9 +1244,11 @@ namespace doriax::editor{
         bool isTempUnsavedProject() const;
         std::filesystem::path getProjectPath() const;
         std::filesystem::path getProjectInternalPath() const;
-        // what plugins make of their script types: Lua at its path in the
+        // what a plugin makes of its script types: Lua at its path in the
         // Lua folder, C++ at its path in the project
-        std::filesystem::path getScriptOutputPath() const;
+        std::filesystem::path getScriptOutputPath(const std::string& plugin) const;
+        // of the plugins that run
+        std::vector<std::filesystem::path> getScriptOutputPaths(bool cpp) const;
         // a chunk's file, in the Lua folder or the plugins' scripts
         std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
         void removeScriptOutput(const std::filesystem::path& path) const;

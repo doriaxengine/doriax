@@ -350,8 +350,10 @@ void editor::DebugAdapter::setBreakpoints(const json& request) {
         key = NativeDebugger::sourceName(file);
     } else if (Util::isLuaFile(path)) {
         kind = 0;
-        const fs::path made = project->getScriptOutputPath();
-        const fs::path relative = FileUtils::isWithin(file, made) ? file.lexically_relative(made) : project->normalizeToLuaRelative(file);
+        fs::path relative = project->normalizeToLuaRelative(file);
+        for (const fs::path& made : project->getScriptOutputPaths(false)) {
+            if (FileUtils::isWithin(file, made)) relative = file.lexically_relative(made);
+        }
         key = FileUtils::pathToGenericUtf8(relative);
         if (relative.empty() || relative.is_absolute() || key.rfind("..", 0) == 0) problem = "This script is outside the project's Lua folder";
     } else {

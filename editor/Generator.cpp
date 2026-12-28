@@ -14,6 +14,7 @@
 #include "AppSettings.h"
 #include "util/CxxStandards.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ShellEnv.h"
 #include "util/Util.h"
 #include "json.hpp"
@@ -2567,11 +2568,17 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
         mainContent += "    // DORIAX_LOGIC_SCRIPTS_END\n\n";
     }
     // exports put it in the Lua directory
-    mainContent += "    // DORIAX_SCRIPT_OUTPUT_BEGIN\n";
-    mainContent += "#ifdef DORIAX_SCRIPT_OUTPUT_PATH\n";
-    mainContent += "    LuaBinding::setLuaRoots({DORIAX_SCRIPT_OUTPUT_PATH});\n";
-    mainContent += "#endif\n";
-    mainContent += "    // DORIAX_SCRIPT_OUTPUT_END\n\n";
+    std::string luaRoots;
+    for (const std::string& plugin : PluginScripts::getPlugins(false)) {
+        luaRoots += (luaRoots.empty() ? "" : ", ") + ("DORIAX_SCRIPT_OUTPUT_PATH \"/" + plugin + "\"");
+    }
+    if (!luaRoots.empty()) {
+        mainContent += "    // DORIAX_SCRIPT_OUTPUT_BEGIN\n";
+        mainContent += "#ifdef DORIAX_SCRIPT_OUTPUT_PATH\n";
+        mainContent += "    LuaBinding::setLuaRoots({" + luaRoots + "});\n";
+        mainContent += "#endif\n";
+        mainContent += "    // DORIAX_SCRIPT_OUTPUT_END\n\n";
+    }
 
     // Register all stacks with SceneManager
     for (const auto& sceneData : scenes) {

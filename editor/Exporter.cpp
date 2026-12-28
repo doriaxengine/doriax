@@ -2863,6 +2863,18 @@ bool editor::Exporter::copyLua() try {
     std::error_code settingsEc;
     const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
+    // a plugin's script or a logic graph, as the Lua made of it
+    auto copyMadeLua = [&](const fs::path& relPath, const fs::path& made) {
+        const fs::path destPath = fs::path(relPath).replace_extension(".lua").lexically_normal();
+        if (fs::exists(luaSrc / destPath) || !luaExportedPaths.insert(destPath).second) {
+            setError("Cannot export: " + relPath.generic_string() + " and another script would both be " + destPath.generic_string() + "; rename one of them");
+            return false;
+        }
+        fs::create_directories((luaDst / destPath).parent_path());
+        fs::copy_file(made, luaDst / destPath, fs::copy_options::overwrite_existing);
+        return true;
+    };
+
     for (auto it = fs::recursive_directory_iterator(luaSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
         auto& entry = *it;
@@ -2878,27 +2890,16 @@ bool editor::Exporter::copyLua() try {
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (entry.is_directory() && isLeftOutByPlugins(entry.path())) { it.disable_recursion_pending(); continue; }
 
-        // a plugin's script ships as the Lua it made
         PluginScripts::Type scriptType;
         if (entry.is_regular_file() && PluginScripts::find(entry.path().string(), &scriptType)) {
             if (scriptType.cpp) continue;
-            const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(), relPath);
-            fs::path scriptSrc = entry.path();
-            scriptSrc.replace_extension(".lua");
+            const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(scriptType.plugin), relPath);
             if (!fs::is_regular_file(script)) {
                 setError("Cannot export: " + relPath.generic_string() + " has no Lua yet. Plugin " + scriptType.plugin +
                          " writes it to " + FileUtils::pathToUtf8(script) + ", as in its beforeExport");
                 return false;
             }
-            if (fs::exists(scriptSrc)) {
-                setError("Cannot export: " + relPath.generic_string() + " and " + scriptSrc.filename().string() + " would be the same script; rename one of them");
-                return false;
-            }
-            fs::path destPath = luaDst / relPath;
-            destPath.replace_extension(".lua");
-            fs::create_directories(destPath.parent_path());
-            fs::copy_file(script, destPath, fs::copy_options::overwrite_existing);
-            luaExportedPaths.insert(fs::relative(destPath, luaDst).lexically_normal());
+            if (!copyMadeLua(relPath, script)) return false;
             luaCopiedSources.insert(entry.path().lexically_normal());
             continue;
         }
@@ -2919,7 +2920,6 @@ bool editor::Exporter::copyLua() try {
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;
 
-        // a logic graph ships as its script
         if (Util::isLogicGraphFile(entry.path().string())) {
             std::string problem;
             const fs::path script = ProjectUtils::buildLogicScript(project, entry.path(), &problem);
@@ -2927,19 +2927,9 @@ bool editor::Exporter::copyLua() try {
                 setError("Cannot export: " + relPath.generic_string() + " does not compile: " + problem);
                 return false;
             }
-            fs::path scriptSrc = entry.path();
-            scriptSrc.replace_extension(".lua");
-            if (fs::exists(scriptSrc)) {
-                setError("Cannot export: " + relPath.generic_string() + " and " + scriptSrc.filename().string() + " would be the same script; rename one of them");
-                return false;
-            }
             // one written as C++ goes with the C++ scripts
             if (ProjectUtils::getLogicLanguage(project, entry.path()) == LogicLanguage::CPP) continue;
-            fs::path destPath = luaDst / relPath;
-            destPath.replace_extension(".lua");
-            fs::create_directories(destPath.parent_path());
-            fs::copy_file(script, destPath, fs::copy_options::overwrite_existing);
-            luaExportedPaths.insert(fs::relative(destPath, luaDst).lexically_normal());
+            if (!copyMadeLua(relPath, script)) return false;
             continue;
         }
 
@@ -2954,13 +2944,13 @@ bool editor::Exporter::copyLua() try {
     }
 
     // only what they require: an older build may have left others
-    const fs::path made = project->getScriptOutputPath();
+    const std::vector<fs::path> made = project->getScriptOutputPaths(false);
     std::error_code ec;
     std::vector<fs::path> pending;
     for (const fs::path& relPath : luaExportedPaths) {
         if (relPath.extension() == ".lua") pending.push_back(relPath);
     }
-    if (!fs::is_directory(made, ec)) pending.clear();
+    if (made.empty()) pending.clear();
     while (!pending.empty()) {
         const fs::path file = luaDst / pending.back();
         pending.pop_back();
@@ -2972,9 +2962,10 @@ bool editor::Exporter::copyLua() try {
             // the project's own, at the module's path or under lua/, comes first
             if (!Util::isSafeRelativePath(relPath) || luaExportedPaths.count(relPath) || luaExportedPaths.count(fs::path("lua") / relPath)) continue;
             const fs::path destPath = luaDst / relPath;
-            if (!fs::is_regular_file(made / relPath, ec) || fs::exists(destPath, ec) || fs::exists(luaDst / "lua" / relPath, ec)) continue;
+            const auto root = std::find_if(made.begin(), made.end(), [&](const fs::path& dir) { return fs::is_regular_file(dir / relPath, ec); });
+            if (root == made.end() || fs::exists(destPath, ec) || fs::exists(luaDst / "lua" / relPath, ec)) continue;
             fs::create_directories(destPath.parent_path());
-            fs::copy_file(made / relPath, destPath, fs::copy_options::overwrite_existing);
+            fs::copy_file(*root / relPath, destPath, fs::copy_options::overwrite_existing);
             luaExportedPaths.insert(relPath);
             pending.push_back(relPath);
         }

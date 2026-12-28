@@ -28,7 +28,8 @@ namespace doriax::editor {
         static bool find(const std::string& path, Type* type = nullptr);
         static bool isLua(const std::string& path);
         static bool isCpp(const std::string& path);
-        static bool hasAny(bool cpp);
+        // the plugins with such scripts
+        static std::vector<std::string> getPlugins(bool cpp);
         // as types.d.ts for ".ts"
         static bool isDeclaration(const std::string& path, const std::string& extension);
         static std::string getExtensionList();
