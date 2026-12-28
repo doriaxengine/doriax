@@ -888,7 +888,12 @@ void main(){
             NdotV = clampedDot(facing, v);
         #endif
         vec3 r = reflect(-v, facing);
-        r.y = abs(r.y); // ripples bend some rays under the horizon
+        #ifdef USE_OCEAN_WAVES
+            // the finest waves spread the rays, or the horizon would draw outlines
+            r.y = length(vec2(r.y, 0.1));
+        #else
+            r.y = abs(r.y); // ripples bend some rays under the horizon
+        #endif
         vec3 reflection = skyColor(r);
         #ifdef USE_PLANAR_REFLECTION
             if (water.flags.z > 0.5){

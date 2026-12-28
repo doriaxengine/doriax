@@ -731,35 +731,33 @@ void Body3D::setAllowSleeping(bool allowSleeping){
 }
 
 float Body3D::getFriction() const{
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    return getBodyInterface().GetFriction(body.body);
+    return getComponent<Body3DComponent>().friction;
 }
 
 void Body3D::setFriction(float friction){
     Body3DComponent& body = getComponent<Body3DComponent>();
 
-    if (friction < 0 || friction > 1){
-        Log::warn("Friction should be 0 and 1, 0 = no friction");
+    if (friction < 0){
+        Log::warn("Friction should not be negative, 0 = no friction");
     }
 
-    checkBody(body);
-    getBodyInterface().SetFriction(body.body, friction);
+    body.friction = std::max(friction, 0.0f);
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetFriction(body.body, body.friction);
+    }
 }
 
 float Body3D::getRestitution() const{
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-    return getBodyInterface().GetRestitution(body.body);
+    return getComponent<Body3DComponent>().restitution;
 }
 
 void Body3D::setRestitution(float restitution){
     Body3DComponent& body = getComponent<Body3DComponent>();
 
-    checkBody(body);
-    getBodyInterface().SetRestitution(body.body, restitution);
+    body.restitution = restitution;
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetRestitution(body.body, restitution);
+    }
 }
 
 Vector3 Body3D::getPosition() const{

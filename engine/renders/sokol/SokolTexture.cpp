@@ -14,8 +14,11 @@ static constexpr int maxMipLevels = 16;
 #include "Engine.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstring>
 #include <cstdlib>
+#include <map>
 
 #include "meshoptimizer.h"
 
@@ -104,6 +107,43 @@ void destroySokolImageView(VkDevice device, VkImageView view,
 #endif
 
 using namespace doriax;
+
+namespace {
+    using SamplerKey = std::array<uint32_t, 11>;
+
+    // Vulkan promises only 4000, so textures sampled alike share one.
+    // Kept until the context ends, as textures are copied with their handles.
+    std::map<SamplerKey, sg_sampler>& getSharedSamplers(){
+        static auto* shared = new std::map<SamplerKey, sg_sampler>();
+        return *shared;
+    }
+
+    // every field sokol reads, one after the other
+    SamplerKey getSamplerKey(const sg_sampler_desc& desc){
+        SamplerKey key;
+        static_assert(offsetof(sg_sampler_desc, min_filter) + sizeof(key) ==
+                      offsetof(sg_sampler_desc, max_anisotropy) + sizeof(desc.max_anisotropy), "sg_sampler_desc changed");
+        std::memcpy(key.data(), reinterpret_cast<const char*>(&desc) + offsetof(sg_sampler_desc, min_filter), sizeof(key));
+        return key;
+    }
+}
+
+void SokolTexture::clearSharedSamplers(){
+    getSharedSamplers().clear();
+}
+
+void SokolTexture::makeSampler(const sg_sampler_desc& desc){
+    ownSampler = Engine::isAsyncThread();
+    if (ownSampler){
+        sampler = SokolCmdQueue::add_command_make_sampler(desc);
+        return;
+    }
+
+    sg_sampler& shared = getSharedSamplers()[getSamplerKey(desc)];
+    if (sg_query_sampler_state(shared) != SG_RESOURCESTATE_VALID)
+        shared = sg_make_sampler(desc);
+    sampler = shared;
+}
 
 const void* SokolTexture::getVulkanView(sg_view view) {
 #if defined(DORIAX_EDITOR) && defined(SOKOL_VULKAN)
@@ -288,13 +328,8 @@ bool SokolTexture::createTexture(
     makeTexture(label, width, height, colorFormat, type, numFaces, data, size, hasMipmaps, inParts);
 
     // a failed texture made again keeps its sampler
-    if (sampler.id == SG_INVALID_ID){
-        if (Engine::isAsyncThread()){
-            sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
-        }else{
-            sampler = sg_make_sampler(sampler_desc);
-        }
-    }
+    if (sampler.id == SG_INVALID_ID)
+        makeSampler(sampler_desc);
 
     if (image.id != SG_INVALID_ID && sampler.id != SG_INVALID_ID && view.id != SG_INVALID_ID)
         return true;
@@ -475,11 +510,10 @@ bool SokolTexture::createStreamTexture(const std::string& label, sg_image_desc i
 
     if (Engine::isAsyncThread()){
         image = SokolCmdQueue::add_command_make_image(imageDesc);
-        sampler = SokolCmdQueue::add_command_make_sampler(samplerDesc);
     }else{
         image = sg_make_image(imageDesc);
-        sampler = sg_make_sampler(samplerDesc);
     }
+    makeSampler(samplerDesc);
     createTextureView(label.c_str());
     return image.id != SG_INVALID_ID && sampler.id != SG_INVALID_ID && view.id != SG_INVALID_ID;
 }
@@ -600,12 +634,11 @@ bool SokolTexture::createTextureCubeWithMips(
 
     if (Engine::isAsyncThread()){
         image = SokolCmdQueue::add_command_make_image(image_desc);
-        sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
     }else{
         image = sg_alloc_image();
         SokolBuffer::initImage(image, image_desc);
-        sampler = sg_make_sampler(sampler_desc);
     }
+    makeSampler(sampler_desc);
 
     SystemRender::scheduleCleanup(cleanupMipmapTexture, levels);
     createTextureView(label.c_str());
@@ -712,7 +745,7 @@ bool SokolTexture::createStorageImage(const std::string& label, int width, int h
     const bool linear = format != ColorFormat::R32F && sg_query_pixelformat(desc.pixel_format).filter;
     sampling.min_filter = sampling.mag_filter = linear ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
     sampling.wrap_u = sampling.wrap_v = sampling.wrap_w = SG_WRAP_CLAMP_TO_EDGE;
-    sampler = sg_make_sampler(sampling);
+    makeSampler(sampling);
     if (sg_query_view_state(view) != SG_RESOURCESTATE_VALID || sg_query_view_state(storageView) != SG_RESOURCESTATE_VALID ||
         sg_query_sampler_state(sampler) != SG_RESOURCESTATE_VALID){
         destroyTexture();
@@ -791,12 +824,11 @@ bool SokolTexture::createFramebufferTexture(
 
     if (Engine::isAsyncThread()){
         image = SokolCmdQueue::add_command_make_image(img_desc);
-        sampler = SokolCmdQueue::add_command_make_sampler(sampler_desc);
     }else{
         image = sg_make_image(img_desc);
-        sampler = sg_make_sampler(sampler_desc);
     }
 
+    makeSampler(sampler_desc);
     createTextureView(img_desc.label);
 
     if (image.id != SG_INVALID_ID && sampler.id != SG_INVALID_ID && view.id != SG_INVALID_ID)
@@ -839,7 +871,7 @@ void SokolTexture::destroyImage(){
 
 void SokolTexture::destroyTexture(){
     destroyImage();
-    if (sampler.id != SG_INVALID_ID && sg_isvalid()){
+    if (ownSampler && sampler.id != SG_INVALID_ID && sg_isvalid()){
         if (Engine::isAsyncThread()){
             SokolCmdQueue::add_command_destroy_sampler(sampler);
         }else{

@@ -13,7 +13,10 @@
 #include "yaml-cpp/yaml.h"
 
 #include <atomic>
+#include <filesystem>
 #include <memory>
+#include <optional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -41,6 +44,8 @@ namespace doriax::editor{
             NodeRef parent;
             LocalPose pose;
         };
+        // What the instances of a bundle share, by its path and registry entity
+        typedef std::set<std::pair<std::filesystem::path, Entity>> BundleParts;
 
     private:
         YAML::Node oldTransform;
@@ -70,10 +75,17 @@ namespace doriax::editor{
 
         // Parts the reload keeps, so undo only removes the ones it created
         std::vector<Entity> reusedEntities;
+        // Clips and tracks before the reload, a kept model gains the others
+        std::optional<MeshSystem::ModelTrackSources> oldSources;
         // Kept parts and tracks that are as the file has them, which follow its changes
         std::unordered_set<Entity> fileParts;
         std::unordered_set<Entity> fileTracks;
         std::vector<std::pair<Entity, LocalPose>> oldPoses;
+        // What the model had of the file's root transform, once the old file is known
+        bool oldRootKnown = false;
+        std::optional<Matrix4> oldRoot;
+        bool rootMoved = false;
+        std::shared_ptr<BundleParts> movedBundleParts = std::make_shared<BundleParts>();
 
         // An imported part the user moved away from where the file puts it
         struct MovedPart {
@@ -101,8 +113,10 @@ namespace doriax::editor{
 
         bool checkPartEdits(SceneProject* sceneProject, ModelComponent& model);
         void followFile(Scene* scene, ModelComponent& model);
+        void followRootTransform(Scene* scene, const std::vector<Entity>& entities);
         void setPartPose(Scene* scene, Entity part, const LocalPose& pose);
         void shareInBundle(Entity part, ComponentType type, const std::vector<std::string>& properties);
+        void shareFileInBundle();
         void recordArrangement(SceneProject* sceneProject, const ModelComponent& model, bool parts);
         void restoreArrangement(SceneProject* sceneProject, const ModelComponent& model);
 
@@ -113,6 +127,7 @@ namespace doriax::editor{
         void schedulePoll();
         void restoreTransform(Scene* scene);
         void restoreMesh(Scene* scene);
+        void removeAddedParts(SceneProject* sceneProject);
         void restoreModel(SceneProject* sceneProject);
         void rebuildRuntimeNodes(SceneProject* sceneProject);
 
@@ -134,6 +149,9 @@ namespace doriax::editor{
         // Builds the nodes of a model again now, once its old ones are destroyed, with the settings
         // they had
         static bool rebuildNodes(Scene* scene, Entity entity, const MeshSystem::MeshSettingsByNode& settings);
+
+        // One list for the instances of a bundle, whose parts move once
+        void setMovedBundleParts(const std::shared_ptr<BundleParts>& parts) { movedBundleParts = parts; }
 
         bool execute() override;
         void undo() override;

@@ -1841,8 +1841,8 @@ bool editor::Exporter::collectDesktopArtifacts() {
             }
         }
     } else {
-        // The desktop runtime resolves "assets" and "lua" relative to the working
-        // directory, so ship them next to the executable.
+        // The desktop runtime looks for "assets" and "lua" next to the executable, so
+        // ship them there.
         for (const char* dir : {"assets", "lua"}) {
             fs::path src = projectRoot / dir;
             if (!fs::exists(src, ec)) continue;
@@ -2234,6 +2234,11 @@ bool editor::Exporter::loadAndSaveAllScenes() {
 
         bool ok = false;
         try {
+            // before what a missing file stops
+            for (const std::string& file : project->findMissingFiles()) {
+                Out::warning("Missing file: %s", file.c_str());
+            }
+
             // Imports done before this export reload into the open scenes first
             ok = report("Preparing scenes...", 0.05f) && project->flushModelReloads(error);
 
@@ -2278,9 +2283,9 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 }
             }
 
-            const std::string withoutLua = ok ? project->findScriptWithoutLua() : std::string();
-            if (!withoutLua.empty()) {
-                error = "Cannot export: " + withoutLua + " has no Lua: no plugin makes it, so its plugin may be off or untrusted";
+            const std::string unmade = ok ? project->findUnmadeScript() : std::string();
+            if (!unmade.empty()) {
+                error = "Cannot export: " + unmade;
                 ok = false;
             }
 
@@ -2723,8 +2728,8 @@ bool editor::Exporter::copyAssets() try {
         }
         if (sheetImagesLeftOut.count(FileUtils::pathToGenericUtf8(relPath))) continue;
 
-        // Graphs are what the editor builds shaders and scripts from
-        if (Util::isGraphFile(entry.path().string())) continue;
+        // Graphs and plugins' C++ scripts are what the build is made from
+        if (Util::isGraphFile(entry.path().string()) || PluginScripts::isCpp(entry.path().string())) continue;
 
         // Skip Lua sources already shipped in the lua tree
         if ((isLuaSourceFile(entry.path()) || PluginScripts::find(entry.path().string())) &&
@@ -2863,6 +2868,18 @@ bool editor::Exporter::copyLua() try {
     std::error_code settingsEc;
     const fs::path pluginSettings = fs::weakly_canonical(project->getProjectPath() / "plugin-settings.json", settingsEc);
 
+    // a plugin's script or a logic graph, as the Lua made of it
+    auto copyMadeLua = [&](const fs::path& relPath, const fs::path& made) {
+        const fs::path destPath = fs::path(relPath).replace_extension(".lua").lexically_normal();
+        if (fs::exists(luaSrc / destPath) || !luaExportedPaths.insert(destPath).second) {
+            setError("Cannot export: " + relPath.generic_string() + " and another script would both be " + destPath.generic_string() + "; rename one of them");
+            return false;
+        }
+        fs::create_directories((luaDst / destPath).parent_path());
+        fs::copy_file(made, luaDst / destPath, fs::copy_options::overwrite_existing);
+        return true;
+    };
+
     for (auto it = fs::recursive_directory_iterator(luaSrc, fs::directory_options::skip_permission_denied);
          it != fs::recursive_directory_iterator(); ++it) {
         auto& entry = *it;
@@ -2878,26 +2895,16 @@ bool editor::Exporter::copyLua() try {
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (entry.is_directory() && isLeftOutByPlugins(entry.path())) { it.disable_recursion_pending(); continue; }
 
-        // a plugin's script ships as the Lua it made
         PluginScripts::Type scriptType;
         if (entry.is_regular_file() && PluginScripts::find(entry.path().string(), &scriptType)) {
-            const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(), relPath);
-            fs::path scriptSrc = entry.path();
-            scriptSrc.replace_extension(".lua");
+            if (scriptType.cpp) continue;
+            const fs::path script = PluginScripts::getOutput(project->getScriptOutputPath(scriptType.plugin), relPath);
             if (!fs::is_regular_file(script)) {
                 setError("Cannot export: " + relPath.generic_string() + " has no Lua yet. Plugin " + scriptType.plugin +
                          " writes it to " + FileUtils::pathToUtf8(script) + ", as in its beforeExport");
                 return false;
             }
-            if (fs::exists(scriptSrc)) {
-                setError("Cannot export: " + relPath.generic_string() + " and " + scriptSrc.filename().string() + " would be the same script; rename one of them");
-                return false;
-            }
-            fs::path destPath = luaDst / relPath;
-            destPath.replace_extension(".lua");
-            fs::create_directories(destPath.parent_path());
-            fs::copy_file(script, destPath, fs::copy_options::overwrite_existing);
-            luaExportedPaths.insert(fs::relative(destPath, luaDst).lexically_normal());
+            if (!copyMadeLua(relPath, script)) return false;
             luaCopiedSources.insert(entry.path().lexically_normal());
             continue;
         }
@@ -2918,7 +2925,6 @@ bool editor::Exporter::copyLua() try {
         // Skip C++ source/header files; registered scripts ship via copyCppScripts
         if (!entry.is_regular_file() || isCppSourceFile(entry.path())) continue;
 
-        // a logic graph ships as its script
         if (Util::isLogicGraphFile(entry.path().string())) {
             std::string problem;
             const fs::path script = ProjectUtils::buildLogicScript(project, entry.path(), &problem);
@@ -2926,19 +2932,9 @@ bool editor::Exporter::copyLua() try {
                 setError("Cannot export: " + relPath.generic_string() + " does not compile: " + problem);
                 return false;
             }
-            fs::path scriptSrc = entry.path();
-            scriptSrc.replace_extension(".lua");
-            if (fs::exists(scriptSrc)) {
-                setError("Cannot export: " + relPath.generic_string() + " and " + scriptSrc.filename().string() + " would be the same script; rename one of them");
-                return false;
-            }
             // one written as C++ goes with the C++ scripts
             if (ProjectUtils::getLogicLanguage(project, entry.path()) == LogicLanguage::CPP) continue;
-            fs::path destPath = luaDst / relPath;
-            destPath.replace_extension(".lua");
-            fs::create_directories(destPath.parent_path());
-            fs::copy_file(script, destPath, fs::copy_options::overwrite_existing);
-            luaExportedPaths.insert(fs::relative(destPath, luaDst).lexically_normal());
+            if (!copyMadeLua(relPath, script)) return false;
             continue;
         }
 
@@ -2953,13 +2949,13 @@ bool editor::Exporter::copyLua() try {
     }
 
     // only what they require: an older build may have left others
-    const fs::path made = project->getScriptOutputPath();
+    const std::vector<fs::path> made = project->getScriptOutputPaths(false);
     std::error_code ec;
     std::vector<fs::path> pending;
     for (const fs::path& relPath : luaExportedPaths) {
         if (relPath.extension() == ".lua") pending.push_back(relPath);
     }
-    if (!fs::is_directory(made, ec)) pending.clear();
+    if (made.empty()) pending.clear();
     while (!pending.empty()) {
         const fs::path file = luaDst / pending.back();
         pending.pop_back();
@@ -2971,9 +2967,10 @@ bool editor::Exporter::copyLua() try {
             // the project's own, at the module's path or under lua/, comes first
             if (!Util::isSafeRelativePath(relPath) || luaExportedPaths.count(relPath) || luaExportedPaths.count(fs::path("lua") / relPath)) continue;
             const fs::path destPath = luaDst / relPath;
-            if (!fs::is_regular_file(made / relPath, ec) || fs::exists(destPath, ec) || fs::exists(luaDst / "lua" / relPath, ec)) continue;
+            const auto root = std::find_if(made.begin(), made.end(), [&](const fs::path& dir) { return fs::is_regular_file(dir / relPath, ec); });
+            if (root == made.end() || fs::exists(destPath, ec) || fs::exists(luaDst / "lua" / relPath, ec)) continue;
             fs::create_directories(destPath.parent_path());
-            fs::copy_file(made / relPath, destPath, fs::copy_options::overwrite_existing);
+            fs::copy_file(*root / relPath, destPath, fs::copy_options::overwrite_existing);
             luaExportedPaths.insert(relPath);
             pending.push_back(relPath);
         }
@@ -3138,7 +3135,7 @@ bool editor::Exporter::copyCppScripts() try {
 
     // Sources under a script root are compiled without a script component
     // referencing them, so they ship even when nothing registered pulls them in.
-    for (const fs::path& scriptDir : project->getScriptDirs()) {
+    for (const fs::path& scriptDir : project->getBuildScriptDirs()) {
         const fs::path relDir = scriptDirRelativePath(scriptDir);
         if (relDir.empty()) {
             Out::warning("Script directory outside the project is not exported: %s", scriptDir.generic_string().c_str());
@@ -3465,7 +3462,7 @@ bool editor::Exporter::copyEngine() {
         projectSettings += indent + "set(DORIAX_WINDOW_MODE " + std::to_string(static_cast<int>(window.mode)) + ")";
         projectSettings += indent + std::string("set(DORIAX_WINDOW_RESIZABLE ") + (window.resizable ? "ON" : "OFF") + ")";
         projectSettings += indent + "set(DORIAX_WINDOW_TITLE \"" + cmakeTitle + "\")";
-        // Web saves use the identifier, unless it is the default every project shares
+        // Desktop and web saves use the identifier, unless it is the default every project shares
         const std::string identifier = project->getApplicationIdentifier();
         const std::string storageId = (identifier != ApplicationSettings{}.identifier) ? identifier : project->getName();
         projectSettings += indent + "set(DORIAX_STORAGE_ID \"" + toStorageId(storageId) + "\")";
@@ -3762,7 +3759,7 @@ std::vector<std::string> editor::Exporter::getExportedScriptRoots() const {
     // copyCppScripts() mirrors the project-relative layout under scripts/, so a
     // root keeps its path there.
     std::vector<std::string> roots;
-    for (const fs::path& scriptDir : project->getScriptDirs()) {
+    for (const fs::path& scriptDir : project->getBuildScriptDirs()) {
         const fs::path relDir = scriptDirRelativePath(scriptDir);
         if (relDir.empty()) {
             continue;
@@ -3775,7 +3772,7 @@ std::vector<std::string> editor::Exporter::getExportedScriptRoots() const {
 std::string editor::Exporter::buildScriptDirIncludes() const {
     std::string dirs;
     for (const std::string& root : getExportedScriptRoots()) {
-        dirs += "\n        ${PROJECT_ROOT}/" + root;
+        dirs += "\n        \"${PROJECT_ROOT}/" + root + "\"";
     }
 
     if (dirs.empty()) {
@@ -3793,6 +3790,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         agg.maxSubmeshes        = std::max(agg.maxSubmeshes, values.maxSubmeshes);
         agg.maxTilemapTilesRect = std::max(agg.maxTilemapTilesRect, values.maxTilemapTilesRect);
         agg.maxTilemapTiles     = std::max(agg.maxTilemapTiles, values.maxTilemapTiles);
+        agg.maxTilemapFrames    = std::max(agg.maxTilemapFrames, values.maxTilemapFrames);
         agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
         agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
         agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
@@ -3823,6 +3821,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         {"MAX_SUBMESHES", capacity(agg.maxSubmeshes, MAX_SUBMESHES)},
         {"MAX_TILEMAP_TILESRECT", capacity(agg.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT)},
         {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
+        {"MAX_TILEMAP_FRAMES", capacity(agg.maxTilemapFrames, MAX_TILEMAP_FRAMES)},
         {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
         {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
         {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},
@@ -4136,6 +4135,9 @@ bool editor::Exporter::collectPlugins() {
             setError("Plugin " + where + " " + plugin.error);
             return false;
         }
+        for (const std::string& warning : plugin.warnings) {
+            Out::warning("Plugin %s %s", where.c_str(), warning.c_str());
+        }
         // The export writes the module's own
         std::error_code ec;
         if (plugin.hasAndroid && fs::exists(plugin.getAndroidDir() / "build.gradle", ec)) {
@@ -4367,10 +4369,37 @@ std::string editor::Exporter::buildPluginSourcesCMake() const {
 
 std::string editor::Exporter::buildPluginTargetCMake() const {
     std::string cmake = "# Build files of the plugins, with DORIAX_PLUGIN_DIR set to their cpp folder\n";
+
+    // Xcode signs the macOS app whole, after the build, and refuses unsigned code in it
+    const std::set<std::string> sharedLibraries = {".dylib", ".so"};
+    const bool signsLibraries = std::any_of(plugins.begin(), plugins.end(), [&](const NativePluginInfo& plugin) {
+        return plugin.buildsCppFor("macos") && !NativePlugins::listFiles(plugin.getCppDir() / "bin" / "macos", sharedLibraries).empty();
+    });
+    if (signsLibraries) {
+        cmake += "    if(" + applePartCMakeCondition(false) + ")\n";
+        cmake += "        # Signs a plugin library in the app with the identity Xcode signs the app with\n";
+        cmake += "        set(DORIAX_PLUGIN_SIGN_SCRIPT \"${CMAKE_BINARY_DIR}/sign-plugin-library.cmake\")\n";
+        cmake += "        file(WRITE \"${DORIAX_PLUGIN_SIGN_SCRIPT}\" [=[\n"
+                 "if(\"$ENV{CODE_SIGNING_ALLOWED}\" STREQUAL \"NO\")\n"
+                 "    return()\n"
+                 "endif()\n"
+                 "set(identity \"$ENV{EXPANDED_CODE_SIGN_IDENTITY}\")\n"
+                 "if(identity STREQUAL \"\")\n"
+                 "    set(identity \"-\")\n"
+                 "endif()\n"
+                 "execute_process(COMMAND codesign --force --sign \"${identity}\" --timestamp=none \"${LIBRARY}\" RESULT_VARIABLE result)\n"
+                 "if(NOT result EQUAL 0)\n"
+                 "    message(FATAL_ERROR \"Failed to sign ${LIBRARY}\")\n"
+                 "endif()\n"
+                 "]=])\n";
+        cmake += "    endif()\n";
+    }
+
     for (const NativePluginInfo& plugin : plugins) {
         for (const std::string& platform : {std::string("windows"), std::string("linux"), std::string("macos")}) {
             if (!plugin.buildsCppFor(platform)) continue;
-            const std::vector<fs::path> libraries = NativePlugins::listFiles(plugin.getCppDir() / "bin" / platform, {});
+            const fs::path binDir = plugin.getCppDir() / "bin" / platform;
+            const std::vector<fs::path> libraries = NativePlugins::listFiles(binDir, {});
             if (libraries.empty()) continue;
             cmake += "    if(" + NativePlugins::getCMakeCondition({platform}) + ")\n";
             cmake += "        add_custom_command(TARGET ${APP_NAME} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different\n";
@@ -4379,6 +4408,18 @@ std::string editor::Exporter::buildPluginTargetCMake() const {
                     + FileUtils::pathToGenericUtf8(library)) + "\"\n";
             }
             cmake += "            \"$<TARGET_FILE_DIR:${APP_NAME}>\" VERBATIM)\n";
+            // in the app bundle, the copies take the app's signature before Xcode signs it
+            const std::vector<fs::path> codeFiles = (platform == "macos") ? NativePlugins::listFiles(binDir, sharedLibraries) : std::vector<fs::path>();
+            if (!codeFiles.empty()) {
+                cmake += "        if(" + applePartCMakeCondition(false) + ")\n";
+                cmake += "            add_custom_command(TARGET ${APP_NAME} POST_BUILD\n";
+                for (const fs::path& library : codeFiles) {
+                    cmake += "                COMMAND ${CMAKE_COMMAND} \"-DLIBRARY=$<TARGET_FILE_DIR:${APP_NAME}>/"
+                        + escapeCMakeCString(FileUtils::pathToGenericUtf8(library.filename())) + "\" -P \"${DORIAX_PLUGIN_SIGN_SCRIPT}\"\n";
+                }
+                cmake += "                VERBATIM)\n";
+                cmake += "        endif()\n";
+            }
             if (platform == "linux") cmake += "        set_property(TARGET ${APP_NAME} APPEND PROPERTY BUILD_RPATH \"$ORIGIN\")\n";
             if (platform == "macos") cmake += "        set_property(TARGET ${APP_NAME} APPEND PROPERTY BUILD_RPATH \"@executable_path\")\n";
             cmake += "    endif()\n";

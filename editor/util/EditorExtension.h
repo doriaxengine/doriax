@@ -109,11 +109,12 @@ namespace doriax::editor {
             std::vector<std::string> longStrings;
         };
 
-        // files attached as scripts, whose Lua the plugin makes
+        // files attached as scripts, whose Lua or C++ the plugin makes
         struct ScriptType {
             std::string name;
             std::vector<std::string> extensions; // lower case, with the dot
             std::string templateText;
+            std::string target; // "lua", as when empty, or "cpp"
         };
 
         struct ScriptSource {

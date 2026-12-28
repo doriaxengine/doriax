@@ -7,6 +7,7 @@
 #include "Project.h"
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace doriax::editor{
 
@@ -20,7 +21,7 @@ namespace doriax::editor{
 
         ModifiedMark wasModified;
 
-        NodeRecovery recovery;
+        std::vector<NodeRecovery> recoveries;
 
     public:
         RemoveEntityFromBundleCmd(Project* project, uint32_t sceneId, Entity entity, Entity parent);

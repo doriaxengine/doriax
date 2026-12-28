@@ -76,8 +76,10 @@ public:
         return values[index];
     }
 
+    // a slot not reached yet reads as an empty one
     const T& operator[](std::size_t index) const {
-        return values[index];
+        static const T empty{};
+        return (index < values.size()) ? values[index] : empty;
     }
 
 #else

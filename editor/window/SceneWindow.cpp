@@ -201,7 +201,11 @@ Entity editor::SceneWindow::resolveStructureSelection(uint32_t viewportSceneId, 
 
 Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool meshRaycast, int* outInstanceIndex) {
     uint32_t hitSceneId = sceneId;
-    Entity hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, meshRaycast, outInstanceIndex);
+    // bones are drawn over the sprites
+    Entity hitEntity = project->getScene(sceneId)->sceneRender->hitTestBone(x, y);
+    if (hitEntity == NULL_ENTITY) {
+        hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, meshRaycast, outInstanceIndex);
+    }
     Entity resolved = resolveStructureSelection(sceneId, hitSceneId, hitEntity);
     if (outSceneId) {
         *outSceneId = hitSceneId;
@@ -224,37 +228,34 @@ bool editor::SceneWindow::selectObjectByRay(uint32_t sceneId, float x, float y, 
     int hitInstanceIndex = -1;
     Entity hitEntity = findSelectableObjectByRay(sceneId, x, y, &hitSceneId, meshRaycast, &hitInstanceIndex);
 
-    if (!sceneProject->sceneRender->isAnyGizmoSideSelected()) {
-        if (hitEntity != NULL_ENTITY) {
-            if (hitSceneId != sceneId) {
-                project->setSelectedSceneForProperties(hitSceneId);
-            }
-            if (!shiftPressed) {
-                project->clearAllSelections(sceneId);
-            }
-            project->addSelectedEntity(hitSceneId, hitEntity);
-            SceneProject* hitProject = project->getScene(hitSceneId);
-            if (hitProject && hitProject->sceneRender) {
-                if (meshRaycast && hitInstanceIndex >= 0) {
-                    if (shiftPressed) {
-                        hitProject->sceneRender->addInstanceSelection(hitEntity, hitInstanceIndex);
-                    } else {
-                        hitProject->sceneRender->selectInstance(hitEntity, hitInstanceIndex);
-                    }
-                } else if (meshRaycast && !shiftPressed) {
-                    hitProject->sceneRender->clearInstanceSelection();
-                }
-            }
-            if (Structure* structure = Backend::getApp().getStructureWindow()) {
-                structure->revealEntity(hitSceneId, hitEntity);
-            }
-            return true;
+    if (hitEntity != NULL_ENTITY) {
+        if (hitSceneId != sceneId) {
+            project->setSelectedSceneForProperties(hitSceneId);
         }
-
-        project->clearAllSelections(sceneId);
-        sceneProject->sceneRender->clearInstanceSelection();
+        if (!shiftPressed) {
+            project->clearAllSelections(sceneId);
+        }
+        project->addSelectedEntity(hitSceneId, hitEntity);
+        SceneProject* hitProject = project->getScene(hitSceneId);
+        if (hitProject && hitProject->sceneRender) {
+            if (meshRaycast && hitInstanceIndex >= 0) {
+                if (shiftPressed) {
+                    hitProject->sceneRender->addInstanceSelection(hitEntity, hitInstanceIndex);
+                } else {
+                    hitProject->sceneRender->selectInstance(hitEntity, hitInstanceIndex);
+                }
+            } else if (meshRaycast && !shiftPressed) {
+                hitProject->sceneRender->clearInstanceSelection();
+            }
+        }
+        if (Structure* structure = Backend::getApp().getStructureWindow()) {
+            structure->revealEntity(hitSceneId, hitEntity);
+        }
+        return true;
     }
 
+    project->clearAllSelections(sceneId);
+    sceneProject->sceneRender->clearInstanceSelection();
     return false;
 }
 
@@ -581,6 +582,8 @@ void editor::SceneWindow::createSpriteFromImages(uint32_t sceneId, const Vector3
         animation->addProperty<ActionState>(ComponentType::ActionComponent, "state", ActionState::Running);
         CommandHandle::get(sceneProject->id)->addCommandNoMerge(animation);
     }
+
+    focusSceneWindow(*sceneProject);
 }
 
 void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject) {
@@ -638,6 +641,8 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                 bool isImage = isSheet || Util::isImageFile(droppedRelativePath);
                 bool isMaterial = Util::isMaterialFile(droppedRelativePath);
                 bool isModel = Util::isModelFile(droppedRelativePath);
+                // whatever is under them, as a tilemap may fill the view
+                const bool newSheet = isImage && !isSheet && sheetImages.size() > 1 && sceneProject->sceneType == SceneType::SCENE_2D;
 
                 draggingResourceFile = true;
                 ImVec2 windowPos = ImGui::GetWindowPos();
@@ -732,7 +737,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                             focusSceneWindow(*sceneProject);
                         }
                     }
-                } else if (selEntity != NULL_ENTITY) {
+                } else if (selEntity != NULL_ENTITY && !newSheet) {
                     bool accept = false;
                     if (isFont && sceneProject->scene->findComponent<TextComponent>(selEntity)) {
                         accept = true;
@@ -931,7 +936,7 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                 tempImage = nullptr;
 
                                 focusSceneWindow(*sceneProject);
-                            } else if (payload->IsDelivery() && sceneProject->sceneType == SceneType::SCENE_2D && sheetImages.size() > 1 && !isSheet) {
+                            } else if (payload->IsDelivery() && newSheet) {
                                 openSpriteFromImages(sceneProject, sheetImages, rreturn.point);
 
                                 delete tempImage;
@@ -1226,7 +1231,7 @@ void editor::SceneWindow::releasePlayMouseButtons(int mods){
     }
     for (int button : playPressedMouseButtons){
         if (project->isSimulateTouch()) {
-            Engine::systemTouchEnd(0, x, y);
+            Engine::systemTouchCancel(0);
         } else {
             Engine::systemMouseUp(button, x, y, mods);
         }
@@ -1378,8 +1383,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     Engine::systemTouchMove(0, x, y);
                 }
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && playPressedMouseButtons.count(ImGuiMouseButton_Left)) {
+                    // out there it is cancelled
                     Engine::systemTouchEnd(0, x, y);
-                    if (accepted) playPressedMouseButtons.erase(ImGuiMouseButton_Left);
+                    playPressedMouseButtons.erase(ImGuiMouseButton_Left);
                 }
             } else {
                 if (moved || mouseEntered) {
@@ -1485,14 +1491,14 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     // Right-click erases tiles in 2D and UI scenes, unless the view is being panned
     const bool tilemapRightErase = tilemapEditing && sceneProject->sceneType != SceneType::SCENE_3D && !handPanEnabled && !spacePan;
 
-    bool disableSelection = 
+    const bool selectionBlocked =
         altHeld ||
         handPanEnabled || 
         terrainEditing ||
         tilemapEditing ||
         pinPainting ||
-        gizmoSideActive ||
         spacePan;
+    const bool disableSelection = selectionBlocked || gizmoSideActive;
 
     if (isMouseInWindow){
 
@@ -1518,8 +1524,12 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             const bool meshRaycast = sceneProject->sceneType == SceneType::SCENE_3D && (AppSettings::getMeshRaycastSelection() || meshShortcut);
             const bool additiveSelect = io.KeyShift && !meshShortcut;
 
+            // the points of the selected entity are over everything else
+            const std::vector<Entity> selBefore = project->getSelectedEntities(sceneId);
+            const bool onPoint = selBefore.size() == 1 && !io.KeyShift && sceneProject->sceneRender->hitTestPoint(selBefore[0], x, y);
+
             // Selecting and dragging an unselected object at same time (just for 2D object mode)
-            if (!disableSelection && gizmoSelected == GizmoSelected::OBJECT2D) {
+            if (!disableSelection && !onPoint && gizmoSelected == GizmoSelected::OBJECT2D) {
                 Entity hitEntity = findSelectableObjectByRay(sceneId, x, y);
                 if (hitEntity != NULL_ENTITY) {
                     bool alreadySelected = project->isSelectedEntity(sceneId, hitEntity);
@@ -1844,6 +1854,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 mouseLeftStartPos = Vector2(logicalX, logicalY);
                 mouseLeftDown = true;
                 mouseLeftSceneId = sceneProject->id;
+                mouseLeftOnSelection = gizmoSelected == GizmoSelected::OBJECT2D && gizmo2DSide == Gizmo2DSideSelected::CENTER;
             }
             mouseLeftDragPos = Vector2(logicalX, logicalY);
             // Brush strokes skip the drag threshold: holding the button keeps
@@ -1861,7 +1872,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
 
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse){
             bool consumeSelectionRelease = subSelectionClickConsumesRelease[sceneId];
-            if (!mouseLeftDraggedInside && mouseLeftDown && !disableSelection && !consumeSelectionRelease){
+            // a drag moves the selection, a click takes a bone over it
+            const bool onBone = mouseLeftOnSelection && !selectionBlocked && sceneProject->sceneRender->hitTestBone(x, y) != NULL_ENTITY;
+            if (!mouseLeftDraggedInside && mouseLeftDown && (!disableSelection || onBone) && !consumeSelectionRelease){
                 // Remember sub-selection anchors BEFORE re-selecting, so we can tell
                 // whether the release click actually changed the host entity.
                 int prevTileIndex = sceneProject->sceneRender->getSelectedTileIndex();

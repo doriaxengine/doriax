@@ -16,6 +16,7 @@
 
 #include <mutex>
 #include <future>
+#include <set>
 #include <unordered_map>
 #include <vector>
 #include <atomic>
@@ -81,6 +82,8 @@ namespace doriax{
         // mipmaps: a loading thread makes them too, for a 2D texture
         static TextureLoadResult loadFromFile(const std::string& id, const std::array<std::string, 6>& paths, size_t numFaces, bool fixAlphaBorder = false, bool heightMap = false, bool mipmaps = false);
         static std::map<std::string, TextureFiles> getFiles();
+        // given as pixels, not read from a file or a model
+        static std::set<std::string> getDataIds();
         // null when the id was not read from files or they fail now
         static std::shared_ptr<std::array<TextureData,6>> reloadFromFile(const std::string& id);
         // Where freed pixels come from again, for a copy drawn after them

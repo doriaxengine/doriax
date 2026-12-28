@@ -41,8 +41,8 @@ namespace doriax::editor{
         bool weightStrokeChanged = false;
         bool weightErase = false;
         std::vector<Skin2DBone> weightStrokeStart;
-        // bones drawn now, the only ones a click picks
-        std::set<Entity> drawnBones;
+        // bones drawn now with their two ends, the only ones a click picks
+        std::map<Entity, std::pair<Vector2, Vector2>> drawnBones;
         bool isUI;
         int viewportWidth;
         int viewportHeight;
@@ -95,6 +95,7 @@ namespace doriax::editor{
         void zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor);
 
         bool isGizmoHidden(Entity entity) const override;
+        Entity hitTestBone(float x, float y) override;
 
         float getZoom() const;
         void setZoom(float zoom);

@@ -22,8 +22,8 @@
 
 namespace doriax::editor {
 
-static const char* scalingModeNames[] = { "Fit Width", "Fit Height", "Letterbox", "Crop", "Stretch", "Native" };
-static const Scaling scalingModeValues[] = { Scaling::FITWIDTH, Scaling::FITHEIGHT, Scaling::LETTERBOX, Scaling::CROP, Scaling::STRETCH, Scaling::NATIVE };
+static const char* scalingModeNames[] = { "Fit Width", "Fit Height", "Expand", "Letterbox", "Crop", "Stretch", "Native" };
+static const Scaling scalingModeValues[] = { Scaling::FITWIDTH, Scaling::FITHEIGHT, Scaling::EXPAND, Scaling::LETTERBOX, Scaling::CROP, Scaling::STRETCH, Scaling::NATIVE };
 static const int scalingModeCount = sizeof(scalingModeValues) / sizeof(scalingModeValues[0]);
 
 static const char* textureStrategyNames[] = { "Resize", "None" };
@@ -739,6 +739,7 @@ static void drawScalingPreview(Scaling mode, int canvasWidth, int canvasHeight) 
         case Scaling::FITHEIGHT:
             scaleX = scaleY = vh / baseH;
             break;
+        case Scaling::EXPAND:
         case Scaling::LETTERBOX: {
             float s = (vw / baseW < vh / baseH) ? vw / baseW : vh / baseH;
             scaleX = scaleY = s;
@@ -1257,7 +1258,7 @@ void ProjectSettingsWindow::drawGeneralSettings() {
             }
             ImGui::SetNextItemWidth(-helpMarkerWidth());
             ImGui::InputText("##ApplicationIdentifier", m_applicationIdentifierBuffer, sizeof(m_applicationIdentifierBuffer));
-            endSettingsRow("Reverse-DNS id behind the Apple bundle identifiers and the Android package name.");
+            endSettingsRow("Reverse-DNS id behind the Apple bundle identifiers and the Android package name. It also names the players' saves on the web and desktop, so set it before publishing.");
             if (!isSharedIdentifierValid(m_applicationIdentifierBuffer)) {
                 ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Use letters and digits only, for example com.company.game.");
             }
@@ -1516,6 +1517,7 @@ void ProjectSettingsWindow::drawBuildSettings() {
                 drawCapacitySetting("Submeshes per Mesh", "##MaxSubmeshes", c.maxSubmeshes, MAX_SUBMESHES, "MAX_SUBMESHES");
                 drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
                 drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
+                drawCapacitySetting("Tilemap Frames", "##MaxTilemapFrames", c.maxTilemapFrames, MAX_TILEMAP_FRAMES, "MAX_TILEMAP_FRAMES");
                 drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
                 drawCapacitySetting("Container Boxes", "##MaxContainerBoxes", c.maxContainerBoxes, MAX_CONTAINER_BOXES, "MAX_CONTAINER_BOXES");
                 drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");
@@ -1775,6 +1777,14 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                         ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
                         ImGui::PopStyleColor();
                         ImGui::Unindent(textIndent);
+                    } else if (enabled) {
+                        for (const std::string& warning : plugin.warnings) {
+                            ImGui::Indent(textIndent);
+                            ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
+                            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, warning.c_str());
+                            ImGui::PopStyleColor();
+                            ImGui::Unindent(textIndent);
+                        }
                     }
 
                     ImGui::PopID();
@@ -1865,6 +1875,12 @@ void ProjectSettingsWindow::drawPluginsSettings() {
                         ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
                         ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, plugin.error.c_str());
                         ImGui::PopStyleColor();
+                    } else {
+                        for (const std::string& warning : plugin.warnings) {
+                            ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
+                            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " %s %s", NativePlugins::descriptorName, warning.c_str());
+                            ImGui::PopStyleColor();
+                        }
                     }
                     ImGui::PopID();
                 }

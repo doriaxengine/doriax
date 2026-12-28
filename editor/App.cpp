@@ -815,7 +815,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
             }
             registerAlert("Keyboard Shortcuts",
                 "PROJECT AND EDITING\n"
-                "Ctrl+K    Search everywhere\n"
+                "Ctrl+K    Search\n"
                 "Ctrl+O    Open project\n"
                 "Ctrl+S    Save current scene or script\n"
                 "Ctrl+Shift+S    Save all scenes, scripts, and project\n"
@@ -837,6 +837,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "F10    Step over\n"
                 "F11 / Shift+F11    Step into / out\n\n"
                 "SCENE VIEW\n"
+                "Q    2D gizmo (2D scenes)\n"
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n\n"
@@ -1248,6 +1249,8 @@ void editor::App::showAlert(){
                                 ImGuiWindowFlags_Modal;
 
         if (ImGui::BeginPopupModal((alert.title + "##AlertModal").c_str(), nullptr, flags)) {
+            // an idle loop draws only when asked
+            if (ImGui::IsWindowAppearing()) requestRedraw();
             // the agent opened another project before the user answered
             if (!alert.project.empty() && alert.project != project.getProjectPath()) {
                 alert = {};
@@ -2292,6 +2295,7 @@ void editor::App::show(){
             // its Yes would trust this project, not the one open by then
             alert.project = projectPath;
         }
+        if (project.waitsForMissingFiles() && !hasOpenDialog() && !extensions.isImporting()) project.reportMissingFiles();
     }
 
     if (!saveDialogInProgress && !sceneSaveDialog.isOpen() && !projectSaveDialog.isOpen() && !saveDialogQueue.empty()) {
@@ -3586,7 +3590,12 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v130: waters with an adaptive grid, ocean waves and surf.
     // v131: SSR Intensity above 1, fog on a water seen from inside.
     // v132: GTAO and shadow lookups on Direct3D 11, point sprites in flipped passes.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v132";
+    // v133: ocean waves reflect the horizon without outlines.
+    // v134: tall casters keep their shadows under a low directional light.
+    // v135: the empty pixels of texts and images write no depth.
+    // v136: GPU culling leaves out the instances that cannot shadow the view.
+    // v137: the base of a terrain has a blending height.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v137";
 }
 
 void editor::App::pushTabNotificationStyle(){

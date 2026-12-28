@@ -226,6 +226,11 @@ namespace {
                 "inline std::nullptr_t address(std::nullptr_t) {",
                 "    return nullptr;",
                 "}"}},
+            {"entityAs", {}, {
+                "template<typename T>",
+                "T entityAs(const EntityHandle& object) {",
+                "    return T(object.getScene(), object.getEntity());",
+                "}"}},
             {"modulo", {}, {
                 "inline float modulo(float a, float b) {",
                 "    return a - std::floor(a / b) * b;",
@@ -251,7 +256,8 @@ namespace {
         static const std::vector<std::pair<std::string, std::vector<std::string>>> list = {
             {"choose", {"local function choose(condition, a, b)", "    if condition then return a end", "    return b", "end"}},
             {"lerp", {"local function lerp(a, b, t)", "    return a + (b - a) * t", "end"}},
-            {"randomRange", {"local function randomRange(min, max)", "    return min + math.random() * (max - min)", "end"}}};
+            {"randomRange", {"local function randomRange(min, max)", "    return min + math.random() * (max - min)", "end"}},
+            {"entityAs", {"local function entityAs(class, object)", "    return class(object.scene, object.entity)", "end"}}};
         return list;
     }
 
@@ -466,8 +472,8 @@ namespace {
             return true;
         }
 
-        // what a link gives, as the pin it enters takes it in C++
-        std::string converted(const std::string& read, const GraphLink& link, const std::string& to) const {
+        // what a link gives, as the pin it enters takes it
+        std::string converted(const std::string& read, const GraphLink& link, const std::string& to) {
             std::string from;
             if (link.fromPin.empty()) {
                 const GraphParameter* variable = graph.findParameter(link.fromNode);
@@ -481,6 +487,18 @@ namespace {
                             from = pin.type;
                 }
             }
+            if (LogicNodes::isEntityCast(from, to)) {
+                if (to == "Entity")
+                    return read + (cpp ? ".getEntity()" : ".entity");
+                if (from == "Entity")
+                    return to + (cpp ? "(scene, " : "(self.scene, ") + unwrapped(read) + ")";
+                if (cpp)
+                    return "nodes::entityAs<" + to + ">(" + unwrapped(read) + ")";
+                usedHelpers.insert("entityAs");
+                return "entityAs(" + to + ", " + unwrapped(read) + ")";
+            }
+            if (!cpp)
+                return read;
             // an enum and a number are not each other in C++
             const std::vector<std::string>& members = LogicNodes::getEnumMembers(to);
             if (from == "number" && !members.empty()) {
@@ -623,7 +641,7 @@ namespace {
                 if (variable && variable->type == "entity")
                     return member(variable->name);
                 const std::string read = output(*link, node.id);
-                return cpp ? converted(read, *link, pin.type) : read;
+                return converted(read, *link, pin.type);
             }
             auto constant = node.inputs.find(pin.name);
             const GraphValue& value = constant != node.inputs.end() ? constant->second : pin.value;
@@ -1410,8 +1428,9 @@ namespace {
                 for (const Line& body : item.body)
                     all += body.text + "\n";
             std::set<std::string> used;
+            auto calls = [&](const CppHelper& helper, char next) { return all.find(std::string("nodes::") + helper.name + next) != std::string::npos; };
             for (const CppHelper& helper : cppHelpers())
-                if (all.find(std::string("nodes::") + helper.name + "(") != std::string::npos)
+                if (calls(helper, '(') || calls(helper, '<'))
                     used.insert(helper.name);
             for (const CppHelper& helper : cppHelpers())
                 if (used.count(helper.name))

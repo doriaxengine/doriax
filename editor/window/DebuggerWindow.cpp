@@ -66,6 +66,12 @@ void editor::DebuggerWindow::showControls(ScriptDebugger& debugger) {
     ImGui::AlignTextToFramePadding();
     if (state == ScriptDebugger::State::BUILDING) {
         ImGui::TextUnformatted("Building the project...");
+    } else if (debugger.isNativeAttachSlow()) {
+#ifdef __APPLE__
+        ImGui::TextUnformatted("Attaching the C++ debugger, macOS may be asking for permission...");
+#else
+        ImGui::TextUnformatted("Attaching the C++ debugger, it is taking long...");
+#endif
     } else if (!stopped) {
         ImGui::TextUnformatted(debugger.isNativeAttaching() ? "Attaching the C++ debugger..." : "Running");
     } else if (debugger.getStopReason() == "error") {

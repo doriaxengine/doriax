@@ -78,6 +78,8 @@ namespace doriax::editor{
         // lays a progress bar's fill or a scrollbar's bar out again
         UpdateFlags_Progressbar         = (uint64_t)1 << 49,
         UpdateFlags_Scrollbar           = (uint64_t)1 << 50,
+        // applies a 2D joint's motor and limits without rebuilding the joint
+        UpdateFlags_Joint2D_Motor       = (uint64_t)1 << 51,
         // handlers that touch the whole scene, must be masked out when applying all flags
         UpdateFlags_SceneWide = UpdateFlags_Scene_Mesh_Reload | UpdateFlags_Reflection_Probe_Recapture_All
     };
@@ -229,7 +231,8 @@ namespace doriax::editor{
         static void copyComponent(EntityRegistry* sourceRegistry, Entity sourceEntity,
                                 EntityRegistry* targetRegistry, Entity targetEntity,
                                 ComponentType compType);
-        static void copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
+        // True when the whole component went, as some properties cannot go alone
+        static bool copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
                                     EntityRegistry* targetRegistry, Entity targetEntity, 
                                     ComponentType compType, const std::string& property);
 

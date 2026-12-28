@@ -30,6 +30,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -160,14 +161,27 @@ namespace doriax{
         int convertGLTFColorToVec4(const tinygltf::Accessor& accessor, ModelComponent& model);
         bool loadGLTFTexture(int textureIndex, ModelComponent& model, Texture& texture, const std::string& textureName);
         std::string getBufferName(int bufferViewIndex, ModelComponent& model);
-        Matrix4 getGLTFNodeMatrix(int nodeIndex, ModelComponent& model);
-        Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent);
+        static Matrix4 getGLTFNodeMatrix(int nodeIndex, const ModelComponent& model);
+        static Matrix4 getGLTFMeshGlobalMatrix(int nodeIndex, const ModelComponent& model, const std::map<int, int>& nodesParent);
+        static std::map<int, int> getGLTFNodeParents(const ModelComponent& model);
+        // The scene root, or the first mesh
+        static int getGLTFTransformNode(const ModelComponent& model);
         Matrix4 getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex);
-        bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent);
+        // Only the nodes without an entity
+        bool buildGLTFNodeHierarchy(Entity entity, ModelComponent& model, const std::map<int, int>& nodesParent, std::vector<Entity>& createdMeshes);
         // Entities left without a node stay in the scene, dropped from the mapping
         void remapNodesByName(const ModelComponent& model, NothrowMap<int, Entity>& mapping, const std::vector<int>& nodes) const;
         void remapModelNodes(ModelComponent& model, const std::vector<int>& meshNodes) const;
+        // A named node with no mesh or joint at or below it, as an author marks a grip or a seat
+        struct EmptyNode{
+            int node = -1;
+            Entity parent = NULL_ENTITY; //of the nearest node that has one, else the model
+            Matrix4 pose;
+        };
+        static std::vector<EmptyNode> getGLTFEmptyNodes(Entity entity, const ModelComponent& model);
+        void buildGLTFEmptyNodes(Entity entity, ModelComponent& model);
         void buildGLTFSkinBindings(Entity entity, ModelComponent& model);
+        Entity findModelClip(const ModelComponent& model, const std::string& name) const;
         Entity generateSketetalStructure(Entity entity, ModelComponent& model, int nodeIndex, int skinIndex);
         static TextureFilter convertFilter(int filter);
         TextureWrap convertWrap(int wrap);
@@ -226,6 +240,10 @@ namespace doriax{
         // the rect and the region a trimmed frame fills
         static void setSpriteFrame(MeshComponent& mesh, SpriteComponent& sprite, const SpriteFrameData& frame);
         static void setSpriteFrameRegion(SpriteComponent& sprite, Rect region);
+        // the frames of an animated rect are rects of its submesh
+        static bool isTileFrameValid(const TilemapComponent& tilemap, int rectId, int frameId);
+        // the frame of a rect at a time in seconds, itself when not animated
+        static int getShownTileRect(const TilemapComponent& tilemap, int rectId, double time, double* nextFrameTime = nullptr);
         // true when a frame of another size needs the sprite rebuilt for its texture scale factor
         static bool changesSpriteInset(const SpriteComponent& sprite, const Rect& oldRect, const Rect& newRect);
 
@@ -255,6 +273,10 @@ namespace doriax{
         std::map<int, Entity> getModelNodeDefaultParents(Entity modelEntity, const ModelComponent& model) const;
         // The local pose the file gives each node that is under the parent the file gives it
         std::map<Entity, Matrix4> getModelNodePoses(Entity modelEntity, ModelComponent& model);
+        // Made by an earlier load, a new one keeps them
+        bool hasModelParts(const ModelComponent& model) const;
+        // The transform an import moves from the scene root to the model, if its parts don't have it
+        static std::optional<Matrix4> getModelRootTransform(const ModelComponent& model);
         // The glTF node name, empty when the file has none or the model is not loaded
         static std::string getModelNodeName(const ModelComponent& model, int nodeIdx);
         bool hasCustomMeshParenting(Entity modelEntity, const ModelComponent& model) const;
@@ -323,6 +345,11 @@ namespace doriax{
         static bool getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys);
         void setModelTrackKeys(Entity track, ModelTrackKeys& keys);
         void clearModelTrackKeys(Entity track);
+        // Clip, node and path of each track in the file, and each clip with no node or path
+        typedef std::set<std::tuple<std::string, std::string, std::string>> ModelTrackSources;
+        static ModelTrackSources getModelTrackSources(const ModelComponent& model);
+        // The clips and tracks of the file that are not in known
+        void createModelClips(Entity entity, ModelComponent& model, const ModelTrackSources& known = {});
         bool loadOBJ(Entity entity, const std::string filename, bool asyncLoad=false);
 
         // Parses a model file into ModelPool without a scene, for SceneManager::preloadScene().

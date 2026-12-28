@@ -83,6 +83,7 @@ namespace doriax::editor{
         unsigned int maxSubmeshes = 0;
         unsigned int maxTilemapTilesRect = 0;
         unsigned int maxTilemapTiles = 0;
+        unsigned int maxTilemapFrames = 0;
         unsigned int maxExternalBuffers = 0;
         unsigned int maxSpriteFrames = 0;
         unsigned int maxContainerBoxes = 0;
@@ -167,6 +168,8 @@ namespace doriax::editor{
         // track keys, which the snapshot may leave out
         std::unordered_map<Entity, ModelTrackKeys> playStateKeys;
         std::set<Entity> playStateEntities;
+        // in the snapshot and not in the list
+        std::vector<Entity> playModelNodes;
         // as Play found them, on the editor's scene
         std::map<std::filesystem::path, std::vector<EntityBundle::Instance>> playBundleInstances;
         Entity playMainCamera = NULL_ENTITY;
@@ -440,6 +443,7 @@ namespace doriax::editor{
         // createTempProject() resets it and then points projectPath at the project it
         // is about to open, so a non-empty projectPath alone does not imply it.
         bool modelLoaded = false;
+        bool missingFilesWait = false;
 
         // True when the standalone build sources need an update on the main thread
         std::atomic<bool> generatedSourcesDirty{false};
@@ -498,6 +502,7 @@ namespace doriax::editor{
             std::atomic<bool> startupSucceeded{false};   // True only if finalizeStart was called
             std::atomic<bool> faulted{false};            // A callback failed, Stop comes next
             bool started = false;                        // playStarted was sent
+            std::set<std::string> dataTextures;          // given as pixels before Play
         };
 
         mutable std::mutex playSessionMutex;
@@ -515,6 +520,7 @@ namespace doriax::editor{
         void retireRuntimeStack(uint32_t sceneId);
         Entity getSceneCamera(const SceneProject* sceneProject) const;
         void cleanupPlaySession(const std::shared_ptr<PlaySession>& session);
+        void forgetPlayTextures(const PlaySession& session) const;
 
         SceneRender* createSceneRender(SceneType type, Scene* scene) const;
         Entity createDefaultCamera(SceneType type, Scene* scene) const;
@@ -645,8 +651,6 @@ namespace doriax::editor{
         // FBX files the loaded scenes use, with the scenes where a model of one is not loaded
         std::map<std::filesystem::path, std::vector<const SceneProject*>> collectSceneModelFiles() const;
         void updateSceneImports(SceneProject* sceneProject);
-        // Imports every FBX in the assets, since scripts can load any of them by path
-        void importFbxModels();
 
         std::string libName;
 
@@ -741,7 +745,7 @@ namespace doriax::editor{
         bool writeSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true, bool deferGenerator = false);
         void writeSceneSource(const SceneProject* sceneProject);
         bool hasMissingSceneSources() const;
-        void writeSceneSources(bool onlyMissing, std::string* withoutLua = nullptr);
+        void writeSceneSources(bool onlyMissing, std::string* unmade = nullptr);
         void configureGenerator();
         void saveModifiedChildScenes(uint32_t sceneId, std::function<void(bool)> callback = nullptr);
         bool hasSceneUnsavedChangesImpl(uint32_t sceneId, std::unordered_set<uint32_t>& visited) const;
@@ -772,10 +776,14 @@ namespace doriax::editor{
         // false when another editor holds the folder
         bool lockFolder(const std::filesystem::path& path, ProjectLock& lock) const;
 
+        // the open scenes, and the copies Play runs of child scenes and layers
+        void forEachLoadedScene(const std::function<void(SceneProject&)>& visit);
         // reloads what uses the shader, or any shader file when null
         void flagCustomShaderUsers(const std::string* shader);
         // what was built from the image's size or transparency
         void flagTextureUsers(const std::string& path);
+        // the maps of the loaded terrains, and the images of their layers
+        std::set<std::string> getTerrainImages();
         // the image files of loaded textures, as last seen
         std::unordered_map<std::string, std::filesystem::file_time_type> textureFileTimes;
         std::vector<std::string> textureChecks;
@@ -816,6 +824,9 @@ namespace doriax::editor{
         bool hasStaleShaderKeys(const SceneProject* sceneProject, const YAML::Node& sceneNode, const std::string& contentHash = {}) const;
         // Changes not drawn yet or pending loads would leave a save without all its keys
         bool wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const;
+        // Listed keys the scenes do not use as they are; those of a scene not drawn yet count as used
+        std::set<ShaderKey> findUnusedShaderKeys() const;
+        void forgetShaderKeys(const std::set<ShaderKey>& shaderKeys);
 
         std::string getName() const;
         void setName(std::string name);
@@ -878,6 +889,8 @@ namespace doriax::editor{
         // sources under it compile without a script component referencing them.
         void setScriptDirs(std::vector<std::filesystem::path> scriptDirs);
         const std::vector<std::filesystem::path>& getScriptDirs() const;
+        // with the C++ that plugins make
+        std::vector<std::filesystem::path> getBuildScriptDirs() const;
         bool isInsideScriptDirs(const std::filesystem::path& path) const;
 
         void setCxxStandard(int standard);
@@ -885,7 +898,7 @@ namespace doriax::editor{
         void setLogicLanguage(LogicLanguage language);
         LogicLanguage getLogicLanguage() const;
         // the C++ scripts of scenes and bundles, and C++ logic graphs
-        std::vector<SceneScriptSource> collectAllSceneCppScripts() const;
+        std::vector<SceneScriptSource> collectAllSceneCppScripts(bool reportUnmade = false) const;
 
         void setPhysics2DEnabled(bool enabled);
         bool isPhysics2DEnabled() const;
@@ -918,6 +931,8 @@ namespace doriax::editor{
         // a script entry's Lua file, or its logic graph's script
         std::filesystem::path resolveLuaSource(const std::filesystem::path& luaRelative) const;
         std::filesystem::path normalizeToLuaRelative(const std::filesystem::path& path) const;
+        // a C++ script's header, or the one its plugin makes
+        std::filesystem::path resolveScriptHeader(const std::filesystem::path& path, const std::filesystem::path& headerPath) const;
 
         // Applies new roots: referenced files outside them are moved in keeping their
         // layout, then every stored reference is rewritten and saved. False with error on failure.
@@ -1054,9 +1069,11 @@ namespace doriax::editor{
         void markGeneratedSourcesDirty();
         // also before the first save, for an IDE opening the project
         void copyEngineApiToProject();
+        // Imports every FBX in the assets, since scripts can load any of them by path
+        bool importFbxModels();
         // allScenes: also the sources that a scene file may have outdated;
-        // withoutLua takes the first script with no Lua of a closed scene
-        bool writeGeneratedSources(bool allScenes = false, std::string* withoutLua = nullptr);
+        // unmade takes what findUnmadeScript says of a closed scene
+        bool writeGeneratedSources(bool allScenes = false, std::string* unmade = nullptr);
         // The standalone build reads shaders from the editor cache (DORIAX_SHADER_PATH)
         // and cannot compile, so a variant the editor never draws with is missing there.
         void buildStandaloneShaderCache();
@@ -1236,14 +1253,18 @@ namespace doriax::editor{
         bool isTempUnsavedProject() const;
         std::filesystem::path getProjectPath() const;
         std::filesystem::path getProjectInternalPath() const;
-        // the Lua of plugins' script types, as in the Lua folder
-        std::filesystem::path getScriptOutputPath() const;
+        // what a plugin makes of its script types: Lua at its path in the
+        // Lua folder, C++ at its path in the project
+        std::filesystem::path getScriptOutputPath(const std::string& plugin) const;
+        // of the plugins that run
+        std::vector<std::filesystem::path> getScriptOutputPaths(bool cpp) const;
         // a chunk's file, in the Lua folder or the plugins' scripts
         std::filesystem::path resolveLuaChunk(const std::string& chunk) const;
         void removeScriptOutput(const std::filesystem::path& path) const;
-        // of a script whose Lua no plugin makes, as when its plugin is off,
-        // in the open scenes, the bundles and also
-        std::string findScriptWithoutLua(EntityRegistry* also = nullptr) const;
+        // why a script has no Lua or C++, as when its plugin is off
+        std::string checkScriptOutput(const ScriptEntry& script) const;
+        // the first such problem, in open scenes, bundles and `also`
+        std::string findUnmadeScript(EntityRegistry* also = nullptr) const;
         // Where imported models are kept, out of the assets and version control
         std::filesystem::path getImportPath() const;
 
@@ -1322,6 +1343,13 @@ namespace doriax::editor{
         // the bundle of a file, with no instance yet
         bool loadBundleFile(const std::filesystem::path& filepath);
         std::vector<std::filesystem::path> findBundleFiles() const;
+        // files the scenes and bundles name that aren't there, and what names them
+        std::vector<std::string> findMissingFiles() const;
+        // of a project just opened, once its plugins imported
+        bool waitsForMissingFiles() const;
+        void reportMissingFiles();
+        // the first ones, for a dialog
+        static std::string shortenMissingFiles(const std::vector<std::string>& files);
 
         void saveEntityBundleToDisk(const std::filesystem::path& filepath);
 
@@ -1338,7 +1366,8 @@ namespace doriax::editor{
         bool unimportEntityBundle(uint32_t sceneId, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities);
         bool unimportEntityBundle(SceneProject* sceneProject, const std::filesystem::path& filepath, Entity rootEntity, const std::vector<Entity>& memberEntities, bool keepRoot = false);
 
-        bool addEntityToBundle(uint32_t sceneId, Entity entity, Entity parent, bool createItself = true);
+        // The first goes under the parent, the others are clips and tracks that act on it
+        bool addEntityToBundle(uint32_t sceneId, const std::vector<Entity>& entities, Entity parent, bool createItself = true);
         bool addEntityToBundle(uint32_t sceneId, const NodeRecovery& recoveryData, Entity parent,
             bool createItself = true, std::unordered_map<Entity, Entity>* entityRemap = nullptr,
             std::vector<Entity>* restoredEntities = nullptr);
@@ -1346,6 +1375,8 @@ namespace doriax::editor{
 
         bool bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself = false);
         bool bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself = false);
+        // After a model took other nodes, those that are not members are made by each load
+        void bundleModelNodesChanged(uint32_t sceneId, Entity entity);
         bool isEntityInBundle(uint32_t sceneId, Entity entity) const;
 
         bool addComponentToBundle(uint32_t sceneId, Entity entity, ComponentType componentType, bool addToItself = true);

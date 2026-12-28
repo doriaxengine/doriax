@@ -50,6 +50,9 @@ public:
     // Number of writes currently in the failed state (for user-facing messages).
     size_t failedCount();
 
+    // the file is as this writer left it, or about to be written
+    bool wrote(const std::filesystem::path& path, std::filesystem::file_time_type time);
+
     // writes under a moved file or folder follow it; an empty to drops them
     void moved(const std::filesystem::path& from, const std::filesystem::path& to);
 
@@ -78,6 +81,7 @@ private:
     std::condition_variable condition;
     std::map<std::string, Job> jobs;
     std::map<std::string, Job> failedJobs;
+    std::map<std::string, std::filesystem::file_time_type> writtenTimes;
     std::string writingPath;
     std::thread worker;
     bool workerRunning = false;

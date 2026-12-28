@@ -54,6 +54,11 @@ namespace {
     // a shader sky's capture size, and how often a sky that keeps changing is captured again
     constexpr int SKY_CAPTURE_SIZE = 256;
     constexpr float SKY_CAPTURE_INTERVAL = 0.1f;
+    // the least change worth a capture, and worth filtering it into the lighting maps,
+    // 144 passes spread over frames
+    constexpr float SKY_CAPTURE_STEP = 0.001f;
+    constexpr float SKY_FILTER_STEP = 0.01f;
+    constexpr int SKY_FILTER_PASSES = 24;
     // seconds a light in view takes to give up its slot, and the next one to light up
     constexpr float LIGHT_SWAP_TIME = 0.25f;
 
@@ -61,6 +66,23 @@ namespace {
     bool hasAffineModel(const Transform& transform){
         const float* model = transform.modelMatrix;
         return model[3] == 0 && model[7] == 0 && model[11] == 0 && model[15] == 1;
+    }
+
+    // whether what a sky reads changed by a step of a color, of the sun's height, which the
+    // light follows, or of its direction, or by any of the shader's parameters
+    bool changesSky(const std::vector<uint8_t>& from, const std::vector<uint8_t>& to, float step){
+        float a[16], b[16]; // color, sunDirection, sunColor and the background
+        static_assert(sizeof(a) == sizeof(fs_sky_t) + sizeof(Vector4));
+        if (from.size() != to.size() || !std::equal(to.begin() + sizeof(b), to.end(), from.begin() + sizeof(a)))
+            return true;
+        std::memcpy(a, from.data(), sizeof(a));
+        std::memcpy(b, to.data(), sizeof(b));
+        for (int i = 0; i < 16; i++){
+            const float size = (i == 4 || i == 6) ? 1.0f : std::max(std::abs(a[i]), std::abs(b[i]));
+            if (std::abs(a[i] - b[i]) > step * size)
+                return true;
+        }
+        return false;
     }
 
     // the signature already tells which components exist, so absent ones cost no lookup
@@ -227,6 +249,14 @@ namespace {
         Vector3 halfSize = box.getHalfSize();
         for (int i = 0; i < count; i++){
             if (planes[i].getSide(center, halfSize) == Plane::Side::NEGATIVE_SIDE)
+                return false;
+        }
+        return true;
+    }
+
+    bool isInsidePlanes(const Plane* planes, int count, const Vector3& center, float radius){
+        for (int i = 0; i < count; i++){
+            if (planes[i].getDistance(center) < -radius)
                 return false;
         }
         return true;
@@ -608,8 +638,8 @@ RenderSystem::RenderSystem(Scene* scene): SubSystem(scene){
     blitSlotParams = -1;
 
     probeFilterLoaded = false;
-    probeSourceSize = 0;
     skyCaptureElapsed = 0.0f;
+    skyFilterPass = 0;
     probeFilterSlotParams = -1;
 
     postProcessLoaded = false;
@@ -2030,44 +2060,61 @@ void RenderSystem::captureSky(SkyComponent& sky){
     // a framebuffer it samples changes without a value changing; a sky that keeps changing
     // is captured again every SKY_CAPTURE_INTERVAL at most
     const bool live = sky.texture.isFramebuffer() || samplesFramebuffer(sky.shaderTextures, sky.shaderRender->shaderData);
-    const bool changed = live || inputs != skyCaptureInputs;
-    if (!sky.needUpdateEnvironment && (!changed || skyCaptureElapsed < SKY_CAPTURE_INTERVAL))
-        return;
-
+    const bool changed = live || changesSky(skyCaptureInputs, inputs, SKY_CAPTURE_STEP);
     const ColorFormat format = environmentFormat();
-    if (!skyCaptureFramebuffer.isCreated() && !skyCaptureFramebuffer.createFramebuffer(TextureType::TEXTURE_CUBE,
-            SKY_CAPTURE_SIZE, SKY_CAPTURE_SIZE, TextureFilter::LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, false, format))
-        return;
+    if (sky.needUpdateEnvironment || skyCaptureInputs.empty() || (changed && skyCaptureElapsed >= SKY_CAPTURE_INTERVAL)){
+        if (!skyCaptureFramebuffer.isCreated() && !skyCaptureFramebuffer.createFramebuffer(TextureType::TEXTURE_CUBE,
+                SKY_CAPTURE_SIZE, SKY_CAPTURE_SIZE, TextureFilter::LINEAR, TextureFilter::LINEAR, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, false, format))
+            return;
 
-    const Matrix4 viewProjection = sky.skyViewProjectionMatrix;
-    capturingReflectionProbe = true;
-    passResolution = resolution;
-    skyCapturePass.setClearColor(background);
-    for (int face = 0; face < 6; face++){
-        setCaptureCamera(captureCamera, captureTransform, Vector3(0.0f, 0.0f, 0.0f), face, 0.1f, 10.0f);
-        setEffectView(NULL_ENTITY, captureCamera, captureTransform);
-        effectView.pass = ShaderPass::SKY_CAPTURE;
-        sky.skyViewProjectionMatrix = getSkyViewProjection(captureCamera, 0.0f);
-        skyCapturePass.startRenderPass(&skyCaptureFramebuffer, (size_t)face);
-        drawSky(sky, PIP_RTT_INVERT);
-        skyCapturePass.endRenderPass();
+        const Matrix4 viewProjection = sky.skyViewProjectionMatrix;
+        capturingReflectionProbe = true;
+        passResolution = resolution;
+        skyCapturePass.setClearColor(background);
+        for (int face = 0; face < 6; face++){
+            setCaptureCamera(captureCamera, captureTransform, Vector3(0.0f, 0.0f, 0.0f), face, 0.1f, 10.0f);
+            setEffectView(NULL_ENTITY, captureCamera, captureTransform);
+            effectView.pass = ShaderPass::SKY_CAPTURE;
+            sky.skyViewProjectionMatrix = getSkyViewProjection(captureCamera, 0.0f);
+            skyCapturePass.startRenderPass(&skyCaptureFramebuffer, (size_t)face);
+            drawSky(sky, PIP_RTT_INVERT);
+            skyCapturePass.endRenderPass();
+        }
+        capturingReflectionProbe = false;
+        sky.skyViewProjectionMatrix = viewProjection;
+
+        // a texture still loading left the faces undrawn
+        if (sky.needUpdateTexture)
+            return;
+
+        skyCaptureInputs = std::move(inputs);
+        skyCaptureElapsed = 0.0f;
+        if (live)
+            skyFilterInputs.clear();
     }
-    capturingReflectionProbe = false;
-    sky.skyViewProjectionMatrix = viewProjection;
 
-    // a texture still loading left the faces undrawn
-    if (sky.needUpdateTexture)
-        return;
+    // a new sky is filtered at once, one that changes over some frames
+    if (sky.needUpdateEnvironment)
+        skyFilterPass = 0;
+    if (skyFilterPass == 0){
+        if (!sky.needUpdateEnvironment && !changesSky(skyFilterInputs, skyCaptureInputs, SKY_FILTER_STEP))
+            return;
+        skyFilterInputs = skyCaptureInputs;
+    }
 
     if (!skyCaptureIrradiance)
         skyCaptureIrradiance = std::make_shared<TextureRender>();
     if (!skyCapturePrefiltered)
         skyCapturePrefiltered = std::make_shared<TextureRender>();
-    if (!filterEnvironment(skyCaptureFramebuffer.getColorTexture(), SKY_CAPTURE_SIZE, format, *skyCapturePrefiltered, skyCaptureIrradiance.get()))
+    const int lastPass = sky.needUpdateEnvironment ? INT_MAX : skyFilterPass + SKY_FILTER_PASSES;
+    const int passes = filterEnvironment(skyCaptureFramebuffer.getColorTexture(), SKY_CAPTURE_SIZE, format, skyChain,
+            *skyCapturePrefiltered, skyCaptureIrradiance.get(), skyFilterPass, lastPass);
+    skyFilterPass = passes > lastPass ? lastPass : 0;
+    if (passes == 0) // again in the next frame
+        skyFilterInputs.clear();
+    if (passes == 0 || skyFilterPass > 0)
         return;
 
-    skyCaptureInputs = std::move(inputs);
-    skyCaptureElapsed = 0.0f;
     sky.needUpdateEnvironment = false;
     // the meshes drew with the IBL variant all along and bind the maps on each draw
     if (sky.irradianceMap != skyCaptureIrradiance){
@@ -2107,7 +2154,10 @@ void RenderSystem::destroySkyCapture(){
         skyCapturePrefiltered->destroyTexture();
     skyCaptureIrradiance.reset();
     skyCapturePrefiltered.reset();
+    destroyEnvironmentChain(skyChain);
     skyCaptureInputs.clear();
+    skyFilterInputs.clear();
+    skyFilterPass = 0;
 }
 
 // generates (or regenerates) the IBL environment maps from the sky texture,
@@ -2502,6 +2552,9 @@ void RenderSystem::renderReflectionProbeCapture(){
     int face = runtime.nextFace;
     Vector3 capturePosition = runtime.capturePosition;
     if (face == 0){
+        // the sky's light is not complete yet
+        if (skyFilterPass > 0)
+            return;
         const bool manual = probe->mode == ReflectionProbeMode::DYNAMIC && probe->updateMode == ReflectionProbeUpdateMode::MANUAL;
         runtime.partial = !manual && (!isAllLoaded() || waitingTextures);
     }
@@ -2634,10 +2687,7 @@ void RenderSystem::destroyProbeFilter(){
         ShaderPool::remove(ShaderType::PROBE_FILTER, 0);
     }
 
-    probeSourceMap.destroyTexture();
-    probeReduceMap.destroyTexture();
-
-    probeSourceSize = 0;
+    destroyEnvironmentChain(probeChain);
     probeFilterSlotParams = -1;
     probeFilterLoaded = false;
 }
@@ -2652,17 +2702,24 @@ void RenderSystem::filterReflectionProbes(){
         if (!probeFilterLoaded)
             return;
 
-        if (filterEnvironment(runtime.captureFramebuffer.getColorTexture(), (int)runtime.resolution, environmentFormat(), runtime.filteredMap, nullptr))
+        if (filterEnvironment(runtime.captureFramebuffer.getColorTexture(), (int)runtime.resolution, environmentFormat(), probeChain, runtime.filteredMap, nullptr) > 0)
             runtime.needFilter = false;
     }
 }
 
+void RenderSystem::destroyEnvironmentChain(EnvironmentChain& chain){
+    chain.map.destroyTexture();
+    chain.reduced.destroyTexture();
+    chain.size = 0;
+}
+
 // Prefilters a capture like IBLEnvironment does a sky texture: a box mip chain of it,
 // then one GGX roughness per level sampled from it, and the irradiance from the same chain.
-bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, TextureRender& prefiltered, TextureRender* irradiance){
+// Returns how many passes it takes, 0 on failure, and draws those from firstPass to lastPass.
+int RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, EnvironmentChain& chain, TextureRender& prefiltered, TextureRender* irradiance, int firstPass, int lastPass){
     loadProbeFilter();
     if (!probeFilterLoaded)
-        return false;
+        return 0;
 
     const int size = IBLEnvironment::SPECULAR_BASE_SIZE;
     const int levels = IBLEnvironment::SPECULAR_MIPS;
@@ -2680,20 +2737,23 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
                 mapLevels > 1 ? TextureFilter::LINEAR_MIPMAP_LINEAR : TextureFilter::LINEAR, TextureFilter::LINEAR,
                 TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, format, mapLevels);
     };
-    if (!probeSourceMap.isCreated() || probeSourceSize != sourceSize || probeSourceMap.getColorFormat() != format){
-        probeSourceMap.destroyTexture();
-        probeReduceMap.destroyTexture();
-        if (!createMap(probeSourceMap, sourceSize, sourceLevels) || !createMap(probeReduceMap, sourceSize, sourceLevels))
-            return false;
-        probeSourceSize = sourceSize;
+    if (!chain.map.isCreated() || chain.size != sourceSize || chain.map.getColorFormat() != format){
+        destroyEnvironmentChain(chain);
+        if (!createMap(chain.map, sourceSize, sourceLevels) || !createMap(chain.reduced, sourceSize, sourceLevels))
+            return 0;
+        chain.size = sourceSize;
     }
     if (!createMap(prefiltered, size, levels))
-        return false;
+        return 0;
     if (irradiance && !createMap(*irradiance, IBLEnvironment::IRRADIANCE_SIZE, 1))
-        return false;
+        return 0;
 
+    int passes = 0;
     ShaderData& sd = probeFilterShader.get()->shaderData;
     auto filterPass = [&](TextureRender& target, TextureRender& source, int level, int face){
+        const int pass = passes++;
+        if (pass < firstPass || pass >= lastPass)
+            return;
         probeFilterPassRender.startRenderPass(&target, (size_t)face, level);
         if (probeFilterRender.beginDraw(PIP_RTT_COLORONLY)){
             probeFilterRender.addTexture(sd.getTextureIndex(TextureShaderType::PROBESOURCE), ShaderStageType::FRAGMENT, &source);
@@ -2714,12 +2774,12 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         }
     };
 
-    // each level is a 2x2 box of the one above, reduced into probeReduceMap and
+    // each level is a 2x2 box of the one above, reduced into chain.reduced and
     // copied back, as a pass can't sample the texture it renders to
-    downsampleLevel(probeSourceMap, capture, 0, 0, captureSize);
+    downsampleLevel(chain.map, capture, 0, 0, captureSize);
     for (int level = 1; level < sourceLevels; level++){
-        downsampleLevel(probeReduceMap, probeSourceMap, level, level - 1, sourceSize);
-        downsampleLevel(probeSourceMap, probeReduceMap, level, level, sourceSize);
+        downsampleLevel(chain.reduced, chain.map, level, level - 1, sourceSize);
+        downsampleLevel(chain.map, chain.reduced, level, level, sourceSize);
     }
 
     for (int level = 0; level < levels; level++){
@@ -2727,7 +2787,7 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         for (int face = 0; face < 6; face++){
             fs_probe_filter.params = Vector4(roughness, (float)face, 64.0f, 0.0f);
             fs_probe_filter.source = Vector4((float)(size >> level), (float)sourceSize, (float)sourceLevels, 0.0f);
-            filterPass(prefiltered, probeSourceMap, level, face);
+            filterPass(prefiltered, chain.map, level, face);
         }
     }
 
@@ -2735,11 +2795,11 @@ bool RenderSystem::filterEnvironment(TextureRender& capture, int captureSize, Co
         for (int face = 0; face < 6; face++){
             fs_probe_filter.params = Vector4(0.0f, (float)face, 128.0f, 2.0f);
             fs_probe_filter.source = Vector4((float)IBLEnvironment::IRRADIANCE_SIZE, (float)sourceSize, (float)sourceLevels, 0.0f);
-            filterPass(*irradiance, probeSourceMap, 0, face);
+            filterPass(*irradiance, chain.map, 0, face);
         }
     }
 
-    return true;
+    return passes;
 }
 
 void RenderSystem::initShadowAtlasRects(){
@@ -3467,8 +3527,10 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     std::vector<std::string> sliceKeys(colorSlices);
     std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
     std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
+    std::array<bool, MAX_TERRAIN_MATERIALS> colorAlpha;
     normalSlice.fill(-1);
     surfaceSlice.fill(-1);
+    colorAlpha.fill(false);
 
     bool anySource = false;
     for (size_t i = 0; i < layerCount; i++){
@@ -3510,7 +3572,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     const TextureFilter minFilter = getTerrainMinFilter(sampled->getMinFilter());
 
     auto matches = [&](const TerrainDetailArray& other){
-        return other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&
+        return !other.outdated && other.sliceKeys == sliceKeys && other.minFilter == minFilter && other.magFilter == sampled->getMagFilter() &&
                other.wrapU == sampled->getWrapU() && other.wrapV == sampled->getWrapV();
     };
 
@@ -3529,6 +3591,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
         entry.colorSlices = (int)colorSlices;
         entry.normalSlice = normalSlice;
         entry.surfaceSlice = surfaceSlice;
+        entry.colorAlpha = colorAlpha;
         entry.minFilter = minFilter;
         entry.magFilter = sampled->getMagFilter();
         entry.wrapU = sampled->getWrapU();
@@ -3541,6 +3604,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     for (const auto& entry : terrainDetailArrays){
         if (!entry.second.failed && matches(entry.second)){
             shared = entry.second.render;
+            colorAlpha = entry.second.colorAlpha;
             break;
         }
     }
@@ -3588,6 +3652,7 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     for (size_t i = 0; i < layerCount; i++){
         const TerrainSurfaceLayer& layer = terrain.surfaceLayers[i];
         sliceSources[i].color = source(layer.colorTexture);
+        colorAlpha[i] = sliceSources[i].color && sliceSources[i].color->isTransparent();
         if (normalSlice[i] >= 0){
             sliceSources[normalSlice[i]].kind = SliceSources::SLICE_NORMAL;
             sliceSources[normalSlice[i]].normal = source(layer.normalTexture);
@@ -3678,6 +3743,14 @@ RenderSystem::TerrainDetailArray* RenderSystem::getTerrainDetailArray(Entity ent
     return &detail;
 }
 
+void RenderSystem::needReloadTerrainLayers(const std::string& path){
+    for (auto& [entity, detail] : terrainDetailArrays){
+        for (const std::string& key : detail.sliceKeys){
+            detail.outdated = detail.outdated || key.find(path) != std::string::npos;
+        }
+    }
+}
+
 void RenderSystem::destroyTerrainDetailArray(Entity entity){
     auto it = terrainDetailArrays.find(entity);
     if (it != terrainDetailArrays.end()){
@@ -3711,6 +3784,7 @@ void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uv
     static const TerrainSurfaceLayer emptyLayer;
     const size_t colorDepth = detail ? (size_t)detail->colorSlices : 0;
     const size_t totalSlices = detail ? detail->sliceKeys.size() : 0;
+    const float heightScale = 1.0f / std::clamp(terrain.baseBlendHeight, 0.01f, 1.0f);
 
     for (int i = 0; i < count; i++){
         const bool present = i < (int)terrain.surfaceLayers.size();
@@ -3726,8 +3800,9 @@ void RenderSystem::fillTerrainMaterialUniforms(Vector4* colorFactor, Vector4* uv
         const int surfaceIndex = detail ? detail->surfaceSlice[i] : -1;
         const float normalSlice = (normalIndex >= 0 && (size_t)normalIndex < totalSlices) ? (float)normalIndex : -1.0f;
         const float surfaceSlice = (surfaceIndex >= 0 && (size_t)surfaceIndex < totalSlices) ? (float)surfaceIndex : -1.0f;
-        // w marks an entry the indexed shader may use
-        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, present ? 1.0f : 0.0f);
+        // w weighs the layer's height, if it has one, against the base's; the indexed shader skips an entry at 0
+        const bool hasHeight = pbr ? !layer.heightTexture.empty() : (!terrain.materialIndexMode && detail && detail->colorAlpha[i]);
+        slices[i] = Vector4(colorSlice, normalSlice, surfaceSlice, (!present && terrain.materialIndexMode) ? 0.0f : hasHeight ? heightScale : 1.0f);
     }
 }
 
@@ -3946,8 +4021,19 @@ void RenderSystem::setAnimationPaused(bool animationPaused){
     this->animationPaused = animationPaused;
 }
 
+double RenderSystem::getAnimationTime() const{
+    return animationTime;
+}
+
 void RenderSystem::resetAnimationTime(){
     animationTime = 0.0;
+
+    auto tilemaps = scene->getComponentArray<TilemapComponent>();
+    for (int i = 0; i < tilemaps->size(); i++){
+        TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
+        if (tilemap.numFrames > 0)
+            tilemap.needUpdateTilemap = true;
+    }
 
     auto waters = scene->getComponentArray<WaterComponent>();
     for (int i = 0; i < waters->size(); i++){
@@ -5218,9 +5304,9 @@ struct RenderSystem::InstanceComputeBuffers {
     static constexpr unsigned int maxCommands = (1 + MAX_SHADOW_ATLAS_SLOTS) * MAX_MESH_LODS;
     struct Cull {
         Matrix4 model;
-        Vector4 planes[6], eyeLimit, originScale, lod, errors, batch;
+        Vector4 planes[24], eyeLimit, originScale, lod, errors, batch;
     } mainCull;
-    static_assert(sizeof(Cull) == 15 * sizeof(Vector4));
+    static_assert(sizeof(Cull) == 33 * sizeof(Vector4));
     static bool grow(BufferRender& buffer, unsigned int& capacity, unsigned int needed,
                      unsigned int limit, unsigned int stride, BufferType type, BufferUsage usage){
         if (needed > limit) return false;
@@ -5439,14 +5525,17 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
     for (unsigned int i = 1; i < levels; ++i) params.errors[i] = mesh.lodError[i];
     for (auto& slice : buffers.slices) slice = {};
     unsigned int command = 0;
-    auto dispatch = [&](unsigned int index, float farClip, const Plane* planes, const LodView& view){
+    auto dispatch = [&](unsigned int index, float farClip, const Plane* planes, const ShadowReceivers* receivers, const LodView& view){
         for (int p = 0; p < 6; ++p)
             params.planes[p] = p == FRUSTUM_PLANE_FAR && farClip == 0
                 ? Vector4(0.0f) : Vector4(planes[p].normal, planes[p].d);
+        const int extra = receivers ? receivers->count : 0;
+        for (int p = 0; p < extra; ++p)
+            params.planes[6 + p] = Vector4(receivers->planes[p].normal, receivers->planes[p].d);
         params.originScale = Vector4(view.origin, worldScale);
         params.lod = Vector4(view.threshold / std::max(mesh.lodBias, 0.001f), view.perUnit, view.constant, instances.viewSettings.offsetReach);
         const unsigned int active = view.enabled ? levels : 1;
-        params.batch = Vector4(float(count), float(active), float(command), instances.cullInstances ? 1.f : 0.f);
+        params.batch = Vector4(float(count), float(active), float(command), instances.cullInstances ? float(6 + extra) : 0.f);
         if (index == 0) buffers.mainCull = params;
         buffers.slices[index] = {command, active};
         command += levels;
@@ -5455,11 +5544,12 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
              {"Instances", &buffers.vertices}, {"Commands", &buffers.commands}},
             {{"Cull", &params, sizeof(params)}});
     };
-    if (!dispatch(0, camera.farClip, camera.frustumPlanes, mainLodView)) return false;
+    if (!dispatch(0, camera.farClip, camera.frustumPlanes, nullptr, mainLodView)) return false;
     if (mesh.castShadows){
         for (const auto& shadow : shadows){
             const auto& light = shadow.light->cameras[shadow.cameraIndex];
-            if (!dispatch(1 + shadow.slot, light.nearFar.y, light.frustumPlanes,
+            const ShadowReceivers* receivers = transform.billboard ? nullptr : &shadowReceivers[shadow.slot];
+            if (!dispatch(1 + shadow.slot, light.nearFar.y, light.frustumPlanes, receivers,
                     shadowLodView(*shadow.light, shadow.cameraIndex, shadow.slot))) return false;
         }
     }
@@ -5550,7 +5640,7 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             continue;
         }
         buildInstanceView(0, instmesh, *mesh, *transform, mainCamera.farClip, mainCamera.frustumPlanes, mainLodView,
-            eye, eye, Vector3::ZERO, keepOrder, indices);
+            nullptr, eye, eye, Vector3::ZERO, keepOrder, indices);
 
         for (const ShadowSlot& shadow : shadowSlots){
             if (!mesh->castShadows){
@@ -5560,8 +5650,9 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
             const LightCamera& lightCamera = shadow.light->cameras[shadow.cameraIndex];
             LodView lodView = shadowLodView(*shadow.light, shadow.cameraIndex, shadow.slot);
             Vector3 direction = (shadow.light->type == LightType::DIRECTIONAL) ? shadow.light->worldDirection : Vector3::ZERO;
+            const ShadowReceivers* receivers = transform->billboard ? nullptr : &shadowReceivers[shadow.slot];
             buildInstanceView(1 + shadow.slot, instmesh, *mesh, *transform, lightCamera.nearFar.y, lightCamera.frustumPlanes, lodView,
-                eye, lodView.origin, direction, false, indices);
+                receivers, eye, lodView.origin, direction, false, indices);
         }
 
         if (particleCompute && submitMeshParticles(entity, instmesh)){
@@ -5594,9 +5685,9 @@ void RenderSystem::buildInstanceViews(CameraComponent& mainCamera, Transform& ma
     }
 }
 
-// instances inside the frustum and the cull distance from the eye, nearest first (along
-// direction when given), grouped by level
-void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices){
+// instances inside the frustum and the cull distance from the eye, and that shadow the
+// receivers when given, nearest first (along direction when given), grouped by level
+void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const ShadowReceivers* receivers, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices){
     struct Candidate{
         unsigned int index;
         unsigned int lod;
@@ -5619,7 +5710,10 @@ void RenderSystem::buildInstanceView(int viewIndex, InstancedMeshComponent& inst
         const Vector3 center = transform.modelMatrix * bounds.center;
         const float radius = bounds.radius * entityScale;
         if (instmesh.cullInstances){
-            if (!isInsideCamera(cameraFar, frustumPlanes, center, radius + instmesh.viewSettings.offsetReach))
+            const float reach = radius + instmesh.viewSettings.offsetReach;
+            if (!isInsideCamera(cameraFar, frustumPlanes, center, reach))
+                continue;
+            if (receivers && !isInsidePlanes(receivers->planes, receivers->count, center, reach))
                 continue;
             if (limitDistance && (center - eye).length() - radius > instmesh.cullDistance)
                 continue;
@@ -5750,7 +5844,8 @@ void RenderSystem::updateGeometryBuffers(int terrainView, CameraComponent* camer
         if (!mesh || !mesh->loaded) continue;
         if (terrainView){
             auto* transform = scene->findComponent<Transform>(entity);
-            if (!transform || !isVisibleTo(*transform, *camera)) continue;
+            if (!transform) continue;
+            if (terrainView == TERRAIN_SHADOW_VIEW ? !mesh->castShadows : !isVisibleTo(*transform, *camera)) continue;
             updateTerrain(terrain, *mesh, *transform, *camera, *eye, terrainView);
         }
         updateTerrainNodesBuffer(terrain, terrainView);
@@ -6023,21 +6118,8 @@ void RenderSystem::updateSkinBuffers(){
         }
 
         // Off-screen objects may still cast shadows into a camera's view.
-        if (!hasShadows || !mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
-        auto lights = scene->getComponentArray<LightComponent>();
-        for (size_t l = 0; l < lights->size(); ++l){
-            const auto& light = lights->getComponentFromIndex(l);
-            if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
-            const bool point = light.type == LightType::POINT;
-            if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
-            const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
-            for (int c = 0; c < views; ++c){
-                if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
-                const auto& view = light.cameras[c];
-                if (!cull || isInsideCamera(view.nearFar.y, view.frustumPlanes, mesh.worldAABB)) return true;
-            }
-        }
-        return false;
+        if (!mesh.castShadows || !(transform->layersInHierarchy & DEFAULT_CULL_MASK)) return false;
+        return isInsideShadowMaps(cull ? &mesh.worldAABB : nullptr);
     };
 
     for (int i = 0; i < skins->size(); i++){
@@ -6923,9 +7005,10 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
                 return false;
             }
 
+            const int terrainView = forDepthPrePass ? 0 : TERRAIN_SHADOW_VIEW;
             if (terrain){
-                instanceCount = terrain->views[0].nodesbuffer[i].getCount();
-                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[0].nodesbuffer[i].getRender());
+                instanceCount = terrain->views[terrainView].nodesbuffer[i].getCount();
+                depthRender.replaceVertexBuffer(terrain->views[0].nodesbuffer[i].getRender(), terrain->views[terrainView].nodesbuffer[i].getRender());
             }
 
             //model, mvp matrix
@@ -6974,8 +7057,7 @@ bool RenderSystem::drawMeshDepth(MeshComponent& mesh, Transform& transform, cons
             }
 
             if (terrain){
-                // shadow depth renders the main camera's selection (view 0)
-                terrain->eyePos = terrain->views[0].nodesEyePos;
+                terrain->eyePos = terrain->views[terrainView].nodesEyePos;
                 depthRender.applyUniformBlock(mesh.submeshes[i].slotVSDepthTerrain, sizeof(float) * 8, &(terrain->eyePos));
             }
 
@@ -7262,7 +7344,7 @@ void RenderSystem::renderDepthPrePass(CameraComponent& camera){
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(entity);
         TilemapComponent* tilemap = scene->findComponent<TilemapComponent>(entity);
 
-        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, transform.normalMatrix};
+        vs_depth_t params = {transform.modelMatrix, renderVP, renderVP * getSnappedModel(entity, transform, camera), logicalSnap, Vector4(), transform.normalMatrix};
         drawMeshDepth(mesh, transform, camera.farClip, camera.frustumPlanes, params, instmesh, terrain, tilemap, true, PIP_DEPTH, 0, &mainLodView);
     }
     prePassRender.endRenderPass();
@@ -9750,6 +9832,7 @@ namespace {
         WaterSpectrum::Settings settings;
         settings.resolution = water.waveResolution;
         settings.length = water.waveLength;
+        settings.maxLength = water.maxWaveLength;
         settings.height = water.waveHeight;
         settings.direction = Angle::defaultToRad(water.waveDirection);
         settings.spread = water.waveSpread;
@@ -12957,7 +13040,8 @@ bool RenderSystem::terrainNodeLODSelect(TerrainComponent& terrain, Transform& tr
 
     // the vertex offset moves the patch only after its level is chosen
     const Vector3 reach(offsetReach, offsetReach, offsetReach);
-    if (!isInsideCamera(camera, AABB(box.getMinimum() - reach, box.getMaximum() + reach))) {
+    const AABB reached(box.getMinimum() - reach, box.getMaximum() + reach);
+    if (viewIndex == TERRAIN_SHADOW_VIEW ? !isInsideShadowMaps(&reached) : !isInsideCamera(camera, reached)) {
         // return true to parent node does not select itself over area
         return true;
     }
@@ -13077,6 +13161,29 @@ bool RenderSystem::isInsideCamera(const float cameraFar, const Plane frustumPlan
     }
 
     return true;
+}
+
+// whether a shadow map of this frame sees the box, or there is one when the box is null
+bool RenderSystem::isInsideShadowMaps(const AABB* box){
+    if (!hasShadows) return false;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (!light.shadows || light.intensity <= 0 || light.shadowMapIndex < 0) continue;
+        const bool point = light.type == LightType::POINT;
+        if (point ? !hasShadowPointAtlas : !hasShadowAtlas) continue;
+        const int views = point ? SHADOW_CUBE_FACES : (light.type == LightType::DIRECTIONAL ? getShadowCascades(light) : 1);
+        for (int c = 0; c < views; ++c){
+            if (light.shadowMapIndex + c >= (point ? MAX_POINT_SHADOW_ATLAS_SLOTS : shadowAtlasUsedSlots)) break;
+            const auto& view = light.cameras[c];
+            if (!box) return true;
+            if (!isInsideCamera(view.nearFar.y, view.frustumPlanes, *box)) continue;
+            if (point) return true;
+            const ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            if (isInsidePlanes(receivers.planes, receivers.count, *box)) return true;
+        }
+    }
+    return false;
 }
 
 bool RenderSystem::isInsideCamera(CameraComponent& camera, const AABB& box){
@@ -13671,6 +13778,30 @@ int RenderSystem::getShadowReceiverPlanes(const CameraComponent& camera, const L
     return count;
 }
 
+// Not when other cameras or probes reuse the maps, or a negative bias lets casters behind
+// a receiver count
+void RenderSystem::updateShadowReceivers(const CameraComponent* camera){
+    int changed = 0;
+    for (auto& receivers : shadowReceivers){
+        changed += receivers.count;
+        receivers.count = 0;
+    }
+    const bool cull = camera && hasShadows && hasShadowAtlas && !hasMultipleCameras && !hasReflectionProbes;
+    auto lights = scene->getComponentArray<LightComponent>();
+    for (size_t l = 0; cull && l < lights->size(); ++l){
+        const auto& light = lights->getComponentFromIndex(l);
+        if (light.type != LightType::DIRECTIONAL || !light.shadows || light.intensity <= 0 || light.shadowBias < 0.0f || light.shadowMapIndex < 0) continue;
+        const int cascades = std::min<int>(getShadowCascades(light), shadowAtlasUsedSlots - light.shadowMapIndex);
+        for (int c = 0; c < cascades; ++c){
+            ShadowReceivers& receivers = shadowReceivers[light.shadowMapIndex + c];
+            receivers.count = getShadowReceiverPlanes(*camera, light, c, receivers.planes);
+            changed -= receivers.count;
+        }
+    }
+    // the instance views leave casters out by them
+    if (changed != 0) instanceViewsDirty = true;
+}
+
 void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transform, CameraComponent& camera, Transform& cameraTransform){
     light.worldDirection = transform.worldRotation * light.direction;
     light.worldUp = (transform.worldRotation * light.getLocalSpotProjectionUp()).normalized();
@@ -13769,6 +13900,10 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
                 updateCameraFrustumPlanes(light.cameras[0].lightViewProjectionMatrix, light.cameras[0].frustumPlanes);
 
             }
+
+            // whatever stands toward the light casts, see nearClamp
+            for (auto& lightCamera : light.cameras)
+                lightCamera.frustumPlanes[FRUSTUM_PLANE_NEAR] = Plane();
 
         }else if (light.type == LightType::SPOT){
             Matrix4 projectionMatrix;
@@ -14758,6 +14893,10 @@ void RenderSystem::update(double dt){
                         shaderTerrainIndex != (terrainSurface && hasTerrainMaterialIndex(*terrain))){
                         mesh.needReload = true;
                     }
+                    // the first blend map brings texture coordinates
+                    if (terrain->needUpdateTexture && changesVariant(mesh, s, terrain)){
+                        mesh.needReload = true;
+                    }
                 }
 
                 // Texture edits only rebind the color pass, but they select the G-buffer variant
@@ -14951,9 +15090,8 @@ void RenderSystem::update(double dt){
                 updateMeshBounds(entity, signature, mesh, transform, findComponent<InstancedMeshComponent>(scene, entity, signature) != nullptr);
             }
 
-            // Select the main camera's CDLOD cut (view 0) once per frame; both the
-            // shadow depth pass and the main color pass use it. Render-to-texture
-            // cameras select their own views (1..N-1) during draw().
+            // Select the main camera's CDLOD cut (view 0) once per frame. The shadow
+            // maps and the render-to-texture cameras select their own during draw().
             if (signature.test(scene->getComponentId<TerrainComponent>()) && signature.test(scene->getComponentId<MeshComponent>())){
                 TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
 
@@ -15183,9 +15321,12 @@ void RenderSystem::draw(){
     updateShadowBindings();
     updateAllTerrainRenderTextures();
     Entity mainCameraEntity = scene->getRenderCamera();
+    updateShadowReceivers(scene->findComponent<CameraComponent>(mainCameraEntity));
     if (CameraComponent* mainCamera = scene->findComponent<CameraComponent>(mainCameraEntity)){
         if (Transform* mainCameraTransform = scene->findComponent<Transform>(mainCameraEntity)){
             buildInstanceViews(*mainCamera, *mainCameraTransform);
+            // a hill behind the camera casts into its view
+            if (hasShadows) updateGeometryBuffers(TERRAIN_SHADOW_VIEW, mainCamera, mainCameraTransform);
         }
     }
     updateGeometryBuffers();
@@ -15209,14 +15350,9 @@ void RenderSystem::draw(){
             const LodView shadowLod = (instanceView >= 0) ? shadowLodView(light, cameraIndex, instanceView - 1) : LodView();
             const LodView* lodView = (instanceView >= 0) ? &shadowLod : nullptr;
 
-            // skip casters that cannot shadow the main view (not when other cameras or probes
-            // reuse the maps, or a negative bias lets casters behind a receiver count)
-            Plane receiverPlanes[18];
-            int numReceiverPlanes = 0;
             CameraComponent* receiverCamera = scene->findComponent<CameraComponent>(mainCameraEntity);
-            if (receiverCamera && light.type == LightType::DIRECTIONAL && !hasMultipleCameras && !hasReflectionProbes && light.shadowBias >= 0.0f){
-                numReceiverPlanes = getShadowReceiverPlanes(*receiverCamera, light, cameraIndex, receiverPlanes);
-            }
+            const bool directional = light.type == LightType::DIRECTIONAL;
+            const ShadowReceivers& receivers = shadowReceivers[directional ? light.shadowMapIndex + cameraIndex : 0];
 
             // billboard shadows face the light or the main camera
             const Matrix4& lightView = light.cameras[cameraIndex].lightViewMatrix;
@@ -15238,8 +15374,8 @@ void RenderSystem::draw(){
                 TerrainComponent* terrain = findComponent<TerrainComponent>(scene, entity, signature);
                 TilemapComponent* tilemap = findComponent<TilemapComponent>(scene, entity, signature);
 
-                if (numReceiverPlanes > 0 && !transform->billboard && cullsBatch(mesh, instmesh) &&
-                        !isInsidePlanes(receiverPlanes, numReceiverPlanes, mesh.worldAABB)){
+                if (directional && !transform->billboard && cullsBatch(mesh, instmesh) &&
+                        !isInsidePlanes(receivers.planes, receivers.count, mesh.worldAABB)){
                     continue;
                 }
 
@@ -15252,7 +15388,8 @@ void RenderSystem::draw(){
                 }
 
                 const Matrix4& lightVP = light.cameras[cameraIndex].lightViewProjectionMatrix;
-                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), transform->normalMatrix};
+                const Vector4 nearClamp(directional ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+                vs_depth_t vsDepthParams = {modelMatrix, lightVP, lightVP * modelMatrix, Vector4(), nearClamp, transform->normalMatrix};
 
                 drawMeshDepth(
                     mesh,
@@ -15422,9 +15559,9 @@ void RenderSystem::draw(){
     filterReflectionProbes();
 
     // assigns each rendering camera its own terrain CDLOD view slot this frame:
-    // main camera = 0 (selected in update(), also used by the shadow pass), each
-    // render-to-texture camera = 1..N-1; cameras past the cap reuse the main view
-    int terrainViewCounter = 0;
+    // main camera = 0 (selected in update()), each render-to-texture camera = one after
+    // the shadow maps'; cameras past the cap reuse the main view
+    int terrainViewCounter = TERRAIN_SHADOW_VIEW;
 
     // render-to-texture cameras first, so the main camera samples this frame's reflections
     std::vector<int> cameraOrder;
@@ -15735,6 +15872,7 @@ void RenderSystem::draw(){
 
         //---------Draw opaque meshes and UI----------
         bool hasActiveScissor = false;
+        Rect activeScissor;
 
         // only the main camera has a culled instance view and detail levels
         const int instanceView = isMainCamera ? 0 : -1;
@@ -15805,7 +15943,7 @@ void RenderSystem::draw(){
                 renderVP = Matrix4::scaleMatrix(Vector3(1, -1, 1)) * renderVP;
             }
             for (const OpaqueRenderData& opaque : opaqueRenders){
-                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, opaque.transform->normalMatrix};
+                vs_depth_t params = {opaque.transform->modelMatrix, renderVP, opaque.transform->modelViewProjectionMatrix, pixelSnap, Vector4(), opaque.transform->normalMatrix};
                 drawMeshDepth(*opaque.mesh, *opaque.transform, camera.farClip, camera.frustumPlanes, params, opaque.instmesh, opaque.terrain, opaque.tilemap, true, prepassPip, instanceView, lodView);
             }
         }
@@ -15965,6 +16103,7 @@ void RenderSystem::draw(){
                         camera.render.applyScissor(parentScissor);
 
                         hasActiveScissor = true;
+                        activeScissor = parentScissor;
                     }
                 }
 
@@ -16025,8 +16164,14 @@ void RenderSystem::draw(){
             }else if (signature.test(scene->getComponentId<UIComponent>())){
                 UIComponent& ui = scene->getComponent<UIComponent>(entity);
 
-                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get()))
-                    drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                if (isVisibleTo(transform, camera) && !samplesTarget(currentTarget, ui.texture) && !samplesTarget(currentTarget, ui.shaderTextures, ui.shaderRender.get())){
+                    // a transparency too, but the fade of an eye inside a water covers it
+                    if (!passWaters.empty() && !currentUnderwater && !isBehindWater(passWaters, ui.worldAABB)){
+                        afterWaterRenders.push_back({TransparentRenderType::UI, entity, nullptr, nullptr, nullptr, nullptr, nullptr, &transform, 0.0f, i, hasActiveScissor ? activeScissor : colorPassViewport});
+                    }else{
+                        drawUI(ui, transform, colorPip, findComponent<TextComponent>(scene, entity, signature));
+                    }
+                }
 
             }else if (signature.test(scene->getComponentId<PointsComponent>())){
                 PointsComponent& points = scene->getComponent<PointsComponent>(entity);
@@ -16083,6 +16228,11 @@ void RenderSystem::draw(){
                 drawMesh(renderData.entity, *renderData.mesh, *renderData.transform, camera, cameraTransform, colorPip, renderData.instmesh, renderData.terrain, renderData.tilemap, terrainView, instanceView, lodView);
             }else if (renderData.type == TransparentRenderType::POINTS){
                 drawPoints(*renderData.points, *renderData.transform, camera, cameraTransform, colorPip);
+            }else if (renderData.type == TransparentRenderType::UI){
+                flushSpriteBatch();
+                camera.render.applyScissor(renderData.scissor);
+                drawUI(scene->getComponent<UIComponent>(renderData.entity), *renderData.transform, colorPip, scene->findComponent<TextComponent>(renderData.entity));
+                camera.render.applyScissor(colorPassViewport);
             }
         };
 

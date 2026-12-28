@@ -38,6 +38,7 @@
 #include <array>
 #include <memory>
 #include <queue>
+#include <climits>
 #include <string>
 #include <unordered_map>
 
@@ -74,7 +75,7 @@ namespace doriax{
 		Vector4 colorFactor[MAX_TERRAIN_LAYERS]; // rgb = linear tint, w = 1 on a PBR layer
 		Vector4 uvTransform[MAX_TERRAIN_LAYERS]; // xy = detail tiling scale, zw = offset
 		Vector4 surface[MAX_TERRAIN_LAYERS];     // roughness, metallic, normal strength, occlusion strength
-		Vector4 slices[MAX_TERRAIN_LAYERS];      // color, normal and packed surface slice (-1 = none)
+		Vector4 slices[MAX_TERRAIN_LAYERS];      // color, normal and packed surface slice (-1 = none), w = height scale
 	} fs_terrain_layers_t;
 
 	typedef struct fs_reflection_probe_t {
@@ -145,6 +146,7 @@ namespace doriax{
 		Matrix4 lightVPMatrix;
 		Matrix4 mvpMatrix; // lightVPMatrix * modelMatrix
 		Vector4 pixelSnap; // as RenderSystem::pixelSnap
+		Vector4 nearClamp; // x = 1 under a directional light
 		Matrix4 normalMatrix; // only when hooks read the normal
 	} vs_depth_t;
 
@@ -284,7 +286,8 @@ namespace doriax{
 	private:
 		enum class TransparentRenderType{
 			MESH,
-			POINTS
+			POINTS,
+			UI
 		};
 
 		struct TransparentRenderData{
@@ -299,6 +302,7 @@ namespace doriax{
 			Transform* transform;
 			float depth;
 			int order;
+			Rect scissor; // of a UI
 		};
 
 		// opaque mesh of a 3D pass, drawn front to back so early depth rejects covered fragments
@@ -463,11 +467,16 @@ namespace doriax{
 
 		std::unordered_map<Entity, std::unique_ptr<ReflectionProbeRuntime>> reflectionProbeRuntimes;
 
+		// box-filtered mip chain of a capture, which its filtered maps sample
+		struct EnvironmentChain{
+			TextureRender map;
+			TextureRender reduced; // scratch target while building the map
+			int size = 0;
+		};
+
 		// prefilter of the finished captures (probe_filter.frag)
 		bool probeFilterLoaded;
-		TextureRender probeSourceMap; // box-filtered mip chain of the capture
-		TextureRender probeReduceMap; // scratch target while building the source chain
-		int probeSourceSize;
+		EnvironmentChain probeChain;
 		CameraRender probeFilterPassRender;
 		ObjectRender probeFilterRender;
 		std::shared_ptr<ShaderRender> probeFilterShader;
@@ -480,7 +489,10 @@ namespace doriax{
 		std::shared_ptr<TextureRender> skyCaptureIrradiance;
 		std::shared_ptr<TextureRender> skyCapturePrefiltered;
 		std::vector<uint8_t> skyCaptureInputs; // what the sky shader read for the last capture
+		std::vector<uint8_t> skyFilterInputs; // and for the one in the lighting maps
 		float skyCaptureElapsed;
+		int skyFilterPass; // next one of a filter spread over frames, 0 without one
+		EnvironmentChain skyChain;
 		fs_sky_t fs_sky;
 
 		// Each mirror's reflection camera. Kept here so the authored component stays copiable.
@@ -649,6 +661,9 @@ namespace doriax{
 		int shadowAtlasCols;
 		int shadowAtlasRows;
 		int shadowAtlasUsedSlots;
+		// the casters that can shadow the main view, no planes to skip the test
+		struct ShadowReceivers{ Plane planes[18]; int count = 0; };
+		ShadowReceivers shadowReceivers[MAX_SHADOW_ATLAS_SLOTS];
 		bool needUpdateShadowAtlas;
 		bool hasShadowAtlas;
 
@@ -937,7 +952,8 @@ namespace doriax{
 		void destroyProbeFilter();
 		void filterReflectionProbes();
 		// prefilters a captured cube into the GGX levels, and the irradiance map when given
-		bool filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, TextureRender& prefiltered, TextureRender* irradiance);
+		void destroyEnvironmentChain(EnvironmentChain& chain);
+		int filterEnvironment(TextureRender& capture, int captureSize, ColorFormat format, EnvironmentChain& chain, TextureRender& prefiltered, TextureRender* irradiance, int firstPass = 0, int lastPass = INT_MAX);
 		// the cube face camera of a capture at position
 		void setCaptureCamera(CameraComponent& camera, Transform& transform, const Vector3& position, int face, float nearClip, float farClip);
 		void releaseReflectionProbeMaps(ReflectionProbeRuntime& runtime);
@@ -954,6 +970,7 @@ namespace doriax{
 		Matrix4 getDirLightProjection(const Matrix4& viewMatrix, const Matrix4& sceneCameraInv, float shadowMaxDistance, const Vector3& lightDirection, const Vector3& cameraPosition);
 		Matrix4 getStableDirLightProjection(const Matrix4& lightView, const Matrix4& cameraView, float fov, float ratio, float sliceNear, float sliceFar, float extension);
 		int getShadowReceiverPlanes(const CameraComponent& camera, const LightComponent& light, int cascade, Plane* planes);
+		void updateShadowReceivers(const CameraComponent* camera);
 		bool checkPBRFrabebufferUpdate(Material& material);
 		TextureRender* getLevelsRender(Texture& texture, TextureFilter minFilter);
 		TextureRender* getMaterialTextureRender(Texture& texture, TextureRender* fallback, bool tiled);
@@ -994,12 +1011,16 @@ namespace doriax{
 			// where a layer's normal and packed surface slices landed, -1 when it has none
 			std::array<int, MAX_TERRAIN_MATERIALS> normalSlice;
 			std::array<int, MAX_TERRAIN_MATERIALS> surfaceSlice;
+			// whether a layer's color has an alpha, which is its height without PBR
+			std::array<bool, MAX_TERRAIN_MATERIALS> colorAlpha;
 			// one sampler serves every slice, so its settings are part of what the cache holds
 			TextureFilter minFilter = TextureFilter::LINEAR;
 			TextureFilter magFilter = TextureFilter::LINEAR;
 			TextureWrap wrapU = TextureWrap::REPEAT;
 			TextureWrap wrapV = TextureWrap::REPEAT;
 			bool failed = false;
+			// a source file changed
+			bool outdated = false;
 		};
 		std::unordered_map<Entity, TerrainDetailArray> terrainDetailArrays;
 
@@ -1085,7 +1106,7 @@ namespace doriax{
 
 		// instance views
 		void buildInstanceViews(CameraComponent& mainCamera, Transform& mainCameraTransform);
-		void buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices);
+		void buildInstanceView(int viewIndex, InstancedMeshComponent& instmesh, MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], const LodView& lodView, const ShadowReceivers* receivers, const Vector3& eye, const Vector3& origin, const Vector3& direction, bool keepOrder, std::vector<unsigned int>* drawIndices);
 		bool selectMeshDraw(MeshComponent& mesh, Transform& transform, InstancedMeshComponent* instmesh, bool ownLod, int instanceView, const LodView* lodView, MeshDraw& draw);
 		void bindInstances(ObjectRender& render, InstancedMeshComponent& instmesh, int instanceView, unsigned int first);
 		void drawSubmeshGeometry(ObjectRender& render, MeshComponent& mesh, unsigned int submeshIndex, InstancedMeshComponent* instmesh, int instanceView, unsigned int lod, unsigned int instanceCount);
@@ -1378,6 +1399,7 @@ namespace doriax{
 		bool isDisableFixedResolution() const;
 
 		void setAnimationPaused(bool animationPaused);
+		double getAnimationTime() const;
 		// restarts the clocks of the effects and waters, the editor calls it on Stop
 		void resetAnimationTime();
 		// moves the waves by the update time since the last call; draw() does it after drawing
@@ -1444,6 +1466,7 @@ namespace doriax{
 		// camera
 		void updateCameraSize(Entity entity);
 		bool isInsideCamera(const float cameraFar, const Plane frustumPlanes[6], const AABB& box);
+		bool isInsideShadowMaps(const AABB* box);
 		bool isInsideCamera(CameraComponent& camera, const AABB& box);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& point);
 		bool isInsideCamera(CameraComponent& camera, const Vector3& center, const float& radius);
@@ -1459,6 +1482,8 @@ namespace doriax{
 		void updateSpriteBatch(Entity entity);
 		void needReloadPostProcess();
 		void needUpdatePostProcessUniforms();
+		// packs again the terrain layers that use this image file
+		void needReloadTerrainLayers(const std::string& path);
 		// components inheriting the default shader of this type rewrite their parameters
 		void needUpdateDefaultShaderUniforms(ShaderType type);
 		void needReloadUIs();

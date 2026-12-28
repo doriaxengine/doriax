@@ -152,6 +152,18 @@ float Water::getWaveLength() const{
     return water.waveLength;
 }
 
+void Water::setMaxWaveLength(float maxWaveLength){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.maxWaveLength = maxWaveLength;
+}
+
+float Water::getMaxWaveLength() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.maxWaveLength;
+}
+
 void Water::setWaveSpeed(float waveSpeed){
     WaterComponent& water = getComponent<WaterComponent>();
 

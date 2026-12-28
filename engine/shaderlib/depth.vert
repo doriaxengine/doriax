@@ -9,6 +9,7 @@ uniform u_vs_depthParams {
     mat4 lightVPMatrix;
     mat4 mvpMatrix;
     vec4 pixelSnap;
+    vec4 nearClamp; //x = 1 under a directional light
     #ifdef HOOK_NORMAL
         mat4 normalMatrix;
     #endif
@@ -172,6 +173,9 @@ void main() {
             gl_Position = getHookClipPosition(context, gl_Position);
     #endif
     gl_Position = snapToPixel(gl_Position, depthParams.pixelSnap);
+    // a caster nearer to the light than its map casts from the edge of it
+    if (depthParams.nearClamp.x > 0.5)
+        gl_Position.z = max(gl_Position.z, -gl_Position.w);
 
     v_projZW = gl_Position.zw;
     #ifdef USE_FRAGMENT_HOOKS

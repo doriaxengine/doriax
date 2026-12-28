@@ -1032,6 +1032,7 @@ std::string editor::Stream::scalingModeToString(Scaling mode) {
         case Scaling::CROP: return "crop";
         case Scaling::STRETCH: return "stretch";
         case Scaling::NATIVE: return "native";
+        case Scaling::EXPAND: return "expand";
         default: return "fitwidth";
     }
 }
@@ -1043,6 +1044,7 @@ Scaling editor::Stream::stringToScalingMode(const std::string& str) {
     if (str == "crop") return Scaling::CROP;
     if (str == "stretch") return Scaling::STRETCH;
     if (str == "native") return Scaling::NATIVE;
+    if (str == "expand") return Scaling::EXPAND;
     return Scaling::FITWIDTH;
 }
 
@@ -1487,19 +1489,6 @@ static bool hasTexture(const Texture& texture) {
     return !texture.empty() || !texture.getId().empty();
 }
 
-// An override keeps only the model's file when the nodes are built by the load, which is
-// the case unless they were made in the editor and are saved with the scene
-static YAML::Node encodeOverrideComponents(Entity entity, const EntityRegistry* registry, Signature signature, const editor::SceneProject* sceneProject) {
-    YAML::Node components = editor::Stream::encodeComponents(entity, registry, signature);
-    if (signature.test(registry->getComponentId<ModelComponent>())) {
-        const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
-        if (!editor::ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
-            components[editor::Catalog::getComponentName(editor::ComponentType::ModelComponent, true)] = editor::Stream::encodeModelComponent(model, true);
-        }
-    }
-    return components;
-}
-
 // Model texture ids start with the model's absolute path, files keep it relative to the assets
 static std::string encodeModelTextureId(const std::string& id) {
     const size_t separator = id.find("|gltf-image|");
@@ -1828,7 +1817,6 @@ YAML::Node editor::Stream::encodeSubmesh(const Submesh& submesh, bool embedTextu
     node["material"] = encodeMaterial(submesh.material, embedTextureData);
     node["textureRect"] = encodeRect(submesh.textureRect);
     node["primitiveType"] = primitiveTypeToString(submesh.primitiveType);
-    node["vertexCount"] = submesh.vertexCount;
     node["faceCulling"] = submesh.faceCulling;
     node["textureShadow"] = submesh.textureShadow;
 
@@ -1837,18 +1825,8 @@ YAML::Node editor::Stream::encodeSubmesh(const Submesh& submesh, bool embedTextu
         node["overrideFields"] = submesh.overrideFields;
     }
 
-    // Flags
-    node["hasTexCoord1"] = submesh.hasTexCoord1;
-    node["hasTexCoord2"] = submesh.hasTexCoord2;
-    node["hasNormalMap"] = submesh.hasNormalMap;
-    node["hasTangent"] = submesh.hasTangent;
-    node["hasVertexColor3"] = submesh.hasVertexColor3;
-    node["hasVertexColor4"] = submesh.hasVertexColor4;
+    // the mesh load works out the other flags and the vertex count
     node["hasTextureRect"] = submesh.hasTextureRect;
-    node["hasSkinning"] = submesh.hasSkinning;
-    node["hasMorphTarget"] = submesh.hasMorphTarget;
-    node["hasMorphNormal"] = submesh.hasMorphNormal;
-    node["hasMorphTangent"] = submesh.hasMorphTangent;
 
     if (submesh.hasSkinningNormalization) {
         node["normAdjustJoint"] = submesh.normAdjustJoint;
@@ -1868,25 +1846,13 @@ Submesh editor::Stream::decodeSubmesh(const YAML::Node& node, const Submesh* old
     if (node["material"]) submesh.material = decodeMaterial(node["material"], &submesh.material);
     if (node["textureRect"]) submesh.textureRect = decodeRect(node["textureRect"]);
     if (node["primitiveType"]) submesh.primitiveType = stringToPrimitiveType(node["primitiveType"].as<std::string>());
-    if (node["vertexCount"]) submesh.vertexCount = node["vertexCount"].as<uint32_t>();
     if (node["faceCulling"]) submesh.faceCulling = node["faceCulling"].as<bool>();
     if (node["textureShadow"]) submesh.textureShadow = node["textureShadow"].as<bool>();
 
     // Omitted at its default, so an absent key is a value, not a reason to keep the old one.
     submesh.overrideFields = node["overrideFields"] ? node["overrideFields"].as<uint32_t>() : 0;
 
-    // Flags
-    if (node["hasTexCoord1"]) submesh.hasTexCoord1 = node["hasTexCoord1"].as<bool>();
-    if (node["hasTexCoord2"]) submesh.hasTexCoord2 = node["hasTexCoord2"].as<bool>();
-    if (node["hasNormalMap"]) submesh.hasNormalMap = node["hasNormalMap"].as<bool>();
-    if (node["hasTangent"]) submesh.hasTangent = node["hasTangent"].as<bool>();
-    if (node["hasVertexColor3"]) submesh.hasVertexColor3 = node["hasVertexColor3"].as<bool>();
-    if (node["hasVertexColor4"]) submesh.hasVertexColor4 = node["hasVertexColor4"].as<bool>();
     if (node["hasTextureRect"]) submesh.hasTextureRect = node["hasTextureRect"].as<bool>();
-    if (node["hasSkinning"]) submesh.hasSkinning = node["hasSkinning"].as<bool>();
-    if (node["hasMorphTarget"]) submesh.hasMorphTarget = node["hasMorphTarget"].as<bool>();
-    if (node["hasMorphNormal"]) submesh.hasMorphNormal = node["hasMorphNormal"].as<bool>();
-    if (node["hasMorphTangent"]) submesh.hasMorphTangent = node["hasMorphTangent"].as<bool>();
 
     submesh.hasSkinningNormalization = false;
     if (node["normAdjustJoint"] || node["normAdjustWeight"]) {
@@ -1953,6 +1919,9 @@ YAML::Node editor::Stream::encodeTileData(const TileData& tile) {
     node["position"] = encodeVector2(tile.position);
     node["width"] = tile.width;
     node["height"] = tile.height;
+    if (tile.flipH) node["flipH"] = tile.flipH;
+    if (tile.flipV) node["flipV"] = tile.flipV;
+    if (tile.flipD) node["flipD"] = tile.flipD;
     return node;
 }
 
@@ -1963,6 +1932,9 @@ TileData editor::Stream::decodeTileData(const YAML::Node& node) {
     if (node["position"]) tile.position = decodeVector2(node["position"]);
     if (node["width"]) tile.width = node["width"].as<float>();
     if (node["height"]) tile.height = node["height"].as<float>();
+    if (node["flipH"]) tile.flipH = node["flipH"].as<bool>();
+    if (node["flipV"]) tile.flipV = node["flipV"].as<bool>();
+    if (node["flipD"]) tile.flipD = node["flipD"].as<bool>();
     return tile;
 }
 
@@ -2183,6 +2155,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (capacities.maxSubmeshes) capacitiesNode["maxSubmeshes"] = capacities.maxSubmeshes;
     if (capacities.maxTilemapTilesRect) capacitiesNode["maxTilemapTilesRect"] = capacities.maxTilemapTilesRect;
     if (capacities.maxTilemapTiles) capacitiesNode["maxTilemapTiles"] = capacities.maxTilemapTiles;
+    if (capacities.maxTilemapFrames) capacitiesNode["maxTilemapFrames"] = capacities.maxTilemapFrames;
     if (capacities.maxExternalBuffers) capacitiesNode["maxExternalBuffers"] = capacities.maxExternalBuffers;
     if (capacities.maxSpriteFrames) capacitiesNode["maxSpriteFrames"] = capacities.maxSpriteFrames;
     if (capacities.maxContainerBoxes) capacitiesNode["maxContainerBoxes"] = capacities.maxContainerBoxes;
@@ -2567,6 +2540,7 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (capacitiesNode["maxSubmeshes"]) capacities.maxSubmeshes = capacitiesNode["maxSubmeshes"].as<unsigned int>();
         if (capacitiesNode["maxTilemapTilesRect"]) capacities.maxTilemapTilesRect = capacitiesNode["maxTilemapTilesRect"].as<unsigned int>();
         if (capacitiesNode["maxTilemapTiles"]) capacities.maxTilemapTiles = capacitiesNode["maxTilemapTiles"].as<unsigned int>();
+        if (capacitiesNode["maxTilemapFrames"]) capacities.maxTilemapFrames = capacitiesNode["maxTilemapFrames"].as<unsigned int>();
         if (capacitiesNode["maxExternalBuffers"]) capacities.maxExternalBuffers = capacitiesNode["maxExternalBuffers"].as<unsigned int>();
         if (capacitiesNode["maxSpriteFrames"]) capacities.maxSpriteFrames = capacitiesNode["maxSpriteFrames"].as<unsigned int>();
         if (capacitiesNode["maxContainerBoxes"]) capacities.maxContainerBoxes = capacitiesNode["maxContainerBoxes"].as<unsigned int>();
@@ -3004,6 +2978,20 @@ YAML::Node encodeBundleMembers(const EntityRegistry* registry, const editor::Pro
 
 } // namespace
 
+// An override keeps only the model's file when the nodes are built by the load, which is
+// the case unless they were made in the editor and are saved with the scene
+static YAML::Node encodeOverrideComponents(Entity entity, const EntityRegistry* registry, Signature signature, const editor::SceneProject* sceneProject) {
+    YAML::Node components = editor::Stream::encodeComponents(entity, registry, signature);
+    if (signature.test(registry->getComponentId<ModelComponent>())) {
+        ModelComponent model = registry->getComponent<ModelComponent>(entity);
+        const bool onlyFile = !editor::ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
+        if (onlyFile || editor::ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities)) {
+            components[editor::Catalog::getComponentName(editor::ComponentType::ModelComponent, true)] = editor::Stream::encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
+        }
+    }
+    return components;
+}
+
 YAML::Node editor::Stream::encodeSceneProject(const Project* project, const SceneProject* sceneProject) {
     YAML::Node root;
     root["id"] = sceneProject->id;
@@ -3017,6 +3005,7 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     maxValuesNode["maxSubmeshes"] = sceneProject->maxValues.maxSubmeshes;
     maxValuesNode["maxTilemapTilesRect"] = sceneProject->maxValues.maxTilemapTilesRect;
     maxValuesNode["maxTilemapTiles"] = sceneProject->maxValues.maxTilemapTiles;
+    maxValuesNode["maxTilemapFrames"] = sceneProject->maxValues.maxTilemapFrames;
     maxValuesNode["maxExternalBuffers"] = sceneProject->maxValues.maxExternalBuffers;
     maxValuesNode["maxSpriteFrames"] = sceneProject->maxValues.maxSpriteFrames;
     maxValuesNode["maxContainerBoxes"] = sceneProject->maxValues.maxContainerBoxes;
@@ -3189,6 +3178,7 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         if (maxValuesNode["maxSubmeshes"]) sceneProject->maxValues.maxSubmeshes = maxValuesNode["maxSubmeshes"].as<unsigned int>();
         if (maxValuesNode["maxTilemapTilesRect"]) sceneProject->maxValues.maxTilemapTilesRect = maxValuesNode["maxTilemapTilesRect"].as<unsigned int>();
         if (maxValuesNode["maxTilemapTiles"]) sceneProject->maxValues.maxTilemapTiles = maxValuesNode["maxTilemapTiles"].as<unsigned int>();
+        if (maxValuesNode["maxTilemapFrames"]) sceneProject->maxValues.maxTilemapFrames = maxValuesNode["maxTilemapFrames"].as<unsigned int>();
         if (maxValuesNode["maxExternalBuffers"]) sceneProject->maxValues.maxExternalBuffers = maxValuesNode["maxExternalBuffers"].as<unsigned int>();
         if (maxValuesNode["maxSpriteFrames"]) sceneProject->maxValues.maxSpriteFrames = maxValuesNode["maxSpriteFrames"].as<unsigned int>();
         if (maxValuesNode["maxContainerBoxes"]) sceneProject->maxValues.maxContainerBoxes = maxValuesNode["maxContainerBoxes"].as<unsigned int>();
@@ -3712,10 +3702,6 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
 }
 
 YAML::Node editor::Stream::encodeEntitySelection(const std::vector<Entity>& entities, const EntityRegistry* registry, const Project* project, const SceneProject* sceneProject) {
-    if (entities.empty()) {
-        return YAML::Node();
-    }
-
     if (entities.size() == 1) {
         YAML::Node entityNode = encodeEntity(entities[0], registry, project, sceneProject);
         entityNode["visibilityInherited"] = true;
@@ -4020,6 +4006,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                                 if (memberSet.find(childEnt) == memberSet.end()) {
                                     // This is a local entity
                                     YAML::Node localEntNode = encodeEntity(childEnt, registry, project, sceneProject);
+                                    if (!localEntNode.IsMap()) continue; // made by the load of a model
                                     localEntNode["parentRegistryEntity"] = parentReg;
                                     localEntNode["childIndex"] = childPos;
                                     localEntsNode.push_back(localEntNode);
@@ -4069,6 +4056,7 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
                                         }
                                         if (nestedMemberSet.find(childEnt) == nestedMemberSet.end()) {
                                             YAML::Node localEntNode = encodeEntity(childEnt, registry, project, sceneProject);
+                                            if (!localEntNode.IsMap()) continue;
                                             localEntNode["parentRegistryEntity"] = nParentReg;
                                             localEntNode["childIndex"] = nChildPos;
                                             localEntNode["bundlePath"] = nestedBCLoc.path;
@@ -4099,11 +4087,14 @@ YAML::Node editor::Stream::encodeEntityAux(const Entity entity, const EntityRegi
 
         Signature signature = registry->getSignature(entity);
         YAML::Node components = encodeComponents(entity, registry, signature);
-        // the load builds the nodes of a model the scene has only the file of
+        // the load builds the nodes the scene doesn't list
         if (sceneProject && signature.test(registry->getComponentId<ModelComponent>())) {
-            const ModelComponent& model = registry->getComponent<ModelComponent>(entity);
-            if (ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities)) {
-                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, true);
+            ModelComponent model = registry->getComponent<ModelComponent>(entity);
+            // but the snapshot of Play goes back onto the nodes that are alive
+            const bool onlyFile = project ? !ProjectUtils::hasTrackedModelEntities(sceneProject->scene, model, sceneProject->entities)
+                : ProjectUtils::hasUntrackedModelEntities(sceneProject->scene, model, sceneProject->entities);
+            if (onlyFile || (project && ProjectUtils::removeUntrackedModelNodes(model, sceneProject->entities))) {
+                components[Catalog::getComponentName(ComponentType::ModelComponent, true)] = encodeModelComponent(model, onlyFile, getSavingPendingTracks(registry));
             }
         }
 
@@ -6057,12 +6048,8 @@ YAML::Node editor::Stream::encodeMeshComponent(const MeshComponent& mesh, bool e
     node["normAdjustJoint"] = mesh.normAdjustJoint;
     node["normAdjustWeight"] = mesh.normAdjustWeight;
 
-    // Encode morph weights array, only used by meshes with morph targets
-    bool hasMorphTargets = false;
-    for (unsigned int i = 0; i < mesh.numSubmeshes; i++) {
-        if (mesh.submeshes[i].hasMorphTarget) hasMorphTargets = true;
-    }
-    if (hasMorphTargets) {
+    // Written only when set
+    if (std::any_of(std::begin(mesh.morphWeights), std::end(mesh.morphWeights), [](float weight) { return weight != 0.0f; })) {
         YAML::Node morphWeightsNode;
         morphWeightsNode.SetStyle(YAML::EmitterStyle::Flow);
         for(int i = 0; i < MAX_MORPHTARGETS; i++) {
@@ -6138,12 +6125,9 @@ MeshComponent editor::Stream::decodeMeshComponent(const YAML::Node& node, const 
     if (node["normAdjustJoint"]) mesh.normAdjustJoint = node["normAdjustJoint"].as<float>();
     if (node["normAdjustWeight"]) mesh.normAdjustWeight = node["normAdjustWeight"].as<float>();
 
-    // Decode morph weights
-    if (node["morphWeights"]) {
-        auto morphWeightsNode = node["morphWeights"];
-        for(int i = 0; i < MAX_MORPHTARGETS; i++) {
-            mesh.morphWeights[i] = morphWeightsNode[i].as<float>();
-        }
+    // Written only when set
+    for(int i = 0; i < MAX_MORPHTARGETS; i++) {
+        mesh.morphWeights[i] = node["morphWeights"] ? node["morphWeights"][i].as<float>() : 0.0f;
     }
 
     if (node["aabb"]) mesh.aabb = decodeAABB(node["aabb"]);
@@ -6804,6 +6788,9 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     // In particular, Stop must not apply a play-time frame over the restored UVs.
     sprite.pixelFrameRect = Rect();
     sprite.needUpdateFrameRect = false;
+    // only written when not empty
+    sprite.framesRect = {};
+    sprite.numFramesRect = 0;
 
     if (node["width"]) sprite.width = decodePixelSize(node["width"]);
     if (node["height"]) sprite.height = decodePixelSize(node["height"]);
@@ -6859,6 +6846,18 @@ YAML::Node editor::Stream::encodeTilemapComponent(const TilemapComponent& tilema
         node["tiles"] = tilesNode;
     }
 
+    YAML::Node framesNode;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        YAML::Node frameNode;
+        frameNode["rectId"] = tilemap.frames[i].rectId;
+        frameNode["frameId"] = tilemap.frames[i].frameId;
+        frameNode["time"] = tilemap.frames[i].time;
+        framesNode.push_back(frameNode);
+    }
+    if (framesNode.size() > 0) {
+        node["frames"] = framesNode;
+    }
+
     return node;
 }
 
@@ -6868,6 +6867,14 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
     if (oldTilemap) {
         tilemap = *oldTilemap;
     }
+
+    // the lists are only written when they are not empty
+    tilemap.tilesRect = {};
+    tilemap.numTilesRect = 0;
+    tilemap.tiles = {};
+    tilemap.numTiles = 0;
+    tilemap.frames = {};
+    tilemap.numFrames = 0;
 
     if (node["width"]) tilemap.width = decodePixelSize(node["width"]);
     if (node["height"]) tilemap.height = decodePixelSize(node["height"]);
@@ -6901,6 +6908,18 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
                 tilemap.tiles[tilemap.numTiles] = decodeTileData(tilesNode[i]);
                 tilemap.numTiles++;
             }
+        }
+    }
+
+    if (node["frames"] && node["frames"].IsSequence()) {
+        for (const YAML::Node& frameNode : node["frames"]) {
+            if (!frameNode.IsMap()) {
+                continue;
+            }
+            TileFrameData& frame = tilemap.frames[tilemap.numFrames++];
+            if (frameNode["rectId"]) frame.rectId = frameNode["rectId"].as<int>();
+            if (frameNode["frameId"]) frame.frameId = frameNode["frameId"].as<int>();
+            if (frameNode["time"]) frame.time = frameNode["time"].as<int>();
         }
     }
 
@@ -7020,6 +7039,9 @@ YAML::Node editor::Stream::encodeTerrainComponent(const TerrainComponent& terrai
     node["resolution"] = terrain.resolution;
     node["textureBaseTiles"] = terrain.textureBaseTiles;
     node["textureDetailTiles"] = terrain.textureDetailTiles;
+    if (terrain.baseBlendHeight != 1.0f) {
+        node["baseBlendHeight"] = terrain.baseBlendHeight;
+    }
     node["rootGridSize"] = terrain.rootGridSize;
     node["levels"] = terrain.levels;
 
@@ -7113,6 +7135,7 @@ TerrainComponent editor::Stream::decodeTerrainComponent(const YAML::Node& node, 
     if (node["resolution"]) terrain.resolution = node["resolution"].as<float>();
     if (node["textureBaseTiles"]) terrain.textureBaseTiles = node["textureBaseTiles"].as<float>();
     if (node["textureDetailTiles"]) terrain.textureDetailTiles = node["textureDetailTiles"].as<float>();
+    terrain.baseBlendHeight = node["baseBlendHeight"] ? node["baseBlendHeight"].as<float>() : 1.0f;
     if (node["rootGridSize"]) terrain.rootGridSize = node["rootGridSize"].as<int>();
     if (node["levels"]) terrain.levels = node["levels"].as<int>();
 
@@ -7234,6 +7257,17 @@ YAML::Node editor::Stream::encodeModelComponent(const ModelComponent& model, boo
         node["nodesIdMapping"] = nodesNode;
     }
 
+    if (!model.emptyNodesMapping.empty()) {
+        YAML::Node emptyNodesNode;
+        for (const auto& emptyNode : model.emptyNodesMapping) {
+            YAML::Node n;
+            n["node"] = emptyNode.first;
+            n["entity"] = static_cast<uint32_t>(emptyNode.second);
+            emptyNodesNode.push_back(n);
+        }
+        node["emptyNodesMapping"] = emptyNodesNode;
+    }
+
     YAML::Node tracksNode;
     for (const auto& [source, track] : model.animationTracksMapping) {
         YAML::Node n;
@@ -7302,6 +7336,7 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
     // A node written with onlyFile has no skeleton, and keeps the nodes already loaded
     if (node["skeleton"]) {
         model.nodesIdMapping.clear();
+        model.emptyNodesMapping.clear();
         model.animationTracksMapping.clear();
     }
     if (node["nodesIdMapping"]) {
@@ -7309,6 +7344,13 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
             int nodeIdx = mappedNode["node"].as<int>();
             Entity nodeEntity = static_cast<Entity>(mappedNode["entity"].as<uint32_t>());
             model.nodesIdMapping[nodeIdx] = nodeEntity;
+        }
+    }
+    if (node["emptyNodesMapping"]) {
+        for (const auto& emptyNode : node["emptyNodesMapping"]) {
+            int nodeIdx = emptyNode["node"].as<int>();
+            Entity nodeEntity = static_cast<Entity>(emptyNode["entity"].as<uint32_t>());
+            model.emptyNodesMapping[nodeIdx] = nodeEntity;
         }
     }
 
@@ -7323,7 +7365,8 @@ ModelComponent editor::Stream::decodeModelComponent(const YAML::Node& node, cons
             model.mergeStaticMeshes != oldModel->mergeStaticMeshes ||
             model.bonesIdMapping != oldModel->bonesIdMapping ||
             model.meshNodesMapping != oldModel->meshNodesMapping ||
-            model.nodesIdMapping != oldModel->nodesIdMapping) {
+            model.nodesIdMapping != oldModel->nodesIdMapping ||
+            model.emptyNodesMapping != oldModel->emptyNodesMapping) {
         model.skinBindings.clear();
         model.loadedFilename.clear();
         model.needUpdateModel = true;
@@ -7910,6 +7953,7 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["waveType"] = (water.waveType == WaterWaveType::OCEAN) ? "ocean" : "simple";
     node["waveHeight"] = water.waveHeight;
     node["waveLength"] = water.waveLength;
+    node["maxWaveLength"] = water.maxWaveLength;
     node["waveSpeed"] = water.waveSpeed;
     node["waveDirection"] = water.waveDirection;
     node["waveSteepness"] = water.waveSteepness;
@@ -7969,6 +8013,7 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["waveType"]) water.waveType = (node["waveType"].as<std::string>() == "ocean") ? WaterWaveType::OCEAN : WaterWaveType::SIMPLE;
     if (node["waveHeight"]) water.waveHeight = node["waveHeight"].as<float>();
     if (node["waveLength"]) water.waveLength = node["waveLength"].as<float>();
+    if (node["maxWaveLength"]) water.maxWaveLength = node["maxWaveLength"].as<float>();
     if (node["waveSpeed"]) water.waveSpeed = node["waveSpeed"].as<float>();
     if (node["waveDirection"]) water.waveDirection = node["waveDirection"].as<float>();
     if (node["waveSteepness"]) water.waveSteepness = node["waveSteepness"].as<float>();
@@ -8242,6 +8287,11 @@ YAML::Node editor::Stream::encodeBody2DComponent(const Body2DComponent& body) {
     YAML::Node node;
 
     node["type"] = bodyTypeToString(body.type);
+    node["linearDamping"] = body.linearDamping;
+    node["angularDamping"] = body.angularDamping;
+    node["gravityScale"] = body.gravityScale;
+    node["fixedRotation"] = body.fixedRotation;
+    node["bullet"] = body.bullet;
     node["affectedByWind"] = body.affectedByWind;
     node["windDrag"] = body.windDrag;
     node["windLift"] = body.windLift;
@@ -8293,6 +8343,11 @@ Body2DComponent editor::Stream::decodeBody2DComponent(const YAML::Node& node, co
     }
 
     if (node["type"]) body.type = stringToBodyType(node["type"].as<std::string>());
+    if (node["linearDamping"]) body.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) body.angularDamping = node["angularDamping"].as<float>();
+    if (node["gravityScale"]) body.gravityScale = node["gravityScale"].as<float>();
+    if (node["fixedRotation"]) body.fixedRotation = node["fixedRotation"].as<bool>();
+    if (node["bullet"]) body.bullet = node["bullet"].as<bool>();
     if (node["affectedByWind"]) body.affectedByWind = node["affectedByWind"].as<bool>();
     if (node["windDrag"]) body.windDrag = node["windDrag"].as<float>();
     if (node["windLift"]) body.windLift = node["windLift"].as<float>();
@@ -8364,6 +8419,8 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
     node["motionQuality"] = body3DMotionQualityToString(body.motionQuality);
     node["sensor"] = body.sensor;
     node["gravityFactor"] = body.gravityFactor;
+    node["friction"] = body.friction;
+    node["restitution"] = body.restitution;
     node["buoyancy"] = body.buoyancy;
     node["waterDrag"] = body.waterDrag;
     node["waterAngularDrag"] = body.waterAngularDrag;
@@ -8451,6 +8508,8 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
     if (node["motionQuality"]) body.motionQuality = stringToBody3DMotionQuality(node["motionQuality"].as<std::string>());
     if (node["sensor"]) body.sensor = node["sensor"].as<bool>();
     if (node["gravityFactor"]) body.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["friction"]) body.friction = node["friction"].as<float>();
+    if (node["restitution"]) body.restitution = node["restitution"].as<float>();
     if (node["buoyancy"]) body.buoyancy = node["buoyancy"].as<float>();
     if (node["waterDrag"]) body.waterDrag = node["waterDrag"].as<float>();
     if (node["waterAngularDrag"]) body.waterAngularDrag = node["waterAngularDrag"].as<float>();
@@ -8577,6 +8636,12 @@ YAML::Node editor::Stream::encodeJoint2DComponent(const Joint2DComponent& joint)
     node["target"] = encodeVector2(joint.target);
     node["autoAnchors"] = joint.autoAnchors;
     node["rope"] = joint.rope;
+    node["limitsEnabled"] = joint.limitsEnabled;
+    node["limitsMin"] = joint.limitsMin;
+    node["limitsMax"] = joint.limitsMax;
+    node["motorEnabled"] = joint.motorEnabled;
+    node["motorTargetVelocity"] = joint.motorTargetVelocity;
+    node["motorMaxForce"] = joint.motorMaxForce;
 
     return node;
 }
@@ -8597,6 +8662,12 @@ Joint2DComponent editor::Stream::decodeJoint2DComponent(const YAML::Node& node, 
     if (node["target"]) joint.target = decodeVector2(node["target"]);
     if (node["autoAnchors"]) joint.autoAnchors = node["autoAnchors"].as<bool>();
     if (node["rope"]) joint.rope = node["rope"].as<bool>();
+    if (node["limitsEnabled"]) joint.limitsEnabled = node["limitsEnabled"].as<bool>();
+    if (node["limitsMin"]) joint.limitsMin = node["limitsMin"].as<float>();
+    if (node["limitsMax"]) joint.limitsMax = node["limitsMax"].as<float>();
+    if (node["motorEnabled"]) joint.motorEnabled = node["motorEnabled"].as<bool>();
+    if (node["motorTargetVelocity"]) joint.motorTargetVelocity = node["motorTargetVelocity"].as<float>();
+    if (node["motorMaxForce"]) joint.motorMaxForce = node["motorMaxForce"].as<float>();
 
     if (oldJoint && b2Joint_IsValid(oldJoint->joint)) {
         joint.needUpdateJoint = true;
@@ -10360,6 +10431,7 @@ PointsComponent editor::Stream::decodePointsComponent(const YAML::Node& node, co
     if (node["texture"]) points.texture = decodeTexture(node["texture"]);
 
     // Frames and the custom shader are written only when set
+    points.framesRect = {};
     points.numFramesRect = 0;
     if (node["framesRect"]) {
         for (const YAML::Node& frameNode : node["framesRect"]) {

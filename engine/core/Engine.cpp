@@ -415,8 +415,10 @@ void Engine::pauseGameEvents(bool pause) {
 }
 
 void Engine::includeScene(size_t index, Scene* scene){
-    // a scene that ran before may still hold a button its release never reached
-    scene->getSystem<UISystem>()->resetButtonStates();
+    // a scene that ran before may still hold what its release never reached
+    std::shared_ptr<UISystem> uisystem = scene->getSystem<UISystem>();
+    uisystem->resetButtonStates();
+    uisystem->cancelPointers();
 
     if (viewLoaded){
         scene->load();
@@ -1057,9 +1059,11 @@ void Engine::calculateCanvas(){
     int scale = 0;
     int width = 0;
     int height = 0;
+    Vector2 fitSize((float)screenWidth, (float)screenHeight);
     if (fitIntegerScale(screenWidth, screenHeight, scale, width, height)){
         screenWidth = scale * width;
         screenHeight = scale * height;
+        fitSize = integerScaleSize * (float)scale;
     }
 
     //When canvas size is changed
@@ -1071,6 +1075,12 @@ void Engine::calculateCanvas(){
         if (scalingMode == Scaling::FITHEIGHT){
             Engine::canvasHeight = preferredCanvasHeight;
             Engine::canvasWidth = screenWidth * preferredCanvasHeight / screenHeight;
+        }
+        if (scalingMode == Scaling::EXPAND){
+            // the whole canvas fits, and what is left shows more
+            const float unit = std::max(preferredCanvasWidth / fitSize.x, preferredCanvasHeight / fitSize.y);
+            Engine::canvasWidth = (int)std::round(screenWidth * unit);
+            Engine::canvasHeight = (int)std::round(screenHeight * unit);
         }
         if (scalingMode == Scaling::NATIVE){
             Engine::canvasHeight = screenHeight;
@@ -1252,7 +1262,7 @@ Vector2 Engine::getIntegerScaleSize(){
     return Vector2((float)mainScene->getFixedResolutionWidth(), (float)mainScene->getFixedResolutionHeight());
 }
 
-// fit modes fill their free side, crop covers, the others add bars
+// fit modes fill their free side, expand fills both, crop covers, the others add bars
 bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int& width, int& height){
     width = (int)integerScaleSize.x;
     height = (int)integerScaleSize.y;
@@ -1269,6 +1279,10 @@ bool Engine::fitIntegerScale(int screenWidth, int screenHeight, int& scale, int&
         scale = std::max((screenWidth + width - 1) / width, (screenHeight + height - 1) / height);
     }else{
         scale = std::min(screenWidth / width, screenHeight / height);
+        if (scalingMode == Scaling::EXPAND && scale >= 1){
+            width = screenWidth / scale;
+            height = screenHeight / scale;
+        }
     }
 
     return scale >= 1 && width > 0 && height > 0;
@@ -1620,7 +1634,7 @@ void Engine::systemResume(){
     paused = false;
 }
 
-// Scenes below a loading scene only get pointer-up, so nothing stays pressed
+// Scenes below a loading scene get no events, what they hold is let go without a click
 static bool canSendUIEvents(Scene* scene){
     return scene->canReceiveUIEvents() && !SceneManager::isCoveredByLoading(scene);
 }
@@ -1655,7 +1669,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
             if (canSendUIEvents(scene))
-                if (scene->getSystem<UISystem>()->eventOnPointerDown(x, y))
+                if (scene->getSystem<UISystem>()->eventOnPointerDown(x, y, pointer))
                     uiEventReceived = true;
         }
 
@@ -1675,7 +1689,10 @@ void Engine::systemTouchStart(int pointer, float x, float y){
 }
 
 void Engine::systemTouchEnd(int pointer, float x, float y){
-    if (transformCoordPos(x, y)){
+    if (!transformCoordPos(x, y)){
+        // lifted outside the canvas, as on the bars of a letterbox
+        systemTouchCancel(pointer);
+    }else{
         //-----------------
         Input::removeTouch(pointer);
         if (SceneManager::hasSplashScreen()){
@@ -1688,12 +1705,15 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents()){
-                if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
-                    uiEventReceived = true;
-                // a finger does not hover
-                scene->getSystem<UISystem>()->eventOnPointerLeave();
+            // a scene that stopped taking UI events lets go without a click
+            if (!canSendUIEvents(scene)){
+                scene->getSystem<UISystem>()->eventOnPointerCancel(pointer);
+                continue;
             }
+            if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y, pointer))
+                uiEventReceived = true;
+            // a finger does not hover
+            scene->getSystem<UISystem>()->eventOnPointerLeave(pointer);
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
@@ -1723,7 +1743,7 @@ void Engine::systemTouchMove(int pointer, float x, float y){
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
             if (canSendUIEvents(scene))
-                if (scene->getSystem<UISystem>()->eventOnPointerMove(x, y))
+                if (scene->getSystem<UISystem>()->eventOnPointerMove(x, y, pointer))
                     uiEventReceived = true;
         }
 
@@ -1741,6 +1761,12 @@ void Engine::systemTouchMove(int pointer, float x, float y){
     }
 }
 
+void Engine::cancelUIPointer(int pointer){
+    for (Scene* scene : getScenesSnapshot()){
+        scene->getSystem<UISystem>()->eventOnPointerCancel(pointer);
+    }
+}
+
 void Engine::systemTouchCancel(){
     //-----------------
     if (SceneManager::hasSplashScreen()){
@@ -1750,8 +1776,11 @@ void Engine::systemTouchCancel(){
     }
     std::vector<Touch> cancelled = Input::getTouches();
     Input::clearTouches();
-    for (const Touch& touch : cancelled)
+    if (callMouseInTouchEvent && !cancelled.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    for (const Touch& touch : cancelled){
+        cancelUIPointer(touch.pointer);
         Engine::onTouchCancel.call(touch.pointer, touch.position.x, touch.position.y);
+    }
     //-----------------
 }
 
@@ -1764,10 +1793,15 @@ void Engine::systemTouchCancel(int pointer){
         return;
     }
     size_t index = Input::findTouchIndex(pointer);
-    if (index == -1)
+    if (index == -1){
+        // one that began outside the canvas can be over a button
+        cancelUIPointer(pointer);
         return;
+    }
     Vector2 pos = Input::getTouchPosition(pointer);
     Input::removeTouch(pointer);
+    if (callMouseInTouchEvent && Input::numTouches() == 0) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    cancelUIPointer(pointer);
     Engine::onTouchCancel.call(pointer, pos.x, pos.y);
 }
 
@@ -1818,10 +1852,12 @@ void Engine::systemMouseUp(int button, float x, float y, int mods){
 
         uiEventReceived = false;
         for (Scene* scene : getScenesSnapshot()){
-            if (scene->canReceiveUIEvents())
-                if (button == D_MOUSE_BUTTON_1)
-                    if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
-                        uiEventReceived = true;
+            if (button != D_MOUSE_BUTTON_1)
+                continue;
+            if (!canSendUIEvents(scene))
+                scene->getSystem<UISystem>()->eventOnPointerCancel(UISystem::MOUSE_POINTER);
+            else if (scene->getSystem<UISystem>()->eventOnPointerUp(x, y))
+                uiEventReceived = true;
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){

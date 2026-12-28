@@ -6,6 +6,7 @@
 #include "EditorHost.h"
 #include "Out.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/ShellEnv.h"
 #include "util/Util.h"
 
@@ -21,6 +22,9 @@ namespace {
 
     const int MAX_FRAMES = 64;
     const char* const HEADER = "Content-Length:";
+    const std::chrono::seconds ATTACH_SLOW(5);
+    // the game waits for the attach, so it has an end
+    const std::chrono::minutes ATTACH_LIMIT(2);
 
     // A field of another type, null included, reads as if it was not there
     std::string text(const json& from, const char* key) {
@@ -108,7 +112,8 @@ std::string editor::NativeDebugger::sourceName(const fs::path& file) {
 
 bool editor::NativeDebugger::isSource(const fs::path& file) {
     const std::string extension = file.extension().string();
-    return extension == ".c" || extension == ".C" || Util::isSourceFile(extension) || Util::isHeaderFile(extension);
+    // a plugin's C++ can name the lines of its script, with #line
+    return extension == ".c" || extension == ".C" || Util::isSourceFile(extension) || Util::isHeaderFile(extension) || PluginScripts::isCpp(extension);
 }
 
 editor::NativeDebugger::~NativeDebugger() {
@@ -122,6 +127,9 @@ void editor::NativeDebugger::attach(const std::string& adapter, int pid, const s
     breakpoints = files;
     gdb = adapter.find("--interpreter=dap") != std::string::npos;
     state = State::ATTACHING;
+    attachStart = std::chrono::steady_clock::now();
+    attachSlow = false;
+    pauseAsked = false;
     processRunning = true;
     runner.setInputPipe(true);
     runner.setRawOutput(true);
@@ -146,6 +154,7 @@ void editor::NativeDebugger::attach(const std::string& adapter, int pid, const s
             }
         });
     });
+    awaitAttach(session);
 }
 
 void editor::NativeDebugger::detach() {
@@ -181,6 +190,10 @@ bool editor::NativeDebugger::isAttaching() const {
     return state == State::ATTACHING;
 }
 
+bool editor::NativeDebugger::isAttachSlow() const {
+    return isAttaching() && attachSlow;
+}
+
 bool editor::NativeDebugger::isAttached() const {
     return state == State::RUNNING || state == State::STOPPED;
 }
@@ -214,6 +227,7 @@ void editor::NativeDebugger::stepOut() {
 
 void editor::NativeDebugger::pause() {
     if (state == State::RUNNING) {
+        pauseAsked = true;
         send("pause", {{"threadId", mainThread}});
     }
 }
@@ -445,13 +459,21 @@ void editor::NativeDebugger::onStop(const json& body) {
     clearStop();
     stopSerial++;
     stopReason = reason;
+    const bool paused = pauseAsked;
+    pauseAsked = false;
     if (reason == "signal" || reason == "exception") {
-        stopReason = "error";
-        stopMessage = text(body, "description").empty() ? text(body, "text") : text(body, "description");
-        if (stopMessage.empty()) {
-            // gdb only names the signal when asked
-            stopMessage = "stopped by a signal";
-            send("evaluate", {{"expression", "info program"}, {"context", "repl"}}, Request::SIGNAL);
+        const std::string description = text(body, "description").empty() ? text(body, "text") : text(body, "description");
+        if (paused && description.find("SIGSTOP") != std::string::npos) {
+            // lldb-dap gives the signal of its own pause as an exception
+            stopReason = "pause";
+        } else {
+            stopReason = "error";
+            stopMessage = description;
+            if (stopMessage.empty()) {
+                // gdb only names the signal when asked
+                stopMessage = "stopped by a signal";
+                send("evaluate", {{"expression", "info program"}, {"context", "repl"}}, Request::SIGNAL);
+            }
         }
     }
     send("stackTrace", {{"threadId", stopThread}, {"levels", MAX_FRAMES}}, Request::STACK);
@@ -483,6 +505,29 @@ void editor::NativeDebugger::checkReady() {
         const std::function<void()> call = std::move(ready);
         call();
     }
+}
+
+// Checked frame by frame, until it attaches, fails or its time is over
+void editor::NativeDebugger::awaitAttach(unsigned int started) {
+    getEditorHost().enqueueMainThreadTask([this, started]() {
+        if (started != session || state != State::ATTACHING) {
+            return;
+        }
+        const auto waited = std::chrono::steady_clock::now() - attachStart;
+        if (waited >= ATTACH_LIMIT) {
+            fail("no answer in " + std::to_string(ATTACH_LIMIT.count()) + " minutes");
+            return;
+        }
+        if (!attachSlow && waited >= ATTACH_SLOW) {
+            attachSlow = true;
+#ifdef __APPLE__
+            Out::warning("The scene waits for the C++ debugger. macOS may be asking for permission to debug it, in a window that can be behind others");
+#else
+            Out::warning("The scene waits for the C++ debugger, which is taking long to attach");
+#endif
+        }
+        awaitAttach(started);
+    });
 }
 
 void editor::NativeDebugger::fail(const std::string& reason) {

@@ -78,6 +78,10 @@
 #define MAX_TILEMAP_TILES 512
 #endif
 
+#ifndef MAX_TILEMAP_FRAMES
+#define MAX_TILEMAP_FRAMES 64
+#endif
+
 #ifndef MAX_CONTAINER_BOXES
 #define MAX_CONTAINER_BOXES 30
 #endif
@@ -176,7 +180,8 @@ namespace doriax {
         LETTERBOX,
         CROP,
         STRETCH,
-        NATIVE
+        NATIVE,
+        EXPAND
     };
 
     // texture power of two strategy
@@ -342,6 +347,8 @@ namespace doriax {
         // Copy for iteration outside sceneListMutex: callbacks invoked while iterating are
         // free to add or remove scenes without invalidating the caller's traversal.
         static std::vector<Scene*> getScenesSnapshot();
+        // releases what the finger holds in the UI, without a click
+        static void cancelUIPointer(int pointer);
         static bool ensureCompositeFramebuffer();
         static void beginCompositeFramebuffer();
         static void endCompositeFramebuffer();

@@ -53,6 +53,7 @@ namespace doriax::editor {
         int m_selectedShaderIndex = -1;
         std::set<ShaderKey> m_shaderAdditions;
         std::set<ShaderKey> m_shaderExclusions;
+        std::set<ShaderKey> m_unusedShaders;
 
         // Add Shader dialog state
         bool m_addShaderOpen = false;
@@ -87,6 +88,8 @@ namespace doriax::editor {
         std::string m_emsdkOverride;           // mirrors AppSettings::getEmsdkPath()
         EmsdkInfo m_emsdkInfo;
         std::string m_missingBuildTools;       // Generator::checkBuildTools() result
+        std::string m_missingFiles;            // as they were when the mode was selected, or once the imports ended
+        bool m_missingFilesChecked = false;
 
         Exporter m_exporter;
 

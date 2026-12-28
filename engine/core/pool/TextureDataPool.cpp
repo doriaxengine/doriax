@@ -219,6 +219,19 @@ std::map<std::string, TextureFiles> TextureDataPool::getFiles() {
     return files;
 }
 
+std::set<std::string> TextureDataPool::getDataIds() {
+    std::lock_guard<std::mutex> lock(getCacheMutex());
+
+    std::set<std::string> ids;
+    for (const auto& [id, data] : getMap()) {
+        if (data && !files.count(id) && !sources.count(id)) {
+            ids.insert(id);
+        }
+    }
+
+    return ids;
+}
+
 std::shared_ptr<std::array<TextureData,6>> TextureDataPool::reloadFromFile(const std::string& id) {
     TextureFiles source;
     {

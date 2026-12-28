@@ -1084,7 +1084,9 @@ void editor::Properties::updateSoundPreview(const SoundComponent& audio) {
     }
 
     applySoundPreviewSettings(audio);
-    ap.time = soloud.getStreamTime(ap.handle);
+    ap.time = soloud.getStreamPosition(ap.handle);
+    // the loop may be idling
+    if (ap.playing) Backend::getApp().requestFrame();
 }
 
 std::string editor::Properties::formatPropertyLabelValue(const PropertyData& prop) {
@@ -3324,7 +3326,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             PropertyData prop = Catalog::findProperty(sceneProject->scene, entity, cpType, id);
             defArr = static_cast<float*>(prop.def);
             qValue = *static_cast<Quaternion*>(prop.ref);
-            const auto& [typedRotation, angles] = typedAngles[entity];
+            const auto& [typedRotation, angles] = typedAngles[{entity, id}];
             eValue[entity] = (qValue == typedRotation) ? angles : getDisplayedEulerAngles(qValue, order, zeroThreshold);
             if (value){
                 if (std::fabs(value->x - eValue[entity].x) > compThreshold)
@@ -3354,7 +3356,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
 
         auto setAngles = [&](Entity entity, const Vector3& angles){
             const Quaternion rotation(angles.x, angles.y, angles.z, order);
-            typedAngles[entity] = {rotation, angles};
+            typedAngles[{entity, id}] = {rotation, angles};
             cmd = new PropertyCmd<Quaternion>(project, sceneProject->id, entity, cpType, id, rotation, settings.onValueChanged);
             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
         };
@@ -3654,9 +3656,26 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             newFormat = std::string(settings.format) + "°";
         }
 
-        if (dif)
+        if (dif){
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-        if (UIUtils::dragFloat(("##input_float_"+id).c_str(), &newValue, settings.stepSize, v_min, v_max, newFormat.c_str(), ImGuiSliderFlags_ClampOnInput)){
+            ImGui::PushStyleColor(ImGuiCol_CheckMark, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        }
+        bool enabled = settings.toggleValue <= 0.0f || newValue > 0.0f;
+        if (settings.toggleValue > 0.0f){
+            if (ImGui::Checkbox(("##toggle_"+id).c_str(), &enabled)){
+                newValue = enabled ? settings.toggleValue : 0.0f;
+                for (Entity& entity : entities){
+                    cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, id, newValue, settings.onValueChanged);
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                }
+            }
+            if (enabled){
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(settings.secondColSize);
+            }
+        }
+
+        if (enabled && UIUtils::dragFloat(("##input_float_"+id).c_str(), &newValue, settings.stepSize, v_min, v_max, newFormat.c_str(), ImGuiSliderFlags_ClampOnInput)){
             for (Entity& entity : entities){
                 if (type == RowPropertyType::HalfCone){
                     cmd = new PropertyCmd<float>(project, sceneProject->id, entity, cpType, id, cos(Angle::defaultToRad(newValue / 2)), settings.onValueChanged);
@@ -3667,7 +3686,7 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }
         if (dif)
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(2);
         //ImGui::SetItemTooltip("%s", prop.label.c_str());
 
         if (!settings.help.empty()){
@@ -5657,48 +5676,39 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
 }
 
 void editor::Properties::drawCustomShaderRow(ComponentType cpType, ShaderType shaderType, SceneProject* sceneProject, std::vector<Entity> entities){
-    // single selection; a mesh's shader files are on its materials
     if (entities.size() != 1)
         return;
 
     Entity shaderEntity = entities[0];
-    const bool mesh = cpType == ComponentType::MeshComponent;
-    const std::string* shader = mesh ? nullptr : Catalog::getPropertyRef<std::string>(sceneProject->scene, shaderEntity, cpType, "shader");
-    if (!mesh && !shader)
+    const std::string* shader = Catalog::getPropertyRef<std::string>(sceneProject->scene, shaderEntity, cpType, "shader");
+    if (!shader)
         return;
 
-    ImGui::SeparatorText(mesh ? "Vertex Offset" : "Shaders");
-    beginTable(cpType, getLabelSize(mesh ? "Max Offset" : "Shader", false), "custom_shader_table");
-    if (mesh) {
-        RowSettings maxSettings;
-        maxSettings.help = "Longest getVertexOffset() of the materials' shaders, in world units. Longer ones are clamped, and culling widens the mesh bounds by it so moved vertices are not cut off. 0 = no limit and no widening.";
-        propertyRow(RowPropertyType::FloatPositive, cpType, "vertexOffsetMax", "Max Offset", sceneProject, {shaderEntity}, maxSettings);
-    } else {
-        propertyHeader("Shader");
-        const uint32_t sceneId = sceneProject->id;
-        auto setShader = [&](const std::string& path) {
-            CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::string>(project, sceneId, shaderEntity, cpType, "shader", path));
-        };
-        drawShaderFileRow(shaderType, *shader, sceneProject->scene->getEntityName(shaderEntity), setShader, "custom_shader",
-                          shader->empty() ? sceneProject->scene->getDefaultCustomShader(shaderType) : std::string());
+    ImGui::SeparatorText("Shaders");
+    beginTable(cpType, getLabelSize("Shader", false), "custom_shader_table");
+    propertyHeader("Shader");
+    const uint32_t sceneId = sceneProject->id;
+    auto setShader = [&](const std::string& path) {
+        CommandHandle::get(sceneId)->addCommandNoMerge(new PropertyCmd<std::string>(project, sceneId, shaderEntity, cpType, "shader", path));
+    };
+    drawShaderFileRow(shaderType, *shader, sceneProject->scene->getEntityName(shaderEntity), setShader, "custom_shader",
+                      shader->empty() ? sceneProject->scene->getDefaultCustomShader(shaderType) : std::string());
 
-        // its file also fills the fade a camera inside the water sees
-        if (cpType == ComponentType::WaterComponent && Catalog::isCustomUnderwaterShaderBuildFailed(sceneProject->scene, shaderEntity)) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("Underwater fade failed to build");
-        }
-        // a failed shader draws with the built-in
-        if (Catalog::isCustomShaderBuildFailed(sceneProject->scene, shaderEntity, cpType)) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("Shader failed to build");
-        }
+    // its file also fills the fade a camera inside the water sees
+    if (cpType == ComponentType::WaterComponent && Catalog::isCustomUnderwaterShaderBuildFailed(sceneProject->scene, shaderEntity)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("Underwater fade failed to build");
+    }
+    // a failed shader draws with the built-in
+    if (Catalog::isCustomShaderBuildFailed(sceneProject->scene, shaderEntity, cpType)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("Shader failed to build");
     }
     endTable();
 
-    if (!mesh)
-        drawComponentShaderParameters(cpType, shaderType, sceneProject, shaderEntity);
+    drawComponentShaderParameters(cpType, shaderType, sceneProject, shaderEntity);
 }
 
 void editor::Properties::drawMaterialShaderRow(SceneProject* sceneProject, const std::vector<Entity>& entities, unsigned int submesh, const std::function<void()>& onChanged){
@@ -6766,7 +6776,25 @@ void editor::Properties::drawMeshComponent(ComponentType cpType, SceneProject* s
         ImGui::TextWrapped("%s Metal shows what is around it, so without Receive IBL its metallic parts stay dark.", ICON_FA_CIRCLE_INFO);
     }
 
-    drawCustomShaderRow(cpType, ShaderType::MESH, sceneProject, entities);
+    // for shader files that move vertices
+    bool vertexOffset = firstMesh.vertexOffsetMax > 0.0f;
+    for (unsigned int s = 0; s < firstMesh.numSubmeshes && !vertexOffset; s++){
+        const std::string shader = ProjectUtils::getComponentShader(sceneProject->scene, cpType, ShaderType::MESH, entities[0], (int)s);
+        vertexOffset = !shader.empty() && getShaderAnnotations(shader).vertexOffset;
+    }
+    if (vertexOffset) {
+        ImGui::SeparatorText("Vertex Offset");
+        beginTable(cpType, getLabelSize("Max Offset"), "vertex_offset_table");
+        RowSettings maxOffsetSettings;
+        maxOffsetSettings.help = "Longest getVertexOffset() of the materials' shaders, in world units. Longer ones are clamped, and culling widens the mesh bounds by it so moved vertices are not cut off. Off = no limit and no widening.";
+        maxOffsetSettings.secondColSize = 6 * ImGui::GetFontSize();
+        maxOffsetSettings.toggleValue = 1.0f;
+        // dragging down does not turn it off
+        maxOffsetSettings.floatMin = 0.01f;
+        maxOffsetSettings.floatMax = FLT_MAX;
+        propertyRow(RowPropertyType::Float, cpType, "vertexOffsetMax", "Max Offset", sceneProject, entities, maxOffsetSettings);
+        endTable();
+    }
 
     unsigned int numSubmeshes = sceneProject->scene->getComponent<MeshComponent>(entities[0]).numSubmeshes;
     for (Entity& entity : entities){
@@ -9174,6 +9202,11 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                                     "tiles[" + std::to_string(j) + "].rectId", rectId);
                             }
                         }
+                        std::vector<int> rectRemap(tilemap.numTilesRect);
+                        for (int j = 0; j < (int)rectRemap.size(); j++) {
+                            rectRemap[j] = (j == (int)i) ? -1 : (j > (int)i ? j - 1 : j);
+                        }
+                        ProjectUtils::remapTileFrames(multiCmd, project, sceneProject->id, entities[0], tilemap, rectRemap);
                         multiCmd->addPropertyCmd<unsigned int>(project, sceneProject->id, entities[0], cpType,
                             "numTilesRect", (unsigned int)(tilemap.numTilesRect - 1));
                         editor::Command::seal(multiCmd);
@@ -9273,6 +9306,9 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
             RowSettings settingsTileFloat;
             settingsTileFloat.stepSize = 1.0f;
 
+            RowSettings settingsFlipD;
+            settingsFlipD.help = "Swaps rows and columns, before the other flips. With Flip Horizontal it is a 90° turn.";
+
             ListRows rows;
             for (unsigned int i = 0; i < tilemap.numTiles; i++) {
                 Texture* tileTex = nullptr;
@@ -9312,7 +9348,7 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     syncSubSelection(sceneProject, entities[0], (int)i, -1);
                 }
 
-                beginTable(cpType, getLabelSize("Position"), groupStr);
+                beginTable(cpType, getLabelSize("Flip Horizontal"), groupStr);
 
                 propertyHeader("Tile", -1, false, false);
                 {
@@ -9379,6 +9415,9 @@ void editor::Properties::drawTilemapComponent(ComponentType cpType, SceneProject
                     propertyRow(RowPropertyType::Vector2, cpType, prefix + ".position", "Position", sceneProject, entities, settingsTileFloat);
                     propertyRow(RowPropertyType::Float, cpType, prefix + ".width", "Width", sceneProject, entities, settingsTileFloat);
                     propertyRow(RowPropertyType::Float, cpType, prefix + ".height", "Height", sceneProject, entities, settingsTileFloat);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipH", "Flip Horizontal", sceneProject, entities);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipV", "Flip Vertical", sceneProject, entities);
+                    propertyRow(RowPropertyType::Bool, cpType, prefix + ".flipD", "Flip Diagonal", sceneProject, entities, settingsFlipD);
                 }
 
                 endTable();
@@ -9503,10 +9542,14 @@ void editor::Properties::drawTerrainComponent(ComponentType cpType, SceneProject
     propertyRow(RowPropertyType::Vector2, cpType, "offset", "Offset", sceneProject, entities);
     endTable();
 
+    RowSettings settingsBlendHeight = settingsFloat;
+    settingsBlendHeight.help = "What the base counts as against the height maps of the layers. Lower it when a painted layer gives way to the base.";
+
     ImGui::SeparatorText("Texturing");
-    beginTable(cpType, getLabelSize("Detail Tiles"), "terrain_tiling");
+    beginTable(cpType, getLabelSize("Base Blend Height"), "terrain_tiling");
     propertyRow(RowPropertyType::FloatPositive, cpType, "textureBaseTiles", "Base Tiles", sceneProject, entities, settingsResolution);
     propertyRow(RowPropertyType::FloatPositive, cpType, "textureDetailTiles", "Detail Tiles", sceneProject, entities, settingsResolution);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "baseBlendHeight", "Base Blend Height", sceneProject, entities, settingsBlendHeight);
     endTable();
 
     ImGui::SeparatorText("Ranges");
@@ -9932,7 +9975,7 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
 
     ImGui::SeparatorText("Waves");
     const bool ocean = water.waveType == WaterWaveType::OCEAN;
-    beginTable(cpType, getLabelSize("Resolution"), "water_waves");
+    beginTable(cpType, getLabelSize("Max Length"), "water_waves");
     RowSettings waveTypeSettings;
     waveTypeSettings.enumEntries = &entriesWaterWaveType;
     waveTypeSettings.help = "Simple sums four waves. Ocean sums thousands of them, as the wind raises them, on the worker threads.";
@@ -9942,6 +9985,8 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     RowSettings lengthSettings = floatSettings;
     lengthSettings.help = ocean ? "Length of the main waves. Longer waves also travel faster." :
         "Length of the longest wave. Longer waves also travel faster.";
+    RowSettings maxLengthSettings = floatSettings;
+    maxLengthSettings.help = "The longest the waves will be. Length can then change during Play without a jump. 0 for the length itself.";
     RowSettings directionSettings = floatSettings;
     directionSettings.stepSize = 1.0f;
     directionSettings.format = "%.0f";
@@ -9958,6 +10003,9 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     propertyRow(RowPropertyType::Enum, cpType, "waveType", "Type", sceneProject, entities, waveTypeSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveHeight", "Height", sceneProject, entities, heightSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "waveLength", "Length", sceneProject, entities, lengthSettings);
+    if (ocean){
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxWaveLength", "Max Length", sceneProject, entities, maxLengthSettings);
+    }
     propertyRow(RowPropertyType::Float, cpType, "waveSpeed", "Speed", sceneProject, entities, floatSettings);
     propertyRow(RowPropertyType::Float, cpType, "waveDirection", "Direction", sceneProject, entities, directionSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "waveSteepness", "Steepness", sceneProject, entities, steepnessSettings);
@@ -10159,21 +10207,23 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
     if (ImGui::BeginPopup("script_add_menu")) {
         bool addLua = ImGui::MenuItem("Lua Script");
         bool addCpp = ImGui::MenuItem("C++ Script");
-        // a graph or a plugin's script is picked at once: it runs as the Lua made from it
+        // a graph or a plugin's script is picked at once: it runs as what is made from it
         std::filesystem::path picked;
         auto pick = [&](const std::string& extension) {
-            const std::string selected = FileDialogs::openFileDialog(project->getLuaPath().string(), FILE_DIALOG_SCRIPT, false, extension.substr(1));
+            const bool cpp = PluginScripts::isCpp(extension);
+            const std::filesystem::path root = cpp ? project->getProjectPath() : project->getLuaPath();
+            const std::string selected = FileDialogs::openFileDialog(root.string(), FILE_DIALOG_SCRIPT, false, extension.substr(1));
             if (selected.empty()) return;
             PluginScripts::Type type;
             const bool fits = extension == ".logic" ? Util::isLogicGraphFile(selected) : (PluginScripts::find(selected, &type) && type.extension == extension);
-            const std::filesystem::path relative = project->normalizeToLuaRelative(selected);
+            const std::filesystem::path relative = cpp ? project->normalizeToProjectRelative(selected) : project->normalizeToLuaRelative(selected);
             if (!fits && extension != ".logic" && PluginScripts::isDeclaration(selected, extension)) {
                 Backend::getApp().registerAlert("Error", FileUtils::pathToUtf8(std::filesystem::path(selected).filename()) + " is a declaration, not a script.");
-            } else if (!fits || !Util::isInsidePath(selected, project->getLuaPath()) || !Util::isSafeRelativePath(relative)) {
-                Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the Lua directory.");
+            } else if (!fits || !Util::isInsidePath(selected, root) || !Util::isSafeRelativePath(relative)) {
+                Backend::getApp().registerAlert("Error", "Select a " + extension + " file inside the " + (cpp ? "project" : "Lua") + " directory.");
             } else {
                 picked = relative;
-                addLua = true;
+                (cpp ? addCpp : addLua) = true;
             }
         };
         if (ImGui::MenuItem("Logic Graph")) {
@@ -10194,7 +10244,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 entry.enabled = true;
                 if (!picked.empty()) {
                     entry.path = picked.generic_string();
-                    entry.className = picked.stem().string();
+                    entry.className = Factory::toIdentifier(picked.stem().string());
                     newScripts.push_back(entry);
                     project->updateScriptProperties(nullptr, entity, newScripts);
                     multiCmd->addPropertyCmd<std::vector<ScriptEntry>>(project, sceneProject->id, entity, ComponentType::ScriptComponent, "scripts", newScripts);
@@ -10227,24 +10277,20 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
         ImGui::PushID(static_cast<int>(scriptIdx));
 
         std::string scriptLabel = script.className.empty() ? "Unnamed Script" : script.className;
-        std::string typeLabel;
-        // a Lua script a plugin makes from another file shows that one
+        std::string typeLabel = script.type == ScriptType::CPP ? " [C++]" : (Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]");
+        // a script a plugin makes from another file shows that one
         std::string madeFrom;
-        if (script.type == ScriptType::CPP) {
-            typeLabel = " [C++]";
-        } else if (script.type == ScriptType::LUA) {
-            typeLabel = Util::isLogicGraphFile(script.path) ? " [Logic]" : " [Lua]";
-            PluginScripts::Type pluginType;
-            if (PluginScripts::find(script.path, &pluginType)) {
-                typeLabel = " [" + pluginType.name + "]";
-            } else if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
-                const ExtensionManager& extensions = Backend::getApp().getExtensions();
-                madeFrom = extensions.findScriptSource(project->resolveLuaPath(script.path));
-                if (!madeFrom.empty()) {
-                    const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
-                    const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
-                    if (language || extension.size() > 1) typeLabel = " [" + (language ? language->name : extension.substr(1)) + "]";
-                }
+        PluginScripts::Type pluginType;
+        const bool pluginScript = PluginScripts::find(script.path, &pluginType);
+        if (pluginScript) {
+            typeLabel = " [" + pluginType.name + "]";
+        } else if (!script.path.empty() && !Util::isLogicGraphFile(script.path)) {
+            const ExtensionManager& extensions = Backend::getApp().getExtensions();
+            madeFrom = extensions.findScriptSource(script.type == ScriptType::LUA ? project->resolveLuaPath(script.path) : fs::path(script.path));
+            if (!madeFrom.empty()) {
+                const EditorExtension::Language* language = extensions.findLanguage(madeFrom);
+                const std::string extension = FileUtils::pathToUtf8(FileUtils::pathFromUtf8(madeFrom).extension());
+                if (language || extension.size() > 1) typeLabel = " [" + (language ? language->name : extension.substr(1)) + "]";
             }
         }
 
@@ -10330,7 +10376,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
 
             ImGui::EndPopup();
         }
-        if (!madeFrom.empty()) ImGui::SetItemTooltip("Lua a plugin makes from %s", madeFrom.c_str());
+        if (!madeFrom.empty()) ImGui::SetItemTooltip("Made by a plugin from %s", madeFrom.c_str());
 
         // Trash button overlaid on the right of the collapsing header
         if (!removedScriptThisFrame) {
@@ -10449,7 +10495,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                 float btnSpacing = ImGui::GetStyle().ItemSpacing.x;
 
                 // Header Path
-                if (script.type != ScriptType::LUA) {
+                if (script.type != ScriptType::LUA && !pluginScript) {
                     propertyHeader("Header File", secondColSize);
                     ImGui::SetNextItemWidth(secondColSize - openBtnWidth - clearBtnWidth - btnSpacing * 2.0f);
 
@@ -10526,12 +10572,12 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     if (!selected.empty()) {
                         std::filesystem::path p(selected);
                         const bool validType = script.type == ScriptType::LUA
-                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()) || PluginScripts::find(p.string()))
-                            : Util::isSourceFile(p.string());
+                            ? (Util::isLuaFile(p.string()) || Util::isLogicGraphFile(p.string()) || PluginScripts::isLua(p.string()))
+                            : (Util::isSourceFile(p.string()) || PluginScripts::isCpp(p.string()));
                         if (!validType) {
                             Backend::getApp().registerAlert("Error", script.type == ScriptType::LUA
-                                ? "Select a Lua script file, a logic graph or a plugin's script."
-                                : "Select a C++ source file.");
+                                ? "Select a Lua script file, a logic graph or a plugin's script made into Lua."
+                                : "Select a C++ source file or a plugin's script made into C++.");
                         } else {
                             // Lua sources are stored relative to the Lua root ("lua://")
                             if (!Util::isInsidePath(p, sourceRoot)) {
@@ -10571,8 +10617,10 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                     std::string newHeader = hdrPath.generic_string();
 
                     // a logic graph's or a plugin script's file names its script
-                    if (Util::isLogicGraphFile(newSource) || PluginScripts::find(newSource)) {
+                    const bool newPlugin = PluginScripts::find(newSource);
+                    if (Util::isLogicGraphFile(newSource) || newPlugin) {
                         newName = srcPath.stem().string();
+                        newHeader.clear();
                     }
 
                     // Empty class name falls back to header (or source) filename stem
@@ -10597,7 +10645,7 @@ void editor::Properties::drawScriptComponent(ComponentType cpType, SceneProject*
                             newScripts[scriptIdx].path = newSource;
                             if (script.type != ScriptType::LUA) {
                                 newScripts[scriptIdx].headerPath = newHeader;
-                                if (newHeader.empty()) {
+                                if (newHeader.empty() && !newPlugin) {
                                     newScripts[scriptIdx].properties.clear();
                                 }
                             } else {
@@ -11957,8 +12005,19 @@ void editor::Properties::drawBody2DComponent(ComponentType cpType, SceneProject*
     RowSettings settingsBodyType;
     settingsBodyType.enumEntries = &entriesBodyType;
 
-    beginTable(cpType, getLabelSize("Update Shapes"));
+    RowSettings settingsDamping;
+    settingsDamping.stepSize = 0.01f;
+
+    RowSettings settingsBullet;
+    settingsBullet.help = "For small fast bodies, so they don't pass through other moving bodies.";
+
+    beginTable(cpType, getLabelSize("Angular Damping"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
+    propertyRow(RowPropertyType::Float, cpType, "gravityScale", "Gravity Scale", sceneProject, entities);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsDamping);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsDamping);
+    propertyRow(RowPropertyType::Bool, cpType, "fixedRotation", "Fixed Rotation", sceneProject, entities);
+    propertyRow(RowPropertyType::Bool, cpType, "bullet", "Bullet", sceneProject, entities, settingsBullet);
     endTable();
 
     ImGui::SeparatorText("Wind");
@@ -12458,12 +12517,16 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     settingsMotionQuality.enumEntries = &entriesBody3DMotionQuality;
 
     RowSettings settingsBodyValue;
+    RowSettings settingsSurface;
+    settingsSurface.stepSize = 0.01f;
 
     beginTable(cpType, getLabelSize("Motion Quality"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
     propertyRow(RowPropertyType::Enum, cpType, "motionQuality", "Motion Quality", sceneProject, entities, settingsMotionQuality);
     propertyRow(RowPropertyType::Bool, cpType, "sensor", "Sensor", sceneProject, entities, settingsBodyValue);
     propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsBodyValue);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "friction", "Friction", sceneProject, entities, settingsSurface);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "restitution", "Restitution", sceneProject, entities, settingsSurface);
     propertyRow(RowPropertyType::Bool, cpType, "overrideMassProperties", "Override Mass", sceneProject, entities, settingsBodyValue);
 
     if (body.overrideMassProperties) {
@@ -13122,6 +13185,38 @@ void editor::Properties::drawJoint2DComponent(ComponentType cpType, SceneProject
     }
 
     endTable();
+
+    if (joint.type == Joint2DType::REVOLUTE || joint.type == Joint2DType::PRISMATIC || joint.type == Joint2DType::WHEEL){
+        RowSettings settingsLimits;
+        settingsLimits.secondColSize = 6 * ImGui::GetFontSize();
+        settingsLimits.help = joint.type == Joint2DType::REVOLUTE ? "An angle, up to 178° each way" : "A distance along the axis";
+
+        ImGui::SeparatorText("Limits");
+        beginTable(cpType, getLabelSize("Limits Max"), "joint2d_limits");
+        propertyRow(RowPropertyType::Bool, cpType, "limitsEnabled", "Enabled", sceneProject, entities);
+        if (joint.limitsEnabled){
+            propertyRow(RowPropertyType::Float, cpType, "limitsMin", "Limits Min", sceneProject, entities, settingsLimits);
+            propertyRow(RowPropertyType::Float, cpType, "limitsMax", "Limits Max", sceneProject, entities, settingsLimits);
+        }
+        endTable();
+
+        RowSettings settingsVelocity;
+        settingsVelocity.secondColSize = 6 * ImGui::GetFontSize();
+        settingsVelocity.help = joint.type == Joint2DType::PRISMATIC ? "A distance per second" : "An angle per second";
+
+        RowSettings settingsMaxForce;
+        settingsMaxForce.secondColSize = 6 * ImGui::GetFontSize();
+        settingsMaxForce.help = "0 is no limit";
+
+        ImGui::SeparatorText("Motor");
+        beginTable(cpType, getLabelSize("Target Velocity"), "joint2d_motor");
+        propertyRow(RowPropertyType::Bool, cpType, "motorEnabled", "Enabled", sceneProject, entities);
+        if (joint.motorEnabled){
+            propertyRow(RowPropertyType::Float, cpType, "motorTargetVelocity", "Target Velocity", sceneProject, entities, settingsVelocity);
+            propertyRow(RowPropertyType::FloatPositive, cpType, "motorMaxForce", joint.type == Joint2DType::PRISMATIC ? "Max Force" : "Max Torque", sceneProject, entities, settingsMaxForce);
+        }
+        endTable();
+    }
 }
 
 void editor::Properties::drawCharacter3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
@@ -17071,8 +17166,9 @@ void editor::Properties::show(){
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "Upscales by whole multiples only, so every pixel has the same size.\n"
                         "The project's scaling mode decides the rest: Fit Width and Fit\n"
-                        "Height fill their free side with more or less of the scene, Crop\n"
-                        "covers the window, the others add bars in the background color.");
+                        "Height fill their free side with more or less of the scene, Expand\n"
+                        "shows more on both sides, Crop covers the window, the others add\n"
+                        "bars in the background color.");
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "A 2D camera draws on whole pixels and the upscale shifts the\n"
                         "image by what is left, so scrolling stays smooth on screen.\n"

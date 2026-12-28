@@ -26,13 +26,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
-// PNG encoder from the stb implementation TU the engine already links
-// (engine/libs/stb/stb_image_write.c); same reuse pattern as PngWriter.cpp.
-extern "C" {
-typedef void stbi_write_func(void* context, void* data, int size);
-int stbi_write_png_to_func(stbi_write_func* func, void* context, int w, int h,
-                           int comp, const void* data, int stride_in_bytes);
-}
+#include "stb_image_write.h"
 #endif
 
 namespace fs = std::filesystem;

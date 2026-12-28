@@ -35,6 +35,8 @@ namespace doriax::editor {
         void update(Project* project, ResourcesWindow* resourcesWindow);
         void loadHeadless(Project* project, bool trust);
         const std::vector<std::string>& getUntrustedPlugins() const;
+        // beforePlay and its programs; the reason when one stops it
+        std::string prepareHeadless(const std::string& scene);
         bool closeHeadless();
         void updateHeadless();
         void reload();
@@ -46,6 +48,8 @@ namespace doriax::editor {
         // projectClosed, then the project's extensions stop
         void closeProject();
         std::string importForExport();
+        // from the opening of a project to the end of its first imports
+        bool isImporting() const;
 
         PlatformMenuItem buildMenu(uint32_t commandId, bool keys) const;
         void runCommand(const std::string& payload);
@@ -166,6 +170,8 @@ namespace doriax::editor {
         void unload();
         std::string dispatch(const Event& event);
         void dispatchPending();
+        // false when Ctrl+C or a stop ended it
+        bool waitRuns();
         // a scan a second, off the main thread, for file handlers
         void updateFiles(const std::filesystem::path& projectPath, double now);
         void stopFiles();
@@ -176,6 +182,7 @@ namespace doriax::editor {
         std::string toAssetPath(const std::string& path) const;
         std::string fromAssetPath(const std::string& asset) const;
         bool hasImports() const;
+        bool isLoading() const;
         bool scansAssets();
         void reconcileImports(const std::map<std::string, std::filesystem::file_time_type>& scanned, bool checkOutputs, bool forExport = false);
         bool importAsset(const std::string& path, std::string& failure);

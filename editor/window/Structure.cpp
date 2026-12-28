@@ -492,6 +492,9 @@ bool editor::Structure::isOpen() const{
 }
 
 void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addToBundle){
+    const uint32_t sceneId = project->getSelectedSceneId();
+    const std::vector<Entity> selection = project->getSelectedEntities(sceneId);
+
     if (isScene){
         parent = NULL_ENTITY;
 
@@ -787,6 +790,11 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
     if (ImGui::MenuItem(ICON_FA_DROPLET_SLASH"  Water Exclusion")){
         CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Water Exclusion", EntityCreationType::WATER_EXCLUSION, parent, addToBundle));
         openParent = parent;
+    }
+
+    // an entity was made, and the next keys are for it
+    if (project->getSelectedEntities(sceneId) != selection){
+        ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneId)).c_str());
     }
 
     ImGui::EndMenu();
@@ -1767,7 +1775,10 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                             MultiPropertyCmd* resetCmd = new MultiPropertyCmd();
                             std::map<int, Entity> defaults = selectedScene->scene->getSystem<MeshSystem>()->getModelNodeDefaultParents(node.id, *model);
                             // Move descendants first so a reversed parent/child arrangement can be reset.
-                            std::vector<std::pair<int, Entity>> parts(model->meshNodesMapping.begin(), model->meshNodesMapping.end());
+                            std::vector<std::pair<int, Entity>> parts;
+                            std::copy_if(model->meshNodesMapping.begin(), model->meshNodesMapping.end(), std::back_inserter(parts), [&](const auto& part) {
+                                return selectedScene->scene->isEntityCreated(part.second); // a script can destroy one
+                            });
                             std::sort(parts.begin(), parts.end(), [&](const auto& a, const auto& b) {
                                 return ProjectUtils::getTransformIndex(selectedScene->scene, a.second) >
                                     ProjectUtils::getTransformIndex(selectedScene->scene, b.second);

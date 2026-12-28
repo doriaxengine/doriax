@@ -22,10 +22,11 @@ void LinuxInputRouter::setMousePosition(double x, double y) {
 void LinuxInputRouter::handleKey(XKeyEvent& event, bool pressed, bool composed) {
     const unsigned int keycode = event.keycode & 0xff;
 
-    // An input method sends back the keys it has no use for, with their time
-    Time& lastTime = pressed ? keyPressTime[keycode] : keyReleaseTime[keycode];
-    const bool sentBack = lastTime == event.time;
-    lastTime = event.time;
+    // An input method sends back the keys it has no use for, with their time:
+    // nothing new is as old as the last one it took
+    Time& lastTaken = pressed ? keyPressTime[keycode] : keyReleaseTime[keycode];
+    const bool sentBack = !composed && event.time <= lastTaken;
+    if (composed) lastTaken = event.time;
 
     // Level-0 keysym keeps a key on its printed position, and where a layout
     // spells none the position it sits in answers for it
@@ -72,7 +73,7 @@ bool LinuxInputRouter::handleEvent(XEvent& event, bool composed) {
                     next.xkey.keycode == event.xkey.keycode &&
                     next.xkey.time - event.xkey.time < 20) {
                     // It comes back too
-                    keyReleaseTime[event.xkey.keycode & 0xff] = event.xkey.time;
+                    if (composed) keyReleaseTime[event.xkey.keycode & 0xff] = event.xkey.time;
                     return true;
                 }
             }

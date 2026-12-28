@@ -9,6 +9,7 @@
 #include "CodeEditor.h"
 #include "Project.h"
 #include "util/FileUtils.h"
+#include "util/PluginScripts.h"
 #include "util/Util.h"
 #include "AppSettings.h"
 #include "Theme.h"
@@ -46,7 +47,7 @@ static ImVec4 GetLogTypeColor(LogType type) {
 
 // A source file the editor opens, or ""
 static std::string resolveLinkPath(std::string name) {
-    if (!Util::isScriptFile(name) && !Util::isShaderFile(name)) {
+    if (!Util::isScriptFile(name) && !Util::isShaderFile(name) && !PluginScripts::find(name)) {
         return "";
     }
 

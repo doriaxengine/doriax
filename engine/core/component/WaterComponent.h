@@ -108,6 +108,7 @@ namespace doriax{
         WaterWaveType waveType = WaterWaveType::SIMPLE;
         float waveHeight = 0.2f;
         float waveLength = 6.0f; // of the longest wave, or an ocean's main ones
+        float maxWaveLength = 0.0f; // an ocean's length can grow to it without a jump
         float waveSpeed = 1.0f;
         float waveDirection = 0.0f; // around Y, 0 = +X
         float waveSteepness = 0.6f; // 0 = round, 1 = sharp crests

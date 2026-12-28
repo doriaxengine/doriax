@@ -48,6 +48,9 @@ namespace doriax{
         void setWaveLength(float waveLength);
         float getWaveLength() const;
 
+        void setMaxWaveLength(float maxWaveLength);
+        float getMaxWaveLength() const;
+
         void setWaveSpeed(float waveSpeed);
         float getWaveSpeed() const;
 

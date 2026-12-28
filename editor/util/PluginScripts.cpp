@@ -33,16 +33,37 @@ std::vector<editor::PluginScripts::Type> editor::PluginScripts::getAll() {
     return registered;
 }
 
+bool editor::PluginScripts::isOfType(const std::string& path, const std::string& extension) {
+    return extensionOf(path) == extension && !isDeclaration(path, extension);
+}
+
 bool editor::PluginScripts::find(const std::string& path, Type* type) {
-    const std::string extension = extensionOf(path);
-    if (extension.empty() || isDeclaration(path, extension)) return false;
     std::lock_guard<std::mutex> lock(typesMutex);
     for (const Type& known : registered) {
-        if (known.extension != extension) continue;
+        if (!isOfType(path, known.extension)) continue;
         if (type) *type = known;
         return true;
     }
     return false;
+}
+
+bool editor::PluginScripts::isLua(const std::string& path) {
+    Type type;
+    return find(path, &type) && !type.cpp;
+}
+
+bool editor::PluginScripts::isCpp(const std::string& path) {
+    Type type;
+    return find(path, &type) && type.cpp;
+}
+
+std::vector<std::string> editor::PluginScripts::getPlugins(bool cpp) {
+    std::lock_guard<std::mutex> lock(typesMutex);
+    std::vector<std::string> plugins;
+    for (const Type& type : registered) {
+        if (type.cpp == cpp && std::find(plugins.begin(), plugins.end(), type.plugin) == plugins.end()) plugins.push_back(type.plugin);
+    }
+    return plugins;
 }
 
 bool editor::PluginScripts::isDeclaration(const std::string& path, const std::string& extension) {
@@ -59,6 +80,6 @@ std::string editor::PluginScripts::getExtensionList() {
     return list;
 }
 
-std::filesystem::path editor::PluginScripts::getOutput(const std::filesystem::path& output, const std::filesystem::path& luaRelative) {
-    return (output / luaRelative).replace_extension(".lua");
+std::filesystem::path editor::PluginScripts::getOutput(const std::filesystem::path& output, const std::filesystem::path& relative, bool cpp) {
+    return (output / relative).replace_extension(cpp ? ".h" : ".lua");
 }

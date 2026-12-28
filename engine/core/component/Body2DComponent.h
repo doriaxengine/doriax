@@ -81,6 +81,11 @@ namespace doriax{
         bool needUpdateShapes = true;
 
         BodyType type = BodyType::STATIC;
+        float linearDamping = 0.0f;
+        float angularDamping = 0.0f;
+        float gravityScale = 1.0f;
+        bool fixedRotation = false;
+        bool bullet = false;
         // pushed by the scene wind each step when the scene has it on
         bool affectedByWind = false;
         float windDrag = 1.0f;

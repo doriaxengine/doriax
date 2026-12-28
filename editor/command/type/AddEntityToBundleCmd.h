@@ -7,6 +7,7 @@
 #include "Project.h"
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace doriax::editor{
 
@@ -17,6 +18,7 @@ namespace doriax::editor{
         uint32_t sceneId;
         Entity entity;
         Entity parent;
+        std::vector<Entity> members;
 
         ModifiedMark wasModified;
 

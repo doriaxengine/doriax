@@ -139,7 +139,7 @@ bool editor::ImportEntityBundleCmd::execute(){
     if (refused) {
         Out::error("Cannot import '%s' here: a bundle cannot be inside another instance of itself", filepath.string().c_str());
     } else if (parent != NULL_ENTITY && !hasPlacement && !project->isScenePlaying(sceneId) && project->isEntityInBundle(sceneId, parent)) {
-        addedToParentBundle = project->addEntityToBundle(sceneId, rootEntity, parent, false);
+        addedToParentBundle = project->addEntityToBundle(sceneId, std::vector<Entity>{rootEntity}, parent, false);
         refused = !addedToParentBundle;
     }
     if (refused) {
@@ -152,10 +152,6 @@ bool editor::ImportEntityBundleCmd::execute(){
     if (!quiet){
         // Select the root entity
         project->setSelectedEntity(sceneId, rootEntity);
-
-        if (ImGui::GetCurrentContext()){
-            ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneId)).c_str());
-        }
 
         editor::Out::info("Imported entity bundle from '%s' to scene '%s'", filepath.string().c_str(), sceneProject->name.c_str());
     }

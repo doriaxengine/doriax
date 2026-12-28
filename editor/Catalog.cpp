@@ -38,6 +38,12 @@ namespace {
         return nullptr;
     }
 
+    // growing a list moves its slots: grow it before taking their addresses
+    template<typename List>
+    void reachSlots(List& list, unsigned int count) {
+        if (count > 0) list[count - 1];
+    }
+
     template<typename Component>
     Component& getDefaultComponent() {
         static Component component{};
@@ -389,6 +395,7 @@ namespace {
         makeFastProperty<TerrainComponent, float, &TerrainComponent::resolution>("resolution", PropertyType::Float, UpdateFlags_Terrain | UpdateFlags_Mesh_Reload),
         makeFastProperty<TerrainComponent, float, &TerrainComponent::textureBaseTiles>("textureBaseTiles", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<TerrainComponent, float, &TerrainComponent::textureDetailTiles>("textureDetailTiles", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<TerrainComponent, float, &TerrainComponent::baseBlendHeight>("baseBlendHeight", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<TerrainComponent, int, &TerrainComponent::rootGridSize>("rootGridSize", PropertyType::Int, UpdateFlags_Terrain | UpdateFlags_Mesh_Reload),
         makeFastProperty<TerrainComponent, int, &TerrainComponent::levels>("levels", PropertyType::Int, UpdateFlags_Terrain | UpdateFlags_Mesh_Reload),
     };
@@ -626,6 +633,7 @@ namespace {
         makeFastProperty<WaterComponent, WaterWaveType, &WaterComponent::waveType>("waveType", PropertyType::Enum, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveHeight>("waveHeight", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveLength>("waveLength", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<WaterComponent, float, &WaterComponent::maxWaveLength>("maxWaveLength", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveSpeed>("waveSpeed", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveDirection>("waveDirection", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::waveSteepness>("waveSteepness", PropertyType::Float, UpdateFlags_None),
@@ -715,6 +723,12 @@ namespace {
         makeFastProperty<Joint2DComponent, Vector2, &Joint2DComponent::target>("target", PropertyType::Vector2, UpdateFlags_Joint2D),
         makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::autoAnchors>("autoAnchors", PropertyType::Bool, UpdateFlags_Joint2D),
         makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::rope>("rope", PropertyType::Bool, UpdateFlags_Joint2D),
+        makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::limitsEnabled>("limitsEnabled", PropertyType::Bool, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::limitsMin>("limitsMin", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::limitsMax>("limitsMax", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, bool, &Joint2DComponent::motorEnabled>("motorEnabled", PropertyType::Bool, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::motorTargetVelocity>("motorTargetVelocity", PropertyType::Float, UpdateFlags_Joint2D_Motor),
+        makeFastProperty<Joint2DComponent, float, &Joint2DComponent::motorMaxForce>("motorMaxForce", PropertyType::Float, UpdateFlags_Joint2D_Motor),
     };
 
     static const FastPropertyDescriptor kJoint3DProperties[] = {
@@ -1182,6 +1196,21 @@ namespace {
         if (propertyName == "type") {
             return {PropertyType::Enum, UpdateFlags_Body2D, (void*)&defaultBody2D.type, (void*)&comp->type};
         }
+        if (propertyName == "linearDamping") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.linearDamping, (void*)&comp->linearDamping};
+        }
+        if (propertyName == "angularDamping") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.angularDamping, (void*)&comp->angularDamping};
+        }
+        if (propertyName == "gravityScale") {
+            return {PropertyType::Float, UpdateFlags_Body2D, (void*)&defaultBody2D.gravityScale, (void*)&comp->gravityScale};
+        }
+        if (propertyName == "fixedRotation") {
+            return {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defaultBody2D.fixedRotation, (void*)&comp->fixedRotation};
+        }
+        if (propertyName == "bullet") {
+            return {PropertyType::Bool, UpdateFlags_Body2D, (void*)&defaultBody2D.bullet, (void*)&comp->bullet};
+        }
         if (propertyName == "affectedByWind") {
             return {PropertyType::Bool, UpdateFlags_None, (void*)&defaultBody2D.affectedByWind, (void*)&comp->affectedByWind};
         }
@@ -1313,6 +1342,12 @@ namespace {
         }
         if (propertyName == "gravityFactor") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.gravityFactor, (void*)&comp->gravityFactor};
+        }
+        if (propertyName == "friction") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.friction, (void*)&comp->friction};
+        }
+        if (propertyName == "restitution") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.restitution, (void*)&comp->restitution};
         }
         if (propertyName == "buoyancy") {
             return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody3D.buoyancy, (void*)&comp->buoyancy};
@@ -1568,6 +1603,11 @@ namespace {
             return {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTiles, (void*)&comp->numTiles};
         }
 
+        // numFrames
+        if (propertyName == "numFrames") {
+            return {PropertyType::UInt, UpdateFlags_Tilemap, (void*)&def.numFrames, (void*)&comp->numFrames};
+        }
+
         // tilesRect[N].field
         if (propertyName.compare(0, 10, "tilesRect[") == 0) {
             size_t pos = 10;
@@ -1640,6 +1680,40 @@ namespace {
             }
             if (propertyName.compare(fieldPos, 6, "height") == 0 && fieldPos + 6 == propertyName.size()) {
                 return {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.height, (void*)&tile.height};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipH") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipH, (void*)&tile.flipH};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipV") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipV, (void*)&tile.flipV};
+            }
+            if (propertyName.compare(fieldPos, std::string::npos, "flipD") == 0) {
+                return {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipD, (void*)&tile.flipD};
+            }
+
+            return PropertyData();
+        }
+
+        // frames[N].field
+        if (propertyName.compare(0, 7, "frames[") == 0) {
+            size_t pos = 7;
+            size_t index = 0;
+            if (!parseIndex(propertyName, pos, index) || pos >= propertyName.size() || propertyName[pos] != ']') {
+                return PropertyData();
+            }
+
+            TileFrameData& frame = comp->frames[index];
+            TileFrameData& defFrame = def.frames[0];
+
+            pos++;
+            if (propertyName.compare(pos, std::string::npos, ".rectId") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.rectId, (void*)&frame.rectId};
+            }
+            if (propertyName.compare(pos, std::string::npos, ".frameId") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.frameId, (void*)&frame.frameId};
+            }
+            if (propertyName.compare(pos, std::string::npos, ".time") == 0) {
+                return {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.time, (void*)&frame.time};
             }
 
             return PropertyData();
@@ -2207,7 +2281,7 @@ namespace {
         ModelComponent& def = getDefaultComponent<ModelComponent>();
 
         if (propertyName == "filename") {
-            return {PropertyType::String, UpdateFlags_None, (void*)&def.filename, (void*)&comp->filename};
+            return {PropertyType::String, UpdateFlags_Model, (void*)&def.filename, (void*)&comp->filename};
         }
 
         if (propertyName == "mergeStaticMeshes") {
@@ -2654,6 +2728,9 @@ namespace {
             for (auto& [nodeIdx, nodeEntity] : comp->nodesIdMapping) {
                 ps["nodesIdMapping[" + std::to_string(nodeIdx) + "]"] = {PropertyType::Entity, UpdateFlags_None, (void*)&defEntity, (void*)&nodeEntity};
             }
+            for (auto& [nodeIdx, nodeEntity] : comp->emptyNodesMapping) {
+                ps["emptyNodesMapping[" + std::to_string(nodeIdx) + "]"] = {PropertyType::Entity, UpdateFlags_None, (void*)&defEntity, (void*)&nodeEntity};
+            }
             // by position, names can hold any character
             size_t trackIndex = 0;
             for (auto& [source, track] : comp->animationTracksMapping) {
@@ -2762,10 +2839,12 @@ namespace {
 
         // the frame lists, as far as their sizes go
         if (SpriteAnimationComponent* comp = static_cast<SpriteAnimationComponent*>(compRef)) {
+            reachSlots(comp->frames, comp->framesSize);
             for (unsigned int i = 0; i < comp->framesSize; i++) {
                 std::string name = "frames[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
             }
+            reachSlots(comp->framesTime, comp->framesTimeSize);
             for (unsigned int i = 0; i < comp->framesTimeSize; i++) {
                 std::string name = "framesTime[" + std::to_string(i) + "]";
                 ps[name] = resolveSpriteAnimationPropertyFast(compRef, name);
@@ -2841,6 +2920,7 @@ namespace {
 
         ps["numFramesRect"] = {PropertyType::UInt, UpdateFlags_None, (void*)&def.numFramesRect, compRef ? (void*)&comp->numFramesRect : nullptr};
 
+        if (compRef) reachSlots(comp->framesRect, comp->numFramesRect);
         for (unsigned int i = 0; i < (compRef ? comp->numFramesRect : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2861,7 +2941,9 @@ namespace {
 
         ps["numTilesRect"] = {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTilesRect, compRef ? (void*)&comp->numTilesRect : nullptr};
         ps["numTiles"] = {PropertyType::UInt, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&def.numTiles, compRef ? (void*)&comp->numTiles : nullptr};
+        ps["numFrames"] = {PropertyType::UInt, UpdateFlags_Tilemap, (void*)&def.numFrames, compRef ? (void*)&comp->numFrames : nullptr};
 
+        if (compRef) reachSlots(comp->tilesRect, comp->numTilesRect);
         for (unsigned int i = 0; i < (compRef ? comp->numTilesRect : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2874,6 +2956,7 @@ namespace {
             ps["tilesRect[" + idx + "].collision"] = {PropertyType::Bool, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTileRect.collision, (void*)&tileRect.collision};
         }
 
+        if (compRef) reachSlots(comp->tiles, comp->numTiles);
         for (unsigned int i = 0; i < (compRef ? comp->numTiles : 0); i++) {
             std::string idx = std::to_string(i);
 
@@ -2885,6 +2968,21 @@ namespace {
             ps["tiles[" + idx + "].position"] = {PropertyType::Vector2, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.position, (void*)&tile.position};
             ps["tiles[" + idx + "].width"] = {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.width, (void*)&tile.width};
             ps["tiles[" + idx + "].height"] = {PropertyType::Float, UpdateFlags_Tilemap | UpdateFlags_Body2D_Shapes, (void*)&defTile.height, (void*)&tile.height};
+            ps["tiles[" + idx + "].flipH"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipH, (void*)&tile.flipH};
+            ps["tiles[" + idx + "].flipV"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipV, (void*)&tile.flipV};
+            ps["tiles[" + idx + "].flipD"] = {PropertyType::Bool, UpdateFlags_Tilemap, (void*)&defTile.flipD, (void*)&tile.flipD};
+        }
+
+        if (compRef) reachSlots(comp->frames, comp->numFrames);
+        for (unsigned int i = 0; i < (compRef ? comp->numFrames : 0); i++) {
+            std::string idx = std::to_string(i);
+
+            TileFrameData& frame = comp->frames[i];
+            TileFrameData& defFrame = def.frames[0];
+
+            ps["frames[" + idx + "].rectId"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.rectId, (void*)&frame.rectId};
+            ps["frames[" + idx + "].frameId"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.frameId, (void*)&frame.frameId};
+            ps["frames[" + idx + "].time"] = {PropertyType::Int, UpdateFlags_Tilemap, (void*)&defFrame.time, (void*)&frame.time};
         }
     }
 
@@ -3122,12 +3220,18 @@ namespace {
         Body2DComponent& def = getDefaultComponent<Body2DComponent>();
 
         ps["type"] = {PropertyType::Enum, UpdateFlags_Body2D, (void*)&def.type, compRef ? (void*)&comp->type : nullptr};
+        ps["linearDamping"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.linearDamping, compRef ? (void*)&comp->linearDamping : nullptr};
+        ps["angularDamping"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.angularDamping, compRef ? (void*)&comp->angularDamping : nullptr};
+        ps["gravityScale"] = {PropertyType::Float, UpdateFlags_Body2D, (void*)&def.gravityScale, compRef ? (void*)&comp->gravityScale : nullptr};
+        ps["fixedRotation"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&def.fixedRotation, compRef ? (void*)&comp->fixedRotation : nullptr};
+        ps["bullet"] = {PropertyType::Bool, UpdateFlags_Body2D, (void*)&def.bullet, compRef ? (void*)&comp->bullet : nullptr};
         ps["affectedByWind"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.affectedByWind, compRef ? (void*)&comp->affectedByWind : nullptr};
         ps["windDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windDrag, compRef ? (void*)&comp->windDrag : nullptr};
         ps["windLift"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.windLift, compRef ? (void*)&comp->windLift : nullptr};
         ps["windWake"] = {PropertyType::Bool, UpdateFlags_None, (void*)&def.windWake, compRef ? (void*)&comp->windWake : nullptr};
         ps["numShapes"] = {PropertyType::UInt, UpdateFlags_Body2D, (void*)&def.numShapes, compRef ? (void*)&comp->numShapes : nullptr};
 
+        if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
             std::string idx = compRef ? std::to_string(s) : "";
 
@@ -3169,6 +3273,8 @@ namespace {
         ps["motionQuality"] = {PropertyType::Enum, UpdateFlags_Body3D, (void*)&def.motionQuality, compRef ? (void*)&comp->motionQuality : nullptr};
         ps["sensor"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.sensor, compRef ? (void*)&comp->sensor : nullptr};
         ps["gravityFactor"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.gravityFactor, compRef ? (void*)&comp->gravityFactor : nullptr};
+        ps["friction"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.friction, compRef ? (void*)&comp->friction : nullptr};
+        ps["restitution"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.restitution, compRef ? (void*)&comp->restitution : nullptr};
         ps["buoyancy"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.buoyancy, compRef ? (void*)&comp->buoyancy : nullptr};
         ps["waterDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterDrag, compRef ? (void*)&comp->waterDrag : nullptr};
         ps["waterAngularDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterAngularDrag, compRef ? (void*)&comp->waterAngularDrag : nullptr};
@@ -3180,6 +3286,7 @@ namespace {
         ps["solidBoxSize"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.solidBoxSize, compRef ? (void*)&comp->solidBoxSize : nullptr};
         ps["solidBoxDensity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.solidBoxDensity, compRef ? (void*)&comp->solidBoxDensity : nullptr};
 
+        if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
             std::string idx = compRef ? std::to_string(s) : "";
 
@@ -3547,6 +3654,7 @@ namespace {
 
         if (comp) {
             ps["numFramesRect"] = {PropertyType::UInt, UpdateFlags_None, (void*)&def.numFramesRect, (void*)&comp->numFramesRect};
+            reachSlots(comp->framesRect, comp->numFramesRect);
             for (unsigned int i = 0; i < comp->numFramesRect; i++) {
                 std::string idx = std::to_string(i);
                 ps["framesRect[" + idx + "].name"] = {PropertyType::String, UpdateFlags_None, (void*)&def.framesRect[0].name, (void*)&comp->framesRect[i].name};
@@ -5014,6 +5122,11 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
             joint->needUpdateJoint = true;
         }
     }
+    if (updateFlags & UpdateFlags_Joint2D_Motor){
+        if (Joint2DComponent* joint = registry->findComponent<Joint2DComponent>(entity)){
+            joint->needUpdateMotor = true;
+        }
+    }
     if (updateFlags & UpdateFlags_Joint3D){
         if (Joint3DComponent* joint = registry->findComponent<Joint3DComponent>(entity)){
             joint->needUpdateJoint = true;
@@ -5534,18 +5647,21 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
     }
 }
 
-void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
+bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity sourceEntity, 
                                        EntityRegistry* targetRegistry, Entity targetEntity, 
                                        ComponentType compType, const std::string& property) {
 
     // Get the property data to determine the type
-    auto sourceProperties = Catalog::findEntityProperties(sourceRegistry, sourceEntity, compType);
-    auto propIt = sourceProperties.find(property);
-    if (propIt == sourceProperties.end()) {
-        return; // Property not found
+    const PropertyData sourceProperty = findProperty(sourceRegistry, sourceEntity, compType, property);
+    if (!sourceProperty.ref) {
+        return false; // Property not found
     }
 
-    PropertyType propType = propIt->second.type;
+    // new elements are set before their count, so only now can they go
+    static const std::set<std::string> counts = {"numShapes", "numTiles", "numTilesRect", "numFrames", "numFramesRect", "framesSize", "framesTimeSize"};
+    bool whole = counts.count(property) > 0;
+
+    PropertyType propType = whole ? PropertyType::Custom : sourceProperty.type;
 
     // Copy based on property type
     switch (propType) {
@@ -5672,7 +5788,7 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<std::vector<Texture>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Texture>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (property.find("shaderUniforms") != std::string::npos) {
+            } else if (property.find("shaderUniforms") != std::string::npos || property == "shaderParameters") {
                 auto* source = Catalog::getPropertyRef<ShaderUniformValues>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<ShaderUniformValues>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
@@ -5710,9 +5826,10 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
-            } else if (compType == ComponentType::SoftBody3DComponent || compType == ComponentType::Ragdoll3DComponent) {
-                // pins and parts, decoded so a live target rebuilds
+            } else {
+                // shapes, pins, parts and the like, decoded so a live target rebuilds
                 copyComponent(sourceRegistry, sourceEntity, targetRegistry, targetEntity, compType);
+                whole = true;
             }
             break;
         default:
@@ -5736,7 +5853,8 @@ void editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
     }
 
     // Apply any update flags that are associated with this property
-    updateEntity(targetRegistry, targetEntity, propIt->second.updateFlags);
+    updateEntity(targetRegistry, targetEntity, sourceProperty.updateFlags);
+    return whole;
 }
 
 editor::PropertyData editor::Catalog::findProperty(EntityRegistry* registry, Entity entity, ComponentType component, std::string propertyName){

@@ -32,6 +32,25 @@ namespace doriax{
         void setMotorJoint(Entity bodyA, Entity bodyB);
 
         Joint2DType getType();
+
+        // revolute, prismatic and wheel only
+        void setLimits(float limitsMin, float limitsMax);
+        void setLimitsEnabled(bool limitsEnabled);
+        bool isLimitsEnabled() const;
+        float getLimitsMin() const;
+        float getLimitsMax() const;
+
+        void setMotorEnabled(bool motorEnabled);
+        bool isMotorEnabled() const;
+
+        void setMotorTargetVelocity(float velocity);
+        float getMotorTargetVelocity() const;
+
+        void setMotorMaxForce(float maxForce);
+        float getMotorMaxForce() const;
+
+        // revolute angle or prismatic position
+        float getCurrentPosition() const;
     };
 }
 

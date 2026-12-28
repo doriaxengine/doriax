@@ -312,6 +312,10 @@ bool editor::ScriptDebugger::isNativeAttaching() const {
     return native.isAttaching();
 }
 
+bool editor::ScriptDebugger::isNativeAttachSlow() const {
+    return native.isAttachSlow();
+}
+
 bool editor::ScriptDebugger::isNativeOff() const {
     return released && !native.isAttached();
 }

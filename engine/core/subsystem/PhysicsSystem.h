@@ -397,6 +397,9 @@ namespace doriax{
 		bool loadWeldJoint2D(Entity entity, Joint2DComponent& joint, Entity bodyA, Entity bodyB, Vector2 anchor);
 		bool loadMotorJoint2D(Entity entity, Joint2DComponent& joint, Entity bodyA, Entity bodyB);
 		void destroyJoint2D(Joint2DComponent& joint);
+		void updateJointMotor2D(Joint2DComponent& joint);
+		void keepMotorInLimits2D(Joint2DComponent& joint, float step);
+		float getJointPosition2D(const Joint2DComponent& joint) const;
 #endif
 
 #ifdef DORIAX_PHYSICS_3D

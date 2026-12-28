@@ -1396,7 +1396,7 @@ bool isAssetPathProperty(const std::string& propertyName) {
     return propertyName == "filename";
 }
 
-Json propertyValueToJson(Project* project, const std::string& propertyName, const PropertyData& property) {
+Json propertyValueToJson(Project* project, ComponentType component, const std::string& propertyName, const PropertyData& property) {
     if (!property.ref) return Json();
     switch (property.type) {
         case PropertyType::Bool:
@@ -1466,6 +1466,13 @@ Json propertyValueToJson(Project* project, const std::string& propertyName, cons
         case PropertyType::Custom:
             if (propertyName.find("shaderUniforms") != std::string::npos || propertyName == "shaderParameters") {
                 return shaderUniformValuesJson(*static_cast<ShaderUniformValues*>(property.ref));
+            }
+            if (component == ComponentType::Occluder2DComponent && propertyName == "points") {
+                Json points = Json::array();
+                for (const Vector2& point : *static_cast<std::vector<Vector2>*>(property.ref)) {
+                    points.push_back(vector2Json(point));
+                }
+                return points;
             }
             if (propertyName == "bursts") {
                 Json bursts = Json::array();
@@ -1684,10 +1691,9 @@ Json scriptEntriesJson(Project* project, const std::vector<ScriptEntry>& scripts
                 entry["options"][prop.name].push_back(prop.type == ScriptPropertyType::Int ? Json{{"name", option.name}, {"value", option.value}} : Json(option.name));
             }
         }
-        if (script.type == ScriptType::CPP && !script.headerPath.empty() &&
+        const fs::path headerPath = project->resolveScriptHeader(script.path, script.headerPath);
+        if (script.type == ScriptType::CPP && !headerPath.empty() &&
                 !script.className.empty()) {
-            fs::path headerPath = script.headerPath;
-            if (headerPath.is_relative()) headerPath = project->getProjectPath() / headerPath;
             const std::optional<bool> inheritsScriptBase =
                 ScriptParser::inheritsScriptBase(headerPath, script.className);
             if (inheritsScriptBase) {
@@ -2105,6 +2111,20 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
         }
         case PropertyType::Material:
         case PropertyType::Custom:
+            if (component == ComponentType::Occluder2DComponent && propertyName == "points") {
+                if (!valueFieldPresent(args, "points_value") || !args["points_value"].is_array()) {
+                    error = "Property requires points_value.";
+                    return nullptr;
+                }
+                std::vector<Vector2> points;
+                for (const Json& item : args["points_value"]) {
+                    if (!parseVector2(item, points.emplace_back())) {
+                        error = "Each point must be a Vector2 object.";
+                        return nullptr;
+                    }
+                }
+                return new PropertyCmd<std::vector<Vector2>>(project, sceneId, entity, component, propertyName, points, onChanged);
+            }
             if (propertyName == "bursts" || propertyName == "colorGradient") {
                 return buildParticleListCommand(project, sceneId, entity, component, propertyName, args, error, onChanged);
             }
@@ -2949,7 +2969,7 @@ ActionResult EditorActionExecutor::inspectEntity(const Json& arguments) {
             Json props = Json::object();
             for (const auto& [propName, prop] : Catalog::findEntityProperties(sceneProject->scene, entity, type)) {
                 if (isUnusedSubmeshProperty(sceneProject->scene, entity, propName)) continue;
-                props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, propName, prop)}};
+                props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, type, propName, prop)}};
             }
             comp["properties"] = props;
         }
@@ -2988,7 +3008,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
     Json props = Json::object();
     for (const auto& [propName, prop] : properties) {
         if (isUnusedSubmeshProperty(sceneProject->scene, entity, propName)) continue;
-        props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, propName, prop)}};
+        props[propName] = {{"type", propertyTypeName(prop.type)}, {"value", propertyValueToJson(project, component, propName, prop)}};
     }
 
     Json data = {{"scene_id", sceneId},
@@ -5141,8 +5161,10 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     std::string error;
     fs::path sourceRel;
     if (!safeRelativePath(project, arguments, "path", sourceRel, error, true)) return failResult(error);
+    PluginScripts::Type plugin;
+    const bool pluginScript = PluginScripts::find(sourceRel.string(), &plugin);
     fs::path headerRel;
-    if (type != ScriptType::LUA) {
+    if (type != ScriptType::LUA && !pluginScript) {
         if (!safeRelativePath(project, arguments, "header_path", headerRel, error, true)) return failResult(error);
     }
     const bool graph = Util::isLogicGraphFile(sourceRel.string());
@@ -5150,8 +5172,9 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
     if (graph && ProjectUtils::getLogicScriptPath(project, project->getProjectPath() / sourceRel).empty()) {
         return failResult("A logic graph goes inside the project's Lua directory.");
     }
-    const bool pluginScript = PluginScripts::find(sourceRel.string());
-    if (pluginScript && type != ScriptType::LUA) return failResult("A plugin's script is attached with type lua.");
+    if (pluginScript && plugin.cpp != (type == ScriptType::CPP)) {
+        return failResult("A " + plugin.name + " script is attached with type " + (plugin.cpp ? "cpp." : "lua."));
+    }
     if (type == ScriptType::LUA && !graph && !pluginScript && !Util::isLuaFile(sourceRel.string())) {
         return failResult("path must be a .lua file, a .logic graph or a script of a plugin's script type.");
     }
@@ -5164,7 +5187,9 @@ ActionResult EditorActionExecutor::attachScript(const Json& arguments) {
         ? project->normalizeToLuaRelative(project->getProjectPath() / sourceRel).generic_string()
         : sourceRel.generic_string();
     entry.headerPath = headerRel.empty() ? "" : headerRel.generic_string();
-    entry.className = sanitizeIdentifier(arguments.value("class_name", "NewScript"), "NewScript");
+    // a plugin script's file names its script
+    entry.className = pluginScript ? Factory::toIdentifier(sourceRel.stem().string())
+                                   : sanitizeIdentifier(arguments.value("class_name", "NewScript"), "NewScript");
 
     const bool hasScript = hasComponent(sceneProject->scene, entity, ComponentType::ScriptComponent);
     std::vector<ScriptEntry> scripts;
@@ -5246,6 +5271,10 @@ ActionResult EditorActionExecutor::updateScriptEntry(const Json& arguments) {
         if (!safeRelativePath(project, arguments, "new_header_path", headerRel, error, true)) return failResult(error);
         if (!Util::isHeaderFile(headerRel.string())) return failResult("new_header_path must be a header file.");
         entry.headerPath = headerRel.generic_string();
+    }
+    if (PluginScripts::isCpp(entry.path) &&
+        (!entry.headerPath.empty() || entry.className != Factory::toIdentifier(fs::path(entry.path).stem().string()))) {
+        return failResult("A plugin's C++ script has the class its file names and the header its plugin makes.");
     }
 
     // Reloads the exposed properties from the files the entry now points at.
@@ -5802,7 +5831,7 @@ ActionResult EditorActionExecutor::revertBundleComponent(const Json& arguments) 
     if (!parseComponentType(arguments.value("component", ""), component)) return failResult("Unknown component type.");
 
     if (!CommandHandle::get(sceneId)->addCommandNoMerge(new ComponentToBundleSharedCmd(project, sceneId, entity, component))) {
-        return failResult("The component has no local override to revert.");
+        return failResult("The component has no local override, or the bundle no longer has it.");
     }
     return okResult("Reverted bundle component through the command history.");
 }
@@ -5939,8 +5968,10 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
         return true;
     };
 
-    if (arguments.contains("clear") && !arguments["clear"].is_boolean()) {
-        return failResult("clear must be a boolean.");
+    for (const char* field : {"clear", "forget_unused"}) {
+        if (arguments.contains(field) && !arguments[field].is_boolean()) {
+            return failResult(std::string(field) + " must be a boolean.");
+        }
     }
     std::vector<ShaderKey> add, remove, exclude, include;
     std::string error;
@@ -5992,8 +6023,12 @@ ActionResult EditorActionExecutor::setExportShaders(const Json& arguments) {
         }
         return list;
     };
+    const std::set<ShaderKey> unused = project->findUnusedShaderKeys();
+    if (arguments.value("forget_unused", false)) {
+        project->forgetShaderKeys(unused);
+    }
     return okResult(changing ? "Updated the export shader overrides." : "Read the export shader overrides.",
-        Json{{"additions", specs(shaders.additions)}, {"exclusions", specs(shaders.exclusions)}});
+        Json{{"additions", specs(shaders.additions)}, {"exclusions", specs(shaders.exclusions)}, {"unused", specs(unused)}});
 }
 
 ActionResult EditorActionExecutor::generateShaders(const Json& arguments, const std::atomic<bool>* cancel) {
@@ -8250,7 +8285,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     const std::string mode = hasScaling ? lower(arguments["scaling_mode"].get<std::string>()) : std::string();
     const Scaling scaling = Stream::stringToScalingMode(mode);
     if (hasScaling && Stream::scalingModeToString(scaling) != mode) {
-        return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, letterbox, crop, stretch, or native.");
+        return failResult("Unknown scaling_mode: " + mode + ". Use fitwidth, fitheight, expand, letterbox, crop, stretch, or native.");
     }
     const bool hasStrategy = arguments.contains("texture_strategy") && arguments["texture_strategy"].is_string();
     const std::string strategy = hasStrategy ? lower(arguments["texture_strategy"].get<std::string>()) : std::string();
@@ -8620,7 +8655,7 @@ ActionResult EditorActionExecutor::queryEntities(const Json& arguments) {
             // a list with a gap would not line up with the ids
             if (!property.ref) return failResult(field.name + " is not a property of entity " + std::to_string(entity) + ".");
             if (field.type.empty()) field.type = propertyTypeName(property.type);
-            field.values.push_back(propertyValueToJson(project, field.property, property));
+            field.values.push_back(propertyValueToJson(project, field.component, field.property, property));
         }
     }
 

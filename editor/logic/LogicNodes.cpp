@@ -327,6 +327,13 @@ bool editor::LogicNodes::isEntityClass(const std::string& type) {
     return type != "EntityHandle" && derives(type, "EntityHandle");
 }
 
+bool editor::LogicNodes::isEntityCast(const std::string& fromType, const std::string& toType) {
+    auto general = [](const std::string& type) { return type == "Entity" || type == "EntityHandle" || type == "Object"; };
+    if (derives(fromType, toType) || (!general(fromType) && !general(toType)))
+        return false;
+    return (general(fromType) || isEntityClass(fromType)) && (general(toType) || isEntityClass(toType));
+}
+
 bool editor::LogicNodes::canLink(const std::string& fromType, const std::string& toType) {
     if (fromType == toType || fromType == "any" || toType == "any")
         return true;
@@ -335,7 +342,7 @@ bool editor::LogicNodes::canLink(const std::string& fromType, const std::string&
         return true;
     if (fromType == "number" && !getEnumMembers(toType).empty())
         return true;
-    return derives(fromType, toType);
+    return derives(fromType, toType) || isEntityCast(fromType, toType);
 }
 
 void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {

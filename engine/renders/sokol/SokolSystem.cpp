@@ -8,6 +8,7 @@
 #include "SokolCmdQueue.h"
 #include "SokolObject.h"
 #include "SokolBuffer.h"
+#include "SokolTexture.h"
 #include "Engine.h"
 #include "Log.h"
 
@@ -80,14 +81,19 @@ void SokolSystem::setup(){
     /* setup sokol_gfx */
     sg_desc desc = {0};
     desc.buffer_pool_size = 32768; //default: 128 (each sprite has its own vertex buffer)
-    desc.image_pool_size = 2048; //default: 128
+    desc.image_pool_size = 8192; //default: 128
     desc.sampler_pool_size = 2048; //default: 64
-    desc.view_pool_size = 4096; //default: 256 (texture, storage-buffer and attachment views)
+    desc.view_pool_size = 16384; //default: 256 (texture, storage-buffer and attachment views)
     desc.pipeline_pool_size = 16384; //default: 64 (up to 12 per object, and each foliage chunk is an object)
     desc.shader_pool_size = 1024; //default: 64 (one per ShaderType+properties variant)
 #if defined(SOKOL_VULKAN)
     // Sokol allocates this budget separately for each in-flight frame.
     desc.vulkan.transient_staging_buffer_size = Engine::getVulkanUploadBudgetMiB() * 1024 * 1024;
+#endif
+#if defined(SOKOL_METAL)
+    // Sokol's own limit of storage buffers is -1 on Metal, which fails every shader.
+    // The shader compilers already keep to the portable ones.
+    desc.enforce_portable_limits = true;
 #endif
     desc.environment = System::instance().getSokolEnvironment();
     desc.logger.func = sokol_log;
@@ -124,6 +130,7 @@ void SokolSystem::shutdown(){
     SokolCmdQueue::finish();
     SokolObject::clearSharedPipelines();
     SokolBuffer::clearSharedBuffers();
+    SokolTexture::clearSharedSamplers();
     sg_shutdown();
 }
 

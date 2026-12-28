@@ -605,6 +605,42 @@ static uint64_t getTexturesKey(const MeshComponent& mesh){
     return key;
 }
 
+bool MeshSystem::isTileFrameValid(const TilemapComponent& tilemap, int rectId, int frameId){
+    return frameId >= 0 && (unsigned int)frameId < tilemap.numTilesRect &&
+        std::max(tilemap.tilesRect[frameId].submeshId, 0) == std::max(tilemap.tilesRect[rectId].submeshId, 0);
+}
+
+int MeshSystem::getShownTileRect(const TilemapComponent& tilemap, int rectId, double time, double* nextFrameTime){
+    int64_t duration = 0;
+    unsigned int count = 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        if (tilemap.frames[i].rectId == rectId){
+            duration += std::max(tilemap.frames[i].time, 0);
+            count++;
+        }
+    }
+
+    const int64_t now = static_cast<int64_t>(time * 1000);
+    int64_t left = duration > 0 ? now % duration : 0;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++){
+        const TileFrameData& frame = tilemap.frames[i];
+        if (frame.rectId != rectId)
+            continue;
+
+        if (duration > 0 && left >= frame.time){
+            left -= std::max(frame.time, 0);
+            continue;
+        }
+
+        if (nextFrameTime && duration > 0 && count > 1)
+            *nextFrameTime = std::min(*nextFrameTime, static_cast<double>(now + frame.time - left));
+
+        return isTileFrameValid(tilemap, rectId, frame.frameId) ? frame.frameId : rectId;
+    }
+
+    return rectId;
+}
+
 bool MeshSystem::createSprite(SpriteComponent& sprite, MeshComponent& mesh, CameraComponent& camera){
     // Check texture loading state BEFORE clearing the buffer to avoid leaving
     // the mesh with an empty vertex buffer when the texture is still loading.
@@ -867,7 +903,7 @@ Entity MeshSystem::findBone(Scene* scene, Entity owner, const std::string& name)
     }
     if (ModelComponent* model = scene->findComponent<ModelComponent>(owner)){
         auto bone = model->bonesNameMapping.find(name);
-        if (bone != model->bonesNameMapping.end() && scene->isParentOf(owner, bone->second)){
+        if (bone != model->bonesNameMapping.end() && scene->isEntityCreated(bone->second) && scene->isParentOf(owner, bone->second)){
             return bone->second;
         }
     }
@@ -1109,6 +1145,10 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
     std::vector<TilemapAcceptedTile> acceptedTiles;
     acceptedTiles.reserve(tilemap.numTiles);
 
+    const double time = scene->getSystem<RenderSystem>()->getAnimationTime();
+    std::vector<int> shownRects(tilemap.numTilesRect, -1);
+    tilemap.nextFrameTime = std::numeric_limits<double>::infinity();
+
     unsigned int numTiles = 0;
     unsigned int reserveTiles = tilemap.reserveTiles;
 
@@ -1150,9 +1190,12 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
         if (tilemap.height < tilemap.tiles[i].position.y + tilemap.tiles[i].height)
             tilemap.height = static_cast<unsigned int>(tilemap.tiles[i].position.y + tilemap.tiles[i].height);
 
-        TileRectData& rectData = tilemap.tilesRect[tilemap.tiles[i].rectId];
-        const unsigned int submeshId = getTileSubmesh(rectData, mesh);
-        Rect tileRect = rectData.rect;
+        const TileData& tile = tilemap.tiles[i];
+        const unsigned int submeshId = getTileSubmesh(tilemap.tilesRect[tile.rectId], mesh);
+        if (shownRects[tile.rectId] < 0){
+            shownRects[tile.rectId] = getShownTileRect(tilemap, tile.rectId, time, &tilemap.nextFrameTime);
+        }
+        Rect tileRect = tilemap.tilesRect[shownRects[tile.rectId]].rect;
 
         Texture* tileTexture = getTileTexture(submeshId, mesh);
 
@@ -1175,17 +1218,20 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
             texCutRatioH = 1.0 / texHeight * tilemap.textureScaleFactor;
         }
 
+        const float left = tileRect.getX() + texCutRatioW;
+        const float right = tileRect.getX() + tileRect.getWidth() - texCutRatioW;
+        const float top = tileRect.getY() + texCutRatioH;
+        const float bottom = tileRect.getY() + tileRect.getHeight() - texCutRatioH;
+        const bool flipV = tilemap.flipY != tile.flipV;
+
         Attribute* attTexcoord = mesh.buffer.getAttribute(AttributeType::TEXCOORD1);
-        if (tilemap.flipY){
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+texCutRatioH));
-        }else{
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+tileRect.getWidth()-texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
-            mesh.buffer.addVector2(attTexcoord, Vector2(tileRect.getX()+texCutRatioW, tileRect.getY()+tileRect.getHeight()-texCutRatioH));
+        for (int v = 0; v < 4; v++){
+            bool atRight = (v == 1 || v == 2) != tile.flipH;
+            bool atBottom = (v >= 2) != flipV;
+            if (tile.flipD){
+                std::swap(atRight, atBottom);
+            }
+            mesh.buffer.addVector2(attTexcoord, Vector2(atRight ? right : left, atBottom ? bottom : top));
         }
 
         Attribute* attNormal = mesh.buffer.getAttribute(AttributeType::NORMAL);
@@ -1194,10 +1240,12 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
         mesh.buffer.addVector3(attNormal, Vector3(0.0f, 0.0f, 1.0f));
         mesh.buffer.addVector3(attNormal, Vector3(0.0f, 0.0f, 1.0f));
 
-        // flat +Z tiles with u along +X; handedness (w) follows the V direction,
-        // which flipY inverts
+        // flat +Z tiles with u along +X, or along Y with a diagonal flip;
+        // handedness (w) follows the V direction, which the flips invert
+        const float dirX = tile.flipH ? -1.0f : 1.0f;
+        const float dirY = flipV ? -1.0f : 1.0f;
         Attribute* attTangent = mesh.buffer.getAttribute(AttributeType::TANGENT);
-        Vector4 tangent = Vector4(1.0f, 0.0f, 0.0f, tilemap.flipY ? -1.0f : 1.0f);
+        Vector4 tangent = tile.flipD ? Vector4(0.0f, dirY, 0.0f, -dirX * dirY) : Vector4(dirX, 0.0f, 0.0f, dirX * dirY);
         mesh.buffer.addVector4(attTangent, tangent);
         mesh.buffer.addVector4(attTangent, tangent);
         mesh.buffer.addVector4(attTangent, tangent);
@@ -2693,7 +2741,8 @@ bool MeshSystem::canEditModelPart(const ModelComponent& model, Entity part, std:
         return reject("Joints cannot be reparented");
     }
     for (const auto& bone : model.bonesIdMapping) {
-        if (scene->isParentOf(part, bone.second)) {
+        // a script can destroy one
+        if (scene->isEntityCreated(bone.second) && scene->isParentOf(part, bone.second)) {
             return reject("Parts holding joints cannot be reparented");
         }
     }
@@ -2731,7 +2780,7 @@ bool MeshSystem::canEditModelPart(const ModelComponent& model, Entity part, std:
     };
 
     for (const auto& meshNode : model.meshNodesMapping) {
-        if (!isValidGLTFIndex(meshNode.first, nodes)) {
+        if (!isValidGLTFIndex(meshNode.first, nodes) || !scene->isEntityCreated(meshNode.second)) {
             continue;
         }
         if (meshNode.second == part && animated[meshNode.first]) {
@@ -2745,6 +2794,34 @@ bool MeshSystem::canEditModelPart(const ModelComponent& model, Entity part, std:
     }
 
     return true;
+}
+
+bool MeshSystem::hasModelParts(const ModelComponent& model) const {
+    // a mapping can outlive its entities
+    for (const auto* mapping : {&model.bonesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            if (scene->isEntityCreated(node.second)) return true;
+        }
+    }
+    return std::any_of(model.animations.begin(), model.animations.end(), [this](Entity clip) { return scene->isEntityCreated(clip); });
+}
+
+std::optional<Matrix4> MeshSystem::getModelRootTransform(const ModelComponent& model) {
+    if (!model.gltfModel || !model.nodesIdMapping.empty()) {
+        return std::nullopt;
+    }
+    int meshNodes = 0;
+    bool skinned = false;
+    for (const tinygltf::Node& node : model.gltfModel->nodes) {
+        if (node.mesh >= 0) {
+            meshNodes++;
+            skinned = skinned || node.skin >= 0;
+        }
+    }
+    if (meshNodes > 1 && !skinned) {
+        return std::nullopt;
+    }
+    return getGLTFMeshGlobalMatrix(getGLTFTransformNode(model), model, getGLTFNodeParents(model));
 }
 
 std::string MeshSystem::getModelNodeName(const ModelComponent& model, int nodeIdx) {
@@ -2768,6 +2845,11 @@ std::map<int, Entity> MeshSystem::getModelNodeDefaultParents(Entity modelEntity,
                 for (int child : model.gltfModel->nodes[node.first].children) {
                     parents[child] = node.second;
                 }
+            }
+        }
+        if (model.nodesIdMapping.empty()) {
+            for (const EmptyNode& empty : getGLTFEmptyNodes(modelEntity, model)) {
+                parents[empty.node] = empty.parent;
             }
         }
     }
@@ -2797,12 +2879,7 @@ std::map<Entity, Matrix4> MeshSystem::getModelNodePoses(Entity modelEntity, Mode
         return poses;
     }
 
-    std::map<int, int> nodesParent;
-    for (size_t i = 0; i < nodes.size(); i++) {
-        for (int child : nodes[i].children) {
-            nodesParent[child] = static_cast<int>(i);
-        }
-    }
+    const std::map<int, int> nodesParent = getGLTFNodeParents(model);
     for (const auto& node : model.meshNodesMapping) {
         // the skeleton moves a skinned part, which stays at the model
         const bool skinned = isValidGLTFIndex(node.first, nodes) && nodes[node.first].skin >= 0;
@@ -2810,6 +2887,12 @@ std::map<Entity, Matrix4> MeshSystem::getModelNodePoses(Entity modelEntity, Mode
     }
     for (const auto& bone : model.bonesIdMapping) {
         addPose(bone.first, bone.second, getGLTFNodeMatrix(bone.first, model));
+    }
+    for (const EmptyNode& empty : getGLTFEmptyNodes(modelEntity, model)) {
+        auto node = model.emptyNodesMapping.find(empty.node);
+        if (node != model.emptyNodesMapping.end()) {
+            addPose(empty.node, node->second, empty.pose);
+        }
     }
     return poses;
 }
@@ -3004,7 +3087,7 @@ std::string MeshSystem::getBufferName(int bufferViewIndex, ModelComponent& model
 
 }
 
-Matrix4 MeshSystem::getGLTFNodeMatrix(int nodeIndex, ModelComponent& model){
+Matrix4 MeshSystem::getGLTFNodeMatrix(int nodeIndex, const ModelComponent& model){
     if (!model.gltfModel || !isValidGLTFIndex(nodeIndex, model.gltfModel->nodes)) {
         return Matrix4();
     }
@@ -3051,7 +3134,7 @@ Matrix4 MeshSystem::getGLTFNodeMatrix(int nodeIndex, ModelComponent& model){
     return matrix;
 }
 
-Matrix4 MeshSystem::getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model, std::map<int, int>& nodesParent){
+Matrix4 MeshSystem::getGLTFMeshGlobalMatrix(int nodeIndex, const ModelComponent& model, const std::map<int, int>& nodesParent){
 
     if (!model.gltfModel || !isValidGLTFIndex(nodeIndex, model.gltfModel->nodes)) {
         return Matrix4();
@@ -3070,6 +3153,113 @@ Matrix4 MeshSystem::getGLTFMeshGlobalMatrix(int nodeIndex, ModelComponent& model
     }
 
     return matrix;
+}
+
+std::map<int, int> MeshSystem::getGLTFNodeParents(const ModelComponent& model){
+    std::map<int, int> parents;
+    const std::vector<tinygltf::Node>& nodes = model.gltfModel->nodes;
+    for (size_t i = 0; i < nodes.size(); i++) {
+        for (int child : nodes[i].children) {
+            parents[child] = static_cast<int>(i);
+        }
+    }
+    return parents;
+}
+
+int MeshSystem::getGLTFTransformNode(const ModelComponent& model){
+    const tinygltf::Model& gltf = *model.gltfModel;
+    const int sceneIdx = gltf.defaultScene >= 0 ? gltf.defaultScene : 0;
+    if (isValidGLTFIndex(sceneIdx, gltf.scenes) && !gltf.scenes[sceneIdx].nodes.empty()) {
+        return gltf.scenes[sceneIdx].nodes[0];
+    }
+    auto meshNode = std::find_if(gltf.nodes.begin(), gltf.nodes.end(), [](const tinygltf::Node& node) { return node.mesh >= 0; });
+    return static_cast<int>(meshNode - gltf.nodes.begin());
+}
+
+std::vector<MeshSystem::EmptyNode> MeshSystem::getGLTFEmptyNodes(Entity entity, const ModelComponent& model){
+    const std::vector<tinygltf::Node>& nodes = model.gltfModel->nodes;
+    const std::map<int, int> parents = getGLTFNodeParents(model);
+    auto parentOf = [&](int node) {
+        auto parent = parents.find(node);
+        return parent != parents.end() ? parent->second : -1;
+    };
+
+    std::set<int> used; // a mesh or a joint, or above one
+    auto use = [&](int node) {
+        while (node >= 0 && used.insert(node).second) {
+            node = parentOf(node);
+        }
+    };
+    for (size_t i = 0; i < nodes.size(); i++) {
+        if (nodes[i].mesh >= 0) use(static_cast<int>(i));
+    }
+    for (const tinygltf::Skin& skin : model.gltfModel->skins) {
+        for (int joint : skin.joints) use(joint);
+    }
+
+    const Matrix4 toModel = getModelRootTransform(model).value_or(Matrix4()).inverse();
+
+    std::vector<EmptyNode> empties;
+    for (int i = 0; i < static_cast<int>(nodes.size()); i++) {
+        if (nodes[i].name.empty() || used.count(i)) {
+            continue;
+        }
+        EmptyNode empty{i, NULL_ENTITY, getGLTFNodeMatrix(i, model)};
+        for (int above = parentOf(i); above >= 0 && empty.parent == NULL_ENTITY; above = parentOf(above)) {
+            for (const auto* mapping : {&model.emptyNodesMapping, &model.meshNodesMapping, &model.bonesIdMapping}) {
+                auto kept = mapping->find(above);
+                // a skinned part stays at the model, whatever the pose of its node
+                if (kept != mapping->end() && nodes[above].skin < 0) {
+                    empty.parent = kept->second;
+                }
+            }
+            if (empty.parent == NULL_ENTITY) {
+                empty.pose = getGLTFNodeMatrix(above, model) * empty.pose;
+            }
+        }
+        if (empty.parent == NULL_ENTITY) {
+            empty.parent = entity;
+            empty.pose = toModel * empty.pose;
+        }
+        empties.push_back(empty);
+    }
+    return empties;
+}
+
+void MeshSystem::buildGLTFEmptyNodes(Entity entity, ModelComponent& model){
+    std::vector<int> nodes;
+    for (const EmptyNode& empty : getGLTFEmptyNodes(entity, model)) {
+        nodes.push_back(empty.node);
+    }
+    remapNodesByName(model, model.emptyNodesMapping, nodes);
+
+    std::set<int> created;
+    for (int node : nodes) {
+        auto kept = model.emptyNodesMapping.find(node);
+        if (kept != model.emptyNodesMapping.end() && scene->isEntityCreated(kept->second)) {
+            continue; // by a reload
+        }
+        Entity nodeEntity = scene->createEntity();
+        if (nodeEntity == NULL_ENTITY) {
+            return;
+        }
+        scene->addComponent<Transform>(nodeEntity);
+        scene->setEntityName(nodeEntity, model.gltfModel->nodes[node].name);
+        model.emptyNodesMapping[node] = nodeEntity;
+        created.insert(node);
+    }
+
+    // once more, one can be the parent of another
+    for (const EmptyNode& empty : getGLTFEmptyNodes(entity, model)) {
+        if (!created.count(empty.node)) {
+            continue;
+        }
+        Entity nodeEntity = model.emptyNodesMapping[empty.node];
+        Transform& transform = scene->getComponent<Transform>(nodeEntity);
+        empty.pose.decompose(transform.position, transform.scale, transform.rotation);
+        transform.needUpdate = true;
+        scene->addEntityChild(empty.parent, nodeEntity, false);
+    }
 }
 
 Matrix4 MeshSystem::getGLTFInverseBindMatrix(const ModelComponent& model, int skinIndex, size_t jointIndex){
@@ -3110,7 +3300,8 @@ Matrix4 MeshSystem::getGLTFInverseBindMatrix(const ModelComponent& model, int sk
 }
 
 bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
-                                        const std::map<int, int>& nodesParent){
+                                        const std::map<int, int>& nodesParent,
+                                        std::vector<Entity>& createdMeshes){
     if (!model.gltfModel)
         return false;
 
@@ -3121,13 +3312,11 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
             jointSlots.emplace(skin.joints[jointIndex], std::make_pair(static_cast<int>(skinIndex), jointIndex));
     }
 
-    model.nodesIdMapping.clear();
-    model.bonesIdMapping.clear();
-    model.bonesNameMapping.clear();
-    model.meshNodesMapping.clear();
-    model.skeleton = NULL_ENTITY;
-
+    std::set<int> createdNodes;
     for (size_t i = 0; i < model.gltfModel->nodes.size(); i++) {
+        if (model.nodesIdMapping.count(static_cast<int>(i))) {
+            continue; // kept by a reload
+        }
         const tinygltf::Node& node = model.gltfModel->nodes[i];
         Entity nodeEntity = scene->createEntity();
         if (nodeEntity == NULL_ENTITY) {
@@ -3144,10 +3333,12 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
         scene->setEntityName(nodeEntity,
             node.name.empty() ? "Node " + std::to_string(i) : node.name);
         model.nodesIdMapping[static_cast<int>(i)] = nodeEntity;
+        createdNodes.insert(static_cast<int>(i));
 
         if (node.mesh >= 0) {
             scene->addComponent<MeshComponent>(nodeEntity);
             model.meshNodesMapping[static_cast<int>(i)] = nodeEntity;
+            createdMeshes.push_back(nodeEntity);
         }
 
         auto joint = jointSlots.find(static_cast<int>(i));
@@ -3166,6 +3357,9 @@ bool MeshSystem::buildGLTFNodeHierarchy(Entity entity, ModelComponent& model,
     }
 
     for (const auto& mappedNode : model.nodesIdMapping) {
+        if (!createdNodes.count(mappedNode.first)) {
+            continue;
+        }
         auto parent = nodesParent.find(mappedNode.first);
         Entity parentEntity = entity;
         if (parent != nodesParent.end() && parent->second >= 0) {
@@ -3245,42 +3439,47 @@ Entity MeshSystem::generateSketetalStructure(Entity entity, ModelComponent& mode
 
     Entity bone;
 
-    // the scene's own pool, kept out of the saved list like mesh nodes
-    bone = scene->createEntity();
-    if (bone == NULL_ENTITY) {
-        return NULL_ENTITY;
+    auto kept = model.bonesIdMapping.find(nodeIndex);
+    if (kept != model.bonesIdMapping.end()) {
+        bone = kept->second;
+    } else {
+        // the scene's own pool, kept out of the saved list like mesh nodes
+        bone = scene->createEntity();
+        if (bone == NULL_ENTITY) {
+            return NULL_ENTITY;
+        }
+        scene->addComponent<Transform>(bone);
+        scene->addComponent<BoneComponent>(bone);
+
+        Transform& bonetransform = scene->getComponent<Transform>(bone);
+        BoneComponent& bonecomp = scene->getComponent<BoneComponent>(bone);
+
+        bonecomp.index = index;
+        scene->setEntityName(bone, node.name);
+
+        Matrix4 matrix = getGLTFNodeMatrix(nodeIndex, model);
+        matrix.decompose(bonecomp.bindPosition, bonecomp.bindScale, bonecomp.bindRotation);
+
+        // move to bind
+        bonetransform.position = bonecomp.bindPosition;
+        bonetransform.rotation = bonecomp.bindRotation;
+        bonetransform.scale = bonecomp.bindScale;
+
+        bonecomp.offsetMatrix = offsetMatrix;
+        bonecomp.model = entity;
+
+        model.bonesNameMapping[scene->getEntityName(bone)] = bone;
+        model.bonesIdMapping[nodeIndex] = bone;
     }
-    scene->addComponent<Transform>(bone);
-    scene->addComponent<BoneComponent>(bone);
-
-    Transform& bonetransform = scene->getComponent<Transform>(bone);
-    BoneComponent& bonecomp = scene->getComponent<BoneComponent>(bone);
-
-    bonecomp.index = index;
-    scene->setEntityName(bone, node.name);
-
-    Matrix4 matrix = getGLTFNodeMatrix(nodeIndex, model);
-    matrix.decompose(bonecomp.bindPosition, bonecomp.bindScale, bonecomp.bindRotation);
-
-    // move to bind
-    bonetransform.position = bonecomp.bindPosition;
-    bonetransform.rotation = bonecomp.bindRotation;
-    bonetransform.scale = bonecomp.bindScale;
-
-    bonecomp.offsetMatrix = offsetMatrix;
-    bonecomp.model = entity;
-
-    model.bonesNameMapping[scene->getEntityName(bone)] = bone;
-    model.bonesIdMapping[nodeIndex] = bone;
 
     for (size_t i = 0; i < node.children.size(); i++){
-        // here bonetransform and bonecomp losts references
         if (!isValidGLTFIndex(node.children[i], model.gltfModel->nodes)) {
             continue;
         }
 
+        const bool keptChild = model.bonesIdMapping.count(node.children[i]) > 0;
         Entity child = generateSketetalStructure(entity, model, node.children[i], skinIndex);
-        if (child != NULL_ENTITY) {
+        if (child != NULL_ENTITY && !keptChild) {
             scene->addEntityChild(bone, child, false);
         }
     }
@@ -5397,7 +5596,6 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
 
     // Build parent map and collect all nodes that own a mesh primitive.
     int meshNode    = -1; // first skinned mesh node — used for skeleton lookup
-    int transformNode = -1; // scene root — used for initial entity transform
     std::vector<int> meshNodes;
     std::map<int, int> nodesParent;
 
@@ -5465,16 +5663,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
         meshNode = meshNodes[0];
     }
 
-    // Prefer the GLTF scene root for the entity transform; fall back to the first mesh node.
-    if (!model.gltfModel->scenes.empty()) {
-        int sceneIdx = model.gltfModel->defaultScene >= 0 ? model.gltfModel->defaultScene : 0;
-        if (isValidGLTFIndex(sceneIdx, model.gltfModel->scenes) && !model.gltfModel->scenes[sceneIdx].nodes.empty()) {
-            transformNode = model.gltfModel->scenes[sceneIdx].nodes[0];
-        }
-    }
-    if (transformNode < 0) {
-        transformNode = meshNodes[0];
-    }
+    const int transformNode = getGLTFTransformNode(model);
 
     Matrix4 matrix = getGLTFMeshGlobalMatrix(transformNode, model, nodesParent);
 
@@ -5587,8 +5776,15 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
         }
     }
 
-    if (useNodeHierarchy && !skipEntities &&
-            !buildGLTFNodeHierarchy(entity, model, nodesParent)) {
+    if (useNodeHierarchy && !skipEntities) {
+        model.nodesIdMapping.clear();
+        model.bonesIdMapping.clear();
+        model.bonesNameMapping.clear();
+        model.meshNodesMapping.clear();
+        model.emptyNodesMapping.clear();
+        model.skeleton = NULL_ENTITY;
+    }
+    if (useNodeHierarchy && !buildGLTFNodeHierarchy(entity, model, nodesParent, createdMeshes)) {
         Log::error("Cannot create GLTF node hierarchy: %s", filename.c_str());
         if (asyncLoad)
             ResourceProgress::failBuild(buildId);
@@ -6191,14 +6387,21 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
             // Creating the skeleton's bone entities mutates the ECS, which is only safe on the main
             // thread, so the off-thread thumbnail worker skips it (building bones off-thread desyncs
             // the BoneComponent ComponentArray maps and crashes when the preview scene is torn down).
-            if (!skipEntities && !Engine::isAsyncThread()) {
-                model.bonesNameMapping.clear();
-                model.bonesIdMapping.clear();
+            // without entities there are no bones, unless the model has its own to keep
+            if (!Engine::isAsyncThread() && (!skipEntities || !model.bonesIdMapping.empty())) {
+                if (!skipEntities) {
+                    model.bonesNameMapping.clear();
+                    model.bonesIdMapping.clear();
+                }
 
-                model.skeleton = generateSketetalStructure(entity, model, skeletonRoot, skinIndex);
+                const bool keptSkeleton = model.bonesIdMapping.count(skeletonRoot) > 0;
+                Entity skeleton = generateSketetalStructure(entity, model, skeletonRoot, skinIndex);
 
-                if (model.skeleton != NULL_ENTITY) {
-                    scene->addEntityChild(entity, model.skeleton, false);
+                if (!keptSkeleton) {
+                    model.skeleton = skeleton;
+                    if (skeleton != NULL_ENTITY) {
+                        scene->addEntityChild(entity, skeleton, false);
+                    }
                 }
             }
 
@@ -6225,6 +6428,10 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
         }
     }
 
+    // a load without entities makes none, unless the model has some to keep
+    if (!Engine::isAsyncThread() && !useNodeHierarchy && (!skipEntities || hasModelParts(model)))
+        buildGLTFEmptyNodes(entity, model);
+
     if (!Engine::isAsyncThread())
         buildGLTFSkinBindings(entity, model);
 
@@ -6233,84 +6440,8 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
     if (!skipEntities && !Engine::isAsyncThread()) {
         model.animations.clear();
         model.animationTracksMapping.clear();
-
-        for (size_t i = 0; i < model.gltfModel->animations.size(); i++) {
-            const tinygltf::Animation &animation = model.gltfModel->animations[i];
-
-            Entity anim;
-
-            anim = scene->createEntity();
-            if (anim == NULL_ENTITY) {
-                continue;
-            }
-            scene->addComponent<ActionComponent>(anim);
-            scene->addComponent<AnimationComponent>(anim);
-
-            AnimationComponent& animcomp = scene->getComponent<AnimationComponent>(anim);
-
-            std::string animName = animation.name.empty() ? "Animation " + std::to_string(i) : animation.name;
-            scene->setEntityName(anim, animName);
-
-            model.animations.push_back(anim);
-
-            // a clip is found by name, so only a unique one is mapped
-            const bool mapped = findUniqueGLTFName(model.gltfModel->animations, animation.name) == (int)i;
-
-            for (size_t j = 0; j < animation.channels.size(); j++) {
-
-                const tinygltf::AnimationChannel &channel = animation.channels[j];
-
-                ModelTrackKeys keys;
-                if (!getGLTFChannelKeys(model, (int)i, (int)j, keys)) {
-                    continue;
-                }
-
-                float duration = keys.keyframe.times.back();
-
-                Entity track;
-
-                track = scene->createEntity();
-                if (track == NULL_ENTITY) {
-                    continue;
-                }
-
-                std::string trackName = animName + " " + channel.target_path;
-                if (channel.target_node >= 0 && channel.target_node < model.gltfModel->nodes.size()) {
-                    std::string nodeName = model.gltfModel->nodes[channel.target_node].name;
-                    if (!nodeName.empty()) {
-                        trackName = nodeName + " " + channel.target_path;
-                    }
-                }
-                scene->setEntityName(track, trackName);
-
-                scene->addComponent<ActionComponent>(track);
-                setModelTrackKeys(track, keys);
-
-                ActionComponent& actiontrack = scene->getComponent<ActionComponent>(track);
-
-                auto targetNode = model.nodesIdMapping.find(channel.target_node);
-                if (targetNode != model.nodesIdMapping.end())
-                    actiontrack.target = targetNode->second;
-                else if (model.bonesIdMapping.count(channel.target_node))
-                    actiontrack.target = model.bonesIdMapping[channel.target_node];
-                else if (model.meshNodesMapping.count(channel.target_node))
-                    actiontrack.target = model.meshNodesMapping[channel.target_node];
-                else
-                    actiontrack.target = entity;
-                animcomp.actions.push_back({0, duration, track});
-                const std::string& nodeName = isValidGLTFIndex(channel.target_node, model.gltfModel->nodes) ? model.gltfModel->nodes[channel.target_node].name : std::string();
-                if (mapped && findUniqueGLTFName(model.gltfModel->nodes, nodeName) == channel.target_node) {
-                    model.animationTracksMapping[{animation.name, nodeName, channel.target_path}] = {track, false};
-                }
-            }
-
-            // need to get here because other actions were created
-            ActionComponent& anim_actioncomp = scene->getComponent<ActionComponent>(anim);
-
-            anim_actioncomp.target = entity;
-
-        }
-    } // !skipEntities
+        createModelClips(entity, model);
+    }
 
     // pending tracks take their keys and length from the file
     if (skipEntities && !Engine::isAsyncThread()) {
@@ -6436,6 +6567,125 @@ int MeshSystem::findUniqueGLTFName(const std::vector<T>& values, const std::stri
     }
 
     return found;
+}
+
+static std::string getGLTFClipName(const tinygltf::Model& gltfModel, size_t index){
+    const std::string& name = gltfModel.animations[index].name;
+    return name.empty() ? "Animation " + std::to_string(index) : name;
+}
+
+MeshSystem::ModelTrackSources MeshSystem::getModelTrackSources(const ModelComponent& model){
+    ModelTrackSources sources;
+    for (size_t i = 0; model.gltfModel && i < model.gltfModel->animations.size(); i++) {
+        const std::string clip = getGLTFClipName(*model.gltfModel, i);
+        sources.insert({clip, "", ""});
+        for (const tinygltf::AnimationChannel& channel : model.gltfModel->animations[i].channels) {
+            sources.insert({clip, getModelNodeName(model, channel.target_node), channel.target_path});
+        }
+    }
+
+    return sources;
+}
+
+void MeshSystem::createModelClips(Entity entity, ModelComponent& model, const ModelTrackSources& known){
+    if (!model.gltfModel) {
+        return;
+    }
+
+    for (size_t i = 0; i < model.gltfModel->animations.size(); i++) {
+        const tinygltf::Animation &animation = model.gltfModel->animations[i];
+        const std::string animName = getGLTFClipName(*model.gltfModel, i);
+        // a clip is found by name, so only a unique one is mapped
+        const bool mapped = findUniqueGLTFName(model.gltfModel->animations, animation.name) == (int)i;
+        const bool knownClip = known.count({animName, "", ""}) > 0;
+
+        Entity anim = NULL_ENTITY;
+        if (knownClip) {
+            anim = mapped ? findModelClip(model, animName) : NULL_ENTITY;
+        } else {
+            anim = scene->createEntity();
+        }
+        if (anim == NULL_ENTITY) {
+            continue;
+        }
+        if (!knownClip) {
+            scene->addComponent<ActionComponent>(anim);
+            scene->addComponent<AnimationComponent>(anim);
+            scene->setEntityName(anim, animName);
+            model.animations.push_back(anim);
+        }
+
+        for (size_t j = 0; j < animation.channels.size(); j++) {
+
+            const tinygltf::AnimationChannel &channel = animation.channels[j];
+            const std::string nodeName = getModelNodeName(model, channel.target_node);
+            const bool mappedNode = mapped && findUniqueGLTFName(model.gltfModel->nodes, nodeName) == channel.target_node;
+
+            if (knownClip && (!mappedNode || known.count({animName, nodeName, channel.target_path}))) {
+                continue;
+            }
+            // of a channel that the file lost and has again
+            auto kept = model.animationTracksMapping.find({animation.name, nodeName, channel.target_path});
+            if (knownClip && kept != model.animationTracksMapping.end() && scene->isEntityCreated(kept->second.entity)) {
+                continue;
+            }
+
+            ModelTrackKeys keys;
+            if (!getGLTFChannelKeys(model, (int)i, (int)j, keys)) {
+                continue;
+            }
+
+            float duration = keys.keyframe.times.back();
+
+            Entity track;
+
+            track = scene->createEntity();
+            if (track == NULL_ENTITY) {
+                continue;
+            }
+
+            scene->setEntityName(track, (nodeName.empty() ? animName : nodeName) + " " + channel.target_path);
+
+            scene->addComponent<ActionComponent>(track);
+            setModelTrackKeys(track, keys);
+
+            ActionComponent& actiontrack = scene->getComponent<ActionComponent>(track);
+
+            actiontrack.target = entity;
+            for (const auto* mapping : {&model.nodesIdMapping, &model.bonesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping}) {
+                auto targetNode = mapping->find(channel.target_node);
+                if (targetNode != mapping->end()) {
+                    actiontrack.target = targetNode->second;
+                    break;
+                }
+            }
+            scene->getComponent<AnimationComponent>(anim).actions.push_back({0, duration, track});
+            if (mappedNode) {
+                model.animationTracksMapping[{animation.name, nodeName, channel.target_path}] = {track, false};
+            }
+        }
+
+        // need to get here because other actions were created
+        ActionComponent& anim_actioncomp = scene->getComponent<ActionComponent>(anim);
+
+        anim_actioncomp.target = entity;
+
+    }
+}
+
+// By the tracks it still has, the user may have renamed it
+Entity MeshSystem::findModelClip(const ModelComponent& model, const std::string& name) const{
+    for (Entity clip : model.animations) {
+        const AnimationComponent* animation = scene->findComponent<AnimationComponent>(clip);
+        for (const auto& [source, track] : model.animationTracksMapping) {
+            if (animation && std::get<0>(source) == name && std::any_of(animation->actions.begin(), animation->actions.end(),
+                    [&track = track](const ActionFrame& frame) { return frame.action == track.entity; })) {
+                return clip;
+            }
+        }
+    }
+
+    return NULL_ENTITY;
 }
 
 bool MeshSystem::getModelTrackKeys(const ModelComponent& model, const std::string& animation, const std::string& node, const std::string& path, ModelTrackKeys& keys){
@@ -7049,23 +7299,18 @@ void MeshSystem::clearAnimationMapping(ModelComponent& model){
 }
 
 void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
-    if (model.nodesIdMapping.empty()) {
-        for (auto const& node : model.meshNodesMapping){
-            if (scene->isEntityCreated(node.second))
-                scene->destroyEntity(node.second);
-        }
-    } else {
-        for (const auto& node : model.nodesIdMapping) {
-            Entity nodeEntity = node.second;
-            if (scene->isEntityCreated(nodeEntity))
-                scene->destroyEntity(nodeEntity);
-        }
-        model.nodesIdMapping.clear();
+    if (!model.nodesIdMapping.empty()) {
         model.bonesIdMapping.clear();
         model.bonesNameMapping.clear();
         model.skeleton = NULL_ENTITY;
     }
-    model.meshNodesMapping.clear();
+    for (auto* mapping : {&model.meshNodesMapping, &model.nodesIdMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            if (scene->isEntityCreated(node.second))
+                scene->destroyEntity(node.second);
+        }
+        mapping->clear();
+    }
     model.skinBindings.clear();
 }
 
@@ -7225,7 +7470,7 @@ bool MeshSystem::createOrUpdateTilemap(TilemapComponent& tilemap, MeshComponent&
         mesh.numSubmeshes = 1;
     }
 
-    if (tilemap.texturesKey != getTexturesKey(mesh)){
+    if (tilemap.texturesKey != getTexturesKey(mesh) || scene->getSystem<RenderSystem>()->getAnimationTime() * 1000 >= tilemap.nextFrameTime){
         tilemap.needUpdateTilemap = true;
     }
 
@@ -7264,7 +7509,7 @@ bool MeshSystem::createOrUpdateModel(Entity entity, ModelComponent& model){
                 return false;
             }
 
-            bool skipEntities = !model.filename.empty() && (!model.bonesIdMapping.empty() || !model.animations.empty() || !model.meshNodesMapping.empty());
+            bool skipEntities = hasModelParts(model);
             bool asyncLoading = Engine::isAsyncLoading();
 
             // a few per frame, the parse too without workers

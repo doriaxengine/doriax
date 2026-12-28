@@ -281,7 +281,7 @@ void Ragdoll3D::setFriction(float friction){
     if (ragdoll.ragdoll){
         JPH::BodyInterface& body_interface = scene->getSystem<PhysicsSystem>()->getBodyInterface3D();
         for (const JPH::BodyID& id : ragdoll.ragdoll->GetBodyIDs()){
-            body_interface.SetFriction(id, friction);
+            body_interface.SetFriction(id, std::max(friction, 0.0f));
         }
     }
 }

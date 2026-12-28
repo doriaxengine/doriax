@@ -10,12 +10,12 @@ layout(std430) buffer Commands { uint data[]; } commands;
 
 layout(std140) uniform Cull {
     mat4 model;
-    vec4 planes[6];
+    vec4 planes[24]; // of the view, then around what can shadow the main camera's
     vec4 eyeLimit;
     vec4 originScale;
     vec4 lod;
     vec4 errors;
-    vec4 batch;
+    vec4 batch; // instances, levels, first command, planes
 } view;
 
 #ifdef USE_HIZ
@@ -79,7 +79,7 @@ void main(){
     vec4 center = view.model * vec4(bounds.data[src], bounds.data[src+1u], bounds.data[src+2u], 1.0);
     float radius = bounds.data[src+3u] * view.originScale.w;
     if (view.batch.w > 0.0){
-        for (int p = 0; p < 6; ++p)
+        for (int p = 0; p < int(view.batch.w); ++p)
             if (dot(view.planes[p], center) < -(radius + view.lod.w)) return;
         if (view.eyeLimit.w > 0.0 && distance(center.xyz, view.eyeLimit.xyz) - radius > view.eyeLimit.w) return;
     }

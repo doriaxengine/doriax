@@ -5,6 +5,7 @@
 
 #import "DoriaxPlugin.h"
 
+#import "../Renderer.h"
 #include "../DoriaxApple.h"
 #include "service/NativePlugin.h"
 #include "Log.h"
@@ -65,20 +66,26 @@ static doriax::PluginValue toPluginValue(id value){
 
 #if TARGET_OS_IPHONE
 - (UIViewController *)viewController {
+    // the game's window, also before it is the key one
+    UIWindow* gameWindow = Renderer.view.window;
     for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if (gameWindow) break;
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow* window in ((UIWindowScene*)scene).windows) {
-            if (!window.isKeyWindow) continue;
-            UIViewController* controller = window.rootViewController;
-            while (controller.presentedViewController) controller = controller.presentedViewController;
-            return controller;
+            if (window.isKeyWindow) {
+                gameWindow = window;
+                break;
+            }
         }
     }
-    return nil;
+    UIViewController* controller = gameWindow.rootViewController;
+    while (controller.presentedViewController) controller = controller.presentedViewController;
+    return controller;
 }
 #else
 - (NSWindow *)window {
-    return NSApplication.sharedApplication.mainWindow ?: NSApplication.sharedApplication.keyWindow;
+    // the game's window, also while the app is in the background, when none is main or key
+    return Renderer.view.window ?: (NSApplication.sharedApplication.mainWindow ?: NSApplication.sharedApplication.keyWindow);
 }
 #endif
 

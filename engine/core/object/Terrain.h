@@ -64,6 +64,10 @@ namespace doriax{
         void setTextureDetailTiles(int textureDetailTiles);
         int getTextureDetailTiles() const;
 
+        // what the base counts as against the height maps of the layers, from 0 to 1
+        void setBaseBlendHeight(float baseBlendHeight);
+        float getBaseBlendHeight() const;
+
         void setRootGridSize(int rootGridSize);
         int getRootGridSize() const;
 

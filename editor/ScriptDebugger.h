@@ -65,6 +65,7 @@ namespace doriax::editor {
         // gdb or lldb is on the process too
         bool isNativeAttached() const;
         bool isNativeAttaching() const;
+        bool isNativeAttachSlow() const;
         // true while a run goes on with no debugger for the C++ breakpoints
         bool isNativeOff() const;
 

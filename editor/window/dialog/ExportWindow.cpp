@@ -99,6 +99,7 @@ void ExportWindow::populateShaderList() {
     m_shaderEntries.clear();
 
     if (!m_project) return;
+    m_unusedShaders = m_project->findUnusedShaderKeys();
 
     // Collect all shaderKeys from all scenes (pre-populated list). The stored
     // keys are refreshed on scene save, so union them with a live collection —
@@ -198,6 +199,8 @@ void ExportWindow::refreshEmsdkStatus() {
 void ExportWindow::selectMode(ExportMode mode) {
     m_mode = mode;
     loadSettingsFromProject();
+    m_missingFiles.clear();
+    m_missingFilesChecked = false;
     // Both probes spawn processes, so run them once here rather than per-frame.
     if (mode == ExportMode::Desktop) {
         m_missingBuildTools = Generator::checkBuildTools();
@@ -667,7 +670,8 @@ void ExportWindow::drawShaderSection() {
             bool isSelected = (m_selectedShaderIndex == i);
             const bool isOverride = m_shaderAdditions.count(entry.key) > 0;
             const bool isExcluded = m_shaderExclusions.count(entry.key) > 0;
-            const char* icon = isExcluded ? ICON_FA_TRASH : isOverride ? ICON_FA_CIRCLE_PLUS : ICON_FA_CUBES;
+            const bool isUnused = m_unusedShaders.count(entry.key) > 0;
+            const char* icon = isExcluded ? ICON_FA_TRASH : isOverride ? ICON_FA_CIRCLE_PLUS : isUnused ? ICON_FA_CLOCK_ROTATE_LEFT : ICON_FA_CUBES;
             const std::string label = std::string(icon) + "  " + entry.displayName +
                                       (isExcluded ? " (Excluded)" : "") + "###shader_" + std::to_string(entry.key);
 
@@ -679,6 +683,7 @@ void ExportWindow::drawShaderSection() {
             if (isExcluded) ImGui::PopStyleColor();
             ImGui::SetItemTooltip("%s", isExcluded ? "Excluded from the export. Select this shader and click Restore to include it again."
                                        : isOverride ? "Shader override: manually added to the export."
+                                       : isUnused ? "The scenes do not use it as they are: Play found it, or a setting has changed since."
                                                     : "Collected from project scenes.");
         }
     }
@@ -692,6 +697,14 @@ void ExportWindow::drawShaderSection() {
         saveCurrentSettingsToProject();
     }
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_unusedShaders.empty());
+    if (ImGui::Button(("Forget Unused (" + std::to_string(m_unusedShaders.size()) + ")###ForgetUnused").c_str())) {
+        m_project->forgetShaderKeys(m_unusedShaders);
+        refreshShaderSelection();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Takes out of the scenes the shaders they do not use as they are.\nPlay the scenes afterwards, to find again those that scripts turn on.");
     drawAddShaderDialog();
 }
 
@@ -871,6 +884,18 @@ void ExportWindow::drawSettings() {
         return m_shaderExclusions.count(entry.key) == 0;
     })) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " No shaders selected for export");
+    }
+
+    // what plugins have yet to import is not missing
+    if (!m_missingFilesChecked && !Backend::getApp().getExtensions().isImporting()) {
+        m_missingFiles = Project::shortenMissingFiles(m_project->findMissingFiles());
+        m_missingFilesChecked = true;
+        Backend::getApp().requestRedraw();
+    }
+    if (!m_missingFiles.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+        ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " Missing files:\n%s", m_missingFiles.c_str());
+        ImGui::PopStyleColor();
     }
 
     if (m_mode == ExportMode::SourceCode) {

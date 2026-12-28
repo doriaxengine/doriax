@@ -814,17 +814,13 @@ bool editor::CreateEntityCmd::execute(){
 
     addToBundle = addToBundle && !project->isScenePlaying(sceneId);
     if (addToBundle){
-        project->addEntityToBundle(sceneId, entity, parent, false);
+        project->addEntityToBundle(sceneId, std::vector<Entity>{entity}, parent, false);
         for (const auto& child : childEntities){
-            project->addEntityToBundle(sceneId, child.entity, child.parent, false);
+            project->addEntityToBundle(sceneId, std::vector<Entity>{child.entity}, child.parent, false);
         }
     }
 
     if (!quiet){
-        if (ImGui::GetCurrentContext()){
-            ImGui::SetWindowFocus(("###Scene" + std::to_string(sceneId)).c_str());
-        }
-
         editor::Out::info("Created entity '%s' at scene '%s'", entityName.c_str(), sceneProject->name.c_str());
     }
 

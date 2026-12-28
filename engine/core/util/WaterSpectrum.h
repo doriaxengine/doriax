@@ -24,6 +24,7 @@ namespace doriax {
         struct Settings {
             unsigned int resolution = 128;
             float length = 6.0f;
+            float maxLength = 0.0f; // the tiles fit it, so they stay while the length changes
             float height = 0.2f;
             float direction = 0.0f; // radians
             float spread = 0.5f;

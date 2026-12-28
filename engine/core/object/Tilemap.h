@@ -36,6 +36,10 @@ namespace doriax{
         TileRectData& getRect(int id);
         TileRectData& getRect(const std::string& name);
 
+        void setRectAnimation(int rectId, const std::vector<int>& frames, const std::vector<int>& framesTime);
+        void setRectAnimation(int rectId, int startFrame, int endFrame, int interval);
+        void removeRectAnimation(int rectId);
+
         void addTile(int id, const std::string& name, int rectId, Vector2 position, float width, float height);
         void addTile(const std::string& name, int rectId, Vector2 position, float width, float height);
         void addTile(int rectId, Vector2 position, float width, float height);
@@ -47,6 +51,8 @@ namespace doriax{
 
         TileData& getTile(int id);
         TileData& getTile(const std::string& name);
+
+        void setTileFlip(int id, bool flipH, bool flipV, bool flipD);
 
         void setReserveTiles(unsigned int reserveTiles);
         unsigned int getReserveTiles() const;

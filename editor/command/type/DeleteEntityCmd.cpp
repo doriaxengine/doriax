@@ -55,9 +55,8 @@ void destroyAndReconcile(EntityRegistry* registry, const std::vector<Entity>& en
             continue;
         }
         // no system deletes the nodes a model built as it loaded
-        ModelComponent* model = registry->findComponent<ModelComponent>(entity);
-        if (model && editor::ProjectUtils::hasUntrackedModelEntities(registry, *model, entities)) {
-            editor::ProjectUtils::destroyModelNodes(registry, *model);
+        if (ModelComponent* model = registry->findComponent<ModelComponent>(entity)) {
+            editor::ProjectUtils::destroyUntrackedModelNodes(registry, *model, entities);
         }
         camera = camera || registry->findComponent<CameraComponent>(entity) != nullptr;
         bool light = registry->findComponent<LightComponent>(entity) != nullptr;
@@ -608,6 +607,8 @@ void editor::DeleteEntityCmd::undo(){
             restoredEntities.insert(restoredEntities.end(), allEntities.begin(), allEntities.end());
             entityData.entity = allEntities[0];
 
+            // with its saved local, the parent's matrix may be out of date
+            sceneProject->scene->addEntityChild(restoredParent, entityData.entity, false);
             ProjectUtils::moveEntityOrderByIndex(sceneProject->scene, sceneProject->entities,
                 entityData.entity, restoredParent, entityData.entityIndex, entityData.hasTransform);
 

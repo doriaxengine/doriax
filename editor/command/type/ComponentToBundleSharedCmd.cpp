@@ -26,8 +26,11 @@ void editor::ComponentToBundleSharedCmd::rebuildModel(ComponentToBundleSharedDat
     Scene* scene = sceneProject->scene;
     const ModelComponent& model = scene->getComponent<ModelComponent>(entityData.entity);
 
-    // Tracked nodes would be saved with the scene and doubled by the next load
-    bool tracked = ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities);
+    // Tracked nodes that are not members would be saved and doubled by the next load
+    const EntityBundle* bundle = project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entityData.entity));
+    std::vector<Entity> own = sceneProject->entities;
+    own.erase(std::remove_if(own.begin(), own.end(), [&](Entity node) { return bundle->getRegistryEntity(sceneId, node) != NULL_ENTITY; }), own.end());
+    bool tracked = ProjectUtils::hasTrackedModelEntities(scene, model, own);
     if (!tracked && model.filename == shared.filename && model.mergeStaticMeshes == shared.mergeStaticMeshes) {
         return;
     }
@@ -64,10 +67,15 @@ bool editor::ComponentToBundleSharedCmd::execute() {
                 return false;
             }
 
+            Entity registryEntity = bundle->getRegistryEntity(sceneId, entityData.entity);
+            if ((bundle->registry->getSignature(registryEntity) & Catalog::componentTypeToSignature(bundle->registry.get(), componentType)).none()) {
+                Out::warning("The bundle has no %s to revert to, remove the component instead", Catalog::getComponentName(componentType).c_str());
+                return false;
+            }
+
             // Clear the override and copy values from the bundle registry
             bundle->clearComponentOverride(sceneProject->id, entityData.entity, componentType);
 
-            Entity registryEntity = bundle->getRegistryEntity(sceneId, entityData.entity);
             if (componentType == ComponentType::ModelComponent) {
                 rebuildModel(entityData, bundle->registry->getComponent<ModelComponent>(registryEntity));
             }

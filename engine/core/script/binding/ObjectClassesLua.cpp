@@ -563,6 +563,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("waveType", &Water::getWaveType, &Water::setWaveType)
         .addProperty("waveHeight", &Water::getWaveHeight, &Water::setWaveHeight)
         .addProperty("waveLength", &Water::getWaveLength, &Water::setWaveLength)
+        .addProperty("maxWaveLength", &Water::getMaxWaveLength, &Water::setMaxWaveLength)
         .addProperty("waveSpeed", &Water::getWaveSpeed, &Water::setWaveSpeed)
         .addProperty("waveDirection", &Water::getWaveDirection, &Water::setWaveDirection)
         .addProperty("waveSteepness", &Water::getWaveSteepness, &Water::setWaveSteepness)
@@ -848,6 +849,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("resolution", &Terrain::getResolution, &Terrain::setResolution)
         .addProperty("textureBaseTiles", &Terrain::getTextureBaseTiles, &Terrain::setTextureBaseTiles)
         .addProperty("textureDetailTiles", &Terrain::getTextureDetailTiles, &Terrain::setTextureDetailTiles)
+        .addProperty("baseBlendHeight", &Terrain::getBaseBlendHeight, &Terrain::setBaseBlendHeight)
         .addProperty("rootGridSize", &Terrain::getRootGridSize, &Terrain::setRootGridSize)
         .addProperty("levels", &Terrain::getLevels, &Terrain::setLevels)
         .addFunction("getTerrainComponent", &Terrain::getComponent<TerrainComponent>)
@@ -938,6 +940,10 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getRect", 
             luabridge::overload<int>(&Tilemap::getRect),
             luabridge::overload<const std::string&>(&Tilemap::getRect))
+        .addFunction("setRectAnimation",
+            luabridge::overload<int, const std::vector<int>&, const std::vector<int>&>(&Tilemap::setRectAnimation),
+            luabridge::overload<int, int, int, int>(&Tilemap::setRectAnimation))
+        .addFunction("removeRectAnimation", &Tilemap::removeRectAnimation)
         .addFunction("addTile", 
             luabridge::overload<int, const std::string&, int, Vector2, float, float>(&Tilemap::addTile),
             luabridge::overload<const std::string&, int, Vector2, float, float>(&Tilemap::addTile),
@@ -951,6 +957,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getTile", 
             luabridge::overload<int>(&Tilemap::getTile),
             luabridge::overload<const std::string&>(&Tilemap::getTile))
+        .addFunction("setTileFlip", &Tilemap::setTileFlip)
         .addProperty("reserveTiles", &Tilemap::getReserveTiles, &Tilemap::setReserveTiles)
         .addFunction("getWidth", &Tilemap::getWidth)
         .addFunction("getHeight", &Tilemap::getHeight)
@@ -1218,6 +1225,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
     luabridge::getGlobalNamespace(L)
         .deriveClass<Text, UILayout>("Text")
         .addConstructor <void (*) (Scene*), void (*) (Scene*, Entity)> ()
+        .addFunction("createText", &Text::createText)
         .addFunction("setFixedSize", &Text::setFixedSize)
         .addProperty("fixedWidth", &Text::isFixedWidth, &Text::setFixedWidth)
         .addProperty("fixedHeight", &Text::isFixedHeight, &Text::setFixedHeight)
@@ -1729,7 +1737,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
-        .beginClass<Joint2D>("Joint2D")
+        .deriveClass<Joint2D, EntityHandle>("Joint2D")
         .addConstructor <void (Scene*), void (Scene*, Entity)> ()
         .addFunction("setDistanceJoint",
             luabridge::overload<Entity, Entity>(&Joint2D::setDistanceJoint),
@@ -1743,6 +1751,14 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setWeldJoint", &Joint2D::setWeldJoint)
         .addFunction("setMotorJoint", &Joint2D::setMotorJoint)
         .addFunction("getType", &Joint2D::getType)
+        .addFunction("setLimits", &Joint2D::setLimits)
+        .addProperty("limitsEnabled", &Joint2D::isLimitsEnabled, &Joint2D::setLimitsEnabled)
+        .addProperty("limitsMin", &Joint2D::getLimitsMin)
+        .addProperty("limitsMax", &Joint2D::getLimitsMax)
+        .addProperty("motorEnabled", &Joint2D::isMotorEnabled, &Joint2D::setMotorEnabled)
+        .addProperty("motorTargetVelocity", &Joint2D::getMotorTargetVelocity, &Joint2D::setMotorTargetVelocity)
+        .addProperty("motorMaxForce", &Joint2D::getMotorMaxForce, &Joint2D::setMotorMaxForce)
+        .addFunction("getCurrentPosition", &Joint2D::getCurrentPosition)
         .addFunction("getJoint2DComponent", [] (Joint2D* self) -> Joint2DComponent& { return self->getComponent<Joint2DComponent>(); })
         .endClass();
 
@@ -2023,7 +2039,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
-        .beginClass<Joint3D>("Joint3D")
+        .deriveClass<Joint3D, EntityHandle>("Joint3D")
         .addConstructor <void (Scene*), void (Scene*, Entity)> ()
         .addFunction("setFixedJoint", &Joint3D::setFixedJoint)
         .addFunction("setDistanceJoint",

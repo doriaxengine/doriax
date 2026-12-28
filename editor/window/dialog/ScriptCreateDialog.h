@@ -44,6 +44,7 @@ private:
     std::function<void(const fs::path&, const fs::path&, const std::string&, ScriptType)> m_onCreate;
     std::function<void()> m_onCancel;
 
+    ScriptType getCreationType() const;
     std::string sanitizeClassName(const std::string& in) const;
     std::string inferClassName(const fs::path& headerPath, const std::string& fallback) const;
 

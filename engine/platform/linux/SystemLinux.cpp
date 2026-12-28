@@ -3,8 +3,11 @@
 
 #include "SystemLinux.h"
 
+#include "DesktopPaths.h"
 #include "LinuxInputRouter.h"
 #include "WindowLinux.h"
+
+#include <cstdlib>
 
 #if defined(SOKOL_VULKAN)
 #include "VulkanContext.h"
@@ -13,6 +16,10 @@
 using namespace doriax;
 
 SystemLinux::SystemLinux(LinuxInputRouter* router) : router(router) {
+#ifndef DORIAX_ASSET_PATH
+    std::error_code error;
+    DesktopPaths::enterContentFolder(std::filesystem::read_symlink("/proc/self/exe", error));
+#endif
 }
 
 int SystemLinux::getScreenWidth() {
@@ -104,8 +111,8 @@ void SystemLinux::setMousePosition(float x, float y) {
     WindowLinux::setMousePosition(x, y);
 }
 
-// An exported game ships its assets next to the executable, so the relative
-// default is right there. Running a project from outside the editor leaves the
+// An exported game ships its assets next to the executable, where the relative
+// default is right. Running a project from outside the editor leaves the
 // assets in the project directory instead, so the editor bakes absolute paths
 // in through these macros (see Generator::getPlatformCMakeConfig).
 std::string SystemLinux::getAssetPath() {
@@ -117,7 +124,18 @@ std::string SystemLinux::getAssetPath() {
 }
 
 std::string SystemLinux::getUserDataPath() {
-    return ".";
+#ifdef DORIAX_USER_DATA_PATH
+    return DORIAX_USER_DATA_PATH;
+#else
+    static const std::string path = [] {
+        const char* data = std::getenv("XDG_DATA_HOME");
+        const char* home = std::getenv("HOME");
+        // a relative one is ignored, as in the XDG specification
+        if (data && *data == '/') return DesktopPaths::makeUserDataFolder(data);
+        return DesktopPaths::makeUserDataFolder(home && *home ? std::string(home) + "/.local/share" : "");
+    }();
+    return path;
+#endif
 }
 
 std::string SystemLinux::getLuaPath() {

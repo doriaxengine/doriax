@@ -1046,11 +1046,13 @@ namespace doriax_editor {
         };
 
         // Files attached to entities as scripts, as ".ts". The plugin writes
-        // their Lua to scriptOutputPath(), as their paths in the Lua folder
+        // what it makes of them to scriptOutputPath(): Lua at their paths in
+        // the Lua folder, a .h and a .cpp at their paths in the project
         struct ScriptType {
             std::string name;
             std::vector<std::string> extensions; // as ".ts"
             std::string templateText; // a new script; $NAME is its name
+            std::string target = "lua"; // or "cpp"
         };
 
         inline void addScriptType(const ScriptType& type) {
@@ -1061,6 +1063,7 @@ namespace doriax_editor {
             info.extensions = extensions.data();
             info.extensionCount = static_cast<int>(extensions.size());
             info.templateText = type.templateText.c_str();
+            info.target = type.target.c_str();
             detail::check(detail::api()->addScriptType(detail::api()->host, &info));
         }
 
@@ -1109,9 +1112,9 @@ namespace doriax_editor {
             excludeFromExport(std::vector<std::string>{pattern});
         }
 
-        // A Lua script the plugin makes from another file, as "scripts/Box.lua"
-        // from "ts/Box.ts"; '*' stands for the same part of both. An empty
-        // source removes it
+        // A Lua or C++ script the plugin makes from another file, as
+        // "scripts/Box.lua" from "ts/Box.ts"; '*' stands for the same part of
+        // both. An empty source removes it
         inline void setScriptSource(const std::string& script, const std::string& source = "") {
             detail::check(detail::api()->setScriptSource(detail::api()->host, script.c_str(), source.c_str()));
         }

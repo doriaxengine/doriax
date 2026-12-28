@@ -47,12 +47,6 @@ editor::EntityBundle* findSharedBundle(editor::Project* project, uint32_t sceneI
     return project->isScenePlaying(sceneId) ? nullptr : project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entity));
 }
 
-// Bundle roots have no registry entity, so their components are local
-bool isSharedComponent(const editor::EntityBundle* bundle, uint32_t sceneId, Entity entity, editor::ComponentType componentType) {
-    return bundle && bundle->getRegistryEntity(sceneId, entity) != NULL_ENTITY &&
-        !bundle->hasComponentOverride(sceneId, entity, componentType);
-}
-
 }
 
 editor::RemoveComponentCmd::RemoveComponentCmd(Project* project, size_t sceneId, Entity entity, ComponentType componentType){
@@ -88,7 +82,7 @@ bool editor::RemoveComponentCmd::execute() {
 
             for (const RemoveComponentData& entityData : entities) {
                 EntityBundle* bundle = findSharedBundle(project, sceneId, entityData.entity);
-                if (!isSharedComponent(bundle, sceneId, entityData.entity, componentType)) {
+                if (!bundle || !bundle->isComponentShared(sceneId, entityData.entity, componentType)) {
                     addOwner(sceneId, entityData.entity);
                     continue;
                 }
@@ -182,7 +176,7 @@ bool editor::RemoveComponentCmd::execute() {
                 continue;
             }
 
-            if (isSharedComponent(bundle, sceneId, entityData.entity, componentType)){
+            if (bundle && bundle->isComponentShared(sceneId, entityData.entity, componentType)){
 
                 entityData.recovery = project->removeComponentFromBundle(sceneId, entityData.entity, componentType);
 

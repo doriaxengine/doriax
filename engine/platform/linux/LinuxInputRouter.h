@@ -32,7 +32,7 @@ namespace doriax {
         // X11 carries no repeat flag, so a press for a key already held is one.
         // Indexed by X keycode, which Xlib bounds to 8..255.
         bool keyHeld[256]{};
-        // Of the last press and release, to know the ones sent back
+        // Of the last ones an input method took, to know the ones sent back
         Time keyPressTime[256]{};
         Time keyReleaseTime[256]{};
         // The engine keeps seeing a continuous position while captured

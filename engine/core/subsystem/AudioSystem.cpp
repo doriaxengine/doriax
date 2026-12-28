@@ -187,7 +187,8 @@ void AudioSystem::setPaused(bool paused) {
         auto audios = scene->getComponentArray<SoundComponent>();
         for (int i = 0; i < audios->size(); i++) {
             SoundComponent& audio = audios->getComponentFromIndex(i);
-            if (audio.handle != 0) {
+            // one the game had paused stays paused
+            if (audio.handle != 0 && audio.state != SoundState::Paused) {
                 getSoloud().setPause(audio.handle, paused);
             }
         }
@@ -373,6 +374,11 @@ void AudioSystem::update(double dt){
                         continue;
                     }
 
+                    // one voice each, though the same file may play elsewhere
+                    if (audio.handle != 0){
+                        getSoloud().stop(audio.handle);
+                    }
+
                     if (use3DAudio){
                         if (audio.enableClocked){
                             audio.handle = getSoloud().play3dClocked(Engine::getDeltatime(), *audio.sample, worldPosition.x, worldPosition.y, worldPosition.z);
@@ -401,8 +407,15 @@ void AudioSystem::update(double dt){
                 audio.state = SoundState::Playing;
             }
 
+            // the voice is gone once the sound has ended
+            if (audio.state == SoundState::Playing && !getSoloud().isValidVoiceHandle(audio.handle)){
+                audio.handle = 0;
+                audio.playingTime = 0;
+                audio.state = SoundState::Stopped;
+            }
+
             if (audio.state == SoundState::Playing){
-                audio.playingTime = getSoloud().getStreamTime(audio.handle);
+                audio.playingTime = getSoloud().getStreamPosition(audio.handle);
 
                 if (audio.needUpdate){
                     getSoloud().setVolume(audio.handle, audio.volume);

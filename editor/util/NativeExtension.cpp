@@ -471,6 +471,7 @@ namespace {
         type.name = orEmpty(info->name);
         type.extensions = texts(info->extensions, info->extensionCount);
         type.templateText = orEmpty(info->templateText);
+        type.target = orEmpty(info->target);
         return extension->answer(extension->addScriptType(std::move(type)));
     }
 

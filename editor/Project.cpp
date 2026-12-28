@@ -6,6 +6,7 @@
 #include "Workspace.h"
 
 #include "EditorHost.h"
+#include "Exporter.h"
 #include "util/PluginImports.h"
 #include "util/PluginScripts.h"
 #include "util/FileUtils.h"
@@ -370,12 +371,32 @@ static bool componentHasExternalEntityRef(EntityRegistry* registry, Entity entit
     return false;
 }
 
+// A model keeps the nodes that are members, those of a file it had before are gone
+static void removeMissingModelNodes(editor::EntityBundle& bundle) {
+    std::unordered_map<Entity, Entity> members;
+    for (Entity entity : bundle.registryEntities) {
+        members[entity] = entity;
+    }
+    for (Entity entity : bundle.registryEntities) {
+        if (ModelComponent* model = bundle.registry->findComponent<ModelComponent>(entity)) {
+            editor::ProjectUtils::copyModelNodes(ModelComponent(*model), *model, members);
+        }
+    }
+}
+
 void editor::Project::remapEntityProperties(EntityRegistry* registry, const std::vector<Entity>& entities, const std::unordered_map<Entity, Entity>& entityMap, bool clearUnmapped) {
     if (!clearUnmapped && entityMap.empty()) {
         return;
     }
     for (Entity entity : entities) {
         for (ComponentType componentType : Catalog::findComponents(registry, entity)) {
+            // a bundle's file can name nodes the model no longer has
+            if (clearUnmapped && componentType == ComponentType::ModelComponent) {
+                ModelComponent& model = registry->getComponent<ModelComponent>(entity);
+                ProjectUtils::copyModelNodes(ModelComponent(model), model, entityMap);
+                continue;
+            }
+
             uint64_t updateFlags = 0;
 
             for (auto& [propertyName, property] : Catalog::findEntityProperties(registry, entity, componentType)) {
@@ -434,11 +455,12 @@ editor::Project::Project(){
 
     // a logic graph or a plugin's script runs the Lua written from it
     LuaBinding::setScriptPathResolver([this](const std::string& path) -> std::optional<std::string> {
-        if (!path.empty() && !Util::isLuaFile(path) && !Util::isLogicGraphFile(path) && !PluginScripts::find(path)) {
-            Out::error("%s has no Lua: no plugin makes it, so its plugin may be off or untrusted", path.c_str());
+        const std::string problem = checkScriptOutput({ScriptType::LUA, path});
+        if (!problem.empty()) {
+            Out::error("%s", problem.c_str());
             return std::nullopt;
         }
-        if (!Util::isLogicGraphFile(path) && !PluginScripts::find(path))
+        if (!Util::isLogicGraphFile(path) && !PluginScripts::isLua(path))
             return std::string();
         return FileUtils::pathToGenericUtf8(resolveLuaSource(FileUtils::pathFromUtf8(path)));
     });
@@ -545,6 +567,12 @@ bool editor::Project::remapRelativeString(const fs::path& oldRelative, const fs:
     return true;
 }
 
+// a logic graph or a plugin's script, also of one that is off, names its class
+static std::string movedClassName(const std::string& className, const std::string& from, const std::string& to) {
+    auto nameOf = [](const std::string& path) { return editor::Factory::toIdentifier(fs::path(path).stem().string()); };
+    return !editor::Util::isScriptFile(to) && className == nameOf(from) ? nameOf(to) : className;
+}
+
 bool editor::Project::remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::path& oldRelative,
                                             const fs::path& newRelative) {
     bool changed = false;
@@ -552,10 +580,7 @@ bool editor::Project::remapScriptEntryPaths(ScriptEntry& scriptEntry, const fs::
     if (!scriptEntry.path.empty()) {
         std::string updatedPath;
         if (remapRelativeString(oldRelative, newRelative, scriptEntry.path, updatedPath)) {
-            // a logic graph's or a plugin script's file names its script
-            if ((Util::isLogicGraphFile(updatedPath) || PluginScripts::find(updatedPath)) && scriptEntry.className == fs::path(scriptEntry.path).stem().string()) {
-                scriptEntry.className = fs::path(updatedPath).stem().string();
-            }
+            scriptEntry.className = movedClassName(scriptEntry.className, scriptEntry.path, updatedPath);
             scriptEntry.path = updatedPath;
             changed = true;
         }
@@ -1579,25 +1604,8 @@ namespace {
         return readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
     }
 
-    // keys above a line, nearest first, up to its components
-    std::vector<std::string> parentKeys(const std::string& text, const YamlLine& line) {
-        std::vector<std::string> keys;
-        size_t column = line.keyColumn;
-        size_t start = line.start;
-        while (start > 0 && column > 0) {
-            const YamlLine previous = previousYamlLine(text, start);
-            start = previous.start;
-            if (previous.hasKey && previous.keyColumn < column) {
-                keys.push_back(previous.key);
-                if (previous.key == "components") break;
-                column = previous.keyColumn;
-            }
-        }
-        return keys;
-    }
-
-    // the raw value of a sibling key, empty without one
-    std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
+    // the line of a sibling key
+    bool findSibling(const std::string& text, const YamlLine& line, const std::string& key, YamlLine& sibling) {
         auto isKey = [&](const YamlLine& other) {
             return other.hasKey && other.keyColumn == line.keyColumn && other.key == key;
         };
@@ -1605,17 +1613,36 @@ namespace {
         for (size_t start = line.end + 1; start < text.size(); ) {
             const YamlLine next = readYamlLine(text, start);
             if (next.indent < line.keyColumn) break;
-            if (next.indent == line.keyColumn && isKey(next)) return text.substr(next.valueStart, next.end - next.valueStart);
+            if (next.indent == line.keyColumn && isKey(next)) {
+                sibling = next;
+                return true;
+            }
             start = next.end + 1;
         }
         // before it, back to the "- " line the map starts on
         for (size_t start = line.start; line.indent == line.keyColumn && start > 0; ) {
             const YamlLine previous = previousYamlLine(text, start);
             start = previous.start;
-            if (previous.indent <= line.keyColumn && isKey(previous)) return text.substr(previous.valueStart, previous.end - previous.valueStart);
+            if (previous.indent <= line.keyColumn && isKey(previous)) {
+                sibling = previous;
+                return true;
+            }
             if (previous.indent < line.keyColumn) break;
         }
-        return "";
+        return false;
+    }
+
+    // its value, empty without one
+    std::string siblingValue(const std::string& text, const YamlLine& line, const std::string& key) {
+        YamlLine sibling;
+        if (!findSibling(text, line, key, sibling)) return "";
+        // others may write it in quotes or with a comment
+        const std::string value = text.substr(sibling.valueStart, sibling.end - sibling.valueStart);
+        try {
+            return YAML::Load(value).Scalar();
+        } catch (const YAML::Exception&) {
+            return value;
+        }
     }
 
     enum class ScalarFind { FOUND, KEY, UNREADABLE };
@@ -1686,11 +1713,154 @@ namespace {
         return ScalarFind::FOUND;
     }
 
+    // a key or value as is: no mark, comment or space around it
+    bool isPlainScalar(const std::string& scalar) {
+        static const std::string marks = " #!&*?%@`|>'\"{}[],";
+        return !scalar.empty() && marks.find(scalar[0]) == std::string::npos && scalar.back() != ' ' && scalar.find(" #") == std::string::npos;
+    }
+
+    // a line as yaml-cpp writes it: quotes only where needed, no comments, nothing that goes on
+    bool isEmittedLine(const std::string& text, const YamlLine& line) {
+        const std::string value = text.substr(line.valueStart, line.end - line.valueStart);
+        if (value == "{}" || value == "[]") return true;
+        if (!line.hasKey && line.keyColumn == line.indent) return value.empty();
+        if (line.hasKey && !isPlainScalar(line.key)) return false;
+        if (value.empty()) return true;
+        if (value[0] == '[') return value.back() == ']' && value.find_first_of("{'#") == std::string::npos;
+
+        Scalar scalar;
+        if (findScalar(text, line, line.valueStart, scalar) != ScalarFind::FOUND) return false;
+        std::string decoded;
+        if (scalar.quoted) return decodeQuoted(value.substr(1, value.size() - 2), decoded) && emitScalar(decoded, false) == value;
+        return isPlainScalar(value);
+    }
+
+    // keys above a line, nearest first, up to its components;
+    // readable is cleared at one that yaml-cpp writes otherwise
+    std::vector<std::string> parentKeys(const std::string& text, const YamlLine& line, bool& readable) {
+        std::vector<std::string> keys;
+        size_t column = line.keyColumn;
+        size_t start = line.start;
+        while (start > 0 && column > 0) {
+            const YamlLine previous = previousYamlLine(text, start);
+            start = previous.start;
+            if (previous.keyColumn >= column) continue;
+            readable = readable && isEmittedLine(text, previous);
+            if (previous.hasKey) {
+                keys.push_back(previous.key);
+                if (previous.key == "components") break;
+                column = previous.keyColumn;
+            }
+        }
+        return keys;
+    }
+
+    // what a node holds, each value on its line
+    void emitBlocks(YAML::Emitter& out, const YAML::Node& node) {
+        if (node.IsMap()) {
+            out << YAML::BeginMap;
+            for (const auto& entry : node) {
+                out << YAML::Key << entry.first.Scalar() << YAML::Value;
+                emitBlocks(out, entry.second);
+            }
+            out << YAML::EndMap;
+        } else if (node.IsSequence()) {
+            out << YAML::BeginSeq;
+            for (const auto& item : node) emitBlocks(out, item);
+            out << YAML::EndSeq;
+        } else {
+            out << node.Scalar();
+        }
+    }
+
     // the keys whose values name files, as loaded scenes remap
     bool isPathKey(const std::string& key) {
         static const std::set<std::string> keys = {"path", "paths", "headerPath", "filename", "font", "boldFont",
             "italicFont", "boldItalicFont", "meshPath", "name", "text"};
         return keys.count(key) > 0;
+    }
+
+    // the root of a path key's value, as loaded scenes: not
+    // script values, tracks or bundles
+    bool findPathRoot(const std::string& text, const YamlLine& line, const std::vector<std::string>& parents, PathRoot& root) {
+        const std::string parent = parents.empty() ? std::string() : parents[0];
+        auto above = [&](const char* key) { return std::find(parents.begin(), parents.end(), key) != parents.end(); };
+        if (above("properties")) return false;
+        if (line.key == "name") {
+            root = PathRoot::MATERIAL;
+            return parent == "material";
+        }
+        if (line.key == "text") return siblingValue(text, line, "richText") == "true";
+        if (parent == "scripts" || parent == "cppScripts") {
+            const std::string type = siblingValue(text, line, "type");
+            root = (parent == "scripts" && (type == "lua" || type == "script_lua")) ? PathRoot::LUA : PathRoot::PROJECT;
+            return line.key == "path" || line.key == "headerPath";
+        }
+        if (line.key == "headerPath" || parent == "bundle") return false;
+        return line.key != "path" || !above("animationTracksMapping");
+    }
+
+    // the files that scene or bundle text names, each with its root
+    void visitFilesInText(std::string text, const std::function<void(const std::string&, PathRoot)>& visit) {
+        bool emitted = isEmittedText(text);
+        for (size_t start = 0; emitted && start < text.size(); ) {
+            const YamlLine line = readYamlLine(text, start);
+            emitted = isEmittedLine(text, line);
+            start = line.end + 1;
+        }
+        if (!emitted) {
+            YAML::Emitter blocks;
+            emitBlocks(blocks, YAML::Load(text));
+            text = blocks.c_str();
+        }
+        // the keys over a line, as parentKeys is slow for all of them
+        std::vector<YamlLine> above;
+        for (size_t start = 0; start < text.size(); ) {
+            const YamlLine line = readYamlLine(text, start);
+            start = line.end + 1;
+            while (!above.empty() && above.back().keyColumn >= line.keyColumn) above.pop_back();
+            if (line.hasKey) above.push_back(line);
+            // an item of a list is a value of its key
+            const bool item = line.keyColumn > line.indent;
+            if (above.empty() || (!line.hasKey && !item) || line.valueStart >= line.end) continue;
+            const YamlLine& owner = above.back();
+            const bool shader = owner.key == "shader" || owner.key.find("Shader") != std::string::npos;
+            if (!shader && !isPathKey(owner.key)) continue;
+
+            std::vector<std::string> parents;
+            for (auto it = above.rbegin() + 1; it != above.rend(); ++it) {
+                parents.push_back(it->key);
+                if (it->key == "components") break;
+            }
+            const std::string parent = parents.empty() ? std::string() : parents[0];
+            // the shaders that were drawn, as saved
+            if (parent == "shaderKeys") continue;
+            PathRoot root = PathRoot::ASSETS;
+            if (shader || (owner.key == "path" && parent == "bundle")) root = PathRoot::PROJECT;
+            else if (!findPathRoot(text, owner, parents, root)) continue;
+
+            const std::string written = text.substr(line.valueStart, line.end - line.valueStart);
+            std::vector<std::string> values = {written};
+            if (written[0] == '"' || written[0] == '[') {
+                const YAML::Node node = YAML::Load(written);
+                values = node.IsSequence() ? node.as<std::vector<std::string>>() : std::vector<std::string>{node.Scalar()};
+            }
+            for (std::string& value : values) {
+                if (owner.key == "text") {
+                    visitTagValues(value, "font", "", [&](std::string& font) { visit(font, root); return false; });
+                    visitTagValues(value, "img", "[/img]", [&](std::string& image) {
+                        if (image.find('.') != std::string::npos) visit(image, root);
+                        return false;
+                    });
+                    continue;
+                }
+                if (shader && (!editor::Util::isShaderFile(value) || editor::ProjectUtils::isEngineShader(value))) continue;
+                if (owner.key == "name" && !editor::Util::isMaterialFile(value)) continue;
+                // what old versions wrote: 'a\b.lua' on Windows, "a.svg?svgScale=2"
+                if (parent == "scripts" || parent == "cppScripts") std::replace(value.begin(), value.end(), '\\', '/');
+                visit(TextureData::parseSvgScalePath(value), root);
+            }
+        }
     }
 
     // a move in scene or bundle text, false if it can't read it
@@ -1711,10 +1881,14 @@ namespace {
         auto visit = [&](size_t pos) -> size_t {
             const size_t newline = (pos > 0) ? text.rfind('\n', pos - 1) : std::string::npos;
             const YamlLine line = readYamlLine(text, (newline == std::string::npos) ? 0 : newline + 1);
+            if (!isEmittedLine(text, line)) {
+                readable = false;
+                return line.end;
+            }
             if (!line.hasKey) {
                 // yaml-cpp writes lists of paths in flow style
-                const std::vector<std::string> parents = parentKeys(text, line);
-                readable = parents.empty() || !isPathKey(parents[0]);
+                const std::vector<std::string> parents = parentKeys(text, line, readable);
+                if (!parents.empty() && isPathKey(parents[0])) readable = false;
                 return line.end;
             }
             if (!isPathKey(line.key)) {
@@ -1735,22 +1909,10 @@ namespace {
                 return line.end;
             }
 
-            // as loaded scenes: not script values, tracks or bundles
             std::vector<std::string> parents;
             auto rootOf = [&](PathRoot& root) {
-                parents = parentKeys(text, line);
-                const std::string parent = parents.empty() ? std::string() : parents[0];
-                auto above = [&](const char* key) { return std::find(parents.begin(), parents.end(), key) != parents.end(); };
-                if (above("properties")) return false;
-                if (line.key == "name") return parent == "material";
-                if (line.key == "text") return siblingValue(text, line, "richText") == "true";
-                if (parent == "scripts" || parent == "cppScripts") {
-                    const std::string type = siblingValue(text, line, "type");
-                    root = (parent == "scripts" && (type == "lua" || type == "script_lua")) ? PathRoot::LUA : PathRoot::PROJECT;
-                    return line.key == "path" || line.key == "headerPath";
-                }
-                if (line.key == "headerPath" || parent == "bundle") return false;
-                return line.key != "path" || !above("animationTracksMapping");
+                parents = parentKeys(text, line, readable);
+                return findPathRoot(text, line, parents, root);
             };
 
             std::string updated = value;
@@ -1788,6 +1950,17 @@ namespace {
                 return scalar.end;
             }
             edits.push_back({scalar.begin, scalar.end, replacement});
+
+            YamlLine classLine;
+            const bool script = !parents.empty() && (parents[0] == "scripts" || parents[0] == "cppScripts");
+            if (script && line.key == "path" && findSibling(text, line, "className", classLine)) {
+                const std::string className = siblingValue(text, line, "className");
+                const std::string moved = movedClassName(className, value, updated);
+                if (moved != className) {
+                    readable = readable && isEmittedLine(text, classLine);
+                    edits.push_back({classLine.valueStart, classLine.end, emitScalar(moved, false)});
+                }
+            }
             return scalar.end;
         };
 
@@ -1797,6 +1970,7 @@ namespace {
             pos = text.find(name, next);
         }
 
+        std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
         for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
             text.replace(it->begin, it->end - it->begin, it->replacement);
         }
@@ -1891,7 +2065,8 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     if (isDir || Util::isBundleFile(extension)) remapEntityBundleFilePath(from, to);
     if (isDir || Util::isMaterialFile(extension)) remapMaterialFilePath(from, to);
     if (isDir || Util::isSceneFile(extension)) remapSceneFilePath(from, to);
-    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension) || PluginScripts::find(extension)) remapScriptFilePath(from, to);
+    // of any file, it may be the script of a plugin that is off
+    remapScriptFilePath(from, to);
     debugger.renameSourceBreakpoints(SourceMaps::sourceKey(getProjectPath() / from), SourceMaps::sourceKey(getProjectPath() / to));
     if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from) || SpriteSheet::isSheetFile(to) ||
             isPluginImportSource(from) || isPluginImportSource(to)) {
@@ -1965,7 +2140,7 @@ bool editor::Project::canRewriteClosedFiles(const std::vector<std::pair<std::fil
             files.push_back(from);
         }
         // only a load renames these: bundle instances, sheet frames,
-        // shader keys, logic graph scripts and plugin imports
+        // shader keys, logic graph scripts, plugin imports
         for (const fs::path& file : files) {
             const std::string extension = file.extension().string();
             if (Util::isBundleFile(extension) || SpriteSheet::isSheetFile(file) || Util::isShaderFile(extension) ||
@@ -2113,6 +2288,7 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
         invalidateSource(scenes[i]);
         // what the generator reads of a closed scene
         for (SceneScriptSource& script : scenes[i].cppScripts) {
+            const std::string oldPath = FileUtils::pathToGenericUtf8(script.path);
             for (fs::path* path : {&script.path, &script.headerPath}) {
                 std::string value = FileUtils::pathToGenericUtf8(*path);
                 if (!value.empty() && remap(value, PathRoot::PROJECT)) {
@@ -2120,6 +2296,7 @@ void editor::Project::rewriteClosedFiles(const std::filesystem::path& from, cons
                     scriptsChanged = true;
                 }
             }
+            script.className = movedClassName(script.className, oldPath, FileUtils::pathToGenericUtf8(script.path));
         }
     }
     if (scriptsChanged) {
@@ -3714,6 +3891,7 @@ bool editor::Project::reloadModelFile(const fs::path& modelPath, bool synchronou
     if (synchronous) {
         Engine::setAsyncLoading(false);
     }
+    const auto movedBundleParts = std::make_shared<ModelLoadCmd::BundleParts>();
     for (const auto& [sceneProject, users] : reloads) {
         std::shared_ptr<MeshSystem> meshSystem = sceneProject->scene->getSystem<MeshSystem>();
         meshSystem->reloadFoliageMesh(filename);
@@ -3722,8 +3900,9 @@ bool editor::Project::reloadModelFile(const fs::path& modelPath, bool synchronou
 
         for (Entity entity : users) {
             const ModelComponent& model = sceneProject->scene->getComponent<ModelComponent>(entity);
-            CommandHandle::get(sceneProject->id)->addCommandNoMerge(
-                new ModelLoadCmd(this, sceneProject->id, entity, model.filename, model.mergeStaticMeshes));
+            ModelLoadCmd* reload = new ModelLoadCmd(this, sceneProject->id, entity, model.filename, model.mergeStaticMeshes);
+            reload->setMovedBundleParts(movedBundleParts);
+            CommandHandle::get(sceneProject->id)->addCommandNoMerge(reload);
         }
     }
     Engine::setAsyncLoading(wasAsync);
@@ -3752,7 +3931,8 @@ fs::path editor::Project::applyModelReloads(bool synchronous) {
     return waiting;
 }
 
-void editor::Project::importFbxModels() {
+bool editor::Project::importFbxModels() {
+    bool loadable = true;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(getAssetsPath(), fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
@@ -3765,10 +3945,11 @@ void editor::Project::importFbxModels() {
             it.disable_recursion_pending();
             continue;
         }
-        if (FbxImporter::isFbxFile(it->path()) && it->is_regular_file(ec)) {
-            importFbxModel(it->path());
+        if (FbxImporter::isFbxFile(it->path()) && it->is_regular_file(ec) && !importFbxModel(it->path())) {
+            loadable = false;
         }
     }
+    return loadable;
 }
 
 bool editor::Project::areFbxImportsPaused() const {
@@ -4186,11 +4367,12 @@ void editor::Project::reloadTextureFile(const std::string& path) {
 
     // a texture set again loads the file anew
     const auto reload = [&](std::string& assetPath) { return assetPath == path; };
-    for (SceneProject& sceneProject : scenes) {
-        if (sceneProject.scene && visitAssetPathsInRegistry(sceneProject.scene, reload)) {
+    forEachLoadedScene([&](SceneProject& sceneProject) {
+        if (visitAssetPathsInRegistry(sceneProject.scene, reload)) {
+            sceneProject.scene->getSystem<RenderSystem>()->needReloadTerrainLayers(path);
             sceneProject.needUpdateRender = true;
         }
-    }
+    });
     for (auto& [bundlePath, bundle] : entityBundles) {
         if (bundle.registry) {
             visitAssetPathsInRegistry(bundle.registry.get(), reload);
@@ -5136,6 +5318,15 @@ const std::vector<std::filesystem::path>& editor::Project::getScriptDirs() const
     return scriptDirs;
 }
 
+std::vector<std::filesystem::path> editor::Project::getBuildScriptDirs() const{
+    std::vector<fs::path> dirs = scriptDirs;
+    std::error_code ec;
+    for (const fs::path& made : getScriptOutputPaths(true)) {
+        if (fs::is_directory(made, ec)) dirs.push_back(made.lexically_relative(getProjectPath()));
+    }
+    return dirs;
+}
+
 void editor::Project::setCxxStandard(int standard){
     this->cxxStandard = sanitizeCxxStandard(standard);
 }
@@ -5204,6 +5395,13 @@ std::vector<editor::NativePluginInfo> editor::Project::collectEnabledPlugins(boo
             }
             continue;
         }
+        if (warnInvalid) {
+            for (const std::string& warning : plugin.warnings) {
+                Out::warning("Plugin %s: %s %s",
+                    FileUtils::pathToGenericUtf8(NativePlugins::getProjectRelativePath(plugin.dir, getProjectPath())).c_str(),
+                    NativePlugins::descriptorName, warning.c_str());
+            }
+        }
         plugins.push_back(std::move(plugin));
     }
     return plugins;
@@ -5227,6 +5425,7 @@ void editor::Project::setCapacities(const SceneMaxValues& capacities){
     this->capacities.maxSubmeshes = raised(capacities.maxSubmeshes, MAX_SUBMESHES);
     this->capacities.maxTilemapTilesRect = raised(capacities.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT);
     this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
+    this->capacities.maxTilemapFrames = raised(capacities.maxTilemapFrames, MAX_TILEMAP_FRAMES);
     this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
     this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
     this->capacities.maxContainerBoxes = raised(capacities.maxContainerBoxes, MAX_CONTAINER_BOXES);
@@ -5319,15 +5518,25 @@ std::filesystem::path editor::Project::resolveLuaSource(const std::filesystem::p
     const std::string path = FileUtils::pathToGenericUtf8(luaRelative);
     if (Util::isLogicGraphFile(path))
         return ProjectUtils::buildLogicScript(this, resolveLuaPath(luaRelative));
-    if (PluginScripts::find(path)) {
+    PluginScripts::Type type;
+    if (PluginScripts::find(path, &type) && !type.cpp) {
         const fs::path relative = normalizeToLuaRelative(resolveLuaPath(luaRelative));
-        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(), relative) : fs::path();
+        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative) : fs::path();
     }
     return resolveLuaPath(luaRelative);
 }
 
 std::filesystem::path editor::Project::normalizeToLuaRelative(const std::filesystem::path& path) const{
     return normalizeAgainstRoot(getLuaPath(), path);
+}
+
+std::filesystem::path editor::Project::resolveScriptHeader(const std::filesystem::path& path, const std::filesystem::path& headerPath) const{
+    PluginScripts::Type type;
+    if (PluginScripts::find(FileUtils::pathToGenericUtf8(path), &type) && type.cpp) {
+        const fs::path relative = normalizeToProjectRelative(path);
+        return Util::isSafeRelativePath(relative) ? PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, true) : fs::path();
+    }
+    return headerPath.empty() || headerPath.is_absolute() ? headerPath : getProjectPath() / headerPath;
 }
 
 bool editor::Project::isInsideScriptDirs(const std::filesystem::path& path) const{
@@ -6935,6 +7144,7 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         const TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
         maxValues.maxTilemapTilesRect = std::max(maxValues.maxTilemapTilesRect, tilemap.numTilesRect);
         maxValues.maxTilemapTiles = std::max(maxValues.maxTilemapTiles, tilemap.numTiles);
+        maxValues.maxTilemapFrames = std::max(maxValues.maxTilemapFrames, tilemap.numFrames);
     }
 
     auto bodies2d = registry->getComponentArray<Body2DComponent>();
@@ -7033,17 +7243,12 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         const std::vector<Entity> foliage = meshSystem->getFoliageEntities(terrains->getEntity(i));
         shaderEntities.insert(shaderEntities.end(), foliage.begin(), foliage.end());
     }
-    // Nor are the nodes of a model the scene has only the file of
-    auto models = scene->getComponentArray<ModelComponent>();
-    for (size_t i = 0; i < models->size(); ++i) {
-        const ModelComponent& model = models->getComponentFromIndex(i);
-        if (ProjectUtils::hasUntrackedModelEntities(scene, model, sceneProject->entities)) {
-            ProjectUtils::collectModelEntities(scene, model, shaderEntities);
-        }
-    }
+    // Nor are the nodes a model builds as it loads
+    const std::vector<Entity> modelNodes = ProjectUtils::getUnlistedModelNodes(scene, shaderEntities);
+    shaderEntities.insert(shaderEntities.end(), modelNodes.begin(), modelNodes.end());
+    std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
     // Nor are the entities scripts create during Play; the editor's own are in the system pool
     if (includeRuntimeEntities) {
-        const std::unordered_set<Entity> listed(shaderEntities.begin(), shaderEntities.end());
         for (Entity entity : scene->getEntityList()) {
             if (EntityManager::isUserEntity(entity) && listed.count(entity) == 0) {
                 shaderEntities.push_back(entity);
@@ -7276,9 +7481,10 @@ void editor::Project::buildStandaloneShaderCache() {
     // the generated main.cpp registers every scene stack, so any of them can be loaded
     std::set<ShaderKey> shaderKeys;
     for (const auto& sceneProject : getScenes()) {
-        shaderKeys.insert(sceneProject.shaderKeys.begin(), sceneProject.shaderKeys.end());
+        std::set<ShaderKey> sceneKeys = sceneProject.shaderKeys;
         // stored keys are only as new as the last save of that scene
-        collectSceneShaderKeys(&sceneProject, shaderKeys);
+        collectSceneShaderKeys(&sceneProject, sceneKeys);
+        shaderKeys.insert(sceneKeys.begin(), sceneKeys.end());
     }
 
     if (loadingSettings.splash.enabled) {
@@ -7307,14 +7513,27 @@ void editor::Project::invalidateCustomShader(const std::string& shader) {
     }
 }
 
+void editor::Project::forEachLoadedScene(const std::function<void(SceneProject&)>& visit) {
+    for (SceneProject& sceneProject : scenes) {
+        if (sceneProject.scene)
+            visit(sceneProject);
+    }
+
+    std::scoped_lock lock(playSessionMutex);
+    if (activePlaySession) {
+        for (const auto& entry : activePlaySession->runtimeScenes) {
+            if (entry.ownedRuntime && entry.runtime && entry.runtime->scene)
+                visit(*entry.runtime);
+        }
+    }
+}
+
 void editor::Project::flagCustomShaderUsers(const std::string* shader) {
     // graph previews draw outside the project scenes
     if (GraphEditorWindow* graphEditor = editor::getEditorHost().getGraphEditorWindow())
         graphEditor->reloadPreviews();
 
-    auto invalidate = [shader](SceneProject& sceneProject) {
-        if (!sceneProject.scene)
-            return;
+    forEachLoadedScene([shader](SceneProject& sceneProject) {
         Scene* scene = sceneProject.scene;
 
         // a slot draws with its own shader, else the scene default
@@ -7374,21 +7593,30 @@ void editor::Project::flagCustomShaderUsers(const std::string* shader) {
             scene->getSystem<RenderSystem>()->needReloadPostProcess();
             sceneProject.needUpdateRender = true;
         }
+    });
+}
+
+std::set<std::string> editor::Project::getTerrainImages() {
+    std::set<std::string> images;
+    const auto add = [&images](const Texture& texture) {
+        if (!texture.isFramebuffer() && !texture.getPath().empty())
+            images.insert(texture.getPath());
     };
-
-    for (auto& sceneProject : getScenes()) {
-        invalidate(sceneProject);
-    }
-
-    // Play runs copies of child scenes and layers, which are not in the project's list
-    std::scoped_lock lock(playSessionMutex);
-    if (activePlaySession) {
-        for (const auto& entry : activePlaySession->runtimeScenes) {
-            if (entry.ownedRuntime && entry.runtime) {
-                invalidate(*entry.runtime);
-            }
+    forEachLoadedScene([&](SceneProject& sceneProject) {
+        auto terrains = sceneProject.scene->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); i++) {
+            TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            add(terrain.heightMap);
+            add(terrain.materialMap);
+            for (const Texture& blendMap : terrain.blendMaps)
+                add(blendMap);
+            for (const TerrainFoliageLayer& layer : terrain.foliageLayers)
+                add(layer.densityMap);
+            for (TerrainSurfaceLayer& layer : terrain.surfaceLayers)
+                forEachTerrainLayerTexture(layer, add);
         }
-    }
+    });
+    return images;
 }
 
 bool editor::Project::reloadChangedTextures() {
@@ -7398,7 +7626,10 @@ bool editor::Project::reloadChangedTextures() {
         if (now < nextTextureRound)
             return false;
         nextTextureRound = now + std::chrono::seconds(1);
-        textureChecks = Texture::getLoadedFiles();
+        const std::vector<std::string> loaded = Texture::getLoadedFiles();
+        std::set<std::string> files = getTerrainImages();
+        files.insert(loaded.begin(), loaded.end());
+        textureChecks.assign(files.begin(), files.end());
         // files no longer loaded are forgotten
         for (auto it = textureFileTimes.begin(); it != textureFileTimes.end();) {
             if (std::binary_search(textureChecks.begin(), textureChecks.end(), it->first))
@@ -7426,10 +7657,20 @@ bool editor::Project::reloadChangedTextures() {
 
         // one that fails to read is tried again when it changes
         known->second = time;
+        // what the brushes write is already in memory
+        const bool terrain = getTerrainImages().count(file) > 0;
+        if (terrain && TerrainMapFileWriter::get().wrote(resolveAssetPath(FileUtils::pathFromUtf8(file)), time))
+            continue;
+
         bool reshaped = false;
         reloaded = Texture::reloadFile(file, reshaped);
         if (reshaped)
             flagTextureUsers(file);
+        // terrains keep the pixels of their maps
+        if (terrain) {
+            reloadTextureFile(file);
+            reloaded = true;
+        }
         break;
     }
 
@@ -7443,9 +7684,7 @@ bool editor::Project::reloadChangedTextures() {
 }
 
 void editor::Project::flagTextureUsers(const std::string& path) {
-    auto flag = [&path](SceneProject& sceneProject) {
-        if (!sceneProject.scene)
-            return;
+    forEachLoadedScene([&path](SceneProject& sceneProject) {
         Scene* scene = sceneProject.scene;
 
         // transparency picks the pipeline, the size a sprite's quad
@@ -7479,21 +7718,7 @@ void editor::Project::flagTextureUsers(const std::string& path) {
             if (points.texture.getPath() == path)
                 points.needReload = true;
         }
-    };
-
-    for (SceneProject& sceneProject : scenes) {
-        flag(sceneProject);
-    }
-
-    // and the copies Play runs of child scenes and layers
-    std::scoped_lock lock(playSessionMutex);
-    if (activePlaySession) {
-        for (const auto& entry : activePlaySession->runtimeScenes) {
-            if (entry.ownedRuntime && entry.runtime) {
-                flag(*entry.runtime);
-            }
-        }
-    }
+    });
 }
 
 Entity editor::Project::getSceneCamera(const SceneProject* sceneProject) const {
@@ -7578,6 +7803,17 @@ void editor::Project::cleanupPlaySession(const std::shared_ptr<PlaySession>& ses
         if (entry.ownedRuntime) {
             deleteSceneProject(runtime);
             delete runtime;
+        }
+    }
+}
+
+// the next Play may paint others under the same ids
+void editor::Project::forgetPlayTextures(const PlaySession& session) const {
+    for (const std::string& id : TextureDataPool::getDataIds()) {
+        // the editor's own windows keep theirs
+        if (!session.dataTextures.count(id) && id.rfind("editor:", 0) != 0) {
+            TextureDataPool::invalidate(id);
+            TexturePool::invalidate(id);
         }
     }
 }
@@ -8700,6 +8936,8 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     Engine::setMouseMode(MouseMode::NORMAL);
     // a game may have changed these
     Engine::setAsyncLoading(true);
+    Engine::setUseDegrees(true);
+    AudioSystem::setGlobalVolume(1.0f);
     // a scene being edited loads faster than a playing one
     Engine::setResourceLoadingBudget(100.0f);
     applyTextStyles(textStyles);
@@ -8823,8 +9061,9 @@ void editor::Project::resetConfigs() {
     //createNewScene("New Scene");
 }
 
-std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScripts() const {
+std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScripts(bool reportUnmade) const {
     std::unordered_set<std::string> uniquePaths;
+    std::unordered_set<std::string> madeHeaders;
     std::vector<SceneScriptSource> mergedScripts;
 
     auto merge = [&](const SceneScriptSource& script) {
@@ -8841,14 +9080,30 @@ std::vector<editor::SceneScriptSource> editor::Project::collectAllSceneCppScript
             return;
         }
 
+        const std::string scriptPath = FileUtils::pathToGenericUtf8(script.path);
+        const std::string problem = checkScriptOutput({ScriptType::CPP, scriptPath, script.headerPath.string()});
+        if (!problem.empty()) {
+            if (reportUnmade) Out::error("%s", problem.c_str());
+            return;
+        }
+
         SceneScriptSource merged = script;
+        const fs::path headerPath = resolveScriptHeader(script.path, script.headerPath);
+        if (PluginScripts::isCpp(scriptPath)) {
+            merged.headerPath = headerPath.lexically_relative(getProjectPath());
+            // its class would be made and deleted twice
+            const std::string made = FileUtils::pathToGenericUtf8(merged.headerPath);
+            if (!madeHeaders.insert(made).second) {
+                if (reportUnmade) Out::error("Cannot use %s: another script is made into %s too. Rename one of them.", scriptPath.c_str(), made.c_str());
+                return;
+            }
+            merged.path = fs::path(merged.headerPath).replace_extension(".cpp");
+            // the header can have all the code
+            if (!fs::exists(getProjectPath() / merged.path)) merged.path = merged.headerPath;
+        }
 
         // scene data can predate the last header edit, and only one scene contributes each script
-        fs::path headerPath = merged.headerPath;
-        if (headerPath.is_relative()) {
-            headerPath = getProjectPath() / headerPath;
-        }
-        if (!merged.headerPath.empty()) {
+        if (!headerPath.empty()) {
             const auto parsed = ScriptParser::parseScriptProperties(headerPath);
             if (!parsed) {
                 return;
@@ -9283,6 +9538,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
 
             // entities are still live, so the decode also removes components added during play
             auto entitiesNode = sceneProject->playStateSnapshot["entities"];
+            const std::unordered_set<Entity> modelNodes(sceneProject->playModelNodes.begin(), sceneProject->playModelNodes.end());
             std::vector<Entity> playStartOrder;
             size_t insertAt = 0;
             for (const auto& entityNode : entitiesNode) {
@@ -9292,6 +9548,9 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
                 // A script can destroy entities while playing and the decode recreates them, but
                 // only the tracked list makes them visible to the editor again
                 for (Entity entity : restored) {
+                    if (modelNodes.count(entity)) {
+                        continue;
+                    }
                     auto it = std::find(sceneProject->entities.begin(), sceneProject->entities.end(), entity);
                     if (it != sceneProject->entities.end()) {
                         insertAt = std::distance(sceneProject->entities.begin(), it) + 1;
@@ -9307,6 +9566,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             ProjectUtils::sortTransformsByEntityOrder(sceneProject->scene, playStartOrder);
             ProjectUtils::sortEntitiesByTransformOrder(sceneProject->scene, sceneProject->entities);
             restoreTrackKeys(sceneProject->scene, sceneProject->playStateKeys);
+            ProjectUtils::reloadLostModelMeshes(sceneProject->scene);
 
             // the cleanup below would destroy overlays a detached view made while playing
             if (sceneProject->sceneRender) {
@@ -9325,6 +9585,7 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
             CommandHandle::get(sceneProject->id)->endPlay();
             sceneProject->playStateKeys.clear();
             sceneProject->playStateEntities.clear();
+            sceneProject->playModelNodes.clear();
         }
         restorePlayBundleEntities(sceneProject);
 
@@ -9517,7 +9778,6 @@ bool editor::Project::createTempProject(std::string projectName, bool deleteIfEx
         return false;
     }
 
-    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     return true;
 }
 
@@ -9829,7 +10089,6 @@ bool editor::Project::saveProjectToPath(const std::filesystem::path& path) {
     if (!isTempProject() && editor::getEditorHost().recordsRecentProjects()){
         AppSettings::setLastProjectPath(path);
     }
-    LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
     editor::getEditorHost().updateResourcesPath();
 
     return true;
@@ -9937,7 +10196,6 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
             copyEngineApiToProject();
         }
         updateDebuggerAccess();
-        LuaBinding::setLuaRoots({FileUtils::pathToUtf8(getScriptOutputPath())});
 
         editor::getEditorHost().updateResourcesPath();
 
@@ -9957,6 +10215,9 @@ bool editor::Project::loadProject(const std::filesystem::path path, bool updateL
         }
 
         Out::info("Project loaded successfully: \"%s\"", projectPath.string().c_str());
+
+        // opened by the user, not to run or export it
+        missingFilesWait = updateLastOpened;
         return true;
 
     } catch (const YAML::Exception& e) {
@@ -10074,11 +10335,8 @@ static bool canDerive2DShaderKeys(const editor::SceneProject& project) {
     return hasDrawable;
 }
 
-bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
-    // a renamed path changes no key of a scene that was never drawn
-    if (sceneProject->temporary) {
-        return sceneProject->shaderKeysStale;
-    }
+// so collectSceneShaderKeys finds all the scene needs as it is
+static bool hasDrawnAll(const editor::SceneProject* sceneProject) {
     auto meshSystem = sceneProject->scene->getSystem<MeshSystem>();
     bool keysComplete = !sceneProject->needUpdateRender && sceneProject->scene->getSystem<RenderSystem>()->isAllLoaded() &&
         !meshSystem->hasPendingAsyncModelLoads() && !meshSystem->hasPendingFoliageUpdates();
@@ -10093,7 +10351,46 @@ bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject)
         const ModelComponent& model = models->getComponentFromIndex(i);
         keysComplete = model.filename.empty() || model.loadedFilename == MeshSystem::getModelFilenameKey(model.filename);
     }
-    return !keysComplete && (sceneProject->shaderKeysStale || sceneProject->isModified) && !canDerive2DShaderKeys(*sceneProject);
+    return keysComplete;
+}
+
+bool editor::Project::wouldSaveStaleShaderKeys(const SceneProject* sceneProject) const {
+    // a renamed path changes no key of a scene that was never drawn
+    if (sceneProject->temporary) {
+        return sceneProject->shaderKeysStale;
+    }
+    return (sceneProject->shaderKeysStale || sceneProject->isModified) && !hasDrawnAll(sceneProject) && !canDerive2DShaderKeys(*sceneProject);
+}
+
+std::set<ShaderKey> editor::Project::findUnusedShaderKeys() const {
+    std::set<ShaderKey> used, unused;
+    for (const SceneProject& sceneProject : scenes) {
+        const bool known = sceneProject.scene && sceneProject.playState == ScenePlayState::STOPPED && hasDrawnAll(&sceneProject);
+        for (ShaderKey key : sceneProject.shaderKeys) {
+            (known ? unused : used).insert(ShaderPool::normalizeKey(key));
+        }
+        // alone, as its fog and sky add variants of every mesh in the set
+        std::set<ShaderKey> sceneKeys;
+        collectSceneShaderKeys(&sceneProject, sceneKeys);
+        used.insert(sceneKeys.begin(), sceneKeys.end());
+    }
+    for (ShaderKey key : used) {
+        for (ShaderKey variant : Exporter::getPairedShaderKeys(key)) unused.erase(variant);
+    }
+    return unused;
+}
+
+void editor::Project::forgetShaderKeys(const std::set<ShaderKey>& shaderKeys) {
+    for (SceneProject& sceneProject : scenes) {
+        for (auto it = sceneProject.shaderKeys.begin(); it != sceneProject.shaderKeys.end();) {
+            if (shaderKeys.count(ShaderPool::normalizeKey(*it))) {
+                it = sceneProject.shaderKeys.erase(it);
+                sceneProject.isModified = true;
+            } else {
+                ++it;
+            }
+        }
+    }
 }
 
 void editor::Project::saveScene(uint32_t sceneId, std::function<void(bool)> callback) {
@@ -10399,7 +10696,7 @@ bool editor::Project::hasMissingSceneSources() const {
 
 // Scenes the editor never saved or played, like one created outside it.
 // All of them when a file may be newer than its source, as after a git pull
-void editor::Project::writeSceneSources(bool onlyMissing, std::string* withoutLua) {
+void editor::Project::writeSceneSources(bool onlyMissing, std::string* unmade) {
     for (SceneProject& sceneProject : scenes) {
         if (onlyMissing && generator.hasSceneSource(sceneProject.id, sceneProject.name, getProjectInternalPath())) {
             continue;
@@ -10418,7 +10715,7 @@ void editor::Project::writeSceneSources(bool onlyMissing, std::string* withoutLu
             probe.reset(createRuntimeCloneFromSource(&sceneProject));
             syncSheetSprites(probe->scene);
             writeSceneSource(probe.get());
-            if (withoutLua && withoutLua->empty()) *withoutLua = findScriptWithoutLua(probe->scene);
+            if (unmade && unmade->empty()) *unmade = findUnmadeScript(probe->scene);
             // what the generator and the shader cache read of it, as the file is now
             updateSceneCppScripts(probe.get());
             sceneProject.cppScripts = probe->cppScripts;
@@ -10455,7 +10752,7 @@ void editor::Project::configureGenerator() {
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
     generator.setPlugins(collectEnabledPlugins(false));
     generator.setTextStyles(textStyles);
-    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
+    generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
 }
 
 void editor::Project::updateGeneratedSources() {
@@ -10486,12 +10783,12 @@ void editor::Project::markGeneratedSourcesDirty() {
     generatedSourcesDirty.store(true);
 }
 
-bool editor::Project::writeGeneratedSources(bool allScenes, std::string* withoutLua) {
+bool editor::Project::writeGeneratedSources(bool allScenes, std::string* unmade) {
     if (isAnyScenePlaying()) {
         return false;
     }
     try {
-        writeSceneSources(!allScenes, withoutLua);
+        writeSceneSources(!allScenes, unmade);
         configureGenerator();
     } catch (const std::exception& e) {
         Out::error("Failed to update generated sources: %s", e.what());
@@ -10659,11 +10956,6 @@ AABB editor::Project::getEntityWorldAABB(Scene* scene, Entity entity, Scene* mai
                 aabb = transform.modelMatrix * AABB(-center.x, -center.y, 0, layout.width-center.x, layout.height-center.y, 0);
             }
         }
-    }else if (showsGuides && signature.test(scene->getComponentId<Bone2DComponent>())){
-        // the kite the scene view draws, so a click on it picks the bone
-        const float length = scene->getComponent<Bone2DComponent>(entity).length;
-        const float half = std::max(std::fabs(length) * 0.12f, 3.0f);
-        aabb = scene->getComponent<Transform>(entity).modelMatrix * AABB(std::min(length, 0.0f), -half, 0, std::max(length, 0.0f), half, 0);
     }else if (showsGuides && hasShownIcon(scene, entity)){
         Transform& transform = scene->getComponent<Transform>(entity);
         float size = 16.0f;
@@ -11339,44 +11631,82 @@ std::filesystem::path editor::Project::getProjectPath() const{
     return projectPath;
 }
 
-std::filesystem::path editor::Project::getScriptOutputPath() const{
-    return getProjectInternalPath() / "scripts";
+std::filesystem::path editor::Project::getScriptOutputPath(const std::string& plugin) const{
+    return getProjectInternalPath() / "scripts" / plugin;
 }
 
-std::string editor::Project::findScriptWithoutLua(EntityRegistry* also) const{
-    auto find = [](EntityRegistry* registry) -> std::string {
+std::vector<std::filesystem::path> editor::Project::getScriptOutputPaths(bool cpp) const{
+    std::vector<fs::path> paths;
+    for (const std::string& plugin : PluginScripts::getPlugins(cpp)) paths.push_back(getScriptOutputPath(plugin));
+    return paths;
+}
+
+std::string editor::Project::checkScriptOutput(const ScriptEntry& script) const{
+    const std::string& path = script.path;
+    const bool cpp = script.type == ScriptType::CPP;
+    const bool own = cpp ? (!script.headerPath.empty() || Util::isScriptFile(path)) : (Util::isLuaFile(path) || Util::isLogicGraphFile(path));
+    if (path.empty() || own) return {};
+    const std::string missing = path + " has no " + (cpp ? "C++" : "Lua");
+    PluginScripts::Type made;
+    if (!PluginScripts::find(path, &made) || made.cpp != cpp) {
+        return missing + ": no plugin makes it, so its plugin may be off or untrusted";
+    }
+    const fs::path file = cpp ? getProjectPath() / path : resolveLuaPath(path);
+    const fs::path output = cpp ? resolveScriptHeader(path, {}) : resolveLuaSource(path);
+    std::error_code ec;
+    if (fs::is_regular_file(output, ec) || !fs::exists(file, ec)) return {};
+    return missing + " yet: plugin " + made.plugin + " writes it to " + FileUtils::pathToUtf8(output);
+}
+
+std::string editor::Project::findUnmadeScript(EntityRegistry* also) const{
+    auto find = [this](EntityRegistry* registry) -> std::string {
         auto scriptsArray = registry->getComponentArray<ScriptComponent>();
         for (size_t i = 0; i < scriptsArray->size(); i++) {
             for (const ScriptEntry& entry : scriptsArray->getComponentFromIndex(i).scripts) {
-                if (entry.type == ScriptType::LUA && !entry.path.empty() && !Util::isLuaFile(entry.path) &&
-                    !Util::isLogicGraphFile(entry.path) && !PluginScripts::find(entry.path))
-                    return entry.path;
+                const std::string problem = checkScriptOutput(entry);
+                if (!problem.empty()) return problem;
             }
         }
         return {};
     };
     for (const SceneProject& sceneProject : scenes) {
-        const std::string path = sceneProject.scene ? find(sceneProject.scene) : std::string();
-        if (!path.empty()) return path;
+        const std::string problem = sceneProject.scene ? find(sceneProject.scene) : std::string();
+        if (!problem.empty()) return problem;
     }
     for (const auto& [bundlePath, bundle] : entityBundles) {
-        const std::string path = bundle.registry ? find(bundle.registry.get()) : std::string();
-        if (!path.empty()) return path;
+        const std::string problem = bundle.registry ? find(bundle.registry.get()) : std::string();
+        if (!problem.empty()) return problem;
     }
     return also ? find(also) : std::string();
 }
 
-// the Lua of a moved or deleted script, or folder
+// what plugins made of a moved or deleted script, or folder
 void editor::Project::removeScriptOutput(const fs::path& path) const{
-    const fs::path relative = normalizeToLuaRelative(getProjectPath() / path).lexically_normal();
-    if (!Util::isSafeRelativePath(relative) || relative.empty() || relative == ".") return;
+    const fs::path file = getProjectPath() / path;
     std::error_code ec;
-    if (fs::is_directory(getScriptOutputPath() / relative, ec)) {
-        fs::remove_all(getScriptOutputPath() / relative, ec);
-    } else if (PluginScripts::find(FileUtils::pathToGenericUtf8(path))) {
-        const fs::path script = PluginScripts::getOutput(getScriptOutputPath(), relative);
-        fs::remove(script, ec);
-        fs::remove(fs::path(script).concat(".map"), ec);
+    // the record has the types of plugins that are off too
+    std::vector<PluginScripts::Type> types;
+    for (const auto& [plugin, targets] : PluginImports::read(projectPath).scripts) {
+        for (const auto& [extension, target] : targets) types.push_back({"", extension, plugin, "", target == "cpp"});
+    }
+    for (const PluginScripts::Type& type : types) {
+        const bool cpp = type.cpp;
+        const fs::path relative = cpp ? normalizeToProjectRelative(file) : normalizeToLuaRelative(file).lexically_normal();
+        if (!Util::isSafeRelativePath(relative) || relative == ".") continue;
+        const fs::path folder = getScriptOutputPath(type.plugin) / relative;
+        if (fs::is_directory(folder, ec)) {
+            // scripts of the other kind, from another root, may share it
+            std::vector<fs::path> made;
+            for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string extension = it->path().extension().string();
+                if (!it->is_directory(ec) && (extension == ".lua" || extension == ".map") != cpp) made.push_back(it->path());
+            }
+            for (const fs::path& output : made) fs::remove(output, ec);
+        } else if (PluginScripts::isOfType(FileUtils::pathToGenericUtf8(path), type.extension)) {
+            const fs::path output = PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, cpp);
+            fs::remove(output, ec);
+            fs::remove(cpp ? fs::path(output).replace_extension(".cpp") : fs::path(output).concat(".map"), ec);
+        }
     }
 }
 
@@ -11385,8 +11715,11 @@ std::filesystem::path editor::Project::resolveLuaChunk(const std::string& chunk)
     const fs::path inLua = resolveLuaPath(relative);
     std::error_code ec;
     if (fs::is_regular_file(inLua, ec)) return inLua;
-    const fs::path made = resolveAgainstRoot(getScriptOutputPath(), relative);
-    return fs::is_regular_file(made, ec) ? made : inLua;
+    for (const fs::path& root : getScriptOutputPaths(false)) {
+        const fs::path made = resolveAgainstRoot(root, relative);
+        if (fs::is_regular_file(made, ec)) return made;
+    }
+    return inLua;
 }
 
 std::filesystem::path editor::Project::getProjectInternalPath() const{
@@ -11398,8 +11731,8 @@ std::filesystem::path editor::Project::getImportPath() const{
 }
 
 fs::path editor::Project::getUserDataPath() const{
-    // One player's progress, not project content. At the assets root, as a standalone
-    // build has it, every playtest would leave a modified file in the working tree.
+    // One player's progress, not project content: among the assets, every playtest
+    // would leave a modified file in the working tree.
     const fs::path path = getProjectInternalPath() / "user" / "rundata";
     std::error_code ec;
     fs::create_directories(path, ec);
@@ -11751,12 +12084,8 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
         // C++ scripts: keep existing behavior
         if (scriptEntry.type == ScriptType::CPP) {
 
-            if (scriptEntry.headerPath.empty()) continue;
-
-            fs::path fullPath = scriptEntry.headerPath;
-            if (fullPath.is_relative()) {
-                fullPath = getProjectPath() / fullPath;
-            }
+            const fs::path fullPath = resolveScriptHeader(scriptEntry.path, scriptEntry.headerPath);
+            if (fullPath.empty()) continue;
 
             std::vector<ScriptProperty> parsedProperties;
             if (!inMemoryContent.empty() && fullPath.string() == fs::path(inMemoryPath).string()) {
@@ -11792,7 +12121,7 @@ bool editor::Project::updateScriptProperties(SceneProject* sceneProject, Entity 
             // a plugin's script has none until its Lua is written, which the
             // code editor watches for, nor while its plugin does not run
             std::error_code ec;
-            if (!Util::isLuaFile(fullPath.string()) || (PluginScripts::find(scriptEntry.path) && !fs::is_regular_file(fullPath, ec))) continue;
+            if (!Util::isLuaFile(fullPath.string()) || (PluginScripts::isLua(scriptEntry.path) && !fs::is_regular_file(fullPath, ec))) continue;
 
             ScriptEntry parsedEntry = scriptEntry;
 
@@ -12301,6 +12630,7 @@ bool editor::Project::loadBundleFile(const std::filesystem::path& filepath) {
     try {
         YAML::Node node = TextEncoding::loadYamlFile(getProjectPath() / filepath);
         Stream::decodeEntitySelection(node, bundle.registry.get(), &bundle.registryEntities);
+        removeMissingModelNodes(bundle);
         entityBundles.emplace(filepath, std::move(bundle));
         return true;
     } catch (const std::exception& e) {
@@ -12376,6 +12706,75 @@ std::vector<std::filesystem::path> editor::Project::findProjectFiles(const std::
 
 std::vector<std::filesystem::path> editor::Project::findBundleFiles() const {
     return findProjectFiles(&Util::isBundleFile);
+}
+
+std::vector<std::string> editor::Project::findMissingFiles() const {
+    std::map<std::pair<PathRoot, std::string>, std::vector<std::string>> named;
+    for (const auto& [position, scenePath] : unresolvedScenes) {
+        named[{PathRoot::PROJECT, FileUtils::pathToGenericUtf8(scenePath)}] = {"project.yaml"};
+    }
+    auto collect = [&](const fs::path& file, const std::string& unsaved) {
+        std::ifstream stream(getProjectPath() / file, std::ios::binary);
+        std::string text = !unsaved.empty() ? unsaved : std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+        const std::string source = FileUtils::pathToGenericUtf8(file);
+        try {
+            visitFilesInText(text, [&](const std::string& path, PathRoot root) {
+                std::vector<std::string>& sources = named[{root, path}];
+                if (sources.empty() || sources.back() != source) sources.push_back(source);
+            });
+        } catch (const YAML::Exception& e) {
+            Out::warning("The files that %s names are not checked: %s", source.c_str(), e.what());
+        }
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        if (sceneProject.filepath.empty()) continue;
+        collect(sceneProject.filepath, sceneProject.scene && sceneProject.isModified ? YAML::Dump(Stream::encodeSceneProject(this, &sceneProject)) : "");
+    }
+    for (const fs::path& bundlePath : findBundleFiles()) {
+        const EntityBundle* bundle = getEntityBundle(bundlePath);
+        collect(bundlePath, bundle && bundle->isModified ? YAML::Dump(encodeEntityBundleNode(bundlePath)) : "");
+    }
+
+    std::vector<std::string> missing;
+    for (const auto& [file, sources] : named) {
+        const auto& [root, name] = file;
+        const bool asset = root == PathRoot::ASSETS;
+        // a sheet's image is made from the sheet
+        const std::string sheet = asset ? SpriteSheet::getSheetPath(name) : std::string();
+        const fs::path path = FileUtils::pathFromUtf8(TextEncoding::legacyToUtf8(sheet.empty() ? name : sheet));
+        const fs::path fullPath = asset ? resolveAssetPath(path) : root == PathRoot::LUA ? resolveLuaPath(path) : getProjectPath() / path;
+        std::error_code ec;
+        const bool found = name.empty() || name.find("://") != std::string::npos || fs::exists(fullPath, ec) || (asset && fs::exists(getImportPath() / path, ec));
+        if (found) continue;
+        const std::string others = sources.size() > 1 ? " and " + std::to_string(sources.size() - 1) + " more" : "";
+        missing.push_back(FileUtils::pathToGenericUtf8(normalizeToProjectRelative(fullPath)) + " (" + sources.front() + others + ")");
+    }
+    std::sort(missing.begin(), missing.end());
+    return missing;
+}
+
+bool editor::Project::waitsForMissingFiles() const {
+    return missingFilesWait;
+}
+
+void editor::Project::reportMissingFiles() {
+    missingFilesWait = false;
+    const std::vector<std::string> missing = findMissingFiles();
+    for (const std::string& file : missing) {
+        Out::warning("Missing file: %s", file.c_str());
+    }
+    if (!missing.empty()) {
+        editor::getEditorHost().registerAlert("Missing Files", "These files were not found:\n\n" + shortenMissingFiles(missing));
+    }
+}
+
+std::string editor::Project::shortenMissingFiles(const std::vector<std::string>& files) {
+    std::string text;
+    for (size_t i = 0; i < std::min<size_t>(files.size(), 10); i++) {
+        text += (i ? "\n" : "") + files[i];
+    }
+    return files.size() > 10 ? text + "\nand " + std::to_string(files.size() - 10) + " more, in the Output window" : text;
 }
 
 void editor::Project::saveEntityBundleToDisk(const std::filesystem::path& filepath) {
@@ -12581,6 +12980,7 @@ std::vector<Entity> editor::Project::importEntityBundle(SceneProject* sceneProje
                 bundle.registry->clear();
                 bundle.registryEntities.clear();
                 Stream::decodeEntitySelection(fileNode, bundle.registry.get(), &bundle.registryEntities);
+                removeMissingModelNodes(bundle);
                 bundle.source = EntityBundle::Source{fileNode, SHA1::hash(YAML::Dump(fileNode)), time};
             }
         } catch (const std::exception& e) {
@@ -12981,7 +13381,8 @@ bool editor::Project::unimportEntityBundle(SceneProject* sceneProject, const std
     return true;
 }
 
-bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity parent, bool createItself){
+bool editor::Project::addEntityToBundle(uint32_t sceneId, const std::vector<Entity>& entities, Entity parent, bool createItself){
+    const Entity entity = entities.front();
     SceneProject* sceneProject = getScene(sceneId);
     if (!sceneProject){
         return false;
@@ -13042,7 +13443,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
     // In that case the entity will be a top-level member under root
 
     // Encode the entity (preserve original for entity ID collection)
-    YAML::Node nodeOriginal = Stream::encodeEntity(entity, scene, nullptr, sceneProject);
+    YAML::Node nodeOriginal = Stream::encodeEntitySelection(entities, scene, nullptr, sceneProject);
     YAML::Node nodeRegData = clearEntitiesNode(YAML::Clone(nodeOriginal));
 
     // Don't add nested bundle children to parent bundle's registry
@@ -13052,7 +13453,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
     }
 
     // Decode into registry
-    std::vector<Entity> regEntities = Stream::decodeEntity(nodeRegData, bundle->registry.get(), &bundle->registryEntities);
+    std::vector<Entity> regEntities = Stream::decodeEntitySelection(nodeRegData, bundle->registry.get(), &bundle->registryEntities);
     if (regEntities.empty()) {
         Out::error("Failed to decode entity into bundle registry");
         return false;
@@ -13067,7 +13468,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
 
     // Position in registry if parent has a registry entity
     if (registryParent != NULL_ENTITY) {
-        ProjectUtils::moveEntityOrderByTransform(bundle->registry.get(), bundle->registryEntities, regEntities[0], registryParent, 0, false);
+        ProjectUtils::moveEntityOrderByTransform(bundle->registry.get(), bundle->registryEntities, regEntities[0], registryParent);
     }
 
     // Remap the newly decoded registry entities: references to an existing member or
@@ -13113,10 +13514,10 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
 
             if ((otherSceneId != sceneId) || (instance.instanceId != instanceId) || createItself) {
 
-                YAML::Node nodeData = Stream::encodeEntity(regEntities[0], bundle->registry.get());
-                newOtherEntities = Stream::decodeEntity(nodeData, otherScene->scene, &otherScene->entities);
+                YAML::Node nodeData = Stream::encodeEntitySelection(getTopLevelEntities(bundle->registry.get(), regEntities), bundle->registry.get());
+                newOtherEntities = Stream::decodeEntitySelection(nodeData, otherScene->scene, &otherScene->entities);
                 if (hasTransform && !newOtherEntities.empty()) {
-                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent, 0, false);
+                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent);
                 }
 
                 // For nested bundles, import the bundle contents for this instance too
@@ -13135,7 +13536,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, Entity entity, Entity 
                 }
 
                 if (hasTransform && !newOtherEntities.empty()) {
-                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent, 0, false);
+                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent);
                 }
             }
 
@@ -13777,6 +14178,21 @@ void editor::Project::cleanupEntityBundlesForScene(uint32_t sceneId){
     }
 }
 
+// To or from a bundle's registry, its entity references with them
+static void copyBundleProperties(EntityRegistry* source, Entity sourceEntity, EntityRegistry* target, Entity targetEntity,
+        editor::ComponentType componentType, std::vector<std::string> properties, const std::unordered_map<Entity, Entity>& entityMap) {
+    if (properties.empty()) {
+        editor::Catalog::copyComponent(source, sourceEntity, target, targetEntity, componentType);
+    }
+    for (const auto& property : properties) {
+        if (editor::Catalog::copyPropertyValue(source, sourceEntity, target, targetEntity, componentType, property)) {
+            properties.clear();
+            break;
+        }
+    }
+    editor::Project::remapEntityPropertiesInComponent(target, targetEntity, componentType, properties, entityMap);
+}
+
 bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, ComponentType componentType, std::vector<std::string> properties, bool changeItself){
     // Stop takes back what is edited while playing
     if (isScenePlaying(sceneId)) {
@@ -13822,15 +14238,8 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
             // (and the other instances) untouched.
             bundle->setComponentOverride(sceneId, entity, componentType);
         } else {
-            if (properties.size() == 0){
-                Catalog::copyComponent(getScene(sceneId)->scene, entity, registry, registryEntity, componentType);
-            }else{
-                for (const auto& property : properties) {
-                    Catalog::copyPropertyValue(getScene(sceneId)->scene, entity, registry, registryEntity, componentType, property);
-                }
-            }
-            // Remap entity references from scene-local IDs to registry IDs.
-            remapEntityPropertiesInComponent(registry, registryEntity, componentType, properties, localToRegistry);
+            // Entity references go from scene-local IDs to registry IDs.
+            copyBundleProperties(getScene(sceneId)->scene, entity, registry, registryEntity, componentType, properties, localToRegistry);
 
             std::vector<uint32_t> staleBundleScenes;
             for (auto& [otherSceneId, sceneInstances] : bundle->instances) {
@@ -13855,20 +14264,12 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
                             if (otherScene->isVisible){
                                 otherScene->needUpdateRender = true;
                             }
-                            // Copy from registry (with correct registry IDs) to target scene
-                            if (properties.size() == 0){
-                                Catalog::copyComponent(registry, registryEntity, otherScene->scene, otherEntity, componentType);
-                            }else{
-                                for (const auto& property : properties) {
-                                    Catalog::copyPropertyValue(registry, registryEntity, otherScene->scene, otherEntity, componentType, property);
-                                }
-                            }
-                            // Remap entity references from registry IDs to target-local IDs
+                            // Copy from registry (with correct registry IDs) to target-local IDs
                             std::unordered_map<Entity, Entity> registryToOtherLocal;
                             for (const auto& member : instance.members) {
                                 registryToOtherLocal[member.registryEntity] = member.localEntity;
                             }
-                            remapEntityPropertiesInComponent(otherScene->scene, otherEntity, componentType, properties, registryToOtherLocal);
+                            copyBundleProperties(registry, registryEntity, otherScene->scene, otherEntity, componentType, properties, registryToOtherLocal);
                         }
                     }
                 }
@@ -13882,6 +14283,50 @@ bool editor::Project::bundlePropertyChanged(uint32_t sceneId, Entity entity, Com
     bundle->isModified = true;
 
     return true;
+}
+
+void editor::Project::bundleModelNodesChanged(uint32_t sceneId, Entity entity){
+    EntityBundle* bundle = getEntityBundle(findEntityBundlePathFor(sceneId, entity));
+    const Entity registryEntity = bundle ? bundle->getRegistryEntity(sceneId, entity) : NULL_ENTITY;
+    // the bundle may have lost the model that this instance keeps
+    ModelComponent* shared = registryEntity != NULL_ENTITY ? bundle->registry->findComponent<ModelComponent>(registryEntity) : nullptr;
+    if (!shared || isScenePlaying(sceneId)) {
+        return;
+    }
+
+    removeMissingModelNodes(*bundle);
+    const ModelComponent& model = getScene(sceneId)->scene->getComponent<ModelComponent>(entity);
+    if (model.filename == shared->filename) {
+        std::unordered_map<Entity, Entity> localToRegistry;
+        for (const auto& member : bundle->getInstance(sceneId, entity)->members) {
+            localToRegistry[member.localEntity] = member.registryEntity;
+        }
+        ProjectUtils::copyModelNodes(model, *shared, localToRegistry);
+    }
+
+    for (const auto& [otherSceneId, sceneInstances] : bundle->instances) {
+        SceneProject* otherScene = getScene(otherSceneId);
+        for (const EntityBundle::Instance& instance : sceneInstances) {
+            const Entity otherEntity = bundle->getLocalEntity(otherSceneId, instance.instanceId, registryEntity);
+            ModelComponent* otherModel = otherScene && otherScene->scene ? otherScene->scene->findComponent<ModelComponent>(otherEntity) : nullptr;
+            if (!otherModel || (otherSceneId == sceneId && otherEntity == entity)) {
+                continue;
+            }
+            // one with a file of its own and nodes of its own
+            if (otherModel->filename != shared->filename && otherScene->scene->getSystem<MeshSystem>()->hasModelParts(*otherModel)) {
+                continue;
+            }
+
+            std::unordered_map<Entity, Entity> registryToLocal;
+            for (const auto& member : instance.members) {
+                registryToLocal[member.registryEntity] = member.localEntity;
+            }
+            ProjectUtils::destroyUntrackedModelNodes(otherScene->scene, *otherModel, otherScene->entities);
+            ProjectUtils::copyModelNodes(*shared, *otherModel, registryToLocal);
+            otherModel->loadedFilename.clear();
+            otherModel->needUpdateModel = true;
+        }
+    }
 }
 
 bool editor::Project::bundleNameChanged(uint32_t sceneId, Entity entity, std::string name, bool changeItself){
@@ -14544,12 +14989,12 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
             return;
         }
 
-        std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts();
+        std::vector<SceneScriptSource> mergedCppScripts = collectAllSceneCppScripts(true);
         std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
         std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
         generator.setPlugins(playPlugins);
         generator.setTextStyles(textStyles);
-        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
+        generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
         }
@@ -14619,7 +15064,12 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 }
 
                 // only here, the scene can be edited until now
+                // with the nodes that models built as they loaded
+                const size_t listedEntities = sceneProject->entities.size();
+                sceneProject->playModelNodes = ProjectUtils::getUnlistedModelNodes(sceneProject->scene, sceneProject->entities);
+                sceneProject->entities.insert(sceneProject->entities.end(), sceneProject->playModelNodes.begin(), sceneProject->playModelNodes.end());
                 sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
+                sceneProject->entities.resize(listedEntities);
                 CommandHandle::get(sceneId)->beginPlay();
                 sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
                 // Play reuses the edit-time Scene, so anything alive now is authored or engine
@@ -14627,6 +15077,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 const std::vector<Entity> aliveBeforePlay = sceneProject->scene->getEntityList();
                 sceneProject->playStateEntities = std::set<Entity>(aliveBeforePlay.begin(), aliveBeforePlay.end());
                 keepPlayBundleInstances(sceneProject);
+                session->dataTextures = TextureDataPool::getDataIds();
 
                 std::vector<PlayRuntimeScene> runtimeScenesToInitialize;
                 {
@@ -15749,6 +16200,7 @@ void editor::Project::stop(uint32_t sceneId) {
 
             if (startupSucceeded) {
                 finalizeStop(mainSceneProject, runtimeScenes, playShaderKeys, session->started);
+                forgetPlayTextures(*session);
             } else {
                 cleanupPlaySession(session);
                 SceneManager::clearAll();
@@ -15818,12 +16270,12 @@ void editor::Project::startDebugRun(uint32_t sceneId) {
         }
     }
     // and the closed ones as their files are now
-    std::string withoutLua = findScriptWithoutLua();
+    std::string unmade = findUnmadeScript();
     debugScene = sceneId;
-    const bool written = withoutLua.empty() && writeGeneratedSources(true, &withoutLua);
+    const bool written = unmade.empty() && writeGeneratedSources(true, &unmade);
     debugScene = 0;
-    if (!withoutLua.empty()) {
-        Out::error("Cannot debug: %s has no Lua: no plugin makes it, so its plugin may be off or untrusted", withoutLua.c_str());
+    if (!unmade.empty()) {
+        Out::error("Cannot debug: %s", unmade.c_str());
         return;
     }
     if (!written) {
@@ -15884,7 +16336,9 @@ bool editor::Project::isDebugging() const {
 }
 
 editor::SourceMaps& editor::Project::getSourceMaps() {
-    sourceMaps.setRoots({getLuaPath(), getScriptOutputPath()});
+    std::vector<fs::path> roots = getScriptOutputPaths(false);
+    roots.insert(roots.begin(), getLuaPath());
+    sourceMaps.setRoots(roots);
     return sourceMaps;
 }
 

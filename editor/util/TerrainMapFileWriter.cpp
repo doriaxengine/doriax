@@ -60,6 +60,16 @@ size_t TerrainMapFileWriter::failedCount(){
     return failedJobs.size();
 }
 
+bool TerrainMapFileWriter::wrote(const fs::path& path, fs::file_time_type time){
+    std::unique_lock<std::mutex> lock(mutex);
+    const std::string file = path.string();
+    if (jobs.count(file) || failedJobs.count(file) || writingPath == file){
+        return true;
+    }
+    auto written = writtenTimes.find(file);
+    return written != writtenTimes.end() && written->second == time;
+}
+
 void TerrainMapFileWriter::moved(const fs::path& from, const fs::path& to){
     std::unique_lock<std::mutex> lock(mutex);
     const fs::path source = from.lexically_normal();
@@ -163,9 +173,13 @@ void TerrainMapFileWriter::run(){
             // Out marshals to the main thread when called from a worker.
             Out::error("Failed to write terrain map %s — the edit is kept in memory and the write will be retried on the next save", path.c_str());
         }
+        std::error_code ec;
+        const fs::file_time_type time = fs::last_write_time(path, ec);
 
         lock.lock();
-        if (!written && jobs.find(path) == jobs.end()){
+        if (written){
+            writtenTimes[path] = time;
+        }else if (jobs.find(path) == jobs.end()){
             failedJobs[path] = std::move(job);
         }
         writingPath.clear();

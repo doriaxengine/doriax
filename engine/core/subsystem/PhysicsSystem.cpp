@@ -51,6 +51,12 @@ namespace {
     }
 
 #ifdef DORIAX_PHYSICS_2D
+    // the motor speed that ends a step inside the limits
+    float getSpeedInLimits(float speed, float position, float lower, float upper, float step){
+        const float fastest = std::abs(speed);
+        return std::clamp(speed, std::clamp((lower - position) / step, -fastest, fastest), std::clamp((upper - position) / step, -fastest, fastest));
+    }
+
     // moved since physics placed it, Box2D does not own Z
     bool movedXY(const Transform& transform, const Body2DComponent& body){
         return transform.worldPosition.x != body.syncedPosition.x || transform.worldPosition.y != body.syncedPosition.y;
@@ -2435,6 +2441,8 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     settings.mMotionQuality = getBody3DMotionQualityToJolt(body.motionQuality);
     settings.mIsSensor = body.sensor;
     settings.mGravityFactor = body.gravityFactor;
+    settings.mFriction = std::max(body.friction, 0.0f);
+    settings.mRestitution = body.restitution;
     settings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(body.allowedDOFs);
 
     JPH::BodyInterface &body_interface = getBodyInterface3D();
@@ -3181,6 +3189,11 @@ bool PhysicsSystem::loadBody2D(Entity entity){
         }else{
             bodyDef.type = b2_dynamicBody;
         }
+        bodyDef.linearDamping = std::max(body.linearDamping, 0.0f);
+        bodyDef.angularDamping = std::max(body.angularDamping, 0.0f);
+        bodyDef.gravityScale = body.gravityScale;
+        bodyDef.motionLocks.angularZ = body.fixedRotation;
+        bodyDef.isBullet = body.bullet;
         bodyDef.userData = reinterpret_cast<void*>((uint64_t)entity);
         // where its entity is, readable before the first step
         if (Transform* transform = scene->findComponent<Transform>(entity)){
@@ -3189,6 +3202,10 @@ bool PhysicsSystem::loadBody2D(Entity entity){
         }
 
         body.body = b2CreateBody(world2D, &bodyDef);
+        if (!b2Body_IsValid(body.body)){
+            return false;
+        }
+
         body.previousTransform = b2Body_GetTransform(body.body);
         body.followingPosition = false;
         body.followingRotation = false;
@@ -3840,7 +3857,7 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
     settings.mUserData = entity;
     settings.mNumIterations = std::max(softBody.iterations, 1u);
     settings.mLinearDamping = std::max(softBody.damping, 0.0f);
-    settings.mFriction = softBody.friction;
+    settings.mFriction = std::max(softBody.friction, 0.0f);
     settings.mRestitution = softBody.restitution;
     settings.mPressure = softBody.pressure;
     settings.mGravityFactor = softBody.gravityFactor;
@@ -4123,7 +4140,7 @@ void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBod
         motion->SetGravityFactor(softBody.gravityFactor);
         motion->SetVertexRadius(std::max(softBody.vertexRadius, 0.0f));
         motion->SetFacesDoubleSided(softBody.pressure <= 0.0f);
-        body.SetFriction(softBody.friction);
+        body.SetFriction(std::max(softBody.friction, 0.0f));
         body.SetRestitution(softBody.restitution);
 
         const JPH::RMat44 center = body.GetCenterOfMassTransform();
@@ -4341,7 +4358,6 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
 
     for (size_t i = 0; i < order.size(); i++){
         Ragdoll3DPart& part = ragdoll.parts[order[i]];
-        part.body = (int)i;
         Transform* boneTransform = scene->findComponent<Transform>(part.entity);
         Entity current = boneTransform ? boneTransform->parent : NULL_ENTITY;
         for (int hops = 0; current != NULL_ENTITY && current != entity && part.parent < 0 && hops < 64; hops++){
@@ -4355,17 +4371,12 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         }
     }
 
-    // shapes in the model's units, posed in the rest pose
+    // shapes in the model's units
     const float scale = maxScaleXYZ(absScale(transform->worldScale));
-    JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
-    settings->mSkeleton = new JPH::Skeleton();
-    settings->mParts.resize(order.size());
-    std::vector<JPH::Mat44> restPose(order.size());
+    std::vector<JPH::ShapeRefC> shapes(ragdoll.parts.size());
     float volume = 0.0f;
-    for (size_t i = 0; i < order.size(); i++){
-        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
-        settings->mSkeleton->AddJoint(part.bone, part.parent >= 0 ? ragdoll.parts[part.parent].body : -1);
-
+    for (int p : order){
+        const Ragdoll3DPart& part = ragdoll.parts[p];
         JPH::ShapeSettings::ShapeResult result;
         if (part.shape == Ragdoll3DShape::BOX){
             // a flat box still needs a volume for its mass
@@ -4383,6 +4394,34 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
             Log::error("Cannot create the shape of 3D ragdoll part '%s': %s", part.bone.c_str(), result.GetError().c_str());
             return false;
         }
+        shapes[p] = result.Get();
+        volume += shapes[p]->GetVolume();
+    }
+
+    // one piece: parts with none above them hang from the heaviest
+    auto root = order.begin();
+    for (auto p = order.begin(); p != order.end(); ++p){
+        if (ragdoll.parts[*p].parent < 0 && shapes[*p]->GetVolume() > shapes[*root]->GetVolume()){
+            root = p;
+        }
+    }
+    std::rotate(order.begin(), root, root + 1);
+    for (size_t i = 0; i < order.size(); i++){
+        Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        part.body = (int)i;
+        if (i > 0 && part.parent < 0){
+            part.parent = order[0];
+        }
+    }
+
+    // the bodies, in the rest pose
+    JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
+    settings->mSkeleton = new JPH::Skeleton();
+    settings->mParts.resize(order.size());
+    std::vector<JPH::Mat44> restPose(order.size());
+    for (size_t i = 0; i < order.size(); i++){
+        const Ragdoll3DPart& part = ragdoll.parts[order[i]];
+        settings->mSkeleton->AddJoint(part.bone, part.parent >= 0 ? ragdoll.parts[part.parent].body : -1);
 
         Vector3 position;
         Vector3 boneScale;
@@ -4391,18 +4430,17 @@ bool PhysicsSystem::loadRagdoll3D(Entity entity){
         restPose[i] = JPH::Mat44::sRotationTranslation(toJoltQuat(rotation), toJoltVector(position));
 
         JPH::RagdollSettings::Part& body = settings->mParts[i];
-        body.SetShape(result.Get());
+        body.SetShape(shapes[order[i]]);
         body.mPosition = JPH::RVec3(position.x, position.y, position.z);
         body.mRotation = toJoltQuat(rotation);
         body.mMotionType = (ragdoll.mode == Ragdoll3DMode::KINEMATIC || part.kinematic) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
         body.mAllowDynamicOrKinematic = true;
         body.mObjectLayer = getObjectLayer3D(ragdoll.categoryBits, ragdoll.maskBits);
-        body.mFriction = ragdoll.friction;
+        body.mFriction = std::max(ragdoll.friction, 0.0f);
         body.mRestitution = ragdoll.restitution;
         body.mLinearDamping = std::max(ragdoll.linearDamping, 0.0f);
         body.mAngularDamping = std::max(ragdoll.angularDamping, 0.0f);
         body.mGravityFactor = ragdoll.gravityFactor;
-        volume += result.Get()->GetVolume();
     }
 
     const float torque = ragdoll.motorMaxTorque > 0.0f ? ragdoll.motorMaxTorque : FLT_MAX;
@@ -5133,6 +5171,7 @@ bool PhysicsSystem::loadRevoluteJoint2D(Entity entity, Joint2DComponent& joint, 
 
         joint.joint = b2CreateRevoluteJoint(world2D, &jointDef);
         joint.type = Joint2DType::REVOLUTE;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5176,6 +5215,7 @@ bool PhysicsSystem::loadPrismaticJoint2D(Entity entity, Joint2DComponent& joint,
 
         joint.joint = b2CreatePrismaticJoint(world2D, &jointDef);
         joint.type = Joint2DType::PRISMATIC;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5290,6 +5330,7 @@ bool PhysicsSystem::loadWheelJoint2D(Entity entity, Joint2DComponent& joint, Ent
 
         joint.joint = b2CreateWheelJoint(world2D, &jointDef);
         joint.type = Joint2DType::WHEEL;
+        updateJointMotor2D(joint);
 
     }else{
         Log::error("Cannot create joint, error in bodyA or bodyB");
@@ -5373,6 +5414,75 @@ bool PhysicsSystem::loadMotorJoint2D(Entity entity, Joint2DComponent& joint, Ent
     }
 
     return true;
+}
+
+void PhysicsSystem::updateJointMotor2D(Joint2DComponent& joint){
+    // applied later while Box2D steps
+    if (steppingWorld2D){
+        joint.needUpdateMotor = true;
+        return;
+    }
+
+    joint.needUpdateMotor = false;
+
+    if (!b2Joint_IsValid(joint.joint)){
+        return;
+    }
+
+    const float lower = std::min(joint.limitsMin, joint.limitsMax);
+    const float upper = std::max(joint.limitsMin, joint.limitsMax);
+    const float maxForce = (joint.motorMaxForce > 0.0f) ? joint.motorMaxForce : FLT_MAX;
+    const b2JointType type = b2Joint_GetType(joint.joint);
+
+    if (type == b2_revoluteJoint){
+        b2RevoluteJoint_SetLimits(joint.joint, Angle::defaultToRad(lower), Angle::defaultToRad(upper));
+        b2RevoluteJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2RevoluteJoint_SetTargetMotorSpeed(joint.joint, Angle::defaultToRad(joint.motorTargetVelocity));
+        b2RevoluteJoint_SetMaxMotorTorque(joint.joint, maxForce);
+        b2RevoluteJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else if (type == b2_prismaticJoint){
+        b2PrismaticJoint_SetLimits(joint.joint, lower / pointsToMeterScale2D, upper / pointsToMeterScale2D);
+        b2PrismaticJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2PrismaticJoint_SetTargetMotorSpeed(joint.joint, joint.motorTargetVelocity / pointsToMeterScale2D);
+        b2PrismaticJoint_SetMaxMotorForce(joint.joint, maxForce);
+        b2PrismaticJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else if (type == b2_wheelJoint){
+        b2WheelJoint_SetLimits(joint.joint, lower / pointsToMeterScale2D, upper / pointsToMeterScale2D);
+        b2WheelJoint_EnableLimit(joint.joint, joint.limitsEnabled);
+        b2WheelJoint_SetTargetMotorSpeed(joint.joint, Angle::defaultToRad(joint.motorTargetVelocity));
+        b2WheelJoint_SetMaxMotorTorque(joint.joint, maxForce);
+        b2WheelJoint_EnableMotor(joint.joint, joint.motorEnabled);
+    }else{
+        return;
+    }
+
+    b2Joint_WakeBodies(joint.joint);
+}
+
+void PhysicsSystem::keepMotorInLimits2D(Joint2DComponent& joint, float step){
+    const b2JointType type = b2Joint_GetType(joint.joint);
+    if (type == b2_revoluteJoint){
+        b2RevoluteJoint_SetTargetMotorSpeed(joint.joint, getSpeedInLimits(Angle::defaultToRad(joint.motorTargetVelocity),
+            b2RevoluteJoint_GetCurrentAngle(joint.joint), b2RevoluteJoint_GetLowerLimit(joint.joint), b2RevoluteJoint_GetUpperLimit(joint.joint), step));
+    }else if (type == b2_prismaticJoint){
+        b2PrismaticJoint_SetTargetMotorSpeed(joint.joint, getSpeedInLimits(joint.motorTargetVelocity / pointsToMeterScale2D,
+            b2PrismaticJoint_GetCurrentTranslation(joint.joint), b2PrismaticJoint_GetLowerLimit(joint.joint), b2PrismaticJoint_GetUpperLimit(joint.joint), step));
+    }
+}
+
+float PhysicsSystem::getJointPosition2D(const Joint2DComponent& joint) const{
+    if (steppingWorld2D || !b2Joint_IsValid(joint.joint)){
+        return 0.0f;
+    }
+
+    const b2JointType type = b2Joint_GetType(joint.joint);
+    if (type == b2_revoluteJoint){
+        return Angle::radToDefault(b2RevoluteJoint_GetCurrentAngle(joint.joint));
+    }else if (type == b2_prismaticJoint){
+        return b2PrismaticJoint_GetCurrentTranslation(joint.joint) * pointsToMeterScale2D;
+    }
+
+    return 0.0f;
 }
 
 void PhysicsSystem::destroyJoint2D(Joint2DComponent& joint){
@@ -7330,6 +7440,13 @@ void PhysicsSystem::fixedUpdate(double dt){
             if (loadJoint2D(entity, joint)){
                 joint.needUpdateJoint = false;
             }
+        }
+        if (joint.needUpdateMotor){
+            updateJointMotor2D(joint);
+        }
+        // Box2D limits are soft, a strong motor pushes through them
+        if (joint.motorEnabled && joint.limitsEnabled && b2Joint_IsValid(joint.joint)){
+            keepMotorInLimits2D(joint, fixedStep);
         }
     }
 

@@ -691,11 +691,10 @@ void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const Mod
             out.push_back(node.second);
         }
     } else {
-        for (const auto& bone : model.bonesIdMapping){
-            out.push_back(bone.second);
-        }
-        for (const auto& node : model.meshNodesMapping){
-            out.push_back(node.second);
+        for (const auto* mapping : {&model.bonesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping}) {
+            for (const auto& node : *mapping){
+                out.push_back(node.second);
+            }
         }
     }
     for (const auto& anim : model.animations){
@@ -707,6 +706,36 @@ void editor::ProjectUtils::collectModelEntities(EntityRegistry* scene, const Mod
                     out.push_back(frame.action);
                 }
             }
+        }
+    }
+}
+
+std::vector<Entity> editor::ProjectUtils::getUnlistedModelNodes(EntityRegistry* scene, const std::vector<Entity>& entities){
+    std::vector<Entity> nodes;
+    auto models = scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); ++i) {
+        collectModelEntities(scene, models->getComponentFromIndex(i), nodes);
+    }
+    std::unordered_set<Entity> listed(entities.begin(), entities.end());
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](Entity node) {
+        return !scene->isEntityCreated(node) || !listed.insert(node).second;
+    }), nodes.end());
+    return nodes;
+}
+
+void editor::ProjectUtils::reloadLostModelMeshes(EntityRegistry* scene){
+    auto isLost = [scene](Entity entity) {
+        const MeshComponent* mesh = scene->findComponent<MeshComponent>(entity);
+        return mesh && mesh->numSubmeshes > 0 && !MeshSystem::hasGeometry(*mesh);
+    };
+    auto models = scene->getComponentArray<ModelComponent>();
+    for (size_t i = 0; i < models->size(); ++i) {
+        ModelComponent& model = models->getComponentFromIndex(i);
+        const auto& nodes = model.meshNodesMapping;
+        if (!model.loadedFilename.empty() && (isLost(models->getEntity(i)) ||
+                std::any_of(nodes.begin(), nodes.end(), [&](const auto& node) { return isLost(node.second); }))) {
+            model.loadedFilename.clear();
+            model.needUpdateModel = true;
         }
     }
 }
@@ -724,6 +753,16 @@ bool editor::ProjectUtils::destroyModelNodes(EntityRegistry* scene, ModelCompone
     }
     clearModelNodes(model);
     return destroyed;
+}
+
+void editor::ProjectUtils::destroyUntrackedModelNodes(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
+    std::vector<Entity> nodes;
+    collectModelEntities(scene, model, nodes);
+    for (Entity node : nodes){
+        if (scene->isEntityCreated(node) && std::find(entities.begin(), entities.end(), node) == entities.end()){
+            scene->destroyEntity(node);
+        }
+    }
 }
 
 bool editor::ProjectUtils::hasTrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities){
@@ -748,7 +787,56 @@ void editor::ProjectUtils::clearModelNodes(ModelComponent& model){
     model.animationTracksMapping.clear();
     model.meshNodesMapping.clear();
     model.nodesIdMapping.clear();
+    model.emptyNodesMapping.clear();
     model.skinBindings.clear();
+}
+
+void editor::ProjectUtils::copyModelNodes(const ModelComponent& source, ModelComponent& target, const std::unordered_map<Entity, Entity>& entityMap){
+    auto map = [&](Entity node) {
+        auto it = entityMap.find(node);
+        return it != entityMap.end() ? it->second : NULL_ENTITY;
+    };
+    auto copy = [&](const auto& from, auto& to) {
+        for (const auto& [key, node] : from) {
+            if (map(node) != NULL_ENTITY) to[key] = map(node);
+        }
+    };
+
+    clearModelNodes(target);
+    target.skeleton = map(source.skeleton);
+    copy(source.bonesIdMapping, target.bonesIdMapping);
+    copy(source.bonesNameMapping, target.bonesNameMapping);
+    copy(source.meshNodesMapping, target.meshNodesMapping);
+    copy(source.nodesIdMapping, target.nodesIdMapping);
+    copy(source.emptyNodesMapping, target.emptyNodesMapping);
+    for (Entity clip : source.animations) {
+        if (map(clip) != NULL_ENTITY) target.animations.push_back(map(clip));
+    }
+    for (const auto& [track, node] : source.animationTracksMapping) {
+        if (map(node.entity) != NULL_ENTITY) target.animationTracksMapping[track] = {map(node.entity), node.pending};
+    }
+}
+
+bool editor::ProjectUtils::removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities){
+    bool removed = false;
+    auto removeFrom = [&](auto& mapping) {
+        for (auto node = mapping.begin(); node != mapping.end();) {
+            const bool tracked = std::find(entities.begin(), entities.end(), node->second) != entities.end();
+            node = tracked ? std::next(node) : mapping.erase(node);
+            removed = removed || !tracked;
+        }
+    };
+    removeFrom(model.nodesIdMapping);
+    removeFrom(model.meshNodesMapping);
+    removeFrom(model.emptyNodesMapping);
+    removeFrom(model.bonesIdMapping);
+    if (removed) {
+        removeFrom(model.bonesNameMapping);
+        if (std::find(entities.begin(), entities.end(), model.skeleton) == entities.end()) {
+            model.skeleton = NULL_ENTITY;
+        }
+    }
+    return removed;
 }
 
 bool editor::ProjectUtils::hasModelMeshChildrenWithoutRootGeometry(EntityRegistry* registry, Entity entity){
@@ -802,7 +890,7 @@ Entity editor::ProjectUtils::getModelBranchOwner(Scene* scene, Entity entity) {
 
     // A local group answers to the model only while it holds imported parts
     for (const auto& node : model.meshNodesMapping) {
-        if (scene->isParentOf(entity, node.second)) {
+        if (scene->isEntityCreated(node.second) && scene->isParentOf(entity, node.second)) {
             return owner;
         }
     }
@@ -817,7 +905,7 @@ bool editor::ProjectUtils::isModelNode(const ModelComponent& model, Entity entit
     if (entity == model.skeleton) {
         return true;
     }
-    for (const auto* mapping : {&model.nodesIdMapping, &model.meshNodesMapping, &model.bonesIdMapping}) {
+    for (const auto* mapping : {&model.nodesIdMapping, &model.meshNodesMapping, &model.emptyNodesMapping, &model.bonesIdMapping}) {
         for (const auto& node : *mapping) {
             if (node.second == entity) {
                 return true;
@@ -945,33 +1033,12 @@ Entity editor::ProjectUtils::getLockedEntityParent(Scene* scene, Entity entity){
             }
         }
 
-        for (const auto& bone : model.bonesIdMapping) {
-            if (bone.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
+        if (isModelNode(model, entity)) {
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (transform && transform->parent != NULL_ENTITY) {
+                return transform->parent;
             }
-        }
-
-        for (const auto& node : model.meshNodesMapping) {
-            if (node.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
-            }
-        }
-        for (const auto& node : model.nodesIdMapping) {
-            if (node.second == entity) {
-                Transform* transform = scene->findComponent<Transform>(entity);
-                if (transform && transform->parent != NULL_ENTITY) {
-                    return transform->parent;
-                }
-                return modelEntity;
-            }
+            return modelEntity;
         }
     }
 
@@ -1007,14 +1074,10 @@ std::unordered_set<Entity> editor::ProjectUtils::getOwnedEntities(Scene* scene){
                 }
             }
         }
-        for (const auto& bone : model.bonesIdMapping) {
-            owned.insert(bone.second);
-        }
-        for (const auto& node : model.meshNodesMapping) {
-            owned.insert(node.second);
-        }
-        for (const auto& node : model.nodesIdMapping) {
-            owned.insert(node.second);
+        for (const auto* mapping : {&model.bonesIdMapping, &model.meshNodesMapping, &model.nodesIdMapping, &model.emptyNodesMapping}) {
+            for (const auto& node : *mapping) {
+                owned.insert(node.second);
+            }
         }
     }
     owned.erase(NULL_ENTITY);
@@ -1358,12 +1421,23 @@ void editor::ProjectUtils::moveEntityOrderByIndex(EntityRegistry* registry, std:
         registry->addEntityChild(parent, source, true);
 
         auto transforms = registry->getComponentArray<Transform>();
+        parent = transforms->getComponent(source).parent; // one without a Transform has no children
         size_t sourceIndex = transforms->getIndex(source);
         if (sourceIndex < index){
             index += registry->findBranchLastIndex(source) - sourceIndex + 1;
         }
 
-        registry->moveChildToIndex(source, index);
+        // the order may have changed: stay in the parent, between its children
+        size_t end = transforms->size();
+        if (transforms->findIndex(parent) != SparseArray::NONE){
+            index = std::max(index, transforms->getIndex(parent) + 1);
+            end = registry->findBranchLastIndex(parent) + 1;
+        }
+        while (index < end && transforms->getComponentFromIndex(index).parent != parent){
+            index++;
+        }
+
+        registry->moveChildToIndex(source, std::min(index, end));
         sortEntitiesByTransformOrder(registry, entities);
 
     }else{
@@ -1391,13 +1465,8 @@ void editor::ProjectUtils::moveEntityOrderByIndex(EntityRegistry* registry, std:
     }
 }
 
-void editor::ProjectUtils::moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent, size_t transformIndex, bool enableMove){
+void editor::ProjectUtils::moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent){
     registry->addEntityChild(parent, source, true);
-
-    if (enableMove){
-        registry->moveChildToIndex(source, transformIndex);
-    }
-
     ProjectUtils::sortEntitiesByTransformOrder(registry, entities);
 }
 
@@ -2325,9 +2394,7 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
             if (encodeComponent){
                 oldComponent = Stream::encodeModelComponent(model, onlyFile);
             }
-            if (onlyFile){
-                destroyModelNodes(registry, model);
-            }
+            destroyUntrackedModelNodes(registry, model, entities);
             registry->removeComponent<ModelComponent>(entity);
             break;
         }
@@ -2797,6 +2864,9 @@ editor::Command* editor::ProjectUtils::buildDuplicateTileCmd(Project* project, u
     multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, dstPrefix + ".position", src.position + Vector2(10.0f, 10.0f));
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".width", src.width);
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".height", src.height);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipH", src.flipH);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipV", src.flipV);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipD", src.flipD);
 
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(newSlot + 1));
 
@@ -2826,6 +2896,9 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
         multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, dstPrefix + ".position", tilemap->tiles[j + 1].position);
         multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".width", tilemap->tiles[j + 1].width);
         multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, dstPrefix + ".height", tilemap->tiles[j + 1].height);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipH", tilemap->tiles[j + 1].flipH);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipV", tilemap->tiles[j + 1].flipV);
+        multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, dstPrefix + ".flipD", tilemap->tiles[j + 1].flipD);
     }
 
     // Clear last slot
@@ -2836,12 +2909,50 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
     multiCmd->addPropertyCmd<Vector2>(project, sceneId, entity, cpType, lastPrefix + ".position", Vector2(0, 0));
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, lastPrefix + ".width", 0.0f);
     multiCmd->addPropertyCmd<float>(project, sceneId, entity, cpType, lastPrefix + ".height", 0.0f);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipH", false);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipV", false);
+    multiCmd->addPropertyCmd<bool>(project, sceneId, entity, cpType, lastPrefix + ".flipD", false);
 
     // Decrement count
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numTiles", (unsigned int)(tilemap->numTiles - 1));
 
     editor::Command::seal(multiCmd);
     return multiCmd;
+}
+
+void editor::ProjectUtils::setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, std::vector<TileFrameData> frames) {
+    ComponentType cpType = ComponentType::TilemapComponent;
+    const unsigned int numFrames = (unsigned int)frames.size();
+    // the slots left over are cleared
+    frames.resize(std::max(numFrames, tilemap.numFrames));
+    for (size_t i = 0; i < frames.size(); i++) {
+        std::string prefix = "frames[" + std::to_string(i) + "]";
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".rectId", frames[i].rectId);
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".frameId", frames[i].frameId);
+        multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".time", frames[i].time);
+    }
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFrames", numFrames);
+}
+
+void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, const std::vector<int>& rectRemap) {
+    if (tilemap.numFrames == 0) {
+        return;
+    }
+
+    auto remap = [&](int rectId) {
+        return (rectId >= 0 && rectId < (int)rectRemap.size()) ? rectRemap[rectId] : -1;
+    };
+
+    std::vector<TileFrameData> frames;
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        TileFrameData frame = tilemap.frames[i];
+        frame.rectId = remap(frame.rectId);
+        frame.frameId = remap(frame.frameId);
+        if (frame.rectId >= 0 && frame.frameId >= 0) {
+            frames.push_back(frame);
+        }
+    }
+    setTileFrames(multiCmd, project, sceneId, entity, tilemap, frames);
 }
 
 editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex) {

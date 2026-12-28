@@ -971,7 +971,6 @@ std::string editor::Factory::createMeshComponent(int indentSpaces, EntityRegistr
             code << ind << "mesh.submeshes[" << idx << "].material.normalTexCoord = " << formatInt(submeshMaterial.normalTexCoord) << ";\n";
 
         code << ind << "mesh.submeshes[" << idx << "].primitiveType = " << formatPrimitiveType(mesh.submeshes[s].primitiveType) << ";\n";
-        code << ind << "mesh.submeshes[" << idx << "].vertexCount = " << formatUInt(mesh.submeshes[s].vertexCount) << ";\n";
         code << ind << "mesh.submeshes[" << idx << "].faceCulling = " << formatBool(mesh.submeshes[s].faceCulling) << ";\n";
         code << ind << "mesh.submeshes[" << idx << "].textureShadow = " << formatBool(mesh.submeshes[s].textureShadow) << ";\n";
         code << ind << "mesh.submeshes[" << idx << "].textureRect = " << formatRect(mesh.submeshes[s].textureRect) << ";\n";
@@ -1462,9 +1461,18 @@ std::string editor::Factory::createTilemapComponent(int indentSpaces, EntityRegi
         code << ind << "tilemap.tiles[" << i << "].position = " << formatVector2(tilemap.tiles[i].position) << ";\n";
         code << ind << "tilemap.tiles[" << i << "].width = " << formatFloat(tilemap.tiles[i].width) << ";\n";
         code << ind << "tilemap.tiles[" << i << "].height = " << formatFloat(tilemap.tiles[i].height) << ";\n";
+        if (tilemap.tiles[i].flipH) code << ind << "tilemap.tiles[" << i << "].flipH = true;\n";
+        if (tilemap.tiles[i].flipV) code << ind << "tilemap.tiles[" << i << "].flipV = true;\n";
+        if (tilemap.tiles[i].flipD) code << ind << "tilemap.tiles[" << i << "].flipD = true;\n";
     }
     if (tilemap.numTiles > 0) {
         code << ind << "tilemap.numTiles = " << tilemap.numTiles << ";\n";
+    }
+    for (unsigned int i = 0; i < tilemap.numFrames; i++) {
+        code << ind << "tilemap.frames[" << i << "] = {" << tilemap.frames[i].rectId << ", " << tilemap.frames[i].frameId << ", " << tilemap.frames[i].time << "};\n";
+    }
+    if (tilemap.numFrames > 0) {
+        code << ind << "tilemap.numFrames = " << tilemap.numFrames << ";\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "TilemapComponent", tilemapValue, assignExisting);
     return code.str();
@@ -1515,6 +1523,7 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
     code << ind << "terrain.resolution = " << formatFloat(terrain.resolution) << ";\n";
     code << ind << "terrain.textureBaseTiles = " << formatFloat(terrain.textureBaseTiles) << ";\n";
     code << ind << "terrain.textureDetailTiles = " << formatFloat(terrain.textureDetailTiles) << ";\n";
+    code << ind << "terrain.baseBlendHeight = " << formatFloat(terrain.baseBlendHeight) << ";\n";
     code << ind << "terrain.rootGridSize = " << formatInt(terrain.rootGridSize) << ";\n";
     code << ind << "terrain.levels = " << formatInt(terrain.levels) << ";\n";
     if (!terrain.ranges.empty()) {
@@ -1780,7 +1789,7 @@ std::string editor::Factory::createScriptComponent(int indentSpaces, EntityRegis
         code << ind << "script.scripts[" << idx << "].type = " << formatScriptType(script.scripts[i].type) << ";\n";
         // a logic graph or a plugin's script ships as its Lua
         std::string scriptPath = script.scripts[i].path;
-        if (Util::isLogicGraphFile(scriptPath) || PluginScripts::find(scriptPath))
+        if (Util::isLogicGraphFile(scriptPath) || PluginScripts::isLua(scriptPath))
             scriptPath = scriptPath.substr(0, scriptPath.rfind('.')) + ".lua";
         code << ind << "script.scripts[" << idx << "].path = " << formatString(scriptPath) << ";\n";
         code << ind << "script.scripts[" << idx << "].headerPath = " << formatString(script.scripts[i].headerPath) << ";\n";
@@ -1867,6 +1876,7 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.waveType = WaterWaveType::" << ((water.waveType == WaterWaveType::OCEAN) ? "OCEAN" : "SIMPLE") << ";\n";
     code << ind << "water.waveHeight = " << formatFloat(water.waveHeight) << ";\n";
     code << ind << "water.waveLength = " << formatFloat(water.waveLength) << ";\n";
+    code << ind << "water.maxWaveLength = " << formatFloat(water.maxWaveLength) << ";\n";
     code << ind << "water.waveSpeed = " << formatFloat(water.waveSpeed) << ";\n";
     code << ind << "water.waveDirection = " << formatFloat(water.waveDirection) << ";\n";
     code << ind << "water.waveSteepness = " << formatFloat(water.waveSteepness) << ";\n";
@@ -2097,6 +2107,11 @@ std::string editor::Factory::createBody2DComponent(int indentSpaces, EntityRegis
     const std::string ind = indentation(indentSpaces);
     code << ind << "Body2DComponent body2d;\n";
     code << ind << "body2d.type = " << formatBodyType(body.type) << ";\n";
+    code << ind << "body2d.linearDamping = " << formatFloat(body.linearDamping) << ";\n";
+    code << ind << "body2d.angularDamping = " << formatFloat(body.angularDamping) << ";\n";
+    code << ind << "body2d.gravityScale = " << formatFloat(body.gravityScale) << ";\n";
+    code << ind << "body2d.fixedRotation = " << formatBool(body.fixedRotation) << ";\n";
+    code << ind << "body2d.bullet = " << formatBool(body.bullet) << ";\n";
     code << ind << "body2d.affectedByWind = " << formatBool(body.affectedByWind) << ";\n";
     code << ind << "body2d.windDrag = " << formatFloat(body.windDrag) << ";\n";
     code << ind << "body2d.windLift = " << formatFloat(body.windLift) << ";\n";
@@ -2147,6 +2162,8 @@ std::string editor::Factory::createBody3DComponent(int indentSpaces, EntityRegis
     code << ind << "body3d.motionQuality = " << formatBody3DMotionQuality(body.motionQuality) << ";\n";
     code << ind << "body3d.sensor = " << formatBool(body.sensor) << ";\n";
     code << ind << "body3d.gravityFactor = " << formatFloat(body.gravityFactor) << ";\n";
+    code << ind << "body3d.friction = " << formatFloat(body.friction) << ";\n";
+    code << ind << "body3d.restitution = " << formatFloat(body.restitution) << ";\n";
     code << ind << "body3d.buoyancy = " << formatFloat(body.buoyancy) << ";\n";
     code << ind << "body3d.waterDrag = " << formatFloat(body.waterDrag) << ";\n";
     code << ind << "body3d.waterAngularDrag = " << formatFloat(body.waterAngularDrag) << ";\n";
@@ -2236,6 +2253,12 @@ std::string editor::Factory::createJoint2DComponent(int indentSpaces, EntityRegi
     code << ind << "joint2d.target = " << formatVector2(joint.target) << ";\n";
     code << ind << "joint2d.autoAnchors = " << formatBool(joint.autoAnchors) << ";\n";
     code << ind << "joint2d.rope = " << formatBool(joint.rope) << ";\n";
+    code << ind << "joint2d.limitsEnabled = " << formatBool(joint.limitsEnabled) << ";\n";
+    code << ind << "joint2d.limitsMin = " << formatFloat(joint.limitsMin) << ";\n";
+    code << ind << "joint2d.limitsMax = " << formatFloat(joint.limitsMax) << ";\n";
+    code << ind << "joint2d.motorEnabled = " << formatBool(joint.motorEnabled) << ";\n";
+    code << ind << "joint2d.motorTargetVelocity = " << formatFloat(joint.motorTargetVelocity) << ";\n";
+    code << ind << "joint2d.motorMaxForce = " << formatFloat(joint.motorMaxForce) << ";\n";
     code << ind << "joint2d.needUpdateJoint = " << formatBool(joint.needUpdateJoint) << ";\n";
     addComponentCode(code, ind, sceneName, entityName, entity, "Joint2DComponent", "joint2d", assignExisting);
     return code.str();
@@ -2677,8 +2700,12 @@ std::string editor::Factory::createModelComponent(int indentSpaces, EntityRegist
     if (!scene->findComponent<ModelComponent>(entity)) return "";
     ModelComponent model = scene->getComponent<ModelComponent>(entity);
     // nodes the scene doesn't list are built by the load
-    if (scene == sourceRegistry && ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
-        ProjectUtils::clearModelNodes(model);
+    if (scene == sourceRegistry) {
+        if (ProjectUtils::hasUntrackedModelEntities(scene, model, *sourceEntities)) {
+            ProjectUtils::clearModelNodes(model);
+        } else {
+            ProjectUtils::removeUntrackedModelNodes(model, *sourceEntities);
+        }
     }
     std::ostringstream code;
     const std::string ind = indentation(indentSpaces);
@@ -2703,6 +2730,9 @@ std::string editor::Factory::createModelComponent(int indentSpaces, EntityRegist
     }
     for (const auto& [nodeIdx, entity_val] : model.nodesIdMapping) {
         code << ind << "modelcomp.nodesIdMapping[" << formatInt(nodeIdx) << "] = " << formatEntity(entity_val, entityVarNames) << ";\n";
+    }
+    for (const auto& [nodeIdx, entity_val] : model.emptyNodesMapping) {
+        code << ind << "modelcomp.emptyNodesMapping[" << formatInt(nodeIdx) << "] = " << formatEntity(entity_val, entityVarNames) << ";\n";
     }
     for (const auto& [name, index] : model.morphNameMapping) {
         code << ind << "modelcomp.morphNameMapping[" << formatString(name) << "] = " << formatInt(index) << ";\n";

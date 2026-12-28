@@ -11,6 +11,10 @@
 #include "subsystem/MeshSystem.h"
 #include "Backend.h"
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -99,8 +103,10 @@ std::vector<Entity> editor::ModelLoadCmd::collectModelDeleteRoots(Scene* scene, 
     if (model.skeleton != NULL_ENTITY) {
         roots.push_back(model.skeleton);
     }
-    for (const auto& node : model.meshNodesMapping) {
-        roots.push_back(node.second);
+    for (const auto* mapping : {&model.meshNodesMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            roots.push_back(node.second);
+        }
     }
     return roots;
 }
@@ -124,24 +130,23 @@ Entity editor::ModelLoadCmd::findModelNode(const ModelComponent& model, const No
         return NULL_ENTITY;
     }
 
-    // The flat path keeps parts and bones in their own maps, and a re-export can switch paths
-    const std::map<int, Entity>* nodes = &model.nodesIdMapping;
-    if (nodes->empty()) {
-        nodes = ref.bone ? &model.bonesIdMapping : &model.meshNodesMapping;
-    }
+    // The flat path keeps parts, bones and empties in their own maps, and a re-export can switch paths
+    const auto& own = !model.nodesIdMapping.empty() ? model.nodesIdMapping : ref.bone ? model.bonesIdMapping : model.meshNodesMapping;
+    std::vector<std::pair<int, Entity>> nodes(own.begin(), own.end());
+    nodes.insert(nodes.end(), model.emptyNodesMapping.begin(), model.emptyNodesMapping.end());
     // Same index and name first, then the name alone, then the index alone.
-    auto sameIndex = nodes->find(ref.index);
-    if (sameIndex != nodes->end() && MeshSystem::getModelNodeName(model, ref.index) == ref.name) {
+    auto sameIndex = std::find_if(nodes.begin(), nodes.end(), [&](const auto& node) { return node.first == ref.index; });
+    if (sameIndex != nodes.end() && MeshSystem::getModelNodeName(model, ref.index) == ref.name) {
         return sameIndex->second;
     }
     if (!ref.name.empty()) {
-        for (const auto& node : *nodes) {
+        for (const auto& node : nodes) {
             if (MeshSystem::getModelNodeName(model, node.first) == ref.name) {
                 return node.second;
             }
         }
     }
-    return sameIndex != nodes->end() ? sameIndex->second : NULL_ENTITY;
+    return sameIndex != nodes.end() ? sameIndex->second : NULL_ENTITY;
 }
 
 // The local is kept: an offset from a bone is the user's placement, the file drives the rest
@@ -159,8 +164,10 @@ std::unordered_map<Entity, editor::ModelLoadCmd::NodeRef> editor::ModelLoadCmd::
     for (const auto& node : model.nodesIdMapping) {
         modelNodes.emplace(node.second, makeNodeRef(model, node.first, scene->findComponent<BoneComponent>(node.second) != nullptr));
     }
-    for (const auto& node : model.meshNodesMapping) {
-        modelNodes.emplace(node.second, makeNodeRef(model, node.first, false));
+    for (const auto* mapping : {&model.meshNodesMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            modelNodes.emplace(node.second, makeNodeRef(model, node.first, false));
+        }
     }
     for (const auto& bone : model.bonesIdMapping) {
         modelNodes.emplace(bone.second, makeNodeRef(model, bone.first, true));
@@ -201,13 +208,132 @@ static bool isAtPose(const Transform& transform, const Matrix4& pose) {
         std::abs(transform.rotation.dot(rotation)) >= 1.0f - 1e-5f;
 }
 
+// Entities of a scene that the file of a closed scene points at, NULL_ENTITY if it may be any
+static const std::set<Entity>& getFileReferences(const fs::path& file, uint32_t sceneId) {
+    // every instance of a changed model asks, the file is read once
+    static std::map<std::pair<fs::path, uint32_t>, std::pair<fs::file_time_type, std::set<Entity>>> known;
+    std::error_code ec;
+    const fs::file_time_type time = fs::last_write_time(file, ec);
+    auto [entry, added] = known.try_emplace({file, sceneId});
+    std::set<Entity>& references = entry->second.second;
+    if (!added && entry->second.first == time) {
+        return references;
+    }
+    entry->second.first = time;
+    references.clear();
+
+    // a script property has its value some lines above its sceneId
+    std::ifstream stream(file, std::ios::binary);
+    const std::string scene = "sceneId: " + std::to_string(sceneId);
+    Entity value = NULL_ENTITY;
+    for (std::string line; std::getline(stream, line);) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const size_t key = line.find_first_not_of(" -");
+        if (key == std::string::npos) {
+            continue;
+        }
+        if (line.find('-') < key) {
+            value = NULL_ENTITY;
+        }
+        if (line.compare(key, 7, "value: ") == 0) {
+            value = static_cast<Entity>(std::strtoul(line.c_str() + key + 7, nullptr, 10));
+        } else if (line.compare(key, std::string::npos, scene) == 0) {
+            references.insert(value);
+        }
+    }
+    return references;
+}
+
+// A script, joint or clip of the user that points at a part, also from another scene
+static bool arePartsReferenced(editor::Project* project, uint32_t sceneId, const ModelComponent& model) {
+    std::vector<Entity> own;
+    editor::ProjectUtils::collectModelEntities(project->getScene(sceneId)->scene, model, own);
+    if (own.empty()) {
+        return false;
+    }
+    const std::unordered_set<Entity> parts(own.begin(), own.end());
+
+    for (uint32_t relatedId : project->getRelatedScenes(sceneId)) {
+        const editor::SceneProject* sceneProject = project->getScene(relatedId);
+        const bool sameScene = relatedId == sceneId;
+        Scene* scene = sceneProject->scene;
+        if (!scene) {
+            if (sceneProject->filepath.empty()) {
+                continue;
+            }
+            const std::set<Entity>& references = getFileReferences(project->getProjectPath() / sceneProject->filepath, sceneId);
+            if (references.count(NULL_ENTITY) || std::any_of(own.begin(), own.end(), [&](Entity part) { return references.count(part) > 0; })) {
+                return true;
+            }
+            continue;
+        }
+        for (Entity candidate : sceneProject->entities) {
+            if (sameScene && parts.count(candidate)) {
+                continue;
+            }
+            for (editor::ComponentType type : editor::Catalog::findComponents(scene, candidate)) {
+                // a model refers to its own nodes, the others to no entity
+                if (type == editor::ComponentType::ModelComponent || type == editor::ComponentType::MeshComponent || type == editor::ComponentType::Transform) {
+                    continue;
+                }
+                for (const auto& [name, property] : editor::Catalog::findEntityProperties(scene, candidate, type)) {
+                    Entity target = NULL_ENTITY;
+                    if (property.ref && property.type == editor::PropertyType::Entity && sameScene) {
+                        target = *static_cast<Entity*>(property.ref);
+                    } else if (property.ref && property.type == editor::PropertyType::EntityReference) {
+                        const EntityReference& reference = *static_cast<EntityReference*>(property.ref);
+                        target = reference.sceneId == (sameScene ? 0 : sceneId) ? reference.entity : NULL_ENTITY;
+                    }
+                    if (target != NULL_ENTITY && parts.count(target)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// What the scene has of the file, which may have changed while closed
+static MeshSystem::ModelTrackSources getSceneTrackSources(Scene* scene, const ModelComponent& model) {
+    MeshSystem::ModelTrackSources sources = MeshSystem::getModelTrackSources(model);
+    if (model.animationTracksMapping.empty() && !model.animations.empty()) {
+        return sources; // saved by v0.8.5
+    }
+
+    std::set<std::string> newClips;
+    for (auto source = sources.begin(); source != sources.end();) {
+        const auto& [clip, node, path] = *source;
+        ModelTrackKeys keys;
+        if (!path.empty() && !model.animationTracksMapping.count(*source) && MeshSystem::getModelTrackKeys(model, clip, node, path, keys)) {
+            newClips.insert(clip);
+            source = sources.erase(source);
+        } else {
+            ++source;
+        }
+    }
+    for (const auto& [source, track] : model.animationTracksMapping) {
+        newClips.erase(std::get<0>(source));
+    }
+    for (Entity clip : model.animations) {
+        newClips.erase(scene->getEntityName(clip));
+    }
+    for (const std::string& clip : newClips) {
+        sources.erase({clip, "", ""});
+    }
+    return sources;
+}
+
 // Whether a rebuild of the parts would lose what the user made of them. Notes the ones that
 // are as the file has them, which follow it when they are kept.
 bool editor::ModelLoadCmd::checkPartEdits(SceneProject* sceneProject, ModelComponent& model) {
     Scene* scene = sceneProject->scene;
     const bool flat = model.nodesIdMapping.empty();
     bool edited = (flat && ProjectUtils::hasCustomMeshParenting(scene, entity)) ||
-        (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities));
+        (project->isEntityInBundle(sceneId, entity) && ProjectUtils::hasTrackedModelEntities(scene, model, sceneProject->entities)) ||
+        arePartsReferenced(project, sceneId, model);
 
     for (const auto& [part, pose] : scene->getSystem<MeshSystem>()->getModelNodePoses(entity, model)) {
         if (isAtPose(scene->getComponent<Transform>(part), pose)) {
@@ -246,6 +372,41 @@ void editor::ModelLoadCmd::setPartPose(Scene* scene, Entity part, const LocalPos
     transform.scale = pose.scale;
     transform.needUpdate = true;
     shareInBundle(part, ComponentType::Transform, {"position", "rotation", "scale"});
+}
+
+// A first clip or a second mesh takes the file's root transform from the model to the parts
+void editor::ModelLoadCmd::followRootTransform(Scene* scene, const std::vector<Entity>& entities) {
+    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const std::optional<Matrix4> newRoot = MeshSystem::getModelRootTransform(model);
+    if (!oldRootKnown || !model.gltfModel || oldRoot.has_value() == newRoot.has_value()) {
+        return;
+    }
+    const Matrix4 change = newRoot ? *newRoot : oldRoot->inverse();
+    if (change == Matrix4()) {
+        return;
+    }
+
+    rootMoved = true;
+    for (Entity moved : entities) {
+        Transform* transform = scene->findComponent<Transform>(moved);
+        if (!transform || (moved != entity && transform->parent != entity)) {
+            continue;
+        }
+        const LocalPose old = {transform->position, transform->rotation, transform->scale};
+        const fs::path bundlePath = project->findEntityBundlePathFor(sceneId, moved);
+        const EntityBundle* bundle = project->getEntityBundle(bundlePath);
+        const Entity shared = bundle && !bundle->hasComponentOverride(sceneId, moved, ComponentType::Transform)
+            ? bundle->getRegistryEntity(sceneId, moved) : NULL_ENTITY;
+        if (shared == NULL_ENTITY) {
+            oldPoses.push_back({moved, old});
+        } else if (!movedBundleParts->insert({bundlePath, shared}).second) {
+            continue; // by another instance
+        }
+        const Matrix4 local = Matrix4::translateMatrix(old.position) * old.rotation.getRotationMatrix() * Matrix4::scaleMatrix(old.scale);
+        LocalPose pose;
+        (moved == entity ? local * change : change.inverse() * local).decompose(pose.position, pose.scale, pose.rotation);
+        setPartPose(scene, moved, pose);
+    }
 }
 
 // The kept parts and clips the user did not change take what the file has now
@@ -425,8 +586,19 @@ ResourceLoadState editor::ModelLoadCmd::tryLoad(){
     Scene* scene = project->getScene(sceneId)->scene;
     Entity firstIds = firstRunIds;
     ScopedRedoEntityIds redoIds(*scene, firstIds);
-    const ResourceLoadState state = scene->getSystem<MeshSystem>()->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
+    std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
+    const ResourceLoadState state = meshSys->loadModel(entity, modelPath, MeshSystem::isObjFile(modelPath), Engine::isAsyncLoading(), reuseHierarchy, isNewModel);
     if (state == ResourceLoadState::Finished){
+        if (reuseHierarchy && oldSources){
+            ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+            const MeshSystem::ModelTrackSources sources = MeshSystem::getModelTrackSources(model);
+            if (!project->isEntityInBundle(sceneId, entity)){
+                meshSys->createModelClips(entity, model, *oldSources);
+            }else if (!std::includes(oldSources->begin(), oldSources->end(), sources.begin(), sources.end())){
+                Out::warning("New clips or tracks of '%s' are not added to '%s', which is in a bundle: insert the model into the bundle again",
+                    modelPath.c_str(), scene->getEntityName(entity).c_str());
+            }
+        }
         firstRunIds = firstIds;
     }
     return state;
@@ -447,8 +619,13 @@ void editor::ModelLoadCmd::finalizeLoad(){
         newModel.loadedMergeStaticMeshes = false;
     }
 
+    const std::vector<Entity> oldEntities = sceneProject->entities;
+    // those of a file that follows a bundle are not saved, each load makes them
+    const EntityBundle* bundle = project->getEntityBundle(project->findEntityBundlePathFor(sceneId, entity));
     std::vector<Entity> newSubEntities;
-    ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
+    if (!bundle || (!reuseHierarchy && !bundle->isComponentShared(sceneId, entity, ComponentType::ModelComponent))) {
+        ProjectUtils::collectModelEntities(scene, newModel, newSubEntities);
+    }
     for (const auto& e : newSubEntities){
         if (std::find(sceneProject->entities.begin(), sceneProject->entities.end(), e) == sceneProject->entities.end()){
             sceneProject->entities.push_back(e);
@@ -459,9 +636,17 @@ void editor::ModelLoadCmd::finalizeLoad(){
 
     if (sameModelFile) {
         restoreArrangement(sceneProject, newModel);
+        followRootTransform(scene, oldEntities);
     }
     if (reuseHierarchy) {
         followFile(scene, newModel);
+
+        // a kept part the file lost is a plain entity, but not if no list has it
+        std::vector<Entity> kept = sceneProject->entities;
+        ProjectUtils::collectModelEntities(scene, newModel, kept);
+        for (Entity part : reusedEntities) {
+            if (std::find(kept.begin(), kept.end(), part) == kept.end() && scene->isEntityCreated(part)) scene->destroyEntity(part);
+        }
     }
 
     // Put back on whichever mesh the primitive ended up in, which a merge change moves.
@@ -471,12 +656,16 @@ void editor::ModelLoadCmd::finalizeLoad(){
     }
 
     sceneProject->isModified = true;
+    shareFileInBundle();
+}
 
-    if (project->isEntityInBundle(sceneId, entity)){
-        std::vector<std::string> properties = {"filename"};
-        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
-        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
-    }
+void editor::ModelLoadCmd::shareFileInBundle(){
+    if (!project->isEntityInBundle(sceneId, entity)) return;
+
+    std::vector<std::string> properties = {"filename"};
+    if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
+    project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
+    if (!sameModelFile || mergeStaticMeshesChanged) project->bundleModelNodesChanged(sceneId, entity);
 }
 
 // No file: the entity keeps all but the model
@@ -619,10 +808,18 @@ bool editor::ModelLoadCmd::execute(){
     if (firstExecution) {
         reuseHierarchy = sameModelFile && !mergeStaticMeshesChanged && checkPartEdits(sceneProject, model);
     }
+    oldRootKnown = model.gltfModel != nullptr;
+    oldRoot = MeshSystem::getModelRootTransform(model);
+    rootMoved = false;
 
-    // after an undo the scene has loaded the parts the file gained
     if (firstExecution && reuseHierarchy) {
         ProjectUtils::collectModelEntities(scene, model, reusedEntities);
+        if (model.gltfModel) {
+            oldSources = getSceneTrackSources(scene, model);
+        }
+    } else if (reuseHierarchy) {
+        // after an undo the scene has loaded some of them, with other ids
+        removeAddedParts(sceneProject);
     }
 
     // A different asset is a fresh import and its own materials win. Reloading the same file keeps
@@ -737,6 +934,12 @@ void editor::ModelLoadCmd::rebuildRuntimeNodes(SceneProject* sceneProject){
     if (!oldRuntimeNodesDestroyed) return;
     oldRuntimeNodesDestroyed = false;
 
+    // with the listed parts back, the load makes the others
+    Scene* scene = sceneProject->scene;
+    if (ProjectUtils::hasTrackedModelEntities(scene, scene->getComponent<ModelComponent>(entity), sceneProject->entities)) {
+        return;
+    }
+
     if (rebuildNodes(sceneProject->scene, entity, savedMeshSettings)) {
         restoreArrangement(sceneProject, sceneProject->scene->getComponent<ModelComponent>(entity));
     }
@@ -778,16 +981,21 @@ void editor::ModelLoadCmd::undo(){
         scene->getSystem<MeshSystem>()->cancelAsyncModelLoad(entity, model.loadingFilename);
     }
     // not after a failed load, the user may have moved it since
-    restoreTransform(scene);
+    if (isNewModel) restoreTransform(scene);
     restoreModel(sceneProject);
+    if (rootMoved) {
+        // the file stays the new one, and what is back follows it
+        const ModelComponent& restoredModel = scene->getComponent<ModelComponent>(entity);
+        if (restoredModel.needUpdateModel) {
+            std::shared_ptr<MeshSystem> meshSys = scene->getSystem<MeshSystem>();
+            meshSys->loadModel(entity, modelPath, false, false, meshSys->hasModelParts(restoredModel), false);
+        }
+        followRootTransform(scene, sceneProject->entities);
+        oldPoses.clear();
+    }
 
     sceneProject->isModified = wasModified;
-
-    if (project->isEntityInBundle(sceneId, entity)){
-        std::vector<std::string> properties = {"filename"};
-        if (mergeStaticMeshesChanged) properties.push_back("mergeStaticMeshes");
-        project->bundlePropertyChanged(sceneId, entity, ComponentType::ModelComponent, properties);
-    }
+    shareFileInBundle();
 
     if (createEntityCmd) {
         createEntityCmd->undo();
@@ -795,34 +1003,60 @@ void editor::ModelLoadCmd::undo(){
     }
 }
 
+// The kept parts stay, without what the file added to them
+void editor::ModelLoadCmd::removeAddedParts(SceneProject* sceneProject){
+    Scene* scene = sceneProject->scene;
+    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    const std::vector<Entity> clips = model.animations;
+
+    std::vector<Entity> added;
+    ProjectUtils::collectModelEntities(scene, model, added);
+    added.erase(std::remove_if(added.begin(), added.end(), [this](Entity part) {
+        return std::find(reusedEntities.begin(), reusedEntities.end(), part) != reusedEntities.end();
+    }), added.end());
+    if (added.empty()) {
+        return;
+    }
+    // a delete command does not see those the scene made
+    scene->destroyEntities(added);
+    ProjectUtils::reconcileTrackedEntities(scene, sceneProject->entities, project, sceneId);
+
+    for (Entity clip : clips) {
+        if (AnimationComponent* animation = scene->findComponent<AnimationComponent>(clip)) {
+            std::vector<ActionFrame>& actions = animation->actions;
+            actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const ActionFrame& frame) {
+                return std::find(added.begin(), added.end(), frame.action) != added.end();
+            }), actions.end());
+        }
+    }
+}
+
 // Takes out what the load built and puts back the model it replaced
 void editor::ModelLoadCmd::restoreModel(SceneProject* sceneProject){
     Scene* scene = sceneProject->scene;
-    const ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
 
     // Still in flight, it has created no sub-entities yet
     if (!asyncPending) {
         // The attached entities sit on nodes this load created, which are removed below
         parkEntities(sceneProject, entity, parkedEntities);
 
-        std::vector<Entity> newSubEntityRoots = collectModelDeleteRoots(scene, model);
         if (reuseHierarchy) {
-            // The kept children stay, so only the nodes this load added are removed
-            newSubEntityRoots.erase(std::remove_if(newSubEntityRoots.begin(), newSubEntityRoots.end(),
-                [this](Entity root) {
-                    return std::find(reusedEntities.begin(), reusedEntities.end(), root) != reusedEntities.end();
-                }), newSubEntityRoots.end());
-        }
-        if (!newSubEntityRoots.empty()) {
-            DeleteEntityCmd newSubEntitiesDeleteCmd(project, sceneId, newSubEntityRoots, true);
-            newSubEntitiesDeleteCmd.execute();
+            removeAddedParts(sceneProject);
+        } else {
+            std::vector<Entity> newSubEntityRoots = collectModelDeleteRoots(scene, model);
+            if (!newSubEntityRoots.empty()) {
+                DeleteEntityCmd newSubEntitiesDeleteCmd(project, sceneId, newSubEntityRoots, true);
+                newSubEntitiesDeleteCmd.execute();
+            }
+            ProjectUtils::destroyModelNodes(scene, model); // those not listed
         }
     }
 
     setLoading(false);
 
-    for (const auto& [part, pose] : oldPoses) {
-        setPartPose(scene, part, pose);
+    for (auto old = oldPoses.rbegin(); old != oldPoses.rend(); ++old) {
+        setPartPose(scene, old->first, old->second);
     }
     oldPoses.clear();
 

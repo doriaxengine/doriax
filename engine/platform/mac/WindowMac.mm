@@ -52,6 +52,14 @@ namespace {
         return CGPointMake(point.x, NSMaxY(primary.frame) - point.y);
     }
 
+    // Cocoa does not zoom a window that is not resizable
+    void toggleZoom() {
+        const NSWindowStyleMask style = gWindow.styleMask;
+        gWindow.styleMask = style | NSWindowStyleMaskResizable;
+        [gWindow zoom:nil];
+        gWindow.styleMask = style;
+    }
+
 }
 
 // undocumented methods for creating cursors (see GLFW 3.4 and imgui_impl_osx.mm)
@@ -185,15 +193,18 @@ void WindowMac::exitFullscreen() {
 }
 
 bool WindowMac::isMaximized() {
-    return gWindow && gWindow.zoomed;
+    if (!gWindow) return false;
+    if (isResizable()) return gWindow.zoomed;
+    // Cocoa counts any other window as zoomed
+    return gWindow.screen && NSEqualRects(gWindow.frame, gWindow.screen.visibleFrame);
 }
 
 void WindowMac::maximize() {
-    if (gWindow && !isFullscreen() && !gWindow.zoomed) [gWindow zoom:nil];
+    if (gWindow && !isFullscreen() && !isMaximized()) toggleZoom();
 }
 
 void WindowMac::restore() {
-    if (gWindow && !isFullscreen() && gWindow.zoomed) [gWindow zoom:nil];
+    if (gWindow && !isFullscreen() && isMaximized()) toggleZoom();
 }
 
 void WindowMac::setSize(int width, int height) {
@@ -221,7 +232,11 @@ void WindowMac::setTitle(const std::string& title) {
 }
 
 void WindowMac::quit() {
-    [NSApp terminate:nil];
+    // After this frame: a script asks from inside one, and the shutdown that
+    // terminate runs at once waits for the frame to end
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp terminate:nil];
+    });
 }
 
 void WindowMac::setMouseCursor(CursorType type) {

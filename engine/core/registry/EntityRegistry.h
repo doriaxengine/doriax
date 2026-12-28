@@ -221,7 +221,10 @@ namespace doriax {
 
         template<typename T>
         void removeComponent(Entity entity){
-            onComponentRemoved(entity, componentManager.getComponentId<T>());
+            // the systems read the component they lose
+            if (findComponent<T>(entity)) {
+                onComponentRemoved(entity, componentManager.getComponentId<T>());
+            }
 
             if (componentManager.getComponentId<T>() == getComponentId<Transform>()) {
                 changeTransformChildren(entity);

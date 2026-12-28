@@ -42,6 +42,9 @@ namespace doriax::editor {
         std::string name;
         std::filesystem::path dir;
         std::string error;
+        // Keys of the descriptor nothing reads, like a misspelled one,
+        // which builds and the editor warn of and leave out
+        std::vector<std::string> warnings;
 
         bool hasAndroid = false;
         std::string androidClass;

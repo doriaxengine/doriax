@@ -8,10 +8,10 @@
 #include <string>
 #include <vector>
 
-// What the asset types of editor extensions imported, kept in the
-// project's .doriax/plugin-imports.json. An import writes its files
-// beside the asset in the import mirror, named the asset's name and
-// an extension more, as an FBX import is
+// What the asset types of editor extensions imported, and their script
+// types, kept in the project's .doriax/plugin-imports.json. An import
+// writes its files beside the asset in the import mirror, named the
+// asset's name and an extension more, as an FBX import is
 namespace doriax::editor::PluginImports {
 
     struct Stamp {
@@ -32,6 +32,8 @@ namespace doriax::editor::PluginImports {
     struct Record {
         std::map<std::string, Stamp> imports;
         std::map<std::string, std::string> thumbnails;
+        // by plugin, on or off: "lua" or "cpp" of each script extension
+        std::map<std::string, std::map<std::string, std::string>> scripts;
     };
 
     Record read(const std::filesystem::path& projectPath);

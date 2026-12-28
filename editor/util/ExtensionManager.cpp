@@ -73,13 +73,35 @@ namespace {
     }
 
 #ifndef _WIN32
-    // Ctrl+C or a stop while a command line export waits
     volatile sig_atomic_t waitInterrupted = 0;
 
     void interruptWait(int) {
         waitInterrupted = 1;
     }
 #endif
+
+    // Ctrl+C stops a wait; the programs end with the plugins
+    struct InterruptGuard {
+#ifndef _WIN32
+        struct sigaction oldInt = {};
+        struct sigaction oldTerm = {};
+        InterruptGuard() {
+            waitInterrupted = 0;
+            struct sigaction stop = {};
+            stop.sa_handler = interruptWait;
+            sigemptyset(&stop.sa_mask);
+            sigaction(SIGINT, &stop, &oldInt);
+            sigaction(SIGTERM, &stop, &oldTerm);
+        }
+        ~InterruptGuard() {
+            sigaction(SIGINT, &oldInt, nullptr);
+            sigaction(SIGTERM, &oldTerm, nullptr);
+        }
+        bool isInterrupted() const { return waitInterrupted; }
+#else
+        bool isInterrupted() const { return false; }
+#endif
+    };
 
     template<typename Uses>
     std::string pluginLabel(const std::vector<std::unique_ptr<editor::EditorExtension>>& extensions,
@@ -256,7 +278,8 @@ void editor::ExtensionManager::updateFiles(const fs::path& projectPath, double n
                 // not under an export, which copies what imports made
                 if (imports && !(project && project->areFbxImportsPaused())) {
                     reconcileImports(files, !importsChecked);
-                    importsChecked = true;
+                    // a part that still builds adds its types later
+                    importsChecked = importsChecked || !isLoading();
                 }
             }
         }
@@ -488,26 +511,28 @@ void editor::ExtensionManager::updateHeadless() {
     }
 }
 
-bool editor::ExtensionManager::closeHeadless() {
-#ifndef _WIN32
-    // Ctrl+C stops the wait; the programs end with the plugins
-    waitInterrupted = 0;
-    struct sigaction stop = {};
-    stop.sa_handler = interruptWait;
-    sigemptyset(&stop.sa_mask);
-    struct sigaction oldInt = {};
-    struct sigaction oldTerm = {};
-    sigaction(SIGINT, &stop, &oldInt);
-    sigaction(SIGTERM, &stop, &oldTerm);
-#endif
+std::string editor::ExtensionManager::prepareHeadless(const std::string& scene) {
+    const InterruptGuard interrupt;
+    std::string stopped = run("beforePlay", {scene, "play"});
+    for (const std::string& waiting : getPlayRuns()) Out::info("Waiting for " + waiting);
+    while (stopped.empty()) {
+        stopped = interrupt.isInterrupted() ? "Stopped waiting for the programs of plugins" : takePlayStop();
+        if (getPlayRuns().empty()) break;
+        updateHeadless();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    cancelPlayRuns();
+    return stopped;
+}
+
+bool editor::ExtensionManager::waitRuns() {
+    const InterruptGuard interrupt;
     std::string told;
     while (true) {
-#ifndef _WIN32
-        if (waitInterrupted) {
+        if (interrupt.isInterrupted()) {
             Out::warning("Stopped waiting for the programs plugins started: they end now");
             break;
         }
-#endif
         dispatchPending();
         std::string waiting;
         for (auto& extension : extensions) {
@@ -523,25 +548,22 @@ bool editor::ExtensionManager::closeHeadless() {
         }
         if (waiting.empty() && !pending) break;
         if (!waiting.empty() && waiting != told) {
-            Out::info("Waiting for the programs plugins started in the export to end:" + waiting);
+            Out::info("Waiting for the programs plugins started to end:" + waiting);
         }
         told = waiting;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-#ifndef _WIN32
-    sigaction(SIGINT, &oldInt, nullptr);
-    sigaction(SIGTERM, &oldTerm, nullptr);
-#endif
+    return !interrupt.isInterrupted();
+}
+
+bool editor::ExtensionManager::closeHeadless() {
+    const bool waited = waitRuns();
     run("projectClosed");
     unload();
     loadedProjectPath.clear();
     headless = false;
     runsWaited = false;
-#ifndef _WIN32
-    return !waitInterrupted;
-#else
-    return true;
-#endif
+    return waited;
 }
 
 const std::vector<std::string>& editor::ExtensionManager::getUntrustedPlugins() const {
@@ -980,10 +1002,24 @@ void editor::ExtensionManager::shareScriptTypes() {
     std::vector<PluginScripts::Type> types;
     for (const auto& extension : extensions) {
         for (const EditorExtension::ScriptType& type : extension->scriptTypes) {
-            for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText});
+            for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText, type.target == "cpp"});
         }
     }
+    // kept for when a plugin is off
+    std::map<std::string, std::map<std::string, std::string>> targets;
+    for (const PluginScripts::Type& type : types) targets[type.plugin][type.extension] = type.cpp ? "cpp" : "lua";
+    PluginImports::Record& record = getAssetRecord();
+    targets.insert(record.scripts.begin(), record.scripts.end());
+    if (targets != record.scripts) {
+        record.scripts = std::move(targets);
+        saveAssetRecord();
+    }
     PluginScripts::set(std::move(types));
+    std::vector<std::string> luaRoots;
+    if (project) {
+        for (const fs::path& made : project->getScriptOutputPaths(false)) luaRoots.push_back(FileUtils::pathToUtf8(made));
+    }
+    LuaBinding::setLuaRoots(luaRoots);
 }
 
 std::string editor::ExtensionManager::findScriptType(const std::string& extension, const EditorExtension& asking) const {
@@ -1351,6 +1387,15 @@ void editor::ExtensionManager::runImports(double seconds) {
         importAsset(path, failure);
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= seconds) break;
     }
+}
+
+bool editor::ExtensionManager::isImporting() const {
+    if (!untrustedPlugins.empty() && !trustAsked) return true;
+    return isLoading() || (hasImports() && (!importsChecked || !importQueue.empty()));
+}
+
+bool editor::ExtensionManager::isLoading() const {
+    return std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) { return extension->isLoading(); });
 }
 
 std::string editor::ExtensionManager::importAll() {

@@ -59,7 +59,7 @@ public:
 
     static bool moveEntityOrderByTarget(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity target, InsertionType type, Entity& oldParent, size_t& oldIndex, bool& hasTransform);
     static void moveEntityOrderByIndex(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent, size_t index, bool hasTransform);
-    static void moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent, size_t transformIndex, bool enableMove = true);
+    static void moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent);
 
     static void addEntityComponent(EntityRegistry* registry, Entity entity, ComponentType componentType, std::vector<Entity>& entities, YAML::Node componentNode = YAML::Node());
     static YAML::Node removeEntityComponent(EntityRegistry* registry, Entity entity, ComponentType componentType, std::vector<Entity>& entities, bool encodeComponent = false);
@@ -79,9 +79,19 @@ public:
     static void loadLuaScriptPropertiesFromString(ScriptEntry& entry, const std::string& scriptContent, const std::string& chunkName);
 
     static void collectModelEntities(EntityRegistry* scene, const ModelComponent& model, std::vector<Entity>& out);
+    // The nodes that the models of a scene built as they loaded
+    static std::vector<Entity> getUnlistedModelNodes(EntityRegistry* scene, const std::vector<Entity>& entities);
+    // A mesh made again without its geometry gets it from the model's file
+    static void reloadLostModelMeshes(EntityRegistry* scene);
     // Also the runtime nodes of a bundle member, which DeleteEntityCmd cannot see
     static bool destroyModelNodes(EntityRegistry* scene, ModelComponent& model);
+    // The ones the scene does not list, which a delete command does not see
+    static void destroyUntrackedModelNodes(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities);
     static void clearModelNodes(ModelComponent& model);
+    // The target takes the nodes that are in the map, with the ids it gives them
+    static void copyModelNodes(const ModelComponent& source, ModelComponent& target, const std::unordered_map<Entity, Entity>& entityMap);
+    // Those a changed file added to a model with saved nodes, each load makes them
+    static bool removeUntrackedModelNodes(ModelComponent& model, const std::vector<Entity>& entities);
     // Nodes made in the editor are tracked and saved, a bundle member builds them when it loads
     static bool hasTrackedModelEntities(EntityRegistry* scene, const ModelComponent& model, const std::vector<Entity>& entities);
     // Nodes built by the load, as the scene has only the file
@@ -185,6 +195,11 @@ public:
     // Builds a MultiPropertyCmd that duplicates tile at tileIndex in a TilemapComponent.
     // The new tile is placed with a small offset. Returns nullptr if invalid or array is full.
     static Command* buildDuplicateTileCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int tileIndex);
+
+    // Adds the change of all tile animation frames to the command
+    static void setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, std::vector<TileFrameData> frames);
+    // Same, with the frames moved to the new rect indices, -1 drops them
+    static void remapTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, const std::vector<int>& rectRemap);
 };
 
 } // namespace doriax::editor

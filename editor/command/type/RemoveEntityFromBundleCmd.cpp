@@ -3,6 +3,7 @@
 
 #include "RemoveEntityFromBundleCmd.h"
 #include "Out.h"
+#include "util/ProjectUtils.h"
 
 using namespace doriax;
 
@@ -21,9 +22,24 @@ bool editor::RemoveEntityFromBundleCmd::execute(){
         return false;
     }
 
-    recovery = project->removeEntityFromBundle(sceneId, entity, false);
+    const fs::path bundlePath = project->findEntityBundlePathFor(sceneId, entity);
+    const EntityBundle* bundle = project->getEntityBundle(bundlePath);
+    if (!bundle || bundle->getRegistryEntity(sceneId, entity) == NULL_ENTITY) {
+        Out::error("Entity %u is not a member of a bundle", entity);
+        return false;
+    }
 
-    bool result = !recovery.empty();
+    // the clips and tracks that act on it leave too, before it
+    recoveries.clear();
+    std::vector<Entity> members = ProjectUtils::getVirtualChildren(project->getScene(sceneId)->scene, {entity});
+    members.insert(members.begin(), entity);
+    for (auto it = members.rbegin(); it != members.rend(); ++it) {
+        if (project->findEntityBundlePathFor(sceneId, *it) == bundlePath) {
+            recoveries.push_back(project->removeEntityFromBundle(sceneId, *it, false));
+        }
+    }
+
+    bool result = !recoveries.back().empty();
     if (result){
         project->getScene(sceneId)->isModified = true;
     }
@@ -32,7 +48,9 @@ bool editor::RemoveEntityFromBundleCmd::execute(){
 }
 
 void editor::RemoveEntityFromBundleCmd::undo(){
-    project->addEntityToBundle(sceneId, recovery, parent, false);
+    for (auto it = recoveries.rbegin(); it != recoveries.rend(); ++it) {
+        project->addEntityToBundle(sceneId, *it, parent, false);
+    }
 
     project->getScene(sceneId)->isModified = wasModified;
 }

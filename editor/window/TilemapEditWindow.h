@@ -77,6 +77,9 @@ namespace doriax::editor{
         int stampCols = 1;
         int stampRows = 1;
         std::vector<int> variantRectIds;
+        bool brushFlipH = false;
+        bool brushFlipV = false;
+        bool brushFlipD = false;
         uint32_t brushSceneId = NULL_PROJECT_SCENE;
         Entity brushEntity = NULL_ENTITY;
 
@@ -88,6 +91,9 @@ namespace doriax::editor{
         bool showGrid = true;
         bool showCollisionOverlay = false;
         bool collisionPaintMode = false;
+        bool addingFrames = false;
+        size_t shownFrames = 0;
+        Command* frameTimeCmd = nullptr;
 
         float sheetZoom = 2.0f;
         bool sheetFitPending = false;
@@ -145,6 +151,9 @@ namespace doriax::editor{
         void resetBrush();
         void selectSingleRect(int rectId, const TilemapComponent& tilemap);
         void toggleVariantRect(int rectId, const TilemapComponent& tilemap);
+        void flipBrush(bool horizontal);
+        void rotateBrush(bool clockwise);
+        const char* getBrushOrientation() const;
         void selectPaletteTile(SceneProject* sceneProject, const TilemapComponent& tilemap, int rectId, bool ctrlHeld);
         void enablePaintMode(SceneProject* sceneProject);
         void paintWithPalette(SceneProject* sceneProject);
@@ -154,6 +163,7 @@ namespace doriax::editor{
         int pickStampRectForOffset(int offsetX, int offsetY, bool flipY) const;
         int resolveCellRect(int cellX, int cellY, int originX, int originY, bool flipY, uint32_t seed) const;
         bool hasValidBrush(const TilemapComponent& tilemap) const;
+        Vector2 getBrushTileSize(const TilemapComponent& tilemap, int rectId, const Vector2& cellSize) const;
 
         bool paintCellSingle(TilemapComponent& tilemap, int cellX, int cellY, int rectId, const Vector2& cellSize);
         bool paintStampAt(TilemapComponent& tilemap, int anchorCellX, int anchorCellY, const Vector2& cellSize, uint32_t seed);
@@ -167,10 +177,15 @@ namespace doriax::editor{
         void finishCollisionDrag();
         void clearStroke();
 
+        void stopAnimationEdit();
+        void setFrames(SceneProject* sceneProject, const TilemapComponent& tilemap, const std::vector<TileFrameData>& frames);
+        void addFrame(SceneProject* sceneProject, const TilemapComponent& tilemap, int rectId);
+
         void openSlicerForTarget(SceneProject* sceneProject, Entity entity);
         void drawLayerBar(SceneProject* sceneProject);
         void drawToolbar(SceneProject* sceneProject, TilemapComponent& tilemap);
         void drawPlacementOptions(TilemapComponent& tilemap);
+        void drawTileAnimation(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp);
         void drawPalette(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp);
         void drawSheetPalette(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp);
         void drawGridPalette(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp);

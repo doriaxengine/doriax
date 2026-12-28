@@ -108,10 +108,7 @@ double Sound::getPlayingTime(){
 bool Sound::isPlaying(){
     SoundComponent& audio = getComponent<SoundComponent>();
 
-    if ((audio.length > audio.playingTime) && (audio.playingTime != 0) && (audio.state == SoundState::Playing)) {
-        return true;
-    }
-    return false;
+    return (audio.state == SoundState::Playing && audio.handle != 0);
 }
 
 bool Sound::isPaused(){
