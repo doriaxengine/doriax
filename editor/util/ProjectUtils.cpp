@@ -2882,15 +2882,18 @@ editor::Command* editor::ProjectUtils::buildDeleteTileCmd(Project* project, uint
     return multiCmd;
 }
 
-void editor::ProjectUtils::setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const std::vector<TileFrameData>& frames) {
+void editor::ProjectUtils::setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, std::vector<TileFrameData> frames) {
     ComponentType cpType = ComponentType::TilemapComponent;
+    const unsigned int numFrames = (unsigned int)frames.size();
+    // the slots left over are cleared
+    frames.resize(std::max(numFrames, tilemap.numFrames));
     for (size_t i = 0; i < frames.size(); i++) {
         std::string prefix = "frames[" + std::to_string(i) + "]";
         multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".rectId", frames[i].rectId);
         multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".frameId", frames[i].frameId);
         multiCmd->addPropertyCmd<int>(project, sceneId, entity, cpType, prefix + ".time", frames[i].time);
     }
-    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFrames", (unsigned int)frames.size());
+    multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "numFrames", numFrames);
 }
 
 void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, const std::vector<int>& rectRemap) {
@@ -2911,7 +2914,7 @@ void editor::ProjectUtils::remapTileFrames(MultiPropertyCmd* multiCmd, Project* 
             frames.push_back(frame);
         }
     }
-    setTileFrames(multiCmd, project, sceneId, entity, frames);
+    setTileFrames(multiCmd, project, sceneId, entity, tilemap, frames);
 }
 
 editor::Command* editor::ProjectUtils::buildDeleteInstanceCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int instanceIndex) {

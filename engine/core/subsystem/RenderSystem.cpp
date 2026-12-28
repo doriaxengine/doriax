@@ -3955,7 +3955,9 @@ void RenderSystem::resetAnimationTime(){
 
     auto tilemaps = scene->getComponentArray<TilemapComponent>();
     for (int i = 0; i < tilemaps->size(); i++){
-        tilemaps->getComponentFromIndex(i).needUpdateTilemap = true;
+        TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
+        if (tilemap.numFrames > 0)
+            tilemap.needUpdateTilemap = true;
     }
 
     auto waters = scene->getComponentArray<WaterComponent>();

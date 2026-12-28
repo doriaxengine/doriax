@@ -5654,7 +5654,7 @@ bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
     }
 
     // new elements are set before their count, so only now can they go
-    static const std::set<std::string> counts = {"numShapes", "numTiles", "numTilesRect", "numFramesRect", "framesSize", "framesTimeSize"};
+    static const std::set<std::string> counts = {"numShapes", "numTiles", "numTilesRect", "numFrames", "numFramesRect", "framesSize", "framesTimeSize"};
     bool whole = counts.count(property) > 0;
 
     PropertyType propType = whole ? PropertyType::Custom : sourceProperty.type;

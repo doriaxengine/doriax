@@ -177,7 +177,8 @@ namespace doriax::editor{
         void finishCollisionDrag();
         void clearStroke();
 
-        void setFrames(SceneProject* sceneProject, const std::vector<TileFrameData>& frames);
+        void stopAnimationEdit();
+        void setFrames(SceneProject* sceneProject, const TilemapComponent& tilemap, const std::vector<TileFrameData>& frames);
         void addFrame(SceneProject* sceneProject, const TilemapComponent& tilemap, int rectId);
 
         void openSlicerForTarget(SceneProject* sceneProject, Entity entity);

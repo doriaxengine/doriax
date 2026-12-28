@@ -449,6 +449,7 @@ bool editor::TilemapEditWindow::updateTargetFromSelection(){
         if (selectedSceneId != sceneProject->id || selectedEntity != selected[0]){
             cancelStroke();
             finishCollisionDrag();
+            stopAnimationEdit();
             selectedSceneId = sceneProject->id;
             selectedEntity = selected[0];
             hasLastPaintedCell = false;
@@ -1411,9 +1412,15 @@ void editor::TilemapEditWindow::drawPlacementOptions(TilemapComponent& tilemap){
     ImGui::EndTable();
 }
 
-void editor::TilemapEditWindow::setFrames(SceneProject* sceneProject, const std::vector<TileFrameData>& frames){
+void editor::TilemapEditWindow::stopAnimationEdit(){
+    addingFrames = false;
+    editor::Command::seal(frameTimeCmd);
+    frameTimeCmd = nullptr;
+}
+
+void editor::TilemapEditWindow::setFrames(SceneProject* sceneProject, const TilemapComponent& tilemap, const std::vector<TileFrameData>& frames){
     MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
-    ProjectUtils::setTileFrames(multiCmd, project, sceneProject->id, selectedEntity, frames);
+    ProjectUtils::setTileFrames(multiCmd, project, sceneProject->id, selectedEntity, tilemap, frames);
     editor::Command::seal(multiCmd);
     CommandHandle::get(sceneProject->id)->addCommandNoMerge(multiCmd);
 }
@@ -1437,16 +1444,16 @@ void editor::TilemapEditWindow::addFrame(SceneProject* sceneProject, const Tilem
             frames.push_back({selectedRectId, rectId});
         }
     }
-    setFrames(sceneProject, frames);
+    setFrames(sceneProject, tilemap, frames);
 }
 
 void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, TilemapComponent& tilemap, MeshComponent* meshComp){
     if (!ImGui::CollapsingHeader("Tile Animation")){
-        addingFrames = false;
+        stopAnimationEdit();
         return;
     }
     if (selectedRectId < 0 || stampCells.size() != 1 || variantRectIds.size() > 1){
-        addingFrames = false;
+        stopAnimationEdit();
         ImGui::TextDisabled("Select a single tile in the palette");
         return;
     }
@@ -1541,7 +1548,7 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
         ImGui::EndGroup();
         ImGui::PopID();
     }
-    if (addingFrames && rows.size() != shownFrames){
+    if (addingFrames && rows.size() > shownFrames){
         ImGui::SetScrollHereX(1.0f);
     }
     shownFrames = rows.size();
@@ -1554,7 +1561,7 @@ void editor::TilemapEditWindow::drawTileAnimation(SceneProject* sceneProject, Ti
                 frames.push_back(tilemap.frames[i]);
             }
         }
-        setFrames(sceneProject, frames);
+        setFrames(sceneProject, tilemap, frames);
     }
 }
 
@@ -2119,6 +2126,7 @@ void editor::TilemapEditWindow::setOpen(bool open){
     sheetDragging = false;
     cancelStroke();
     finishCollisionDrag();
+    stopAnimationEdit();
     clearHover();
     slicerDialog.close();
 }

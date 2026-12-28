@@ -191,7 +191,7 @@ public:
     static Command* buildDuplicateTileCmd(Project* project, uint32_t sceneId, Entity entity, unsigned int tileIndex);
 
     // Adds the change of all tile animation frames to the command
-    static void setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const std::vector<TileFrameData>& frames);
+    static void setTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, std::vector<TileFrameData> frames);
     // Same, with the frames moved to the new rect indices, -1 drops them
     static void remapTileFrames(MultiPropertyCmd* multiCmd, Project* project, uint32_t sceneId, Entity entity, const TilemapComponent& tilemap, const std::vector<int>& rectRemap);
 };

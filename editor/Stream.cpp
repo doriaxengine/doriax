@@ -6919,12 +6919,16 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
         }
     }
 
-    for (const YAML::Node& frameNode : node["frames"]) {
-        TileFrameData& frame = tilemap.frames[tilemap.numFrames++];
-        frame = TileFrameData{};
-        if (frameNode["rectId"]) frame.rectId = frameNode["rectId"].as<int>();
-        if (frameNode["frameId"]) frame.frameId = frameNode["frameId"].as<int>();
-        if (frameNode["time"]) frame.time = frameNode["time"].as<int>();
+    if (node["frames"] && node["frames"].IsSequence()) {
+        for (const YAML::Node& frameNode : node["frames"]) {
+            if (!frameNode.IsMap()) {
+                continue;
+            }
+            TileFrameData& frame = tilemap.frames[tilemap.numFrames++];
+            if (frameNode["rectId"]) frame.rectId = frameNode["rectId"].as<int>();
+            if (frameNode["frameId"]) frame.frameId = frameNode["frameId"].as<int>();
+            if (frameNode["time"]) frame.time = frameNode["time"].as<int>();
+        }
     }
 
     return tilemap;

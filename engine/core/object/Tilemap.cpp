@@ -3,7 +3,6 @@
 
 #include "Tilemap.h"
 #include "subsystem/MeshSystem.h"
-#include <algorithm>
 
 using namespace doriax;
 
@@ -248,7 +247,7 @@ void Tilemap::setRectAnimation(int rectId, int startFrame, int endFrame, int int
     TilemapComponent& tilemap = getComponent<TilemapComponent>();
 
     std::vector<int> frames;
-    for (int i = std::max(startFrame, 0); i <= endFrame && (unsigned int)i < tilemap.numTilesRect; i++){
+    for (int i = startFrame; i >= 0 && i <= endFrame && (unsigned int)i < tilemap.numTilesRect; i++){
         frames.push_back(i);
     }
 
