@@ -6797,6 +6797,7 @@ SpriteComponent editor::Stream::decodeSpriteComponent(const YAML::Node& node, co
     sprite.pixelFrameRect = Rect();
     sprite.needUpdateFrameRect = false;
     // only written when not empty
+    sprite.framesRect = {};
     sprite.numFramesRect = 0;
 
     if (node["width"]) sprite.width = decodePixelSize(node["width"]);
@@ -6876,9 +6877,11 @@ TilemapComponent editor::Stream::decodeTilemapComponent(const YAML::Node& node, 
     }
 
     // the lists are only written when they are not empty
-    tilemap.tiles = {};
+    tilemap.tilesRect = {};
     tilemap.numTilesRect = 0;
+    tilemap.tiles = {};
     tilemap.numTiles = 0;
+    tilemap.frames = {};
     tilemap.numFrames = 0;
 
     if (node["width"]) tilemap.width = decodePixelSize(node["width"]);
@@ -10408,6 +10411,7 @@ PointsComponent editor::Stream::decodePointsComponent(const YAML::Node& node, co
     if (node["texture"]) points.texture = decodeTexture(node["texture"]);
 
     // Frames and the custom shader are written only when set
+    points.framesRect = {};
     points.numFramesRect = 0;
     if (node["framesRect"]) {
         for (const YAML::Node& frameNode : node["framesRect"]) {
