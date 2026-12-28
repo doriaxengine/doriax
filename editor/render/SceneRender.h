@@ -121,6 +121,7 @@ namespace doriax::editor{
 
         // Instance sub-selection within instanced mesh entities
         std::vector<std::pair<Entity, int>> selectedInstances;
+        std::map<Entity, size_t> selectedInstanceCounts; // of all instances, when selected
         Vector3 instanceStartPosition;
         Quaternion instanceStartRotation;
         Vector3 instanceStartScale;

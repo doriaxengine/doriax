@@ -2885,12 +2885,14 @@ bool editor::SceneRender::hasSelectedInstance(Entity entity, int instanceIndex) 
 void editor::SceneRender::selectInstance(Entity entity, int instanceIndex, bool additive){
     if (!additive) selectedInstances.clear();
     if (!hasSelectedInstance(entity, instanceIndex)) selectedInstances.emplace_back(entity, instanceIndex);
+    selectedInstanceCounts[entity] = scene->getComponent<InstancedMeshComponent>(entity).instances.size();
 }
 
 void editor::SceneRender::pruneInstanceSelection(const std::vector<Entity>& selEntities){
     selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selected){
         const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selected.first);
-        return !instmesh || selected.second >= (int)instmesh->instances.size() ||
+        // with one added or removed, the indices may be of others
+        return !instmesh || instmesh->instances.size() != selectedInstanceCounts[selected.first] ||
             std::find(selEntities.begin(), selEntities.end(), selected.first) == selEntities.end();
     }), selectedInstances.end());
 }
