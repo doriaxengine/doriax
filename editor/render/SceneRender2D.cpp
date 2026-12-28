@@ -1784,7 +1784,7 @@ bool editor::SceneRender2D::isGizmoHidden(Entity entity) const{
     return false;
 }
 
-Entity editor::SceneRender2D::hitTestBone(float x, float y){
+Entity editor::SceneRender2D::hitTestBone(const SceneProject* sceneProject, float x, float y){
     const RayReturn mouse = camera->screenToRay(x, y).intersects(Plane(Vector3(0, 0, 1), Vector3(0, 0, 0)));
     const Vector2 point(mouse.point.x, mouse.point.y);
     Entity nearest = NULL_ENTITY;
@@ -1793,7 +1793,7 @@ Entity editor::SceneRender2D::hitTestBone(float x, float y){
         const Vector2 axis = line.second - line.first;
         const float along = (point - line.first).dotProduct(axis) / std::max(axis.squaredLength(), 1e-6f);
         const float distance = point.distance(line.first + axis * std::clamp(along, 0.0f, 1.0f));
-        if (distance <= reach && scene->isEntityCreated(bone)){
+        if (distance <= reach && scene->isEntityCreated(bone) && Project::isEntitySelectable(sceneProject, bone)){
             reach = distance;
             nearest = bone;
         }

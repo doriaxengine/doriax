@@ -81,6 +81,7 @@ namespace doriax::editor{
     };
 
     class Project;
+    struct SceneProject;
 
     class SceneRender{
     private:
@@ -266,8 +267,8 @@ namespace doriax::editor{
         virtual bool isAnyGizmoSideSelected() const;
         // a gizmo-only entity not drawn now, so a click passes it
         virtual bool isGizmoHidden(Entity entity) const;
-        // the drawn 2D bone under the mouse
-        virtual Entity hitTestBone(float x, float y){ return NULL_ENTITY; }
+        // the drawn and selectable 2D bone under the mouse
+        virtual Entity hitTestBone(const SceneProject* sceneProject, float x, float y){ return NULL_ENTITY; }
         static bool isGuideOnly(Scene* scene, Entity entity);
         bool isTerrainEditing() const;
         bool isTilemapEditing() const;

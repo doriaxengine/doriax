@@ -95,7 +95,7 @@ namespace doriax::editor{
         void zoomAtPosition(float width, float height, Vector2 pos, float zoomFactor);
 
         bool isGizmoHidden(Entity entity) const override;
-        Entity hitTestBone(float x, float y) override;
+        Entity hitTestBone(const SceneProject* sceneProject, float x, float y) override;
 
         float getZoom() const;
         void setZoom(float zoom);

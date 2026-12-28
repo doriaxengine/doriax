@@ -199,15 +199,11 @@ Entity editor::SceneWindow::resolveStructureSelection(uint32_t viewportSceneId, 
     return resolved;
 }
 
-Entity editor::SceneWindow::findSelectableBone(const SceneProject* sceneProject, float x, float y) const {
-    const Entity bone = sceneProject->sceneRender->hitTestBone(x, y);
-    return Project::isEntitySelectable(sceneProject, bone) ? bone : NULL_ENTITY;
-}
-
 Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool precise, int* outInstance) {
     uint32_t hitSceneId = sceneId;
+    const SceneProject* sceneProject = project->getScene(sceneId);
     // bones are drawn over the sprites
-    Entity hitEntity = findSelectableBone(project->getScene(sceneId), x, y);
+    Entity hitEntity = sceneProject->sceneRender->hitTestBone(sceneProject, x, y);
     if (hitEntity == NULL_ENTITY) {
         hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, true, precise, outInstance);
     }
@@ -1872,7 +1868,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse){
             bool consumeSelectionRelease = subSelectionClickConsumesRelease[sceneId];
             // a drag moves the selection, a click takes a bone over it
-            const bool onBone = mouseLeftOnSelection && !selectionBlocked && findSelectableBone(sceneProject, x, y) != NULL_ENTITY;
+            const bool onBone = mouseLeftOnSelection && !selectionBlocked && sceneProject->sceneRender->hitTestBone(sceneProject, x, y) != NULL_ENTITY;
             if (!mouseLeftDraggedInside && mouseLeftDown && (!disableSelection || onBone) && !consumeSelectionRelease){
                 // Remember sub-selection anchors BEFORE re-selecting, so we can tell
                 // whether the release click actually changed the host entity.
