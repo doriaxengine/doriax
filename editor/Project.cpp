@@ -11646,22 +11646,12 @@ std::string editor::Project::findUnmadeScript(EntityRegistry* also) const{
 
 // what plugins made of a moved or deleted script, or folder
 void editor::Project::removeScriptOutput(const fs::path& path) const{
-    PluginScripts::Type script;
-    PluginScripts::find(FileUtils::pathToGenericUtf8(path), &script);
     const fs::path file = getProjectPath() / path;
     std::error_code ec;
-    std::vector<PluginScripts::Type> types = PluginScripts::getAll();
-    // a plugin that is off left its folder, not its types: the last file of a name counts as its script
-    auto isLast = [&]() {
-        for (fs::directory_iterator it(file.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
-            if (it->path().stem() == file.stem() && it->path().filename() != file.filename()) return false;
-        }
-        return true;
-    };
-    for (fs::directory_iterator it(getScriptOutputPath(""), ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string plugin = FileUtils::pathToUtf8(it->path().filename());
-        if (std::any_of(types.begin(), types.end(), [&](const PluginScripts::Type& type) { return type.plugin == plugin; })) continue;
-        for (const bool cpp : {false, true}) types.push_back({"", "", plugin, "", cpp});
+    // the record has the types of plugins that are off too
+    std::vector<PluginScripts::Type> types;
+    for (const auto& [plugin, targets] : PluginImports::read(projectPath).scripts) {
+        for (const auto& [extension, target] : targets) types.push_back({"", extension, plugin, "", target == "cpp"});
     }
     for (const PluginScripts::Type& type : types) {
         const bool cpp = type.cpp;
@@ -11676,7 +11666,7 @@ void editor::Project::removeScriptOutput(const fs::path& path) const{
                 if (!it->is_directory(ec) && (extension == ".lua" || extension == ".map") != cpp) made.push_back(it->path());
             }
             for (const fs::path& output : made) fs::remove(output, ec);
-        } else if (type.name.empty() ? isLast() : type.extension == script.extension) {
+        } else if (PluginScripts::isOfType(FileUtils::pathToGenericUtf8(path), type.extension)) {
             const fs::path output = PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, cpp);
             fs::remove(output, ec);
             fs::remove(cpp ? fs::path(output).replace_extension(".cpp") : fs::path(output).concat(".map"), ec);

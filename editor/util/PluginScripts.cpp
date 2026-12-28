@@ -33,12 +33,14 @@ std::vector<editor::PluginScripts::Type> editor::PluginScripts::getAll() {
     return registered;
 }
 
+bool editor::PluginScripts::isOfType(const std::string& path, const std::string& extension) {
+    return extensionOf(path) == extension && !isDeclaration(path, extension);
+}
+
 bool editor::PluginScripts::find(const std::string& path, Type* type) {
-    const std::string extension = extensionOf(path);
-    if (extension.empty() || isDeclaration(path, extension)) return false;
     std::lock_guard<std::mutex> lock(typesMutex);
     for (const Type& known : registered) {
-        if (known.extension != extension) continue;
+        if (!isOfType(path, known.extension)) continue;
         if (type) *type = known;
         return true;
     }

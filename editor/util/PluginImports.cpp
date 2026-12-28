@@ -88,13 +88,22 @@ editor::PluginImports::Record editor::PluginImports::read(const fs::path& projec
             }
         }
     }
+    const auto scripts = json.find("scripts");
+    if (scripts != json.end() && scripts->is_object()) {
+        for (const auto& [plugin, targets] : scripts->items()) {
+            if (!isFileName(plugin) || !targets.is_object()) continue;
+            for (const auto& [extension, target] : targets.items()) {
+                if (target.is_string()) record.scripts[plugin][extension] = target.get<std::string>();
+            }
+        }
+    }
     return record;
 }
 
 bool editor::PluginImports::write(const fs::path& projectPath, const Record& record) {
     const fs::path path = getRecordPath(projectPath);
     std::error_code ec;
-    if (record.imports.empty() && record.thumbnails.empty()) {
+    if (record.imports.empty() && record.thumbnails.empty() && record.scripts.empty()) {
         fs::remove(path, ec);
         return !ec;
     }
@@ -107,6 +116,7 @@ bool editor::PluginImports::write(const fs::path& projectPath, const Record& rec
     Json thumbnails = Json::object();
     for (const auto& [asset, image] : record.thumbnails) thumbnails[asset] = image;
     json["thumbnails"] = thumbnails;
+    json["scripts"] = record.scripts;
     fs::create_directories(path.parent_path(), ec);
     // replaced at once: an export reads it from another thread
     return FileUtils::writeFileReplacing(path, json.dump(4, ' ', false, Json::error_handler_t::replace) + "\n");

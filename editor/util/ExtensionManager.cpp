@@ -1004,6 +1004,15 @@ void editor::ExtensionManager::shareScriptTypes() {
             for (const std::string& name : type.extensions) types.push_back({type.name, name, extension->getPlugin(), type.templateText, type.target == "cpp"});
         }
     }
+    // kept for when a plugin is off
+    std::map<std::string, std::map<std::string, std::string>> targets;
+    for (const PluginScripts::Type& type : types) targets[type.plugin][type.extension] = type.cpp ? "cpp" : "lua";
+    PluginImports::Record& record = getAssetRecord();
+    targets.insert(record.scripts.begin(), record.scripts.end());
+    if (targets != record.scripts) {
+        record.scripts = std::move(targets);
+        saveAssetRecord();
+    }
     PluginScripts::set(std::move(types));
     std::vector<std::string> luaRoots;
     if (project) {

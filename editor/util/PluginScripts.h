@@ -25,6 +25,7 @@ namespace doriax::editor {
         // from any thread
         static void set(std::vector<Type> types);
         static std::vector<Type> getAll();
+        static bool isOfType(const std::string& path, const std::string& extension);
         static bool find(const std::string& path, Type* type = nullptr);
         static bool isLua(const std::string& path);
         static bool isCpp(const std::string& path);
