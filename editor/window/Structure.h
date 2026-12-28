@@ -30,6 +30,7 @@ namespace doriax::editor{
         bool hasScript = false;
         // a bundle instance the game only creates when asked
         bool onDemand = false;
+        bool unselectable = false;          // By a click in the Scene view
         bool hasChildScript = false;        // Bundle roots only
         bool isBone = false;
         bool isLocked = false;

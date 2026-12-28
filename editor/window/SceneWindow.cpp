@@ -199,10 +199,15 @@ Entity editor::SceneWindow::resolveStructureSelection(uint32_t viewportSceneId, 
     return resolved;
 }
 
+Entity editor::SceneWindow::findSelectableBone(const SceneProject* sceneProject, float x, float y) const {
+    const Entity bone = sceneProject->sceneRender->hitTestBone(x, y);
+    return Project::isEntitySelectable(sceneProject, bone) ? bone : NULL_ENTITY;
+}
+
 Entity editor::SceneWindow::findSelectableObjectByRay(uint32_t sceneId, float x, float y, uint32_t* outSceneId, bool precise, int* outInstance) {
     uint32_t hitSceneId = sceneId;
     // bones are drawn over the sprites
-    Entity hitEntity = project->getScene(sceneId)->sceneRender->hitTestBone(x, y);
+    Entity hitEntity = findSelectableBone(project->getScene(sceneId), x, y);
     if (hitEntity == NULL_ENTITY) {
         hitEntity = project->findObjectByRay(sceneId, x, y, outSceneId ? &hitSceneId : nullptr, precise, outInstance);
     }
@@ -1714,7 +1719,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             // so clicking a tile works even when the tilemap gizmo body is hovered)
             if (allowSubSelection && gizmoSelected == GizmoSelected::OBJECT2D) {
                 std::vector<Entity> selEntities = project->getSelectedEntities(sceneId);
-                if (selEntities.size() == 1 && !io.KeyShift && sceneProject->sceneRender->getSelectedBody2DPointEntity() != selEntities[0]) {
+                if (selEntities.size() == 1 && !io.KeyShift && sceneProject->sceneRender->getSelectedBody2DPointEntity() != selEntities[0]
+                    && Project::isEntitySelectable(sceneProject, selEntities[0])) {
                     Entity selEntity = selEntities[0];
                     Gizmo2DSideSelected gizmo2DSide = sceneProject->sceneRender->getToolsLayer()->getGizmo2DSideSelected();
                     if (gizmo2DSide == Gizmo2DSideSelected::NONE || gizmo2DSide == Gizmo2DSideSelected::CENTER) {
@@ -1743,7 +1749,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             // Instance sub-selection within a selected InstancedMeshComponent entity
             if (allowSubSelection && !precise) {
                 std::vector<Entity> selEntities = project->getSelectedEntities(sceneId);
-                if (selEntities.size() == 1 && !io.KeyShift && !sceneProject->unselectableEntities.count(selEntities[0])) {
+                if (selEntities.size() == 1 && !io.KeyShift && Project::isEntitySelectable(sceneProject, selEntities[0])) {
                     Entity selEntity = selEntities[0];
                     bool blockInstanceHit;
                     if (gizmoSelected == GizmoSelected::OBJECT2D) {
@@ -1865,7 +1871,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && (!altHeld || altGizmoDrag) && !suppressLeftMouse){
             bool consumeSelectionRelease = subSelectionClickConsumesRelease[sceneId];
             // a drag moves the selection, a click takes a bone over it
-            const bool onBone = mouseLeftOnSelection && !selectionBlocked && sceneProject->sceneRender->hitTestBone(x, y) != NULL_ENTITY;
+            const bool onBone = mouseLeftOnSelection && !selectionBlocked && findSelectableBone(sceneProject, x, y) != NULL_ENTITY;
             if (!mouseLeftDraggedInside && mouseLeftDown && (!disableSelection || onBone) && !consumeSelectionRelease){
                 // Remember sub-selection anchors BEFORE re-selecting, so we can tell
                 // whether the release click actually changed the host entity.

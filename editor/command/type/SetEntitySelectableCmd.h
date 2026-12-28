@@ -15,7 +15,6 @@ namespace doriax::editor{
         uint32_t sceneId;
         std::vector<Entity> entities;
         bool selectable;
-        std::set<Entity> oldUnselectable;
         ModifiedMark wasModified;
 
     public:

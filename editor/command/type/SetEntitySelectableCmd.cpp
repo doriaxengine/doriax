@@ -8,12 +8,15 @@ using namespace doriax;
 editor::SetEntitySelectableCmd::SetEntitySelectableCmd(Project* project, uint32_t sceneId, const std::vector<Entity>& entities, bool selectable){
     this->project = project;
     this->sceneId = sceneId;
-    this->entities = entities;
     this->selectable = selectable;
 
     SceneProject* sceneProject = project->getScene(sceneId);
     if (sceneProject){
-        this->oldUnselectable = sceneProject->unselectableEntities;
+        // only the ones that change, undo leaves the others alone
+        for (Entity entity : entities){
+            bool wasSelectable = !sceneProject->unselectableEntities.count(entity);
+            if (wasSelectable != selectable && sceneProject->scene->findComponent<Transform>(entity)) this->entities.push_back(entity);
+        }
         this->wasModified = sceneProject->isModified;
     }
 }
@@ -42,7 +45,13 @@ void editor::SetEntitySelectableCmd::undo(){
         return;
     }
 
-    sceneProject->unselectableEntities = oldUnselectable;
+    for (Entity entity : entities){
+        if (selectable){
+            sceneProject->unselectableEntities.insert(entity);
+        }else{
+            sceneProject->unselectableEntities.erase(entity);
+        }
+    }
     sceneProject->isModified = wasModified;
 }
 

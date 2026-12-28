@@ -8925,6 +8925,7 @@ void editor::Project::deleteSceneProject(SceneProject* sceneProject){
     sceneProject->inlineViewCamera = NULL_ENTITY;
 
     sceneProject->entities.clear();
+    sceneProject->unselectableEntities.clear();
     sceneProject->selectedEntities.clear();
 }
 
@@ -11220,7 +11221,7 @@ void editor::Project::findBestEntityByRay(const std::vector<Entity>& entities, S
         Signature signature = scene->getSignature(entity);
         if (!signature.test(scene->getComponentId<Transform>())) continue;
         if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
-        if (edited && edited->unselectableEntities.count(entity)) continue;
+        if (edited && !isEntitySelectable(edited, entity)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         // a scene drawn inside another shows no guides
         if (scene != mainScene && SceneRender::isGuideOnly(scene, entity)) continue;
@@ -11279,7 +11280,7 @@ bool editor::Project::selectEntitiesInRect(uint32_t sceneId, const std::vector<E
     for (auto& entity : entities) {
         if (!scene->getSignature(entity).test(scene->getComponentId<Transform>())) continue;
         if (!isDrawnBy(scene->getComponent<Transform>(entity), view)) continue;
-        if (rectScene && rectScene->unselectableEntities.count(entity)) continue;
+        if (rectScene && !isEntitySelectable(rectScene, entity)) continue;
         if (render && render->isGizmoHidden(entity)) continue;
         if (inlineChild && SceneRender::isGuideOnly(scene, entity)) continue;
 
@@ -11378,6 +11379,15 @@ bool editor::Project::isEntityPickable(uint32_t sceneId, Entity entity) const{
 
     AABB aabb = getEntityLocalAABB(scene, entity);
     return !aabb.isNull() && !aabb.isInfinite();
+}
+
+bool editor::Project::isEntitySelectable(const SceneProject* sceneProject, Entity entity){
+    while (!sceneProject->unselectableEntities.empty() && entity != NULL_ENTITY){
+        if (sceneProject->unselectableEntities.count(entity)) return false;
+        const Transform* transform = sceneProject->scene->findComponent<Transform>(entity);
+        entity = transform ? transform->parent : NULL_ENTITY;
+    }
+    return true;
 }
 
 bool editor::Project::selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed){

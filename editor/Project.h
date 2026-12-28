@@ -133,7 +133,7 @@ namespace doriax::editor{
         Scene* scene = nullptr;
         SceneType sceneType;
         std::vector<Entity> entities;
-        // a click in the viewport passes these
+        // a click in the viewport passes these and their children
         std::set<Entity> unselectableEntities;
         Entity mainCamera = NULL_ENTITY;
         Entity defaultCamera = NULL_ENTITY;
@@ -1218,6 +1218,7 @@ namespace doriax::editor{
         void clearRayMeshes();
         // A viewport click only lands on entities with a Transform and bounds of their own
         bool isEntityPickable(uint32_t sceneId, Entity entity) const;
+        static bool isEntitySelectable(const SceneProject* sceneProject, Entity entity);
 
         bool selectObjectByRay(uint32_t sceneId, float x, float y, bool shiftPressed);
         bool selectObjectsByRect(uint32_t sceneId, Vector2 start, Vector2 end);

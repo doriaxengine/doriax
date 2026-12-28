@@ -27,7 +27,6 @@
 #include "command/type/MeshChangeCmd.h"
 #include "command/type/ModelLoadCmd.h"
 #include "command/type/SetMainCameraCmd.h"
-#include "command/type/SetEntitySelectableCmd.h"
 #include "command/type/AddComponentCmd.h"
 #include "command/type/RemoveComponentCmd.h"
 #include "command/type/ComponentToBundleSharedCmd.h"
@@ -5613,25 +5612,12 @@ void editor::Properties::drawTransform(ComponentType cpType, SceneProject* scene
         }
     }
 
-    beginTable(cpType, getLabelSize("Selectable"));
+    beginTable(cpType, getLabelSize("billboard"));
 
     propertyRow(RowPropertyType::Vector3, cpType, "position", "Position", sceneProject, entities, settingsPos);
     propertyRow(RowPropertyType::Quat, cpType, "rotation", "Rotation", sceneProject, entities);
     propertyRow(RowPropertyType::Vector3, cpType, "scale", "Scale", sceneProject, entities);
     propertyRow(RowPropertyType::Bool, cpType, "visible", "Visible", sceneProject, entities);
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("Selectable");
-    ImGui::TableSetColumnIndex(1);
-    bool selectable = true;
-    for (Entity entity : entities) {
-        selectable = selectable && !sceneProject->unselectableEntities.count(entity);
-    }
-    if (ImGui::Checkbox("##selectable", &selectable)) {
-        CommandHandle::get(sceneProject->id)->addCommand(new SetEntitySelectableCmd(project, sceneProject->id, entities, selectable));
-    }
-
     propertyRow(RowPropertyType::Bool, cpType, "billboard", "Billboard", sceneProject, entities);
 
     ImGui::SameLine();
