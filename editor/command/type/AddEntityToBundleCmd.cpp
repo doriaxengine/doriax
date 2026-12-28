@@ -61,7 +61,7 @@ void editor::AddEntityToBundleCmd::undo(){
     if (hasTransform) {
         SceneProject* sceneProject = project->getScene(sceneId);
         if (sceneProject) {
-            ProjectUtils::moveEntityOrderByTransform(sceneProject->scene, sceneProject->entities, entity, originalParent, originalTransformIndex, true);
+            ProjectUtils::moveEntityOrderByIndex(sceneProject->scene, sceneProject->entities, entity, originalParent, originalTransformIndex, true);
         }
     }
 

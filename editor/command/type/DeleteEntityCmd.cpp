@@ -607,6 +607,8 @@ void editor::DeleteEntityCmd::undo(){
             restoredEntities.insert(restoredEntities.end(), allEntities.begin(), allEntities.end());
             entityData.entity = allEntities[0];
 
+            // with its saved local, the parent's matrix may be out of date
+            sceneProject->scene->addEntityChild(restoredParent, entityData.entity, false);
             ProjectUtils::moveEntityOrderByIndex(sceneProject->scene, sceneProject->entities,
                 entityData.entity, restoredParent, entityData.entityIndex, entityData.hasTransform);
 

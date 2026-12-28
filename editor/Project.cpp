@@ -13300,7 +13300,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, const std::vector<Enti
 
     // Position in registry if parent has a registry entity
     if (registryParent != NULL_ENTITY) {
-        ProjectUtils::moveEntityOrderByTransform(bundle->registry.get(), bundle->registryEntities, regEntities[0], registryParent, 0, false);
+        ProjectUtils::moveEntityOrderByTransform(bundle->registry.get(), bundle->registryEntities, regEntities[0], registryParent);
     }
 
     // Remap the newly decoded registry entities: references to an existing member or
@@ -13349,7 +13349,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, const std::vector<Enti
                 YAML::Node nodeData = Stream::encodeEntitySelection(getTopLevelEntities(bundle->registry.get(), regEntities), bundle->registry.get());
                 newOtherEntities = Stream::decodeEntitySelection(nodeData, otherScene->scene, &otherScene->entities);
                 if (hasTransform && !newOtherEntities.empty()) {
-                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent, 0, false);
+                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent);
                 }
 
                 // For nested bundles, import the bundle contents for this instance too
@@ -13368,7 +13368,7 @@ bool editor::Project::addEntityToBundle(uint32_t sceneId, const std::vector<Enti
                 }
 
                 if (hasTransform && !newOtherEntities.empty()) {
-                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent, 0, false);
+                    ProjectUtils::moveEntityOrderByTransform(otherScene->scene, otherScene->entities, newOtherEntities[0], otherParent);
                 }
             }
 

@@ -1389,12 +1389,23 @@ void editor::ProjectUtils::moveEntityOrderByIndex(EntityRegistry* registry, std:
         registry->addEntityChild(parent, source, true);
 
         auto transforms = registry->getComponentArray<Transform>();
+        parent = transforms->getComponent(source).parent; // one without a Transform has no children
         size_t sourceIndex = transforms->getIndex(source);
         if (sourceIndex < index){
             index += registry->findBranchLastIndex(source) - sourceIndex + 1;
         }
 
-        registry->moveChildToIndex(source, index);
+        // the order may have changed: stay in the parent, between its children
+        size_t end = transforms->size();
+        if (transforms->findIndex(parent) != SparseArray::NONE){
+            index = std::max(index, transforms->getIndex(parent) + 1);
+            end = registry->findBranchLastIndex(parent) + 1;
+        }
+        while (index < end && transforms->getComponentFromIndex(index).parent != parent){
+            index++;
+        }
+
+        registry->moveChildToIndex(source, std::min(index, end));
         sortEntitiesByTransformOrder(registry, entities);
 
     }else{
@@ -1422,13 +1433,8 @@ void editor::ProjectUtils::moveEntityOrderByIndex(EntityRegistry* registry, std:
     }
 }
 
-void editor::ProjectUtils::moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent, size_t transformIndex, bool enableMove){
+void editor::ProjectUtils::moveEntityOrderByTransform(EntityRegistry* registry, std::vector<Entity>& entities, Entity source, Entity parent){
     registry->addEntityChild(parent, source, true);
-
-    if (enableMove){
-        registry->moveChildToIndex(source, transformIndex);
-    }
-
     ProjectUtils::sortEntitiesByTransformOrder(registry, entities);
 }
 
