@@ -55,6 +55,12 @@ namespace doriax::editor{
         float distance; // the exit from inside
     };
 
+    struct SelectedInstance{
+        Entity entity;
+        int index;
+        size_t count; // of all in the mesh, when selected
+    };
+
     struct CameraObjects{
         Sprite* icon = nullptr;
         Lines* lines = nullptr;
@@ -121,8 +127,7 @@ namespace doriax::editor{
         float tileStartHeight = 0;
 
         // Instance sub-selection within instanced mesh entities
-        std::vector<std::pair<Entity, int>> selectedInstances;
-        std::map<Entity, size_t> selectedInstanceCounts; // of all instances, when selected
+        std::vector<SelectedInstance> selectedInstances;
         Vector3 instanceStartPosition;
         Quaternion instanceStartRotation;
         Vector3 instanceStartScale;
@@ -317,13 +322,13 @@ namespace doriax::editor{
 
         // Instance sub-selection
         // index and entity of the only one selected
-        int getSelectedInstanceIndex() const { return selectedInstances.size() == 1 ? selectedInstances[0].second : -1; }
-        Entity getSelectedInstanceEntity() const { return selectedInstances.size() == 1 ? selectedInstances[0].first : NULL_ENTITY; }
-        const std::vector<std::pair<Entity, int>>& getSelectedInstances() const { return selectedInstances; }
+        int getSelectedInstanceIndex() const { return selectedInstances.size() == 1 ? selectedInstances[0].index : -1; }
+        Entity getSelectedInstanceEntity() const { return selectedInstances.size() == 1 ? selectedInstances[0].entity : NULL_ENTITY; }
+        const std::vector<SelectedInstance>& getSelectedInstances() const { return selectedInstances; }
         bool hasSelectedInstance(Entity entity, int instanceIndex = -1) const;
         void selectInstance(Entity entity, int instanceIndex, bool additive = false);
         void pruneInstanceSelection(const std::vector<Entity>& selEntities);
-        void clearInstanceSelection();
+        void clearInstanceSelection(Entity entity = NULL_ENTITY); // of every mesh without one
         int hitTestInstance(Entity entity, float x, float y);
         // those whose box the ray meets, by entry
         static std::vector<InstanceHit> hitTestInstances(Scene* scene, Entity entity, const Ray& ray, const CameraComponent& view);

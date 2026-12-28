@@ -341,9 +341,7 @@ void editor::Structure::clearSubSelectionForEntity(uint32_t sceneId, Entity enti
         return;
     }
 
-    if (sceneProject->sceneRender->hasSelectedInstance(entity)) {
-        sceneProject->sceneRender->clearInstanceSelection();
-    }
+    sceneProject->sceneRender->clearInstanceSelection(entity);
     if (sceneProject->sceneRender->getSelectedTileEntity() == entity) {
         sceneProject->sceneRender->clearTileSelection();
     }

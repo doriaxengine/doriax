@@ -934,8 +934,8 @@ void editor::SceneRender::update(std::vector<Entity> selEntities, std::vector<En
 
     }
 
-    for (const auto& [entity, index] : selectedInstances){
-        selBB.push_back(getInstanceOBB(entity, index, true));
+    for (const SelectedInstance& selected : selectedInstances){
+        selBB.push_back(getInstanceOBB(selected.entity, selected.index, true));
     }
 
     toolslayer.setShowAnchorGizmo(showAnchorGizmo);
@@ -2872,28 +2872,30 @@ OBB editor::SceneRender::getTileOBB(Entity entity, int tileIndex, bool visual){
 }
 
 bool editor::SceneRender::hasSelectedInstance(Entity entity, int instanceIndex) const{
-    return std::any_of(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selected){
-        return selected.first == entity && (instanceIndex < 0 || selected.second == instanceIndex);
+    return std::any_of(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        return selected.entity == entity && (instanceIndex < 0 || selected.index == instanceIndex);
     });
 }
 
 void editor::SceneRender::selectInstance(Entity entity, int instanceIndex, bool additive){
     if (!additive) selectedInstances.clear();
-    if (!hasSelectedInstance(entity, instanceIndex)) selectedInstances.emplace_back(entity, instanceIndex);
-    selectedInstanceCounts[entity] = scene->getComponent<InstancedMeshComponent>(entity).instances.size();
+    if (hasSelectedInstance(entity, instanceIndex)) return;
+    selectedInstances.push_back({entity, instanceIndex, scene->getComponent<InstancedMeshComponent>(entity).instances.size()});
 }
 
 void editor::SceneRender::pruneInstanceSelection(const std::vector<Entity>& selEntities){
-    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const std::pair<Entity, int>& selected){
-        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selected.first);
+    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        const InstancedMeshComponent* instmesh = scene->findComponent<InstancedMeshComponent>(selected.entity);
         // with one added or removed, the indices may be of others
-        return !instmesh || instmesh->instances.size() != selectedInstanceCounts[selected.first] ||
-            std::find(selEntities.begin(), selEntities.end(), selected.first) == selEntities.end();
+        return !instmesh || instmesh->instances.size() != selected.count ||
+            std::find(selEntities.begin(), selEntities.end(), selected.entity) == selEntities.end();
     }), selectedInstances.end());
 }
 
-void editor::SceneRender::clearInstanceSelection(){
-    selectedInstances.clear();
+void editor::SceneRender::clearInstanceSelection(Entity entity){
+    selectedInstances.erase(std::remove_if(selectedInstances.begin(), selectedInstances.end(), [&](const SelectedInstance& selected){
+        return entity == NULL_ENTITY || selected.entity == entity;
+    }), selectedInstances.end());
 }
 
 Quaternion editor::SceneRender::getInstanceWorldRotation(const Transform& transform, const InstancedMeshComponent& instmesh, const InstanceData& inst) const{
