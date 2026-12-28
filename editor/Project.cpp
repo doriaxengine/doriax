@@ -2013,7 +2013,8 @@ void editor::Project::remapFilePaths(const std::filesystem::path& from, const st
     if (isDir || Util::isBundleFile(extension)) remapEntityBundleFilePath(from, to);
     if (isDir || Util::isMaterialFile(extension)) remapMaterialFilePath(from, to);
     if (isDir || Util::isSceneFile(extension)) remapSceneFilePath(from, to);
-    if (isDir || Util::isScriptFile(extension) || Util::isLogicGraphFile(extension) || PluginScripts::find(extension)) remapScriptFilePath(from, to);
+    // of any file, it may be the script of a plugin that is off
+    remapScriptFilePath(from, to);
     debugger.renameSourceBreakpoints(SourceMaps::sourceKey(getProjectPath() / from), SourceMaps::sourceKey(getProjectPath() / to));
     if (isDir || Util::isAssetFile(extension) || SpriteSheet::isSheetFile(from) || SpriteSheet::isSheetFile(to) ||
             isPluginImportSource(from) || isPluginImportSource(to)) {
@@ -11593,11 +11594,24 @@ void editor::Project::removeScriptOutput(const fs::path& path) const{
     PluginScripts::Type script;
     PluginScripts::find(FileUtils::pathToGenericUtf8(path), &script);
     const fs::path file = getProjectPath() / path;
-    for (const PluginScripts::Type& type : PluginScripts::getAll()) {
+    std::error_code ec;
+    std::vector<PluginScripts::Type> types = PluginScripts::getAll();
+    // a plugin that is off left its folder, not its types: the last file of a name counts as its script
+    auto isLast = [&]() {
+        for (fs::directory_iterator it(file.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().stem() == file.stem() && it->path().filename() != file.filename()) return false;
+        }
+        return true;
+    };
+    for (fs::directory_iterator it(getScriptOutputPath(""), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string plugin = FileUtils::pathToUtf8(it->path().filename());
+        if (std::any_of(types.begin(), types.end(), [&](const PluginScripts::Type& type) { return type.plugin == plugin; })) continue;
+        for (const bool cpp : {false, true}) types.push_back({"", "", plugin, "", cpp});
+    }
+    for (const PluginScripts::Type& type : types) {
         const bool cpp = type.cpp;
         const fs::path relative = cpp ? normalizeToProjectRelative(file) : normalizeToLuaRelative(file).lexically_normal();
         if (!Util::isSafeRelativePath(relative) || relative == ".") continue;
-        std::error_code ec;
         const fs::path folder = getScriptOutputPath(type.plugin) / relative;
         if (fs::is_directory(folder, ec)) {
             // scripts of the other kind, from another root, may share it
@@ -11607,7 +11621,7 @@ void editor::Project::removeScriptOutput(const fs::path& path) const{
                 if (!it->is_directory(ec) && (extension == ".lua" || extension == ".map") != cpp) made.push_back(it->path());
             }
             for (const fs::path& output : made) fs::remove(output, ec);
-        } else if (type.extension == script.extension) {
+        } else if (type.name.empty() ? isLast() : type.extension == script.extension) {
             const fs::path output = PluginScripts::getOutput(getScriptOutputPath(type.plugin), relative, cpp);
             fs::remove(output, ec);
             fs::remove(cpp ? fs::path(output).replace_extension(".cpp") : fs::path(output).concat(".map"), ec);
