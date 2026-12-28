@@ -903,7 +903,7 @@ Entity MeshSystem::findBone(Scene* scene, Entity owner, const std::string& name)
     }
     if (ModelComponent* model = scene->findComponent<ModelComponent>(owner)){
         auto bone = model->bonesNameMapping.find(name);
-        if (bone != model->bonesNameMapping.end() && scene->isParentOf(owner, bone->second)){
+        if (bone != model->bonesNameMapping.end() && scene->isEntityCreated(bone->second) && scene->isParentOf(owner, bone->second)){
             return bone->second;
         }
     }
@@ -2780,7 +2780,7 @@ bool MeshSystem::canEditModelPart(const ModelComponent& model, Entity part, std:
     };
 
     for (const auto& meshNode : model.meshNodesMapping) {
-        if (!isValidGLTFIndex(meshNode.first, nodes)) {
+        if (!isValidGLTFIndex(meshNode.first, nodes) || !scene->isEntityCreated(meshNode.second)) {
             continue;
         }
         if (meshNode.second == part && animated[meshNode.first]) {
