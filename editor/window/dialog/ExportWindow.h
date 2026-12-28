@@ -88,7 +88,8 @@ namespace doriax::editor {
         std::string m_emsdkOverride;           // mirrors AppSettings::getEmsdkPath()
         EmsdkInfo m_emsdkInfo;
         std::string m_missingBuildTools;       // Generator::checkBuildTools() result
-        std::string m_missingFiles;            // as they were when the mode was selected
+        std::string m_missingFiles;            // as they were when the mode was selected, or once the imports ended
+        bool m_missingFilesChecked = false;
 
         Exporter m_exporter;
 

@@ -199,8 +199,8 @@ void ExportWindow::refreshEmsdkStatus() {
 void ExportWindow::selectMode(ExportMode mode) {
     m_mode = mode;
     loadSettingsFromProject();
-    // what plugins have yet to import is not missing
-    m_missingFiles = Backend::getApp().getExtensions().isImporting() ? "" : Project::shortenMissingFiles(m_project->findMissingFiles());
+    m_missingFiles.clear();
+    m_missingFilesChecked = false;
     // Both probes spawn processes, so run them once here rather than per-frame.
     if (mode == ExportMode::Desktop) {
         m_missingBuildTools = Generator::checkBuildTools();
@@ -886,6 +886,12 @@ void ExportWindow::drawSettings() {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION " No shaders selected for export");
     }
 
+    // what plugins have yet to import is not missing
+    if (!m_missingFilesChecked && !Backend::getApp().getExtensions().isImporting()) {
+        m_missingFiles = Project::shortenMissingFiles(m_project->findMissingFiles());
+        m_missingFilesChecked = true;
+        Backend::getApp().requestRedraw();
+    }
     if (!m_missingFiles.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
         ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION " Missing files:\n%s", m_missingFiles.c_str());
