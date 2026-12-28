@@ -2970,7 +2970,16 @@ editor::Command* editor::ProjectUtils::buildDeleteInstancesCmd(Project* project,
     std::vector<InstanceData> newInstances = instmesh->instances;
     for (int index : indices) newInstances.erase(newInstances.begin() + index);
 
-    auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances);
+    // back by undo, they are selected again and not the whole mesh
+    const size_t count = instmesh->instances.size();
+    auto reselect = [=](){
+        SceneProject* sceneProject = project->getScene(sceneId);
+        const InstancedMeshComponent* instmesh = sceneProject->scene->findComponent<InstancedMeshComponent>(entity);
+        if (!sceneProject->sceneRender || !instmesh || instmesh->instances.size() != count) return;
+        for (int index : indices) sceneProject->sceneRender->selectInstance(entity, index, true);
+    };
+
+    auto* cmd = new PropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, ComponentType::InstancedMeshComponent, "instances", newInstances, reselect);
     editor::Command::seal(cmd);
     return cmd;
 }
