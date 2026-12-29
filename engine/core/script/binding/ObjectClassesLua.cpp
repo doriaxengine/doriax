@@ -582,6 +582,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("roughness", &Water::getRoughness, &Water::setRoughness)
         .addProperty("foamColor", &Water::getFoamColor, (void(Water::*)(Vector3))&Water::setFoamColor)
         .addFunction("setFoamColor", (void(Water::*)(const float, const float, const float))&Water::setFoamColor)
+        .addFunction("setFoamTexture", &Water::setFoamTexture)
+        .addProperty("foamScale", &Water::getFoamScale, &Water::setFoamScale)
         .addProperty("shoreFoam", &Water::getShoreFoam, &Water::setShoreFoam)
         .addProperty("crestFoam", &Water::getCrestFoam, &Water::setCrestFoam)
         .addProperty("receiveShadows", &Water::isReceiveShadows, &Water::setReceiveShadows)

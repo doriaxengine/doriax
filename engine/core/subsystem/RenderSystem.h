@@ -246,7 +246,7 @@ namespace doriax{
 		Vector4 flags;         // x = scene lights on, y = IBL ambient available, z = planar reflection, w = eye inside the water
 		Vector4 refraction;    // x = distortion, y = 1 when this pass has the scene copy
 		Vector4 refractionRect; // xy = view origin, zw = view size, in scene copy uv
-		Vector4 caustics;      // x = strength, y = 1 / cell size
+		Vector4 caustics;      // x = strength, y = 1 / cell size, z = 1 / foam tile size
 		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
 		Vector4 waveParams;    // x = crest steepness, y = water level

@@ -10542,7 +10542,7 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     const bool receiveShadows = hasLights && hasShadows && water.receiveShadows;
     water.colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_WATER : ShaderType::WATER;
     water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction,
-        water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f);
+        water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f, !water.foamTexture.empty());
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
     water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
@@ -10567,6 +10567,12 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     if (!normalRender || !normalRender->isCreated())
         return false;
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
+    if (!water.foamTexture.empty()){
+        TextureRender* foamRender = getMaterialTextureRender(water.foamTexture, &emptyWhite, true);
+        if (!foamRender || !foamRender->isCreated())
+            return false;
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERFOAM), ShaderStageType::FRAGMENT, foamRender);
+    }
     if (!loadShaderTextures(water.shaderTextures, shaderData, render))
         return false;
     water.needUpdateTexture = false;
@@ -10751,7 +10757,7 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     if (water.loaded && !water.needReload &&
             water.shaderProperties != ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection,
                 hasLights && hasShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN,
-                water.surfHeight > 0.0f)){
+                water.surfHeight > 0.0f, !water.foamTexture.empty())){
         water.needReload = true;
     }
     if (water.loaded && water.adaptiveGrid && WaterGrid::getRings(water, WaterGrid::getWorldSize(water, transform.modelMatrix)) > water.gridRings){
@@ -10963,8 +10969,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ObjectRender& render = water.render;
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
-    if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true);
+    if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || water.foamTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
+        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true) ||
+            (!water.foamTexture.empty() && !updateTextures(water.foamTexture, TextureShaderType::WATERFOAM, &emptyWhite, water.shaderTextures, shaderData, render, true));
 
         if (water.needUpdateTexture && !keepsTexture(render, currentTarget))
             return false;
@@ -11113,7 +11120,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     // only a pass that copied its scene refracts, the others blend over it
     fsParams.refraction = Vector4(water.refractionDistortion, (water.refraction && currentSceneCopy) ? 1.0f : 0.0f, 0.0f, 0.0f);
     fsParams.refractionRect = currentSceneCopyRect;
-    fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
+    fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 1.0f / std::max(water.foamScale, 0.01f), 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
     fsParams.waveParams = Vector4(steepness, transform.modelMatrix[3][1], 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
@@ -11200,6 +11207,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
 
         //Destroy texture
         water.normalTexture.destroy();
+        water.foamTexture.destroy();
         ShaderTextures::destroy(water.shaderTextures);
 
         // the pool keeps the built-in ripples while another water still uses them
@@ -15728,7 +15736,8 @@ void RenderSystem::draw(){
             // a water cannot sample its own reflection while rendering it
             if (!water.loaded || water.needReload || !waterTransform || !isVisibleTo(*waterTransform, camera) ||
                     getMirrorCamera(waterEntity) == cameraEntity || !isInsideCamera(camera, water.worldAABB) ||
-                    samplesTarget(currentTarget, water.normalTexture) || samplesTarget(currentTarget, water.shaderTextures, water.shaderRender.get()))
+                    samplesTarget(currentTarget, water.normalTexture) || samplesTarget(currentTarget, water.foamTexture) ||
+                    samplesTarget(currentTarget, water.shaderTextures, water.shaderRender.get()))
                 continue;
 
             const Vector3& eye = cameraTransform.worldPosition;

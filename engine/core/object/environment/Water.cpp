@@ -359,6 +359,29 @@ Vector3 Water::getFoamColor() const{
     return Color::linearTosRGB(water.foamColor);
 }
 
+void Water::setFoamTexture(const std::string& path){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    if (path.empty()){
+        water.foamTexture = Texture();
+    }else{
+        water.foamTexture.setPath(path);
+    }
+    water.needUpdateTexture = true;
+}
+
+void Water::setFoamScale(float foamScale){
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    water.foamScale = foamScale;
+}
+
+float Water::getFoamScale() const{
+    WaterComponent& water = getComponent<WaterComponent>();
+
+    return water.foamScale;
+}
+
 void Water::setShoreFoam(float shoreFoam){
     WaterComponent& water = getComponent<WaterComponent>();
 

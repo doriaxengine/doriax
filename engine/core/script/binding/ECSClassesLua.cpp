@@ -1331,6 +1331,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("specularIntensity", &WaterComponent::specularIntensity, &WaterComponent::specularIntensity)
         .addProperty("roughness", &WaterComponent::roughness, &WaterComponent::roughness)
         .addProperty("foamColor", &WaterComponent::foamColor, &WaterComponent::foamColor)
+        .addProperty("foamTexture", &WaterComponent::foamTexture, &WaterComponent::foamTexture)
+        .addProperty("foamScale", &WaterComponent::foamScale, &WaterComponent::foamScale)
         .addProperty("shoreFoam", &WaterComponent::shoreFoam, &WaterComponent::shoreFoam)
         .addProperty("crestFoam", &WaterComponent::crestFoam, &WaterComponent::crestFoam)
         .addProperty("receiveShadows", &WaterComponent::receiveShadows, &WaterComponent::receiveShadows)

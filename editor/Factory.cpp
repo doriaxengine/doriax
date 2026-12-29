@@ -1915,6 +1915,8 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.specularIntensity = " << formatFloat(water.specularIntensity) << ";\n";
     code << ind << "water.roughness = " << formatFloat(water.roughness) << ";\n";
     code << ind << "water.foamColor = " << formatVector3(water.foamColor) << ";\n";
+    code << formatTexture(indentSpaces, water.foamTexture, "water.foamTexture", projectPath);
+    code << ind << "water.foamScale = " << formatFloat(water.foamScale) << ";\n";
     code << ind << "water.shoreFoam = " << formatFloat(water.shoreFoam) << ";\n";
     code << ind << "water.crestFoam = " << formatFloat(water.crestFoam) << ";\n";
     code << ind << "water.receiveShadows = " << formatBool(water.receiveShadows) << ";\n";

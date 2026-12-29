@@ -3574,7 +3574,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v138: turned points do not show the next pictures of an atlas.
     // v139: neither do the edges of points.
     // v140: vertex hooks read the axes of the object.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v140";
+    // v141: the foam of the water has a size, and a texture of its own.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v141";
 }
 
 void editor::App::pushTabNotificationStyle(){

@@ -392,6 +392,8 @@ std::pair<int, int> ShaderData::getTextureIndex(TextureShaderType type){
         texstr = "u_spotMaskAtlas";
     }else if (type == TextureShaderType::WATERNORMAL){
         texstr = "u_waterNormalTexture";
+    }else if (type == TextureShaderType::WATERFOAM){
+        texstr = "u_waterFoamTexture";
     }else if (type == TextureShaderType::WATERREFLECTION){
         texstr = "u_reflectionTexture";
     }else if (type == TextureShaderType::WATERREFRACTION){

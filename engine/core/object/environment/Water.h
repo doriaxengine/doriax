@@ -101,6 +101,13 @@ namespace doriax{
         void setFoamColor(const float r, const float g, const float b);
         Vector3 getFoamColor() const;
 
+        // white stays the longest, the built-in cells when empty
+        void setFoamTexture(const std::string& path);
+
+        // world size of one tile of the texture, or of three built-in cells
+        void setFoamScale(float foamScale);
+        float getFoamScale() const;
+
         void setShoreFoam(float shoreFoam);
         float getShoreFoam() const;
 

@@ -666,6 +666,8 @@ namespace {
         makeFastProperty<WaterComponent, float, &WaterComponent::specularIntensity>("specularIntensity", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::roughness>("roughness", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, Vector3, &WaterComponent::foamColor>("foamColor", PropertyType::Vector3, UpdateFlags_None),
+        makeFastProperty<WaterComponent, Texture, &WaterComponent::foamTexture>("foamTexture", PropertyType::Texture, UpdateFlags_Water_Texture),
+        makeFastProperty<WaterComponent, float, &WaterComponent::foamScale>("foamScale", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::shoreFoam>("shoreFoam", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::crestFoam>("crestFoam", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, bool, &WaterComponent::receiveShadows>("receiveShadows", PropertyType::Bool, UpdateFlags_None),

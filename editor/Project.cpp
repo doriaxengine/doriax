@@ -883,6 +883,7 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
         bool textureChanged = visitTexturePaths(water.normalTexture, transform);
+        textureChanged |= visitTexturePaths(water.foamTexture, transform);
         for (auto& texture : water.shaderTextures) {
             textureChanged |= visitTexturePaths(texture.second, transform);
         }
@@ -1162,6 +1163,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
         addTexture(water.normalTexture, false, true);
+        addTexture(water.foamTexture, false, true);
         for (auto& texture : water.shaderTextures) {
             addTexture(texture.second, false);
         }
@@ -7455,7 +7457,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             }
             keys.insert(ShaderPool::getShaderKey(ShaderType::WATER_WAKE, 0));
             insertKeys(ShaderType::WATER, ShaderPool::getWaterProperties(sceneFog, water.depthEffects, water.planarReflection,
-                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f),
+                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f, !water.foamTexture.empty()),
                 effectiveShaderId(water.shader, ShaderType::WATER));
             if (water.underwater) {
                 insertKeys(ShaderType::UNDERWATER, 0, effectiveShaderId(water.shader, ShaderType::WATER));

@@ -7983,6 +7983,8 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["specularIntensity"] = water.specularIntensity;
     node["roughness"] = water.roughness;
     node["foamColor"] = encodeVector3(water.foamColor);
+    node["foamTexture"] = encodeTexture(water.foamTexture);
+    node["foamScale"] = water.foamScale;
     node["shoreFoam"] = water.shoreFoam;
     node["crestFoam"] = water.crestFoam;
     node["receiveShadows"] = water.receiveShadows;
@@ -8043,6 +8045,8 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["specularIntensity"]) water.specularIntensity = node["specularIntensity"].as<float>();
     if (node["roughness"]) water.roughness = node["roughness"].as<float>();
     if (node["foamColor"]) water.foamColor = decodeVector3(node["foamColor"]);
+    if (node["foamTexture"]) water.foamTexture = decodeTexture(node["foamTexture"]);
+    if (node["foamScale"]) water.foamScale = node["foamScale"].as<float>();
     if (node["shoreFoam"]) water.shoreFoam = node["shoreFoam"].as<float>();
     if (node["crestFoam"]) water.crestFoam = node["crestFoam"].as<float>();
     if (node["receiveShadows"]) water.receiveShadows = node["receiveShadows"].as<bool>();
