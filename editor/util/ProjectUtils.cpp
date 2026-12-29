@@ -172,11 +172,21 @@ void editor::ProjectUtils::addImageFrameCmds(Project* project, uint32_t sceneId,
     multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.region", shown.region.getVector());
 }
 
-std::pair<editor::ComponentType, std::string> editor::ProjectUtils::getShownTexture(Scene* scene, Entity entity) {
-    if (scene->findComponent<ButtonComponent>(entity)) {
+std::pair<editor::ComponentType, std::string> editor::ProjectUtils::getShownTexture(EntityRegistry* registry, Entity entity) {
+    if (registry->findComponent<ButtonComponent>(entity)) {
         return {ComponentType::ButtonComponent, "textureNormal"};
     }
     return {ComponentType::UIComponent, "texture"};
+}
+
+std::string editor::ProjectUtils::getShownSheet(EntityRegistry* registry, Entity entity) {
+    const UIComponent* ui = registry->findComponent<UIComponent>(entity);
+    const ButtonComponent* button = registry->findComponent<ButtonComponent>(entity);
+    // a button without its own takes the one of the image when it loads
+    if (button && !button->textureNormal.empty()) {
+        return SpriteSheet::getSheetPath(button->textureNormal.getPath());
+    }
+    return ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
 }
 
 void editor::ProjectUtils::addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
@@ -189,7 +199,7 @@ void editor::ProjectUtils::addTextureCmds(Project* project, uint32_t sceneId, En
         return;
     }
     const std::string sheetPath = SpriteSheet::getSheetPath(texture.getPath());
-    if (sheetPath == SpriteSheet::getSheetPath(Catalog::getPropertyRef<Texture>(scene, entity, component, property)->getPath())) {
+    if (sheetPath == getShownSheet(scene, entity)) {
         return;
     }
 

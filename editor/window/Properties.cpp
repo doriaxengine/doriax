@@ -8003,8 +8003,7 @@ void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* 
     std::string sheetPath;
     bool sameSheet = true;
     for (size_t i = 0; i < entities.size(); i++) {
-        const UIComponent* ui = sceneProject->scene->findComponent<UIComponent>(entities[i]);
-        const std::string path = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        const std::string path = ProjectUtils::getShownSheet(sceneProject->scene, entities[i]);
         sameSheet = sameSheet && (i == 0 || path == sheetPath);
         sheetPath = path;
     }

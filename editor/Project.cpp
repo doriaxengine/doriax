@@ -4523,8 +4523,7 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
         if (image.frame.name.empty() && image.frames.empty()) {
             continue;
         }
-        const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
-        const std::string sheetPath = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        const std::string sheetPath = ProjectUtils::getShownSheet(registry, images->getEntity(i));
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
         if (!packed) {
             continue;
@@ -4569,10 +4568,9 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
 
         auto images = registry->getComponentArray<ImageComponent>();
         for (size_t i = 0; i < images->size(); i++) {
-            const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
             std::string& name = images->getComponentFromIndex(i).frame.name;
             auto it = renamed.find(name);
-            if (ui && it != renamed.end() && SpriteSheet::getSheetPath(ui->texture.getPath()) == sheetPath) {
+            if (it != renamed.end() && ProjectUtils::getShownSheet(registry, images->getEntity(i)) == sheetPath) {
                 name = it->second;
                 changed = true;
             }
@@ -4671,8 +4669,7 @@ std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, co
 
     auto images = registry->getComponentArray<ImageComponent>();
     for (size_t i = 0; i < images->size(); i++) {
-        const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
-        const std::string sheetPath = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        const std::string sheetPath = ProjectUtils::getShownSheet(registry, images->getEntity(i));
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
         const std::string& name = images->getComponentFromIndex(i).frame.name;
         if (packed && !name.empty() && !packed->findFrame(name)) {
