@@ -143,14 +143,19 @@ Body2D& Body2D::operator=(const Body2D& rhs){
 }
 
 void Body2D::checkBody(const Body2DComponent& body) const{
-    if (!b2Body_IsValid(body.body)){
-        // a script's init runs before the scene's first load
-        scene->getSystem<PhysicsSystem>()->loadAndPlaceBody2D(entity);
+    if (b2Body_IsValid(body.body) && !body.needReloadBody){
+        return;
+    }
 
-        if (!b2Body_IsValid(body.body)){
-            Log::error("Body2D is not loaded");
-            throw std::runtime_error("Body2D is not loaded");
-        }
+    // a script's init runs before the scene's first load, or the reload of a Play
+    PhysicsSystem* physics = scene->getSystem<PhysicsSystem>().get();
+    if (!b2Body_IsValid(body.body) || !physics->isSteppingWorld2D()){
+        physics->loadAndPlaceBody2D(entity);
+    }
+
+    if (!b2Body_IsValid(body.body)){
+        Log::error("Body2D is not loaded");
+        throw std::runtime_error("Body2D is not loaded");
     }
 }
 
