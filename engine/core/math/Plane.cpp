@@ -13,11 +13,6 @@ Plane::Plane () {
     d = 0.0;
 }
 
-Plane::Plane (const Plane& rhs) noexcept {
-    normal = rhs.normal;
-    d = rhs.d;
-}
-
 Plane::Plane (const Vector3& rkNormal, float fConstant) {
     normal = rkNormal;
     d = -fConstant;

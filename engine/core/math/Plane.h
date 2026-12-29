@@ -27,7 +27,8 @@ namespace doriax{
         float d;
 
         Plane ();
-        Plane (const Plane& rhs) noexcept;
+        Plane (const Plane& rhs) noexcept = default;
+        Plane& operator=(const Plane& rhs) noexcept = default;
         Plane (const Vector3& rkNormal, float fConstant);
         Plane (float a, float b, float c, float d);
         Plane (const Vector3& rkNormal, const Vector3& rkPoint);

@@ -21,18 +21,6 @@ Sphere::Sphere(Vector3 c, float r) : center(c), radius(r){
 
 }
 
-Sphere::Sphere(const Sphere& s) noexcept{
-    this->center = s.center;
-    this->radius = s.radius;
-}
-
-Sphere& Sphere::operator = (const Sphere& s) noexcept{
-    this->center = s.center;
-    this->radius = s.radius;
-    
-    return *this;
-}
-
 bool Sphere::operator == (const Sphere& s){
     return ((this->center == s.center) && (this->radius == s.radius));
 }
